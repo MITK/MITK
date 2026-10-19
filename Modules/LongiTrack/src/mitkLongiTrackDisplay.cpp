@@ -1,0 +1,234 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#include <mitkLongiTrackDisplay.h>
+
+#include <QmitkMxNMultiWidget.h>
+
+#include <mitkBaseRenderer.h>
+#include <mitkCameraController.h>
+#include <mitkDisplayActionEvents.h>
+#include <mitkInteractionEvent.h>
+#include <mitkInteractionEventHandler.h>
+#include <mitkRenderingManager.h>
+
+#include <algorithm>
+#include <set>
+
+namespace
+{
+  using mitk::LongiTrack::CellRole;
+  using mitk::LongiTrack::Column;
+
+  std::string GroupOf(Column column)
+  {
+    return Column::Baseline == column ? "bl" : "fu";
+  }
+
+  std::string LocalName(Column column, CellRole role)
+  {
+    switch (role)
+    {
+      case CellRole::Axial:
+        return GroupOf(column) + "_axial";
+      case CellRole::Sagittal:
+        return GroupOf(column) + "_sagittal";
+      default:
+        return GroupOf(column) + "_3d";
+    }
+  }
+
+  std::string DisplayName(Column column, CellRole role)
+  {
+    const std::string prefix = Column::Baseline == column ? "Baseline" : "Follow-up";
+
+    switch (role)
+    {
+      case CellRole::Axial:
+        return prefix + " axial";
+      case CellRole::Sagittal:
+        return prefix + " sagittal";
+      default:
+        return prefix + " 3D";
+    }
+  }
+
+  nlohmann::json Window(const std::string& widgetName, Column column, CellRole role)
+  {
+    const auto group = GroupOf(column);
+
+    nlohmann::json window = {
+      { "type", "window" },
+      { "id", widgetName + "__" + LocalName(column, role) },
+      { "name", DisplayName(column, role) }
+    };
+
+    if (CellRole::ThreeD == role)
+    {
+      window["view_direction"] = "free";
+      window["render_mode"] = "3d";
+      window["links"] = { { "selection", group }, { "zoom", "3d" } };
+      return window;
+    }
+
+    const auto direction = CellRole::Axial == role ? "axial" : "sagittal";
+    window["view_direction"] = direction;
+    window["links"] = {
+      { "selection", group },
+      { "crosshair", group },
+      { "zoom", direction },
+      { "windowing", "all2d" },
+      { "lut", "all2d" }
+    };
+
+    return window;
+  }
+
+  nlohmann::json ColumnSplit(const std::string& widgetName, Column column)
+  {
+    auto axial = Window(widgetName, column, CellRole::Axial);
+    axial["size"] = 7;
+
+    return {
+      { "type", "split" },
+      { "orientation", "vertical" },
+      { "children", {
+        axial,
+        {
+          { "type", "split" },
+          { "orientation", "horizontal" },
+          { "size", 3 },
+          { "children", { Window(widgetName, column, CellRole::Sagittal), Window(widgetName, column, CellRole::ThreeD) } }
+        }
+      } }
+    };
+  }
+
+  mitk::BaseRenderer* RendererOf(const QString& windowId)
+  {
+    return mitk::BaseRenderer::GetByName(windowId.toStdString());
+  }
+}
+
+QString mitk::LongiTrack::GetTrackingWindowId(const QString& widgetName, Column column, CellRole role)
+{
+  return widgetName + "__" + QString::fromStdString(LocalName(column, role));
+}
+
+nlohmann::json mitk::LongiTrack::CreateTrackingLayout(const std::string& widgetName)
+{
+  return {
+    { "version", "3.0" },
+    { "name", "LongiTrack tracking" },
+    { "groups", {
+      { "bl", { { "select_all", false }, { "name", "Baseline" } } },
+      { "fu", { { "select_all", false }, { "name", "Follow-up" } } },
+      { "axial", nlohmann::json::object() },
+      { "sagittal", nlohmann::json::object() },
+      { "3d", nlohmann::json::object() },
+      { "all2d", nlohmann::json::object() }
+    } },
+    { "root", {
+      { "type", "split" },
+      { "orientation", "horizontal" },
+      { "children", { ColumnSplit(widgetName, Column::Baseline), ColumnSplit(widgetName, Column::Followup) } }
+    } }
+  };
+}
+
+std::vector<mitk::LongiTrack::DisplayColumn> mitk::LongiTrack::GetTrackingColumns(const QString& widgetName, std::size_t pair)
+{
+  std::vector<DisplayColumn> columns;
+
+  for (const auto column : { Column::Baseline, Column::Followup })
+  {
+    DisplayColumn display;
+    display.Timepoint = Column::Baseline == column ? pair : pair + 1;
+    display.CrosshairWindowId = GetTrackingWindowId(widgetName, column, CellRole::Axial);
+    display.CentredWindowIds = { display.CrosshairWindowId, GetTrackingWindowId(widgetName, column, CellRole::Sagittal) };
+    display.WindowIds = { display.CrosshairWindowId, display.CentredWindowIds[1], GetTrackingWindowId(widgetName, column, CellRole::ThreeD) };
+    display.SelectionGroup = GroupOf(column);
+    columns.push_back(display);
+  }
+
+  return columns;
+}
+
+void mitk::LongiTrack::BindColumns(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns)
+{
+  std::vector<DataNode*> boundNodes;
+  for (std::size_t timepoint = 0; timepoint < aCase.GetNumberOfTimepoints(); ++timepoint)
+  {
+    boundNodes.push_back(aCase.GetImageNode(timepoint));
+    boundNodes.push_back(aCase.GetSegmentationNode(timepoint));
+  }
+
+  for (const auto& column : columns)
+    boundNodes.insert(boundNodes.end(), column.ExtraNodes.begin(), column.ExtraNodes.end());
+
+  for (const auto& column : columns)
+  {
+    std::set<const DataNode*> shown(column.ExtraNodes.begin(), column.ExtraNodes.end());
+    shown.insert(aCase.GetImageNode(column.Timepoint));
+    shown.insert(aCase.GetSegmentationNode(column.Timepoint));
+
+    for (const auto& windowId : column.WindowIds)
+    {
+      auto* renderer = RendererOf(windowId);
+      if (nullptr == renderer)
+        continue;
+
+      for (auto* node : boundNodes)
+        node->SetVisibility(shown.count(node) > 0, renderer);
+
+      RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
+    }
+
+    const auto groups = widget->GetSyncGroupInfos();
+    const bool hasGroup = std::any_of(groups.begin(), groups.end(),
+      [&column](const QmitkMxNMultiWidget::SyncGroupInfo& group) { return group.id == column.SelectionGroup; });
+
+    if (hasGroup)
+      widget->SetSyncGroupDisplayName(column.SelectionGroup, aCase.GetTimepointLabel(column.Timepoint));
+  }
+}
+
+void mitk::LongiTrack::ReinitColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column)
+{
+  for (const auto& windowId : column.WindowIds)
+  {
+    if (nullptr != RendererOf(windowId))
+      widget->ReinitSyncGroupGeometry(windowId);
+  }
+}
+
+void mitk::LongiTrack::JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column, const Point3D& point)
+{
+  auto* sender = RendererOf(column.CrosshairWindowId);
+  if (nullptr == sender)
+    return;
+
+  auto interactionEvent = InteractionEvent::New(sender);
+  widget->GetInteractionEventHandler()->InvokeEvent(DisplaySetCrosshairEvent(interactionEvent, point));
+
+  for (const auto& windowId : column.CentredWindowIds)
+  {
+    auto* renderer = RendererOf(windowId);
+    if (nullptr == renderer)
+      continue;
+
+    Point2D planePoint;
+    renderer->GetCurrentWorldPlaneGeometry()->Map(point, planePoint);
+    renderer->GetCameraController()->MoveCameraToPoint(planePoint);
+    RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
+  }
+}

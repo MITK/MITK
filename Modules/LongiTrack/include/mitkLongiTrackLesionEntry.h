@@ -1,0 +1,97 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#ifndef mitkLongiTrackLesionEntry_h
+#define mitkLongiTrackLesionEntry_h
+
+#include <mitkLongiTrackMaskTransfer.h>
+#include <mitkLongiTrackPointState.h>
+
+#include <mitkLabel.h>
+
+#include <optional>
+
+namespace mitk::LongiTrack
+{
+  /** \brief What a lesion's mask on a timepoint was computed from. Its presence means "segmented". */
+  struct MaskBasis
+  {
+    Point3D BaselinePoint;
+    Point3D FollowupPoint;
+
+    /** The mask right after the transfer; a mask that differs from it was edited by hand. */
+    MaskSnapshot Snapshot;
+  };
+
+  /** \brief A lesion's record on one timepoint. It lives on the lesion's label, so it is saved with the segmentation. */
+  struct MITKLONGITRACK_EXPORT LesionEntry
+  {
+    PointState State = PointState::Prompted;
+
+    /** The current point in world coordinates; absent while there is none. */
+    std::optional<Point3D> Point;
+
+    /** The backend's proposal in world coordinates. */
+    std::optional<Point3D> Proposal;
+
+    /** An earlier point of the lesion changed since this point was confirmed or proposed. */
+    bool PointStale = false;
+
+    /** A point this mask was computed from changed since. */
+    bool MaskStale = false;
+
+    /** A Prompted point the user unlocked and has not accepted again. */
+    bool Unlocked = false;
+
+    std::optional<MaskBasis> Basis;
+
+    /** Prompted and locked, or Accepted: the point counts for the chain. */
+    bool IsConfirmed() const;
+
+    /** Absent or NotAssessable: no later timepoint follows. */
+    bool EndsChain() const;
+  };
+
+  /** \brief Provenance of a lesion's mask beyond what DICOM SEG records. */
+  struct MaskProvenance
+  {
+    /** The model location without a version, or "backend default". */
+    std::string ModelLocation;
+
+    /** The location's version, or "backend default". */
+    std::string ModelVersion;
+
+    bool TestTimeAugmentation = false;
+  };
+
+  /** \brief Whether the label carries a LongiTrack record. */
+  MITKLONGITRACK_EXPORT bool HasLesionEntry(const Label* label);
+
+  /** \brief Reads the record from the label.
+   *  \throw mitk::LongiTrack::Exception if the label has none or it is malformed. */
+  MITKLONGITRACK_EXPORT LesionEntry ReadLesionEntry(const Label* label);
+
+  /** \brief Writes the record onto the label, removing properties of empty optionals. */
+  MITKLONGITRACK_EXPORT void WriteLesionEntry(const LesionEntry& entry, Label* label);
+
+  /** \brief Splits a model location "<location>@<version>" for the provenance record.
+   *
+   * An empty location is the backend default. A suffix counts as version only
+   * if it consists of digits and dots, as the backend parses it.
+   */
+  MITKLONGITRACK_EXPORT MaskProvenance MakeMaskProvenance(const std::string& modelLocation, bool testTimeAugmentation);
+
+  MITKLONGITRACK_EXPORT void WriteMaskProvenance(const MaskProvenance& provenance, Label* label);
+  MITKLONGITRACK_EXPORT std::optional<MaskProvenance> ReadMaskProvenance(const Label* label);
+}
+
+#endif

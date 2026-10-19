@@ -1,0 +1,374 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#include "QmitkTestQApplication.h"
+
+#include <mitkLongiTrackDisplay.h>
+#include <mitkLongiTrackPointSetInteraction.h>
+
+#include <QmitkMxNMultiWidget.h>
+#include <QmitkRenderWindow.h>
+#include <QmitkRenderWindowWidget.h>
+
+#include <mitkCameraController.h>
+#include <mitkImageGenerator.h>
+#include <mitkRenderingManager.h>
+#include <mitkStandaloneDataStorage.h>
+
+#include <mitkTestFixture.h>
+#include <mitkTestingMacros.h>
+
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+
+#include <fstream>
+
+namespace
+{
+  using mitk::LongiTrack::CellRole;
+  using mitk::LongiTrack::Column;
+
+  const QString WidgetName = "org.mitk.editors.longitrack";
+
+  void Pump(int milliseconds = 50)
+  {
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < milliseconds)
+      QApplication::processEvents(QEventLoop::AllEvents, 10);
+  }
+
+  mitk::DataNode::Pointer AddImage(mitk::DataStorage* storage, const std::string& name, double originZ)
+  {
+    auto image = mitk::ImageGenerator::GenerateGradientImage<short>(32, 32, 16, 1.0f, 1.0f, 2.0f);
+    mitk::Point3D origin;
+    origin[0] = 0.0;
+    origin[1] = 0.0;
+    origin[2] = originZ;
+    image->GetGeometry()->SetOrigin(origin);
+
+    auto node = mitk::DataNode::New();
+    node->SetName(name);
+    node->SetData(image);
+    storage->Add(node);
+    return node;
+  }
+
+  mitk::Point3D MakePoint(double x, double y, double z)
+  {
+    mitk::Point3D point;
+    point[0] = x;
+    point[1] = y;
+    point[2] = z;
+    return point;
+  }
+
+  bool IsVisibleIn(const mitk::DataNode* node, const QString& windowId)
+  {
+    bool visible = false;
+    node->GetBoolProperty("visible", visible, mitk::BaseRenderer::GetByName(windowId.toStdString()));
+    return visible;
+  }
+
+  /** Renderer-specific "visible" of every node in every cell of the widget. */
+  std::map<std::pair<std::string, const mitk::DataNode*>, std::optional<bool>> VisibilityState(
+    const QmitkMxNMultiWidget& widget, const mitk::DataStorage* storage)
+  {
+    std::map<std::pair<std::string, const mitk::DataNode*>, std::optional<bool>> state;
+    const auto nodes = storage->GetAll();
+
+    for (const auto& descriptor : widget.ListWindowDescriptors())
+    {
+      const auto rendererName = descriptor.id.toStdString();
+      for (const auto& node : *nodes)
+      {
+        std::optional<bool> visible;
+        if (node->PropertyIsOwned("visible", rendererName, false))
+        {
+          bool value = false;
+          node->GetBoolProperty("visible", value, mitk::BaseRenderer::GetByName(rendererName));
+          visible = value;
+        }
+        state[{ rendererName, node }] = visible;
+      }
+    }
+
+    return state;
+  }
+}
+
+/** The tracking editor's layout, its binding to the active pair, and the jump to a lesion. */
+class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
+{
+  CPPUNIT_TEST_SUITE(mitkLongiTrackDisplayTestSuite);
+  MITK_TEST(TrackingLayoutApplies);
+  MITK_TEST(DeclaredLayoutIsTheGeneratedOne);
+  MITK_TEST(BindingShowsEachColumnItsTimepoint);
+  MITK_TEST(PairSwitchFlipsTheBinding);
+  MITK_TEST(PointSetsAreShownOnlyInTheirColumn);
+  MITK_TEST(BindingLeavesGlobalPropertiesAndOtherEditorsAlone);
+  MITK_TEST(BindingMustBeRepeatedAfterApplyLayout);
+  MITK_TEST(BindingMustBeRepeatedForAReopenedEditor);
+  MITK_TEST(JumpSetsEachColumnToItsOwnPoint);
+  MITK_TEST(SelectionGroupsCarryTheTimepointLabel);
+  CPPUNIT_TEST_SUITE_END();
+
+  mitk::StandaloneDataStorage::Pointer m_Storage;
+  std::vector<mitk::DataNode::Pointer> m_ImageNodes;
+  mitk::DataNode::Pointer m_OtherNode;
+  std::unique_ptr<mitk::LongiTrack::Case> m_Case;
+  std::unique_ptr<QmitkMxNMultiWidget> m_Widget;
+
+  std::unique_ptr<QmitkMxNMultiWidget> MakeWidget(const QString& name, const nlohmann::json& layout) const
+  {
+    auto widget = std::make_unique<QmitkMxNMultiWidget>(nullptr, Qt::WindowFlags(), name);
+    widget->SetDataStorage(m_Storage);
+    widget->InitializeMultiWidget();
+    widget->ApplyLayout(layout);
+    widget->resize(800, 600);
+    widget->show();
+    Pump();
+    return widget;
+  }
+
+  void Bind(std::size_t pair, const std::vector<mitk::DataNode*>& baselineExtras = {}, const std::vector<mitk::DataNode*>& followupExtras = {})
+  {
+    auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, pair);
+    columns[0].ExtraNodes = baselineExtras;
+    columns[1].ExtraNodes = followupExtras;
+    mitk::LongiTrack::BindColumns(m_Widget.get(), *m_Case, columns);
+  }
+
+  void CheckColumnShows(Column column, std::size_t timepoint)
+  {
+    for (const auto role : { CellRole::Axial, CellRole::Sagittal, CellRole::ThreeD })
+    {
+      const auto id = mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, role);
+      for (std::size_t tp = 0; tp < m_Case->GetNumberOfTimepoints(); ++tp)
+      {
+        CPPUNIT_ASSERT_EQUAL_MESSAGE(id.toStdString() + " image of TP" + std::to_string(tp + 1),
+          tp == timepoint, IsVisibleIn(m_Case->GetImageNode(tp), id));
+        CPPUNIT_ASSERT_EQUAL_MESSAGE(id.toStdString() + " segmentation of TP" + std::to_string(tp + 1),
+          tp == timepoint, IsVisibleIn(m_Case->GetSegmentationNode(tp), id));
+      }
+      CPPUNIT_ASSERT_MESSAGE("unrelated data stays out of " + id.toStdString(), !IsVisibleIn(m_OtherNode, id));
+    }
+  }
+
+public:
+  void setUp() override
+  {
+    EnsureQApplication();
+    m_Storage = mitk::StandaloneDataStorage::New();
+    m_ImageNodes = { AddImage(m_Storage, "TP A", 0.0), AddImage(m_Storage, "TP B", 100.0), AddImage(m_Storage, "TP C", 200.0) };
+    m_OtherNode = AddImage(m_Storage, "unrelated", 0.0);
+    m_Case = mitk::LongiTrack::Case::Create(m_Storage, { m_ImageNodes[0], m_ImageNodes[1], m_ImageNodes[2] }, "patient");
+    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString()));
+  }
+
+  void tearDown() override
+  {
+    m_Widget.reset();
+    m_Case.reset();
+    m_OtherNode = nullptr;
+    m_ImageNodes.clear();
+    m_Storage = nullptr;
+  }
+
+  void TrackingLayoutApplies()
+  {
+    const auto descriptors = m_Widget->ListWindowDescriptors();
+    CPPUNIT_ASSERT_EQUAL(std::size_t(6), descriptors.size());
+
+    const std::vector<std::pair<QString, QString>> expected = {
+      { "bl_axial", "Baseline axial" }, { "bl_sagittal", "Baseline sagittal" }, { "bl_3d", "Baseline 3D" },
+      { "fu_axial", "Follow-up axial" }, { "fu_sagittal", "Follow-up sagittal" }, { "fu_3d", "Follow-up 3D" }
+    };
+
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+      CPPUNIT_ASSERT_EQUAL((WidgetName + "__" + expected[i].first).toStdString(), descriptors[i].id.toStdString());
+      CPPUNIT_ASSERT_EQUAL(expected[i].second.toStdString(), descriptors[i].displayName.toStdString());
+    }
+
+    const auto blAxial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::Axial);
+    const auto blSagittal = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::Sagittal);
+    const auto bl3d = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::ThreeD);
+    const auto fuAxial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Followup, CellRole::Axial);
+
+    CPPUNIT_ASSERT(QmitkMxNMultiWidget::RenderMode::ThreeD == m_Widget->GetRenderMode(bl3d));
+    CPPUNIT_ASSERT_EQUAL(std::string("bl"), m_Widget->GetSyncLink(blAxial, QmitkMxNSyncDimension::Crosshair).value().group);
+    CPPUNIT_ASSERT_EQUAL(std::string("bl"), m_Widget->GetSyncLink(blSagittal, QmitkMxNSyncDimension::Crosshair).value().group);
+    CPPUNIT_ASSERT_EQUAL(std::string("fu"), m_Widget->GetSyncLink(fuAxial, QmitkMxNSyncDimension::Crosshair).value().group);
+    CPPUNIT_ASSERT_EQUAL(std::string("axial"), m_Widget->GetSyncLink(fuAxial, QmitkMxNSyncDimension::Zoom).value().group);
+    CPPUNIT_ASSERT_EQUAL(std::string("all2d"), m_Widget->GetSyncLink(fuAxial, QmitkMxNSyncDimension::Windowing).value().group);
+    CPPUNIT_ASSERT(!m_Widget->GetSyncLink(blAxial, QmitkMxNSyncDimension::Pan).has_value());
+    CPPUNIT_ASSERT(!m_Widget->GetSyncLink(blAxial, QmitkMxNSyncDimension::Slice).has_value());
+  }
+
+  void DeclaredLayoutIsTheGeneratedOne()
+  {
+    CPPUNIT_ASSERT_MESSAGE("The test needs the plugin's resource directory as last argument", !globalCmdLineArgs.empty());
+    const QDir resources(QString::fromStdString(globalCmdLineArgs.back()));
+    QFile file(resources.filePath("LongiTrackTracking.json"));
+
+    const auto generated = mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString());
+    CPPUNIT_ASSERT_MESSAGE("Missing declared layout; it should be:\n" + generated.dump(2), file.open(QIODevice::ReadOnly));
+
+    const auto declared = nlohmann::json::parse(file.readAll().toStdString());
+    CPPUNIT_ASSERT_MESSAGE("The declared layout differs from the generated one:\n" + generated.dump(2), declared == generated);
+  }
+
+  void BindingShowsEachColumnItsTimepoint()
+  {
+    this->Bind(0);
+    this->CheckColumnShows(Column::Baseline, 0);
+    this->CheckColumnShows(Column::Followup, 1);
+  }
+
+  void PairSwitchFlipsTheBinding()
+  {
+    this->Bind(0);
+    this->Bind(1);
+    this->CheckColumnShows(Column::Baseline, 1);
+    this->CheckColumnShows(Column::Followup, 2);
+  }
+
+  void PointSetsAreShownOnlyInTheirColumn()
+  {
+    mitk::LongiTrack::PointSetInteraction points(m_Case.get());
+    this->Bind(0, points.GetNodes(Column::Baseline), points.GetNodes(Column::Followup));
+
+    for (const auto role : { CellRole::Axial, CellRole::Sagittal })
+    {
+      const auto bl = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, role);
+      const auto fu = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Followup, role);
+
+      for (auto* node : points.GetNodes(Column::Baseline))
+      {
+        CPPUNIT_ASSERT(IsVisibleIn(node, bl));
+        CPPUNIT_ASSERT(!IsVisibleIn(node, fu));
+      }
+      for (auto* node : points.GetNodes(Column::Followup))
+      {
+        CPPUNIT_ASSERT(!IsVisibleIn(node, bl));
+        CPPUNIT_ASSERT(IsVisibleIn(node, fu));
+      }
+    }
+
+    for (auto* node : points.GetNodes(Column::Baseline))
+    {
+      bool visible = true;
+      CPPUNIT_ASSERT(node->GetBoolProperty("visible", visible) && !visible);
+    }
+  }
+
+  void BindingLeavesGlobalPropertiesAndOtherEditorsAlone()
+  {
+    const auto stock = this->MakeWidget("mxn", {
+      { "version", "3.0" },
+      { "root", { { "type", "split" }, { "orientation", "horizontal" }, { "children", {
+        { { "type", "window" }, { "id", "mxn__left" }, { "view_direction", "axial" }, { "links", { { "selection", "main" } } } },
+        { { "type", "window" }, { "id", "mxn__right" }, { "view_direction", "sagittal" }, { "links", { { "selection", "main" } } } }
+      } } } }
+    });
+
+    std::map<const mitk::DataNode*, bool> globalVisible;
+    for (const auto* node : m_Case->GetNodes())
+    {
+      bool visible = false;
+      node->GetBoolProperty("visible", visible);
+      globalVisible[node] = visible;
+    }
+    const auto stockBefore = VisibilityState(*stock, m_Storage);
+
+    this->Bind(0);
+    this->Bind(1);
+
+    for (const auto* node : m_Case->GetNodes())
+    {
+      bool visible = false;
+      node->GetBoolProperty("visible", visible);
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("global visibility of " + node->GetName(), globalVisible[node], visible);
+    }
+    CPPUNIT_ASSERT_MESSAGE("the stock editor's cells are untouched", stockBefore == VisibilityState(*stock, m_Storage));
+  }
+
+  void BindingMustBeRepeatedAfterApplyLayout()
+  {
+    this->Bind(0);
+    m_Widget->ApplyLayout(mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString()));
+    Pump();
+
+    const auto blAxial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::Axial);
+    CPPUNIT_ASSERT_MESSAGE("rebuilt cells forget the binding", !IsVisibleIn(m_Case->GetImageNode(0), blAxial));
+
+    this->Bind(0);
+    this->CheckColumnShows(Column::Baseline, 0);
+    this->CheckColumnShows(Column::Followup, 1);
+  }
+
+  void BindingMustBeRepeatedForAReopenedEditor()
+  {
+    this->Bind(0);
+    m_Widget.reset();
+    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString()));
+
+    this->Bind(0);
+    this->CheckColumnShows(Column::Baseline, 0);
+    this->CheckColumnShows(Column::Followup, 1);
+  }
+
+  void JumpSetsEachColumnToItsOwnPoint()
+  {
+    this->Bind(0);
+    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0);
+    for (const auto& column : columns)
+      mitk::LongiTrack::ReinitColumn(m_Widget.get(), column);
+    Pump();
+
+    // One lesion, at a different place on each timepoint.
+    const std::array<mitk::Point3D, 2> points = { MakePoint(10.0, 20.0, 8.0), MakePoint(14.0, 9.0, 118.0) };
+
+    for (std::size_t i = 0; i < 2; ++i)
+      mitk::LongiTrack::JumpColumn(m_Widget.get(), columns[i], points[i]);
+    Pump();
+
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+      for (const auto& windowId : columns[i].CentredWindowIds)
+      {
+        auto* renderer = mitk::BaseRenderer::GetByName(windowId.toStdString());
+        const auto* plane = renderer->GetCurrentWorldPlaneGeometry();
+        CPPUNIT_ASSERT_MESSAGE(windowId.toStdString() + " shows the plane through the point", plane->Distance(points[i]) < 1.01);
+
+        const auto crosshair = m_Widget->GetSelectedPosition(windowId);
+        CPPUNIT_ASSERT_MESSAGE(windowId.toStdString() + " has its crosshair on the point", crosshair.EuclideanDistanceTo(points[i]) < 1.01);
+
+        mitk::Point2D expected;
+        plane->Map(points[i], expected);
+        const auto camera = renderer->GetCameraController()->GetCameraPositionOnPlane();
+        CPPUNIT_ASSERT_MESSAGE(windowId.toStdString() + " is centred on the point", expected.EuclideanDistanceTo(camera) < 1e-3);
+      }
+    }
+  }
+
+  void SelectionGroupsCarryTheTimepointLabel()
+  {
+    this->Bind(1);
+    CPPUNIT_ASSERT_EQUAL(std::string("TP2 (TP B)"), m_Widget->GetSyncGroupDisplayName("bl"));
+    CPPUNIT_ASSERT_EQUAL(std::string("TP3 (TP C)"), m_Widget->GetSyncGroupDisplayName("fu"));
+  }
+};
+
+MITK_TEST_SUITE_REGISTRATION(mitkLongiTrackDisplay)

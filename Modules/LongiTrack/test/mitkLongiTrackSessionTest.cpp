@@ -1,0 +1,371 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#include "mitkLongiTrackStubBackend.h"
+
+#include <mitkLongiTrackSession.h>
+
+#include <mitkImagePixelReadAccessor.h>
+#include <mitkStandaloneDataStorage.h>
+
+#include <mitkTestFixture.h>
+#include <mitkTestingMacros.h>
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QTimer>
+
+namespace
+{
+  using mitk::LongiTrack::Case;
+  using mitk::LongiTrack::PointState;
+  using mitk::LongiTrack::Session;
+  using mitk::LongiTrack::Test::StubBackend;
+  using namespace std::chrono_literals;
+
+  constexpr unsigned int SizeX = 12;
+  constexpr unsigned int SizeY = 10;
+  constexpr unsigned int SizeZ = 8;
+
+  mitk::DataNode::Pointer AddImage(mitk::DataStorage* storage, const std::string& name, double originZ)
+  {
+    auto image = mitk::Image::New();
+    unsigned int dim[3] = { SizeX, SizeY, SizeZ };
+    image->Initialize(mitk::MakeScalarPixelType<short>(), 3, dim);
+
+    {
+      mitk::ImageWriteAccessor accessor(image);
+      std::fill_n(static_cast<short*>(accessor.GetData()), SizeX * SizeY * SizeZ, short(0));
+    }
+
+    mitk::Point3D origin;
+    origin[0] = 1.0;
+    origin[1] = 2.0;
+    origin[2] = originZ;
+    image->GetGeometry()->SetOrigin(origin);
+
+    auto node = mitk::DataNode::New();
+    node->SetName(name);
+    node->SetData(image);
+    storage->Add(node);
+    return node;
+  }
+
+  mitk::Point3D MakePoint(double x, double y, double z)
+  {
+    mitk::Point3D point;
+    point[0] = x;
+    point[1] = y;
+    point[2] = z;
+    return point;
+  }
+
+  /** Processes events until the session is idle; false on timeout. */
+  bool WaitUntilIdle(Session* session, int timeoutMs = 10000)
+  {
+    if (!session->IsBusy())
+      return true;
+
+    QEventLoop loop;
+    QObject::connect(session, &Session::BusyChanged, &loop, [&loop](bool busy) { if (!busy) loop.quit(); });
+    QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
+    loop.exec();
+    return !session->IsBusy();
+  }
+
+  mitk::Label::PixelType VoxelAt(const mitk::MultiLabelSegmentation* segmentation, unsigned int x, unsigned int y, unsigned int z)
+  {
+    mitk::ImagePixelReadAccessor<mitk::Label::PixelType, 3> accessor(segmentation->GetGroupImage(0));
+    itk::Index<3> index = { { static_cast<itk::IndexValueType>(x), static_cast<itk::IndexValueType>(y), static_cast<itk::IndexValueType>(z) } };
+    return accessor.GetPixelByIndex(index);
+  }
+}
+
+/** Backend calls run off the UI thread, and the case does not change while one runs. */
+class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
+{
+  CPPUNIT_TEST_SUITE(mitkLongiTrackSessionTestSuite);
+  MITK_TEST(PropagateConvertsThroughTheScanFiles);
+  MITK_TEST(QualityMapsToBackendParameters);
+  MITK_TEST(SegmentSendsSegmentBaselineAndTransfersMasks);
+  MITK_TEST(CaseRefusesChangesDuringACall);
+  MITK_TEST(CancelEndsTheBusyStateQuickly);
+  MITK_TEST(SegmentationAppliesMasksComputedBeforeCancel);
+  MITK_TEST(NodeRemovedDuringACallDiscardsTheResult);
+  MITK_TEST(NodeRemovedWhileIdleClosesTheSession);
+  MITK_TEST(PairSwitchReleasesScansThatLeave);
+  MITK_TEST(ProgressIsForwarded);
+  MITK_TEST(CallsNeedABackend);
+  CPPUNIT_TEST_SUITE_END();
+
+  QCoreApplication* m_App = nullptr;
+  mitk::StandaloneDataStorage::Pointer m_Storage;
+  std::vector<mitk::DataNode::Pointer> m_ImageNodes;
+  std::shared_ptr<StubBackend> m_Backend;
+  std::unique_ptr<Session> m_Session;
+
+  Case* GetCase() const
+  {
+    return m_Session->GetCase();
+  }
+
+  mitk::LongiTrack::LesionUID PromptProposeAccept(std::size_t pair, const mitk::Point3D& point)
+  {
+    const auto lesion = this->GetCase()->Prompt(pair, point);
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    this->GetCase()->Accept(lesion, pair + 1);
+    return lesion;
+  }
+
+public:
+  void setUp() override
+  {
+    int argc = 0;
+    m_App = new QCoreApplication(argc, nullptr);
+
+    m_Storage = mitk::StandaloneDataStorage::New();
+    m_ImageNodes = { AddImage(m_Storage, "TP A", 0.0), AddImage(m_Storage, "TP B", 10.0), AddImage(m_Storage, "TP C", 20.0) };
+    m_Session = std::make_unique<Session>(Case::Create(m_Storage, { m_ImageNodes[0], m_ImageNodes[1], m_ImageNodes[2] }, "patient"));
+    m_Backend = std::make_shared<StubBackend>();
+    m_Session->SetBackend(m_Backend);
+  }
+
+  void tearDown() override
+  {
+    m_Session.reset();
+    m_Backend.reset();
+    m_ImageNodes.clear();
+    m_Storage = nullptr;
+    delete m_App;
+    m_App = nullptr;
+  }
+
+  void PropagateConvertsThroughTheScanFiles()
+  {
+    const auto lesion = this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(m_Session->IsBusy());
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    const auto prepare = m_Backend->GetCalls("PrepareScans");
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), prepare.size());
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), prepare.front().Scans.size());
+
+    const auto propagate = m_Backend->GetCalls("Propagate");
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), propagate.size());
+    CPPUNIT_ASSERT(prepare.front().Scans == propagate.front().Scans);
+    const mitk::LongiTrack::ScanShape shape = { SizeZ, SizeY, SizeX };
+    CPPUNIT_ASSERT(shape == propagate.front().Shape);
+
+    // World (4,5,3) is voxel (x,y,z) = (3,3,3) of the first timepoint, sent as (z,y,x).
+    const auto& sent = propagate.front().Points.front();
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(3.0, sent[0], 1e-4);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(3.0, sent[1], 1e-4);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(3.0, sent[2], 1e-4);
+
+    // The same voxel on the follow-up lies 10 mm further in z.
+    const auto entry = this->GetCase()->GetEntry(lesion, 1).value();
+    CPPUNIT_ASSERT(PointState::Proposed == entry.State);
+    CPPUNIT_ASSERT(MakePoint(4, 5, 13).EuclideanDistanceTo(entry.Proposal.value()) < 1e-3);
+  }
+
+  void QualityMapsToBackendParameters()
+  {
+    m_Session->SetQuality(mitk::LongiTrack::Quality::Fastest);
+    const auto lesion = this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    CPPUNIT_ASSERT(!m_Backend->GetCalls("Propagate").back().RefinementSteps.has_value());
+    CPPUNIT_ASSERT(m_Backend->GetCalls("Track").back().DisableTestTimeAugmentation);
+    CPPUNIT_ASSERT(!mitk::LongiTrack::ReadMaskProvenance(this->GetCase()->GetSegmentation(1)->GetLabel(1)).value().TestTimeAugmentation);
+
+    m_Session->SetQuality(mitk::LongiTrack::Quality::Balanced);
+    this->GetCase()->Unlock(lesion, 0);
+    this->GetCase()->Accept(lesion, 0);
+    m_Session->Repropagate(lesion);
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    CPPUNIT_ASSERT_EQUAL(10u, m_Backend->GetCalls("Propagate").back().RefinementSteps.value());
+
+    this->GetCase()->Accept(lesion, 1);
+    m_Session->Segment({ this->GetCase()->GetResegmentationRequest(lesion, 0) });
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    CPPUNIT_ASSERT(!m_Backend->GetCalls("Track").back().DisableTestTimeAugmentation);
+  }
+
+  void SegmentSendsSegmentBaselineAndTransfersMasks()
+  {
+    const auto lesion = this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    auto tracks = m_Backend->GetCalls("Track");
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), tracks.size());
+    CPPUNIT_ASSERT_MESSAGE("the first pair segments the lesion's start", tracks.back().SegmentBaseline);
+
+    // The stub's box covers voxels 2..4 around (3,3,3) on both timepoints.
+    for (std::size_t tp = 0; tp < 2; ++tp)
+    {
+      CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(1), VoxelAt(this->GetCase()->GetSegmentation(tp), 3, 3, 3));
+      CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(1), VoxelAt(this->GetCase()->GetSegmentation(tp), 2, 4, 2));
+      CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(0), VoxelAt(this->GetCase()->GetSegmentation(tp), 5, 3, 3));
+      CPPUNIT_ASSERT_EQUAL(27ull, this->GetCase()->GetEntry(lesion, tp)->Basis.value().Snapshot.Voxels);
+    }
+
+    m_Session->SetActivePair(1);
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    this->GetCase()->ApplyPropagation(1, { { lesion, MakePoint(4, 5, 23) } });
+    this->GetCase()->Accept(lesion, 2);
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(1));
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    tracks = m_Backend->GetCalls("Track");
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), tracks.size());
+    CPPUNIT_ASSERT_MESSAGE("a continuing lesion is segmented on the follow-up only", !tracks.back().SegmentBaseline);
+  }
+
+  void CaseRefusesChangesDuringACall()
+  {
+    const auto lesion = this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Backend->AddDelay("Propagate", 5000ms);
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(m_Session->IsBusy());
+
+    CPPUNIT_ASSERT_THROW(this->GetCase()->Prompt(0, MakePoint(2, 2, 2)), mitk::LongiTrack::CaseBusyException);
+    CPPUNIT_ASSERT_THROW(this->GetCase()->DeleteLesion(lesion), mitk::LongiTrack::CaseBusyException);
+    CPPUNIT_ASSERT_THROW(this->GetCase()->Unlock(lesion, 0), mitk::LongiTrack::CaseBusyException);
+    CPPUNIT_ASSERT_THROW(m_Session->SetActivePair(1), mitk::LongiTrack::CaseBusyException);
+    CPPUNIT_ASSERT_THROW(m_Session->Propagate(), mitk::LongiTrack::CaseBusyException);
+    CPPUNIT_ASSERT_NO_THROW(this->GetCase()->GetLesions());
+
+    m_Session->Cancel();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    CPPUNIT_ASSERT_NO_THROW(this->GetCase()->Unlock(lesion, 0));
+  }
+
+  void CancelEndsTheBusyStateQuickly()
+  {
+    const auto lesion = this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Backend->AddDelay("Propagate", 30000ms);
+    m_Session->Propagate();
+
+    // Let the call reach the backend before cancelling it.
+    QElapsedTimer started;
+    started.start();
+    while (m_Backend->GetCalls("Propagate").empty() && started.elapsed() < 5000)
+      m_App->processEvents(QEventLoop::AllEvents, 10);
+
+    QElapsedTimer timer;
+    timer.start();
+    m_Session->Cancel();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get(), 5000));
+    CPPUNIT_ASSERT_MESSAGE("the busy state ends within 1 s of Cancel", timer.elapsed() < 1000);
+
+    CPPUNIT_ASSERT_MESSAGE("a cancelled propagation proposes nothing", !this->GetCase()->GetEntry(lesion, 1).has_value());
+  }
+
+  void SegmentationAppliesMasksComputedBeforeCancel()
+  {
+    const auto first = this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    const auto second = this->PromptProposeAccept(0, MakePoint(9, 8, 6));
+
+    m_Backend->AddDelay("Track", 0ms);
+    m_Backend->AddDelay("Track", 30000ms);
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
+
+    QElapsedTimer started;
+    started.start();
+    while (m_Backend->GetCalls("Track").size() < 2 && started.elapsed() < 5000)
+      m_App->processEvents(QEventLoop::AllEvents, 10);
+
+    m_Session->Cancel();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    CPPUNIT_ASSERT(this->GetCase()->GetEntry(first, 1)->Basis.has_value());
+    CPPUNIT_ASSERT(!this->GetCase()->GetEntry(second, 1)->Basis.has_value());
+  }
+
+  void NodeRemovedDuringACallDiscardsTheResult()
+  {
+    const auto lesion = this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    QString closedReason;
+    QObject::connect(m_Session.get(), &Session::Closed, [&closedReason](const QString& reason) { closedReason = reason; });
+
+    m_Backend->AddDelay("Propagate", 500ms);
+    m_Session->Propagate();
+    m_Storage->Remove(this->GetCase()->GetSegmentationNode(2));
+    CPPUNIT_ASSERT_MESSAGE("the session stays open until the call returns", !m_Session->IsClosed());
+
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    CPPUNIT_ASSERT(m_Session->IsClosed());
+    CPPUNIT_ASSERT(closedReason.contains("removed"));
+    CPPUNIT_ASSERT_MESSAGE("the result was discarded", !this->GetCase()->GetEntry(lesion, 1).has_value());
+    CPPUNIT_ASSERT_THROW(m_Session->Propagate(), mitk::LongiTrack::Exception);
+  }
+
+  void NodeRemovedWhileIdleClosesTheSession()
+  {
+    bool closed = false;
+    QObject::connect(m_Session.get(), &Session::Closed, [&closed]() { closed = true; });
+
+    m_Storage->Remove(m_ImageNodes[1]);
+    CPPUNIT_ASSERT(closed);
+    CPPUNIT_ASSERT(m_Session->IsClosed());
+
+    CPPUNIT_ASSERT_NO_THROW(m_Storage->Remove(m_ImageNodes[0]));
+  }
+
+  void PairSwitchReleasesScansThatLeave()
+  {
+    this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    const auto pair0Scans = m_Backend->GetCalls("PrepareScans").front().Scans;
+
+    m_Session->SetActivePair(1);
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    const auto releases = m_Backend->GetCalls("ReleaseScan");
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), releases.size());
+    CPPUNIT_ASSERT_MESSAGE("the first timepoint leaves the pair", pair0Scans[0] == releases.front().Scans.front());
+
+    m_Session->SetActivePair(1);
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Backend->GetCalls("ReleaseScan").size());
+  }
+
+  void ProgressIsForwarded()
+  {
+    QStringList messages;
+    QObject::connect(m_Session.get(), &Session::Progress, [&messages](const QString& message) { messages << message; });
+
+    m_Backend->SetProgressMessage("Registering...");
+    this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    CPPUNIT_ASSERT(messages.contains("Registering..."));
+  }
+
+  void CallsNeedABackend()
+  {
+    m_Session->SetBackend(nullptr);
+    this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    CPPUNIT_ASSERT_THROW(m_Session->Propagate(), mitk::LongiTrack::Exception);
+    CPPUNIT_ASSERT_NO_THROW(m_Session->SetActivePair(1));
+    CPPUNIT_ASSERT(!m_Session->IsBusy());
+  }
+};
+
+MITK_TEST_SUITE_REGISTRATION(mitkLongiTrackSession)

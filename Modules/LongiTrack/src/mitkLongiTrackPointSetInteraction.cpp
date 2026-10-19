@@ -1,0 +1,409 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#include <mitkLongiTrackPointSetInteraction.h>
+
+#include <mitkLongiTrackExceptions.h>
+
+#include <mitkRenderingManager.h>
+#include <mitkStringProperty.h>
+
+#include <itkCommand.h>
+
+#include <usGetModuleContext.h>
+#include <usModuleContext.h>
+
+namespace
+{
+  using mitk::LongiTrack::Column;
+
+  std::size_t IndexOf(Column column)
+  {
+    return Column::Baseline == column ? 0 : 1;
+  }
+
+  using PointMap = std::map<mitk::PointSet::PointIdentifier, mitk::Point3D>;
+
+  PointMap PointsOf(mitk::PointSet* pointSet)
+  {
+    PointMap points;
+    for (auto iter = pointSet->Begin(); iter != pointSet->End(); ++iter)
+      points[iter->Index()] = iter->Value();
+
+    return points;
+  }
+
+  bool SamePoints(const PointMap& a, const PointMap& b)
+  {
+    if (a.size() != b.size())
+      return false;
+
+    for (const auto& [id, point] : a)
+    {
+      const auto iter = b.find(id);
+      if (b.end() == iter || point != iter->second)
+        return false;
+    }
+
+    return true;
+  }
+
+  void SetPoints(mitk::DataNode* node, const PointMap& points, std::optional<unsigned int> selected)
+  {
+    auto* pointSet = static_cast<mitk::PointSet*>(node->GetData());
+
+    if (!SamePoints(PointsOf(pointSet), points))
+    {
+      pointSet->Clear();
+      for (const auto& [id, point] : points)
+        pointSet->InsertPoint(id, point);
+    }
+
+    for (auto iter = pointSet->Begin(); iter != pointSet->End(); ++iter)
+    {
+      const bool select = selected.has_value() && iter->Index() == *selected;
+      if (pointSet->GetSelectInfo(iter->Index()) != select)
+        pointSet->SetSelectInfo(iter->Index(), select);
+    }
+
+    // The 2D mapper appends a point's id to the label only when the set holds
+    // several points; a single point needs the full name.
+    const std::string label = 1 == points.size() ? "L" + std::to_string(points.begin()->first) : "L";
+    node->SetProperty("label", mitk::StringProperty::New(label));
+  }
+
+  /** Forwards every point set event of one column. */
+  class PointSetObserver : public itk::Command
+  {
+  public:
+    mitkClassMacroItkParent(PointSetObserver, itk::Command);
+    itkFactorylessNewMacro(Self);
+
+    std::function<void(const itk::EventObject&)> Callback;
+
+    void Execute(itk::Object*, const itk::EventObject& event) override
+    {
+      if (Callback)
+        Callback(event);
+    }
+
+    void Execute(const itk::Object*, const itk::EventObject& event) override
+    {
+      if (Callback)
+        Callback(event);
+    }
+  };
+}
+
+mitk::LongiTrack::PointSetInteraction::PointSetInteraction(Case* aCase, QObject* parent)
+  : QObject(parent),
+    m_Case(aCase)
+{
+  if (nullptr == m_Case)
+    mitkThrowException(Exception) << "Point set interaction needs a case.";
+
+  this->CreateColumn(Column::Baseline);
+  this->CreateColumn(Column::Followup);
+  this->ConfigureInteractors();
+
+  connect(m_Case, &Case::Changed, this, &PointSetInteraction::Update);
+  this->Update();
+}
+
+mitk::LongiTrack::PointSetInteraction::~PointSetInteraction()
+{
+  for (auto& column : m_Columns)
+  {
+    auto* pointSet = static_cast<PointSet*>(column.Editable->GetData());
+    pointSet->RemoveObserver(column.Observer);
+
+    column.Editable->SetDataInteractor(nullptr);
+
+    auto* storage = m_Case->GetDataStorage();
+    storage->Remove(column.Confirmed);
+    storage->Remove(column.Editable);
+  }
+}
+
+void mitk::LongiTrack::PointSetInteraction::CreateColumn(Column column)
+{
+  const std::string columnName = Column::Baseline == column ? "baseline" : "follow-up";
+
+  const auto makeNode = [this](const std::string& name, float r, float g, float b)
+    {
+      auto node = DataNode::New();
+      node->SetName(name);
+      node->SetData(PointSet::New());
+      node->SetBoolProperty("helper object", true);
+      node->SetVisibility(false);
+      node->SetColor(r, g, b);
+      node->SetFloatProperty("pointsize", 4.0f);
+      m_Case->GetDataStorage()->Add(node);
+      return node;
+    };
+
+  auto& sets = m_Columns[IndexOf(column)];
+  sets.Confirmed = makeNode("LongiTrack " + columnName + " points (confirmed)", 1.0f, 1.0f, 0.0f);
+  sets.Editable = makeNode("LongiTrack " + columnName + " points (editable)", 0.0f, 1.0f, 1.0f);
+
+  sets.Interactor = PointSetDataInteractor::New();
+  sets.Interactor->LoadStateMachine("PointSet.xml");
+  sets.Interactor->EnableRemoval(false);
+  sets.Interactor->SetDataNode(sets.Editable);
+
+  auto observer = PointSetObserver::New();
+  observer->Callback = [this, column](const itk::EventObject& event)
+    {
+      if (m_Updating)
+        return;
+
+      if (nullptr != dynamic_cast<const PointSetAddEvent*>(&event))
+        this->OnPointAdded(column);
+      else if (nullptr != dynamic_cast<const PointSetMoveEvent*>(&event))
+        this->OnPointMoved(column);
+    };
+
+  sets.Observer = static_cast<PointSet*>(sets.Editable->GetData())->AddObserver(PointSetEvent(), observer);
+}
+
+void mitk::LongiTrack::PointSetInteraction::ConfigureInteractors()
+{
+  auto* module = us::GetModuleContext()->GetModule();
+
+  for (const auto column : { Column::Baseline, Column::Followup })
+  {
+    const bool adds = (Mode::Prompt == m_Mode && Column::Baseline == column) || (Mode::Place == m_Mode && Column::Followup == column);
+    m_Columns[IndexOf(column)].Interactor->SetEventConfig(adds ? "LongiTrackPointSetAdd.xml" : "LongiTrackPointSetMove.xml", module);
+  }
+}
+
+std::size_t mitk::LongiTrack::PointSetInteraction::GetPair() const
+{
+  return m_Pair;
+}
+
+void mitk::LongiTrack::PointSetInteraction::SetPair(std::size_t pair)
+{
+  if (pair >= m_Case->GetNumberOfPairs())
+    mitkThrowException(Exception) << "The case has no pair " << pair << ".";
+
+  m_Pair = pair;
+  this->SetMode(Mode::None);
+  this->Update();
+}
+
+std::optional<mitk::LongiTrack::LesionUID> mitk::LongiTrack::PointSetInteraction::GetFocusedLesion() const
+{
+  return m_FocusedLesion;
+}
+
+void mitk::LongiTrack::PointSetInteraction::SetFocusedLesion(const std::optional<LesionUID>& lesion)
+{
+  m_FocusedLesion = lesion;
+
+  if (Mode::Place == m_Mode)
+    this->SetMode(Mode::None);
+
+  this->Update();
+}
+
+mitk::LongiTrack::PointSetInteraction::Mode mitk::LongiTrack::PointSetInteraction::GetMode() const
+{
+  return m_Mode;
+}
+
+void mitk::LongiTrack::PointSetInteraction::SetMode(Mode mode)
+{
+  if (mode == m_Mode)
+    return;
+
+  if (Mode::Place == mode)
+  {
+    const auto entry = m_FocusedLesion.has_value() ? m_Case->GetEntry(*m_FocusedLesion, m_Pair + 1) : std::nullopt;
+    if (!entry.has_value() || PointState::NoProposal != entry->State)
+      mitkThrowException(InvalidActionException) << "Place needs a focused lesion without proposal on the follow-up.";
+  }
+
+  m_Mode = mode;
+
+  if (Mode::None == mode)
+  {
+    m_Claim.Reset();
+  }
+  else if (!m_Claim.IsActive())
+  {
+    m_Claim = ExclusiveInteraction::Acquire([this]()
+      {
+        // Another tool was armed: give the slot up and leave the mode.
+        m_Claim.Reset();
+        QMetaObject::invokeMethod(this, [this]() { this->SetMode(Mode::None); }, Qt::QueuedConnection);
+        return true;
+      });
+  }
+
+  this->ConfigureInteractors();
+  emit ModeChanged(m_Mode);
+}
+
+std::vector<mitk::DataNode*> mitk::LongiTrack::PointSetInteraction::GetNodes(Column column) const
+{
+  const auto& sets = m_Columns[IndexOf(column)];
+  return { sets.Confirmed, sets.Editable };
+}
+
+void mitk::LongiTrack::PointSetInteraction::Update()
+{
+  if (m_Pair >= m_Case->GetNumberOfPairs())
+    return;
+
+  m_Updating = true;
+
+  for (const auto column : { Column::Baseline, Column::Followup })
+  {
+    const auto timepoint = this->TimepointOf(column);
+    PointMap confirmed;
+    PointMap editable;
+    std::optional<unsigned int> focused;
+
+    for (const auto& lesion : m_Case->GetLesions())
+    {
+      const auto entry = m_Case->GetEntry(lesion, timepoint);
+      if (!entry.has_value() || !entry->Point.has_value())
+        continue;
+
+      const auto number = m_Case->GetLesionNumber(lesion);
+      if (entry->IsConfirmed())
+        confirmed[number] = *entry->Point;
+      else
+        editable[number] = *entry->Point;
+
+      if (m_FocusedLesion == lesion)
+        focused = number;
+    }
+
+    const auto& sets = m_Columns[IndexOf(column)];
+    SetPoints(sets.Confirmed, confirmed, focused);
+    SetPoints(sets.Editable, editable, focused);
+  }
+
+  m_Updating = false;
+  RenderingManager::GetInstance()->RequestUpdateAll();
+}
+
+void mitk::LongiTrack::PointSetInteraction::OnPointAdded(Column column)
+{
+  auto* pointSet = static_cast<PointSet*>(m_Columns[IndexOf(column)].Editable->GetData());
+
+  // Lesion numbers start at 1 and every point of the set is a lesion's, so
+  // the interactor's new point is the one whose id is no lesion of this set.
+  std::optional<Point3D> added;
+  for (auto iter = pointSet->Begin(); iter != pointSet->End(); ++iter)
+  {
+    const auto lesion = this->LesionOfNumber(static_cast<unsigned int>(iter->Index()));
+    const auto entry = lesion.has_value() ? m_Case->GetEntry(*lesion, this->TimepointOf(column)) : std::nullopt;
+
+    if (!entry.has_value() || !entry->Point.has_value() || entry->IsConfirmed())
+      added = iter->Value();
+  }
+
+  if (!added.has_value())
+    return;
+
+  // Changing the case rebuilds this point set, which must not happen while
+  // the interactor is still inside its add action.
+  QMetaObject::invokeMethod(this, [this, column, point = *added]()
+    {
+      try
+      {
+        if (Column::Baseline == column && Mode::Prompt == m_Mode)
+        {
+          const auto lesion = m_Case->Prompt(m_Pair, point);
+          emit LesionPrompted(QString::fromStdString(lesion));
+          return;
+        }
+
+        if (Column::Followup == column && Mode::Place == m_Mode && m_FocusedLesion.has_value())
+        {
+          m_Case->Place(*m_FocusedLesion, m_Pair + 1, point);
+          this->SetMode(Mode::None);
+          return;
+        }
+      }
+      catch (const Exception& e)
+      {
+        emit ActionFailed(QString::fromStdString(e.GetDescription()));
+      }
+
+      this->Update();
+    }, Qt::QueuedConnection);
+}
+
+void mitk::LongiTrack::PointSetInteraction::OnPointMoved(Column column)
+{
+  auto* pointSet = static_cast<PointSet*>(m_Columns[IndexOf(column)].Editable->GetData());
+
+  for (auto iter = pointSet->Begin(); iter != pointSet->End(); ++iter)
+    m_PendingMoves[{ column, static_cast<unsigned int>(iter->Index()) }] = iter->Value();
+
+  // A drag moves the point many times; the case takes the newest position once per event loop pass.
+  if (!m_FlushScheduled)
+  {
+    m_FlushScheduled = true;
+    QMetaObject::invokeMethod(this, [this]() { this->FlushMoves(); }, Qt::QueuedConnection);
+  }
+}
+
+void mitk::LongiTrack::PointSetInteraction::FlushMoves()
+{
+  m_FlushScheduled = false;
+  auto moves = std::move(m_PendingMoves);
+  m_PendingMoves.clear();
+
+  for (const auto& [key, point] : moves)
+  {
+    const auto& [column, number] = key;
+    const auto lesion = this->LesionOfNumber(number);
+    if (!lesion.has_value())
+      continue;
+
+    const auto timepoint = this->TimepointOf(column);
+    const auto entry = m_Case->GetEntry(*lesion, timepoint);
+    if (!entry.has_value() || !entry->Point.has_value() || *entry->Point == point)
+      continue;
+
+    try
+    {
+      m_Case->MovePoint(*lesion, timepoint, point);
+    }
+    catch (const Exception& e)
+    {
+      emit ActionFailed(QString::fromStdString(e.GetDescription()));
+      this->Update();
+    }
+  }
+}
+
+std::size_t mitk::LongiTrack::PointSetInteraction::TimepointOf(Column column) const
+{
+  return Column::Baseline == column ? m_Pair : m_Pair + 1;
+}
+
+std::optional<mitk::LongiTrack::LesionUID> mitk::LongiTrack::PointSetInteraction::LesionOfNumber(unsigned int number) const
+{
+  for (const auto& lesion : m_Case->GetLesions())
+  {
+    if (m_Case->GetLesionNumber(lesion) == number)
+      return lesion;
+  }
+
+  return std::nullopt;
+}

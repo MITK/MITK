@@ -1,0 +1,286 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#ifndef mitkLongiTrackCase_h
+#define mitkLongiTrackCase_h
+
+#include <mitkLongiTrackLesionEntry.h>
+#include <mitkLongiTrackScanFile.h>
+
+#include <mitkDataStorage.h>
+#include <mitkLabelSetImage.h>
+#include <mitkSegmentationTaskList.h>
+
+#include <QObject>
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace mitk::LongiTrack
+{
+  /** \brief Identifies a lesion on every timepoint: its DICOM Tracking UID. */
+  using LesionUID = std::string;
+
+  /** \brief A lesion to propagate from a pair's baseline. */
+  struct PropagationInput
+  {
+    LesionUID Lesion;
+    Point3D BaselinePoint;
+  };
+
+  /** \brief The backend's answer for one lesion: a point on the follow-up, or none. */
+  struct PropagationOutcome
+  {
+    LesionUID Lesion;
+    std::optional<Point3D> Proposal;
+  };
+
+  /** \brief One lesion to segment in a pair. */
+  struct SegmentationRequest
+  {
+    LesionUID Lesion;
+    std::size_t Pair = 0;
+    Point3D BaselinePoint;
+    Point3D FollowupPoint;
+
+    /** Whether the pair's baseline mask is computed, too; see Case::GetSegmentationRequests(). */
+    bool SegmentBaseline = false;
+  };
+
+  /** \brief A mask the backend computed for one timepoint, as TransferMask() takes it. */
+  struct TimepointMask
+  {
+    Image::Pointer Mask;
+    ScanBounds Bounds;
+    const ScanFile* Scan = nullptr;
+  };
+
+  /** \brief One patient's chain of timepoints and its lesions.
+   *
+   * \section LongiTrackCaseStructure Structure
+   * The case is a mitk::SegmentationTaskList node with one task per
+   * timepoint, in chain order. Pair \c p has timepoint \c p as baseline and
+   * \c p+1 as follow-up. Each timepoint image has one LongiTrack segmentation
+   * as its child. The segmentation carries the case's UID and its task index,
+   * which is how the case finds it again. The task list is only the case's
+   * data structure; the Segmentation Task List widget is not involved.
+   *
+   * The task-list node is a helper object while the case has no working
+   * directory: its reader rejects task lists whose files do not exist, so a
+   * project saved now could not be opened again. It always has a name,
+   * because its writer requires one.
+   *
+   * \section LongiTrackCaseLesions Lesions
+   * A lesion has one label per timepoint where it has a state, all with the
+   * name and Tracking ID "Lesion <n>", one Tracking UID, one colour and the
+   * value \c n. \c n is never reused. The lesion's record on each timepoint
+   * is a LesionEntry stored on that label.
+   *
+   * \section LongiTrackCaseRules Chain rules
+   * Every action checks that it applies to the lesion's current state and
+   * throws mitk::LongiTrack::InvalidActionException otherwise. While a backend
+   * call runs, every action that changes the case throws
+   * mitk::LongiTrack::CaseBusyException.
+   *
+   * All methods are called on the UI thread.
+   */
+  class MITKLONGITRACK_EXPORT Case : public QObject
+  {
+    Q_OBJECT
+
+  public:
+    /** \brief Creates a case from 3D images with one time step each, in chain order.
+     *
+     * Adds the task list and one segmentation per image to the storage.
+     *
+     * \throw mitk::LongiTrack::InvalidCaseException for fewer than two images,
+     *        images that are not 3D with one time step, or an image given twice.
+     */
+    static std::unique_ptr<Case> Create(DataStorage* storage, const std::vector<DataNode*>& imageNodes, const std::string& name);
+
+    /** \brief Opens a case whose task list and segmentations are in the storage.
+     *  \throw mitk::LongiTrack::InvalidCaseException if they do not form a case. */
+    static std::unique_ptr<Case> Open(DataStorage* storage, DataNode* taskListNode);
+
+    /** \brief Whether the node is a LongiTrack task list. */
+    static bool IsCaseNode(const DataNode* node);
+
+    /** \brief Whether the node holds a 3D image with one time step. */
+    static bool IsValidTimepointImage(const DataNode* node);
+
+    /** \brief Orders images by DICOM Study Date if every image has one, keeping the given order for ties; otherwise returns them unchanged. */
+    static std::vector<DataNode*> OrderByStudyDate(std::vector<DataNode*> imageNodes);
+
+    ~Case() override;
+
+    DataStorage* GetDataStorage() const;
+    DataNode* GetTaskListNode() const;
+    std::string GetUID() const;
+
+    std::size_t GetNumberOfTimepoints() const;
+    std::size_t GetNumberOfPairs() const;
+    DataNode* GetImageNode(std::size_t timepoint) const;
+    DataNode* GetSegmentationNode(std::size_t timepoint) const;
+    MultiLabelSegmentation* GetSegmentation(std::size_t timepoint) const;
+
+    /** \brief The formatted Study Date, otherwise the image node's name. */
+    std::string GetDisplayName(std::size_t timepoint) const;
+
+    /** \brief "TP<k> (<display name>)", with k counted from 1. */
+    std::string GetTimepointLabel(std::size_t timepoint) const;
+
+    /** \brief The task list, the timepoint images and their segmentations. */
+    std::vector<DataNode*> GetNodes() const;
+
+    /** \brief Timepoints can be reordered until the first lesion is prompted. */
+    bool CanReorder() const;
+
+    /** \brief Puts the timepoint \c order[i] at position \c i. */
+    void Reorder(const std::vector<std::size_t>& order);
+
+    /** \brief Adds a new last timepoint, and with it a new last pair. */
+    void AppendTimepoint(DataNode* imageNode);
+
+    /** \brief All lesions, ordered by number. */
+    std::vector<LesionUID> GetLesions() const;
+
+    unsigned int GetLesionNumber(const LesionUID& lesion) const;
+    Color GetLesionColor(const LesionUID& lesion) const;
+
+    std::optional<LesionEntry> GetEntry(const LesionUID& lesion, std::size_t timepoint) const;
+
+    /** \brief The timepoint where the lesion was prompted. */
+    std::size_t GetStart(const LesionUID& lesion) const;
+
+    /** \brief The number of entries the lesion has after the timepoint. */
+    std::size_t GetNumberOfLaterEntries(const LesionUID& lesion, std::size_t timepoint) const;
+
+    /** \brief The lesion's entry on the pair's baseline exists but is not confirmed, so the pair cannot work on it. */
+    bool IsPending(const LesionUID& lesion, std::size_t pair) const;
+
+    /** \brief The lesion's mask on the timepoint differs from what its last transfer wrote.
+     *
+     * The voxels are read once per modification of the segmentation's group
+     * image, for all lesions at once; an edit that does not mark the image
+     * as modified is not seen.
+     */
+    bool IsEditedByHand(const LesionUID& lesion, std::size_t timepoint) const;
+
+    /** \brief A new lesion with its point on the pair's baseline. */
+    LesionUID Prompt(std::size_t pair, const Point3D& point);
+
+    /** \brief Removes the lesion's labels on all timepoints. */
+    void DeleteLesion(const LesionUID& lesion);
+
+    /** \brief The lesions Propagate sends for the pair: confirmed on the baseline, with a missing,
+     *  NoProposal, or stale Proposed entry on the follow-up. */
+    std::vector<PropagationInput> GetPropagationInputs(std::size_t pair) const;
+
+    /** \brief Whether the follow-up entry is Accepted, Absent or NotAssessable with a stale point. */
+    bool CanRepropagate(const LesionUID& lesion, std::size_t pair) const;
+    PropagationInput GetRepropagationInput(const LesionUID& lesion, std::size_t pair) const;
+
+    /** \brief Turns each outcome into a Proposed or NoProposal entry on the pair's follow-up. */
+    void ApplyPropagation(std::size_t pair, const std::vector<PropagationOutcome>& outcomes);
+
+    /** \brief Confirms a Proposed point, or an unlocked Prompted point. */
+    void Accept(const LesionUID& lesion, std::size_t timepoint);
+
+    /** \brief Moves a Proposed point or an unlocked Prompted point. */
+    void MovePoint(const LesionUID& lesion, std::size_t timepoint, const Point3D& point);
+
+    /** \brief Accepts a point the user set for a NoProposal entry. */
+    void Place(const LesionUID& lesion, std::size_t timepoint, const Point3D& point);
+
+    /** \brief Ends the chain with volume 0. Removes the lesion's entries on later timepoints. */
+    void MarkAbsent(const LesionUID& lesion, std::size_t timepoint);
+
+    /** \brief Ends the chain without a statement. Removes the lesion's entries on later timepoints. */
+    void MarkNotAssessable(const LesionUID& lesion, std::size_t timepoint);
+
+    /** \brief Reverts Absent or NotAssessable to Proposed if there is a proposal, else to NoProposal. */
+    void Unskip(const LesionUID& lesion, std::size_t timepoint);
+
+    /** \brief Makes a confirmed point editable and marks what was derived from it as stale. */
+    void Unlock(const LesionUID& lesion, std::size_t timepoint);
+
+    /** \brief The lesions Segment sends for the pair: Accepted on the follow-up without a mask or with a stale one,
+     *  confirmed on the baseline.
+     *
+     * The follow-up mask of a lesion always comes from the pair whose follow-up
+     * it is. The baseline mask is computed only for a lesion that starts on the
+     * pair's baseline and whose baseline mask is missing or stale: for any other
+     * lesion it belongs to the previous pair.
+     */
+    std::vector<SegmentationRequest> GetSegmentationRequests(std::size_t pair) const;
+
+    /** \brief Re-segments an Accepted follow-up entry, overwriting the masks the pair owns. */
+    SegmentationRequest GetResegmentationRequest(const LesionUID& lesion, std::size_t pair) const;
+
+    /** \brief Whether applying the request would overwrite a mask that was edited by hand. */
+    bool WouldOverwriteManualEdits(const SegmentationRequest& request) const;
+
+    /** \brief Transfers the masks of a request and records what they were computed from. */
+    void ApplySegmentation(const SegmentationRequest& request, const TimepointMask& followup,
+      const std::optional<TimepointMask>& baseline, const MaskProvenance& provenance);
+
+    bool IsBusy() const;
+
+    /** \brief Set by the session while a backend call runs. */
+    void SetBusy(bool busy);
+
+  signals:
+    /** \brief Emitted after every change of the case's timepoints or lesions. */
+    void Changed();
+
+    /** \brief Emitted before Changed() when timepoints were reordered or appended,
+     *  so that whatever shows a timepoint by its index can follow. */
+    void TimepointsChanged();
+
+  private:
+    Case(DataStorage* storage, DataNode* taskListNode);
+
+    SegmentationTaskList* GetTaskList() const;
+    void EnsureNotBusy() const;
+    void EnsureTimepoint(std::size_t timepoint) const;
+    void EnsurePair(std::size_t pair) const;
+    void AddTimepoint(DataNode* imageNode);
+    void UpdateTaskIndices();
+
+    Label* FindLabel(const LesionUID& lesion, std::size_t timepoint) const;
+    MaskSnapshot GetCurrentSnapshot(const LesionUID& lesion, std::size_t timepoint) const;
+    LesionEntry GetExistingEntry(const LesionUID& lesion, std::size_t timepoint) const;
+    void SetEntry(const LesionUID& lesion, std::size_t timepoint, const LesionEntry& entry);
+    Label* AddLesionLabel(const LesionUID& lesion, std::size_t timepoint, const LesionEntry& entry);
+    void EndChain(const LesionUID& lesion, std::size_t timepoint, PointState state);
+    void TransferAndRecord(const SegmentationRequest& request, std::size_t timepoint, const TimepointMask& mask,
+      const MaskProvenance& provenance);
+
+    DataStorage::Pointer m_DataStorage;
+    DataNode::Pointer m_TaskListNode;
+    std::vector<DataNode::Pointer> m_ImageNodes;
+    std::vector<DataNode::Pointer> m_SegmentationNodes;
+    bool m_Busy = false;
+
+    struct SnapshotCacheEntry
+    {
+      itk::ModifiedTimeType GroupImageTime = 0;
+      std::map<Label::PixelType, MaskSnapshot> Snapshots;
+    };
+
+    mutable std::map<const MultiLabelSegmentation*, SnapshotCacheEntry> m_SnapshotCache;
+  };
+}
+
+#endif

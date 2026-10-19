@@ -15,6 +15,8 @@ found in the LICENSE file.
 #include <QmitkMxNMultiWidget.h>
 #include <QmitkRenderWindow.h>
 #include <QmitkRenderWindowWidget.h>
+#include <QmitkRenderWindowUtilityWidget.h>
+#include <QmitkSynchronizedNodeSelectionWidget.h>
 
 #include <mitkBaseRenderer.h>
 #include <mitkException.h>
@@ -85,6 +87,7 @@ class QmitkMxNLayoutV3TestSuite : public mitk::TestFixture
   MITK_TEST(LinkOnlyGroup_Regrouped_NewGroupStartsClean);
   MITK_TEST(RemovedGroup_CosmeticSettersThrow);
   MITK_TEST(NavGroupWithSelectAll_IsRegistered);
+  MITK_TEST(CuratedGroup_LoadsWithNothingSelected);
   MITK_TEST(EmptyNavEntry_GroupGoesWithItsLastLink);
   MITK_TEST(Apply_NotifiesSyncLinksOncePerLoad);
   MITK_TEST(Apply_ActiveCellIsFirstInDocumentOrder);
@@ -595,6 +598,54 @@ public:
     CPPUNIT_ASSERT_MESSAGE("Save keeps its select_all",
       saved.at("groups").at("nav").contains("select_all")
         && false == saved.at("groups").at("nav").at("select_all").get<bool>());
+  }
+
+  void CuratedGroup_LoadsWithNothingSelected()
+  {
+    // A document cannot name nodes, so a curated group has nothing to start
+    // from but an empty selection; its owner populates it explicitly.
+    const auto doc = nlohmann::json::parse(R"json({
+      "version": "3.0",
+      "groups": { "everything": { "select_all": true }, "picked": { "select_all": false } },
+      "root": {
+        "type": "split", "orientation": "horizontal",
+        "children": [
+          { "type": "window", "id": "mxn__all", "view_direction": "axial", "links": { "selection": "everything" } },
+          { "type": "window", "id": "mxn__picked0", "view_direction": "axial", "links": { "selection": "picked" } },
+          { "type": "window", "id": "mxn__picked1", "view_direction": "sagittal", "links": { "selection": "picked" } }
+        ]
+      }
+    })json");
+
+    auto editor = MakeEditor();
+    editor->ApplyLayout(doc);
+
+    const auto selectionOf = [&editor](const char* id)
+      {
+        return editor->GetRenderWindowWidget(QString(id))->GetUtilityWidget()->GetNodeSelectionWidget();
+      };
+    const auto rendererOf = [&editor](const char* id)
+      {
+        return mitk::BaseRenderer::GetInstance(editor->GetRenderWindowWidget(QString(id))->GetRenderWindow()->GetVtkRenderWindow());
+      };
+
+    CPPUNIT_ASSERT_EQUAL(2, static_cast<int>(selectionOf("mxn__all")->GetSelectedNodes().size()));
+
+    for (const auto* id : { "mxn__picked0", "mxn__picked1" })
+    {
+      CPPUNIT_ASSERT(!selectionOf(id)->GetSelectAll());
+      CPPUNIT_ASSERT_MESSAGE(std::string(id) + " selects nothing", selectionOf(id)->GetSelectedNodes().isEmpty());
+      CPPUNIT_ASSERT(!m_Node1->IsVisible(rendererOf(id)));
+      CPPUNIT_ASSERT(!m_Node2->IsVisible(rendererOf(id)));
+    }
+
+    auto late = mitk::DataNode::New();
+    late->SetName("late");
+    late->SetIntProperty("layer", 2);
+    m_DataStorage->Add(late);
+    CPPUNIT_ASSERT_MESSAGE("a node added later stays out of the curated cells", !late->IsVisible(rendererOf("mxn__picked0")));
+    CPPUNIT_ASSERT(late->IsVisible(rendererOf("mxn__all")));
+    m_DataStorage->Remove(late);
   }
 
   void EmptyNavEntry_GroupGoesWithItsLastLink()

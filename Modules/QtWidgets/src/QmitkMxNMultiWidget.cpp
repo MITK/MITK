@@ -2760,7 +2760,26 @@ void QmitkMxNMultiWidget::SeedAndNormalizeGroups(
                   << "' has no base renderer.";
     }
 
-    const auto seedSelection = seedSelectionWidget->GetSelectedNodes();
+    const auto groupIt = nameToInt.find(groupName);
+    if (groupIt == nameToInt.end())
+    {
+      mitkThrow() << "SeedAndNormalizeGroups: group '" << groupName
+                  << "' has no engine-internal index assigned.";
+    }
+    auto* connector = this->GetSyncGroupConnector(groupIt->second);
+    if (nullptr == connector)
+    {
+      mitkThrow() << "SeedAndNormalizeGroups: connector for group '" << groupName
+                  << "' is missing.";
+    }
+
+    // A fresh cell selects every node. That is the state a select-all group
+    // wants, but no seed for a curated group: a document cannot name the
+    // nodes it curates, so a curated group starts empty and is populated
+    // explicitly.
+    const auto seedSelection = connector->GetSelectionMode()
+      ? seedSelectionWidget->GetSelectedNodes()
+      : QmitkSynchronizedNodeSelectionWidget::NodeList();
 
     // Divergence detection (pre-seed): compare every non-seed member's
     // per-renderer 'visible' / 'layer' to the seed's, for each node in the
@@ -2807,20 +2826,8 @@ void QmitkMxNMultiWidget::SeedAndNormalizeGroups(
       }
     }
 
-    // Seed the connector from this group's seed cell, then push the seeded
-    // state to every member (including the seed - this is a no-op for it).
-    const auto groupIt = nameToInt.find(groupName);
-    if (groupIt == nameToInt.end())
-    {
-      mitkThrow() << "SeedAndNormalizeGroups: group '" << groupName
-                  << "' has no engine-internal index assigned.";
-    }
-    auto* connector = this->GetSyncGroupConnector(groupIt->second);
-    if (nullptr == connector)
-    {
-      mitkThrow() << "SeedAndNormalizeGroups: connector for group '" << groupName
-                  << "' is missing.";
-    }
+    // Seed the connector, then push the seeded state to every member
+    // (including the seed - for a select-all group this is a no-op for it).
     connector->SeedFromMember(seedSelection, seedRenderer);
 
     if (memberIt != groupMembers.end())

@@ -35,6 +35,8 @@ void QmitkLongiTrackActiveCase::Open(std::unique_ptr<mitk::LongiTrack::Case> aCa
   m_Session = std::make_unique<mitk::LongiTrack::Session>(std::move(aCase));
   m_Session->SetQuality(QmitkLongiTrackPreferences::GetQuality());
   m_Session->SetModelLocation(QmitkLongiTrackPreferences::Get()->Get(QmitkLongiTrackPreferences::ModelLocationKey, ""));
+  if (nullptr != m_Backend)
+    m_Session->SetBackend(m_Backend);
   m_PointSets = std::make_unique<mitk::LongiTrack::PointSetInteraction>(m_Session->GetCase());
   m_Volumes = std::make_unique<mitk::LongiTrack::Volumes>(m_Session->GetCase());
   m_Pair = 0;
@@ -138,6 +140,19 @@ void QmitkLongiTrackActiveCase::SetFocusedLesion(const std::optional<mitk::Longi
   this->JumpToFocusedLesion();
 
   emit FocusChanged();
+}
+
+void QmitkLongiTrackActiveCase::SetBackend(std::shared_ptr<mitk::LongiTrack::Backend> backend)
+{
+  if (nullptr != m_Session)
+    m_Session->SetBackend(backend);
+
+  m_Backend = backend;
+}
+
+std::shared_ptr<mitk::LongiTrack::Backend> QmitkLongiTrackActiveCase::GetBackend() const
+{
+  return m_Backend;
 }
 
 void QmitkLongiTrackActiveCase::SetTrackingDisplay(QmitkMxNMultiWidget* display)

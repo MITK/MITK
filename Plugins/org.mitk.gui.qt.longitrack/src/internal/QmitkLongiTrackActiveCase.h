@@ -63,6 +63,11 @@ public:
   /** \brief Focuses the lesion and jumps the tracking display to it. */
   void SetFocusedLesion(const std::optional<mitk::LongiTrack::LesionUID>& lesion);
 
+  /** \brief The backend every case's session uses; it outlives the cases.
+   *  \throw mitk::LongiTrack::CaseBusyException while a backend call runs. */
+  void SetBackend(std::shared_ptr<mitk::LongiTrack::Backend> backend);
+  std::shared_ptr<mitk::LongiTrack::Backend> GetBackend() const;
+
   /** \brief The tracking editor's display while it is open, otherwise null. */
   void SetTrackingDisplay(QmitkMxNMultiWidget* display);
   QmitkMxNMultiWidget* GetTrackingDisplay() const;
@@ -86,6 +91,7 @@ private:
   std::unique_ptr<mitk::LongiTrack::Session> m_Session;
   std::unique_ptr<mitk::LongiTrack::PointSetInteraction> m_PointSets;
   std::unique_ptr<mitk::LongiTrack::Volumes> m_Volumes;
+  std::shared_ptr<mitk::LongiTrack::Backend> m_Backend;
   std::size_t m_Pair = 0;
   std::optional<mitk::LongiTrack::LesionUID> m_FocusedLesion;
   QPointer<QmitkMxNMultiWidget> m_Display;

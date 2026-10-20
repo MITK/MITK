@@ -88,6 +88,7 @@ private:
   void OnNewCase();
   void OnMoveTimepoint(int delta);
   void OnAppendTimepoint();
+  void OnConnect();
   void OnQualitySelected(int index);
   void OnOpenSettings();
   void OnPairSelected(int index);
@@ -130,6 +131,7 @@ private:
 
   QLabel* m_BackendStatus = nullptr;
   QPushButton* m_ConnectButton = nullptr;
+  QmitkInfoCard* m_MockPlate = nullptr;
   QComboBox* m_Quality = nullptr;
   QWidget* m_ActivityRow = nullptr;
   QLabel* m_ProgressMessage = nullptr;

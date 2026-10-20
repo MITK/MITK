@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include "QmitkLongiTrackView.h"
 
 #include "QmitkLongiTrackActiveCase.h"
+#include "QmitkLongiTrackMockBackend.h"
 #include "QmitkLongiTrackPreferences.h"
 #include "mitkPluginActivator.h"
 
@@ -365,15 +366,22 @@ QWidget* QmitkLongiTrackView::CreateBackendGroup()
 
   auto* statusRow = new QHBoxLayout;
   m_BackendStatus = new QLabel(group);
+  // Until this build has a backend client, Connect connects to a mock.
   m_ConnectButton = new QPushButton(tr("Connect"), group);
-  m_ConnectButton->setEnabled(false);
-  m_ConnectButton->setToolTip(tr("Not available yet: this build has no backend client"));
+  m_ConnectButton->setToolTip(tr("Connects to a mock backend with random results: this build has no backend client yet"));
+  connect(m_ConnectButton, &QPushButton::clicked, this, &QmitkLongiTrackView::OnConnect);
   auto* settings = new QPushButton(tr("Settings..."), group);
   connect(settings, &QPushButton::clicked, this, &QmitkLongiTrackView::OnOpenSettings);
   statusRow->addWidget(m_BackendStatus, 1);
   statusRow->addWidget(m_ConnectButton);
   statusRow->addWidget(settings);
   layout->addLayout(statusRow);
+
+  m_MockPlate = new QmitkInfoCard(group);
+  m_MockPlate->SetMessage(tr("Mock backend: proposals and masks are random, not computed by LongiTrack."),
+    QmitkInfoCard::Severity::Warning);
+  m_MockPlate->setVisible(false);
+  layout->addWidget(m_MockPlate);
 
   auto* qualityRow = new QHBoxLayout;
   qualityRow->addWidget(new QLabel(tr("Quality"), group));
@@ -721,7 +729,11 @@ void QmitkLongiTrackView::RefreshTimepoints()
 void QmitkLongiTrackView::RefreshBackend()
 {
   const auto* session = m_ActiveCase->GetSession();
-  m_BackendStatus->setText(nullptr != session && session->HasBackend() ? tr("connected") : tr("not connected"));
+  const bool connected = nullptr != m_ActiveCase->GetBackend();
+  m_BackendStatus->setText(connected ? tr("mock backend") : tr("not connected"));
+  m_ConnectButton->setVisible(!connected);
+  m_ConnectButton->setEnabled(nullptr == session || !session->IsBusy());
+  m_MockPlate->setVisible(connected);
 
   m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetQuality())));
 
@@ -979,6 +991,11 @@ void QmitkLongiTrackView::OnAppendTimepoint()
     tr("Choose the image of the new last timepoint."), 1, excluded);
   if (!nodes.empty())
     this->Run([&]() { aCase->AppendTimepoint(nodes.front()); });
+}
+
+void QmitkLongiTrackView::OnConnect()
+{
+  this->Run([this]() { m_ActiveCase->SetBackend(std::make_shared<QmitkLongiTrackMockBackend>()); });
 }
 
 void QmitkLongiTrackView::OnQualitySelected(int index)

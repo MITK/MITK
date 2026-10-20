@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include <QmitkAbstractView.h>
 
 #include <berryIPartListener.h>
+#include <berryIWorkbenchListener.h>
 
 #include <mitkLongiTrackPairOverview.h>
 
@@ -40,7 +41,7 @@ class QToolButton;
  * the LongiTrack tracking display, which it opens on demand. Everything it
  * shows about lesions comes from the case; the view only renders it.
  */
-class QmitkLongiTrackView : public QmitkAbstractView, public berry::IPartListener
+class QmitkLongiTrackView : public QmitkAbstractView, public berry::IPartListener, public berry::IWorkbenchListener
 {
   Q_OBJECT
 
@@ -59,6 +60,9 @@ public:
   void PartClosed(const berry::IWorkbenchPartReference::Pointer& partRef) override;
   void PartVisible(const berry::IWorkbenchPartReference::Pointer& partRef) override;
   void PartHidden(const berry::IWorkbenchPartReference::Pointer& partRef) override;
+
+  /** \brief Offers to save the active case, and keeps the application open on Cancel. */
+  bool PreShutdown(berry::IWorkbench* workbench, bool forced) override;
 
 protected:
   void NodeAdded(const mitk::DataNode* node) override;
@@ -86,6 +90,17 @@ private:
 
   void OnCaseSelected(int index);
   void OnNewCase();
+  void OnOpenCase();
+  void RefreshSaveState();
+
+  /** \brief The working directory dialog; true once the case is written there. */
+  bool ChooseWorkingDirectory();
+
+  /** \brief Saves the active case, asking for a working directory first if it has none. */
+  bool SaveCase();
+
+  /** \brief Asks to save unsaved changes of the active case; false if the user cancels. */
+  bool ConfirmLeavingCase(const QString& title);
   void OnMoveTimepoint(int delta);
   void OnAppendTimepoint();
   void OnConnect();
@@ -124,6 +139,8 @@ private:
   QComboBox* m_CaseCombo = nullptr;
   QmitkInfoCard* m_WorkingDirectoryPlate = nullptr;
   QPushButton* m_ChooseDirectoryButton = nullptr;
+  QLabel* m_WorkingDirectoryLabel = nullptr;
+  QPushButton* m_SaveCaseButton = nullptr;
   QListWidget* m_Timepoints = nullptr;
   QPushButton* m_TimepointUp = nullptr;
   QPushButton* m_TimepointDown = nullptr;

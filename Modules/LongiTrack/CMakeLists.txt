@@ -4,6 +4,7 @@ mitk_create_module(
     MitkImageStatisticsUI
     MitkMultilabel
     MitkQtWidgets
+    MitkSceneSerialization
     MitkSegmentation
     MitkVolumeVisualization
 )

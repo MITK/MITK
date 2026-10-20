@@ -11,3 +11,19 @@ mitkAddCustomModuleTest(mitkLongiTrackDisplayTest mitkLongiTrackDisplayTest
 mitkAddCustomModuleTest(mitkLongiTrackPointSetInteractionTest mitkLongiTrackPointSetInteractionTest
   -platform minimal
 )
+
+# The DICOM SEG export needs DICOM timepoints. dcmqi's checked-in ct-3slice
+# series serves, as for Multilabel's DICOM SEG tests; a build without the
+# dcmqi source tree skips the test. The directory reaches the test through a
+# compile definition, because a CppUnit fixture cannot read the driver's argv.
+set(_longiTrackCt3SliceDir "${MITK_EXTERNAL_PROJECT_PREFIX}/src/DCMQI/data/segmentations/ct-3slice")
+
+if(EXISTS "${_longiTrackCt3SliceDir}/01.dcm")
+  mitkAddCustomModuleTest(mitkLongiTrackDICOMSegTest mitkLongiTrackDICOMSegTest)
+
+  if(TARGET ${TESTDRIVER})
+    file(TO_CMAKE_PATH "${_longiTrackCt3SliceDir}" _longiTrackCt3SliceBakedDir)
+    target_compile_definitions(${TESTDRIVER} PRIVATE
+      MITK_LONGITRACK_DCMQI_CT3SLICE_DIR="${_longiTrackCt3SliceBakedDir}")
+  endif()
+endif()

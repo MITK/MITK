@@ -31,8 +31,32 @@ Load the images of all timepoints: 3D images with one time step each.
   timepoint at any time.
 
 Several cases can be in the data storage; the case box chooses the active one.
-A case that is not saved yet shows a warning, because the chain order is lost
-when you save the project without a working directory.
+
+\section org_mitk_views_longitrack_Saving Saving and opening a case
+
+Work starts in memory. Until the case has a working directory, a warning says
+it is not saved yet.
+
+- <i>Choose working directory...</i> asks for a new or empty folder and
+  writes the case there: each timepoint image as a scene
+  (<tt>images/&lt;k&gt;.mitk</tt>), each timepoint's segmentation as
+  <tt>results/&lt;k&gt;.nrrd</tt>, and the timepoints in chain order as
+  <tt>case.json</tt>, a MITK Segmentation Task List.
+- <i>Save case</i> (Ctrl+Alt+S) writes what changed since. The line with the
+  folder's path says when there are unsaved changes. LongiTrack also asks to
+  save before another case becomes active, and, while the LongiTrack view is
+  open, when the Workbench closes.
+- <i>Open case...</i> in the case box opens a <tt>case.json</tt> with its
+  images and segmentations. New lesions are numbered after the highest
+  lesion number in the case.
+- <i>Save Project</i> stores a case that has a working directory, too;
+  reopening the project offers the case again. Save the case when LongiTrack
+  asks: if you decline and save only the project, the working directory
+  keeps the older segmentations, and the reopened case does not count that as
+  unsaved. Without a working directory, the project keeps the segmentations
+  but not the case.
+- Appending a timepoint to a saved case writes its image right away; its
+  segmentation follows with the next save.
 
 \section org_mitk_views_longitrack_Display The tracking display
 
@@ -109,7 +133,9 @@ further statistics of the lesions.
 
 <i>Correct</i> hands a lesion's mask to the Segmentation view: it opens that
 view with the timepoint's image and segmentation and selects the lesion's
-label. Correct a lesion in the column that shows its timepoint. Segment and
+label. Paint only in the column that shows that timepoint: a stroke in the
+other column also goes into the selected timepoint's segmentation, at the
+same position, although that column does not show it. Segment and
 Re-segment ask before they overwrite a mask edited by hand.
 
 \section org_mitk_views_longitrack_Shortcuts Keyboard shortcuts
@@ -157,6 +183,12 @@ serves all its users from one state.
 - Jumps of other views, such as "go to label" in the Segmentation view or the
   Image Navigator, move every window of the tracking display to the same
   point, although its columns show different timepoints.
+- A <tt>case.json</tt> opened through <i>File > Open</i> is not taken up by
+  LongiTrack; use <i>Open case...</i> in the LongiTrack view.
+- Do not export LongiTrack segmentations as DICOM SEG yet. Lesions without
+  voxels (Absent, Not assessable, not segmented yet) are dropped by the
+  binary encoding, which renumbers the other lesions, and make the labelmap
+  encoding fail. NRRD keeps everything.
 - A LongiTrack case is not a Segmentation Task List workflow: that view reports
   unrelated data while a case is loaded. For a case that is not saved, it also
   logs errors about result folders it cannot create; they do no harm.

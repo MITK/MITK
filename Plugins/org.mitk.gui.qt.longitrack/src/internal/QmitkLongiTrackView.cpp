@@ -26,6 +26,7 @@ found in the LICENSE file.
 #include <QmitkPreferencesDialog.h>
 
 #include <berryIWorkbenchPage.h>
+#include <berryPlatformUI.h>
 #include <berryUIException.h>
 
 #include <mitkCoreServices.h>
@@ -35,7 +36,10 @@ found in the LICENSE file.
 #include <mitkNodePredicateFunction.h>
 #include <mitkPropertyNameHelper.h>
 
+#include <QApplication>
 #include <QComboBox>
+#include <QFile>
+#include <QFileDialog>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -233,10 +237,13 @@ namespace
 QmitkLongiTrackView::QmitkLongiTrackView()
   : m_ActiveCase(mitk::PluginActivator::GetActiveCase())
 {
+  berry::PlatformUI::GetWorkbench()->AddWorkbenchListener(this);
 }
 
 QmitkLongiTrackView::~QmitkLongiTrackView()
 {
+  berry::PlatformUI::GetWorkbench()->RemoveWorkbenchListener(this);
+
   if (nullptr != m_Parent)
     this->GetSite()->GetPage()->RemovePartListener(this);
 
@@ -328,9 +335,19 @@ QWidget* QmitkLongiTrackView::CreateCaseGroup()
   layout->addWidget(m_WorkingDirectoryPlate);
 
   m_ChooseDirectoryButton = new QPushButton(tr("Choose working directory..."), group);
-  m_ChooseDirectoryButton->setEnabled(false);
-  m_ChooseDirectoryButton->setToolTip(tr("Not available yet: cases cannot be saved in this build"));
+  m_ChooseDirectoryButton->setToolTip(tr("A new or empty folder. The case is written there and saved there from then on."));
+  connect(m_ChooseDirectoryButton, &QPushButton::clicked, this, [this]() { this->ChooseWorkingDirectory(); });
   layout->addWidget(m_ChooseDirectoryButton, 0, Qt::AlignLeft);
+
+  auto* savedRow = new QHBoxLayout;
+  m_WorkingDirectoryLabel = new QLabel(group);
+  m_WorkingDirectoryLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  m_SaveCaseButton = new QPushButton(tr("Save case"), group);
+  m_SaveCaseButton->setToolTip(tr("Ctrl+Alt+S"));
+  connect(m_SaveCaseButton, &QPushButton::clicked, this, [this]() { this->SaveCase(); });
+  savedRow->addWidget(m_WorkingDirectoryLabel, 1);
+  savedRow->addWidget(m_SaveCaseButton);
+  layout->addLayout(savedRow);
 
   auto* timepointRow = new QHBoxLayout;
   m_Timepoints = new QListWidget(group);
@@ -542,6 +559,14 @@ void QmitkLongiTrackView::CreateShortcuts()
     connect(shortcut, &QShortcut::activated, this, [this, delta, openWorkOnly]() { this->OnFocusStep(delta, openWorkOnly); });
   }
 
+  auto* saveShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), m_Parent);
+  saveShortcut->setContext(Qt::WindowShortcut);
+  connect(saveShortcut, &QShortcut::activated, this, [this]()
+    {
+      if (nullptr != m_ActiveCase->GetCase())
+        this->SaveCase();
+    });
+
   m_EscapeShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), m_Parent);
   m_EscapeShortcut->setContext(Qt::WindowShortcut);
   m_EscapeShortcut->setEnabled(false);
@@ -633,6 +658,9 @@ void QmitkLongiTrackView::OnCaseChanged()
       }));
 
     m_CaseConnections.push_back(connect(m_ActiveCase->GetVolumes(), &mitk::LongiTrack::Volumes::Changed, this, &QmitkLongiTrackView::RefreshLesions));
+    // Volumes follow every change of a segmentation, also edits with the
+    // Segmentation tools, which the case does not signal.
+    m_CaseConnections.push_back(connect(m_ActiveCase->GetVolumes(), &mitk::LongiTrack::Volumes::Changed, this, &QmitkLongiTrackView::RefreshSaveState));
   }
 
   this->RefreshCases();
@@ -674,6 +702,7 @@ void QmitkLongiTrackView::RefreshCases()
   }
 
   m_CaseCombo->addItem(tr("New case..."));
+  m_CaseCombo->addItem(tr("Open case..."));
 
   const auto* aCase = m_ActiveCase->GetCase();
   const auto active = nullptr != aCase ? std::find(m_CaseNodes.begin(), m_CaseNodes.end(), aCase->GetTaskListNode()) : m_CaseNodes.end();
@@ -699,8 +728,7 @@ void QmitkLongiTrackView::RefreshTimepoints()
   const bool idle = nullptr != session && !session->IsBusy();
   const int current = m_Timepoints->currentRow();
 
-  m_WorkingDirectoryPlate->setVisible(nullptr != aCase);
-  m_ChooseDirectoryButton->setVisible(nullptr != aCase);
+  this->RefreshSaveState();
 
   const QSignalBlocker blocker(m_Timepoints);
   m_Timepoints->clear();
@@ -916,7 +944,11 @@ void QmitkLongiTrackView::OnCaseSelected(int index)
 
   if (index >= static_cast<int>(m_CaseNodes.size()))
   {
-    this->OnNewCase();
+    if (index == static_cast<int>(m_CaseNodes.size()))
+      this->OnNewCase();
+    else
+      this->OnOpenCase();
+
     this->RefreshCases();
     return;
   }
@@ -925,6 +957,12 @@ void QmitkLongiTrackView::OnCaseSelected(int index)
   const auto* active = m_ActiveCase->GetCase();
   if (nullptr == node || (nullptr != active && active->GetTaskListNode() == node))
     return;
+
+  if (!this->ConfirmLeavingCase(tr("Switch case")))
+  {
+    this->RefreshCases();
+    return;
+  }
 
   try
   {
@@ -940,6 +978,9 @@ void QmitkLongiTrackView::OnCaseSelected(int index)
 
 void QmitkLongiTrackView::OnNewCase()
 {
+  if (!this->ConfirmLeavingCase(tr("New case")))
+    return;
+
   const auto nodes = mitk::LongiTrack::Case::OrderByStudyDate(PickTimepointImages(m_Parent, this->GetDataStorage(),
     tr("New LongiTrack case"),
     tr("Choose the images of all timepoints. If every image has a DICOM Study Date, the case orders them by it. "
@@ -960,6 +1001,160 @@ void QmitkLongiTrackView::OnNewCase()
   {
     QMessageBox::warning(m_Parent, tr("LongiTrack"), tr("The case cannot be created: %1").arg(QString::fromStdString(e.GetDescription())));
   }
+}
+
+void QmitkLongiTrackView::OnOpenCase()
+{
+  if (!this->ConfirmLeavingCase(tr("Open case")))
+    return;
+
+  const auto file = QFileDialog::getOpenFileName(m_Parent, tr("Open LongiTrack case"), QString(),
+    tr("LongiTrack case (%1)").arg(mitk::LongiTrack::CaseFileName));
+  if (file.isEmpty())
+    return;
+
+  std::unique_ptr<mitk::LongiTrack::Case> opened;
+  QString error;
+
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  try
+  {
+    opened = mitk::LongiTrack::Case::OpenFile(this->GetDataStorage(), QFile::encodeName(file).toStdString());
+  }
+  catch (const mitk::Exception& e)
+  {
+    error = QString::fromStdString(e.GetDescription());
+  }
+  QApplication::restoreOverrideCursor();
+
+  if (nullptr == opened)
+  {
+    QMessageBox::warning(m_Parent, tr("LongiTrack"), tr("The case cannot be opened: %1").arg(error));
+    return;
+  }
+
+  m_ActiveCase->Open(std::move(opened));
+  this->OpenTrackingDisplay();
+}
+
+void QmitkLongiTrackView::RefreshSaveState()
+{
+  const auto* aCase = m_ActiveCase->GetCase();
+  const auto* session = m_ActiveCase->GetSession();
+  const bool idle = nullptr != session && !session->IsBusy();
+  const auto directory = nullptr != aCase ? aCase->GetWorkingDirectory() : std::nullopt;
+
+  m_WorkingDirectoryPlate->setVisible(nullptr != aCase && !directory.has_value());
+  m_ChooseDirectoryButton->setVisible(nullptr != aCase && !directory.has_value());
+  m_ChooseDirectoryButton->setEnabled(idle);
+  m_WorkingDirectoryLabel->setVisible(directory.has_value());
+  m_SaveCaseButton->setVisible(directory.has_value());
+
+  if (!directory.has_value())
+    return;
+
+  const bool unsaved = aCase->HasUnsavedChanges();
+  const auto path = QFile::decodeName(QByteArray::fromStdString(directory->string()));
+  const auto suffix = unsaved ? tr(" (unsaved changes)") : QString();
+  const auto width = std::max(m_WorkingDirectoryLabel->width(), 200) - m_WorkingDirectoryLabel->fontMetrics().horizontalAdvance(suffix);
+
+  m_WorkingDirectoryLabel->setText(m_WorkingDirectoryLabel->fontMetrics().elidedText(path, Qt::ElideMiddle, width) + suffix);
+  m_WorkingDirectoryLabel->setToolTip(path);
+  m_SaveCaseButton->setEnabled(idle && unsaved);
+}
+
+bool QmitkLongiTrackView::ChooseWorkingDirectory()
+{
+  auto* aCase = m_ActiveCase->GetCase();
+  if (nullptr == aCase)
+    return false;
+
+  const auto directory = QFileDialog::getExistingDirectory(m_Parent, tr("Choose a new or empty folder for the case"));
+  if (directory.isEmpty())
+    return false;
+
+  QString error;
+
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  try
+  {
+    aCase->SetWorkingDirectory(QFile::encodeName(directory).toStdString());
+  }
+  catch (const mitk::Exception& e)
+  {
+    error = QString::fromStdString(e.GetDescription());
+  }
+  QApplication::restoreOverrideCursor();
+
+  this->Refresh();
+
+  if (!error.isEmpty())
+  {
+    QMessageBox::warning(m_Parent, tr("LongiTrack"), tr("The case cannot be saved there: %1").arg(error));
+    return false;
+  }
+
+  return true;
+}
+
+bool QmitkLongiTrackView::SaveCase()
+{
+  auto* aCase = m_ActiveCase->GetCase();
+  if (nullptr == aCase)
+    return false;
+
+  if (!aCase->GetWorkingDirectory().has_value())
+    return this->ChooseWorkingDirectory();
+
+  QString error;
+
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  try
+  {
+    aCase->Save();
+  }
+  catch (const mitk::Exception& e)
+  {
+    error = QString::fromStdString(e.GetDescription());
+  }
+  QApplication::restoreOverrideCursor();
+
+  this->Refresh();
+
+  if (!error.isEmpty())
+  {
+    QMessageBox::warning(m_Parent, tr("LongiTrack"), tr("The case could not be saved: %1").arg(error));
+    return false;
+  }
+
+  return true;
+}
+
+bool QmitkLongiTrackView::ConfirmLeavingCase(const QString& title)
+{
+  const auto* aCase = m_ActiveCase->GetCase();
+  if (nullptr == aCase || !aCase->HasUnsavedChanges())
+    return true;
+
+  const auto name = QString::fromStdString(aCase->GetTaskListNode()->GetName());
+  const auto text = aCase->GetWorkingDirectory().has_value()
+    ? tr("The case \"%1\" has unsaved changes.").arg(name)
+    : tr("The case \"%1\" is not saved yet.").arg(name);
+
+  switch (QMessageBox::question(m_Parent, title, text, QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel))
+  {
+    case QMessageBox::Save:
+      return this->SaveCase();
+    case QMessageBox::Discard:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool QmitkLongiTrackView::PreShutdown(berry::IWorkbench*, bool)
+{
+  return this->ConfirmLeavingCase(tr("Application shutdown"));
 }
 
 void QmitkLongiTrackView::OnMoveTimepoint(int delta)

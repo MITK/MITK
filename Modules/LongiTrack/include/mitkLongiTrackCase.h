@@ -66,6 +66,9 @@ namespace mitk::LongiTrack
     const ScanFile* Scan = nullptr;
   };
 
+  /** \brief The name of a case's task list file in its working directory. */
+  inline constexpr const char* CaseFileName = "case.json";
+
   /** \brief One patient's chain of timepoints and its lesions.
    *
    * \section LongiTrackCaseStructure Structure
@@ -81,11 +84,21 @@ namespace mitk::LongiTrack
    * project saved now could not be opened again. It always has a name,
    * because its writer requires one.
    *
+   * \section LongiTrackCaseFiles Working directory
+   * A case is saved in a working directory: each timepoint image as a scene
+   * of its own under \c images/, each segmentation as its task's result
+   * under \c results/, and the task list as CaseFileName. The task list
+   * holds nothing beyond the format's own fields. The case's UID is minted
+   * whenever the case is created or opened, and only links its nodes within
+   * a session.
+   *
    * \section LongiTrackCaseLesions Lesions
    * A lesion has one label per timepoint where it has a state, all with the
    * name and Tracking ID "Lesion <n>", one Tracking UID, one colour and the
-   * value \c n. \c n is never reused. The lesion's record on each timepoint
-   * is a LesionEntry stored on that label.
+   * value \c n. \c n is not reused within a session or a project; a case
+   * opened from its file continues after the highest lesion number, as its
+   * file keeps no counter. The lesion's record on each timepoint is a
+   * LesionEntry stored on that label.
    *
    * \section LongiTrackCaseRules Chain rules
    * Every action checks that it applies to the lesion's current state and
@@ -110,8 +123,19 @@ namespace mitk::LongiTrack
     static std::unique_ptr<Case> Create(DataStorage* storage, const std::vector<DataNode*>& imageNodes, const std::string& name);
 
     /** \brief Opens a case whose task list and segmentations are in the storage.
-     *  \throw mitk::LongiTrack::InvalidCaseException if they do not form a case. */
+     *  \throw mitk::LongiTrack::InvalidCaseException if they do not form a case,
+     *         or another task list in the storage is the same case. */
     static std::unique_ptr<Case> Open(DataStorage* storage, DataNode* taskListNode);
+
+    /** \brief Opens a case from its file, adding its task list, timepoint images and segmentations to the storage.
+     *
+     * Every task must name a scene with a 3D image with one time step. A
+     * result file that does not exist yet gives an empty segmentation.
+     *
+     * \throw mitk::LongiTrack::InvalidCaseException if the file is no case
+     *        file, or the storage holds a case opened from it already.
+     */
+    static std::unique_ptr<Case> OpenFile(DataStorage* storage, const fs::path& caseFile);
 
     /** \brief Whether the node is a LongiTrack task list. */
     static bool IsCaseNode(const DataNode* node);
@@ -142,6 +166,29 @@ namespace mitk::LongiTrack
 
     /** \brief The task list, the timepoint images and their segmentations. */
     std::vector<DataNode*> GetNodes() const;
+
+    /** \brief The folder the case is saved in, if it has one. */
+    std::optional<fs::path> GetWorkingDirectory() const;
+
+    /** \brief Writes the case into a new or empty folder, which it is saved in from then on.
+     *
+     * If anything fails, the case is unchanged and the folder holds nothing
+     * new.
+     *
+     * \throw mitk::LongiTrack::InvalidActionException if the case has a working
+     *        directory already, or the folder exists and is not empty.
+     */
+    void SetWorkingDirectory(const fs::path& directory);
+
+    /** \brief Writes the task list and every segmentation that changed since the case was saved or opened.
+     *  \throw mitk::LongiTrack::InvalidActionException without a working directory. */
+    void Save();
+
+    /** \brief Whether the case changed since it was saved or opened; always true without a working directory.
+     *
+     * A case opened from a project counts as saved, too. Changes saved only
+     * into the project, after declining to save the case, are not seen. */
+    bool HasUnsavedChanges() const;
 
     /** \brief Timepoints can be reordered until the first lesion is prompted. */
     bool CanReorder() const;
@@ -257,6 +304,8 @@ namespace mitk::LongiTrack
     void EnsurePair(std::size_t pair) const;
     void AddTimepoint(DataNode* imageNode);
     void UpdateTaskIndices();
+    itk::ModifiedTimeType GetModificationStamp(std::size_t timepoint) const;
+    void MarkSaved();
 
     Label* FindLabel(const LesionUID& lesion, std::size_t timepoint) const;
     MaskSnapshot GetCurrentSnapshot(const LesionUID& lesion, std::size_t timepoint) const;
@@ -272,6 +321,9 @@ namespace mitk::LongiTrack
     std::vector<DataNode::Pointer> m_ImageNodes;
     std::vector<DataNode::Pointer> m_SegmentationNodes;
     bool m_Busy = false;
+
+    /** Each timepoint's segmentation node and modification stamp when the case was last saved or opened, in chain order. */
+    std::vector<std::pair<const DataNode*, itk::ModifiedTimeType>> m_SavedState;
 
     struct SnapshotCacheEntry
     {

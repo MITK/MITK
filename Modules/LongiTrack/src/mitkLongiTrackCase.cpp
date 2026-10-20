@@ -15,10 +15,14 @@ found in the LICENSE file.
 #include <mitkLongiTrackExceptions.h>
 
 #include <mitkDICOMSegmentationPropertyHelper.h>
+#include <mitkIOUtil.h>
 #include <mitkLabelSetImageHelper.h>
 #include <mitkNodePredicateDataProperty.h>
+#include <mitkNodePredicateDataType.h>
 #include <mitkProperties.h>
 #include <mitkPropertyNameHelper.h>
+#include <mitkSceneIO.h>
+#include <mitkStandaloneDataStorage.h>
 #include <mitkStringProperty.h>
 
 #include <algorithm>
@@ -53,6 +57,35 @@ namespace
   std::string LesionName(unsigned int number)
   {
     return "Lesion " + std::to_string(number);
+  }
+
+  fs::path ScenePath(unsigned int number)
+  {
+    return fs::path("images") / (std::to_string(number) + ".mitk");
+  }
+
+  fs::path ResultPath(unsigned int number)
+  {
+    return fs::path("results") / (std::to_string(number) + ".nrrd");
+  }
+
+  /** The image alone, on a node of its own: the scene keeps the image's data
+   *  properties, such as its DICOM tags, but none of the views' node properties. */
+  mitk::SegmentationTaskList::Task::Scene WriteImageScene(const mitk::DataNode* imageNode, const fs::path& directory,
+    unsigned int number)
+  {
+    auto node = mitk::DataNode::New();
+    node->SetName(imageNode->GetName().empty() ? TaskName(number - 1) : imageNode->GetName());
+    node->SetData(imageNode->GetData());
+
+    auto storage = mitk::StandaloneDataStorage::New();
+    storage->Add(node);
+
+    const auto path = directory / ScenePath(number);
+    if (!mitk::SceneIO::New()->SaveScene(storage->GetAll(), storage, path.string()))
+      mitkThrowException(mitk::LongiTrack::Exception) << "The image \"" << node->GetName() << "\" could not be written to " << path.string() << ".";
+
+    return { ScenePath(number), node->GetName(), {} };
   }
 
   void ValidateImages(const mitk::DataStorage* storage, const std::vector<mitk::DataNode*>& imageNodes)
@@ -121,6 +154,10 @@ std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::Open(DataStorage
     if (node == taskListNode)
       continue;
 
+    // A project loaded twice would otherwise give two task lists the same segmentations.
+    if (IsCaseNode(node))
+      mitkThrowException(InvalidCaseException) << "The case \"" << taskListNode->GetName() << "\" is open already.";
+
     int taskIndex = -1;
     const auto* segmentation = dynamic_cast<MultiLabelSegmentation*>(node->GetData());
 
@@ -148,7 +185,117 @@ std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::Open(DataStorage
   if (segmentationsByTask.size() != numberOfTasks)
     mitkThrowException(InvalidCaseException) << "The case has segmentations for tasks it does not contain.";
 
+  if (result->GetWorkingDirectory().has_value())
+    result->MarkSaved();
+
   return result;
+}
+
+std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::OpenFile(DataStorage* storage, const fs::path& caseFile)
+{
+  if (nullptr == storage)
+    mitkThrowException(InvalidCaseException) << "A case needs a data storage.";
+
+  const auto taskListNodes = storage->GetSubset(TNodePredicateDataType<SegmentationTaskList>::New());
+  for (const auto& node : *taskListNodes)
+  {
+    const auto location = static_cast<const SegmentationTaskList*>(node->GetData())->GetInputLocation();
+    std::error_code error;
+    if (!location.empty() && fs::equivalent(location, caseFile, error))
+      mitkThrowException(InvalidCaseException) << "The case " << caseFile.string() << " is open already.";
+  }
+
+  SegmentationTaskList::Pointer taskList;
+  try
+  {
+    taskList = IOUtil::Load<SegmentationTaskList>(caseFile.string());
+  }
+  catch (const mitk::Exception& e)
+  {
+    mitkThrowException(InvalidCaseException) << "The case " << caseFile.string() << " cannot be read: " << e.GetDescription();
+  }
+
+  if (taskList.IsNull())
+    mitkThrowException(InvalidCaseException) << caseFile.string() << " is no segmentation task list.";
+
+  if (taskList->GetNumberOfTasks() < 2)
+    mitkThrowException(InvalidCaseException) << "A case needs at least two timepoints.";
+
+  const auto uid = StringProperty::New(DICOMSegmentationPropertyHelper::MintSyntheticUID("longitrack-case"));
+  std::vector<DataNode::Pointer> added;
+  Label::PixelType highestLesionNumber = 0;
+
+  try
+  {
+    for (std::size_t task = 0; task < taskList->GetNumberOfTasks(); ++task)
+    {
+      if (!taskList->HasScene(task))
+        mitkThrowException(InvalidCaseException) << "Task " << task << " of " << caseFile.string() << " names no scene.";
+
+      const auto& scene = taskList->GetScene(task);
+      const auto sceneStorage = SceneIO::New()->LoadScene(taskList->GetAbsolutePath(scene.Path).string());
+      auto imageNode = sceneStorage->GetNamedNode(scene.Image);
+
+      if (!IsValidTimepointImage(imageNode))
+        mitkThrowException(InvalidCaseException) << "The scene of task " << task << " holds no 3D image with one time step named \"" << scene.Image << "\".";
+
+      storage->Add(imageNode);
+      added.push_back(imageNode);
+
+      const auto* image = static_cast<const Image*>(imageNode->GetData());
+      const auto resultPath = taskList->GetAbsolutePath(taskList->GetResult(task));
+      MultiLabelSegmentation::Pointer segmentation;
+
+      if (fs::exists(resultPath))
+      {
+        segmentation = IOUtil::Load<MultiLabelSegmentation>(resultPath.string());
+        if (segmentation.IsNull())
+          mitkThrowException(InvalidCaseException) << "The result of task " << task << " is no segmentation.";
+      }
+      else
+      {
+        segmentation = MultiLabelSegmentation::New();
+        segmentation->Initialize(image);
+      }
+
+      LabelSetImageHelper::SetupDerivedSegmentation(segmentation, image);
+      segmentation->SetProperty(CaseUIDKey, uid);
+      segmentation->SetProperty(TaskIndexKey, IntProperty::New(static_cast<int>(task)));
+
+      for (const auto& label : segmentation->GetLabels())
+      {
+        if (HasLesionEntry(label))
+          highestLesionNumber = std::max(highestLesionNumber, label->GetValue());
+      }
+
+      auto segmentationNode = LabelSetImageHelper::CreateEmptySegmentationNode(imageNode->GetName() + " LongiTrack");
+      segmentationNode->SetData(segmentation);
+      storage->Add(segmentationNode, imageNode);
+      added.push_back(segmentationNode);
+    }
+
+    taskList->SetProperty(CaseUIDKey, uid);
+    taskList->SetProperty(NextLesionNumberKey, IntProperty::New(highestLesionNumber + 1));
+
+    // The writer requires a name, which a hand-made file may lack.
+    if (taskList->GetProperty("name").IsNull())
+      taskList->SetProperty("name", StringProperty::New(caseFile.parent_path().filename().string()));
+
+    auto taskListNode = DataNode::New();
+    taskListNode->SetName(taskList->GetProperty("name")->GetValueAsString());
+    taskListNode->SetData(taskList);
+    storage->Add(taskListNode);
+    added.push_back(taskListNode);
+
+    return Open(storage, taskListNode);
+  }
+  catch (...)
+  {
+    for (const auto& node : added)
+      storage->Remove(node);
+
+    throw;
+  }
 }
 
 bool mitk::LongiTrack::Case::IsCaseNode(const DataNode* node)
@@ -263,6 +410,143 @@ std::vector<mitk::DataNode*> mitk::LongiTrack::Case::GetNodes() const
   return nodes;
 }
 
+std::optional<fs::path> mitk::LongiTrack::Case::GetWorkingDirectory() const
+{
+  const auto location = this->GetTaskList()->GetInputLocation();
+  if (location.empty())
+    return std::nullopt;
+
+  return location.parent_path();
+}
+
+void mitk::LongiTrack::Case::SetWorkingDirectory(const fs::path& directory)
+{
+  this->EnsureNotBusy();
+
+  if (this->GetWorkingDirectory().has_value())
+    mitkThrowException(InvalidActionException) << "The case has a working directory already.";
+
+  const bool existed = fs::exists(directory);
+  if (existed && (!fs::is_directory(directory) || !fs::is_empty(directory)))
+    mitkThrowException(InvalidActionException) << "The working directory must be a new or empty folder: " << directory.string();
+
+  SegmentationTaskList::Pointer written;
+
+  try
+  {
+    fs::create_directories(directory / "images");
+    fs::create_directories(directory / "results");
+
+    auto taskList = SegmentationTaskList::New();
+    taskList->SetProperty("name", StringProperty::New(this->GetTaskList()->GetProperty("name")->GetValueAsString()));
+
+    for (std::size_t timepoint = 0; timepoint < m_ImageNodes.size(); ++timepoint)
+    {
+      const auto number = static_cast<unsigned int>(timepoint + 1);
+
+      SegmentationTaskList::Task task;
+      task.SetName(TaskName(timepoint));
+      task.SetScene(WriteImageScene(m_ImageNodes[timepoint], directory, number));
+      task.SetResult(ResultPath(number));
+      taskList->AddTask(task);
+    }
+
+    const auto caseFile = directory / CaseFileName;
+    IOUtil::Save(taskList, caseFile.string());
+
+    // Only a list read from its file resolves the results against the
+    // working directory; SaveTask on the list written would write relative
+    // to the process's working directory.
+    written = IOUtil::Load<SegmentationTaskList>(caseFile.string());
+    if (written.IsNull())
+      mitkThrowException(Exception) << caseFile.string() << " does not read back as a task list.";
+
+    for (std::size_t timepoint = 0; timepoint < m_SegmentationNodes.size(); ++timepoint)
+      written->SaveTask(timepoint, this->GetSegmentation(timepoint));
+  }
+  catch (const std::exception& e)
+  {
+    std::error_code error;
+    if (existed)
+    {
+      for (const auto& entry : fs::directory_iterator(directory, error))
+        fs::remove_all(entry.path(), error);
+    }
+    else
+    {
+      fs::remove_all(directory, error);
+    }
+
+    mitkThrowException(Exception) << "The case could not be written to " << directory.string() << ": " << e.what();
+  }
+
+  written->SetProperty(CaseUIDKey, this->GetTaskList()->GetProperty(CaseUIDKey.c_str()));
+  written->SetProperty(NextLesionNumberKey, this->GetTaskList()->GetProperty(NextLesionNumberKey.c_str()));
+  m_TaskListNode->SetData(written);
+  m_TaskListNode->SetBoolProperty("helper object", false);
+  this->MarkSaved();
+}
+
+void mitk::LongiTrack::Case::Save()
+{
+  this->EnsureNotBusy();
+
+  const auto directory = this->GetWorkingDirectory();
+  if (!directory.has_value())
+    mitkThrowException(InvalidActionException) << "The case has no working directory yet.";
+
+  IOUtil::Save(this->GetTaskList(), (*directory / CaseFileName).string());
+
+  for (std::size_t timepoint = 0; timepoint < m_SegmentationNodes.size(); ++timepoint)
+  {
+    const bool saved = timepoint < m_SavedState.size() && m_SavedState[timepoint].first == m_SegmentationNodes[timepoint] &&
+      m_SavedState[timepoint].second == this->GetModificationStamp(timepoint);
+
+    if (!saved)
+      this->GetTaskList()->SaveTask(timepoint, this->GetSegmentation(timepoint));
+  }
+
+  this->MarkSaved();
+}
+
+bool mitk::LongiTrack::Case::HasUnsavedChanges() const
+{
+  if (!this->GetWorkingDirectory().has_value() || m_SavedState.size() != m_SegmentationNodes.size())
+    return true;
+
+  for (std::size_t timepoint = 0; timepoint < m_SegmentationNodes.size(); ++timepoint)
+  {
+    if (m_SavedState[timepoint].first != m_SegmentationNodes[timepoint] ||
+        m_SavedState[timepoint].second != this->GetModificationStamp(timepoint))
+      return true;
+  }
+
+  return false;
+}
+
+itk::ModifiedTimeType mitk::LongiTrack::Case::GetModificationStamp(std::size_t timepoint) const
+{
+  // A label catches up with its changed records only when its time is read
+  // (PropertyList::GetMTime() modifies it then), and that modifies the
+  // segmentation, too. So the labels come first, and the segmentation's
+  // time, which covers its group images, last.
+  const auto* segmentation = this->GetSegmentation(timepoint);
+  itk::ModifiedTimeType stamp = 0;
+
+  for (const auto& label : segmentation->GetLabels())
+    stamp = std::max(stamp, label->GetMTime());
+
+  return std::max(stamp, segmentation->GetMTime());
+}
+
+void mitk::LongiTrack::Case::MarkSaved()
+{
+  m_SavedState.clear();
+
+  for (std::size_t timepoint = 0; timepoint < m_SegmentationNodes.size(); ++timepoint)
+    m_SavedState.emplace_back(m_SegmentationNodes[timepoint], this->GetModificationStamp(timepoint));
+}
+
 bool mitk::LongiTrack::Case::CanReorder() const
 {
   int nextLesionNumber = 0;
@@ -288,15 +572,22 @@ void mitk::LongiTrack::Case::Reorder(const std::vector<std::size_t>& order)
 
   std::vector<DataNode::Pointer> imageNodes;
   std::vector<DataNode::Pointer> segmentationNodes;
+  std::vector<SegmentationTaskList::Task> tasks;
 
   for (const auto oldIndex : order)
   {
     imageNodes.push_back(m_ImageNodes[oldIndex]);
     segmentationNodes.push_back(m_SegmentationNodes[oldIndex]);
+    tasks.push_back(*this->GetTaskList()->GetTask(oldIndex));
   }
 
   m_ImageNodes = imageNodes;
   m_SegmentationNodes = segmentationNodes;
+
+  // A saved timepoint keeps its files.
+  for (std::size_t timepoint = 0; timepoint < tasks.size(); ++timepoint)
+    *this->GetTaskList()->GetTask(timepoint) = tasks[timepoint];
+
   this->UpdateTaskIndices();
 
   emit TimepointsChanged();
@@ -311,7 +602,29 @@ void mitk::LongiTrack::Case::AppendTimepoint(DataNode* imageNode)
   imageNodes.push_back(imageNode);
   ValidateImages(m_DataStorage, imageNodes);
 
+  // In a saved case the task must name its files at once, and the image is
+  // written first, so that a failure leaves the case as it was. The result
+  // follows with the next Save().
+  std::optional<SegmentationTaskList::Task::Scene> scene;
+  unsigned int number = static_cast<unsigned int>(m_ImageNodes.size() + 1);
+
+  if (const auto directory = this->GetWorkingDirectory(); directory.has_value())
+  {
+    while (fs::exists(*directory / ScenePath(number)) || fs::exists(*directory / ResultPath(number)))
+      ++number;
+
+    scene = WriteImageScene(imageNode, *directory, number);
+  }
+
   this->AddTimepoint(imageNode);
+
+  if (scene.has_value())
+  {
+    auto* task = this->GetTaskList()->GetTask(m_ImageNodes.size() - 1);
+    task->SetScene(*scene);
+    task->SetResult(ResultPath(number));
+  }
+
   emit TimepointsChanged();
   emit Changed();
 }

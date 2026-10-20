@@ -7,9 +7,11 @@ set(MODULE_TESTS
   mitkLongiTrackCaseTest.cpp
   mitkLongiTrackLesionEntryTest.cpp
   mitkLongiTrackMaskTransferTest.cpp
+  mitkLongiTrackPairOverviewTest.cpp
   mitkLongiTrackQualityTest.cpp
   mitkLongiTrackScanFileTest.cpp
   mitkLongiTrackSessionTest.cpp
+  mitkLongiTrackVolumesTest.cpp
 )
 
 set(MODULE_CUSTOM_TESTS

@@ -20,23 +20,33 @@ found in the LICENSE file.
 #include <QmitkRenderWindowWidget.h>
 
 #include <mitkCameraController.h>
+#include <mitkDispatcher.h>
 #include <mitkImageGenerator.h>
+#include <mitkMouseMoveEvent.h>
+#include <mitkMousePressEvent.h>
+#include <mitkMouseReleaseEvent.h>
 #include <mitkRenderingManager.h>
 #include <mitkStandaloneDataStorage.h>
+#include <mitkTransferFunctionProperty.h>
 
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
+
+#include <vtkCamera.h>
+#include <vtkRenderer.h>
 
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 
+#include <cmath>
 #include <fstream>
 
 namespace
 {
   using mitk::LongiTrack::CellRole;
   using mitk::LongiTrack::Column;
+  using Mode = mitk::LongiTrack::PointSetInteraction::Mode;
 
   const QString WidgetName = "org.mitk.editors.longitrack";
 
@@ -105,6 +115,62 @@ namespace
 
     return state;
   }
+
+  mitk::BaseRenderer* RendererOf(Column column, CellRole role)
+  {
+    return mitk::BaseRenderer::GetByName(mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, role).toStdString());
+  }
+
+  mitk::Point2D CentreOf(const mitk::BaseRenderer* renderer)
+  {
+    mitk::Point2D centre;
+    centre[0] = renderer->GetSizeX() / 2.0;
+    centre[1] = renderer->GetSizeY() / 2.0;
+    return centre;
+  }
+
+  mitk::Point3D WorldAt(const mitk::BaseRenderer* renderer, const mitk::Point2D& position)
+  {
+    mitk::Point3D world;
+    renderer->DisplayToWorld(position, world);
+    return world;
+  }
+
+  void Send(mitk::BaseRenderer* renderer, mitk::InteractionEvent* event, bool* handled = nullptr)
+  {
+    const bool result = renderer->GetDispatcher()->ProcessEvent(event);
+    if (nullptr != handled)
+      *handled = result;
+  }
+
+  /** A left click as a render window delivers it: the pointer arrives, presses and releases.
+   *  \return Whether an interactor took the press. */
+  bool Click(mitk::BaseRenderer* renderer, const mitk::Point2D& position)
+  {
+    using mitk::InteractionEvent;
+
+    bool handled = false;
+    Send(renderer, mitk::MouseMoveEvent::New(renderer, position, InteractionEvent::NoButton, InteractionEvent::NoKey));
+    Send(renderer, mitk::MousePressEvent::New(renderer, position, InteractionEvent::LeftMouseButton, InteractionEvent::NoKey,
+      InteractionEvent::LeftMouseButton), &handled);
+    Send(renderer, mitk::MouseReleaseEvent::New(renderer, position, InteractionEvent::NoButton, InteractionEvent::NoKey,
+      InteractionEvent::LeftMouseButton));
+    Pump();
+    return handled;
+  }
+
+  void Drag(mitk::BaseRenderer* renderer, const mitk::Point2D& from, const mitk::Point2D& to)
+  {
+    using mitk::InteractionEvent;
+
+    Send(renderer, mitk::MouseMoveEvent::New(renderer, from, InteractionEvent::NoButton, InteractionEvent::NoKey));
+    Send(renderer, mitk::MousePressEvent::New(renderer, from, InteractionEvent::LeftMouseButton, InteractionEvent::NoKey,
+      InteractionEvent::LeftMouseButton));
+    Send(renderer, mitk::MouseMoveEvent::New(renderer, to, InteractionEvent::LeftMouseButton, InteractionEvent::NoKey));
+    Send(renderer, mitk::MouseReleaseEvent::New(renderer, to, InteractionEvent::NoButton, InteractionEvent::NoKey,
+      InteractionEvent::LeftMouseButton));
+    Pump();
+  }
 }
 
 /** The tracking editor's layout, its binding to the active pair, and the jump to a lesion. */
@@ -120,7 +186,14 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   MITK_TEST(BindingMustBeRepeatedAfterApplyLayout);
   MITK_TEST(BindingMustBeRepeatedForAReopenedEditor);
   MITK_TEST(JumpSetsEachColumnToItsOwnPoint);
+  MITK_TEST(JumpCentresEachThreeDCellOnItsOwnPoint);
   MITK_TEST(SelectionGroupsCarryTheTimepointLabel);
+  MITK_TEST(UnbindingHidesTheCase);
+  MITK_TEST(ThreeDCellsVolumeRenderTheirImage);
+  MITK_TEST(PromptClickOnTheBaselineAddsALesion);
+  MITK_TEST(PromptClickReachesPointSetsCreatedBeforeTheDisplay);
+  MITK_TEST(ClicksAddNothingOutsideTheirMode);
+  MITK_TEST(DraggingMovesAnEditablePointInEveryMode);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::StandaloneDataStorage::Pointer m_Storage;
@@ -147,6 +220,15 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
     columns[0].ExtraNodes = baselineExtras;
     columns[1].ExtraNodes = followupExtras;
     mitk::LongiTrack::BindColumns(m_Widget.get(), *m_Case, columns);
+  }
+
+  /** As the tracking view binds a pair: with the point sets, each column fitted to its timepoint. */
+  void BindWithPoints(std::size_t pair, const mitk::LongiTrack::PointSetInteraction& points)
+  {
+    this->Bind(pair, points.GetNodes(Column::Baseline), points.GetNodes(Column::Followup));
+    for (const auto& column : mitk::LongiTrack::GetTrackingColumns(WidgetName, pair))
+      mitk::LongiTrack::ReinitColumn(m_Widget.get(), column);
+    Pump();
   }
 
   void CheckColumnShows(Column column, std::size_t timepoint)
@@ -363,11 +445,164 @@ public:
     }
   }
 
+  void JumpCentresEachThreeDCellOnItsOwnPoint()
+  {
+    this->Bind(0);
+    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0);
+    for (const auto& column : columns)
+      mitk::LongiTrack::ReinitColumn(m_Widget.get(), column);
+    Pump();
+
+    const std::array<mitk::Point3D, 2> points = { MakePoint(10.0, 20.0, 8.0), MakePoint(14.0, 9.0, 118.0) };
+    const std::array<vtkCamera*, 2> cameras = {
+      RendererOf(Column::Baseline, CellRole::ThreeD)->GetVtkRenderer()->GetActiveCamera(),
+      RendererOf(Column::Followup, CellRole::ThreeD)->GetVtkRenderer()->GetActiveCamera()
+    };
+
+    std::array<mitk::Vector3D, 2> directions;
+    std::array<double, 2> distances;
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+      cameras[i]->GetDirectionOfProjection(directions[i].GetDataPointer());
+      distances[i] = cameras[i]->GetDistance();
+    }
+
+    for (std::size_t i = 0; i < 2; ++i)
+      mitk::LongiTrack::JumpColumn(m_Widget.get(), columns[i], points[i]);
+    Pump();
+
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+      mitk::Point3D focalPoint;
+      cameras[i]->GetFocalPoint(focalPoint.GetDataPointer());
+      CPPUNIT_ASSERT_MESSAGE("the 3D cell of column " + std::to_string(i) + " is centred on its point",
+        focalPoint.EuclideanDistanceTo(points[i]) < 1e-6);
+
+      mitk::Vector3D direction;
+      cameras[i]->GetDirectionOfProjection(direction.GetDataPointer());
+      CPPUNIT_ASSERT_MESSAGE("the orientation is kept", (direction - directions[i]).GetNorm() < 1e-6);
+      CPPUNIT_ASSERT_MESSAGE("the zoom is kept", std::abs(cameras[i]->GetDistance() - distances[i]) < 1e-6);
+    }
+  }
+
+  void UnbindingHidesTheCase()
+  {
+    this->Bind(0);
+    mitk::LongiTrack::UnbindColumns(*m_Case, mitk::LongiTrack::GetTrackingColumns(WidgetName, 0));
+
+    for (const auto column : { Column::Baseline, Column::Followup })
+    {
+      const auto id = mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, CellRole::Axial);
+      for (std::size_t tp = 0; tp < m_Case->GetNumberOfTimepoints(); ++tp)
+      {
+        CPPUNIT_ASSERT(!IsVisibleIn(m_Case->GetImageNode(tp), id));
+        CPPUNIT_ASSERT(!IsVisibleIn(m_Case->GetSegmentationNode(tp), id));
+      }
+    }
+  }
+
   void SelectionGroupsCarryTheTimepointLabel()
   {
     this->Bind(1);
     CPPUNIT_ASSERT_EQUAL(std::string("TP2 (TP B)"), m_Widget->GetSyncGroupDisplayName("bl"));
     CPPUNIT_ASSERT_EQUAL(std::string("TP3 (TP C)"), m_Widget->GetSyncGroupDisplayName("fu"));
+  }
+
+  void ThreeDCellsVolumeRenderTheirImage()
+  {
+    auto ownTransferFunction = mitk::TransferFunction::New();
+    m_Case->GetImageNode(1)->SetProperty("TransferFunction", mitk::TransferFunctionProperty::New(ownTransferFunction));
+    this->Bind(0);
+
+    for (const auto column : { Column::Baseline, Column::Followup })
+    {
+      auto* image = m_Case->GetImageNode(Column::Baseline == column ? 0 : 1);
+      const auto name = image->GetName();
+
+      bool volume = false;
+      CPPUNIT_ASSERT_MESSAGE(name + " in its 3D cell",
+        image->GetBoolProperty("volumerendering", volume, RendererOf(column, CellRole::ThreeD)) && volume);
+
+      const auto axial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, CellRole::Axial).toStdString();
+      CPPUNIT_ASSERT_MESSAGE(name + " only in 3D cells", !image->PropertyIsOwned("volumerendering", axial, false));
+
+      volume = false;
+      image->GetBoolProperty("volumerendering", volume);
+      CPPUNIT_ASSERT_MESSAGE(name + " not in other displays", !volume);
+
+      CPPUNIT_ASSERT_MESSAGE(name + " has a transfer function",
+        nullptr != dynamic_cast<mitk::TransferFunctionProperty*>(image->GetProperty("TransferFunction")));
+    }
+
+    const auto* kept = dynamic_cast<mitk::TransferFunctionProperty*>(m_Case->GetImageNode(1)->GetProperty("TransferFunction"));
+    CPPUNIT_ASSERT_MESSAGE("an image's own transfer function is kept", ownTransferFunction == kept->GetValue());
+    CPPUNIT_ASSERT_MESSAGE("an image not shown in 3D gets none", nullptr == m_Case->GetImageNode(2)->GetProperty("TransferFunction"));
+  }
+
+  void PromptClickOnTheBaselineAddsALesion()
+  {
+    mitk::LongiTrack::PointSetInteraction points(m_Case.get());
+    this->BindWithPoints(0, points);
+    points.SetMode(Mode::Prompt);
+
+    auto* renderer = RendererOf(Column::Baseline, CellRole::Axial);
+    const auto centre = CentreOf(renderer);
+    CPPUNIT_ASSERT_MESSAGE("the point set interactor takes the click", Click(renderer, centre));
+
+    const auto lesions = m_Case->GetLesions();
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), lesions.size());
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesions.front(), 0)->Point.value().EuclideanDistanceTo(WorldAt(renderer, centre)) < 1e-3);
+  }
+
+  void PromptClickReachesPointSetsCreatedBeforeTheDisplay()
+  {
+    m_Widget.reset();
+    mitk::LongiTrack::PointSetInteraction points(m_Case.get());
+    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString()));
+    this->BindWithPoints(0, points);
+    points.SetMode(Mode::Prompt);
+
+    Click(RendererOf(Column::Baseline, CellRole::Axial), CentreOf(RendererOf(Column::Baseline, CellRole::Axial)));
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Case->GetLesions().size());
+  }
+
+  void ClicksAddNothingOutsideTheirMode()
+  {
+    mitk::LongiTrack::PointSetInteraction points(m_Case.get());
+    this->BindWithPoints(0, points);
+
+    auto* baseline = RendererOf(Column::Baseline, CellRole::Axial);
+    CPPUNIT_ASSERT_MESSAGE("without a mode the click is left to the crosshair", !Click(baseline, CentreOf(baseline)));
+
+    points.SetMode(Mode::Prompt);
+    auto* followup = RendererOf(Column::Followup, CellRole::Axial);
+    CPPUNIT_ASSERT_MESSAGE("Prompt adds on the baseline only", !Click(followup, CentreOf(followup)));
+
+    CPPUNIT_ASSERT(m_Case->GetLesions().empty());
+  }
+
+  void DraggingMovesAnEditablePointInEveryMode()
+  {
+    mitk::LongiTrack::PointSetInteraction points(m_Case.get());
+    this->BindWithPoints(0, points);
+
+    auto* renderer = RendererOf(Column::Baseline, CellRole::Axial);
+    auto from = CentreOf(renderer);
+    const auto lesion = m_Case->Prompt(0, WorldAt(renderer, from));
+    m_Case->Unlock(lesion, 0);
+
+    for (const auto mode : { Mode::None, Mode::Prompt })
+    {
+      points.SetMode(mode);
+      auto to = from;
+      to[0] += 20.0;
+      Drag(renderer, from, to);
+
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("a drag adds no lesion", std::size_t(1), m_Case->GetLesions().size());
+      CPPUNIT_ASSERT_MESSAGE("the drag moves the point",
+        m_Case->GetEntry(lesion, 0)->Point.value().EuclideanDistanceTo(WorldAt(renderer, to)) < 1e-3);
+      from = to;
+    }
   }
 };
 

@@ -1,0 +1,39 @@
+<!--
+Editable LongiTrack points. Unlike PointSet.xml, a press over a point starts
+a move whichever event config is loaded: the add config maps a press only to
+AddPointClick, because an event config maps a press to one variant only, and
+a press that adds a point must still drag a point it lands on.
+Points are never removed here; that is a case action.
+-->
+<statemachine>
+  <state name="start" startstate="true">
+    <transition event_class="MousePressEvent" event_variant="AddPointClick" target="start">
+      <condition name="canaddpoint"/>
+      <action name="addpoint"/>
+    </transition>
+    <transition event_class="MouseMoveEvent" event_variant="CheckSelected" target="selected">
+      <condition name="isoverpoint"/>
+      <action name="selectpoint"/>
+    </transition>
+  </state>
+  <state name="selected">
+    <transition event_class="MouseMoveEvent" event_variant="CheckSelected" target="start">
+      <condition name="isoverpoint" inverted="true"/>
+      <action name="unselectAll"/>
+    </transition>
+    <transition event_class="MousePressEvent" event_variant="StartMove" target="MovementInitalized">
+      <action name="initMove"/>
+    </transition>
+    <transition event_class="MousePressEvent" event_variant="AddPointClick" target="MovementInitalized">
+      <action name="initMove"/>
+    </transition>
+  </state>
+  <state name="MovementInitalized">
+    <transition event_class="MouseMoveEvent" event_variant="PointMove" target="MovementInitalized">
+      <action name="movePoint"/>
+    </transition>
+    <transition event_class="MouseReleaseEvent" event_variant="EndMovement" target="selected">
+      <action name="finishMovement"/>
+    </transition>
+  </state>
+</statemachine>

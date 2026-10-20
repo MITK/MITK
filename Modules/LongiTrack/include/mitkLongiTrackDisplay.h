@@ -86,6 +86,11 @@ namespace mitk::LongiTrack
    * its rendering. A cell rebuilt by ApplyLayout or a reopened editor has
    * lost these properties, so the binding must be repeated then.
    *
+   * A column's 3D cells volume-render its image through the renderer-specific
+   * "volumerendering". An image without transfer function gets the default
+   * preset of mitk::TransferFunctionPresets on the node, as the Volume
+   * Visualization view would give it.
+   *
    * The nodes must already be in the data storage. A node that carries a
    * renderer-specific "visible" true when it is added would enter the cell's
    * selection model instead.
@@ -95,10 +100,17 @@ namespace mitk::LongiTrack
    */
   MITKLONGITRACK_EXPORT void BindColumns(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns);
 
+  /** \brief Hides the case's nodes and the columns' extra nodes in every cell of the columns, e.g. before another case is bound. */
+  MITKLONGITRACK_EXPORT void UnbindColumns(const Case& aCase, const std::vector<DisplayColumn>& columns);
+
   /** \brief Fits each cell of the column to what it shows. Puts the crosshair back on the plane's centre. */
   MITKLONGITRACK_EXPORT void ReinitColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column);
 
-  /** \brief Puts the column's crosshair on the point and centres the column's 2D cells on it, keeping their zoom.
+  /** \brief Puts the column's crosshair on the point and centres the column's cells on it, keeping their zoom.
+   *
+   * The 3D cells keep their orientation, too. Moving their cameras here
+   * reaches no other cell: MxN relays only camera changes made by the
+   * user, so the other column's 3D cell stays on its own point.
    *
    * The crosshair is set through the editor's interaction event handler,
    * with the column's crosshair cell as sender, so it reaches exactly the

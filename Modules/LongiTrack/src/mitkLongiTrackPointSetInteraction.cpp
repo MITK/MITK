@@ -155,9 +155,17 @@ void mitk::LongiTrack::PointSetInteraction::CreateColumn(Column column)
   sets.Confirmed = makeNode("LongiTrack " + columnName + " points (confirmed)", 1.0f, 1.0f, 0.0f);
   sets.Editable = makeNode("LongiTrack " + columnName + " points (editable)", 0.0f, 1.0f, 1.0f);
 
+  auto* module = us::GetModuleContext()->GetModule();
   sets.Interactor = PointSetDataInteractor::New();
-  sets.Interactor->LoadStateMachine("PointSet.xml");
+  sets.Interactor->LoadStateMachine("LongiTrackPointSet.xml", module);
+
+  // The interactor reads its config when it gets the node.
+  sets.Interactor->SetEventConfig("LongiTrackPointSetMove.xml", module);
   sets.Interactor->EnableRemoval(false);
+
+  // The columns' 3D cells show the points, too, but a point picked on a
+  // rendered surface is no reliable lesion position.
+  sets.Interactor->Enable3DPointPlacement(false);
   sets.Interactor->SetDataNode(sets.Editable);
 
   auto observer = PointSetObserver::New();

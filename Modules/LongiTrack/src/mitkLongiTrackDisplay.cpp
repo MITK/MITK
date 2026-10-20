@@ -12,14 +12,22 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackDisplay.h>
 
+#include <QmitkMxN3DCamera.h>
 #include <QmitkMxNMultiWidget.h>
 
 #include <mitkBaseRenderer.h>
 #include <mitkCameraController.h>
 #include <mitkDisplayActionEvents.h>
+#include <mitkImage.h>
 #include <mitkInteractionEvent.h>
 #include <mitkInteractionEventHandler.h>
 #include <mitkRenderingManager.h>
+#include <mitkTransferFunctionPresets.h>
+#include <mitkTransferFunctionProperty.h>
+#include <mitkVolumeBlendMode.h>
+
+#include <vtkCamera.h>
+#include <vtkRenderer.h>
 
 #include <algorithm>
 #include <set>
@@ -117,6 +125,40 @@ namespace
   {
     return mitk::BaseRenderer::GetByName(windowId.toStdString());
   }
+
+  /** The case's images and segmentations plus every column's extra nodes. */
+  std::vector<mitk::DataNode*> BoundNodes(const mitk::LongiTrack::Case& aCase, const std::vector<mitk::LongiTrack::DisplayColumn>& columns)
+  {
+    std::vector<mitk::DataNode*> nodes;
+    for (std::size_t timepoint = 0; timepoint < aCase.GetNumberOfTimepoints(); ++timepoint)
+    {
+      nodes.push_back(aCase.GetImageNode(timepoint));
+      nodes.push_back(aCase.GetSegmentationNode(timepoint));
+    }
+
+    for (const auto& column : columns)
+      nodes.insert(nodes.end(), column.ExtraNodes.begin(), column.ExtraNodes.end());
+
+    return nodes;
+  }
+
+  /** What the Volume Visualization view would start the image with. Global,
+   *  so that its edits there reach the tracking display, too. */
+  void EnsureTransferFunction(mitk::DataNode* imageNode)
+  {
+    if (nullptr != imageNode->GetProperty("TransferFunction"))
+      return;
+
+    static const mitk::TransferFunctionPresets presets;
+    auto blendMode = mitk::VolumeBlendMode::Composite;
+    auto transferFunction = presets.CreateTransferFunction(presets.GetDefaultPresetName(imageNode->GetDataAs<mitk::Image>()), blendMode);
+
+    if (transferFunction.IsNull())
+      return;
+
+    imageNode->SetProperty("TransferFunction", mitk::TransferFunctionProperty::New(transferFunction));
+    mitk::SetVolumeBlendMode(imageNode, blendMode);
+  }
 }
 
 QString mitk::LongiTrack::GetTrackingWindowId(const QString& widgetName, Column column, CellRole role)
@@ -165,20 +207,13 @@ std::vector<mitk::LongiTrack::DisplayColumn> mitk::LongiTrack::GetTrackingColumn
 
 void mitk::LongiTrack::BindColumns(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns)
 {
-  std::vector<DataNode*> boundNodes;
-  for (std::size_t timepoint = 0; timepoint < aCase.GetNumberOfTimepoints(); ++timepoint)
-  {
-    boundNodes.push_back(aCase.GetImageNode(timepoint));
-    boundNodes.push_back(aCase.GetSegmentationNode(timepoint));
-  }
-
-  for (const auto& column : columns)
-    boundNodes.insert(boundNodes.end(), column.ExtraNodes.begin(), column.ExtraNodes.end());
+  const auto boundNodes = BoundNodes(aCase, columns);
 
   for (const auto& column : columns)
   {
+    auto* imageNode = aCase.GetImageNode(column.Timepoint);
     std::set<const DataNode*> shown(column.ExtraNodes.begin(), column.ExtraNodes.end());
-    shown.insert(aCase.GetImageNode(column.Timepoint));
+    shown.insert(imageNode);
     shown.insert(aCase.GetSegmentationNode(column.Timepoint));
 
     for (const auto& windowId : column.WindowIds)
@@ -190,6 +225,12 @@ void mitk::LongiTrack::BindColumns(QmitkMxNMultiWidget* widget, const Case& aCas
       for (auto* node : boundNodes)
         node->SetVisibility(shown.count(node) > 0, renderer);
 
+      if (BaseRenderer::Standard3D == renderer->GetMapperID())
+      {
+        EnsureTransferFunction(imageNode);
+        imageNode->SetBoolProperty("volumerendering", true, renderer);
+      }
+
       RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
     }
 
@@ -199,6 +240,26 @@ void mitk::LongiTrack::BindColumns(QmitkMxNMultiWidget* widget, const Case& aCas
 
     if (hasGroup)
       widget->SetSyncGroupDisplayName(column.SelectionGroup, aCase.GetTimepointLabel(column.Timepoint));
+  }
+}
+
+void mitk::LongiTrack::UnbindColumns(const Case& aCase, const std::vector<DisplayColumn>& columns)
+{
+  const auto boundNodes = BoundNodes(aCase, columns);
+
+  for (const auto& column : columns)
+  {
+    for (const auto& windowId : column.WindowIds)
+    {
+      auto* renderer = RendererOf(windowId);
+      if (nullptr == renderer)
+        continue;
+
+      for (auto* node : boundNodes)
+        node->SetVisibility(false, renderer);
+
+      RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
+    }
   }
 }
 
@@ -229,6 +290,19 @@ void mitk::LongiTrack::JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColu
     Point2D planePoint;
     renderer->GetCurrentWorldPlaneGeometry()->Map(point, planePoint);
     renderer->GetCameraController()->MoveCameraToPoint(planePoint);
+    RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
+  }
+
+  for (const auto& windowId : column.WindowIds)
+  {
+    auto* renderer = RendererOf(windowId);
+    if (nullptr == renderer || BaseRenderer::Standard3D != renderer->GetMapperID())
+      continue;
+
+    auto* vtkRenderer = renderer->GetVtkRenderer();
+    Point3D focalPoint;
+    vtkRenderer->GetActiveCamera()->GetFocalPoint(focalPoint.GetDataPointer());
+    QmitkMxN3DCamera::Translate(vtkRenderer, point - focalPoint);
     RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
   }
 }

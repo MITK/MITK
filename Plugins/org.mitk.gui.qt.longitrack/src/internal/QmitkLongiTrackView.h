@@ -1,0 +1,156 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#ifndef QmitkLongiTrackView_h
+#define QmitkLongiTrackView_h
+
+#include <QmitkAbstractView.h>
+
+#include <berryIPartListener.h>
+
+#include <mitkLongiTrackPairOverview.h>
+
+#include <map>
+
+class QComboBox;
+class QLabel;
+class QListWidget;
+class QmitkButtonOverlayWidget;
+class QmitkInfoCard;
+class QmitkLongiTrackActiveCase;
+class QmitkMxNMultiWidget;
+class QProgressBar;
+class QPushButton;
+class QShortcut;
+class QTableWidget;
+class QToolButton;
+
+/** \brief Tracks a patient's lesions pair by pair: prompt, propagate, verify, segment, review.
+ *
+ * The view works on the plugin's active case and shows its active pair in
+ * the LongiTrack tracking display, which it opens on demand. Everything it
+ * shows about lesions comes from the case; the view only renders it.
+ */
+class QmitkLongiTrackView : public QmitkAbstractView, public berry::IPartListener
+{
+  Q_OBJECT
+
+public:
+  static const std::string VIEW_ID;
+  static const QString EDITOR_ID;
+
+  QmitkLongiTrackView();
+  ~QmitkLongiTrackView() override;
+
+  void CreateQtPartControl(QWidget* parent) override;
+  void SetFocus() override;
+
+  Events::Types GetPartEventTypes() const override;
+  void PartOpened(const berry::IWorkbenchPartReference::Pointer& partRef) override;
+  void PartClosed(const berry::IWorkbenchPartReference::Pointer& partRef) override;
+  void PartVisible(const berry::IWorkbenchPartReference::Pointer& partRef) override;
+  void PartHidden(const berry::IWorkbenchPartReference::Pointer& partRef) override;
+
+protected:
+  void NodeAdded(const mitk::DataNode* node) override;
+  void NodeRemoved(const mitk::DataNode* node) override;
+
+private:
+  QWidget* CreateCaseGroup();
+  QWidget* CreateBackendGroup();
+  QWidget* CreatePairGroup();
+  QWidget* CreatePhaseGroup();
+  QWidget* CreateLesionGroup();
+  void CreateShortcuts();
+
+  void OnCaseChanged();
+  void Refresh();
+  void RefreshCases();
+  void RefreshTimepoints();
+  void RefreshBackend();
+  void RefreshPair();
+  void RefreshPhase();
+  void RefreshLesions();
+  void RefreshActions();
+  void ShowTaskListOverlay(bool show);
+  void RefreshDisplayOverlay();
+
+  void OnCaseSelected(int index);
+  void OnNewCase();
+  void OnMoveTimepoint(int delta);
+  void OnAppendTimepoint();
+  void OnQualitySelected(int index);
+  void OnOpenSettings();
+  void OnPairSelected(int index);
+  void OnPromptModeToggled(bool checked);
+  void OnPropagate();
+  void OnSegmentAccepted();
+  void OnLesionSelected();
+  void OnFocusStep(int delta, bool openWorkOnly);
+  void OnAction(mitk::LongiTrack::LesionAction action);
+  void Correct(const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint);
+  void CloseTaskListView();
+
+  void OpenTrackingDisplay();
+  QmitkMxNMultiWidget* FindTrackingDisplay() const;
+
+  /** \brief Runs a case action, telling the user if it was refused. */
+  template <class TAction>
+  void Run(TAction action);
+
+  bool Confirm(const QString& question);
+  QString LesionName(const mitk::LongiTrack::LesionUID& lesion) const;
+
+  QmitkLongiTrackActiveCase* m_ActiveCase;
+  QWidget* m_Parent = nullptr;
+  bool m_Refreshing = false;
+  std::vector<mitk::DataNode*> m_CaseNodes;
+  std::vector<mitk::LongiTrack::LesionRow> m_Rows;
+  std::vector<QMetaObject::Connection> m_CaseConnections;
+
+  QmitkButtonOverlayWidget* m_TaskListOverlay = nullptr;
+  QmitkButtonOverlayWidget* m_DisplayOverlay = nullptr;
+
+  QComboBox* m_CaseCombo = nullptr;
+  QmitkInfoCard* m_WorkingDirectoryPlate = nullptr;
+  QPushButton* m_ChooseDirectoryButton = nullptr;
+  QListWidget* m_Timepoints = nullptr;
+  QPushButton* m_TimepointUp = nullptr;
+  QPushButton* m_TimepointDown = nullptr;
+  QPushButton* m_AppendTimepoint = nullptr;
+
+  QLabel* m_BackendStatus = nullptr;
+  QPushButton* m_ConnectButton = nullptr;
+  QComboBox* m_Quality = nullptr;
+  QWidget* m_ActivityRow = nullptr;
+  QLabel* m_ProgressMessage = nullptr;
+  QPushButton* m_CancelButton = nullptr;
+
+  QWidget* m_PairGroup = nullptr;
+  QToolButton* m_PreviousPair = nullptr;
+  QToolButton* m_NextPair = nullptr;
+  QComboBox* m_PairCombo = nullptr;
+  QLabel* m_PairProgress = nullptr;
+
+  QLabel* m_PhaseSteps = nullptr;
+  QPushButton* m_PromptMode = nullptr;
+  QPushButton* m_Propagate = nullptr;
+  QPushButton* m_Segment = nullptr;
+
+  QTableWidget* m_LesionTable = nullptr;
+  std::map<mitk::LongiTrack::LesionAction, QPushButton*> m_ActionButtons;
+  QLabel* m_Hint = nullptr;
+
+  QShortcut* m_EscapeShortcut = nullptr;
+};
+
+#endif

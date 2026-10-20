@@ -1,0 +1,163 @@
+/**
+\page org_mitk_views_longitrack LongiTrack
+
+\tableofcontents
+
+\section org_mitk_views_longitrack_Overview Overview
+
+LongiTrack tracks lesions across the timepoints of one patient. You set one
+point per lesion on a timepoint, the LongiTrack backend proposes where each
+lesion is on the next timepoint, you verify the proposals, and the backend
+segments the verified lesions. Every timepoint gets a segmentation with one
+label per lesion.
+
+A lesion keeps its identity on every timepoint: its labels share the name and
+DICOM Tracking ID "Lesion <n>", one DICOM Tracking UID and one colour.
+
+The backend runs on a Linux server with a GPU. LongiTrack connects to it over
+the network; see \ref org_mitk_views_longitrack_Settings.
+
+\section org_mitk_views_longitrack_Case Creating a case
+
+Load the images of all timepoints: 3D images with one time step each.
+
+- In the LongiTrack view, choose <i>New case...</i> in the case box and select
+  the images of all timepoints. The selection offers only images a case can
+  take. When every image has a DICOM Study Date, the case orders them by it;
+  the first one is the baseline.
+- Until you prompt the first lesion, you can still reorder the timepoints
+  with <i>Up</i> and <i>Down</i>; the tracking display follows.
+- <i>Append timepoint...</i> adds a newly arrived scan as the new last
+  timepoint at any time.
+
+Several cases can be in the data storage; the case box chooses the active one.
+A case that is not saved yet shows a warning, because the chain order is lost
+when you save the project without a working directory.
+
+\section org_mitk_views_longitrack_Display The tracking display
+
+The case opens in the LongiTrack tracking display, an MxN display of its own.
+It shows one pair of timepoints: the pair's baseline in the left column and its
+follow-up in the right column, each with an axial, a sagittal and a 3D window.
+The 3D windows show their timepoint's image as a volume rendering. An image
+without transfer function gets the one the Volume Visualization view would
+start it with; change it there.
+
+- The crosshair is linked within a column only, because each column shows
+  another timepoint. Zoom is linked between the same windows of both
+  columns.
+- The layout is locked, so it cannot be changed by accident. Its preferences
+  are on the <i>LongiTrack > Tracking Display</i> page.
+- Selecting a lesion in the table puts each column's crosshair on that
+  lesion's point on its timepoint and centres the column's windows on it,
+  the 3D window included. Zoom and the 3D orientation are kept.
+- While the tracking display is closed, the view covers its pair, phase and
+  lesion controls; <i>Open tracking display</i> brings it back.
+
+\section org_mitk_views_longitrack_Pairs Working pair by pair
+
+The chain is worked as pairs: TP1 -> TP2, TP2 -> TP3, and so on. Choose the
+pair with the arrows or the pair box. The phase line shows where the pair's
+work stands:
+
+1. <b>Prompt.</b> Switch on <i>Prompt mode</i> and click each new lesion in
+   the baseline's axial or sagittal window. Lesions confirmed on that timepoint in the
+   previous pair are already there. Escape leaves the mode.
+2. <b>Propagate.</b> The backend proposes each lesion's point on the
+   follow-up.
+3. <b>Verify</b> each proposal:
+   - <i>Accept</i> it, after dragging the cyan point to the right place if
+     needed;
+   - <i>Place</i> a point for a lesion without a proposal, then click it on
+     the follow-up;
+   - <i>Absent</i>: the lesion is gone; its volume is 0 and its chain ends;
+   - <i>Not assessable</i>: no statement is possible; its chain ends.
+4. <b>Segment</b> computes the masks of the accepted lesions.
+5. <b>Review</b> the volumes and their change.
+
+Confirmed points are yellow, points you can still drag are cyan, and the
+selected lesion's point is highlighted. Every point is labelled L<n>.
+
+A lesion whose entry on the pair's baseline is not verified yet is pending:
+verify it in the previous pair first. Lesions without work in the pair are
+listed greyed at the end of the table.
+
+\section org_mitk_views_longitrack_Unlock Changing a verified point
+
+<i>Unlock</i> makes a confirmed point editable again. Everything derived from
+it becomes stale: the masks computed with it, and the points and masks of the
+lesion on later timepoints. Nothing is recomputed by itself.
+
+- Accept the moved point to confirm it again.
+- <i>Re-propagate</i> asks the backend for a new proposal of a stale later
+  point; <i>Re-segment</i> computes the pair's masks of the lesion again.
+- Ending a chain with Absent or Not assessable removes the lesion's entries on
+  later timepoints, after asking. <i>Un-skip</i> reverts the decision.
+
+The flags column shows P for a stale point, M for a stale mask, E for a mask
+edited by hand, and B for a baseline mask that cannot be computed yet (see
+\ref org_mitk_views_longitrack_Limitations).
+
+\section org_mitk_views_longitrack_Volumes Volumes and corrections
+
+The volumes come from MITK's image statistics, computed in the background for
+each timepoint's segmentation; "..." means the volume is being computed. A
+volume in italics is outdated: the segmentation changed since it was
+computed, for example because a point was moved, and the next computation
+updates it. The Image Statistics view shows the same results, together with
+further statistics of the lesions.
+
+<i>Correct</i> hands a lesion's mask to the Segmentation view: it opens that
+view with the timepoint's image and segmentation and selects the lesion's
+label. Correct a lesion in the column that shows its timepoint. Segment and
+Re-segment ask before they overwrite a mask edited by hand.
+
+\section org_mitk_views_longitrack_Shortcuts Keyboard shortcuts
+
+The shortcuts work while the LongiTrack view is open. Where an action means
+the same as in the Segmentation Task List view, it uses the same keys.
+
+<table>
+<tr><th>Action</th><th>Keys</th></tr>
+<tr><td>Accept</td><td>Ctrl+Alt+A</td></tr>
+<tr><td>Place</td><td>Ctrl+Alt+C</td></tr>
+<tr><td>Absent</td><td>Ctrl+Alt+R</td></tr>
+<tr><td>Not assessable</td><td>Ctrl+Alt+X</td></tr>
+<tr><td>Next / previous lesion</td><td>Ctrl+Alt+N / Ctrl+Alt+P</td></tr>
+<tr><td>Next / previous lesion with work left</td><td>Ctrl+Shift+N / Ctrl+Shift+P</td></tr>
+<tr><td>Leave Prompt or Place mode</td><td>Escape</td></tr>
+</table>
+
+While the Segmentation Task List view is shown, neither view's shortcuts work,
+so LongiTrack asks you to close that view. In a background tab it does not
+interfere.
+
+\section org_mitk_views_longitrack_Settings Settings
+
+The <i>LongiTrack</i> preference page holds the backend's host and port
+(default 8765), the private key file the backend knows this workstation by,
+the model location (a Hugging Face Hub repository or a folder on the backend,
+optionally with \@version; empty means the backend's default), and the quality.
+
+The quality trades speed for accuracy, with the levels of the LongiTrack
+napari plugin. The quality box in the view edits the same setting; a change
+applies to later backend calls.
+
+The connection to the backend is authenticated but not encrypted. Use an SSH
+tunnel or a trusted network. One backend per user is recommended: a backend
+serves all its users from one state.
+
+\section org_mitk_views_longitrack_Limitations Limitations
+
+- A lesion that starts on a timepoint and is Absent on the next has no mask
+  on its first timepoint, because the backend segments only with a point on
+  both timepoints.
+- New lesions cannot be prompted on the last timepoint.
+- Window and level are shared only within a column.
+- Jumps of other views, such as "go to label" in the Segmentation view or the
+  Image Navigator, move every window of the tracking display to the same
+  point, although its columns show different timepoints.
+- A LongiTrack case is not a Segmentation Task List workflow: that view reports
+  unrelated data while a case is loaded. For a case that is not saved, it also
+  logs errors about result folders it cannot create; they do no harm.
+*/

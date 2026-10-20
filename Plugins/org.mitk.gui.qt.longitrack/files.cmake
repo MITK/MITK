@@ -1,0 +1,29 @@
+set(SRC_CPP_FILES
+)
+
+set(INTERNAL_CPP_FILES
+  mitkPluginActivator.cpp
+  QmitkLongiTrackActiveCase.cpp
+  QmitkLongiTrackPreferencePage.cpp
+  QmitkLongiTrackView.cpp
+)
+
+set(MOC_H_FILES
+  src/internal/mitkPluginActivator.h
+  src/internal/QmitkLongiTrackActiveCase.h
+  src/internal/QmitkLongiTrackPreferencePage.h
+  src/internal/QmitkLongiTrackView.h
+)
+
+set(CACHED_RESOURCE_FILES
+  plugin.xml
+  resources/LongiTrackTracking.json
+)
+
+foreach(file ${SRC_CPP_FILES})
+  set(CPP_FILES ${CPP_FILES} src/${file})
+endforeach(file ${SRC_CPP_FILES})
+
+foreach(file ${INTERNAL_CPP_FILES})
+  set(CPP_FILES ${CPP_FILES} src/internal/${file})
+endforeach(file ${INTERNAL_CPP_FILES})

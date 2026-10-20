@@ -106,6 +106,7 @@ class mitkLongiTrackScanFileTestSuite : public mitk::TestFixture
   MITK_TEST(IndicesMatchAPlainITKRead_RotatedDirection);
   MITK_TEST(ShapeIsZYX);
   MITK_TEST(GridCheckAcceptsTheImageAndRejectsAShiftedGrid);
+  MITK_TEST(GridCheckAcceptsTheFileRoundingOfALargeImage);
   MITK_TEST(FileIsRemovedWithTheObject);
   MITK_TEST(RejectsImagesThatAreNot3DWithOneTimeStep);
   CPPUNIT_TEST_SUITE_END();
@@ -186,6 +187,36 @@ public:
     origin[0] += 0.01;
     shifted->SetOrigin(origin);
     CPPUNIT_ASSERT_THROW(scan.CheckGrid(*shifted), mitk::LongiTrack::GridMismatchException);
+  }
+
+  /** A CT slice grid as dcmqi's ct-3slice series has it: NIfTI keeps the
+   *  spacing in single precision, which shifts the far end of 512 voxels by
+   *  a few nanometres. */
+  void GridCheckAcceptsTheFileRoundingOfALargeImage()
+  {
+    auto image = mitk::Image::New();
+    unsigned int dim[3] = { 512u, 512u, 3u };
+    image->Initialize(mitk::MakeScalarPixelType<short>(), 3, dim);
+
+    {
+      mitk::ImageWriteAccessor accessor(image);
+      std::fill_n(static_cast<short*>(accessor.GetData()), 512 * 512 * 3, short(0));
+    }
+
+    mitk::Vector3D spacing;
+    spacing[0] = 0.810547;
+    spacing[1] = 0.810547;
+    spacing[2] = 1.0;
+    image->GetGeometry()->SetSpacing(spacing);
+
+    mitk::Point3D origin;
+    origin[0] = -235.2;
+    origin[1] = -226.8;
+    origin[2] = -128.69;
+    image->GetGeometry()->SetOrigin(origin);
+
+    const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
+    CPPUNIT_ASSERT_NO_THROW(scan.CheckGrid(*image->GetGeometry()));
   }
 
   void FileIsRemovedWithTheObject()

@@ -73,8 +73,9 @@ namespace mitk::LongiTrack
 
     /** \brief Ensures that voxel indices of this file address the same voxels in the given geometry.
      *
-     * Masks are copied in index space, so the grids must agree within the
-     * tolerances MITK uses to compare geometries.
+     * Masks are copied in index space, so both must be the same voxel grid:
+     * each a sub-geometry of the other (mitk::IsSubGeometry()), with the
+     * tolerances MITK's geometry predicates use.
      *
      * \throw mitk::LongiTrack::GridMismatchException if they do not.
      */

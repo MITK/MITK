@@ -75,7 +75,13 @@ mitk::Point3D mitk::LongiTrack::ScanFile::IndexToWorld(const ScanIndex& index) c
 
 void mitk::LongiTrack::ScanFile::CheckGrid(const BaseGeometry& geometry) const
 {
-  if (!Equal(*m_Geometry, geometry, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION))
+  // Not Equal(): it holds the axis vectors, which grow with the image, to the
+  // direction tolerance, so the file format's single precision fails it for
+  // real image sizes. Sub-geometries of each other share one voxel grid.
+  const auto coordinateEps = NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION;
+  const auto directionEps = NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION;
+
+  if (!IsSubGeometry(*m_Geometry, geometry, coordinateEps, directionEps) || !IsSubGeometry(geometry, *m_Geometry, coordinateEps, directionEps))
   {
     mitkThrowException(GridMismatchException) << "The voxel grid of the scan file " << m_Path.string()
       << " differs from the segmentation's, so its masks cannot be transferred.";

@@ -10,6 +10,10 @@ set(CPP_FILES
   mitkRegistrationManipulationInteractor.cpp
   Helper/mitkUIDHelper.cpp
   Helper/mitkMAPAlgorithmHelper.cpp
+  Helper/mitkMAPAlgorithmParameterHelper.cpp
+  Helper/mitkDataMappingHelper.cpp
+  Helper/mitkRegistrationTimeSelection.cpp
+  Helper/mitkRigidRegistrationHelper.cpp
   Helper/mitkMaskedAlgorithmHelper.cpp
   Helper/mitkRegistrationHelper.cpp
   Helper/mitkImageMappingHelper.cpp

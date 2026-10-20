@@ -24,12 +24,14 @@ found in the LICENSE file.
 #include <vtkArrowSource.h>
 
 //MITK
+#include <mitkColorProperty.h>
 #include <mitkProperties.h>
 
 //MITK
 #include <mitkRegVisHelper.h>
 #include <mitkRegVisPropertyTags.h>
 #include <mitkRegVisDirectionProperty.h>
+#include <mitkRegVisColorStyleProperty.h>
 #include <mitkMAPRegistrationWrapper.h>
 
 //MAP
@@ -37,6 +39,64 @@ found in the LICENSE file.
 
 namespace mitk
 {
+
+  void InitializeRegVisProperties(mitk::DataNode* regNode)
+  {
+    regNode->AddProperty(mitk::nodeProp_RegVisGrid, mitk::BoolProperty::New(true));
+    regNode->AddProperty(mitk::nodeProp_RegVisGlyph, mitk::BoolProperty::New(false));
+    regNode->AddProperty(mitk::nodeProp_RegVisPoints, mitk::BoolProperty::New(false));
+    regNode->AddProperty(mitk::nodeProp_RegVisDirection, mitk::RegVisDirectionProperty::New());
+    regNode->AddProperty(mitk::nodeProp_RegVisColorStyle, mitk::RegVisColorStyleProperty::New(1));
+    regNode->AddProperty(mitk::nodeProp_RegVisColorUni, mitk::ColorProperty::New(0.f, 0.5f, 0.f));
+    regNode->AddProperty(mitk::nodeProp_RegVisGridFrequence, mitk::IntProperty::New(3));
+    regNode->AddProperty(mitk::nodeProp_RegVisGridShowStart, mitk::BoolProperty::New(false));
+    regNode->AddProperty(mitk::nodeProp_RegVisGridStartColor, mitk::ColorProperty::New(0.5f, 0.f, 0.f));
+    regNode->AddProperty(mitk::nodeProp_RegVisFOVSize, mitk::Vector3DProperty::New(mitk::Vector3D(100.0)));
+    regNode->AddProperty(mitk::nodeProp_RegVisFOVSpacing, mitk::Vector3DProperty::New(mitk::Vector3D(5.0)));
+    regNode->AddProperty(mitk::nodeProp_RegVisColor1Value, mitk::ColorProperty::New(0.f, 0.f, 0.5f));
+    regNode->AddProperty(mitk::nodeProp_RegVisColor2Value, mitk::ColorProperty::New(0.f, 0.7f, 0.f));
+    regNode->AddProperty(mitk::nodeProp_RegVisColor2Magnitude, mitk::DoubleProperty::New(1));
+    regNode->AddProperty(mitk::nodeProp_RegVisColor3Value, mitk::ColorProperty::New(1.f, 1.f, 0.f));
+    regNode->AddProperty(mitk::nodeProp_RegVisColor3Magnitude, mitk::DoubleProperty::New(5));
+    regNode->AddProperty(mitk::nodeProp_RegVisColor4Value, mitk::ColorProperty::New(1.f, 0.f, 0.f));
+    regNode->AddProperty(mitk::nodeProp_RegVisColor4Magnitude, mitk::DoubleProperty::New(15));
+    regNode->AddProperty(mitk::nodeProp_RegVisColorInterpolate, mitk::BoolProperty::New(true));
+
+    mitk::Point3D origin;
+    origin.Fill(0.0);
+    regNode->AddProperty(mitk::nodeProp_RegVisFOVOrigin, mitk::Point3dProperty::New(origin));
+
+    mitk::Vector3D axis(0.0);
+    axis.SetElement(0, 1.0);
+    regNode->AddProperty(mitk::nodeProp_RegVisFOVOrientation1, mitk::Vector3DProperty::New(axis));
+    axis.Fill(0.0);
+    axis.SetElement(1, 1.0);
+    regNode->AddProperty(mitk::nodeProp_RegVisFOVOrientation2, mitk::Vector3DProperty::New(axis));
+    axis.Fill(0.0);
+    axis.SetElement(2, 1.0);
+    regNode->AddProperty(mitk::nodeProp_RegVisFOVOrientation3, mitk::Vector3DProperty::New(axis));
+  }
+
+  RegVisFieldOfView DeriveRegVisFieldOfView(const mitk::BaseGeometry* reference)
+  {
+    constexpr mitk::ScalarType maxGridCells = 20;
+
+    const auto spacing = reference->GetSpacing();
+    const auto bounds = reference->GetBounds();
+
+    RegVisFieldOfView fov;
+    fov.m_Origin = reference->GetOrigin();
+    fov.m_Orientation = reference->GetIndexToWorldTransform()->GetMatrix();
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      const auto cells = bounds[2 * i + 1] - bounds[2 * i];
+      fov.m_Size[i] = cells * spacing[i];
+      fov.m_Spacing[i] = cells > maxGridCells ? spacing[i] * cells / maxGridCells : spacing[i];
+    }
+
+    return fov;
+  }
 
   void GetGridGeometryFromNode(const mitk::DataNode* regNode, mitk::Geometry3D::Pointer& gridDesc, unsigned int& gridFrequ)
   {

@@ -17,6 +17,7 @@ found in the LICENSE file.
 #include <berryIWorkbenchWindow.h>
 
 // Mitk
+#include <mitkDataMappingHelper.h>
 #include <mitkImageAccessByItk.h>
 #include <mitkStatusBar.h>
 #include <mitkImageMappingHelper.h>
@@ -43,6 +44,9 @@ found in the LICENSE file.
 #include <QThreadPool>
 
 #include <ui_QmitkMatchPointMapper.h>
+
+#include <algorithm>
+#include <optional>
 
 const std::string QmitkMatchPointMapper::VIEW_ID = "org.mitk.views.matchpoint.mapper";
 
@@ -340,15 +344,12 @@ void QmitkMatchPointMapper::ConfigureMappingControls()
 
     if (validInput)
     {
-      if (m_spSelectedRegNode.IsNotNull())
-      {
-        this->m_Controls->m_leMappedName->setText(tr("mapped_") + QString::fromStdString(m_spSelectedInputNode->GetName())
-          + tr("_by_") + QString::fromStdString(m_spSelectedRegNode->GetName()));
-      }
-      else
-      {
-        this->m_Controls->m_leMappedName->setText(tr("resampled_") + QString::fromStdString(m_spSelectedInputNode->GetName()));
-      }
+      const auto registrationName = m_spSelectedRegNode.IsNotNull()
+        ? std::optional<std::string>(m_spSelectedRegNode->GetName())
+        : std::nullopt;
+
+      this->m_Controls->m_leMappedName->setText(QString::fromStdString(
+        mitk::DataMappingHelper::GenerateMappedDataName(m_spSelectedInputNode->GetName(), registrationName)));
     }
     else
     {
@@ -357,18 +358,21 @@ void QmitkMatchPointMapper::ConfigureMappingControls()
 
     if (this->IsBinaryInput() != this->m_preparedForBinaryInput)
     {
+        const auto defaults = mitk::DataMappingHelper::GetDefaultSettings(
+          validInput ? m_spSelectedInputNode->GetData() : nullptr);
+        const auto& interpolators = mitk::DataMappingHelper::GetSelectableInterpolators();
+        const auto interpolatorPos = std::find(interpolators.begin(), interpolators.end(), defaults.m_Interpolator);
+
+        this->m_Controls->m_comboInterpolator->setCurrentIndex(
+          static_cast<int>(std::distance(interpolators.begin(), interpolatorPos)));
+
         if (this->IsBinaryInput())
         {
             m_Controls->m_teLog->append(
               QStringLiteral("<font color='gray'><i>Binary input (mask) detected. Preparing for mask mapping (default interpolation: nearest neighbour; padding value: 0)</i></font>"));
 
-            this->m_Controls->m_comboInterpolator->setCurrentIndex(0);
-            this->m_Controls->m_sbErrorValue->setValue(0);
-            this->m_Controls->m_sbPaddingValue->setValue(0);
-        }
-        else
-        {
-            this->m_Controls->m_comboInterpolator->setCurrentIndex(1);
+            this->m_Controls->m_sbErrorValue->setValue(defaults.m_ErrorValue);
+            this->m_Controls->m_sbPaddingValue->setValue(defaults.m_PaddingValue);
         }
 
         this->m_preparedForBinaryInput = this->IsBinaryInput();
@@ -489,29 +493,8 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
     pJob->m_allowUnregPixels = m_Controls->m_groupAllowUnregPixels->isChecked();
     pJob->m_errorValue = m_Controls->m_sbErrorValue->value();
     pJob->m_InterpolatorLabel = m_Controls->m_comboInterpolator->currentText().toStdString();
-
-    switch (m_Controls->m_comboInterpolator->currentIndex())
-    {
-    case 0:
-        pJob->m_InterpolatorType = mitk::ImageMappingInterpolator::NearestNeighbor;
-        break;
-
-    case 1:
-        pJob->m_InterpolatorType = mitk::ImageMappingInterpolator::Linear;
-        break;
-
-    case 2:
-        pJob->m_InterpolatorType = mitk::ImageMappingInterpolator::BSpline_3;
-        break;
-
-    case 3:
-        pJob->m_InterpolatorType = mitk::ImageMappingInterpolator::WSinc_Hamming;
-        break;
-
-    case 4:
-        pJob->m_InterpolatorType = mitk::ImageMappingInterpolator::WSinc_Welch;
-        break;
-    }
+    pJob->m_InterpolatorType = mitk::DataMappingHelper::GetSelectableInterpolators().at(
+      static_cast<std::size_t>(m_Controls->m_comboInterpolator->currentIndex()));
 
     connect(pJob, SIGNAL(Error(QString)), this, SLOT(OnMapJobError(QString)));
     connect(pJob, SIGNAL(MapResultIsAvailable(mitk::BaseData::Pointer, const QmitkMappingJob*)), this,

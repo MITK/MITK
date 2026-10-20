@@ -26,6 +26,7 @@ found in the LICENSE file.
 #include <mitkMAPAlgorithmInfoSelection.h>
 #include <mitkRegistrationHelper.h>
 #include <mitkMAPAlgorithmHelper.h>
+#include <mitkDataMappingHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
 #include <mitkNodePredicateDataType.h>
 #include <mitkNodePredicateOr.h>
@@ -54,7 +55,6 @@ found in the LICENSE file.
 #include <mapAlgorithmEvents.h>
 #include <mapAlgorithmWrapperEvent.h>
 #include <mapExceptionObjectMacros.h>
-#include <mapConvert.h>
 #include <mapDeploymentDLLAccess.h>
 
 const std::string QmitkMatchPoint::VIEW_ID = "org.mitk.views.matchpoint.algorithm.control";
@@ -367,43 +367,6 @@ std::string QmitkMatchPoint::GetInputNodeDisplayName(const mitk::DataNode* node)
   return result;
 }
 
-mitk::DataStorage::SetOfObjects::Pointer QmitkMatchPoint::GetRegNodes() const
-{
-
-  mitk::DataStorage::SetOfObjects::ConstPointer nodes = this->GetDataStorage()->GetAll();
-  mitk::DataStorage::SetOfObjects::Pointer result = mitk::DataStorage::SetOfObjects::New();
-
-  for (mitk::DataStorage::SetOfObjects::const_iterator pos = nodes->begin(); pos != nodes->end();
-       ++pos)
-  {
-    if (mitk::MITKRegistrationHelper::IsRegNode(*pos))
-    {
-      result->push_back(*pos);
-    }
-  }
-
-  return result;
-}
-
-std::string QmitkMatchPoint::GetDefaultRegJobName() const
-{
-
-  mitk::DataStorage::SetOfObjects::ConstPointer nodes = this->GetRegNodes().GetPointer();
-  mitk::DataStorage::SetOfObjects::ElementIdentifier estimatedIndex = nodes->Size();
-
-  bool isUnique = false;
-  std::string result = "Unnamed Reg";
-
-  while (!isUnique)
-  {
-    ++estimatedIndex;
-    result = "Reg #" +::map::core::convert::toStr(estimatedIndex);
-    isUnique =  this->GetDataStorage()->GetNamedNode(result) == nullptr;
-  }
-
-  return result;
-}
-
 void QmitkMatchPoint::ConfigureRegistrationControls()
 {
   m_Controls->m_tabSelection->setEnabled(!m_Working);
@@ -463,7 +426,8 @@ void QmitkMatchPoint::ConfigureRegistrationControls()
 
   if (!m_Working)
   {
-    this->m_Controls->m_leRegJobName->setText(QString::fromStdString(this->GetDefaultRegJobName()));
+    this->m_Controls->m_leRegJobName->setText(
+      QString::fromStdString(mitk::DataMappingHelper::GenerateRegistrationName(*this->GetDataStorage())));
   }
 }
 

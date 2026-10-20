@@ -28,6 +28,7 @@ found in the LICENSE file.
 #include <QmitkMAPAlgorithmModel.h>
 #include <QmitkAlgorithmListModel.h>
 #include "mitkAlgorithmInfoSelectionProvider.h"
+#include <mitkMAPAlgorithmCatalog.h>
 #include <memory>
 
 namespace Ui
@@ -97,25 +98,10 @@ private:
 
     void Error(QString msg);
 
-    /**
-    * \brief Called on startup and by OnPreferencesChanged to load all
-    * preferences except the temporary folder into member variables.
-    */
-    void RetrieveAndStorePreferenceValues();
-
-    void OnInvalidDeploymentEvent(const ::itk::Object *, const itk::EventObject &event);
-    void OnValidDeploymentEvent(const ::itk::Object *, const itk::EventObject &event);
-
-    /**
-    * \brief Called to get hold of the actual preferences node.
-    */
-    mitk::IPreferences* RetrievePreferences();
-
     QWidget* m_Parent;
 
-    ::map::deployment::DLLDirectoryBrowser::DLLInfoListType m_DLLInfoList;
+    mitk::MAPAlgorithmCatalog::DLLInfoListType m_DLLInfoList;
 
-    QStringList m_currentSearchPaths;
     QmitkAlgorithmListModel* m_algModel;
     QSortFilterProxyModel* m_filterProxy;
 

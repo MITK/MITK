@@ -13,11 +13,10 @@ found in the LICENSE file.
 #include <QmitkMappingJob.h>
 
 // Mitk
+#include <mitkDataMappingHelper.h>
 #include <mitkImageAccessByItk.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkMatchPointPropertyTags.h>
-#include <mitkPointSetMappingHelper.h>
-#include <mitkMultiLabelSegmentationMappingHelper.h>
 #include <mitkProperties.h>
 
 // Qt
@@ -76,98 +75,37 @@ QmitkMappingJob::~QmitkMappingJob(){};
 
 void QmitkMappingJob::run()
 {
-  const mitk::Image *inputImage = this->GetInputDataAsImage();
-  const mitk::PointSet *inputSet = this->GetInputDataAsPointSet();
-  const mitk::MultiLabelSegmentation* inputSeg = dynamic_cast<const mitk::MultiLabelSegmentation*>(m_spInputData.GetPointer());
   m_spMappedData = nullptr;
 
-  if (m_doGeometryRefinement)
+  mitk::DataMappingSettings settings;
+  settings.m_RefineGeometry = m_doGeometryRefinement;
+  settings.m_AllowUndefinedPixels = m_allowUndefPixels;
+  settings.m_PaddingValue = m_paddingValue;
+  settings.m_AllowUnregisteredPixels = m_allowUnregPixels;
+  settings.m_ErrorValue = m_errorValue;
+  settings.m_Interpolator = m_InterpolatorType;
+
+  const QString errorContext = m_doGeometryRefinement ? QString("refining image geometry") : QString("mapping data");
+
+  try
   {
-    try
+    m_spMappedData = mitk::DataMappingHelper::Map(m_spInputData, this->GetRegistration(), m_spRefGeometry, settings);
+
+    if (m_spMappedData.IsNotNull())
     {
-      mitk::Image::Pointer spResultImage = nullptr;
-
-      if (inputImage)
-      {
-        spResultImage = mitk::ImageMappingHelper::refineGeometry(inputImage, this->GetRegistration(), true);
-      }
-
-      m_spMappedData = spResultImage;
-
-      if (spResultImage.IsNotNull())
-      {
-        emit MapResultIsAvailable(spResultImage.GetPointer(), this);
-      }
-      else
-      {
-        emit Error(QString("Error when when refining image geometry."));
-      }
+      emit MapResultIsAvailable(m_spMappedData, this);
     }
-    catch (std::exception &e)
+    else
     {
-      emit Error(QString("Error when refining image geometry. Error description: ") + QString::fromLatin1(e.what()));
-    }
-    catch (...)
-    {
-      emit Error(QString("Unknown error when refining image geometry."));
+      emit Error(QString("Error when ") + errorContext + QString(". No result was generated."));
     }
   }
-  else
+  catch (std::exception &e)
   {
-    try
-    {
-      mitk::BaseData::Pointer spResultData = nullptr;
-
-      if (inputImage)
-      {
-        spResultData = mitk::ImageMappingHelper::map(inputImage,
-                                                     this->GetRegistration(),
-                                                     !(this->m_allowUndefPixels),
-                                                     this->m_paddingValue,
-                                                     this->m_spRefGeometry,
-                                                     !(this->m_allowUnregPixels),
-                                                     this->m_errorValue,
-                                                     this->m_InterpolatorType)
-                         .GetPointer();
-      }
-      else if (inputSet)
-      {
-        mitk::PointSet::PointDataType errorValue;
-        errorValue.id = -1;
-        errorValue.pointSpec = mitk::PTUNDEFINED;
-        errorValue.selected = false;
-        spResultData = mitk::PointSetMappingHelper::map(
-          inputSet, this->GetRegistration(), mitk::TIMESTEP_INVALID, false, errorValue);
-      }
-      else if (inputSeg)
-      {
-        spResultData = mitk::MultiLabelSegmentationMappingHelper::map(inputSeg,
-          this->GetRegistration(),
-          !(this->m_allowUndefPixels),
-          this->m_spRefGeometry,
-          !(this->m_allowUnregPixels),
-          this->m_errorValue)
-          .GetPointer();
-      }
-
-      if (spResultData.IsNotNull())
-      {
-        emit MapResultIsAvailable(spResultData, this);
-      }
-      else
-      {
-        emit Error(QString("Error when mapping input data to result."));
-      }
-
-      m_spMappedData = spResultData;
-    }
-    catch (std::exception &e)
-    {
-      emit Error(QString("Error when mapping data. Error description: ") + QString::fromLatin1(e.what()));
-    }
-    catch (...)
-    {
-      emit Error(QString("Unknown error when mapping data."));
-    }
+    emit Error(QString("Error when ") + errorContext + QString(". Error description: ") + QString::fromLatin1(e.what()));
+  }
+  catch (...)
+  {
+    emit Error(QString("Unknown error when ") + errorContext + QString("."));
   }
 };

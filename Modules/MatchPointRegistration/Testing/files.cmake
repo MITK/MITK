@@ -4,4 +4,9 @@ SET(MODULE_TESTS
   itkStitchImageFilterTest.cpp
   mitkRegPropertySerializerTest.cpp
   mitkRegEvaluationMapper2DTimeStepTest.cpp
+  mitkMAPAlgorithmParameterHelperTest.cpp
+  mitkDataMappingHelperTest.cpp
+  mitkRegistrationTimeSelectionTest.cpp
+  mitkRegVisHelperTest.cpp
+  mitkRigidRegistrationHelperTest.cpp
 )

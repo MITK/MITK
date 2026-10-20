@@ -14,6 +14,8 @@ found in the LICENSE file.
 
 #include <QmitkMappingJob.h>
 
+#include <mitkDataMappingHelper.h>
+
 #include <ui_QmitkMapperSettingsWidget.h>
 
 QmitkMapperSettingsWidget::QmitkMapperSettingsWidget(QWidget *parent)
@@ -44,29 +46,8 @@ void QmitkMapperSettingsWidget::ConfigureJobSettings(QmitkMappingJobSettings *se
   settings->m_allowUnregPixels = m_Controls->m_groupAllowUnregPixels->isChecked();
   settings->m_errorValue = m_Controls->m_sbErrorValue->value();
   settings->m_InterpolatorLabel = m_Controls->m_comboInterpolator->currentText().toStdString();
-
-  switch (m_Controls->m_comboInterpolator->currentIndex())
-  {
-    case 0:
-      settings->m_InterpolatorType = mitk::ImageMappingInterpolator::NearestNeighbor;
-      break;
-
-    case 1:
-      settings->m_InterpolatorType = mitk::ImageMappingInterpolator::Linear;
-      break;
-
-    case 2:
-      settings->m_InterpolatorType = mitk::ImageMappingInterpolator::BSpline_3;
-      break;
-
-    case 3:
-      settings->m_InterpolatorType = mitk::ImageMappingInterpolator::WSinc_Hamming;
-      break;
-
-    case 4:
-      settings->m_InterpolatorType = mitk::ImageMappingInterpolator::WSinc_Welch;
-      break;
-  }
+  settings->m_InterpolatorType =
+    mitk::DataMappingHelper::GetSelectableInterpolators().at(static_cast<std::size_t>(m_Controls->m_comboInterpolator->currentIndex()));
 }
 
 void QmitkMapperSettingsWidget::OnXFactorChanged(double d)

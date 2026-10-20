@@ -24,6 +24,7 @@ found in the LICENSE file.
 #include <mitkRegistrationHelper.h>
 #include <mitkRegEvaluationMapper2D.h>
 #include <mitkMAPAlgorithmHelper.h>
+#include <mitkDataMappingHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
 #include <mitkUIDHelper.h>
 #include <mitkProperties.h>
@@ -40,6 +41,7 @@ found in the LICENSE file.
 #include <usModuleRegistry.h>
 
 #include <algorithm>
+#include <optional>
 
 // Qmitk
 #include <QmitkRenderWindow.h>
@@ -267,13 +269,12 @@ void QmitkMatchPointRegistrationManipulator::ConfigureControls()
 {
   if (!m_activeManipulation)
   {
-    QString name = "ManualRegistration";
+    const auto baseName = m_SelectedPreRegNode.IsNotNull()
+      ? std::optional<std::string>(m_SelectedPreRegNode->GetName())
+      : std::nullopt;
 
-    if (m_SelectedPreRegNode.IsNotNull())
-    {
-      name = QString::fromStdString(m_SelectedPreRegNode->GetName()) + " manual refined";
-    }
-    m_Controls->lbNewRegName->setText(name);
+    m_Controls->lbNewRegName->setText(
+      QString::fromStdString(mitk::DataMappingHelper::GenerateManualRegistrationName(baseName)));
   }
 
   //config settings widget

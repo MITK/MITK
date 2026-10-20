@@ -15,6 +15,13 @@ found in the LICENSE file.
 
 #include <berryAbstractUICTKPlugin.h>
 
+#include <memory>
+
+namespace mitk
+{
+  class MAPAlgorithmCatalog;
+}
+
 class org_mitk_matchpoint_core_helper_Activator :
     public berry::AbstractUICTKPlugin
 {
@@ -34,7 +41,12 @@ public:
 
     static ctkPluginContext* getContext();
 
+    /** \brief The catalogue of registration algorithms while the plugin is started, else nullptr. */
+    static mitk::MAPAlgorithmCatalog* GetAlgorithmCatalog();
+
 private:
+
+    std::unique_ptr<mitk::MAPAlgorithmCatalog> m_AlgorithmCatalog;
 
     static ctkPluginContext* m_Context;
     static org_mitk_matchpoint_core_helper_Activator* m_Instance;

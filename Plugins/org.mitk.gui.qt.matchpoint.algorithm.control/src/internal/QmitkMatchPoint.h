@@ -129,13 +129,6 @@ private:
   */
   void ConfigureNodeSelectors();
 
-  /** Methods returns a list of all nodes in the data manager containing a registration wrapper.
-    * The list may be empty.*/
-  mitk::DataStorage::SetOfObjects::Pointer GetRegNodes() const;
-
-  /** Returns a proposal for a (unique) default reg job name */
-  std::string GetDefaultRegJobName() const;
-
   /** Returns the display name of the passed node. Normally it is just node->GetName().
    * if the node contains a point set it is additionally checked if the point set node
    * has a source node and its name will be added in parentheses.*/

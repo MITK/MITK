@@ -13,12 +13,13 @@ found in the LICENSE file.
 //Qmitk
 #include <QmitkRegistrationManipulationWidget.h>
 
+#include <mitkRigidRegistrationHelper.h>
+
 //MatchPoint
 #include <mapRegistrationManipulator.h>
 #include <mapPreCachedRegistrationKernel.h>
 #include <mapCombinedRegistrationKernel.h>
 #include <mapNullRegistrationKernel.h>
-#include <mapRegistrationCombinator.h>
 
 #include <itkCompositeTransform.h>
 #include <itkVersor.h>
@@ -263,27 +264,24 @@ map::core::RegistrationBase* QmitkRegistrationManipulationWidget::GetInterimRegi
 
 map::core::RegistrationBase::Pointer QmitkRegistrationManipulationWidget::GenerateRegistration() const
 {
-  MAPRegistrationType::Pointer newReg = MAPRegistrationType::New();
+  mitk::RigidTransformParameters parameters;
+  parameters.m_RotationDeg[0] = this->m_DirectCurrentTransform->GetAngleX() * (180 / std::numbers::pi);
+  parameters.m_RotationDeg[1] = this->m_DirectCurrentTransform->GetAngleY() * (180 / std::numbers::pi);
+  parameters.m_RotationDeg[2] = this->m_DirectCurrentTransform->GetAngleZ() * (180 / std::numbers::pi);
 
-  ::map::core::RegistrationManipulator<MAPRegistrationType> manipulator(newReg);
+  const auto translation = this->m_DirectCurrentTransform->GetTranslation();
+  const auto center = this->m_DirectCurrentTransform->GetCenter();
 
-  ::map::core::PreCachedRegistrationKernel<3, 3>::Pointer kernel = ::map::core::PreCachedRegistrationKernel<3, 3>::New();
-  kernel->setTransformModel(m_InverseCurrentTransform);
-
-  ::map::core::PreCachedRegistrationKernel<3, 3>::Pointer kernel2 = ::map::core::PreCachedRegistrationKernel<3, 3>::New();
-  kernel2->setTransformModel(m_InverseCurrentTransform->GetInverseTransform());
-
-  manipulator.setInverseMapping(kernel);
-  manipulator.setDirectMapping(kernel2);
-
-  if (this->m_PreRegistration.IsNotNull())
-  { //compine registration with selected pre registration as baseline
-    typedef ::map::core::RegistrationCombinator<MAPRegistrationType, MAPRegistrationType> CombinatorType;
-    CombinatorType::Pointer combinator = CombinatorType::New();
-    newReg = combinator->process(*m_PreRegistration, *newReg);
+  for (unsigned int i = 0; i < 3; ++i)
+  {
+    parameters.m_Translation[i] = translation[i];
+    parameters.m_Center[i] = center[i];
   }
 
-  return newReg.GetPointer();
+  return mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters,
+                                                                  mitk::Vector3D(0.0),
+                                                                  mitk::RigidTransformCenterSpace::Moving,
+                                                                  this->m_PreRegistration).GetPointer();
 };
 
 void QmitkRegistrationManipulationWidget::OnRotXChanged(double x)

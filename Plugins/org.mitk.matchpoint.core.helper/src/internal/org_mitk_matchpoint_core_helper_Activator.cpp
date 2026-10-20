@@ -14,6 +14,8 @@ found in the LICENSE file.
 
 #include "MatchPointBrowserPreferencesPage.h"
 
+#include <mitkMAPAlgorithmCatalog.h>
+
 #include <QmitkIconTheme.h>
 #include <QmitkNodeDescriptorManager.h>
 #include <mitkNodePredicateDataType.h>
@@ -50,11 +52,15 @@ void org_mitk_matchpoint_core_helper_Activator::start(ctkPluginContext* context)
       QmitkIconTheme::GetIcon(QStringLiteral(":/QmitkMatchPointCore/MAPRegData.svg")), isMITKRegistrationWrapper, manager);
 
     manager->AddDescriptor(desc);
+
+    m_AlgorithmCatalog = std::make_unique<mitk::MAPAlgorithmCatalog>();
 }
 
 void org_mitk_matchpoint_core_helper_Activator::stop(ctkPluginContext* context)
 {
     Q_UNUSED(context)
+
+    m_AlgorithmCatalog.reset();
 
         this->m_Context = nullptr;
 }
@@ -68,4 +74,9 @@ org_mitk_matchpoint_core_helper_Activator*
 org_mitk_matchpoint_core_helper_Activator::getDefault()
 {
     return m_Instance;
+}
+
+mitk::MAPAlgorithmCatalog* org_mitk_matchpoint_core_helper_Activator::GetAlgorithmCatalog()
+{
+    return nullptr != m_Instance ? m_Instance->m_AlgorithmCatalog.get() : nullptr;
 }

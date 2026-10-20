@@ -1,4 +1,5 @@
 set(SRC_CPP_FILES
+  mitkMAPAlgorithmCatalog.cpp
   mitkMAPAlgorithmInfoSelection.cpp
   mitkMAPAlgorithmInfoObject.cpp
 )
@@ -17,6 +18,7 @@ set(UI_FILES
 
 set(H_FILES
   src/MatchPointBrowserConstants.h
+  src/mitkMAPAlgorithmCatalog.h
   src/mitkMAPAlgorithmInfoSelection.h
   src/mitkMAPAlgorithmInfoObject.h
 )

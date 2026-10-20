@@ -149,9 +149,6 @@ private:
    */
   QVariant GetPropertyValue(const map::algorithm::MetaPropertyInfo *pInfo, int role) const;
 
-  template <typename TValueType>
-  bool CheckCastAndSetProp(const map::algorithm::MetaPropertyInfo *pInfo, const QVariant &value);
-
   bool SetPropertyValue(const map::algorithm::MetaPropertyInfo *pInfo, const QVariant &value);
 
   map::algorithm::facet::MetaPropertyAlgorithmInterface *m_pMetaInterface;

@@ -33,6 +33,45 @@ namespace mitk
 {
 
 /**
+ * \brief Field of view of a registration visualization: the region the grid or the glyphs cover.
+ */
+struct MITKMATCHPOINTREGISTRATION_EXPORT RegVisFieldOfView
+{
+  /** \brief Origin of the region in world coordinates. */
+  mitk::Point3D m_Origin;
+  /** \brief Extent of the region along each axis in mm. */
+  mitk::Vector3D m_Size;
+  /** \brief Distance of the grid lines or glyphs along each axis in mm. */
+  mitk::Vector3D m_Spacing;
+  /** \brief Matrix of the index-to-world transform of the reference the region was derived from. */
+  mitk::AffineTransform3D::MatrixType m_Orientation;
+};
+
+/**
+ * \brief Set the default visualization properties on a registration node, for each
+ * property the node does not have yet.
+ *
+ * Defaults: grid style, inverse direction, color coding by vector magnitude with the bands
+ * 0, 1, 5 and 15 mm, grid frequency 3, a 100 mm field of view at the world origin with 5 mm
+ * spacing and identity orientation.
+ *
+ * \param[in] regNode The data node of the registration.
+ */
+void MITKMATCHPOINTREGISTRATION_EXPORT InitializeRegVisProperties(mitk::DataNode* regNode);
+
+/**
+ * \brief Derive a field of view that covers a reference geometry.
+ *
+ * Origin, size and orientation are those of the reference. The spacing is the reference's,
+ * coarsened so that no axis has more than 20 grid cells, which keeps the visualization
+ * readable and fast to render.
+ *
+ * \param[in] reference The geometry to cover.
+ * \return The field of view.
+ */
+RegVisFieldOfView MITKMATCHPOINTREGISTRATION_EXPORT DeriveRegVisFieldOfView(const mitk::BaseGeometry* reference);
+
+/**
  * \brief Generate the geometry info used to visualize a registration.
  *
  * Extracts the grid geometry and grid frequency from the properties

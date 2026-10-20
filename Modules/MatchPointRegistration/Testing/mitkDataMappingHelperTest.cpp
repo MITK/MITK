@@ -1,0 +1,210 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#include <mitkTestFixture.h>
+#include <mitkTestingMacros.h>
+
+#include <mitkDataMappingHelper.h>
+#include <mitkImagePixelWriteAccessor.h>
+#include <mitkLabelSetImage.h>
+#include <mitkMAPAlgorithmHelper.h>
+#include <mitkPointSet.h>
+#include <mitkStandaloneDataStorage.h>
+#include <mitkSurface.h>
+
+#include <algorithm>
+
+class mitkDataMappingHelperTestSuite : public mitk::TestFixture
+{
+  CPPUNIT_TEST_SUITE(mitkDataMappingHelperTestSuite);
+  MITK_TEST(SelectableInterpolators_ViewOrder);
+  MITK_TEST(InterpolatorNames_RoundTrip);
+  MITK_TEST(InterpolatorFromName_Unknown);
+  MITK_TEST(InterpolatorToName_UserDefined);
+  MITK_TEST(GetDefaultSettings_Image);
+  MITK_TEST(GetDefaultSettings_Segmentation);
+  MITK_TEST(GenerateMappedDataName_WithAndWithoutRegistration);
+  MITK_TEST(GenerateRegistrationName_CountsRegistrationsAndSkipsTakenNames);
+  MITK_TEST(GenerateManualRegistrationName_WithAndWithoutBase);
+  MITK_TEST(Map_Image);
+  MITK_TEST(Map_PointSet);
+  MITK_TEST(Map_UnsupportedData);
+  MITK_TEST(Map_RefineGeometryOfPointSet);
+  CPPUNIT_TEST_SUITE_END();
+
+  static mitk::Image::Pointer CreateImage()
+  {
+    auto image = mitk::Image::New();
+    unsigned int dimensions[3] = { 4, 4, 4 };
+    image->Initialize(mitk::MakeScalarPixelType<unsigned char>(), 3, dimensions);
+
+    mitk::ImagePixelWriteAccessor<unsigned char, 3> accessor(image);
+    auto* data = accessor.GetData();
+    std::fill(data, data + 64, static_cast<unsigned char>(7));
+
+    return image;
+  }
+
+  static mitk::DataNode::Pointer CreateNode(const std::string& name, mitk::BaseData* data)
+  {
+    auto node = mitk::DataNode::New();
+    node->SetName(name);
+    node->SetData(data);
+    return node;
+  }
+
+public:
+  void SelectableInterpolators_ViewOrder()
+  {
+    const std::vector<mitk::ImageMappingInterpolator::Type> expected = {
+      mitk::ImageMappingInterpolator::NearestNeighbor,
+      mitk::ImageMappingInterpolator::Linear,
+      mitk::ImageMappingInterpolator::BSpline_3,
+      mitk::ImageMappingInterpolator::WSinc_Hamming,
+      mitk::ImageMappingInterpolator::WSinc_Welch
+    };
+
+    CPPUNIT_ASSERT(expected == mitk::DataMappingHelper::GetSelectableInterpolators());
+  }
+
+  void InterpolatorNames_RoundTrip()
+  {
+    CPPUNIT_ASSERT_EQUAL(mitk::ImageMappingInterpolator::NearestNeighbor, mitk::DataMappingHelper::InterpolatorFromName("nearest"));
+    CPPUNIT_ASSERT_EQUAL(mitk::ImageMappingInterpolator::Linear, mitk::DataMappingHelper::InterpolatorFromName("linear"));
+    CPPUNIT_ASSERT_EQUAL(mitk::ImageMappingInterpolator::BSpline_3, mitk::DataMappingHelper::InterpolatorFromName("bspline3"));
+    CPPUNIT_ASSERT_EQUAL(mitk::ImageMappingInterpolator::WSinc_Hamming, mitk::DataMappingHelper::InterpolatorFromName("wsinc_hamming"));
+    CPPUNIT_ASSERT_EQUAL(mitk::ImageMappingInterpolator::WSinc_Welch, mitk::DataMappingHelper::InterpolatorFromName("wsinc_welch"));
+
+    for (const auto interpolator : mitk::DataMappingHelper::GetSelectableInterpolators())
+    {
+      CPPUNIT_ASSERT_EQUAL(interpolator,
+        mitk::DataMappingHelper::InterpolatorFromName(mitk::DataMappingHelper::InterpolatorToName(interpolator)));
+    }
+  }
+
+  void InterpolatorFromName_Unknown()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::DataMappingHelper::InterpolatorFromName("cubic"), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::DataMappingHelper::InterpolatorFromName("Linear"), mitk::Exception);
+  }
+
+  void InterpolatorToName_UserDefined()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::DataMappingHelper::InterpolatorToName(mitk::ImageMappingInterpolator::UserDefined), mitk::Exception);
+  }
+
+  void GetDefaultSettings_Image()
+  {
+    const auto settings = mitk::DataMappingHelper::GetDefaultSettings(CreateImage());
+
+    CPPUNIT_ASSERT_EQUAL(mitk::ImageMappingInterpolator::Linear, settings.m_Interpolator);
+    CPPUNIT_ASSERT_EQUAL(0.0, settings.m_PaddingValue);
+    CPPUNIT_ASSERT_EQUAL(0.0, settings.m_ErrorValue);
+    CPPUNIT_ASSERT(!settings.m_RefineGeometry);
+    CPPUNIT_ASSERT(settings.m_AllowUndefinedPixels);
+    CPPUNIT_ASSERT(settings.m_AllowUnregisteredPixels);
+
+    const auto settingsWithoutInput = mitk::DataMappingHelper::GetDefaultSettings(nullptr);
+    CPPUNIT_ASSERT_EQUAL(mitk::ImageMappingInterpolator::Linear, settingsWithoutInput.m_Interpolator);
+  }
+
+  void GetDefaultSettings_Segmentation()
+  {
+    auto segmentation = mitk::MultiLabelSegmentation::New();
+    segmentation->Initialize(CreateImage());
+
+    const auto settings = mitk::DataMappingHelper::GetDefaultSettings(segmentation);
+
+    CPPUNIT_ASSERT_EQUAL(mitk::ImageMappingInterpolator::NearestNeighbor, settings.m_Interpolator);
+    CPPUNIT_ASSERT_EQUAL(0.0, settings.m_PaddingValue);
+    CPPUNIT_ASSERT_EQUAL(0.0, settings.m_ErrorValue);
+  }
+
+  void GenerateMappedDataName_WithAndWithoutRegistration()
+  {
+    CPPUNIT_ASSERT_EQUAL(std::string("mapped_MR_by_Reg #1"),
+                         mitk::DataMappingHelper::GenerateMappedDataName("MR", std::string("Reg #1")));
+    CPPUNIT_ASSERT_EQUAL(std::string("resampled_MR"), mitk::DataMappingHelper::GenerateMappedDataName("MR", std::nullopt));
+  }
+
+  void GenerateRegistrationName_CountsRegistrationsAndSkipsTakenNames()
+  {
+    auto dataStorage = mitk::StandaloneDataStorage::New();
+    CPPUNIT_ASSERT_EQUAL(std::string("Reg #1"), mitk::DataMappingHelper::GenerateRegistrationName(*dataStorage));
+
+    dataStorage->Add(CreateNode("first", mitk::GenerateIdentityRegistration3D()));
+    dataStorage->Add(CreateNode("second", mitk::GenerateIdentityRegistration3D()));
+    dataStorage->Add(CreateNode("image", CreateImage()));
+    CPPUNIT_ASSERT_EQUAL(std::string("Reg #3"), mitk::DataMappingHelper::GenerateRegistrationName(*dataStorage));
+
+    dataStorage->Add(CreateNode("Reg #3", CreateImage()));
+    CPPUNIT_ASSERT_EQUAL(std::string("Reg #4"), mitk::DataMappingHelper::GenerateRegistrationName(*dataStorage));
+  }
+
+  void GenerateManualRegistrationName_WithAndWithoutBase()
+  {
+    CPPUNIT_ASSERT_EQUAL(std::string("ManualRegistration"), mitk::DataMappingHelper::GenerateManualRegistrationName(std::nullopt));
+    CPPUNIT_ASSERT_EQUAL(std::string("Reg #2 manual refined"),
+                         mitk::DataMappingHelper::GenerateManualRegistrationName(std::string("Reg #2")));
+  }
+
+  void Map_Image()
+  {
+    const auto image = CreateImage();
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+
+    const auto result = mitk::DataMappingHelper::Map(image, registration->GetRegistration(), image->GetGeometry(),
+                                                     mitk::DataMappingSettings());
+
+    const auto* resultImage = dynamic_cast<const mitk::Image*>(result.GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("Mapping an image gives an image", nullptr != resultImage);
+    CPPUNIT_ASSERT(mitk::Equal(*image->GetGeometry(), *resultImage->GetGeometry(), mitk::eps, mitk::eps, true));
+  }
+
+  void Map_PointSet()
+  {
+    auto pointSet = mitk::PointSet::New();
+    mitk::Point3D point;
+    mitk::FillVector3D(point, 1.0, 2.0, 3.0);
+    pointSet->InsertPoint(0, point);
+
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+    const auto result = mitk::DataMappingHelper::Map(pointSet, registration->GetRegistration(), nullptr,
+                                                     mitk::DataMappingSettings());
+
+    const auto* resultPointSet = dynamic_cast<const mitk::PointSet*>(result.GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("Mapping a point set gives a point set", nullptr != resultPointSet);
+    CPPUNIT_ASSERT_EQUAL(1, resultPointSet->GetSize());
+    CPPUNIT_ASSERT(mitk::Equal(point, resultPointSet->GetPoint(0)));
+  }
+
+  void Map_UnsupportedData()
+  {
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+
+    CPPUNIT_ASSERT_THROW(mitk::DataMappingHelper::Map(mitk::Surface::New(), registration->GetRegistration(), nullptr,
+                                                      mitk::DataMappingSettings()),
+                         mitk::Exception);
+  }
+
+  void Map_RefineGeometryOfPointSet()
+  {
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+    mitk::DataMappingSettings settings;
+    settings.m_RefineGeometry = true;
+
+    CPPUNIT_ASSERT_THROW(mitk::DataMappingHelper::Map(mitk::PointSet::New(), registration->GetRegistration(), nullptr, settings),
+                         mitk::Exception);
+  }
+};
+
+MITK_TEST_SUITE_REGISTRATION(mitkDataMappingHelper)

@@ -12,6 +12,8 @@ found in the LICENSE file.
 
 #include <QmitkFramesRegistrationJob.h>
 
+#include "QmitkRegistrationRunCount.h"
+
 // Mitk
 #include <mitkImageAccessByItk.h>
 
@@ -69,6 +71,7 @@ void QmitkFramesRegistrationJob::OnMapAlgorithmEvent(::itk::Object *, const itk:
 
   if (pProgressEvent)
   {
+    m_Task->SetProgress(static_cast<unsigned int>(m_helper->GetProgress() * m_Task->GetStepsToDo()));
     emit FrameProcessed(m_helper->GetProgress());
   }
   else if (pFrameRegEvent)
@@ -148,9 +151,15 @@ void QmitkFramesRegistrationJob::OnMapAlgorithmEvent(::itk::Object *, const itk:
   }
 }
 
-QmitkFramesRegistrationJob::QmitkFramesRegistrationJob(map::algorithm::RegistrationAlgorithmBase *pAlgorithm)
-  : m_TargetDataUID("Missing target UID"), m_spLoadedAlgorithm(pAlgorithm)
+QmitkFramesRegistrationJob::QmitkFramesRegistrationJob(map::algorithm::RegistrationAlgorithmBase *pAlgorithm,
+                                                       const std::string &taskName)
+  : m_TargetDataUID("Missing target UID"),
+    m_spLoadedAlgorithm(pAlgorithm),
+    m_Task(std::make_unique<mitk::ProgressTask>(taskName)),
+    m_TaskId(m_Task->GetId())
 {
+  QmitkRegistrationRunCount::Increase();
+
   m_MappedName = "Unnamed RegJob";
 
   m_spTargetMask = nullptr;
@@ -163,13 +172,24 @@ QmitkFramesRegistrationJob::QmitkFramesRegistrationJob(map::algorithm::Registrat
 QmitkFramesRegistrationJob::~QmitkFramesRegistrationJob()
 {
   m_spLoadedAlgorithm->RemoveObserver(m_ObserverID);
+  QmitkRegistrationRunCount::Decrease();
 };
+
+mitk::ProgressTaskId QmitkFramesRegistrationJob::GetTaskId() const
+{
+  return m_TaskId;
+}
 
 void QmitkFramesRegistrationJob::run()
 {
   try
   {
     m_helper = mitk::TimeFramesRegistrationHelper::New();
+
+    if (const auto* image = this->GetTargetDataAsImage(); nullptr != image)
+    {
+      m_Task->AddStepsToDo(image->GetTimeSteps());
+    }
 
     m_helper->Set4DImage(this->GetTargetDataAsImage());
     m_helper->SetTargetMask(this->m_spTargetMask);

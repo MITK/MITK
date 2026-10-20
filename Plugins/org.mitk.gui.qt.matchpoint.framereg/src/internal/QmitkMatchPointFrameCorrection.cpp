@@ -529,7 +529,8 @@ void QmitkMatchPointFrameCorrection::OnStartRegBtnPushed()
 
   /////////////////////////
   //create job and put it into the thread pool
-  QmitkFramesRegistrationJob* pJob = new QmitkFramesRegistrationJob(m_LoadedAlgorithm);
+  QmitkFramesRegistrationJob* pJob = new QmitkFramesRegistrationJob(m_LoadedAlgorithm,
+    "Register frames of '" + m_spSelectedTargetNode->GetName() + "'");
   pJob->setAutoDelete(true);
 
   pJob->m_spTargetData = m_spSelectedTargetData;

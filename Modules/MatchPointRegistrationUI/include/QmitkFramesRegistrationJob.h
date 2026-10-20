@@ -38,6 +38,8 @@ found in the LICENSE file.
 
 #include <MitkMatchPointRegistrationUIExports.h>
 
+#include <memory>
+
 /**
  * \class QmitkFramesRegistrationJob
  * \brief QRunnable job that performs frame-by-frame registration of a 4D image in a background thread.
@@ -50,6 +52,10 @@ found in the LICENSE file.
  * The job inherits mapping settings from QmitkMappingJobSettings (interpolation, padding,
  * error handling) and observes algorithm events to relay progress and status information
  * via Qt signals.
+ *
+ * The job shows itself as a mitk::ProgressTask with one step per frame, from construction
+ * to destruction; the task is not cancelable, because the frames cannot be stopped. Every
+ * live instance counts as a registration run (QmitkRegistrationJob::GetLiveRunCount()).
  *
  * \sa QmitkRegistrationJob, QmitkMappingJob, QmitkMappingJobSettings
  */
@@ -65,13 +71,23 @@ public:
   /**
    * \brief Constructs the frames registration job with the given algorithm.
    *
-   * Registers an ITK observer on the algorithm to receive algorithm events.
+   * Registers an ITK observer on the algorithm and starts the progress task that
+   * shows the job. The task handle belongs to the constructing thread until run()
+   * starts, then to the worker; the task ends when the job is deleted.
    *
    * \param[in] pAlgorithm Pointer to the MatchPoint registration algorithm to use.
    *   The job takes shared ownership via a smart pointer.
+   * \param[in] taskName What the task card shows, e.g. "Register frames of '4D PET'".
    * \pre pAlgorithm must not be \c nullptr.
    */
-  QmitkFramesRegistrationJob(map::algorithm::RegistrationAlgorithmBase *pAlgorithm);
+  QmitkFramesRegistrationJob(map::algorithm::RegistrationAlgorithmBase *pAlgorithm, const std::string &taskName);
+
+  /**
+   * \brief The id of the job's progress task, or 0 without a progress service.
+   *
+   * Fixed at construction; safe to call from any thread.
+   */
+  mitk::ProgressTaskId GetTaskId() const;
 
   /**
    * \brief Destructor. Removes the algorithm event observer.
@@ -184,6 +200,9 @@ private:
   map::algorithm::RegistrationAlgorithmBase::Pointer m_spLoadedAlgorithm;
 
   mitk::TimeFramesRegistrationHelper::Pointer m_helper;
+
+  std::unique_ptr<mitk::ProgressTask> m_Task;
+  mitk::ProgressTaskId m_TaskId;
 
   // Helper functions
   const mitk::Image *GetTargetDataAsImage() const;

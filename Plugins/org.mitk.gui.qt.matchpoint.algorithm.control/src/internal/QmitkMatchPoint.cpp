@@ -583,7 +583,9 @@ void QmitkMatchPoint::OnStartRegBtnPushed()
 
   /////////////////////////
   //create job and put it into the thread pool
-  QmitkRegistrationJob* pJob = new QmitkRegistrationJob(m_LoadedAlgorithm);
+  const std::string jobName = m_Controls->m_leRegJobName->text().toStdString();
+  QmitkRegistrationJob* pJob = new QmitkRegistrationJob(m_LoadedAlgorithm,
+    "Register '" + m_spSelectedMovingNode->GetName() + "' onto '" + m_spSelectedTargetNode->GetName() + "' as '" + jobName + "'");
   pJob->setAutoDelete(true);
 
   pJob->m_spTargetData = m_spSelectedTargetData;
@@ -605,7 +607,7 @@ void QmitkMatchPoint::OnStartRegBtnPushed()
     pJob->m_MovingMaskDataUID = mitk::EnsureUID(this->m_spSelectedMovingMaskNode->GetData()) + "#" + std::to_string(m_Controls->movingMaskLabelSelector->GetSelectedLabels().front());
   }
 
-  pJob->m_JobName = m_Controls->m_leRegJobName->text().toStdString();
+  pJob->m_JobName = jobName;
 
   pJob->m_StoreReg = true;
 
@@ -728,7 +730,9 @@ void QmitkMatchPoint::OnRegResultIsAvailable(mitk::MAPRegistrationWrapper::Point
 
   if (m_Controls->m_checkMapEntity->checkState() == Qt::Checked)
   {
-    QmitkMappingJob* pMapJob = new QmitkMappingJob();
+    const std::string mappedName = pRegJob->m_JobName + std::string(" mapped moving data");
+    QmitkMappingJob* pMapJob = new QmitkMappingJob(
+      "Map '" + m_spSelectedMovingNode->GetName() + "' as '" + mappedName + "'");
     pMapJob->setAutoDelete(true);
 
     pMapJob->m_spInputData = pRegJob->m_spMovingData;
@@ -737,7 +741,7 @@ void QmitkMatchPoint::OnRegResultIsAvailable(mitk::MAPRegistrationWrapper::Point
     pMapJob->m_doGeometryRefinement = false;
     pMapJob->m_spRefGeometry = pRegJob->m_spTargetData->GetGeometry()->Clone().GetPointer();
 
-    pMapJob->m_MappedName = pRegJob->m_JobName + std::string(" mapped moving data");
+    pMapJob->m_MappedName = mappedName;
     pMapJob->m_allowUndefPixels = true;
     pMapJob->m_paddingValue = 100;
     pMapJob->m_allowUnregPixels = true;

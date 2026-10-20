@@ -1,0 +1,393 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#include <mitkTestFixture.h>
+#include <mitkTestingMacros.h>
+
+#include <QmitkFramesRegistrationJob.h>
+#include <QmitkMappingJob.h>
+#include <QmitkRegistrationJob.h>
+
+#include <mitkCoreServices.h>
+#include <mitkIProgressListener.h>
+#include <mitkIProgressService.h>
+#include <mitkImagePixelWriteAccessor.h>
+#include <mitkMAPAlgorithmHelper.h>
+#include <mitkPointSet.h>
+#include <mitkRigidClosedFormPointsDefaultRegistrationAlgorithm.h>
+#include <mitkMultiModalTransDefaultRegistrationAlgorithm.h>
+
+#include <mapAlgorithmEvents.h>
+#include <mapContinuousElements.h>
+#include <mapDiscreteElements.h>
+#include <mapStoppableAlgorithmInterface.h>
+
+#include <itkCommand.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+namespace
+{
+  class RecordingListener : public mitk::IProgressListener
+  {
+  public:
+    void OnTaskUpdated(const mitk::ProgressTaskInfo& info) override
+    {
+      std::scoped_lock lock(m_Mutex);
+      m_Snapshots.push_back(info);
+    }
+
+    std::vector<mitk::ProgressTaskInfo> GetSnapshots(mitk::ProgressTaskId id) const
+    {
+      std::scoped_lock lock(m_Mutex);
+      std::vector<mitk::ProgressTaskInfo> snapshots;
+
+      for (const auto& info : m_Snapshots)
+      {
+        if (info.Id == id)
+          snapshots.push_back(info);
+      }
+
+      return snapshots;
+    }
+
+  private:
+    mutable std::mutex m_Mutex;
+    std::vector<mitk::ProgressTaskInfo> m_Snapshots;
+  };
+
+  using PointSetAlgorithmType =
+    mitk::RigidClosedFormPointsDefaultRegistrationAlgorithm<::map::core::continuous::Elements<3>::InternalPointSetType>;
+  using ImageAlgorithmType =
+    mitk::MultiModalTranslationDefaultRegistrationAlgorithm<::map::core::discrete::Elements<3>::InternalImageType>;
+
+  mitk::PointSet::Pointer CreatePointSet(double shift)
+  {
+    auto pointSet = mitk::PointSet::New();
+    const double coordinates[4][3] = { { 0, 0, 0 }, { 10, 0, 0 }, { 0, 20, 0 }, { 0, 0, 30 } };
+
+    for (int i = 0; i < 4; ++i)
+    {
+      mitk::Point3D point;
+      mitk::FillVector3D(point, coordinates[i][0] + shift, coordinates[i][1], coordinates[i][2]);
+      pointSet->InsertPoint(i, point);
+    }
+
+    return pointSet;
+  }
+
+  /** A 32^3 image with a Gaussian blob, so that a translation registration has something to optimize. */
+  mitk::Image::Pointer CreateBlobImage(double centerX)
+  {
+    auto image = mitk::Image::New();
+    unsigned int dimensions[3] = { 32, 32, 32 };
+    image->Initialize(mitk::MakeScalarPixelType<float>(), 3, dimensions);
+
+    mitk::ImagePixelWriteAccessor<float, 3> accessor(image);
+
+    for (unsigned int z = 0; z < 32; ++z)
+    {
+      for (unsigned int y = 0; y < 32; ++y)
+      {
+        for (unsigned int x = 0; x < 32; ++x)
+        {
+          const double dx = x - centerX, dy = y - 16.0, dz = z - 16.0;
+          itk::Index<3> index = { { x, y, z } };
+          accessor.SetPixelByIndex(index, static_cast<float>(1000.0 * std::exp(-(dx * dx + dy * dy + dz * dz) / 40.0)));
+        }
+      }
+    }
+
+    return image;
+  }
+
+  /** Requests the cancel of a task on the first iteration of the algorithm it observes. */
+  class CancelOnFirstIteration
+  {
+  public:
+    explicit CancelOnFirstIteration(mitk::IProgressService* service) : m_Service(service), m_TaskId(0), m_Iterations(0) {}
+
+    void SetTaskId(mitk::ProgressTaskId id) { m_TaskId = id; }
+    unsigned int GetIterations() const { return m_Iterations; }
+
+    void OnEvent(itk::Object*, const itk::EventObject& event)
+    {
+      if (nullptr != dynamic_cast<const ::map::events::AlgorithmIterationEvent*>(&event) && 0 == m_Iterations++)
+        m_Service->RequestCancel(m_TaskId);
+    }
+
+  private:
+    mitk::IProgressService* m_Service;
+    mitk::ProgressTaskId m_TaskId;
+    std::atomic<unsigned int> m_Iterations;
+  };
+}
+
+class QmitkRegistrationJobTestSuite : public mitk::TestFixture
+{
+  CPPUNIT_TEST_SUITE(QmitkRegistrationJobTestSuite);
+  MITK_TEST(RegistrationJob_TaskShowsTheRun);
+  MITK_TEST(RegistrationJob_CountsAsRunUntilDeleted);
+  MITK_TEST(RegistrationJob_DeletedWithoutRun);
+  MITK_TEST(RegistrationJob_CancelStopsTheAlgorithm);
+  MITK_TEST(RegistrationJob_CancelBeforeRunSkipsTheRun);
+  MITK_TEST(FramesRegistrationJob_CountsAsRunAndShowsTask);
+  MITK_TEST(MappingJob_TaskIsIndeterminateAndNotCancelable);
+  MITK_TEST(MappingJob_WaitsForExclusiveUseLock);
+  CPPUNIT_TEST_SUITE_END();
+
+  mitk::IProgressService* m_Service = nullptr;
+  RecordingListener* m_Listener = nullptr;
+
+  mitk::ProgressTaskInfo GetFirstSnapshot(mitk::ProgressTaskId id) const
+  {
+    const auto snapshots = m_Listener->GetSnapshots(id);
+    CPPUNIT_ASSERT_MESSAGE("The task was reported", !snapshots.empty());
+    return snapshots.front();
+  }
+
+  bool IsFinished(mitk::ProgressTaskId id) const
+  {
+    const auto snapshots = m_Listener->GetSnapshots(id);
+    return !snapshots.empty() && snapshots.back().Finished;
+  }
+
+  static QmitkMappingJob* CreatePointSetMappingJob(const std::string& taskName)
+  {
+    auto* job = new QmitkMappingJob(taskName);
+    job->m_spInputData = CreatePointSet(0.0);
+    job->m_spRegNode = mitk::DataNode::New();
+    job->m_spRegNode->SetData(mitk::GenerateIdentityRegistration3D());
+    return job;
+  }
+
+public:
+  void setUp() override
+  {
+    m_Service = mitk::CoreServices::GetProgressService();
+    CPPUNIT_ASSERT_MESSAGE("Progress service is registered by the core activator", nullptr != m_Service);
+    m_Listener = new RecordingListener;
+    m_Service->AddListener(m_Listener);
+  }
+
+  void tearDown() override
+  {
+    if (nullptr != m_Service)
+    {
+      m_Service->RemoveListener(m_Listener);
+      mitk::CoreServices::Unget(m_Service);
+      m_Service = nullptr;
+    }
+
+    delete m_Listener;
+    m_Listener = nullptr;
+  }
+
+  void RegistrationJob_TaskShowsTheRun()
+  {
+    auto* job = new QmitkRegistrationJob(PointSetAlgorithmType::New(), "Register 'a' onto 'b' as 'Reg #1'");
+    job->m_spMovingData = CreatePointSet(5.0);
+    job->m_spTargetData = CreatePointSet(0.0);
+
+    const auto id = job->GetTaskId();
+    CPPUNIT_ASSERT(0 != id);
+
+    const auto first = this->GetFirstSnapshot(id);
+    CPPUNIT_ASSERT_EQUAL(std::string("Register 'a' onto 'b' as 'Reg #1'"), first.Name);
+    CPPUNIT_ASSERT_MESSAGE("The closed-form algorithm cannot stop", !first.Cancelable);
+
+    mitk::MAPRegistrationWrapper::Pointer result;
+    QObject::connect(job, &QmitkRegistrationJob::RegResultIsAvailable,
+                     [&result](mitk::MAPRegistrationWrapper::Pointer registration, const QmitkRegistrationJob*) { result = registration; });
+
+    job->run();
+
+    CPPUNIT_ASSERT(result.IsNotNull());
+    CPPUNIT_ASSERT(!job->IsCanceledBeforeResult());
+    CPPUNIT_ASSERT_MESSAGE("The task runs until the job is deleted", !this->IsFinished(id));
+    CPPUNIT_ASSERT_EQUAL(id, job->GetTaskId());
+
+    delete job;
+
+    CPPUNIT_ASSERT(this->IsFinished(id));
+  }
+
+  void RegistrationJob_CountsAsRunUntilDeleted()
+  {
+    const auto before = QmitkRegistrationJob::GetLiveRunCount();
+
+    auto* job = new QmitkRegistrationJob(PointSetAlgorithmType::New(), "count");
+    job->m_spMovingData = CreatePointSet(5.0);
+    job->m_spTargetData = CreatePointSet(0.0);
+    CPPUNIT_ASSERT_EQUAL(before + 1, QmitkRegistrationJob::GetLiveRunCount());
+
+    job->run();
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A finished run counts until its job is deleted", before + 1,
+                                 QmitkRegistrationJob::GetLiveRunCount());
+
+    delete job;
+    CPPUNIT_ASSERT_EQUAL(before, QmitkRegistrationJob::GetLiveRunCount());
+  }
+
+  void RegistrationJob_DeletedWithoutRun()
+  {
+    const auto before = QmitkRegistrationJob::GetLiveRunCount();
+
+    auto* job = new QmitkRegistrationJob(PointSetAlgorithmType::New(), "never run");
+    const auto id = job->GetTaskId();
+    delete job;
+
+    CPPUNIT_ASSERT_EQUAL(before, QmitkRegistrationJob::GetLiveRunCount());
+    CPPUNIT_ASSERT(this->IsFinished(id));
+  }
+
+  void RegistrationJob_CancelStopsTheAlgorithm()
+  {
+    auto algorithm = ImageAlgorithmType::New();
+    const auto* stoppable = dynamic_cast<const ::map::algorithm::facet::StoppableAlgorithmInterface*>(algorithm.GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("The translation algorithm can stop", nullptr != stoppable && stoppable->isStoppable());
+
+    auto* job = new QmitkRegistrationJob(algorithm, "cancel");
+    job->m_spMovingData = CreateBlobImage(13.0);
+    job->m_spTargetData = CreateBlobImage(16.0);
+    CPPUNIT_ASSERT(this->GetFirstSnapshot(job->GetTaskId()).Cancelable);
+
+    CancelOnFirstIteration canceller(m_Service);
+    canceller.SetTaskId(job->GetTaskId());
+    auto command = itk::MemberCommand<CancelOnFirstIteration>::New();
+    command->SetCallbackFunction(&canceller, &CancelOnFirstIteration::OnEvent);
+    const auto observerId = algorithm->AddObserver(::map::events::AlgorithmIterationEvent(), command);
+
+    bool delivered = false;
+    QObject::connect(job, &QmitkRegistrationJob::RegResultIsAvailable,
+                     [&delivered](mitk::MAPRegistrationWrapper::Pointer, const QmitkRegistrationJob*) { delivered = true; });
+
+    bool failed = false;
+    QObject::connect(job, &QmitkRegistrationJob::Error, [&failed](QString) { failed = true; });
+
+    job->run();
+    algorithm->RemoveObserver(observerId);
+
+    CPPUNIT_ASSERT(job->IsCanceledBeforeResult());
+    CPPUNIT_ASSERT_MESSAGE("The algorithm stopped long before its 3 x 200 iterations", canceller.GetIterations() < 50);
+
+    // MatchPoint aborts a stopped run without result, as after the Stop of the views.
+    CPPUNIT_ASSERT(!delivered);
+    CPPUNIT_ASSERT(failed);
+
+    const auto snapshots = m_Listener->GetSnapshots(job->GetTaskId());
+    const bool hasSteps = std::any_of(snapshots.begin(), snapshots.end(),
+      [](const mitk::ProgressTaskInfo& info) { return 3u * 200u == info.StepsToDo; });
+    const bool hasProgress = std::any_of(snapshots.begin(), snapshots.end(),
+      [](const mitk::ProgressTaskInfo& info) { return info.Progress > 0; });
+    CPPUNIT_ASSERT_MESSAGE("Steps are the 3 levels times 200 iterations of the algorithm", hasSteps);
+    CPPUNIT_ASSERT_MESSAGE("Iterations advance the task", hasProgress);
+
+    delete job;
+  }
+
+  void RegistrationJob_CancelBeforeRunSkipsTheRun()
+  {
+    auto algorithm = ImageAlgorithmType::New();
+    auto* job = new QmitkRegistrationJob(algorithm, "cancel before run");
+    job->m_spMovingData = CreateBlobImage(13.0);
+    job->m_spTargetData = CreateBlobImage(16.0);
+
+    bool delivered = false;
+    bool finished = false;
+    QObject::connect(job, &QmitkRegistrationJob::RegResultIsAvailable,
+                     [&delivered](mitk::MAPRegistrationWrapper::Pointer, const QmitkRegistrationJob*) { delivered = true; });
+    QObject::connect(job, &QmitkRegistrationJob::Finished, [&finished]() { finished = true; });
+
+    m_Service->RequestCancel(job->GetTaskId());
+    job->run();
+
+    CPPUNIT_ASSERT(job->IsCanceledBeforeResult());
+    CPPUNIT_ASSERT(!delivered);
+    CPPUNIT_ASSERT(finished);
+
+    delete job;
+  }
+
+  void FramesRegistrationJob_CountsAsRunAndShowsTask()
+  {
+    const auto before = QmitkRegistrationJob::GetLiveRunCount();
+
+    auto* job = new QmitkFramesRegistrationJob(ImageAlgorithmType::New(), "Register frames of '4D'");
+    const auto id = job->GetTaskId();
+    CPPUNIT_ASSERT(0 != id);
+    CPPUNIT_ASSERT_EQUAL(before + 1, QmitkRegistrationJob::GetLiveRunCount());
+
+    const auto first = this->GetFirstSnapshot(id);
+    CPPUNIT_ASSERT_EQUAL(std::string("Register frames of '4D'"), first.Name);
+    CPPUNIT_ASSERT_MESSAGE("Frame registration cannot stop between frames", !first.Cancelable);
+
+    delete job;
+
+    CPPUNIT_ASSERT_EQUAL(before, QmitkRegistrationJob::GetLiveRunCount());
+    CPPUNIT_ASSERT(this->IsFinished(id));
+  }
+
+  void MappingJob_TaskIsIndeterminateAndNotCancelable()
+  {
+    auto* job = CreatePointSetMappingJob("Map 'points' as 'mapped'");
+    const auto id = job->GetTaskId();
+    CPPUNIT_ASSERT(0 != id);
+
+    const auto first = this->GetFirstSnapshot(id);
+    CPPUNIT_ASSERT_EQUAL(std::string("Map 'points' as 'mapped'"), first.Name);
+    CPPUNIT_ASSERT_EQUAL(mitk::ProgressTask::Indeterminate, first.StepsToDo);
+    CPPUNIT_ASSERT(!first.Cancelable);
+
+    mitk::BaseData::Pointer result;
+    QObject::connect(job, &QmitkMappingJob::MapResultIsAvailable,
+                     [&result](mitk::BaseData::Pointer data, const QmitkMappingJob*) { result = data; });
+
+    job->run();
+    CPPUNIT_ASSERT(result.IsNotNull());
+
+    delete job;
+    CPPUNIT_ASSERT(this->IsFinished(id));
+  }
+
+  void MappingJob_WaitsForExclusiveUseLock()
+  {
+    auto* job = CreatePointSetMappingJob("locked");
+    const auto* wrapper = dynamic_cast<const mitk::MAPRegistrationWrapper*>(job->m_spRegNode->GetData());
+
+    std::atomic<bool> mapped = false;
+    QObject::connect(job, &QmitkMappingJob::MapResultIsAvailable,
+                     [&mapped](mitk::BaseData::Pointer, const QmitkMappingJob*) { mapped = true; });
+
+    std::unique_lock<std::shared_mutex> exclusive(wrapper->GetUseLock());
+    std::thread worker([job]() { job->run(); });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const bool mappedWhileLocked = mapped;
+
+    exclusive.unlock();
+    worker.join();
+
+    CPPUNIT_ASSERT_MESSAGE("The mapping waits while the registration is locked exclusively", !mappedWhileLocked);
+    CPPUNIT_ASSERT(mapped);
+
+    delete job;
+  }
+};
+
+MITK_TEST_SUITE_REGISTRATION(QmitkRegistrationJob)

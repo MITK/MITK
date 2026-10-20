@@ -494,7 +494,9 @@ void QmitkMatchPointRegistrationManipulator::OnStoreBtnPushed()
 
   if (m_Controls->checkMapEntity->checkState() == Qt::Checked)
   {
-    QmitkMappingJob* pMapJob = new QmitkMappingJob();
+    const std::string mappedName = m_Controls->lbNewRegName->text().toStdString() + std::string(" mapped moving data");
+    QmitkMappingJob* pMapJob = new QmitkMappingJob(
+      "Map '" + m_SelectedMovingNode->GetName() + "' as '" + mappedName + "'");
     pMapJob->setAutoDelete(true);
 
     pMapJob->m_spInputData = this->m_SelectedMovingNode->GetData();
@@ -503,7 +505,7 @@ void QmitkMatchPointRegistrationManipulator::OnStoreBtnPushed()
     pMapJob->m_doGeometryRefinement = false;
     pMapJob->m_spRefGeometry = this->m_SelectedTargetNode->GetData()->GetGeometry()->Clone().GetPointer();
 
-    pMapJob->m_MappedName = m_Controls->lbNewRegName->text().toStdString() + std::string(" mapped moving data");
+    pMapJob->m_MappedName = mappedName;
     pMapJob->m_allowUndefPixels = true;
     pMapJob->m_paddingValue = 100;
     pMapJob->m_allowUnregPixels = true;

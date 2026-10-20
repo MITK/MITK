@@ -25,6 +25,7 @@ found in the LICENSE file.
 #include <mitkDataNode.h>
 #include <mitkImage.h>
 #include <mitkMAPRegistrationWrapper.h>
+#include <mitkProgressTask.h>
 
 // MatchPoint
 #include <mapDeploymentDLLInfo.h>
@@ -34,6 +35,9 @@ found in the LICENSE file.
 #include <mapRegistrationBase.h>
 
 #include <MitkMatchPointRegistrationUIExports.h>
+
+#include <atomic>
+#include <memory>
 
 /**
  * \class QmitkRegistrationJob
@@ -48,6 +52,16 @@ found in the LICENSE file.
  * the job emits RegResultIsAvailable with a mitk::MAPRegistrationWrapper containing
  * the computed registration. The Finished signal is always emitted at the end.
  *
+ * The job shows itself as a mitk::ProgressTask from construction to destruction, with the
+ * levels times the maximum iterations as steps when the algorithm tells them. The task is
+ * cancelable if the algorithm is stoppable; a cancel request stops the algorithm as the Stop
+ * of the views does, and MatchPoint then ends the run without registration. A cancel request
+ * before run() skips the run.
+ *
+ * Every live instance counts as a registration run (GetLiveRunCount()), from construction
+ * until it is deleted, so a run counts while it is queued and while a cancelled algorithm is
+ * still stopping.
+ *
  * \sa QmitkFramesRegistrationJob, QmitkMappingJob, mitk::MAPAlgorithmHelper
  */
 class MITKMATCHPOINTREGISTRATIONUI_EXPORT QmitkRegistrationJob : public QObject, public QRunnable
@@ -60,19 +74,43 @@ public:
   /**
    * \brief Constructs the registration job with the given algorithm.
    *
-   * Registers an ITK observer on the algorithm to receive algorithm events
-   * and initializes default member values.
+   * Registers an ITK observer on the algorithm and starts the progress
+   * task that shows the job, cancelable if the algorithm is stoppable.
+   * The task handle belongs to the constructing thread until run()
+   * starts, then to the worker; the task ends when the job is deleted.
    *
    * \param[in] pAlgorithm Pointer to the MatchPoint registration algorithm to use.
    *   The job takes shared ownership via a smart pointer.
+   * \param[in] taskName What the task card shows, e.g. "Register 'MR' onto 'CT' as 'Reg #3'".
    * \pre pAlgorithm must not be \c nullptr.
    */
-  QmitkRegistrationJob(::map::algorithm::RegistrationAlgorithmBase *pAlgorithm);
+  QmitkRegistrationJob(::map::algorithm::RegistrationAlgorithmBase *pAlgorithm, const std::string &taskName);
 
   /**
-   * \brief Destructor. Removes the algorithm event observer.
+   * \brief Destructor. Removes the algorithm event observer and ends the progress task.
    */
   ~QmitkRegistrationJob() override;
+
+  /**
+   * \brief The id of the job's progress task, or 0 without a progress service.
+   *
+   * Fixed at construction; safe to call from any thread.
+   */
+  mitk::ProgressTaskId GetTaskId() const;
+
+  /**
+   * \brief Whether the cancel of the job's task was requested before the algorithm delivered
+   *        its registration (or before run() started).
+   *
+   * Safe to call from any thread.
+   */
+  bool IsCanceledBeforeResult() const;
+
+  /**
+   * \brief The number of live registration runs of this process: instances of
+   *        QmitkRegistrationJob and QmitkFramesRegistrationJob that are not deleted yet.
+   */
+  static std::size_t GetLiveRunCount();
 
   /**
    * \brief Executes the registration algorithm.
@@ -186,6 +224,14 @@ protected:
   ::itk::MemberCommand<QmitkRegistrationJob>::Pointer m_spCommand;
   unsigned long m_ObserverID;
   ::map::algorithm::RegistrationAlgorithmBase::Pointer m_spLoadedAlgorithm;
+
+  std::unique_ptr<mitk::ProgressTask> m_Task;
+  mitk::ProgressTaskId m_TaskId;
+  std::atomic<bool> m_CanceledBeforeResult;
+  bool m_StopRequested;
+  unsigned long m_IterationsPerLevel;
+
+  void UpdateTask();
 
   // Helper functions
   const mitk::Image *GetTargetDataAsImage() const;

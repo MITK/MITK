@@ -12,6 +12,8 @@ found in the LICENSE file.
 
 #include <QmitkRegistrationJob.h>
 
+#include "QmitkRegistrationRunCount.h"
+
 // Mitk
 #include <mitkMAPAlgorithmHelper.h>
 #include <mitkImageAccessByItk.h>
@@ -30,6 +32,80 @@ found in the LICENSE file.
 #include <mapExceptionObjectMacros.h>
 #include <mapImageRegistrationAlgorithmInterface.h>
 #include <mapRegistrationAlgorithmInterface.h>
+#include <mapStoppableAlgorithmInterface.h>
+
+namespace
+{
+  using StoppableAlgorithmType = ::map::algorithm::facet::StoppableAlgorithmInterface;
+
+  std::atomic<std::size_t> LiveRunCount{0};
+
+  bool IsStoppable(const map::algorithm::RegistrationAlgorithmBase* algorithm)
+  {
+    const auto* stoppable = dynamic_cast<const StoppableAlgorithmType*>(algorithm);
+    return nullptr != stoppable && stoppable->isStoppable();
+  }
+}
+
+void QmitkRegistrationRunCount::Increase()
+{
+  ++LiveRunCount;
+}
+
+void QmitkRegistrationRunCount::Decrease()
+{
+  --LiveRunCount;
+}
+
+std::size_t QmitkRegistrationJob::GetLiveRunCount()
+{
+  return LiveRunCount;
+}
+
+mitk::ProgressTaskId QmitkRegistrationJob::GetTaskId() const
+{
+  return m_TaskId;
+}
+
+bool QmitkRegistrationJob::IsCanceledBeforeResult() const
+{
+  return m_CanceledBeforeResult;
+}
+
+void QmitkRegistrationJob::UpdateTask()
+{
+  const auto* iterative = dynamic_cast<const IIterativeAlgorithm*>(m_spLoadedAlgorithm.GetPointer());
+  const auto* multiRes = dynamic_cast<const IMultiResAlgorithm*>(m_spLoadedAlgorithm.GetPointer());
+  const bool hasLevels = nullptr != multiRes && multiRes->hasLevelCount();
+
+  // The maximum iterations are final only once the algorithm runs: parameters set through
+  // its meta properties take effect when the registration starts.
+  if (mitk::ProgressTask::Indeterminate == m_Task->GetStepsToDo() && nullptr != iterative &&
+      iterative->hasMaxIterationCount())
+  {
+    m_IterationsPerLevel = iterative->getMaxIterations();
+    const unsigned long levels = hasLevels ? multiRes->getResolutionLevels() : 1;
+    m_Task->AddStepsToDo(static_cast<unsigned int>(levels * m_IterationsPerLevel));
+  }
+
+  if (mitk::ProgressTask::Indeterminate != m_Task->GetStepsToDo())
+  {
+    const unsigned long level = hasLevels ? multiRes->getCurrentLevel() : 0;
+    const unsigned long iteration = iterative->hasIterationCount() ? iterative->getCurrentIteration() : 0;
+    m_Task->SetProgress(static_cast<unsigned int>(level * m_IterationsPerLevel + iteration));
+  }
+
+  if (!m_StopRequested && m_Task->IsCancelRequested())
+  {
+    m_StopRequested = true;
+
+    if (auto* stoppable = dynamic_cast<StoppableAlgorithmType*>(m_spLoadedAlgorithm.GetPointer());
+        nullptr != stoppable)
+    {
+      stoppable->stopAlgorithm();
+    }
+  }
+}
 
 const mitk::Image *QmitkRegistrationJob::GetTargetDataAsImage() const
 {
@@ -112,6 +188,8 @@ void QmitkRegistrationJob::OnMapAlgorithmEvent(::itk::Object *, const itk::Event
       count = pIterative->getCurrentIteration();
     }
 
+    this->UpdateTask();
+
     emit AlgorithmIterated(QString::fromStdString(pIterationEvent->getComment()), hasCount, count);
   }
   else if (pLevelEvent)
@@ -130,6 +208,8 @@ void QmitkRegistrationJob::OnMapAlgorithmEvent(::itk::Object *, const itk::Event
       info = QString("Level #") + QString::number(pResAlg->getCurrentLevel() + 1) + QString(" ") + info;
     }
 
+    this->UpdateTask();
+
     emit LevelChanged(info, hasCount, count);
   }
   else if (pAlgEvent && !pWrapEvent)
@@ -138,8 +218,16 @@ void QmitkRegistrationJob::OnMapAlgorithmEvent(::itk::Object *, const itk::Event
   }
 }
 
-QmitkRegistrationJob::QmitkRegistrationJob(map::algorithm::RegistrationAlgorithmBase *pAlgorithm)
+QmitkRegistrationJob::QmitkRegistrationJob(map::algorithm::RegistrationAlgorithmBase *pAlgorithm,
+                                           const std::string &taskName)
+  : m_Task(std::make_unique<mitk::ProgressTask>(taskName, mitk::ProgressTask::Indeterminate, IsStoppable(pAlgorithm))),
+    m_TaskId(m_Task->GetId()),
+    m_CanceledBeforeResult(false),
+    m_StopRequested(false),
+    m_IterationsPerLevel(0)
 {
+  QmitkRegistrationRunCount::Increase();
+
   m_MapEntity = false;
   m_StoreReg = false;
   m_ErrorOccured = false;
@@ -159,10 +247,18 @@ QmitkRegistrationJob::QmitkRegistrationJob(map::algorithm::RegistrationAlgorithm
 QmitkRegistrationJob::~QmitkRegistrationJob()
 {
   m_spLoadedAlgorithm->RemoveObserver(m_ObserverID);
+  QmitkRegistrationRunCount::Decrease();
 }
 
 void QmitkRegistrationJob::run()
 {
+  if (m_Task->IsCancelRequested())
+  {
+    m_CanceledBeforeResult = true;
+    emit Finished();
+    return;
+  }
+
   try
   {
     mitk::MAPAlgorithmHelper helper(m_spLoadedAlgorithm);
@@ -174,6 +270,7 @@ void QmitkRegistrationJob::run()
 
     // perform registration
     m_spResultRegistration = helper.GetRegistration();
+    m_CanceledBeforeResult = m_Task->IsCancelRequested();
 
     // wrap the registration in a data node
     if (m_spResultRegistration.IsNull())

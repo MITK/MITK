@@ -456,7 +456,9 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
 
     /////////////////////////
     //create job and put it into the thread pool
-    QmitkMappingJob* pJob = new QmitkMappingJob();
+    const std::string mappedName = m_Controls->m_leMappedName->text().toStdString();
+    QmitkMappingJob* pJob = new QmitkMappingJob(
+      "Map '" + this->m_spSelectedInputNode->GetName() + "' as '" + mappedName + "'");
     pJob->setAutoDelete(true);
 
     pJob->m_spInputData = this->m_spSelectedInputNode->GetData();
@@ -487,7 +489,7 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
         }
     }
 
-    pJob->m_MappedName = m_Controls->m_leMappedName->text().toStdString();
+    pJob->m_MappedName = mappedName;
     pJob->m_allowUndefPixels = m_Controls->m_groupAllowUndefPixels->isChecked();
     pJob->m_paddingValue = m_Controls->m_sbPaddingValue->value();
     pJob->m_allowUnregPixels = m_Controls->m_groupAllowUnregPixels->isChecked();

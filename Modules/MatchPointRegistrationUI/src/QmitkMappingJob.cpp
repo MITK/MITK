@@ -63,7 +63,8 @@ void QmitkMappingJob::OnMapAlgorithmEvent(::itk::Object *, const itk::EventObjec
   }
 }
 
-QmitkMappingJob::QmitkMappingJob()
+QmitkMappingJob::QmitkMappingJob(const std::string &taskName)
+  : m_Task(std::make_unique<mitk::ProgressTask>(taskName)), m_TaskId(m_Task->GetId())
 {
   m_spRefGeometry = nullptr;
 
@@ -72,6 +73,11 @@ QmitkMappingJob::QmitkMappingJob()
 };
 
 QmitkMappingJob::~QmitkMappingJob(){};
+
+mitk::ProgressTaskId QmitkMappingJob::GetTaskId() const
+{
+  return m_TaskId;
+}
 
 void QmitkMappingJob::run()
 {
@@ -87,9 +93,20 @@ void QmitkMappingJob::run()
 
   const QString errorContext = m_doGeometryRefinement ? QString("refining image geometry") : QString("mapping data");
 
+  const auto* wrapper = dynamic_cast<const mitk::MAPRegistrationWrapper *>(m_spRegNode->GetData());
+
   try
   {
-    m_spMappedData = mitk::DataMappingHelper::Map(m_spInputData, this->GetRegistration(), m_spRefGeometry, settings);
+    {
+      std::shared_lock<std::shared_mutex> useLock;
+
+      if (nullptr != wrapper)
+      {
+        useLock = std::shared_lock<std::shared_mutex>(wrapper->GetUseLock());
+      }
+
+      m_spMappedData = mitk::DataMappingHelper::Map(m_spInputData, this->GetRegistration(), m_spRefGeometry, settings);
+    }
 
     if (m_spMappedData.IsNotNull())
     {

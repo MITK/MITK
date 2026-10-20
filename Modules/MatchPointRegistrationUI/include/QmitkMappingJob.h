@@ -27,9 +27,12 @@ found in the LICENSE file.
 #include <mitkDataNode.h>
 #include <mitkImageMappingHelper.h>
 #include <mitkPointSet.h>
+#include <mitkProgressTask.h>
 
 #include <MitkMatchPointRegistrationUIExports.h>
 #include <mitkUIDHelper.h>
+
+#include <memory>
 
 /**
  * \struct QmitkMappingJobSettings
@@ -95,6 +98,10 @@ public:
  * The job emits MapResultIsAvailable with the transformed data upon success, or Error
  * with a description string upon failure.
  *
+ * The job shows itself as an indeterminate, not cancelable mitk::ProgressTask from
+ * construction to destruction. While it maps, it holds the use lock of the registration
+ * (mitk::MAPRegistrationWrapper::GetUseLock()) shared.
+ *
  * \sa QmitkMappingJobSettings, QmitkRegistrationJob, QmitkFramesRegistrationJob
  */
 class MITKMATCHPOINTREGISTRATIONUI_EXPORT QmitkMappingJob : public QObject,
@@ -106,11 +113,26 @@ class MITKMATCHPOINTREGISTRATIONUI_EXPORT QmitkMappingJob : public QObject,
   Q_OBJECT
 
 public:
-  /** \brief Default constructor. Initializes with default mapping settings. */
-  QmitkMappingJob();
+  /**
+   * \brief Constructs the job with default mapping settings and starts the progress task
+   *        that shows it.
+   *
+   * The task handle belongs to the constructing thread until run() starts, then to the
+   * worker; the task ends when the job is deleted.
+   *
+   * \param[in] taskName What the task card shows, e.g. "Map 'MR' as 'MR in CT space'".
+   */
+  explicit QmitkMappingJob(const std::string &taskName);
 
-  /** \brief Destructor. */
+  /** \brief Destructor. Ends the progress task. */
   ~QmitkMappingJob() override;
+
+  /**
+   * \brief The id of the job's progress task, or 0 without a progress service.
+   *
+   * Fixed at construction; safe to call from any thread.
+   */
+  mitk::ProgressTaskId GetTaskId() const;
 
   /**
    * \brief Executes the mapping or geometry refinement operation.
@@ -167,6 +189,9 @@ protected:
 
   ::itk::MemberCommand<QmitkMappingJob>::Pointer m_spCommand;
   unsigned long m_ObserverID;
+
+  std::unique_ptr<mitk::ProgressTask> m_Task;
+  mitk::ProgressTaskId m_TaskId;
 
   // Helper functions
   const mitk::Image *GetInputDataAsImage() const;

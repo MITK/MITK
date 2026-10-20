@@ -9,4 +9,5 @@ SET(MODULE_TESTS
   mitkRegistrationTimeSelectionTest.cpp
   mitkRegVisHelperTest.cpp
   mitkRigidRegistrationHelperTest.cpp
+  mitkRegistrationKernelHelperTest.cpp
 )

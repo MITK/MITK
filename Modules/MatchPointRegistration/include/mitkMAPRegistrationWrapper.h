@@ -24,6 +24,8 @@ found in the LICENSE file.
 #include <mapExceptionObjectMacros.h>
 #include <mapContinuousElements.h>
 
+#include <shared_mutex>
+
 //MITK
 #include <MitkMatchPointRegistrationExports.h>
 
@@ -48,6 +50,14 @@ public:
   mitkClassMacro( MAPRegistrationWrapper, BaseData );
 
   mitkNewMacro1Param( Self, ::map::core::RegistrationBase*);
+
+  /** \brief How a mapping direction of the registration can be used. */
+  enum class KernelStatus
+  {
+    Available, /**< Concrete kernel, or a lazy kernel that has been generated. */
+    Lazy,      /**< Generated on first use, which can take minutes for a field. */
+    Missing    /**< No kernel: the direction cannot be mapped. */
+  };
 
   /**
    * \brief Returns the unique identifier of the wrapped registration.
@@ -254,47 +264,76 @@ public:
    * \brief Returns the field representation of the direct mapping kernel as a Geometry3D.
    *
    * The field representation defines the part of the moving space that is guaranteed to
-   * be mapped by the direct mapping kernel. This method converts the internal MatchPoint
-   * field representation descriptor into a mitk::Geometry3D.
+   * be mapped by the direct mapping kernel. Never generates a lazy kernel.
    *
-   * \return A Geometry3D describing the supported registration space in the moving domain.
-   *         Returns a default-constructed Geometry3D if the direct kernel is global (unlimited).
-   * \pre A valid registration instance must be set.
+   * \return A Geometry3D describing the supported registration space in the moving domain,
+   *         or nullptr if the direct kernel is global (unlimited).
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the registration is not 3D.
    */
-  mitk::Geometry3D GetDirectFieldRepresentation() const;
+  mitk::Geometry3D::Pointer GetDirectFieldRepresentation() const;
 
   /**
    * \brief Returns the field representation of the inverse mapping kernel as a Geometry3D.
    *
    * The field representation defines the part of the target space that is guaranteed to
-   * be mapped by the inverse mapping kernel. This method converts the internal MatchPoint
-   * field representation descriptor into a mitk::Geometry3D.
+   * be mapped by the inverse mapping kernel. Never generates a lazy kernel.
    *
-   * \return A Geometry3D describing the supported registration space in the target domain.
-   *         Returns a default-constructed Geometry3D if the inverse kernel is global (unlimited).
-   * \pre A valid registration instance must be set.
+   * \return A Geometry3D describing the supported registration space in the target domain,
+   *         or nullptr if the inverse kernel is global (unlimited).
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the registration is not 3D.
    */
-  mitk::Geometry3D GetInverseFieldRepresentation() const;
+  mitk::Geometry3D::Pointer GetInverseFieldRepresentation() const;
+
+  /**
+   * \brief The status of the direct (moving to target) kernel.
+   *
+   * Never generates a kernel.
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the registration is not 3D.
+   */
+  KernelStatus GetDirectKernelStatus() const;
+
+  /**
+   * \brief The status of the inverse (target to moving) kernel.
+   *
+   * Never generates a kernel.
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the registration is not 3D.
+   */
+  KernelStatus GetInverseKernelStatus() const;
 
   /**
    * \brief Forces the direct mapping kernel to precompute its deformation field.
    *
-   * This is useful for lazy field-based kernels that defer computation until first use.
-   * Calling this method ensures the field is computed immediately.
+   * Generates a lazy kernel now; does nothing for an available one.
    *
-   * \pre A valid registration instance must be set.
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the direct kernel is missing or the registration is not 3D.
    */
   void PrecomputeDirectMapping();
 
   /**
    * \brief Forces the inverse mapping kernel to precompute its deformation field.
    *
-   * This is useful for lazy field-based kernels that defer computation until first use.
-   * Calling this method ensures the field is computed immediately.
+   * Generates a lazy kernel now; does nothing for an available one.
    *
-   * \pre A valid registration instance must be set.
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the inverse kernel is missing or the registration is not 3D.
    */
   void PrecomputeInverseMapping();
+
+  /**
+   * \brief Lock that tells whether work reads the kernels of the registration.
+   *
+   * Work that reads the kernels in the background, as mapping or precomputing, holds it
+   * shared for as long as it runs. Whoever replaces the kernels takes it exclusively, and
+   * only tries to, so that it never waits for the background. The lock tells this
+   * independently of how the work is tracked elsewhere: a job handle may already report a
+   * cancelled job as ended while its worker still reads the kernels.
+   */
+  std::shared_mutex& GetUseLock() const;
 
   /**
    * \brief Returns a mutable pointer to the wrapped MatchPoint registration.
@@ -317,6 +356,8 @@ protected:
     void SetUID(const UIDType& uid) override;
 
     ::map::core::RegistrationBase::Pointer m_spRegistration;
+
+    mutable std::shared_mutex m_UseLock;
 
 private:
 

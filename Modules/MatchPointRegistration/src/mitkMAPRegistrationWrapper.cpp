@@ -11,9 +11,33 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <mitkMAPRegistrationWrapper.h>
+#include <mitkRegistrationKernelHelper.h>
 
 #include <mapExceptionObjectMacros.h>
 #include <mapRegistrationManipulator.h>
+
+namespace
+{
+  using Registration3DType = ::map::core::Registration<3, 3>;
+
+  const Registration3DType& Get3DRegistration(const ::map::core::RegistrationBase* registration)
+  {
+    if (nullptr == registration)
+    {
+      mitkThrow() << "Error. Wrapper points to invalid registration (nullptr).";
+    }
+
+    const auto* registration3D = dynamic_cast<const Registration3DType*>(registration);
+
+    if (nullptr == registration3D)
+    {
+      mitkThrow() << "Error. Only 3D registrations are supported. Moving dimensions: "
+                  << registration->getMovingDimensions() << "; target dimensions: " << registration->getTargetDimensions();
+    }
+
+    return *registration3D;
+  }
+}
 
 mitk::MAPRegistrationWrapper::MAPRegistrationWrapper(map::core::RegistrationBase* registration) : m_spRegistration(registration)
 {
@@ -112,6 +136,52 @@ bool mitk::MAPRegistrationWrapper::HasLimitedMovingRepresentation() const
         mitkThrow()<< "Error. Cannot determine HasLimitedMovingRepresentation(). Wrapper points to invalid registration (nullptr).";
     }
     return m_spRegistration->hasLimitedMovingRepresentation();
+}
+
+mitk::Geometry3D::Pointer mitk::MAPRegistrationWrapper::GetDirectFieldRepresentation() const
+{
+  return RegistrationKernelHelper::GetLimitedRepresentation(Get3DRegistration(m_spRegistration).getDirectMapping());
+}
+
+mitk::Geometry3D::Pointer mitk::MAPRegistrationWrapper::GetInverseFieldRepresentation() const
+{
+  return RegistrationKernelHelper::GetLimitedRepresentation(Get3DRegistration(m_spRegistration).getInverseMapping());
+}
+
+mitk::MAPRegistrationWrapper::KernelStatus mitk::MAPRegistrationWrapper::GetDirectKernelStatus() const
+{
+  return RegistrationKernelHelper::GetKernelStatus(Get3DRegistration(m_spRegistration).getDirectMapping());
+}
+
+mitk::MAPRegistrationWrapper::KernelStatus mitk::MAPRegistrationWrapper::GetInverseKernelStatus() const
+{
+  return RegistrationKernelHelper::GetKernelStatus(Get3DRegistration(m_spRegistration).getInverseMapping());
+}
+
+void mitk::MAPRegistrationWrapper::PrecomputeDirectMapping()
+{
+  // A null kernel throws a MatchPoint exception when asked to precompute.
+  if (KernelStatus::Missing == this->GetDirectKernelStatus())
+  {
+    mitkThrow() << "Cannot precompute the direct mapping. The registration has no direct kernel.";
+  }
+
+  Get3DRegistration(m_spRegistration).getDirectMapping().precomputeKernel();
+}
+
+void mitk::MAPRegistrationWrapper::PrecomputeInverseMapping()
+{
+  if (KernelStatus::Missing == this->GetInverseKernelStatus())
+  {
+    mitkThrow() << "Cannot precompute the inverse mapping. The registration has no inverse kernel.";
+  }
+
+  Get3DRegistration(m_spRegistration).getInverseMapping().precomputeKernel();
+}
+
+std::shared_mutex& mitk::MAPRegistrationWrapper::GetUseLock() const
+{
+  return m_UseLock;
 }
 
 map::core::RegistrationBase* mitk::MAPRegistrationWrapper::GetRegistration()

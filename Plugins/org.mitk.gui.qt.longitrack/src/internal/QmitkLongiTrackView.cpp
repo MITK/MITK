@@ -13,25 +13,22 @@ found in the LICENSE file.
 #include "QmitkLongiTrackView.h"
 
 #include "QmitkLongiTrackActiveCase.h"
+#include "QmitkLongiTrackDisplays.h"
+#include "QmitkLongiTrackExplorationView.h"
 #include "QmitkLongiTrackMockBackend.h"
 #include "QmitkLongiTrackPreferences.h"
 #include "mitkPluginActivator.h"
 
-#include <QmitkAbstractMultiWidgetEditor.h>
 #include <QmitkButtonOverlayWidget.h>
 #include <QmitkIconTheme.h>
 #include <QmitkInfoCard.h>
-#include <QmitkMxNMultiWidget.h>
 #include <QmitkNodeSelectionDialog.h>
 #include <QmitkPreferencesDialog.h>
 
 #include <berryIWorkbenchPage.h>
 #include <berryPlatformUI.h>
-#include <berryUIException.h>
 
 #include <mitkCoreServices.h>
-#include <mitkDataStorageEditorInput.h>
-#include <mitkIDataStorageService.h>
 #include <mitkINodeSelectionService.h>
 #include <mitkNodePredicateFunction.h>
 #include <mitkPropertyNameHelper.h>
@@ -266,18 +263,25 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
   pairLayout->addWidget(this->CreateLesionGroup(), 1);
   layout->addWidget(pairArea, 1);
 
+  auto* openExploration = new QPushButton(tr("Open exploration"), parent);
+  openExploration->setToolTip(tr("Opens the LongiTrack Exploration view and its display: every timepoint and its lesions together"));
+  connect(openExploration, &QPushButton::clicked, this, [this]()
+    {
+      const auto view = this->GetSite()->GetPage()->ShowView(QString::fromStdString(QmitkLongiTrackExplorationView::VIEW_ID));
+      if (auto* exploration = dynamic_cast<QmitkLongiTrackExplorationView*>(view.GetPointer()); nullptr != exploration)
+        exploration->ShowExplorationDisplay();
+    });
+  layout->addWidget(openExploration, 0, Qt::AlignRight);
+
   // The pair's work happens in the tracking display; without it, these
   // controls would act on what nobody sees. The case and the backend stay
   // usable. The overlay's parent is never disabled, which would disable
   // its button, too.
   m_DisplayOverlay = new QmitkButtonOverlayWidget(pairArea);
-  m_DisplayOverlay->SetOverlayText(tr("<b>The tracking display is closed.</b><br/>LongiTrack shows the active pair "
-    "in a display of its own. Open it to work on the pair."));
-  m_DisplayOverlay->SetButtonText(tr(" Open tracking display"));
   m_DisplayOverlay->SetButtonIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/mwLayout.svg")));
   m_DisplayOverlay->setOpacity(200);
   m_DisplayOverlay->setVisible(false);
-  connect(m_DisplayOverlay, &QmitkButtonOverlayWidget::Clicked, this, &QmitkLongiTrackView::OpenTrackingDisplay);
+  connect(m_DisplayOverlay, &QmitkButtonOverlayWidget::Clicked, this, &QmitkLongiTrackView::ShowTrackingDisplay);
 
   // Both views claim the same shortcuts, and Qt fires neither of two
   // ambiguous shortcuts, so LongiTrack steps aside while the other is
@@ -305,7 +309,8 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
 
   auto page = this->GetSite()->GetPage();
   page->AddPartListener(this);
-  m_ActiveCase->SetTrackingDisplay(this->FindTrackingDisplay());
+  m_ActiveCase->SetTrackingDisplay(QmitkLongiTrackDisplays::Find(page.GetPointer(), EDITOR_ID));
+  m_DisplayShown = QmitkLongiTrackDisplays::IsShown(page.GetPointer(), EDITOR_ID);
 
   // Without restoring it: a view never shown has no shortcuts yet.
   const auto taskListReference = page->FindViewReference(TaskListViewId);
@@ -585,7 +590,7 @@ berry::IPartListener::Events::Types QmitkLongiTrackView::GetPartEventTypes() con
 void QmitkLongiTrackView::PartOpened(const berry::IWorkbenchPartReference::Pointer& partRef)
 {
   if (EDITOR_ID == partRef->GetId())
-    m_ActiveCase->SetTrackingDisplay(this->FindTrackingDisplay());
+    m_ActiveCase->SetTrackingDisplay(QmitkLongiTrackDisplays::Find(this->GetSite()->GetPage().GetPointer(), EDITOR_ID));
 }
 
 void QmitkLongiTrackView::PartClosed(const berry::IWorkbenchPartReference::Pointer& partRef)
@@ -593,7 +598,9 @@ void QmitkLongiTrackView::PartClosed(const berry::IWorkbenchPartReference::Point
   if (EDITOR_ID == partRef->GetId())
   {
     // The closing editor is still listed while it closes.
+    m_DisplayShown = false;
     m_ActiveCase->SetTrackingDisplay(nullptr);
+    this->RefreshDisplayOverlay();
   }
   else if (TaskListViewId == partRef->GetId())
   {
@@ -603,14 +610,29 @@ void QmitkLongiTrackView::PartClosed(const berry::IWorkbenchPartReference::Point
 
 void QmitkLongiTrackView::PartVisible(const berry::IWorkbenchPartReference::Pointer& partRef)
 {
-  if (TaskListViewId == partRef->GetId())
+  if (EDITOR_ID == partRef->GetId())
+  {
+    m_DisplayShown = true;
+    m_ActiveCase->SetTrackingDisplay(QmitkLongiTrackDisplays::Find(this->GetSite()->GetPage().GetPointer(), EDITOR_ID));
+    this->RefreshDisplayOverlay();
+  }
+  else if (TaskListViewId == partRef->GetId())
+  {
     this->ShowTaskListOverlay(true);
+  }
 }
 
 void QmitkLongiTrackView::PartHidden(const berry::IWorkbenchPartReference::Pointer& partRef)
 {
-  if (TaskListViewId == partRef->GetId())
+  if (EDITOR_ID == partRef->GetId())
+  {
+    m_DisplayShown = false;
+    this->RefreshDisplayOverlay();
+  }
+  else if (TaskListViewId == partRef->GetId())
+  {
     this->ShowTaskListOverlay(false);
+  }
 }
 
 void QmitkLongiTrackView::NodeAdded(const mitk::DataNode* node)
@@ -931,9 +953,24 @@ void QmitkLongiTrackView::RefreshDisplayOverlay()
   if (nullptr == m_DisplayOverlay)
     return;
 
-  const bool displayMissing = nullptr != m_ActiveCase->GetCase() && nullptr == m_ActiveCase->GetTrackingDisplay();
-  m_DisplayOverlay->setVisible(displayMissing);
-  if (displayMissing)
+  const bool closed = nullptr == m_ActiveCase->GetTrackingDisplay();
+  const bool show = nullptr != m_ActiveCase->GetCase() && (closed || !m_DisplayShown);
+
+  if (closed)
+  {
+    m_DisplayOverlay->SetOverlayText(tr("<b>The tracking display is closed.</b><br/>LongiTrack shows the active pair "
+      "in a display of its own. Open it to work on the pair."));
+    m_DisplayOverlay->SetButtonText(tr(" Open tracking display"));
+  }
+  else
+  {
+    m_DisplayOverlay->SetOverlayText(tr("<b>The tracking display is behind another display.</b><br/>Show it to work on "
+      "the active pair."));
+    m_DisplayOverlay->SetButtonText(tr(" Show tracking display"));
+  }
+
+  m_DisplayOverlay->setVisible(show);
+  if (show)
     m_DisplayOverlay->raise();
 }
 
@@ -967,7 +1004,7 @@ void QmitkLongiTrackView::OnCaseSelected(int index)
   try
   {
     m_ActiveCase->Open(mitk::LongiTrack::Case::Open(this->GetDataStorage(), node));
-    this->OpenTrackingDisplay();
+    this->ShowTrackingDisplay();
   }
   catch (const mitk::Exception& e)
   {
@@ -995,7 +1032,7 @@ void QmitkLongiTrackView::OnNewCase()
   try
   {
     m_ActiveCase->Open(mitk::LongiTrack::Case::Create(this->GetDataStorage(), nodes, name.toStdString()));
-    this->OpenTrackingDisplay();
+    this->ShowTrackingDisplay();
   }
   catch (const mitk::Exception& e)
   {
@@ -1034,7 +1071,7 @@ void QmitkLongiTrackView::OnOpenCase()
   }
 
   m_ActiveCase->Open(std::move(opened));
-  this->OpenTrackingDisplay();
+  this->ShowTrackingDisplay();
 }
 
 void QmitkLongiTrackView::RefreshSaveState()
@@ -1223,7 +1260,7 @@ void QmitkLongiTrackView::OnPairSelected(int index)
   if (m_Refreshing || nullptr == aCase || index < 0 || index >= static_cast<int>(aCase->GetNumberOfPairs()))
     return;
 
-  this->OpenTrackingDisplay();
+  this->ShowTrackingDisplay();
   this->Run([&]() { m_ActiveCase->SetPair(static_cast<std::size_t>(index)); });
 }
 
@@ -1234,7 +1271,7 @@ void QmitkLongiTrackView::OnPromptModeToggled(bool checked)
     return;
 
   if (checked)
-    this->OpenTrackingDisplay();
+    this->ShowTrackingDisplay();
 
   this->Run([&]() { points->SetMode(checked ? mitk::LongiTrack::PointSetInteraction::Mode::Prompt : mitk::LongiTrack::PointSetInteraction::Mode::None); });
 }
@@ -1291,7 +1328,7 @@ void QmitkLongiTrackView::OnLesionSelected()
   const auto row = selected.front().row();
   if (row >= 0 && row < static_cast<int>(m_Rows.size()))
   {
-    this->OpenTrackingDisplay();
+    this->ShowTrackingDisplay();
     m_ActiveCase->SetFocusedLesion(m_Rows[row].Lesion);
   }
 }
@@ -1361,7 +1398,7 @@ void QmitkLongiTrackView::OnAction(LesionAction action)
       break;
 
     case LesionAction::Place:
-      this->OpenTrackingDisplay();
+      this->ShowTrackingDisplay();
       this->Run([&]() { m_ActiveCase->GetPointSets()->SetMode(mitk::LongiTrack::PointSetInteraction::Mode::Place); });
       break;
 
@@ -1419,7 +1456,7 @@ void QmitkLongiTrackView::OnAction(LesionAction action)
 void QmitkLongiTrackView::Correct(const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint)
 {
   auto* aCase = m_ActiveCase->GetCase();
-  this->OpenTrackingDisplay();
+  this->ShowTrackingDisplay();
   m_ActiveCase->SetFocusedLesion(lesion);
 
   aCase->GetSegmentation(timepoint)->SetActiveLabel(static_cast<mitk::Label::PixelType>(aCase->GetLesionNumber(lesion)));
@@ -1439,50 +1476,19 @@ void QmitkLongiTrackView::CloseTaskListView()
     this->GetSite()->GetPage()->HideView(view);
 }
 
-void QmitkLongiTrackView::OpenTrackingDisplay()
+void QmitkLongiTrackView::ShowTrackingDisplay()
 {
-  if (nullptr != this->FindTrackingDisplay())
+  if (nullptr == m_ActiveCase->GetCase())
     return;
-
-  mitk::CoreServicePointer<mitk::IDataStorageService> storageService(mitk::CoreServices::GetDataStorageService());
-  if (!storageService)
-    return;
-
-  berry::IEditorInput::Pointer input(new mitk::DataStorageEditorInput(storageService->GetActiveDataStorageReference()));
 
   try
   {
-    // MATCH_ID: the data storage alone would also match the stock MxN editor.
-    const auto editor = this->GetSite()->GetPage()->OpenEditor(input, EDITOR_ID, false, berry::IWorkbenchPage::MATCH_ID);
-    if (editor.IsNull())
-    {
-      QMessageBox::warning(m_Parent, tr("LongiTrack"), tr("The tracking display could not be opened; see the log."));
-      return;
-    }
+    m_ActiveCase->SetTrackingDisplay(QmitkLongiTrackDisplays::Show(this->GetSite()->GetPage().GetPointer(), EDITOR_ID));
   }
-  catch (const berry::PartInitException& e)
+  catch (const mitk::Exception& e)
   {
-    QMessageBox::warning(m_Parent, tr("LongiTrack"), tr("The tracking display could not be opened: %1").arg(QString::fromUtf8(e.what())));
-    return;
+    QMessageBox::warning(m_Parent, tr("LongiTrack"), tr("The tracking display could not be opened: %1").arg(QString::fromStdString(e.GetDescription())));
   }
-
-  m_ActiveCase->SetTrackingDisplay(this->FindTrackingDisplay());
-}
-
-QmitkMxNMultiWidget* QmitkLongiTrackView::FindTrackingDisplay() const
-{
-  const auto editors = this->GetSite()->GetPage()->FindEditors(berry::IEditorInput::Pointer(), EDITOR_ID, berry::IWorkbenchPage::MATCH_ID);
-
-  for (const auto& reference : editors)
-  {
-    // An editor showing its error panel has no multi widget.
-    auto* editor = dynamic_cast<QmitkAbstractMultiWidgetEditor*>(reference->GetEditor(false).GetPointer());
-    auto* display = nullptr != editor ? dynamic_cast<QmitkMxNMultiWidget*>(editor->GetMultiWidget()) : nullptr;
-    if (nullptr != display)
-      return display;
-  }
-
-  return nullptr;
 }
 
 template <class TAction>

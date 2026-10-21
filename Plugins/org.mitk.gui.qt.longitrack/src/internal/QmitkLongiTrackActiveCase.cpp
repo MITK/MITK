@@ -25,6 +25,7 @@ QmitkLongiTrackActiveCase::QmitkLongiTrackActiveCase() = default;
 QmitkLongiTrackActiveCase::~QmitkLongiTrackActiveCase()
 {
   this->SetTrackingDisplay(nullptr);
+  this->SetExplorationDisplay(nullptr);
   this->Close();
 }
 
@@ -62,11 +63,14 @@ void QmitkLongiTrackActiveCase::Open(std::unique_ptr<mitk::LongiTrack::Case> aCa
         this->SetFocusedLesion(std::nullopt);
     });
 
-  // A reorder changes the images of the active pair. Rebinding refits the
-  // cells, so it must not run on every lesion edit.
+  // A reorder changes the images of the active pair, and an append the
+  // number of exploration cells. Rebinding refits the cells, so it must not
+  // run on every lesion edit.
   connect(m_Session->GetCase(), &mitk::LongiTrack::Case::TimepointsChanged, this, &QmitkLongiTrackActiveCase::Rebind);
+  connect(m_Session->GetCase(), &mitk::LongiTrack::Case::TimepointsChanged, this, &QmitkLongiTrackActiveCase::RebindExploration);
 
   this->Rebind();
+  this->RebindExploration();
   emit CaseChanged();
 }
 
@@ -77,6 +81,9 @@ void QmitkLongiTrackActiveCase::Close()
 
   if (nullptr != m_Display)
     mitk::LongiTrack::UnbindColumns(*m_Session->GetCase(), this->GetColumns());
+
+  if (nullptr != m_ExplorationDisplay)
+    mitk::LongiTrack::UnbindColumns(*m_Session->GetCase(), this->GetExplorationColumns());
 
   m_Volumes.reset();
   m_PointSets.reset();
@@ -178,6 +185,67 @@ QmitkMxNMultiWidget* QmitkLongiTrackActiveCase::GetTrackingDisplay() const
   return m_Display;
 }
 
+void QmitkLongiTrackActiveCase::SetExplorationDisplay(QmitkMxNMultiWidget* display)
+{
+  if (display == m_ExplorationDisplay)
+    return;
+
+  disconnect(m_ExplorationLayoutConnection);
+  m_ExplorationDisplay = display;
+
+  if (nullptr != display)
+  {
+    m_ExplorationLayoutConnection = connect(display, &QmitkMxNMultiWidget::LayoutChanged, this, &QmitkLongiTrackActiveCase::RebindExploration);
+    this->RebindExploration();
+  }
+
+  emit ExplorationDisplayChanged();
+}
+
+QmitkMxNMultiWidget* QmitkLongiTrackActiveCase::GetExplorationDisplay() const
+{
+  return m_ExplorationDisplay;
+}
+
+std::vector<mitk::LongiTrack::DisplayColumn> QmitkLongiTrackActiveCase::GetExplorationColumns() const
+{
+  return mitk::LongiTrack::GetExplorationColumns(m_ExplorationDisplay->GetMultiWidgetName(), m_Session->GetCase()->GetNumberOfTimepoints());
+}
+
+void QmitkLongiTrackActiveCase::RebindExploration()
+{
+  if (nullptr == m_ExplorationDisplay || nullptr == m_Session)
+    return;
+
+  const auto* aCase = m_Session->GetCase();
+
+  try
+  {
+    // One cell per timepoint. The new layout's LayoutChanged comes back
+    // here, with the cells to bind.
+    if (m_ExplorationDisplay->ListWindowDescriptors().size() != aCase->GetNumberOfTimepoints())
+    {
+      m_ExplorationDisplay->ApplyLayout(mitk::LongiTrack::CreateExplorationLayout(
+        m_ExplorationDisplay->GetMultiWidgetName().toStdString(), aCase->GetNumberOfTimepoints()));
+      return;
+    }
+
+    const auto columns = this->GetExplorationColumns();
+    mitk::LongiTrack::BindColumns(m_ExplorationDisplay, *aCase, columns);
+
+    for (const auto& column : columns)
+      mitk::LongiTrack::ReinitColumn(m_ExplorationDisplay, column);
+  }
+  catch (const mitk::Exception& e)
+  {
+    MITK_ERROR << "The exploration display could not show the case: " << e.GetDescription();
+    return;
+  }
+
+  if (m_FocusedLesion.has_value())
+    mitk::LongiTrack::JumpToLesion(m_ExplorationDisplay, *aCase, this->GetExplorationColumns(), *m_FocusedLesion);
+}
+
 std::vector<mitk::LongiTrack::DisplayColumn> QmitkLongiTrackActiveCase::GetColumns() const
 {
   auto columns = mitk::LongiTrack::GetTrackingColumns(m_Display->GetMultiWidgetName(), m_Pair);
@@ -210,14 +278,12 @@ void QmitkLongiTrackActiveCase::Rebind()
 
 void QmitkLongiTrackActiveCase::JumpToFocusedLesion()
 {
-  if (nullptr == m_Display || nullptr == m_Session || !m_FocusedLesion.has_value())
+  if (nullptr == m_Session || !m_FocusedLesion.has_value())
     return;
 
-  for (const auto& column : this->GetColumns())
-  {
-    // A column whose timepoint has no point for the lesion stays where it is.
-    const auto entry = m_Session->GetCase()->GetEntry(*m_FocusedLesion, column.Timepoint);
-    if (entry.has_value() && entry->Point.has_value())
-      mitk::LongiTrack::JumpColumn(m_Display, column, *entry->Point);
-  }
+  if (nullptr != m_Display)
+    mitk::LongiTrack::JumpToLesion(m_Display, *m_Session->GetCase(), this->GetColumns(), *m_FocusedLesion);
+
+  if (nullptr != m_ExplorationDisplay)
+    mitk::LongiTrack::JumpToLesion(m_ExplorationDisplay, *m_Session->GetCase(), this->GetExplorationColumns(), *m_FocusedLesion);
 }

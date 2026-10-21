@@ -28,7 +28,6 @@ class QListWidget;
 class QmitkButtonOverlayWidget;
 class QmitkInfoCard;
 class QmitkLongiTrackActiveCase;
-class QmitkMxNMultiWidget;
 class QProgressBar;
 class QPushButton;
 class QShortcut;
@@ -63,6 +62,9 @@ public:
 
   /** \brief Offers to save the active case, and keeps the application open on Cancel. */
   bool PreShutdown(berry::IWorkbench* workbench, bool forced) override;
+
+  /** \brief Opens the tracking display, or brings it to the front, if a case is active. */
+  void ShowTrackingDisplay();
 
 protected:
   void NodeAdded(const mitk::DataNode* node) override;
@@ -116,9 +118,6 @@ private:
   void Correct(const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint);
   void CloseTaskListView();
 
-  void OpenTrackingDisplay();
-  QmitkMxNMultiWidget* FindTrackingDisplay() const;
-
   /** \brief Runs a case action, telling the user if it was refused. */
   template <class TAction>
   void Run(TAction action);
@@ -135,6 +134,9 @@ private:
 
   QmitkButtonOverlayWidget* m_TaskListOverlay = nullptr;
   QmitkButtonOverlayWidget* m_DisplayOverlay = nullptr;
+
+  /** The tracking display is open and not hidden behind another editor. */
+  bool m_DisplayShown = false;
 
   QComboBox* m_CaseCombo = nullptr;
   QmitkInfoCard* m_WorkingDirectoryPlate = nullptr;

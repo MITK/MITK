@@ -6,6 +6,7 @@ set(CPP_FILES
   mitkLongiTrackBackend.cpp
   mitkLongiTrackCase.cpp
   mitkLongiTrackDisplay.cpp
+  mitkLongiTrackExploration.cpp
   mitkLongiTrackLesionEntry.cpp
   mitkLongiTrackMaskTransfer.cpp
   mitkLongiTrackPairOverview.cpp

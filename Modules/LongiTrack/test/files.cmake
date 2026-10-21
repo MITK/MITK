@@ -5,6 +5,7 @@ set(H_FILES
 
 set(MODULE_TESTS
   mitkLongiTrackCaseTest.cpp
+  mitkLongiTrackExplorationTest.cpp
   mitkLongiTrackLesionEntryTest.cpp
   mitkLongiTrackMaskTransferTest.cpp
   mitkLongiTrackPairOverviewTest.cpp

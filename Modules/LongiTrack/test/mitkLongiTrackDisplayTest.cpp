@@ -189,6 +189,9 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   MITK_TEST(JumpCentresEachThreeDCellOnItsOwnPoint);
   MITK_TEST(SelectionGroupsCarryTheTimepointLabel);
   MITK_TEST(UnbindingHidesTheCase);
+  MITK_TEST(ExplorationLayoutAppliesForTwoToSixTimepoints);
+  MITK_TEST(DeclaredExplorationLayoutIsTheGeneratedOne);
+  MITK_TEST(ExplorationJumpLeavesColumnsWithoutPointAlone);
   MITK_TEST(ThreeDCellsVolumeRenderTheirImage);
   MITK_TEST(PromptClickOnTheBaselineAddsALesion);
   MITK_TEST(PromptClickReachesPointSetsCreatedBeforeTheDisplay);
@@ -483,6 +486,86 @@ public:
       CPPUNIT_ASSERT_MESSAGE("the orientation is kept", (direction - directions[i]).GetNorm() < 1e-6);
       CPPUNIT_ASSERT_MESSAGE("the zoom is kept", std::abs(cameras[i]->GetDistance() - distances[i]) < 1e-6);
     }
+  }
+
+  void ExplorationLayoutAppliesForTwoToSixTimepoints()
+  {
+    const QString name = "org.mitk.editors.longitrack.exploration";
+    const std::map<std::size_t, std::vector<std::size_t>> rowsFor = {
+      { 2, { 2 } }, { 3, { 3 } }, { 4, { 4 } }, { 5, { 3, 2 } }, { 6, { 3, 3 } }
+    };
+
+    for (const auto& [numberOfTimepoints, rows] : rowsFor)
+    {
+      const auto layout = mitk::LongiTrack::CreateExplorationLayout(name.toStdString(), numberOfTimepoints);
+      const auto& root = layout["root"];
+      const auto label = std::to_string(numberOfTimepoints) + " timepoints";
+
+      if (1 == rows.size())
+      {
+        CPPUNIT_ASSERT_EQUAL_MESSAGE(label, rows.front(), root["children"].size());
+      }
+      else
+      {
+        CPPUNIT_ASSERT_EQUAL_MESSAGE(label, std::string("vertical"), root["orientation"].get<std::string>());
+        for (std::size_t row = 0; row < rows.size(); ++row)
+          CPPUNIT_ASSERT_EQUAL_MESSAGE(label, rows[row], root["children"][row]["children"].size());
+      }
+
+      const auto widget = this->MakeWidget(name, layout);
+      const auto descriptors = widget->ListWindowDescriptors();
+      CPPUNIT_ASSERT_EQUAL_MESSAGE(label, numberOfTimepoints, descriptors.size());
+
+      for (std::size_t timepoint = 0; timepoint < numberOfTimepoints; ++timepoint)
+      {
+        const auto id = mitk::LongiTrack::GetExplorationWindowId(name, timepoint);
+        const auto group = "tp" + std::to_string(timepoint + 1);
+        CPPUNIT_ASSERT_EQUAL(id.toStdString(), descriptors[timepoint].id.toStdString());
+        CPPUNIT_ASSERT_EQUAL("TP" + std::to_string(timepoint + 1) + " axial", descriptors[timepoint].displayName.toStdString());
+        CPPUNIT_ASSERT_EQUAL(group, widget->GetSyncLink(id, QmitkMxNSyncDimension::Crosshair).value().group);
+        CPPUNIT_ASSERT_EQUAL(std::string("all"), widget->GetSyncLink(id, QmitkMxNSyncDimension::Zoom).value().group);
+        CPPUNIT_ASSERT_EQUAL(std::string("all"), widget->GetSyncLink(id, QmitkMxNSyncDimension::Windowing).value().group);
+        CPPUNIT_ASSERT(!widget->GetSyncLink(id, QmitkMxNSyncDimension::Slice).has_value());
+        CPPUNIT_ASSERT(!widget->GetSyncLink(id, QmitkMxNSyncDimension::Pan).has_value());
+      }
+    }
+  }
+
+  void DeclaredExplorationLayoutIsTheGeneratedOne()
+  {
+    CPPUNIT_ASSERT_MESSAGE("The test needs the plugin's resource directory as last argument", !globalCmdLineArgs.empty());
+    const QDir resources(QString::fromStdString(globalCmdLineArgs.back()));
+    QFile file(resources.filePath("LongiTrackExploration.json"));
+
+    const auto generated = mitk::LongiTrack::CreateExplorationLayout("org.mitk.editors.longitrack.exploration", 2);
+    CPPUNIT_ASSERT_MESSAGE("Missing declared layout; it should be:\n" + generated.dump(2), file.open(QIODevice::ReadOnly));
+
+    const auto declared = nlohmann::json::parse(file.readAll().toStdString());
+    CPPUNIT_ASSERT_MESSAGE("The declared layout differs from the generated one:\n" + generated.dump(2), declared == generated);
+  }
+
+  void ExplorationJumpLeavesColumnsWithoutPointAlone()
+  {
+    const QString name = "org.mitk.editors.longitrack.exploration";
+    const auto widget = this->MakeWidget(name, mitk::LongiTrack::CreateExplorationLayout(name.toStdString(), 3));
+    const auto columns = mitk::LongiTrack::GetExplorationColumns(name, 3);
+    mitk::LongiTrack::BindColumns(widget.get(), *m_Case, columns);
+    for (const auto& column : columns)
+      mitk::LongiTrack::ReinitColumn(widget.get(), column);
+    Pump();
+
+    // A lesion on TP1 and TP2 only.
+    const auto lesion = m_Case->Prompt(0, MakePoint(10.0, 20.0, 8.0));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(14.0, 9.0, 118.0) } });
+
+    const auto untouched = widget->GetSelectedPosition(columns[2].CrosshairWindowId);
+    mitk::LongiTrack::JumpToLesion(widget.get(), *m_Case, columns, lesion);
+    Pump();
+
+    CPPUNIT_ASSERT(widget->GetSelectedPosition(columns[0].CrosshairWindowId).EuclideanDistanceTo(MakePoint(10.0, 20.0, 8.0)) < 1.01);
+    CPPUNIT_ASSERT(widget->GetSelectedPosition(columns[1].CrosshairWindowId).EuclideanDistanceTo(MakePoint(14.0, 9.0, 118.0)) < 1.01);
+    CPPUNIT_ASSERT_MESSAGE("TP3 has no point, so it stays where it was",
+      widget->GetSelectedPosition(columns[2].CrosshairWindowId).EuclideanDistanceTo(untouched) < 1e-6);
   }
 
   void UnbindingHidesTheCase()

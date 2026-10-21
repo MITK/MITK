@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include "mitkPluginActivator.h"
 
 #include "QmitkLongiTrackActiveCase.h"
+#include "QmitkLongiTrackExplorationView.h"
 #include "QmitkLongiTrackPreferencePage.h"
 #include "QmitkLongiTrackView.h"
 
@@ -36,6 +37,7 @@ namespace mitk
     // The editor and the display preference page are classes of the MxN
     // editor plugin, which registers them itself.
     BERRY_REGISTER_EXTENSION_CLASS(QmitkLongiTrackView, context)
+    BERRY_REGISTER_EXTENSION_CLASS(QmitkLongiTrackExplorationView, context)
     BERRY_REGISTER_EXTENSION_CLASS(QmitkLongiTrackPreferencePage, context)
 
     s_ActiveCase = std::make_unique<QmitkLongiTrackActiveCase>();

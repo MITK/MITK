@@ -123,6 +123,27 @@ namespace mitk::LongiTrack
    * plane's centre.
    */
   MITKLONGITRACK_EXPORT void JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column, const Point3D& point);
+
+  /** \brief Jumps each column to the lesion's point on its timepoint; a column whose timepoint has none stays where it is. */
+  MITKLONGITRACK_EXPORT void JumpToLesion(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns,
+    const LesionUID& lesion);
+
+  /** \brief The full window id of an exploration cell, "<widgetName>__tp<k>", with k counted from 1. */
+  MITKLONGITRACK_EXPORT QString GetExplorationWindowId(const QString& widgetName, std::size_t timepoint);
+
+  /** \brief The layout document of the exploration editor.
+   *
+   * One axial cell per timepoint in chain order, at most four per row,
+   * spread evenly over the rows: 5 timepoints give 3 + 2, 7 give 4 + 3.
+   * Selection and crosshair are linked per cell only, and its selection
+   * group shows no data on its own (select_all false). Zoom, windowing and
+   * colormap are linked across all cells; slice, orientation and pan are
+   * not.
+   */
+  MITKLONGITRACK_EXPORT nlohmann::json CreateExplorationLayout(const std::string& widgetName, std::size_t numberOfTimepoints);
+
+  /** \brief One column per timepoint of the exploration editor, each a single cell, without extra nodes. */
+  MITKLONGITRACK_EXPORT std::vector<DisplayColumn> GetExplorationColumns(const QString& widgetName, std::size_t numberOfTimepoints);
 }
 
 #endif

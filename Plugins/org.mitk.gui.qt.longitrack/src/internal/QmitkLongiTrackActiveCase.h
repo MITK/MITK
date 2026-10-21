@@ -60,7 +60,7 @@ public:
 
   std::optional<mitk::LongiTrack::LesionUID> GetFocusedLesion() const;
 
-  /** \brief Focuses the lesion and jumps the tracking display to it. */
+  /** \brief Focuses the lesion and jumps the tracking and exploration displays to it. */
   void SetFocusedLesion(const std::optional<mitk::LongiTrack::LesionUID>& lesion);
 
   /** \brief The backend every case's session uses; it outlives the cases.
@@ -72,6 +72,13 @@ public:
   void SetTrackingDisplay(QmitkMxNMultiWidget* display);
   QmitkMxNMultiWidget* GetTrackingDisplay() const;
 
+  /** \brief The exploration editor's display while it is open, otherwise null.
+   *
+   * It shows every timepoint in a cell of its own; its layout follows the
+   * number of timepoints. */
+  void SetExplorationDisplay(QmitkMxNMultiWidget* display);
+  QmitkMxNMultiWidget* GetExplorationDisplay() const;
+
 signals:
   /** \brief Another case is active, or none. */
   void CaseChanged();
@@ -82,10 +89,13 @@ signals:
   void PairChanged();
   void FocusChanged();
   void TrackingDisplayChanged();
+  void ExplorationDisplayChanged();
 
 private:
   std::vector<mitk::LongiTrack::DisplayColumn> GetColumns() const;
   void Rebind();
+  std::vector<mitk::LongiTrack::DisplayColumn> GetExplorationColumns() const;
+  void RebindExploration();
   void JumpToFocusedLesion();
 
   std::unique_ptr<mitk::LongiTrack::Session> m_Session;
@@ -96,6 +106,8 @@ private:
   std::optional<mitk::LongiTrack::LesionUID> m_FocusedLesion;
   QPointer<QmitkMxNMultiWidget> m_Display;
   QMetaObject::Connection m_LayoutConnection;
+  QPointer<QmitkMxNMultiWidget> m_ExplorationDisplay;
+  QMetaObject::Connection m_ExplorationLayoutConnection;
 };
 
 #endif

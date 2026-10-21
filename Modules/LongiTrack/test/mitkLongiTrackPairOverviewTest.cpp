@@ -170,6 +170,13 @@ public:
     const auto rows = mitk::LongiTrack::GetLesionRows(*m_Case, 0);
     const auto absentRow = std::find_if(rows.begin(), rows.end(), [&](const auto& r) { return r.Lesion == absent; });
     CPPUNIT_ASSERT(absentRow->BaselineMaskWaits);
+
+    const auto notAssessable = m_Case->Prompt(0, MakePoint(7, 5, 0));
+    m_Case->ApplyPropagation(0, { { notAssessable, std::nullopt } });
+    m_Case->MarkNotAssessable(notAssessable, 1);
+    const auto rowsNow = mitk::LongiTrack::GetLesionRows(*m_Case, 0);
+    const auto notAssessableRow = std::find_if(rowsNow.begin(), rowsNow.end(), [&](const auto& r) { return r.Lesion == notAssessable; });
+    CPPUNIT_ASSERT_MESSAGE("a chain ending as Not assessable leaves no follow-up point either", notAssessableRow->BaselineMaskWaits);
   }
 
   void ActionsFollowTheStateTable()

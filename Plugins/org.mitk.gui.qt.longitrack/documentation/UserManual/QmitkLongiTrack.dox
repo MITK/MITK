@@ -75,8 +75,9 @@ start it with; change it there.
 - Selecting a lesion in the table puts each column's crosshair on that
   lesion's point on its timepoint and centres the column's windows on it,
   the 3D window included. Zoom and the 3D orientation are kept.
-- While the tracking display is closed, the view covers its pair, phase and
-  lesion controls; <i>Open tracking display</i> brings it back.
+- While the tracking display is closed or behind another display, the view
+  covers its pair, phase and lesion controls; the button on the cover opens
+  the display or brings it to the front.
 
 \section org_mitk_views_longitrack_Pairs Working pair by pair
 
@@ -138,6 +139,45 @@ other column also goes into the selected timepoint's segmentation, at the
 same position, although that column does not show it. Segment and
 Re-segment ask before they overwrite a mask edited by hand.
 
+\section org_mitk_views_longitrack_Exploration Exploring the whole case
+
+<i>Open exploration</i> at the bottom of the LongiTrack view opens the
+<i>LongiTrack Exploration</i> view and its display, or brings them to the
+front. They show every timepoint of the active case and its lesions
+together; <i>Open tracking</i> leads back to the LongiTrack view and the
+tracking display. While the exploration display is closed or behind another
+display, the view covers its table and chart; the button on the cover opens
+the display or brings it to the front.
+
+- The <b>exploration display</b> shows each timepoint's image and
+  segmentation in an axial window of its own, at most four in a row. Zoom,
+  window and level are shared; slice and orientation are each window's own.
+  Its preferences are on the <i>LongiTrack > Exploration Display</i> page.
+- The <b>table</b> has a row per lesion and a column per timepoint. A column's
+  header names the timepoint and how many cells there still have work left.
+  A cell shows
+  - the volume in ml, with the change against the previous value below it;
+  - <tt>0</tt> for Absent, <tt>n/a</tt> for Not assessable;
+  - nothing, greyed, where the lesion's chain has ended or has not started;
+  - <tt>*</tt> where the lesion's first mask waits for the backend (see
+    \ref org_mitk_views_longitrack_Limitations);
+  - <tt>open: ...</tt> on amber where work is left: a proposal to verify, no
+    proposal, a mask not computed yet, something stale, or a timepoint the
+    lesion has not been propagated to yet. An open cell is never a value, so
+    a missing volume cannot be mistaken for remission.
+
+  The last column gives the change since the lesion's first value; "(open)"
+  marks it while work is left.
+- The <b>chart</b> plots each lesion's volume, or its change since the first
+  value, over the study dates, or over the timepoints if an image has no
+  Study Date. Filled points are values; Absent is a point at 0; Not
+  assessable breaks the curve; a hollow point on a dashed line marks open
+  work and repeats the last value.
+- Selecting a lesion in the table, or clicking a point of its curve, focuses
+  it in both views and puts every window of both displays on that lesion's
+  point on its timepoint. A window whose timepoint has no point stays where
+  it is.
+
 \section org_mitk_views_longitrack_Shortcuts Keyboard shortcuts
 
 The shortcuts work while the LongiTrack view is open. Where an action means
@@ -175,9 +215,9 @@ serves all its users from one state.
 
 \section org_mitk_views_longitrack_Limitations Limitations
 
-- A lesion that starts on a timepoint and is Absent on the next has no mask
-  on its first timepoint, because the backend segments only with a point on
-  both timepoints.
+- A lesion that starts on a timepoint and is Absent or Not assessable on the
+  next has no mask on its first timepoint, because the backend segments only
+  with a point on both timepoints.
 - New lesions cannot be prompted on the last timepoint.
 - Window and level are shared only within a column.
 - Jumps of other views, such as "go to label" in the Segmentation view or the

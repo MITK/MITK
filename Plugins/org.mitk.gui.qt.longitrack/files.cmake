@@ -4,6 +4,8 @@ set(SRC_CPP_FILES
 set(INTERNAL_CPP_FILES
   mitkPluginActivator.cpp
   QmitkLongiTrackActiveCase.cpp
+  QmitkLongiTrackDisplays.cpp
+  QmitkLongiTrackExplorationView.cpp
   QmitkLongiTrackMockBackend.cpp
   QmitkLongiTrackPreferencePage.cpp
   QmitkLongiTrackView.cpp
@@ -12,12 +14,14 @@ set(INTERNAL_CPP_FILES
 set(MOC_H_FILES
   src/internal/mitkPluginActivator.h
   src/internal/QmitkLongiTrackActiveCase.h
+  src/internal/QmitkLongiTrackExplorationView.h
   src/internal/QmitkLongiTrackPreferencePage.h
   src/internal/QmitkLongiTrackView.h
 )
 
 set(CACHED_RESOURCE_FILES
   plugin.xml
+  resources/LongiTrackExploration.json
   resources/LongiTrackTracking.json
 )
 

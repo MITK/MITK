@@ -1,0 +1,47 @@
+{
+  "version": "3.0",
+  "name": "LongiTrack exploration",
+  "groups": {
+    "all": {},
+    "tp1": {
+      "select_all": false,
+      "name": "TP1"
+    },
+    "tp2": {
+      "select_all": false,
+      "name": "TP2"
+    }
+  },
+  "root": {
+    "type": "split",
+    "orientation": "horizontal",
+    "children": [
+      {
+        "type": "window",
+        "id": "org.mitk.editors.longitrack.exploration__tp1",
+        "name": "TP1 axial",
+        "view_direction": "axial",
+        "links": {
+          "selection": "tp1",
+          "crosshair": "tp1",
+          "zoom": "all",
+          "windowing": "all",
+          "lut": "all"
+        }
+      },
+      {
+        "type": "window",
+        "id": "org.mitk.editors.longitrack.exploration__tp2",
+        "name": "TP2 axial",
+        "view_direction": "axial",
+        "links": {
+          "selection": "tp2",
+          "crosshair": "tp2",
+          "zoom": "all",
+          "windowing": "all",
+          "lut": "all"
+        }
+      }
+    ]
+  }
+}

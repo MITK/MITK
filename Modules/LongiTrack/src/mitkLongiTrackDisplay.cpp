@@ -306,3 +306,86 @@ void mitk::LongiTrack::JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColu
     RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
   }
 }
+
+void mitk::LongiTrack::JumpToLesion(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns,
+  const LesionUID& lesion)
+{
+  for (const auto& column : columns)
+  {
+    const auto entry = aCase.GetEntry(lesion, column.Timepoint);
+    if (entry.has_value() && entry->Point.has_value())
+      JumpColumn(widget, column, *entry->Point);
+  }
+}
+
+QString mitk::LongiTrack::GetExplorationWindowId(const QString& widgetName, std::size_t timepoint)
+{
+  return widgetName + "__tp" + QString::number(timepoint + 1);
+}
+
+nlohmann::json mitk::LongiTrack::CreateExplorationLayout(const std::string& widgetName, std::size_t numberOfTimepoints)
+{
+  nlohmann::json groups = { { "all", nlohmann::json::object() } };
+  std::vector<nlohmann::json> windows;
+
+  for (std::size_t timepoint = 0; timepoint < numberOfTimepoints; ++timepoint)
+  {
+    const auto group = "tp" + std::to_string(timepoint + 1);
+    groups[group] = { { "select_all", false }, { "name", "TP" + std::to_string(timepoint + 1) } };
+
+    windows.push_back({
+      { "type", "window" },
+      { "id", GetExplorationWindowId(QString::fromStdString(widgetName), timepoint).toStdString() },
+      { "name", "TP" + std::to_string(timepoint + 1) + " axial" },
+      { "view_direction", "axial" },
+      { "links", {
+        { "selection", group },
+        { "crosshair", group },
+        { "zoom", "all" },
+        { "windowing", "all" },
+        { "lut", "all" }
+      } }
+    });
+  }
+
+  const auto numberOfRows = (numberOfTimepoints + 3) / 4;
+  std::vector<nlohmann::json> rows;
+  auto next = windows.begin();
+
+  for (std::size_t row = 0; row < numberOfRows; ++row)
+  {
+    // The first rows take one cell more when the cells do not divide evenly.
+    const auto cells = numberOfTimepoints / numberOfRows + (row < numberOfTimepoints % numberOfRows ? 1 : 0);
+    rows.push_back({
+      { "type", "split" },
+      { "orientation", "horizontal" },
+      { "children", std::vector<nlohmann::json>(next, next + cells) }
+    });
+    next += cells;
+  }
+
+  return {
+    { "version", "3.0" },
+    { "name", "LongiTrack exploration" },
+    { "groups", groups },
+    { "root", 1 == rows.size() ? rows.front() : nlohmann::json{ { "type", "split" }, { "orientation", "vertical" }, { "children", rows } } }
+  };
+}
+
+std::vector<mitk::LongiTrack::DisplayColumn> mitk::LongiTrack::GetExplorationColumns(const QString& widgetName, std::size_t numberOfTimepoints)
+{
+  std::vector<DisplayColumn> columns;
+
+  for (std::size_t timepoint = 0; timepoint < numberOfTimepoints; ++timepoint)
+  {
+    DisplayColumn column;
+    column.Timepoint = timepoint;
+    column.CrosshairWindowId = GetExplorationWindowId(widgetName, timepoint);
+    column.CentredWindowIds = { column.CrosshairWindowId };
+    column.WindowIds = { column.CrosshairWindowId };
+    column.SelectionGroup = "tp" + std::to_string(timepoint + 1);
+    columns.push_back(column);
+  }
+
+  return columns;
+}

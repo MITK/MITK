@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <mitkFastSymmetricForcesDemonsMultiResDefaultRegistrationAlgorithm.h>
 #include <mitkMAPAlgorithmProfile.h>
 #include <mitkMultiModalTransDefaultRegistrationAlgorithm.h>
 #include <mitkRigidClosedFormPointsDefaultRegistrationAlgorithm.h>
@@ -33,6 +34,7 @@ class mitkMAPAlgorithmProfileTestSuite : public mitk::TestFixture
   MITK_TEST(Filter_AllCriteriaMustHold);
   MITK_TEST(Capabilities_ImageAlgorithm);
   MITK_TEST(Capabilities_PointSetAlgorithm);
+  MITK_TEST(Capabilities_MultiResolutionPDEAlgorithm);
   CPPUNIT_TEST_SUITE_END();
 
   using ImageAlgorithmType =
@@ -264,6 +266,22 @@ public:
     CPPUNIT_ASSERT(!capabilities.m_Stoppable);
     CPPUNIT_ASSERT(!capabilities.m_Iterative.has_value());
     CPPUNIT_ASSERT(!capabilities.m_MultiResolution.has_value());
+  }
+
+  void Capabilities_MultiResolutionPDEAlgorithm()
+  {
+    using DemonsAlgorithmType =
+      mitk::FastSymmetricForcesDemonsMultiResDefaultRegistrationAlgorithm<::map::core::discrete::Elements<3>::InternalImageType>;
+
+    auto algorithm = DemonsAlgorithmType::New();
+    const auto capabilities = mitk::MAPAlgorithmCapabilities::Get(*algorithm);
+
+    CPPUNIT_ASSERT(capabilities.m_Iterative.has_value());
+    CPPUNIT_ASSERT(capabilities.m_MultiResolution.has_value());
+
+    // Before a run, the algorithm reports the maximum of its first level: the default of 10 iterations.
+    CPPUNIT_ASSERT(capabilities.m_Iterative->m_MaxIterations.has_value());
+    CPPUNIT_ASSERT_EQUAL(10ul, *capabilities.m_Iterative->m_MaxIterations);
   }
 };
 

@@ -11,6 +11,7 @@ set(CPP_FILES
   Helper/mitkUIDHelper.cpp
   Helper/mitkMAPAlgorithmHelper.cpp
   Helper/mitkMAPAlgorithmParameterHelper.cpp
+  Helper/mitkMAPAlgorithmProfile.cpp
   Helper/mitkDataMappingHelper.cpp
   Helper/mitkRegistrationTimeSelection.cpp
   Helper/mitkRigidRegistrationHelper.cpp

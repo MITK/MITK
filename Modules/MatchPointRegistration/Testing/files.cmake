@@ -5,6 +5,7 @@ SET(MODULE_TESTS
   mitkRegPropertySerializerTest.cpp
   mitkRegEvaluationMapper2DTimeStepTest.cpp
   mitkMAPAlgorithmParameterHelperTest.cpp
+  mitkMAPAlgorithmProfileTest.cpp
   mitkDataMappingHelperTest.cpp
   mitkRegistrationTimeSelectionTest.cpp
   mitkRegVisHelperTest.cpp

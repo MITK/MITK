@@ -20,6 +20,7 @@ found in the LICENSE file.
 #include <mitkIPreferences.h>
 #include <mitkIPreferencesService.h>
 #include <mitkLog.h>
+#include <mitkMAPAlgorithmProfile.h>
 
 #include <mapDeploymentDLLAccess.h>
 #include <mapDeploymentEvents.h>
@@ -45,7 +46,7 @@ mitk::MAPAlgorithmCatalog& mitk::MAPAlgorithmCatalog::GetInstance()
 
 std::string mitk::MAPAlgorithmCatalog::GetAlgorithmId(const ::map::algorithm::UID& uid)
 {
-  return uid.getNamespace() + "::" + uid.getName() + "::" + uid.getVersion();
+  return MAPAlgorithmProfile::GetId(uid);
 }
 
 mitk::MAPAlgorithmCatalog::MAPAlgorithmCatalog()

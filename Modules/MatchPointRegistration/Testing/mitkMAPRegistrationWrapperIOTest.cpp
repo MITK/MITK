@@ -30,6 +30,68 @@ found in the LICENSE file.
 
 #include <itksys/SystemTools.hxx>
 
+#include <fstream>
+
+namespace
+{
+  /**
+   * A rigid registration as MitkMatchImage wrote it before the .mapr IO kept properties (MITK with
+   * MatchPoint d02f5fb, MultiModal.rigid.default on an image registered onto itself).
+   */
+  const char* const OLD_RIGID_REGISTRATION_FILE = R"MAPR(<?xml version="1.0" encoding="ISO-8859-1"?>
+<Registration>
+  <Tag Name='AlgorithmUID'>org.mitk::MultiModal.rigid.default::1.0.0::Sep 28 2026 17:09:47; MAP 0.14.0; ITK 5.4.6</Tag>
+  <Tag Name='RegistrationUID'>1.2.826.0.1.3680043.2.1143.5340584006497807273299106754532123956</Tag>
+  <MovingDimensions>3</MovingDimensions>
+  <TargetDimensions>3</TargetDimensions>
+  <Kernel ID='direct' InputDimensions='3' OutputDimensions='3'>
+    <StreamProvider>MatrixModelBasedKernelWriter&lt;3,3&gt;</StreamProvider>
+    <KernelType>MatrixModelKernel</KernelType>
+    <Matrix>
+      <Value Column='0' Row='0'>0.9999999991</Value>
+      <Value Column='1' Row='0'>1.288820588e-05</Value>
+      <Value Column='2' Row='0'>-4.096466903e-05</Value>
+      <Value Column='0' Row='1'>-1.288860253e-05</Value>
+      <Value Column='1' Row='1'>0.9999999999</Value>
+      <Value Column='2' Row='1'>-9.682432190e-06</Value>
+      <Value Column='0' Row='2'>4.096454423e-05</Value>
+      <Value Column='1' Row='2'>9.682960159e-06</Value>
+      <Value Column='2' Row='2'>0.9999999991</Value>
+    </Matrix>
+    <MatrixStr>1 1.28882e-05 -4.09647e-05 -1.28886e-05 1 -9.68243e-06 4.09645e-05 9.68296e-06 1 </MatrixStr>
+    <Offset>
+      <Value Row='0'>-0.001938010833</Value>
+      <Value Row='1'>0.0006224221724</Value>
+      <Value Row='2'>0.001623437941</Value>
+    </Offset>
+    <OffsetStr>-0.00193801 0.000622422 0.00162344 </OffsetStr>
+  </Kernel>
+  <Kernel ID='inverse' InputDimensions='3' OutputDimensions='3'>
+    <StreamProvider>MatrixModelBasedKernelWriter&lt;3,3&gt;</StreamProvider>
+    <KernelType>MatrixModelKernel</KernelType>
+    <Matrix>
+      <Value Column='0' Row='0'>0.9999999991</Value>
+      <Value Column='1' Row='0'>-1.288860253e-05</Value>
+      <Value Column='2' Row='0'>4.096454423e-05</Value>
+      <Value Column='0' Row='1'>1.288820588e-05</Value>
+      <Value Column='1' Row='1'>0.9999999999</Value>
+      <Value Column='2' Row='1'>9.682960159e-06</Value>
+      <Value Column='0' Row='2'>-4.096466903e-05</Value>
+      <Value Column='1' Row='2'>-9.682432190e-06</Value>
+      <Value Column='2' Row='2'>0.9999999991</Value>
+    </Matrix>
+    <MatrixStr>1 -1.28886e-05 4.09645e-05 1.28882e-05 1 9.68296e-06 -4.09647e-05 -9.68243e-06 1 </MatrixStr>
+    <Offset>
+      <Value Row='0'>0.001937952349</Value>
+      <Value Row='1'>-0.0006224129145</Value>
+      <Value Row='2'>-0.001623511303</Value>
+    </Offset>
+    <OffsetStr>0.00193795 -0.000622413 -0.00162351 </OffsetStr>
+  </Kernel>
+</Registration>
+)MAPR";
+}
+
 class mitkMAPRegistrationWrapperIOTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkMAPRegistrationWrapperIOTestSuite);
@@ -196,15 +258,35 @@ public:
 
   void OldFile_Loads()
   {
-    // Files written before the IO kept properties hold MatchPoint's own tags only.
-    auto plain = mitk::MAPRegistrationWrapper::New(
-      mitk::RigidRegistrationHelper::GenerateRigidRegistration(mitk::RigidTransformParameters()));
+    const auto fileName = this->CreateFileName();
+    std::ofstream(fileName) << OLD_RIGID_REGISTRATION_FILE;
 
-    auto loaded = this->SaveAndLoad(plain);
+    auto loaded = mitk::IOUtil::Load<mitk::MAPRegistrationWrapper>(fileName);
 
-    CPPUNIT_ASSERT_EQUAL(plain->GetUID(), loaded->GetUID());
+    CPPUNIT_ASSERT(loaded.IsNotNull());
+    const std::string registrationUID = "1.2.826.0.1.3680043.2.1143.5340584006497807273299106754532123956";
+    CPPUNIT_ASSERT_EQUAL(registrationUID, loaded->GetUID());
+    const mitk::MAPRegistrationWrapper::TagMapType expectedTags = {
+      { "AlgorithmUID", "org.mitk::MultiModal.rigid.default::1.0.0::Sep 28 2026 17:09:47; MAP 0.14.0; ITK 5.4.6" },
+      { "RegistrationUID", registrationUID } };
+    CPPUNIT_ASSERT(expectedTags == loaded->GetTags());
+
+    CPPUNIT_ASSERT(mitk::MAPRegistrationWrapper::KernelStatus::Available == loaded->GetDirectKernelStatus());
+    CPPUNIT_ASSERT(mitk::MAPRegistrationWrapper::KernelStatus::Available == loaded->GetInverseKernelStatus());
+    const auto* registration3D = dynamic_cast<const ::map::core::Registration<3, 3>*>(loaded->GetRegistration());
+    CPPUNIT_ASSERT(nullptr != registration3D);
+    const auto direct = mitk::RigidRegistrationHelper::DecomposeMatrixKernel(registration3D->getDirectMapping());
+    CPPUNIT_ASSERT(direct.has_value());
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(-0.001938010833, direct->m_Offset[0], 1e-12);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.0006224221724, direct->m_Offset[1], 1e-12);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.001623437941, direct->m_Offset[2], 1e-12);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(1.288820588e-05, direct->m_Matrix[0][1], 1e-15);
+
     CPPUNIT_ASSERT(mitk::RegistrationMovingDataRelationRule::New()->GetExistingRelations(loaded).empty());
-    CPPUNIT_ASSERT(plain->GetTags() == loaded->GetTags());
+    CPPUNIT_ASSERT(mitk::RegistrationTargetDataRelationRule::New()->GetExistingRelations(loaded).empty());
+
+    auto resaved = this->SaveAndLoad(loaded);
+    CPPUNIT_ASSERT(expectedTags == resaved->GetTags());
   }
 
   void RemovedRelation_StaysRemoved()

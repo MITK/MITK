@@ -90,11 +90,7 @@ namespace
       return Open(OpenWork::Stale);
 
     if (!entry->Basis.has_value())
-    {
-      const auto next = timepoint + 1 < aCase.GetNumberOfTimepoints() ? aCase.GetEntry(lesion, timepoint + 1) : std::nullopt;
-      const bool maskWaits = aCase.GetStart(lesion) == timepoint && next.has_value() && next->EndsChain();
-      return maskWaits ? Plain(Kind::MaskWaits) : Open(OpenWork::NotSegmented);
-    }
+      return Open(OpenWork::NotSegmented);
 
     if (entry->MaskStale)
       return Open(OpenWork::Stale);
@@ -129,8 +125,7 @@ namespace
 
 bool mitk::LongiTrack::ExplorationCell::IsFinal() const
 {
-  return Kind::Volume == State || Kind::Absent == State || Kind::NotAssessable == State || Kind::Blank == State ||
-    Kind::MaskWaits == State;
+  return Kind::Volume == State || Kind::Absent == State || Kind::NotAssessable == State || Kind::Blank == State;
 }
 
 bool mitk::LongiTrack::ExplorationCell::HasValue() const

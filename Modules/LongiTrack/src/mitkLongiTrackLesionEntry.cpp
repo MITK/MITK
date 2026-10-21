@@ -109,9 +109,9 @@ mitk::LongiTrack::LesionEntry mitk::LongiTrack::ReadLesionEntry(const Label* lab
   const auto* voxels = GetTyped<UIntProperty>(label, BasisVoxelsKey);
   const auto* hash = GetTyped<StringProperty>(label, BasisHashKey);
 
-  if (baselinePoint.has_value() && followupPoint.has_value() && nullptr != voxels && nullptr != hash)
+  if (baselinePoint.has_value() && nullptr != voxels && nullptr != hash)
   {
-    entry.Basis = MaskBasis{ *baselinePoint, *followupPoint, { voxels->GetValue(), hash->GetValue() } };
+    entry.Basis = MaskBasis{ *baselinePoint, followupPoint, { voxels->GetValue(), hash->GetValue() } };
   }
   else if (baselinePoint.has_value() || followupPoint.has_value() || nullptr != voxels || nullptr != hash)
   {
@@ -136,7 +136,7 @@ void mitk::LongiTrack::WriteLesionEntry(const LesionEntry& entry, Label* label)
       mitkThrowException(Exception) << "A mask of " << entry.Basis->Snapshot.Voxels << " voxels exceeds the record's range.";
 
     label->SetProperty(BasisBaselinePointKey, Point3dProperty::New(entry.Basis->BaselinePoint));
-    label->SetProperty(BasisFollowupPointKey, Point3dProperty::New(entry.Basis->FollowupPoint));
+    SetPoint(label, BasisFollowupPointKey, entry.Basis->FollowupPoint);
     label->SetProperty(BasisVoxelsKey, UIntProperty::New(static_cast<unsigned int>(entry.Basis->Snapshot.Voxels)));
     label->SetProperty(BasisHashKey, StringProperty::New(entry.Basis->Snapshot.Hash));
   }

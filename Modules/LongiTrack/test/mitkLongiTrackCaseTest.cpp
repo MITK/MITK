@@ -126,7 +126,10 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   MITK_TEST(PendingLesionsAreNeitherPropagatedNorSegmented);
   MITK_TEST(SegmentBaselineOnlyWhereTheLesionStarts);
   MITK_TEST(LesionStartingAtSecondTimepoint);
-  MITK_TEST(AbsentOnFollowupLeavesBaselineMaskMissing);
+  MITK_TEST(ChainEndingOnTheFollowupStillSegmentsTheStart);
+  MITK_TEST(UnskipMakesAMaskFromTheStartAloneStale);
+  MITK_TEST(RepropagatingAnEndedChainMakesAMaskFromTheStartAloneStale);
+  MITK_TEST(ApplySegmentationChecksTheMasksAgainstTheRequest);
   MITK_TEST(SegmentationRecordsBasisAndProvenance);
   MITK_TEST(ManualEditsAreDetected);
   MITK_TEST(ResegmentOverwritesTheMasksThePairOwns);
@@ -159,12 +162,15 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
 
   void Segment(const mitk::LongiTrack::SegmentationRequest& request, unsigned int x = 4)
   {
+    std::optional<mitk::LongiTrack::TimepointMask> followup;
+    if (request.FollowupPoint.has_value())
+      followup = this->MaskFor(request.Pair + 1, x);
+
     std::optional<mitk::LongiTrack::TimepointMask> baseline;
     if (request.SegmentBaseline)
       baseline = this->MaskFor(request.Pair, x);
 
-    m_Case->ApplySegmentation(request, this->MaskFor(request.Pair + 1, x), baseline,
-      mitk::LongiTrack::MakeMaskProvenance("owner/model@1.2", true));
+    m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MakeMaskProvenance("owner/model@1.2", true));
   }
 
   /** Prompts on the pair's baseline, propagates with a proposal and accepts it. */
@@ -663,15 +669,101 @@ public:
     CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 2)->Basis.has_value());
   }
 
-  void AbsentOnFollowupLeavesBaselineMaskMissing()
+  void ChainEndingOnTheFollowupStillSegmentsTheStart()
+  {
+    const auto absent = m_Case->Prompt(0, MakePoint(1, 1, 1));
+    const auto notAssessable = m_Case->Prompt(0, MakePoint(2, 2, 2));
+    m_Case->ApplyPropagation(0, { { absent, MakePoint(1, 1, 11) }, { notAssessable, std::nullopt } });
+    m_Case->MarkAbsent(absent, 1);
+    m_Case->MarkNotAssessable(notAssessable, 1);
+
+    const auto requests = m_Case->GetSegmentationRequests(0);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), requests.size());
+
+    for (const auto& lesion : { absent, notAssessable })
+    {
+      const auto* request = this->FindRequest(requests, lesion);
+      CPPUNIT_ASSERT(nullptr != request);
+      CPPUNIT_ASSERT(request->SegmentBaseline);
+      CPPUNIT_ASSERT_MESSAGE("the start is segmented from its own timepoint alone", !request->FollowupPoint.has_value());
+      CPPUNIT_ASSERT(!m_Case->WouldOverwriteManualEdits(*request));
+      this->Segment(*request);
+
+      const auto start = m_Case->GetEntry(lesion, 0).value();
+      CPPUNIT_ASSERT(start.Basis.has_value());
+      CPPUNIT_ASSERT(!start.Basis->FollowupPoint.has_value());
+      CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 1)->Basis.has_value());
+    }
+
+    CPPUNIT_ASSERT(m_Case->GetSegmentationRequests(0).empty());
+    CPPUNIT_ASSERT_THROW(m_Case->GetResegmentationRequest(absent, 0), mitk::LongiTrack::InvalidActionException);
+
+    // A continuing lesion's absence leaves its baseline mask to the previous pair.
+    const auto continuing = this->PromptAndAccept(0);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    m_Case->ApplyPropagation(1, { { continuing, MakePoint(5, 5, 25) } });
+    m_Case->MarkAbsent(continuing, 2);
+    CPPUNIT_ASSERT(m_Case->GetSegmentationRequests(1).empty());
+  }
+
+  void UnskipMakesAMaskFromTheStartAloneStale()
   {
     const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 1));
     m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 11) } });
     m_Case->MarkAbsent(lesion, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 0)->MaskStale);
 
-    CPPUNIT_ASSERT(m_Case->GetSegmentationRequests(0).empty());
-    CPPUNIT_ASSERT_THROW(m_Case->GetResegmentationRequest(lesion, 0), mitk::LongiTrack::InvalidActionException);
-    CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 0)->Basis.has_value());
+    m_Case->Unskip(lesion, 1);
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 0)->MaskStale);
+
+    m_Case->Accept(lesion, 1);
+    const auto requests = m_Case->GetSegmentationRequests(0);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), requests.size());
+    CPPUNIT_ASSERT_MESSAGE("the start's mask is computed with the follow-up as context again", requests.front().SegmentBaseline);
+    CPPUNIT_ASSERT(requests.front().FollowupPoint.has_value());
+
+    this->Segment(requests.front());
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 0)->Basis->FollowupPoint.has_value());
+    CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 0)->MaskStale);
+  }
+
+  void RepropagatingAnEndedChainMakesAMaskFromTheStartAloneStale()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 1));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 11) } });
+    m_Case->MarkAbsent(lesion, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+
+    // Moving the start makes the Absent entry stale, which Re-propagate reopens.
+    m_Case->Unlock(lesion, 0);
+    m_Case->Accept(lesion, 0);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    CPPUNIT_ASSERT(m_Case->CanRepropagate(lesion, 0));
+
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 12) } });
+    CPPUNIT_ASSERT(PointState::Proposed == this->StateOf(lesion, 1));
+    CPPUNIT_ASSERT_MESSAGE("a reopened chain's start needs its mask with the follow-up as context",
+      m_Case->GetEntry(lesion, 0)->MaskStale);
+  }
+
+  void ApplySegmentationChecksTheMasksAgainstTheRequest()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 1));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 11) } });
+    m_Case->MarkAbsent(lesion, 1);
+    const auto request = m_Case->GetSegmentationRequests(0).front();
+    const auto provenance = mitk::LongiTrack::MakeMaskProvenance("", false);
+
+    CPPUNIT_ASSERT_THROW(m_Case->ApplySegmentation(request, this->MaskFor(1, 4), this->MaskFor(0, 4), provenance),
+      mitk::LongiTrack::InvalidActionException);
+    CPPUNIT_ASSERT_THROW(m_Case->ApplySegmentation(request, std::nullopt, std::nullopt, provenance),
+      mitk::LongiTrack::InvalidActionException);
+
+    auto withoutBaseline = request;
+    withoutBaseline.SegmentBaseline = false;
+    CPPUNIT_ASSERT_THROW(m_Case->ApplySegmentation(withoutBaseline, std::nullopt, std::nullopt, provenance),
+      mitk::LongiTrack::InvalidActionException);
   }
 
   void SegmentationRecordsBasisAndProvenance()

@@ -503,7 +503,7 @@ QWidget* QmitkLongiTrackView::CreateLesionGroup()
   m_LesionTable->setHorizontalHeaderLabels({ tr("Lesion"), tr("Baseline"), tr("Follow-up"), tr("Flags"),
     tr("Baseline (ml)"), tr("Follow-up (ml)"), tr("Change (%)") });
   m_LesionTable->horizontalHeaderItem(FlagsColumn)->setToolTip(
-    tr("P: stale point, M: stale mask, E: mask edited by hand, B: the baseline mask waits for single-timepoint segmentation"));
+    tr("P: stale point, M: stale mask, E: mask edited by hand"));
   m_LesionTable->setSelectionBehavior(QAbstractItemView::SelectRows);
   m_LesionTable->setSelectionMode(QAbstractItemView::SingleSelection);
   m_LesionTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -895,8 +895,6 @@ void QmitkLongiTrackView::RefreshLesions()
       flags += "M";
     if (lesion.EditedByHand)
       flags += "E";
-    if (lesion.BaselineMaskWaits)
-      flags += "B";
     m_LesionTable->setItem(row, FlagsColumn, new QTableWidgetItem(flags));
 
     const auto baselineVolume = volumes->Get(lesion.Lesion, pair);

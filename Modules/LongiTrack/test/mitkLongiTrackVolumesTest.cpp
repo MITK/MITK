@@ -133,12 +133,15 @@ class mitkLongiTrackVolumesTestSuite : public mitk::TestFixture
     }
 
     const mitk::LongiTrack::ScanBounds bounds = { { { 0, 1 }, { 0, 1 }, { 0, 1 } } };
+    std::optional<mitk::LongiTrack::TimepointMask> followup;
+    if (request.FollowupPoint.has_value())
+      followup = mitk::LongiTrack::TimepointMask{ Mask(voxels), bounds, m_Scans[request.Pair + 1].get() };
+
     std::optional<mitk::LongiTrack::TimepointMask> baseline;
     if (request.SegmentBaseline)
       baseline = mitk::LongiTrack::TimepointMask{ Mask(voxels), bounds, m_Scans[request.Pair].get() };
 
-    m_Case->ApplySegmentation(request, { Mask(voxels), bounds, m_Scans[request.Pair + 1].get() }, baseline,
-      mitk::LongiTrack::MakeMaskProvenance("", true));
+    m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MakeMaskProvenance("", true));
   }
 
 public:

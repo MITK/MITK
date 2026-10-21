@@ -110,7 +110,7 @@ class mitkLongiTrackExplorationTestSuite : public mitk::TestFixture
   MITK_TEST(AbsentIsZeroAndBlankAfterwards);
   MITK_TEST(NotAssessableIsFinalWithoutValue);
   MITK_TEST(LaterStartIsBlank);
-  MITK_TEST(MaskWaitsWhereTheChainEndsRightAfterTheStart);
+  MITK_TEST(StartIsSegmentedWhereTheChainEndsRightAfterIt);
   MITK_TEST(OpenWorkIsNamed);
   MITK_TEST(ComputingAndFailedAreTransient);
   MITK_TEST(OpenCellsAreCountedPerTimepoint);
@@ -139,12 +139,15 @@ class mitkLongiTrackExplorationTestSuite : public mitk::TestFixture
   {
     for (const auto& request : m_Case->GetSegmentationRequests(pair))
     {
+      std::optional<mitk::LongiTrack::TimepointMask> followup;
+      if (request.FollowupPoint.has_value())
+        followup = this->MaskFor(request.Pair + 1, x);
+
       std::optional<mitk::LongiTrack::TimepointMask> baseline;
       if (request.SegmentBaseline)
         baseline = this->MaskFor(request.Pair, x);
 
-      m_Case->ApplySegmentation(request, this->MaskFor(request.Pair + 1, x), baseline,
-        mitk::LongiTrack::MakeMaskProvenance("owner/model@1.2", true));
+      m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MakeMaskProvenance("owner/model@1.2", true));
     }
   }
 
@@ -242,17 +245,22 @@ public:
     CPPUNIT_ASSERT(Kind::Blank == this->RowOf(lesion).Cells[0].State);
   }
 
-  void MaskWaitsWhereTheChainEndsRightAfterTheStart()
+  void StartIsSegmentedWhereTheChainEndsRightAfterIt()
   {
     const auto absent = m_Case->Prompt(0, MakePoint(3, 3, 3));
     m_Case->ApplyPropagation(0, { { absent, std::nullopt } });
     m_Case->MarkAbsent(absent, 1);
-    CPPUNIT_ASSERT(Kind::MaskWaits == this->RowOf(absent).Cells[0].State);
+    CheckOpen(this->RowOf(absent).Cells[0], OpenWork::NotSegmented, "the start of an absent lesion gets its mask, too");
 
     const auto notAssessable = m_Case->Prompt(0, MakePoint(6, 3, 3));
     m_Case->ApplyPropagation(0, { { notAssessable, std::nullopt } });
     m_Case->MarkNotAssessable(notAssessable, 1);
-    CPPUNIT_ASSERT(Kind::MaskWaits == this->RowOf(notAssessable).Cells[0].State);
+    CheckOpen(this->RowOf(notAssessable).Cells[0], OpenWork::NotSegmented, "the start of a not assessable lesion gets its mask, too");
+
+    this->Segment(0, 3);
+    CPPUNIT_ASSERT(Kind::Volume == this->RowOf(absent).Cells[0].State);
+    CPPUNIT_ASSERT(Kind::Absent == this->RowOf(absent).Cells[1].State);
+    CPPUNIT_ASSERT(Kind::Volume == this->RowOf(notAssessable).Cells[0].State);
   }
 
   void OpenWorkIsNamed()
@@ -322,7 +330,7 @@ public:
 
     ExplorationRow valueless;
     valueless.Lesion = "valueless";
-    valueless.Cells = { Cell(Kind::MaskWaits), Cell(Kind::Absent), Cell(Kind::Blank), Cell(Kind::Blank), Cell(Kind::Blank) };
+    valueless.Cells = { Cell(Kind::Blank), Cell(Kind::Absent), Cell(Kind::Blank), Cell(Kind::Blank), Cell(Kind::Blank) };
 
     const auto series = mitk::LongiTrack::GetChartSeries({ row, absent, valueless }, ChartAxis::Milliliters);
     CPPUNIT_ASSERT_EQUAL(std::size_t(3), series.size());

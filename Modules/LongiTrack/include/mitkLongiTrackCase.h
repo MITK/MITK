@@ -52,7 +52,10 @@ namespace mitk::LongiTrack
     LesionUID Lesion;
     std::size_t Pair = 0;
     Point3D BaselinePoint;
-    Point3D FollowupPoint;
+
+    /** Absent for a lesion whose chain ends on the follow-up: then only the
+     *  baseline mask is computed, from the baseline alone. */
+    std::optional<Point3D> FollowupPoint;
 
     /** Whether the pair's baseline mask is computed, too; see Case::GetSegmentationRequests(). */
     bool SegmentBaseline = false;
@@ -256,7 +259,12 @@ namespace mitk::LongiTrack
     /** \brief Ends the chain without a statement. Removes the lesion's entries on later timepoints. */
     void MarkNotAssessable(const LesionUID& lesion, std::size_t timepoint);
 
-    /** \brief Reverts Absent or NotAssessable to Proposed if there is a proposal, else to NoProposal. */
+    /** \brief Reverts Absent or NotAssessable to Proposed if there is a proposal, else to NoProposal.
+     *
+     * A mask the lesion's start got from its own timepoint alone becomes
+     * stale, because a continuing lesion's first mask is computed with the
+     * follow-up as context.
+     */
     void Unskip(const LesionUID& lesion, std::size_t timepoint);
 
     /** \brief Makes a confirmed point editable and marks what was derived from it as stale. */
@@ -269,6 +277,9 @@ namespace mitk::LongiTrack
      * it is. The baseline mask is computed only for a lesion that starts on the
      * pair's baseline and whose baseline mask is missing or stale: for any other
      * lesion it belongs to the previous pair.
+     *
+     * Such a lesion whose chain ends on the follow-up gets a request without
+     * follow-up point, for its baseline mask alone.
      */
     std::vector<SegmentationRequest> GetSegmentationRequests(std::size_t pair) const;
 
@@ -278,8 +289,13 @@ namespace mitk::LongiTrack
     /** \brief Whether applying the request would overwrite a mask that was edited by hand. */
     bool WouldOverwriteManualEdits(const SegmentationRequest& request) const;
 
-    /** \brief Transfers the masks of a request and records what they were computed from. */
-    void ApplySegmentation(const SegmentationRequest& request, const TimepointMask& followup,
+    /** \brief Transfers the masks of a request and records what they were computed from.
+     *
+     * The request decides which masks belong to it: a follow-up mask exactly
+     * when it has a follow-up point, a baseline mask exactly when it segments
+     * the baseline.
+     */
+    void ApplySegmentation(const SegmentationRequest& request, const std::optional<TimepointMask>& followup,
       const std::optional<TimepointMask>& baseline, const MaskProvenance& provenance);
 
     bool IsBusy() const;
@@ -313,6 +329,11 @@ namespace mitk::LongiTrack
     void SetEntry(const LesionUID& lesion, std::size_t timepoint, const LesionEntry& entry);
     Label* AddLesionLabel(const LesionUID& lesion, std::size_t timepoint, const LesionEntry& entry);
     void EndChain(const LesionUID& lesion, std::size_t timepoint, PointState state);
+
+    /** \brief Marks the start's mask stale if it was computed from the start alone, for a chain that goes on at
+     *  the timepoint after the start. */
+    void MarkStartMaskStaleIfComputedAlone(const LesionUID& lesion, std::size_t timepoint);
+
     void TransferAndRecord(const SegmentationRequest& request, std::size_t timepoint, const TimepointMask& mask,
       const MaskProvenance& provenance);
 

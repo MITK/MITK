@@ -109,10 +109,6 @@ namespace
       case Kind::Blank:
         item->setBackground(QColor(128, 128, 128, 60));
         break;
-      case Kind::MaskWaits:
-        item->setText("*");
-        item->setToolTip(QObject::tr("The mask waits for single-timepoint segmentation in the backend."));
-        break;
       case Kind::Open:
         item->setText(WorkText(cell.Work));
         item->setBackground(QColor(255, 191, 0, 90));

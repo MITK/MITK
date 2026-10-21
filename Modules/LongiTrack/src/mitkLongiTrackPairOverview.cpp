@@ -58,7 +58,6 @@ std::vector<mitk::LongiTrack::LesionRow> mitk::LongiTrack::GetLesionRows(const C
     for (const auto timepoint : { pair, pair + 1 })
       row.EditedByHand = row.EditedByHand || aCase.IsEditedByHand(lesion, timepoint);
 
-    row.BaselineMaskWaits = aCase.GetStart(lesion) == pair && row.Followup.has_value() && row.Followup->EndsChain();
     row.Inactive = !row.Baseline.has_value() || !row.Baseline->IsConfirmed();
 
     // An unlocked start is being edited in this pair, so it is not pending.
@@ -227,14 +226,13 @@ std::string mitk::LongiTrack::GetHint(const Case& aCase, const LesionUID& lesion
       return "No proposal: Place a point, or mark the lesion Absent or Not assessable.";
 
     case PointState::Absent:
-      if (aCase.GetStart(lesion) == pair)
-        return "Absent: the chain ends here. The baseline mask waits for single-timepoint segmentation in the backend.";
-      return "Absent: the chain ends here. Un-skip to revise.";
-
     case PointState::NotAssessable:
-      if (aCase.GetStart(lesion) == pair)
-        return "Not assessable: the chain ends here. The baseline mask waits for single-timepoint segmentation in the backend.";
-      return "Not assessable: the chain ends here. Un-skip to revise.";
+    {
+      const std::string ended = PointState::Absent == followup->State ? "Absent" : "Not assessable";
+      if (aCase.GetStart(lesion) == pair && (!baseline->Basis.has_value() || baseline->MaskStale))
+        return ended + ": the chain ends here. Segment computes the lesion's mask on the baseline from the baseline alone.";
+      return ended + ": the chain ends here. Un-skip to revise.";
+    }
 
     case PointState::Accepted:
       if (followup->PointStale)

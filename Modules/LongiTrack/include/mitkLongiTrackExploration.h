@@ -41,9 +41,6 @@ namespace mitk::LongiTrack
       NotAssessable,
       /** The chain ended earlier, or the lesion starts later. Final. */
       Blank,
-      /** The lesion starts here and its chain ends on the next timepoint, so
-       *  its mask waits for single-timepoint segmentation in the backend. Final. */
-      MaskWaits,
       /** Work is left on this timepoint; see Work. */
       Open,
       /** The volume is being computed. Transient. */

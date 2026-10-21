@@ -26,7 +26,9 @@ namespace mitk::LongiTrack
   struct MaskBasis
   {
     Point3D BaselinePoint;
-    Point3D FollowupPoint;
+
+    /** Absent for a mask computed from its own timepoint alone. */
+    std::optional<Point3D> FollowupPoint;
 
     /** The mask right after the transfer; a mask that differs from it was edited by hand. */
     MaskSnapshot Snapshot;

@@ -106,12 +106,15 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
     }
 
     const mitk::LongiTrack::ScanBounds bounds = { { { 0, 1 }, { 0, 1 }, { 0, 1 } } };
+    std::optional<mitk::LongiTrack::TimepointMask> followup;
+    if (request.FollowupPoint.has_value())
+      followup = mitk::LongiTrack::TimepointMask{ FullMask(), bounds, m_Scans[request.Pair + 1].get() };
+
     std::optional<mitk::LongiTrack::TimepointMask> baseline;
     if (request.SegmentBaseline)
       baseline = mitk::LongiTrack::TimepointMask{ FullMask(), bounds, m_Scans[request.Pair].get() };
 
-    m_Case->ApplySegmentation(request, { FullMask(), bounds, m_Scans[request.Pair + 1].get() }, baseline,
-      mitk::LongiTrack::MakeMaskProvenance("", true));
+    m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MakeMaskProvenance("", true));
   }
 
 public:
@@ -163,20 +166,6 @@ public:
     CPPUNIT_ASSERT(row.MaskStale);
     CPPUNIT_ASSERT(!row.EditedByHand);
     CPPUNIT_ASSERT(!row.Inactive);
-
-    const auto absent = m_Case->Prompt(0, MakePoint(5, 5, 0));
-    m_Case->ApplyPropagation(0, { { absent, std::nullopt } });
-    m_Case->MarkAbsent(absent, 1);
-    const auto rows = mitk::LongiTrack::GetLesionRows(*m_Case, 0);
-    const auto absentRow = std::find_if(rows.begin(), rows.end(), [&](const auto& r) { return r.Lesion == absent; });
-    CPPUNIT_ASSERT(absentRow->BaselineMaskWaits);
-
-    const auto notAssessable = m_Case->Prompt(0, MakePoint(7, 5, 0));
-    m_Case->ApplyPropagation(0, { { notAssessable, std::nullopt } });
-    m_Case->MarkNotAssessable(notAssessable, 1);
-    const auto rowsNow = mitk::LongiTrack::GetLesionRows(*m_Case, 0);
-    const auto notAssessableRow = std::find_if(rowsNow.begin(), rowsNow.end(), [&](const auto& r) { return r.Lesion == notAssessable; });
-    CPPUNIT_ASSERT_MESSAGE("a chain ending as Not assessable leaves no follow-up point either", notAssessableRow->BaselineMaskWaits);
   }
 
   void ActionsFollowTheStateTable()
@@ -284,6 +273,25 @@ public:
 
     m_Case->Accept(lesion, 1);
     CPPUNIT_ASSERT(mitk::LongiTrack::GetHint(*m_Case, lesion, 0).find("Segment") != std::string::npos);
+
+    for (const bool absent : { true, false })
+    {
+      const auto ended = m_Case->Prompt(0, MakePoint(absent ? 5 : 7, 5, 0));
+      m_Case->ApplyPropagation(0, { { ended, std::nullopt } });
+      if (absent)
+        m_Case->MarkAbsent(ended, 1);
+      else
+        m_Case->MarkNotAssessable(ended, 1);
+
+      CPPUNIT_ASSERT_MESSAGE("the start still gets its mask", mitk::LongiTrack::GetHint(*m_Case, ended, 0).find("Segment") != std::string::npos);
+      CPPUNIT_ASSERT(Phase::Segment == mitk::LongiTrack::GetPhase(*m_Case, 0));
+
+      const auto requests = m_Case->GetSegmentationRequests(0);
+      for (const auto& request : requests)
+        this->Segment(request);
+
+      CPPUNIT_ASSERT(mitk::LongiTrack::GetHint(*m_Case, ended, 0).find("Un-skip") != std::string::npos);
+    }
   }
 };
 

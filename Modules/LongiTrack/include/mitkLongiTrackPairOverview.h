@@ -63,11 +63,6 @@ namespace mitk::LongiTrack
     /** A mask of the pair differs from what its transfer wrote. */
     bool EditedByHand = false;
 
-    /** The lesion starts on the baseline and its chain ends on the follow-up,
-     *  so its baseline mask cannot be computed: the backend segments only
-     *  with a point on both timepoints. */
-    bool BaselineMaskWaits = false;
-
     /** The pair has no work on the lesion: pending in the previous pair,
      *  ended before the follow-up, or starting on the follow-up. */
     bool Inactive = false;

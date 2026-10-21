@@ -135,7 +135,8 @@ namespace
 
         if (entry->Basis.has_value())
         {
-          out << " basis " << entry->Basis->BaselinePoint << " " << entry->Basis->FollowupPoint << " "
+          out << " basis " << entry->Basis->BaselinePoint << " "
+              << (entry->Basis->FollowupPoint.has_value() ? *entry->Basis->FollowupPoint : MakePoint(-1, -1, -1)) << " "
               << entry->Basis->Snapshot.Voxels << " " << entry->Basis->Snapshot.Hash;
         }
 

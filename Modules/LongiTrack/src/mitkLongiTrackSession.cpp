@@ -310,11 +310,26 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
         {
           const auto& request = requests[i];
           const auto baseline = cache->Get(scans[i].BaselineNode, scans[i].BaselineImage);
+
+          if (!request.FollowupPoint.has_value())
+          {
+            cache->Prepare(*backend, { { scans[i].BaselineNode, baseline.get() } }, progress);
+
+            // The backend's engine segments a single timepoint by pairing the
+            // scan with itself (TrackingEngine.segment_baseline); its protocol
+            // reaches that computation only through track.
+            const auto point = baseline->WorldToIndex(request.BaselinePoint);
+            auto result = backend->Track(baseline->GetPath(), point, baseline->GetPath(), point, false, !testTimeAugmentation, progress);
+
+            computed.push_back({ request, std::move(result), baseline, nullptr });
+            continue;
+          }
+
           const auto followup = cache->Get(scans[i].FollowupNode, scans[i].FollowupImage);
           cache->Prepare(*backend, { { scans[i].BaselineNode, baseline.get() }, { scans[i].FollowupNode, followup.get() } }, progress);
 
           auto result = backend->Track(baseline->GetPath(), baseline->WorldToIndex(request.BaselinePoint), followup->GetPath(),
-            followup->WorldToIndex(request.FollowupPoint), request.SegmentBaseline, !testTimeAugmentation, progress);
+            followup->WorldToIndex(*request.FollowupPoint), request.SegmentBaseline, !testTimeAugmentation, progress);
 
           computed.push_back({ request, std::move(result), baseline, followup });
         }
@@ -330,14 +345,24 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
 
           for (const auto& item : computed)
           {
+            std::optional<TimepointMask> followup;
             std::optional<TimepointMask> baseline;
-            if (item.Result.Baseline.has_value())
-              baseline = TimepointMask{ item.Result.Baseline->Mask, item.Result.Baseline->Bounds, item.Baseline.get() };
+
+            if (item.Request.FollowupPoint.has_value())
+            {
+              followup = TimepointMask{ item.Result.Followup.Mask, item.Result.Followup.Bounds, item.Followup.get() };
+              if (item.Result.Baseline.has_value())
+                baseline = TimepointMask{ item.Result.Baseline->Mask, item.Result.Baseline->Bounds, item.Baseline.get() };
+            }
+            else
+            {
+              // Paired with itself, the scan's own mask comes back as the follow-up's.
+              baseline = TimepointMask{ item.Result.Followup.Mask, item.Result.Followup.Bounds, item.Baseline.get() };
+            }
 
             try
             {
-              m_Case->ApplySegmentation(item.Request,
-                { item.Result.Followup.Mask, item.Result.Followup.Bounds, item.Followup.get() }, baseline, provenance);
+              m_Case->ApplySegmentation(item.Request, followup, baseline, provenance);
             }
             catch (const Exception& e)
             {

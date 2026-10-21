@@ -860,6 +860,9 @@ void mitk::LongiTrack::Case::ApplyPropagation(std::size_t pair, const std::vecto
     followup.PointStale = false;
 
     this->SetEntry(outcome.Lesion, pair + 1, followup);
+
+    // Re-propagate can reopen a chain that ended on this follow-up.
+    this->MarkStartMaskStaleIfComputedAlone(outcome.Lesion, pair + 1);
   }
 
   emit Changed();
@@ -969,7 +972,21 @@ void mitk::LongiTrack::Case::Unskip(const LesionUID& lesion, std::size_t timepoi
   entry.State = entry.Proposal.has_value() ? PointState::Proposed : PointState::NoProposal;
   entry.Point = entry.Proposal;
   this->SetEntry(lesion, timepoint, entry);
+  this->MarkStartMaskStaleIfComputedAlone(lesion, timepoint);
   emit Changed();
+}
+
+void mitk::LongiTrack::Case::MarkStartMaskStaleIfComputedAlone(const LesionUID& lesion, std::size_t timepoint)
+{
+  if (0 == timepoint || this->GetStart(lesion) != timepoint - 1)
+    return;
+
+  auto start = this->GetExistingEntry(lesion, timepoint - 1);
+  if (start.Basis.has_value() && !start.Basis->FollowupPoint.has_value() && !start.MaskStale)
+  {
+    start.MaskStale = true;
+    this->SetEntry(lesion, timepoint - 1, start);
+  }
 }
 
 void mitk::LongiTrack::Case::Unlock(const LesionUID& lesion, std::size_t timepoint)
@@ -1024,15 +1041,22 @@ std::vector<mitk::LongiTrack::SegmentationRequest> mitk::LongiTrack::Case::GetSe
     const auto baseline = this->GetEntry(lesion, pair);
     const auto followup = this->GetEntry(lesion, pair + 1);
 
-    if (!baseline.has_value() || !baseline->IsConfirmed() || !followup.has_value() || PointState::Accepted != followup->State)
+    if (!baseline.has_value() || !baseline->IsConfirmed() || !followup.has_value())
       continue;
 
-    if (followup->Basis.has_value() && !followup->MaskStale)
+    const bool baselineMaskNeeded = this->GetStart(lesion) == pair && (!baseline->Basis.has_value() || baseline->MaskStale);
+
+    if (followup->EndsChain())
+    {
+      if (baselineMaskNeeded)
+        requests.push_back({ lesion, pair, baseline->Point.value(), std::nullopt, true });
+      continue;
+    }
+
+    if (PointState::Accepted != followup->State || (followup->Basis.has_value() && !followup->MaskStale))
       continue;
 
-    const bool baselineMaskNeeded = !baseline->Basis.has_value() || baseline->MaskStale;
-    requests.push_back({ lesion, pair, baseline->Point.value(), followup->Point.value(),
-      this->GetStart(lesion) == pair && baselineMaskNeeded });
+    requests.push_back({ lesion, pair, baseline->Point.value(), followup->Point.value(), baselineMaskNeeded });
   }
 
   return requests;
@@ -1052,28 +1076,34 @@ mitk::LongiTrack::SegmentationRequest mitk::LongiTrack::Case::GetResegmentationR
 
 bool mitk::LongiTrack::Case::WouldOverwriteManualEdits(const SegmentationRequest& request) const
 {
-  if (this->IsEditedByHand(request.Lesion, request.Pair + 1))
+  if (request.FollowupPoint.has_value() && this->IsEditedByHand(request.Lesion, request.Pair + 1))
     return true;
 
   return request.SegmentBaseline && this->IsEditedByHand(request.Lesion, request.Pair);
 }
 
-void mitk::LongiTrack::Case::ApplySegmentation(const SegmentationRequest& request, const TimepointMask& followup,
+void mitk::LongiTrack::Case::ApplySegmentation(const SegmentationRequest& request, const std::optional<TimepointMask>& followup,
   const std::optional<TimepointMask>& baseline, const MaskProvenance& provenance)
 {
   this->EnsureNotBusy();
   this->EnsurePair(request.Pair);
 
+  if (!request.FollowupPoint.has_value() && !request.SegmentBaseline)
+    mitkThrowException(InvalidActionException) << "A request without follow-up point must segment the baseline.";
+
   const auto baselineEntry = this->GetEntry(request.Lesion, request.Pair);
   const auto followupEntry = this->GetEntry(request.Lesion, request.Pair + 1);
+  const bool followupAsRequested = followupEntry.has_value() &&
+    (request.FollowupPoint.has_value() ? PointState::Accepted == followupEntry->State : followupEntry->EndsChain());
 
-  if (!baselineEntry.has_value() || !baselineEntry->IsConfirmed() || !followupEntry.has_value() || PointState::Accepted != followupEntry->State)
+  if (!baselineEntry.has_value() || !baselineEntry->IsConfirmed() || !followupAsRequested)
     mitkThrowException(InvalidActionException) << "Lesion " << request.Lesion << " changed since its segmentation was requested.";
 
-  if (request.SegmentBaseline != baseline.has_value())
+  if (request.SegmentBaseline != baseline.has_value() || request.FollowupPoint.has_value() != followup.has_value())
     mitkThrowException(InvalidActionException) << "The masks do not match the request.";
 
-  this->TransferAndRecord(request, request.Pair + 1, followup, provenance);
+  if (followup.has_value())
+    this->TransferAndRecord(request, request.Pair + 1, *followup, provenance);
 
   if (baseline.has_value())
     this->TransferAndRecord(request, request.Pair, *baseline, provenance);

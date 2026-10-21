@@ -15,6 +15,7 @@ found in the LICENSE file.
 
 #include <mitkIOUtil.h>
 #include <mitkLabelSetImage.h>
+#include <mitkProperties.h>
 #include <mitkStringProperty.h>
 
 #include <mitkTestFixture.h>
@@ -41,6 +42,7 @@ class mitkLongiTrackLesionEntryTestSuite : public mitk::TestFixture
   MITK_TEST(EntryRoundTripsThroughNrrd);
   MITK_TEST(EmptyOptionalsRemoveTheirProperties);
   MITK_TEST(IncompleteBasisIsRejected);
+  MITK_TEST(BasisFromItsOwnTimepointHasNoFollowupPoint);
   MITK_TEST(StateNamesRoundTrip);
   MITK_TEST(ProvenanceSplitsTheVersion);
   CPPUNIT_TEST_SUITE_END();
@@ -134,6 +136,28 @@ public:
 
     CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadLesionEntry(label), mitk::LongiTrack::Exception);
     CPPUNIT_ASSERT(!mitk::LongiTrack::HasLesionEntry(mitk::Label::New(2, "plain")));
+
+    auto onlyFollowup = mitk::Label::New(3, "Lesion 3");
+    mitk::LongiTrack::WriteLesionEntry({}, onlyFollowup);
+    onlyFollowup->SetProperty("org.mitk.longitrack.maskBasis.followupPoint", mitk::Point3dProperty::New(MakePoint(1, 1, 1)));
+    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadLesionEntry(onlyFollowup), mitk::LongiTrack::Exception);
+  }
+
+  void BasisFromItsOwnTimepointHasNoFollowupPoint()
+  {
+    auto label = mitk::Label::New(1, "Lesion 1");
+    mitk::LongiTrack::LesionEntry entry;
+    entry.Point = MakePoint(1, 2, 3);
+    entry.Basis = mitk::LongiTrack::MaskBasis{ MakePoint(1, 2, 3), MakePoint(4, 4, 4), { 1u, "0" } };
+    mitk::LongiTrack::WriteLesionEntry(entry, label);
+
+    entry.Basis->FollowupPoint.reset();
+    mitk::LongiTrack::WriteLesionEntry(entry, label);
+
+    const auto read = mitk::LongiTrack::ReadLesionEntry(label);
+    CPPUNIT_ASSERT(read.Basis.has_value());
+    CPPUNIT_ASSERT(MakePoint(1, 2, 3) == read.Basis->BaselinePoint);
+    CPPUNIT_ASSERT_MESSAGE("rewriting drops the follow-up point of the earlier basis", !read.Basis->FollowupPoint.has_value());
   }
 
   void StateNamesRoundTrip()

@@ -97,7 +97,9 @@ work stands:
      the follow-up;
    - <i>Absent</i>: the lesion is gone; its volume is 0 and its chain ends;
    - <i>Not assessable</i>: no statement is possible; its chain ends.
-4. <b>Segment</b> computes the masks of the accepted lesions.
+4. <b>Segment</b> computes the masks of the accepted lesions. A lesion
+   prompted on the pair's baseline and Absent or Not assessable on its
+   follow-up gets its baseline mask, too, computed from the baseline alone.
 5. <b>Review</b> the volumes and their change.
 
 Confirmed points are yellow, points you can still drag are cyan, and the
@@ -117,11 +119,12 @@ lesion on later timepoints. Nothing is recomputed by itself.
 - <i>Re-propagate</i> asks the backend for a new proposal of a stale later
   point; <i>Re-segment</i> computes the pair's masks of the lesion again.
 - Ending a chain with Absent or Not assessable removes the lesion's entries on
-  later timepoints, after asking. <i>Un-skip</i> reverts the decision.
+  later timepoints, after asking. <i>Un-skip</i> reverts the decision. A
+  baseline mask computed from the baseline alone becomes stale then: once the
+  lesion goes on, its mask is computed with the follow-up again.
 
-The flags column shows P for a stale point, M for a stale mask, E for a mask
-edited by hand, and B for a baseline mask that cannot be computed yet (see
-\ref org_mitk_views_longitrack_Limitations).
+The flags column shows P for a stale point, M for a stale mask, and E for a
+mask edited by hand.
 
 \section org_mitk_views_longitrack_Volumes Volumes and corrections
 
@@ -159,8 +162,6 @@ the display or brings it to the front.
   - the volume in ml, with the change against the previous value below it;
   - <tt>0</tt> for Absent, <tt>n/a</tt> for Not assessable;
   - nothing, greyed, where the lesion's chain has ended or has not started;
-  - <tt>*</tt> where the lesion's first mask waits for the backend (see
-    \ref org_mitk_views_longitrack_Limitations);
   - <tt>open: ...</tt> on amber where work is left: a proposal to verify, no
     proposal, a mask not computed yet, something stale, or a timepoint the
     lesion has not been propagated to yet. An open cell is never a value, so
@@ -215,9 +216,6 @@ serves all its users from one state.
 
 \section org_mitk_views_longitrack_Limitations Limitations
 
-- A lesion that starts on a timepoint and is Absent or Not assessable on the
-  next has no mask on its first timepoint, because the backend segments only
-  with a point on both timepoints.
 - New lesions cannot be prompted on the last timepoint.
 - Window and level are shared only within a column.
 - Jumps of other views, such as "go to label" in the Segmentation view or the

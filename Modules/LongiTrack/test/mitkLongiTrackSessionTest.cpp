@@ -98,6 +98,7 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   MITK_TEST(PropagateConvertsThroughTheScanFiles);
   MITK_TEST(QualityMapsToBackendParameters);
   MITK_TEST(SegmentSendsSegmentBaselineAndTransfersMasks);
+  MITK_TEST(ChainEndingOnTheFollowupSegmentsTheStartFromItself);
   MITK_TEST(CaseRefusesChangesDuringACall);
   MITK_TEST(CancelEndsTheBusyStateQuickly);
   MITK_TEST(SegmentationAppliesMasksComputedBeforeCancel);
@@ -233,6 +234,34 @@ public:
     tracks = m_Backend->GetCalls("Track");
     CPPUNIT_ASSERT_EQUAL(std::size_t(2), tracks.size());
     CPPUNIT_ASSERT_MESSAGE("a continuing lesion is segmented on the follow-up only", !tracks.back().SegmentBaseline);
+  }
+
+  void ChainEndingOnTheFollowupSegmentsTheStartFromItself()
+  {
+    const auto lesion = this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    this->GetCase()->MarkAbsent(lesion, 1);
+    const auto preparedBefore = m_Backend->GetCalls("PrepareScans").size();
+
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    const auto tracks = m_Backend->GetCalls("Track");
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), tracks.size());
+    CPPUNIT_ASSERT_MESSAGE("the start's scan is paired with itself", tracks.back().Scans.at(0) == tracks.back().Scans.at(1));
+    CPPUNIT_ASSERT(tracks.back().Points.at(0) == tracks.back().Points.at(1));
+    CPPUNIT_ASSERT(!tracks.back().SegmentBaseline);
+
+    // Voxel (3,3,3) of the first timepoint, as in the paired case; the follow-up keeps no mask.
+    CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(1), VoxelAt(this->GetCase()->GetSegmentation(0), 3, 3, 3));
+    CPPUNIT_ASSERT_EQUAL(27ull, this->GetCase()->GetEntry(lesion, 0)->Basis.value().Snapshot.Voxels);
+    CPPUNIT_ASSERT(!this->GetCase()->GetEntry(lesion, 0)->Basis->FollowupPoint.has_value());
+    CPPUNIT_ASSERT(!this->GetCase()->GetEntry(lesion, 1)->Basis.has_value());
+
+    const auto prepared = m_Backend->GetCalls("PrepareScans");
+    for (auto i = preparedBefore; i < prepared.size(); ++i)
+      CPPUNIT_ASSERT(prepared[i].Scans.size() <= 1);
   }
 
   void CaseRefusesChangesDuringACall()

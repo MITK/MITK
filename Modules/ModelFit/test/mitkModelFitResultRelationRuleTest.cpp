@@ -43,6 +43,7 @@ class mitkModelFitResultRelationRuleTestSuite : public mitk::TestFixture
   MITK_TEST(GetSourcesDetector);
   MITK_TEST(Connect);
   MITK_TEST(Disconnect);
+  MITK_TEST(GetRelationPropertyPaths);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -726,6 +727,24 @@ public:
 
     rule->Disconnect(source_otherPurpose, dest_1);
     CPPUNIT_ASSERT_MESSAGE("Data of other rule purpose was removed.", this->hasRelationProperties(source_otherPurpose, "1"));
+  }
+
+  void GetRelationPropertyPaths()
+  {
+    const auto legacyPaths = rule->GetRelationPropertyPaths(source_legacy_1, "model.fit.input.image.legacy.relation",
+      mitk::PropertyRelationRuleBase::RelationType::Complete);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), legacyPaths.size());
+    CPPUNIT_ASSERT_EQUAL(mitk::ModelFitConstants::LEGACY_FIT_INPUT_IMAGEUID_PROPERTY_NAME(),
+      mitk::PropertyKeyPathToPropertyName(legacyPaths.front()));
+
+    // The relation of source_1 to dest_1 is the first item of its Source Image Sequence.
+    const auto dataPaths = rule->GetRelationPropertyPaths(source_1, "uid3");
+    CPPUNIT_ASSERT_EQUAL(std::size_t(3), dataPaths.size());
+    for (const auto& path : dataPaths)
+    {
+      const auto name = mitk::PropertyKeyPathToPropertyName(path);
+      CPPUNIT_ASSERT_MESSAGE(name, name.starts_with("DICOM.0008.2112.[0]."));
+    }
   }
 };
 

@@ -102,6 +102,9 @@ namespace mitk
 
     void Disconnect_datalayer(IPropertyOwner* source, const RelationUIDType& relationUID) const override;
 
+    std::vector<PropertyKeyPath> GetRelationPropertyPaths_DataLayer(const IPropertyProvider* source,
+      const RelationUIDType& relationUID) const override;
+
   private:
     std::string m_LegacyPropertyKey;
   };
@@ -223,6 +226,9 @@ namespace mitk
                            const InstanceIDType& instanceID) const override;
 
     void Disconnect_datalayer(IPropertyOwner* source, const RelationUIDType& relationUID) const override;
+
+    std::vector<PropertyKeyPath> GetRelationPropertyPaths_DataLayer(const IPropertyProvider* source,
+      const RelationUIDType& relationUID) const override;
 
     mitkCloneMacro(Self);
   };

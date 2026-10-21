@@ -42,6 +42,7 @@ class mitkRegistrationRelationRulesTestSuite : public mitk::TestFixture
   MITK_TEST(Legacy_Disconnected);
   MITK_TEST(MappingRegistration_IDAndLegacy);
   MITK_TEST(MappingRegistration_RegistrationIsNoSource);
+  MITK_TEST(GetRelationPropertyPaths);
   MITK_TEST(Resolve_NoRelation);
   MITK_TEST(Resolve_Complete);
   MITK_TEST(Resolve_ID);
@@ -366,6 +367,36 @@ public:
     m_Registration->SetProperty(mitk::Prop_RegUID, mitk::StringProperty::New(m_Registration->GetUID()));
 
     CPPUNIT_ASSERT(m_RegistrationRule->GetExistingRelations(m_Registration).empty());
+  }
+
+  void GetRelationPropertyPaths()
+  {
+    auto image = CreateImage();
+    SetDICOMIdentity(image, "1.2.3");
+    const auto relation = m_MovingRule->Connect(m_Registration, image);
+
+    std::vector<std::string> dataLayer;
+    for (const auto& path : m_MovingRule->GetRelationPropertyPaths(m_Registration, relation))
+      dataLayer.push_back(mitk::PropertyKeyPathToPropertyName(path));
+    std::sort(dataLayer.begin(), dataLayer.end());
+    CPPUNIT_ASSERT(std::vector<std::string>({ "DICOM.0008.2112.[0].0008.1150", "DICOM.0008.2112.[0].0008.1155",
+      "DICOM.0008.2112.[0].0040.A170.[0].0008.0104" }) == dataLayer);
+
+    // The DICOM extras are kept below MITK.Relations.<instanceID>, so they belong to the ID layer.
+    std::vector<std::string> idLayerLeaves;
+    for (const auto& path : m_MovingRule->GetRelationPropertyPaths(m_Registration, relation, RelationType::ID))
+      idLayerLeaves.push_back(path.GetLastNode().name);
+    for (const auto* leaf : { mitk::RelationPropSourceSeriesInstanceUID, mitk::RelationPropSourceFrameOfReferenceUID,
+                              mitk::RelationPropSourceStudyInstanceUID })
+      CPPUNIT_ASSERT_MESSAGE(leaf, idLayerLeaves.end() != std::find(idLayerLeaves.begin(), idLayerLeaves.end(), leaf));
+
+    auto legacyMapped = CreateImage();
+    legacyMapped->SetProperty(mitk::Prop_RegUID, mitk::StringProperty::New(m_Registration->GetUID()));
+    const auto legacyRelations = m_RegistrationRule->GetExistingRelations(legacyMapped);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), legacyRelations.size());
+    const auto legacyPaths = m_RegistrationRule->GetRelationPropertyPaths(legacyMapped, legacyRelations.front(), RelationType::Complete);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), legacyPaths.size());
+    CPPUNIT_ASSERT_EQUAL(std::string(mitk::Prop_RegUID), mitk::PropertyKeyPathToPropertyName(legacyPaths.front()));
   }
 
   void Resolve_NoRelation()

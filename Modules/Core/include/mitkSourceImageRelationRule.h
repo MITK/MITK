@@ -141,6 +141,10 @@ namespace mitk
 
     void Disconnect_datalayer(IPropertyOwner *source, const RelationUIDType& relationUID) const override;
 
+    /** \brief Return the paths of all properties of the relation's Source Image Sequence item. */
+    std::vector<PropertyKeyPath> GetRelationPropertyPaths_DataLayer(const IPropertyProvider *source,
+      const RelationUIDType &relationUID) const override;
+
     bool IsSupportedRuleID(const RuleIDType& ruleID) const override;
 
     SourceImageRelationRule(const SourceImageRelationRule &other);

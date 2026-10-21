@@ -123,6 +123,9 @@ namespace mitk
 
     void Disconnect_datalayer(IPropertyOwner *source, const RelationUIDType& relationUID) const override;
 
+    std::vector<PropertyKeyPath> GetRelationPropertyPaths_DataLayer(const IPropertyProvider *source,
+      const RelationUIDType &relationUID) const override;
+
     bool IsSupportedRuleID(const RuleIDType& ruleID) const override;
 
     GenericIDRelationRule(const GenericIDRelationRule &other);

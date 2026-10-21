@@ -376,6 +376,48 @@ void mitk::SourceImageRelationRule::Connect_datalayer(IPropertyOwner * source,
   }
 };
 
+std::vector<mitk::PropertyKeyPath> mitk::SourceImageRelationRule::GetRelationPropertyPaths_DataLayer(
+  const IPropertyProvider* source, const RelationUIDType& relationUID) const
+{
+  std::vector<PropertyKeyPath> result;
+  std::string itemIndexStr;
+
+  if (relationUID.find("DICOM") == 0)
+  { //relation that is purely data based.
+    itemIndexStr = std::to_string(PropertyNameToPropertyKeyPath(relationUID).GetNode(2).selection);
+  }
+  else
+  {
+    auto sourceImageRefPath = GetRootKeyPath().AddElement(this->GetInstanceIDByRelationUID(source, relationUID)).AddElement("SourceImageSequenceItem");
+    auto imageRefProp = source->GetConstProperty(PropertyKeyPathToPropertyName(sourceImageRefPath));
+    if (imageRefProp.IsNotNull())
+    {
+      itemIndexStr = imageRefProp->GetValueAsString();
+    }
+  }
+
+  if (!itemIndexStr.empty())
+  {
+    PropertyKeyPath itemPath;
+    itemPath.AddElement("DICOM").AddElement("0008").AddSelection("2112", std::stoull(itemIndexStr));
+    const auto itemPrefix = PropertyKeyPathToPropertyName(itemPath) + ".";
+
+    //workaround until T24729 is done. You can use directly source->GetPropertyKeys again, when fixed.
+    const auto keys = GetPropertyKeys(source);
+    //end workaround for T24729
+
+    for (const auto& key : keys)
+    {
+      if (key.starts_with(itemPrefix))
+      {
+        result.push_back(PropertyNameToPropertyKeyPath(key));
+      }
+    }
+  }
+
+  return result;
+}
+
 void mitk::SourceImageRelationRule::Disconnect_datalayer(IPropertyOwner * source, const RelationUIDType & relationUID) const
 {
   std::string deletedImageRefSequenceIndexStr = "";

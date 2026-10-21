@@ -196,6 +196,15 @@ void mitk::RegistrationDataRelationRuleBase::Disconnect_datalayer(IPropertyOwner
   source->RemoveProperty(m_LegacyPropertyKey);
 }
 
+std::vector<mitk::PropertyKeyPath> mitk::RegistrationDataRelationRuleBase::GetRelationPropertyPaths_DataLayer(
+  const IPropertyProvider* source, const RelationUIDType& relationUID) const
+{
+  if (relationUID.starts_with(RegistrationLegacyRelationUIDPrefix))
+    return { PropertyNameToPropertyKeyPath(m_LegacyPropertyKey) };
+
+  return Superclass::GetRelationPropertyPaths_DataLayer(source, relationUID);
+}
+
 mitk::RegistrationMovingDataRelationRule::RegistrationMovingDataRelationRule()
   : RegistrationDataRelationRuleBase("Registration moving data",
                                      "registration moving data",
@@ -323,4 +332,13 @@ void mitk::MappingRegistrationRelationRule::Disconnect_datalayer(IPropertyOwner*
 {
   // See RegistrationDataRelationRuleBase::Disconnect_datalayer.
   source->RemoveProperty(Prop_RegUID);
+}
+
+std::vector<mitk::PropertyKeyPath> mitk::MappingRegistrationRelationRule::GetRelationPropertyPaths_DataLayer(
+  const IPropertyProvider* /*source*/, const RelationUIDType& relationUID) const
+{
+  if (relationUID.starts_with(RegistrationLegacyRelationUIDPrefix))
+    return { PropertyNameToPropertyKeyPath(Prop_RegUID) };
+
+  return {};
 }

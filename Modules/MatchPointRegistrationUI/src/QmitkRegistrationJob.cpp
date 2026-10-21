@@ -21,7 +21,6 @@ found in the LICENSE file.
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkMaskedAlgorithmHelper.h>
 #include <mitkMatchPointPropertyTags.h>
-#include <mitkUIDHelper.h>
 
 // Qt
 #include <QThreadPool>
@@ -233,8 +232,6 @@ QmitkRegistrationJob::QmitkRegistrationJob(map::algorithm::RegistrationAlgorithm
   m_ErrorOccured = false;
   m_spLoadedAlgorithm = pAlgorithm;
   m_JobName = "Unnamed RegJob";
-  m_MovingDataUID = "Missing moving UID";
-  m_TargetDataUID = "Missing target UID";
 
   m_spTargetMask = nullptr;
   m_spMovingMask = nullptr;

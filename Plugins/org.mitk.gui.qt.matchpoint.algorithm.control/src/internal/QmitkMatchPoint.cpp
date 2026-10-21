@@ -28,6 +28,7 @@ found in the LICENSE file.
 #include <mitkMAPAlgorithmHelper.h>
 #include <mitkDataMappingHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
+#include <mitkUIDHelper.h>
 #include <mitkNodePredicateDataType.h>
 #include <mitkNodePredicateOr.h>
 #include <mitkNodePredicateAnd.h>
@@ -590,21 +591,20 @@ void QmitkMatchPoint::OnStartRegBtnPushed()
 
   pJob->m_spTargetData = m_spSelectedTargetData;
   pJob->m_spMovingData = m_spSelectedMovingData;
-  pJob->m_TargetDataUID = mitk::EnsureUID(this->m_spSelectedTargetNode->GetData());
-  pJob->m_MovingDataUID = mitk::EnsureUID(this->m_spSelectedMovingNode->GetData());
+  // The result node writer copies these into the deprecated legacy relation properties.
+  mitk::EnsureUID(this->m_spSelectedTargetNode->GetData());
+  mitk::EnsureUID(this->m_spSelectedMovingNode->GetData());
 
   auto targetMask = m_Controls->targetMaskLabelSelector->CreateSelectedLabelMask();
   if (targetMask.IsNotNull())
   {
     pJob->m_spTargetMask = mitk::SelectImageByTimeStep(targetMask,0);
-    pJob->m_TargetMaskDataUID = mitk::EnsureUID(this->m_spSelectedTargetMaskNode->GetData())+"#"+std::to_string(m_Controls->targetMaskLabelSelector->GetSelectedLabels().front());
   }
 
   auto movingMask = m_Controls->movingMaskLabelSelector->CreateSelectedLabelMask();
   if (m_spSelectedMovingMaskNode.IsNotNull())
   {
     pJob->m_spMovingMask = mitk::SelectImageByTimeStep(movingMask, 0);
-    pJob->m_MovingMaskDataUID = mitk::EnsureUID(this->m_spSelectedMovingMaskNode->GetData()) + "#" + std::to_string(m_Controls->movingMaskLabelSelector->GetSelectedLabels().front());
   }
 
   pJob->m_JobName = jobName;
@@ -713,7 +713,7 @@ void QmitkMatchPoint::OnRegResultIsAvailable(mitk::MAPRegistrationWrapper::Point
 {
   mitk::DataNode::Pointer spResultRegistrationNode = mitk::generateRegistrationResultNode(
         pRegJob->m_JobName, spResultRegistration, pRegJob->GetLoadedAlgorithm()->getUID()->toStr(),
-        pRegJob->m_MovingDataUID, pRegJob->m_TargetDataUID);
+        pRegJob->m_spMovingData, pRegJob->m_spTargetData);
 
   if (pRegJob->m_StoreReg)
   {
@@ -736,7 +736,6 @@ void QmitkMatchPoint::OnRegResultIsAvailable(mitk::MAPRegistrationWrapper::Point
     pMapJob->setAutoDelete(true);
 
     pMapJob->m_spInputData = pRegJob->m_spMovingData;
-    pMapJob->m_InputDataUID = pRegJob->m_MovingDataUID;
     pMapJob->m_spRegNode = spResultRegistrationNode;
     pMapJob->m_doGeometryRefinement = false;
     pMapJob->m_spRefGeometry = pRegJob->m_spTargetData->GetGeometry()->Clone().GetPointer();
@@ -775,8 +774,8 @@ void QmitkMatchPoint::OnMapResultIsAvailable(mitk::BaseData::Pointer spMappedDat
                              QString::fromStdString(job->m_MappedName) + QStringLiteral("</font></b>"));
 
   mitk::DataNode::Pointer spMappedNode = mitk::generateMappedResultNode(job->m_MappedName,
-                                         spMappedData, job->GetRegistration()->getRegistrationUID(), job->m_InputDataUID,
-                                         job->m_doGeometryRefinement, job->m_InterpolatorLabel);
+                                         spMappedData, dynamic_cast<const mitk::MAPRegistrationWrapper*>(job->m_spRegNode->GetData()),
+                                         job->m_spInputData, job->m_doGeometryRefinement, job->m_InterpolatorLabel);
   this->GetDataStorage()->Add(spMappedNode);
 
   auto* renderWindowPart = this->GetRenderWindowPart();

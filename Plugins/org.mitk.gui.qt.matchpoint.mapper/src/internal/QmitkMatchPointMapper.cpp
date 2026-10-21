@@ -22,7 +22,7 @@ found in the LICENSE file.
 #include <mitkStatusBar.h>
 #include <mitkImageMappingHelper.h>
 #include <mitkMAPRegistrationWrapper.h>
-#include <mitkMatchPointPropertyTags.h>
+#include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
 #include <mitkUIDHelper.h>
@@ -31,7 +31,7 @@ found in the LICENSE file.
 #include <mitkNodePredicateFunction.h>
 #include <mitkNodePredicateOr.h>
 #include <mitkNodePredicateAnd.h>
-#include <mitkNodePredicateDataProperty.h>
+#include <mitkRelationDestinationResolver.h>
 #include <mitkMultiLabelPredicateHelper.h>
 
 // Qmitk
@@ -178,16 +178,10 @@ mitk::DataNode::Pointer QmitkMatchPointMapper::GetAutoRefNodeByReg()
 
     if (this->m_spSelectedRegNode.IsNotNull() && this->m_spSelectedRegNode->GetData())
     {
-        std::string nodeName;
-        mitk::BaseProperty* uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgTargetData);
-
-        if (uidProp)
-        {
-            //search for the target node
-            mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-                uidProp);
-            spResult = this->GetDataStorage()->GetNode(predicate);
-        }
+        const auto target = mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(),
+            this->m_spSelectedRegNode, *this->GetDataStorage());
+        // Of several candidates take the first, as the lookup by data.UID did.
+        spResult = mitk::RelationDestination::Status::Ambiguous == target.status ? target.candidates.front() : target.node;
     }
     if (spResult.IsNull() && this->m_spSelectedInputNode.IsNotNull())
     {
@@ -462,7 +456,8 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
     pJob->setAutoDelete(true);
 
     pJob->m_spInputData = this->m_spSelectedInputNode->GetData();
-    pJob->m_InputDataUID = mitk::EnsureUID(this->m_spSelectedInputNode->GetData());
+    // The result node writer copies it into the deprecated legacy relation property.
+    mitk::EnsureUID(this->m_spSelectedInputNode->GetData());
     pJob->m_doGeometryRefinement = doGeometryRefinement;
 
     pJob->m_spRegNode = m_spSelectedRegNode;
@@ -524,8 +519,14 @@ void QmitkMatchPointMapper::OnMapResultIsAvailable(mitk::BaseData::Pointer spMap
     m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Mapped entity stored. Name: ") +
         QString::fromStdString(job->m_MappedName) + QStringLiteral("</font></b>"));
 
+    // Without a selected registration the job maps with an identity that is not in the data
+    // storage; the result then has no registration to relate to.
+    const auto* registration = this->GetDataStorage()->Exists(job->m_spRegNode)
+      ? dynamic_cast<const mitk::MAPRegistrationWrapper*>(job->m_spRegNode->GetData())
+      : nullptr;
+
     mitk::DataNode::Pointer spMappedNode = mitk::generateMappedResultNode(job->m_MappedName,
-        spMappedData, job->GetRegistration()->getRegistrationUID(), job->m_InputDataUID,
+        spMappedData, registration, job->m_spInputData,
         job->m_doGeometryRefinement, job->m_InterpolatorLabel);
     this->GetDataStorage()->Add(spMappedNode);
 

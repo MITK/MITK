@@ -22,29 +22,50 @@ found in the LICENSE file.
 namespace mitk
 {
     /**
-     * \brief Generate a result data node for a registration wrapper.
+     * \brief Generate a result data node for a registration wrapper and connect it to its
+     *        moving and target data by the registration relation rules.
+     *
+     * Also writes the deprecated legacy relation properties, from the destinations' data.UID
+     * where they have one, and sets the registration's AlgorithmUID tag to algorithmUID if the
+     * registration has none.
      *
      * \param[in] nodeName Name of the result node.
-     * \param[in] resultReg Pointer to the registration wrapper (must not be nullptr).
-     * \param[in] algorithmUID UID string of the algorithm used to generate the result.
-     * \param[in] movingDataUID UID string of the data used as moving input.
-     * \param[in] targetDataUID UID string of the data used as target input.
+     * \param[in] resultReg The registration (must not be nullptr).
+     * \param[in] algorithmUID UID string of the algorithm that computed the registration.
+     * \param[in] movingData The data used as moving input (must not be nullptr).
+     * \param[in] targetData The data used as target input (must not be nullptr).
      * \return Pointer to a data node with all properties properly set.
+     * \throw mitk::Exception if a pointer is nullptr or the data are no candidates of the rules.
+     * \sa RegistrationMovingDataRelationRule, RegistrationTargetDataRelationRule
      */
-    MITKMATCHPOINTREGISTRATION_EXPORT mitk::DataNode::Pointer generateRegistrationResultNode(const std::string& nodeName, mitk::MAPRegistrationWrapper::Pointer resultReg, const std::string& algorithmUID, const std::string& movingDataUID, const std::string& targetDataUID);
+    MITKMATCHPOINTREGISTRATION_EXPORT mitk::DataNode::Pointer generateRegistrationResultNode(const std::string& nodeName,
+      mitk::MAPRegistrationWrapper::Pointer resultReg, const std::string& algorithmUID,
+      const mitk::IPropertyProvider* movingData, const mitk::IPropertyProvider* targetData);
 
     /**
-     * \brief Generate a result data node for mapped data.
+     * \brief Generate a result data node for mapped data and connect it to its input and
+     *        registration by the mapping relation rules.
+     *
+     * First removes what mapped data made by cloning the input inherited from it: the relations
+     * of all rules (ID layer and Source Image Sequence), the legacy relation properties and
+     * data.UID; a fresh data.UID is set. The DICOM identity of a clone stays. Also writes the
+     * deprecated legacy relation properties.
      *
      * \param[in] nodeName Name of the result node.
      * \param[in] mappedData Pointer to the mapped data (must not be nullptr).
-     * \param[in] regUID UID string of the registration used to map the data.
-     * \param[in] inputDataUID UID string of the data used as input for the mapping.
+     * \param[in] registration The registration used, or nullptr for an identity mapping, which
+     *            makes no registration relation.
+     * \param[in] inputData The data used as input for the mapping (must not be nullptr).
      * \param[in] refinedGeometry True if the geometry was refined rather than fully mapped.
      * \param[in] interpolator Name of the interpolation strategy used.
      * \return Pointer to a data node with all properties properly set.
+     * \throw mitk::Exception if a pointer is nullptr or the data are no candidates of the rules.
+     * \sa MappingInputRelationRule, MappingRegistrationRelationRule
      */
-    MITKMATCHPOINTREGISTRATION_EXPORT mitk::DataNode::Pointer generateMappedResultNode(const std::string& nodeName, mitk::BaseData::Pointer mappedData, const std::string& regUID, const std::string& inputDataUID, const bool refinedGeometry, const std::string& interpolator = "Unkown");
+    MITKMATCHPOINTREGISTRATION_EXPORT mitk::DataNode::Pointer generateMappedResultNode(const std::string& nodeName,
+      mitk::BaseData::Pointer mappedData, const mitk::MAPRegistrationWrapper* registration,
+      const mitk::IPropertyProvider* inputData, const bool refinedGeometry,
+      const std::string& interpolator = "Unknown");
 
 }
 

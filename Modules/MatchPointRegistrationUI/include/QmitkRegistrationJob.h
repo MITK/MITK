@@ -21,7 +21,6 @@ found in the LICENSE file.
 #include <itkCommand.h>
 
 // MITK
-#include <mitkUIDHelper.h>
 #include <mitkDataNode.h>
 #include <mitkImage.h>
 #include <mitkMAPRegistrationWrapper.h>
@@ -192,18 +191,6 @@ public:
 
   /** \brief Human-readable name for the registration job. */
   std::string m_JobName;
-
-  /** \brief UID of the target data node for provenance tracking. */
-  mitk::NodeUIDType m_TargetDataUID;
-
-  /** \brief UID of the moving data node for provenance tracking. */
-  mitk::NodeUIDType m_MovingDataUID;
-
-  /** \brief UID of the target mask data node for provenance tracking. */
-  mitk::NodeUIDType m_TargetMaskDataUID;
-
-  /** \brief UID of the moving mask data node for provenance tracking. */
-  mitk::NodeUIDType m_MovingMaskDataUID;
 
   /**
    * \brief Returns the registration algorithm used by this job.

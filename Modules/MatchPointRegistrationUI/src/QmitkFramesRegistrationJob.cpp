@@ -24,7 +24,6 @@ found in the LICENSE file.
 #include <mitkImageMappingHelper.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkMatchPointPropertyTags.h>
-#include <mitkUIDHelper.h>
 
 // MatchPoint
 #include <mapAlgorithmEvents.h>
@@ -153,8 +152,7 @@ void QmitkFramesRegistrationJob::OnMapAlgorithmEvent(::itk::Object *, const itk:
 
 QmitkFramesRegistrationJob::QmitkFramesRegistrationJob(map::algorithm::RegistrationAlgorithmBase *pAlgorithm,
                                                        const std::string &taskName)
-  : m_TargetDataUID("Missing target UID"),
-    m_spLoadedAlgorithm(pAlgorithm),
+  : m_spLoadedAlgorithm(pAlgorithm),
     m_Task(std::make_unique<mitk::ProgressTask>(taskName)),
     m_TaskId(m_Task->GetId())
 {

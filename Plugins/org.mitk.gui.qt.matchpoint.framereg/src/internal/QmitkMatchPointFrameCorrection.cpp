@@ -31,6 +31,7 @@ found in the LICENSE file.
 #include <mitkMAPAlgorithmInfoSelection.h>
 #include <mitkRegistrationHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
+#include <mitkUIDHelper.h>
 #include <mitkMultiLabelPredicateHelper.h>
 
 // Qmitk
@@ -534,14 +535,14 @@ void QmitkMatchPointFrameCorrection::OnStartRegBtnPushed()
   pJob->setAutoDelete(true);
 
   pJob->m_spTargetData = m_spSelectedTargetData;
-  pJob->m_TargetDataUID = mitk::EnsureUID(this->m_spSelectedTargetNode->GetData());
+  // The result node writer copies it into the deprecated legacy relation property.
+  mitk::EnsureUID(this->m_spSelectedTargetNode->GetData());
   pJob->m_IgnoreList = this->GenerateIgnoreList();
 
   auto targetMask = m_Controls->maskLabelSelector->CreateSelectedLabelMask();
   if (targetMask.IsNotNull())
   {
     pJob->m_spTargetMask = mitk::SelectImageByTimeStep(targetMask, 0);
-    pJob->m_TargetMaskDataUID = mitk::EnsureUID(this->m_spSelectedTargetMaskNode->GetData()) + "#" + std::to_string(m_Controls->maskLabelSelector->GetSelectedLabels().front());
   }
 
   pJob->m_MappedName = m_Controls->m_leRegJobName->text().toStdString();
@@ -627,8 +628,9 @@ void QmitkMatchPointFrameCorrection::OnMapResultIsAvailable(mitk::Image::Pointer
   m_Controls->m_teLog->append(QString("<b><font color='blue'>Corrected image stored. Name: ") +
                              QString::fromStdString(job->m_MappedName) + QString("</font></b>"));
 
+  // The per-frame registrations are not stored, so there is no registration to relate to.
   mitk::DataNode::Pointer spResultNode = mitk::generateMappedResultNode(job->m_MappedName,
-                                         spMappedData.GetPointer(), "", job->m_TargetDataUID, false, job->m_InterpolatorLabel);
+                                         spMappedData.GetPointer(), nullptr, job->m_spTargetData, false, job->m_InterpolatorLabel);
 
   this->GetDataStorage()->Add(spResultNode, this->m_spSelectedTargetNode);
 

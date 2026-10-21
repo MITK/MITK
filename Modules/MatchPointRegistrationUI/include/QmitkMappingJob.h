@@ -30,7 +30,6 @@ found in the LICENSE file.
 #include <mitkProgressTask.h>
 
 #include <MitkMatchPointRegistrationUIExports.h>
-#include <mitkUIDHelper.h>
 
 #include <memory>
 
@@ -169,9 +168,6 @@ public:
 
   /** \brief The input data to be mapped (image, point set, or multi-label segmentation). */
   mitk::BaseData::ConstPointer m_spInputData;
-
-  /** \brief UID of the input data node for provenance tracking. */
-  mitk::NodeUIDType m_InputDataUID;
 
   /** \brief Optional reference geometry for image mapping. If null, the registration determines the output geometry. */
   mitk::BaseGeometry::Pointer m_spRefGeometry;

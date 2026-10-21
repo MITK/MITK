@@ -22,14 +22,14 @@ found in the LICENSE file.
 #include <mitkColorProperty.h>
 #include <mitkNodePredicateDataType.h>
 #include <mitkNodePredicateAnd.h>
-#include <mitkNodePredicateDataProperty.h>
+#include <mitkRelationDestinationResolver.h>
 #include <mitkNodePredicateFunction.h>
 #include <mitkRegVisDirectionProperty.h>
 #include <mitkRegVisStyleProperty.h>
 #include <mitkRegVisColorStyleProperty.h>
 #include <mitkRegVisPropertyTags.h>
 #include <mitkRegVisHelper.h>
-#include <mitkMatchPointPropertyTags.h>
+#include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationHelper.h>
 
 // Qmitk
@@ -177,25 +177,20 @@ mitk::DataNode::Pointer QmitkMatchPointRegistrationVisualizer::GetRefNodeOfReg(b
 
     if (this->m_spSelectedRegNode.IsNotNull() && m_spSelectedRegNode->GetData())
     {
-        std::string nodeName;
-        mitk::BaseProperty* uidProp;
+        mitk::PropertyRelationRuleBase::ConstPointer rule;
 
         if (target)
         {
-          uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgTargetData);
+          rule = mitk::RegistrationTargetDataRelationRule::New().GetPointer();
         }
         else
         {
-          uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgMovingData);
+          rule = mitk::RegistrationMovingDataRelationRule::New().GetPointer();
         }
 
-        if (uidProp)
-        {
-            //search for the target node
-            mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-                uidProp);
-            spResult = this->GetDataStorage()->GetNode(predicate);
-        }
+        const auto destination = mitk::ResolveRelationDestination(*rule, this->m_spSelectedRegNode, *this->GetDataStorage());
+        // Of several candidates take the first, as the lookup by data.UID did.
+        spResult = mitk::RelationDestination::Status::Ambiguous == destination.status ? destination.candidates.front() : destination.node;
     }
 
     return spResult;

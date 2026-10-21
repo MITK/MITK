@@ -33,7 +33,6 @@ found in the LICENSE file.
 #include <mapRegistrationBase.h>
 
 // Map4CTK
-#include <mitkUIDHelper.h>
 #include <mitkTimeFramesRegistrationHelper.h>
 
 #include <MitkMatchPointRegistrationUIExports.h>
@@ -176,12 +175,6 @@ public:
 
   /** \brief List of time frame indices to exclude from registration. */
   mitk::TimeFramesRegistrationHelper::IgnoreListType m_IgnoreList;
-
-  /** \brief UID of the target data node for provenance tracking. */
-  mitk::NodeUIDType m_TargetDataUID;
-
-  /** \brief UID of the target mask data node for provenance tracking. */
-  mitk::NodeUIDType m_TargetMaskDataUID;
 
   /**
    * \brief Returns the registration algorithm used by this job.

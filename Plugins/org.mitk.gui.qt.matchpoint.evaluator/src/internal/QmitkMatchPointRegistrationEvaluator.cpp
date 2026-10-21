@@ -17,10 +17,10 @@ found in the LICENSE file.
 
 // Mitk
 #include <mitkStatusBar.h>
-#include <mitkNodePredicateDataProperty.h>
+#include <mitkRelationDestinationResolver.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkRegVisPropertyTags.h>
-#include <mitkMatchPointPropertyTags.h>
+#include <mitkRegistrationRelationRules.h>
 #include <mitkRegEvaluationObject.h>
 #include <mitkRegistrationHelper.h>
 #include <mitkRegEvaluationMapper2D.h>
@@ -147,39 +147,28 @@ void QmitkMatchPointRegistrationEvaluator::CheckInputs()
 
     if (this->m_spSelectedRegNode.IsNotNull() && (this->m_spSelectedMovingNode.IsNull() || autoSelectInput))
     {
-      mitk::BaseProperty* uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgMovingData);
-
-      if (uidProp)
+      const auto moving = mitk::ResolveRelationDestination(*mitk::RegistrationMovingDataRelationRule::New(),
+        this->m_spSelectedRegNode, *this->GetDataStorage());
+      // Of several candidates take the first, as the lookup by data.UID did.
+      mitk::DataNode::Pointer movingNode = mitk::RelationDestination::Status::Ambiguous == moving.status ? moving.candidates.front() : moving.node;
+      if (movingNode.IsNotNull())
       {
-        //search for the moving node
-        mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-          uidProp);
-        mitk::DataNode::Pointer movingNode = this->GetDataStorage()->GetNode(predicate);
-        if (movingNode.IsNotNull())
-        {
-          this->m_spSelectedMovingNode = movingNode;
-          QmitkSingleNodeSelectionWidget::NodeList selection({ movingNode });
-          this->m_Controls->movingNodeSelector->SetCurrentSelection(selection);
-        }
+        this->m_spSelectedMovingNode = movingNode;
+        QmitkSingleNodeSelectionWidget::NodeList selection({ movingNode });
+        this->m_Controls->movingNodeSelector->SetCurrentSelection(selection);
       }
     }
 
     if (this->m_spSelectedRegNode.IsNotNull() && (this->m_spSelectedTargetNode.IsNull() || autoSelectInput))
     {
-      mitk::BaseProperty* uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgTargetData);
-
-      if (uidProp)
+      const auto target = mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(),
+        this->m_spSelectedRegNode, *this->GetDataStorage());
+      mitk::DataNode::Pointer targetNode = mitk::RelationDestination::Status::Ambiguous == target.status ? target.candidates.front() : target.node;
+      if (targetNode.IsNotNull())
       {
-        //search for the target node
-        mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-          uidProp);
-        mitk::DataNode::Pointer targetNode = this->GetDataStorage()->GetNode(predicate);
-        if (targetNode.IsNotNull())
-        {
-          this->m_spSelectedTargetNode = targetNode;
-          QmitkSingleNodeSelectionWidget::NodeList selection({ targetNode });
-          this->m_Controls->targetNodeSelector->SetCurrentSelection(selection);
-        }
+        this->m_spSelectedTargetNode = targetNode;
+        QmitkSingleNodeSelectionWidget::NodeList selection({ targetNode });
+        this->m_Controls->targetNodeSelector->SetCurrentSelection(selection);
       }
     }
   }

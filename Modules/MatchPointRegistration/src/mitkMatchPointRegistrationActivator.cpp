@@ -14,10 +14,13 @@ found in the LICENSE file.
 #include <usModuleContext.h>
 
 #include <mitkBaseRenderer.h>
+#include <mitkCoreServices.h>
+#include <mitkIPropertyRelations.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkMapperProviderBase.h>
 #include <mitkRegEvaluationMapper2D.h>
 #include <mitkRegEvaluationObject.h>
+#include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationWrapperMapper2D.h>
 #include <mitkRegistrationWrapperMapper3D.h>
 
@@ -48,12 +51,12 @@ namespace mitk
    * \brief Module activator for the MatchPointRegistration module.
    *
    * Registers the mapper providers for mitk::MAPRegistrationWrapper and
-   * mitk::RegEvaluationObject.
+   * mitk::RegEvaluationObject, and the registration relation rules.
    */
   class MatchPointRegistrationModuleActivator : public us::ModuleActivator
   {
   public:
-    void Load(us::ModuleContext *) override
+    void Load(us::ModuleContext *context) override
     {
       m_MapperProviders.push_back(
         std::make_unique<MapperProviderBase<MITKRegistrationWrapperMapper2D, MAPRegistrationWrapper>>(
@@ -63,15 +66,34 @@ namespace mitk
           BaseRenderer::Standard3D));
       m_MapperProviders.push_back(
         std::make_unique<RegEvaluationMapperProvider>(BaseRenderer::Standard2D));
+
+      const std::vector<PropertyRelationRuleBase::ConstPointer> rules = {
+        RegistrationMovingDataRelationRule::New().GetPointer(),
+        RegistrationTargetDataRelationRule::New().GetPointer(),
+        MappingInputRelationRule::New().GetPointer(),
+        MappingRegistrationRelationRule::New().GetPointer() };
+
+      CoreServicePointer<IPropertyRelations> relations(CoreServices::GetPropertyRelations(context));
+      for (const auto& rule : rules)
+      {
+        if (relations->AddRule(rule))
+          m_RuleIDs.push_back(rule->GetRuleID());
+      }
     }
 
-    void Unload(us::ModuleContext *) override
+    void Unload(us::ModuleContext *context) override
     {
+      CoreServicePointer<IPropertyRelations> relations(CoreServices::GetPropertyRelations(context));
+      for (const auto& ruleID : m_RuleIDs)
+        relations->RemoveRule(ruleID);
+      m_RuleIDs.clear();
+
       m_MapperProviders.clear();
     }
 
   private:
     std::vector<std::unique_ptr<IMapperProvider>> m_MapperProviders;
+    std::vector<PropertyRelationRuleBase::RuleIDType> m_RuleIDs;
   };
 }
 

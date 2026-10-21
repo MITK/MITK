@@ -15,6 +15,8 @@ set(CPP_FILES
   Helper/mitkRegistrationTimeSelection.cpp
   Helper/mitkRigidRegistrationHelper.cpp
   Helper/mitkRegistrationKernelHelper.cpp
+  Helper/mitkRegistrationRelationRules.cpp
+  Helper/mitkRelationDestinationResolver.cpp
   Helper/mitkMaskedAlgorithmHelper.cpp
   Helper/mitkRegistrationHelper.cpp
   Helper/mitkImageMappingHelper.cpp

@@ -10,4 +10,5 @@ SET(MODULE_TESTS
   mitkRegVisHelperTest.cpp
   mitkRigidRegistrationHelperTest.cpp
   mitkRegistrationKernelHelperTest.cpp
+  mitkRegistrationRelationRulesTest.cpp
 )

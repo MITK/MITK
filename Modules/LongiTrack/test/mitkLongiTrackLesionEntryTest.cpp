@@ -71,6 +71,7 @@ public:
     entry.MaskStale = true;
     entry.Unlocked = false;
     entry.Basis = mitk::LongiTrack::MaskBasis{ MakePoint(0.5, 0.5, 0.5), MakePoint(1.5, 1.5, 1.5), { 123u, "00ff00ff00ff00ff" } };
+    entry.OpacityBeforeStale = 0.75f;
 
     auto label = mitk::Label::New(4, "Lesion 4");
     mitk::LongiTrack::WriteLesionEntry(entry, label);
@@ -100,6 +101,7 @@ public:
     CPPUNIT_ASSERT(entry.Basis->BaselinePoint == read.Basis->BaselinePoint);
     CPPUNIT_ASSERT(entry.Basis->FollowupPoint == read.Basis->FollowupPoint);
     CPPUNIT_ASSERT(entry.Basis->Snapshot == read.Basis->Snapshot);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.75, read.OpacityBeforeStale.value(), 1e-6);
 
     const auto provenance = mitk::LongiTrack::ReadMaskProvenance(loadedLabel).value();
     CPPUNIT_ASSERT_EQUAL(std::string("owner/model"), provenance.ModelLocation);

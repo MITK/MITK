@@ -15,8 +15,10 @@ found in the LICENSE file.
 #include "QmitkLongiTrackPreferences.h"
 
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -75,6 +77,31 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
     "Use an SSH tunnel or a trusted network."), m_Control);
   note->setWordWrap(true);
   layout->addWidget(note);
+
+  auto* timepoints = new QGroupBox(tr("New timepoints"), m_Control);
+  m_WindowForm = new QFormLayout(timepoints);
+
+  m_InitialWindow = new QComboBox(timepoints);
+  m_InitialWindow->addItem(tr("MITK default (as loaded)"), static_cast<int>(QmitkLongiTrackPreferences::InitialWindow::AsLoaded));
+  m_InitialWindow->addItem(tr("CT soft-tissue lesion (W 200, L 50)"),
+    static_cast<int>(QmitkLongiTrackPreferences::InitialWindow::CTSoftTissueLesion));
+  m_InitialWindow->addItem(tr("Custom"), static_cast<int>(QmitkLongiTrackPreferences::InitialWindow::Custom));
+  m_InitialWindow->setToolTip(tr("The window an image gets when it becomes a timepoint of a new case or is appended. "
+    "Opening a saved case keeps its windows."));
+  connect(m_InitialWindow, qOverload<int>(&QComboBox::currentIndexChanged), this, &QmitkLongiTrackPreferencePage::OnInitialWindowSelected);
+  m_WindowForm->addRow(tr("Window"), m_InitialWindow);
+
+  m_WindowWidth = new QDoubleSpinBox(timepoints);
+  m_WindowWidth->setRange(1.0, 10000.0);
+  m_WindowWidth->setDecimals(0);
+  m_WindowForm->addRow(tr("Width"), m_WindowWidth);
+
+  m_WindowLevel = new QDoubleSpinBox(timepoints);
+  m_WindowLevel->setRange(-10000.0, 10000.0);
+  m_WindowLevel->setDecimals(0);
+  m_WindowForm->addRow(tr("Level"), m_WindowLevel);
+
+  layout->addWidget(timepoints);
   layout->addStretch();
 
   this->Update();
@@ -93,6 +120,15 @@ bool QmitkLongiTrackPreferencePage::PerformOk()
   preferences->Put(QmitkLongiTrackPreferences::PrivateKeyFileKey, m_KeyFile->text().trimmed().toStdString());
   preferences->Put(QmitkLongiTrackPreferences::ModelLocationKey, m_ModelLocation->text().trimmed().toStdString());
   preferences->Put(QmitkLongiTrackPreferences::QualityKey, m_Quality->currentText().toStdString());
+
+  const auto window = static_cast<QmitkLongiTrackPreferences::InitialWindow>(m_InitialWindow->currentData().toInt());
+  preferences->Put(QmitkLongiTrackPreferences::InitialWindowKey, QmitkLongiTrackPreferences::ToString(window));
+  if (QmitkLongiTrackPreferences::InitialWindow::Custom == window)
+  {
+    preferences->PutDouble(QmitkLongiTrackPreferences::InitialWindowWidthKey, m_WindowWidth->value());
+    preferences->PutDouble(QmitkLongiTrackPreferences::InitialWindowLevelKey, m_WindowLevel->value());
+  }
+
   preferences->Flush();
   return true;
 }
@@ -109,6 +145,29 @@ void QmitkLongiTrackPreferencePage::Update()
   m_KeyFile->setText(QString::fromStdString(preferences->Get(QmitkLongiTrackPreferences::PrivateKeyFileKey, "")));
   m_ModelLocation->setText(QString::fromStdString(preferences->Get(QmitkLongiTrackPreferences::ModelLocationKey, "")));
   m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetQuality())));
+
+  m_InitialWindow->setCurrentIndex(m_InitialWindow->findData(static_cast<int>(QmitkLongiTrackPreferences::GetInitialWindow())));
+  this->OnInitialWindowSelected();
+}
+
+void QmitkLongiTrackPreferencePage::OnInitialWindowSelected()
+{
+  using QmitkLongiTrackPreferences::InitialWindow;
+  const auto window = static_cast<InitialWindow>(m_InitialWindow->currentData().toInt());
+
+  // The fields show the window a choice sets; only Custom lets them be edited.
+  const auto setting = InitialWindow::Custom == window
+    ? QmitkLongiTrackPreferences::WindowSetting{
+        QmitkLongiTrackPreferences::Get()->GetDouble(QmitkLongiTrackPreferences::InitialWindowWidthKey, QmitkLongiTrackPreferences::SoftTissueLesionWidth),
+        QmitkLongiTrackPreferences::Get()->GetDouble(QmitkLongiTrackPreferences::InitialWindowLevelKey, QmitkLongiTrackPreferences::SoftTissueLesionLevel) }
+    : QmitkLongiTrackPreferences::WindowSetting{ QmitkLongiTrackPreferences::SoftTissueLesionWidth, QmitkLongiTrackPreferences::SoftTissueLesionLevel };
+
+  m_WindowWidth->setValue(setting.Width);
+  m_WindowLevel->setValue(setting.Level);
+  m_WindowWidth->setEnabled(InitialWindow::Custom == window);
+  m_WindowLevel->setEnabled(InitialWindow::Custom == window);
+  m_WindowForm->setRowVisible(m_WindowWidth, InitialWindow::AsLoaded != window);
+  m_WindowForm->setRowVisible(m_WindowLevel, InitialWindow::AsLoaded != window);
 }
 
 void QmitkLongiTrackPreferencePage::OnBrowseKeyFile()

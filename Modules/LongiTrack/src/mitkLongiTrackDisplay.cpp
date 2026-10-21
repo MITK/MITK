@@ -318,6 +318,19 @@ void mitk::LongiTrack::JumpToLesion(QmitkMxNMultiWidget* widget, const Case& aCa
   }
 }
 
+void mitk::LongiTrack::ActivateLesionLabels(const Case& aCase, const LesionUID& lesion)
+{
+  const auto value = static_cast<Label::PixelType>(aCase.GetLesionNumber(lesion));
+
+  for (std::size_t timepoint = 0; timepoint < aCase.GetNumberOfTimepoints(); ++timepoint)
+  {
+    auto* segmentation = aCase.GetSegmentation(timepoint);
+    const auto* active = segmentation->GetActiveLabel();
+    if (aCase.GetEntry(lesion, timepoint).has_value() && (nullptr == active || active->GetValue() != value))
+      segmentation->SetActiveLabel(value);
+  }
+}
+
 QString mitk::LongiTrack::GetExplorationWindowId(const QString& widgetName, std::size_t timepoint)
 {
   return widgetName + "__tp" + QString::number(timepoint + 1);

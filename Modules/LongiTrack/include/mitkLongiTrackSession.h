@@ -95,6 +95,9 @@ namespace mitk::LongiTrack
     /** \brief The newest progress message of the running call. */
     void Progress(const QString& message);
 
+    /** \brief Propagate's outcomes are in the case; Re-propagate does not send it. */
+    void Propagated();
+
     void Failed(const QString& message);
 
     void Closed(const QString& reason);
@@ -113,7 +116,7 @@ namespace mitk::LongiTrack
     void Finish(const Finisher& finisher, std::exception_ptr error);
     void Close(const QString& reason);
     void OnNodeRemoved(const DataNode* node);
-    void StartPropagation(const std::vector<PropagationInput>& inputs);
+    void StartPropagation(const std::vector<PropagationInput>& inputs, bool announce);
     ProgressCallback MakeProgressCallback();
 
     std::unique_ptr<Case> m_Case;

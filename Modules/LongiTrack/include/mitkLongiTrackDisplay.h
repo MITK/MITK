@@ -128,6 +128,14 @@ namespace mitk::LongiTrack
   MITKLONGITRACK_EXPORT void JumpToLesion(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns,
     const LesionUID& lesion);
 
+  /** \brief Makes the lesion's label the active label of every timepoint's segmentation that has it.
+   *
+   * The multi-label mapper outlines the active label, so the lesion's masks
+   * stand out in every display. The active label is state of the
+   * segmentation: changing it counts as a change of the case.
+   */
+  MITKLONGITRACK_EXPORT void ActivateLesionLabels(const Case& aCase, const LesionUID& lesion);
+
   /** \brief The full window id of an exploration cell, "<widgetName>__tp<k>", with k counted from 1. */
   MITKLONGITRACK_EXPORT QString GetExplorationWindowId(const QString& widgetName, std::size_t timepoint);
 

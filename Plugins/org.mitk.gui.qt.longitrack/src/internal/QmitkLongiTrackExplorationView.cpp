@@ -93,7 +93,7 @@ namespace
           auto font = item->font();
           font.setItalic(true);
           item->setFont(font);
-          item->setToolTip(QObject::tr("Outdated: the segmentation changed since this volume was computed. "
+          item->setToolTip(QObject::tr("Outdated: the mask changed since this volume was computed. "
             "It is updated with the next computation."));
         }
         break;

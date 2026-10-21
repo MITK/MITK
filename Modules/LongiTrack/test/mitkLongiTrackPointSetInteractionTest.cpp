@@ -15,8 +15,14 @@ found in the LICENSE file.
 #include <mitkLongiTrackExceptions.h>
 #include <mitkLongiTrackPointSetInteraction.h>
 
+#include <mitkLongiTrackScanFile.h>
+
+#include <mitkDisplayActionEventBroadcast.h>
+#include <mitkIOUtil.h>
 #include <mitkImageGenerator.h>
+#include <mitkImageWriteAccessor.h>
 #include <mitkInteractionConst.h>
+#include <mitkMousePressEvent.h>
 #include <mitkPointOperation.h>
 #include <mitkStandaloneDataStorage.h>
 #include <mitkStringProperty.h>
@@ -24,7 +30,11 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <itksys/SystemTools.hxx>
+
 #include <QElapsedTimer>
+
+#include <algorithm>
 
 namespace
 {
@@ -79,6 +89,48 @@ namespace
   {
     return node->GetProperty("label")->GetValueAsString();
   }
+
+  /** Counts the events a display broadcast lets through to its state machine. */
+  class CountingBroadcast : public mitk::DisplayActionEventBroadcast
+  {
+  public:
+    mitkClassMacro(CountingBroadcast, mitk::DisplayActionEventBroadcast);
+    itkFactorylessNewMacro(Self);
+
+    int NumberOfHandledEvents = 0;
+
+  protected:
+    bool FilterEvents(mitk::InteractionEvent*, mitk::DataNode*) override
+    {
+      ++NumberOfHandledEvents;
+      return false;
+    }
+  };
+
+  bool PassesLeftPress(CountingBroadcast* broadcast)
+  {
+    mitk::Point2D position;
+    position.Fill(0.0);
+    const auto before = broadcast->NumberOfHandledEvents;
+    broadcast->Notify(mitk::MousePressEvent::New(nullptr, position, mitk::InteractionEvent::LeftMouseButton,
+      mitk::InteractionEvent::NoKey, mitk::InteractionEvent::LeftMouseButton).GetPointer(), false);
+    return broadcast->NumberOfHandledEvents > before;
+  }
+
+  /** A full-size backend mask with one voxel set at (x,y,z). */
+  mitk::Image::Pointer BuildMask(const mitk::Image* image, unsigned int x, unsigned int y, unsigned int z)
+  {
+    auto mask = mitk::Image::New();
+    mask->Initialize(mitk::MakeScalarPixelType<mitk::Label::PixelType>(), 3, image->GetDimensions());
+
+    mitk::ImageWriteAccessor accessor(mask);
+    auto* voxels = static_cast<mitk::Label::PixelType*>(accessor.GetData());
+    const auto sizeX = image->GetDimension(0);
+    const auto sizeY = image->GetDimension(1);
+    std::fill_n(voxels, sizeX * sizeY * image->GetDimension(2), mitk::Label::PixelType(0));
+    voxels[(z * sizeY + y) * sizeX + x] = 1;
+    return mask;
+  }
 }
 
 /** The active pair's points follow the case, and edits of them become case actions. */
@@ -91,8 +143,10 @@ class mitkLongiTrackPointSetInteractionTestSuite : public mitk::TestFixture
   MITK_TEST(TheFocusedLesionsPointIsSelected);
   MITK_TEST(PromptModeAddsALesion);
   MITK_TEST(ClicksOutsideAModeAreReverted);
-  MITK_TEST(PlaceModeAcceptsThePointOfTheFocusedLesion);
-  MITK_TEST(PlaceNeedsAFocusedLesionWithoutProposal);
+  MITK_TEST(ShiftClickSetsTheFocusedLesionsEditablePoint);
+  MITK_TEST(ClickWithoutAnEditableFocusIsReverted);
+  MITK_TEST(PromptModeKeepsLeftClicksFromTheDisplay);
+  MITK_TEST(PointsCoveredByACurrentMaskAreHidden);
   MITK_TEST(DraggingAnEditablePointMovesTheCasePoint);
   MITK_TEST(ArmingAnotherToolEndsTheMode);
   MITK_TEST(OnlyTheActivePairIsShown);
@@ -221,30 +275,104 @@ public:
     CPPUNIT_ASSERT_EQUAL(0, PointsOf(Editable(Column::Baseline))->GetSize());
   }
 
-  void PlaceModeAcceptsThePointOfTheFocusedLesion()
+  void ShiftClickSetsTheFocusedLesionsEditablePoint()
   {
-    const auto lesion = m_Case->Prompt(0, MakePoint(3, 4, 2));
-    m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
-    m_Points->SetFocusedLesion(lesion);
-    m_Points->SetMode(Mode::Place);
+    using mitk::LongiTrack::PointState;
+    const auto none = m_Case->Prompt(0, MakePoint(3, 4, 2));
+    const auto proposed = m_Case->Prompt(0, MakePoint(7, 4, 2));
+    m_Case->ApplyPropagation(0, { { none, std::nullopt }, { proposed, MakePoint(7, 4, 52) } });
 
+    // The interactor adds the clicked point; the case moves the focused lesion's point there.
+    m_Points->SetFocusedLesion(none);
     Interact(Editable(Column::Followup), mitk::OpINSERT, 0, MakePoint(4, 5, 53));
     Pump();
-
-    const auto entry = m_Case->GetEntry(lesion, 1).value();
-    CPPUNIT_ASSERT(mitk::LongiTrack::PointState::Accepted == entry.State);
+    auto entry = m_Case->GetEntry(none, 1).value();
+    CPPUNIT_ASSERT_MESSAGE("setting the point does not accept it", PointState::NoProposal == entry.State);
     CPPUNIT_ASSERT(MakePoint(4, 5, 53) == entry.Point.value());
-    CPPUNIT_ASSERT_MESSAGE("Place ends after one point", Mode::None == m_Points->GetMode());
+    CPPUNIT_ASSERT(MakePoint(4, 5, 53) == PointsOf(Editable(Column::Followup))->GetPoint(1));
+
+    m_Points->SetFocusedLesion(proposed);
+    Interact(Editable(Column::Followup), mitk::OpINSERT, 0, MakePoint(8, 6, 55));
+    Pump();
+    entry = m_Case->GetEntry(proposed, 1).value();
+    CPPUNIT_ASSERT(PointState::Proposed == entry.State);
+    CPPUNIT_ASSERT(MakePoint(8, 6, 55) == entry.Point.value());
+    CPPUNIT_ASSERT(MakePoint(7, 4, 52) == entry.Proposal.value());
+
+    // An unlocked start is the editable point on the baseline.
+    m_Case->Unlock(proposed, 0);
+    Interact(Editable(Column::Baseline), mitk::OpINSERT, 0, MakePoint(6, 5, 3));
+    Pump();
+    CPPUNIT_ASSERT(MakePoint(6, 5, 3) == m_Case->GetEntry(proposed, 0)->Point.value());
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), m_Case->GetLesions().size());
   }
 
-  void PlaceNeedsAFocusedLesionWithoutProposal()
+  void ClickWithoutAnEditableFocusIsReverted()
   {
-    CPPUNIT_ASSERT_THROW(m_Points->SetMode(Mode::Place), mitk::LongiTrack::InvalidActionException);
-
     const auto lesion = m_Case->Prompt(0, MakePoint(3, 4, 2));
     m_Case->ApplyPropagation(0, { { lesion, MakePoint(3, 4, 52) } });
+    m_Case->Accept(lesion, 1);
     m_Points->SetFocusedLesion(lesion);
-    CPPUNIT_ASSERT_THROW(m_Points->SetMode(Mode::Place), mitk::LongiTrack::InvalidActionException);
+
+    Interact(Editable(Column::Followup), mitk::OpINSERT, 0, MakePoint(9, 9, 53));
+    Pump();
+
+    CPPUNIT_ASSERT(MakePoint(3, 4, 52) == m_Case->GetEntry(lesion, 1)->Point.value());
+    CPPUNIT_ASSERT_EQUAL(0, PointsOf(Editable(Column::Followup))->GetSize());
+  }
+
+  void PromptModeKeepsLeftClicksFromTheDisplay()
+  {
+    auto broadcast = CountingBroadcast::New();
+    CPPUNIT_ASSERT(PassesLeftPress(broadcast));
+
+    m_Points->SetMode(Mode::Prompt);
+    CPPUNIT_ASSERT_MESSAGE("like a segmentation tool, Prompt mode keeps the crosshair still", !PassesLeftPress(broadcast));
+
+    m_Points->SetMode(Mode::None);
+    CPPUNIT_ASSERT(PassesLeftPress(broadcast));
+
+    m_Points->SetMode(Mode::Prompt);
+    auto other = mitk::ExclusiveInteraction::Acquire([]() { return true; });
+    Pump();
+    CPPUNIT_ASSERT_MESSAGE("a mode ended by another tool releases the block", PassesLeftPress(broadcast));
+  }
+
+  void PointsCoveredByACurrentMaskAreHidden()
+  {
+    const auto tempPath = mitk::IOUtil::CreateTemporaryDirectory("mitk-LongiTrackPointSetInteractionTest-XXXXXX");
+    {
+      auto* image = static_cast<mitk::Image*>(m_Case->GetImageNode(0)->GetData());
+      mitk::LongiTrack::ScanFile baselineScan(image, tempPath);
+      mitk::LongiTrack::ScanFile followupScan(static_cast<mitk::Image*>(m_Case->GetImageNode(1)->GetData()), tempPath);
+
+      const auto covered = m_Case->Prompt(0, MakePoint(3, 4, 2));
+      const auto missed = m_Case->Prompt(0, MakePoint(9, 4, 2));
+      m_Case->ApplyPropagation(0, { { covered, MakePoint(3, 4, 52) }, { missed, MakePoint(9, 4, 52) } });
+      m_Case->Accept(covered, 1);
+      m_Case->Accept(missed, 1);
+
+      const mitk::LongiTrack::ScanBounds bounds = { { { 0, 1 }, { 0, 1 }, { 0, 1 } } };
+      for (const auto& request : m_Case->GetSegmentationRequests(0))
+      {
+        // The covered lesion's masks hold its points; the other's lie two voxels off.
+        const unsigned int x = request.Lesion == covered ? 3 : 7;
+        m_Case->ApplySegmentation(request, mitk::LongiTrack::TimepointMask{ BuildMask(image, x, 4, 2), bounds, &followupScan },
+          mitk::LongiTrack::TimepointMask{ BuildMask(image, x, 4, 2), bounds, &baselineScan },
+          mitk::LongiTrack::MakeMaskProvenance("", false));
+      }
+
+      for (const auto column : { Column::Baseline, Column::Followup })
+      {
+        CPPUNIT_ASSERT_MESSAGE("a current mask shows the lesion instead of its point", !PointsOf(Confirmed(column))->IndexExists(1));
+        CPPUNIT_ASSERT_MESSAGE("a mask that misses its point leaves the point shown", PointsOf(Confirmed(column))->IndexExists(2));
+      }
+
+      m_Case->Unlock(covered, 1);
+      CPPUNIT_ASSERT_MESSAGE("an editable point is always shown", PointsOf(Editable(Column::Followup))->IndexExists(1));
+      CPPUNIT_ASSERT_MESSAGE("a stale mask shows its point again", PointsOf(Confirmed(Column::Baseline))->IndexExists(1));
+    }
+    itksys::SystemTools::RemoveADirectory(tempPath);
   }
 
   void DraggingAnEditablePointMovesTheCasePoint()

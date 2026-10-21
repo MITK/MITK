@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include <mitkLongiTrackDisplay.h>
 #include <mitkLongiTrackVolumes.h>
 
 #include <mitkIOUtil.h>
@@ -104,6 +105,7 @@ class mitkLongiTrackVolumesTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(mitkLongiTrackVolumesTestSuite);
   MITK_TEST(SegmentedLesionGetsItsVolume);
   MITK_TEST(VolumeFollowsAMaskChange);
+  MITK_TEST(OnlyVoxelChangesOutdateTheVolume);
   MITK_TEST(StatesWithoutComputation);
   MITK_TEST(SegmentedButEmptyIsZero);
   MITK_TEST(LabelOnlyChangesKeepTheVolume);
@@ -197,6 +199,32 @@ public:
       }));
   }
 
+  void OnlyVoxelChangesOutdateTheVolume()
+  {
+    mitk::LongiTrack::Volumes volumes(m_Case.get());
+    const auto lesion = this->SegmentedLesion(12);
+    const auto other = m_Case->Prompt(0, MakePoint(7, 7, 0));
+    m_Case->ApplyPropagation(0, { { other, MakePoint(7, 7, 50) } });
+    m_Case->GetSegmentationNode(1)->Modified();
+    CPPUNIT_ASSERT(WaitFor(volumes, [&]()
+      {
+        const auto cell = volumes.Get(lesion, 1);
+        return Kind::Value == cell.State && !cell.Outdated;
+      }));
+
+    // Focusing a lesion makes its label the active one, which changes no voxel.
+    mitk::LongiTrack::ActivateLesionLabels(*m_Case, other);
+    CPPUNIT_ASSERT_MESSAGE("a focus change keeps the volume current", !volumes.Get(lesion, 1).Outdated);
+
+    auto* groupImage = m_Case->GetSegmentation(1)->GetGroupImage(0);
+    {
+      mitk::ImageWriteAccessor accessor(groupImage);
+      static_cast<mitk::Label::PixelType*>(accessor.GetData())[0] = 1;
+    }
+    groupImage->Modified();
+    CPPUNIT_ASSERT_MESSAGE("a voxel change outdates the volume until the next computation", volumes.Get(lesion, 1).Outdated);
+  }
+
   void StatesWithoutComputation()
   {
     mitk::LongiTrack::Volumes volumes(m_Case.get());
@@ -232,15 +260,7 @@ public:
     auto cell = volumes.Get(lesion, 1);
     CPPUNIT_ASSERT_MESSAGE("a change without voxels keeps the last volume", Kind::Value == cell.State);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(12 * VoxelMilliliters, cell.Milliliters, 1e-9);
-    CPPUNIT_ASSERT_MESSAGE("but marks it as outdated", cell.Outdated);
-
-    // The next computation, here started by a modification of the node, replaces it.
-    m_Case->GetSegmentationNode(1)->Modified();
-    CPPUNIT_ASSERT(WaitFor(volumes, [&]()
-      {
-        const auto updated = volumes.Get(lesion, 1);
-        return Kind::Value == updated.State && !updated.Outdated;
-      }));
+    CPPUNIT_ASSERT_MESSAGE("and keeps it current", !cell.Outdated);
   }
 
   void SegmentedButEmptyIsZero()

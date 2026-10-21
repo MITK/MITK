@@ -269,7 +269,7 @@ public:
     const auto noProposal = m_Case->Prompt(0, MakePoint(6, 3, 3));
     m_Case->ApplyPropagation(0, { { proposed, MakePoint(3, 3, 13) }, { noProposal, std::nullopt } });
     CheckOpen(this->RowOf(proposed).Cells[1], OpenWork::Proposed, "a proposal waits for Accept");
-    CheckOpen(this->RowOf(noProposal).Cells[1], OpenWork::NoProposal, "no proposal waits for Place or an end");
+    CheckOpen(this->RowOf(noProposal).Cells[1], OpenWork::NoProposal, "no proposal waits for a point or an end");
 
     m_Case->Accept(proposed, 1);
     CheckOpen(this->RowOf(proposed).Cells[0], OpenWork::NotSegmented, "the start without mask");

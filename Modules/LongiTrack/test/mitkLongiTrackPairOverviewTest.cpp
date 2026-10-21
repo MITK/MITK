@@ -24,6 +24,7 @@ found in the LICENSE file.
 namespace
 {
   using mitk::LongiTrack::LesionAction;
+  using mitk::LongiTrack::LesionUID;
   using mitk::LongiTrack::Phase;
   using Timepoints = std::vector<std::size_t>;
 
@@ -81,6 +82,10 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
   MITK_TEST(UnlockAndCorrectOfferBothTimepoints);
   MITK_TEST(PhaseFollowsTheWorkLeft);
   MITK_TEST(ProgressCountsThePair);
+  MITK_TEST(VerificationIsCountedPerLesion);
+  MITK_TEST(StatusNamesTheStateAndFlags);
+  MITK_TEST(RowsNameTheSegmentationWorkLeft);
+  MITK_TEST(StaleMaskHintSaysWhy);
   MITK_TEST(HintsNameTheNextStep);
   CPPUNIT_TEST_SUITE_END();
 
@@ -182,7 +187,6 @@ public:
     CPPUNIT_ASSERT(Timepoints({ 1 }) == timepointsOf(LesionAction::Accept));
     CPPUNIT_ASSERT(Timepoints({ 1 }) == timepointsOf(LesionAction::Absent));
     CPPUNIT_ASSERT(Timepoints({ 1 }) == timepointsOf(LesionAction::NotAssessable));
-    CPPUNIT_ASSERT(timepointsOf(LesionAction::Place).empty());
 
     m_Case->ApplyPropagation(0, {});
     m_Case->MarkNotAssessable(lesion, 1);
@@ -197,7 +201,18 @@ public:
 
     const auto none = m_Case->Prompt(0, MakePoint(2, 2, 0));
     m_Case->ApplyPropagation(0, { { none, std::nullopt } });
-    CPPUNIT_ASSERT(Timepoints({ 1 }) == mitk::LongiTrack::GetActionTimepoints(*m_Case, none, 0, LesionAction::Place));
+    CPPUNIT_ASSERT_MESSAGE("without a point there is nothing to accept",
+      mitk::LongiTrack::GetActionTimepoints(*m_Case, none, 0, LesionAction::Accept).empty());
+    m_Case->MovePoint(none, 1, MakePoint(2, 2, 10));
+    CPPUNIT_ASSERT(Timepoints({ 1 }) == mitk::LongiTrack::GetActionTimepoints(*m_Case, none, 0, LesionAction::Accept));
+
+    // A start segmented alone can be segmented again.
+    m_Case->MarkAbsent(none, 1);
+    CPPUNIT_ASSERT(mitk::LongiTrack::GetActionTimepoints(*m_Case, none, 0, LesionAction::Resegment).empty());
+    this->Segment(m_Case->GetSegmentationRequests(0).back());
+    CPPUNIT_ASSERT(Timepoints({ 0 }) == mitk::LongiTrack::GetActionTimepoints(*m_Case, none, 0, LesionAction::Resegment));
+    const auto again = m_Case->GetResegmentationRequest(none, 0);
+    CPPUNIT_ASSERT(!again.FollowupPoint.has_value() && again.SegmentBaseline);
 
     // A pending lesion offers nothing but Delete in the next pair.
     const auto pending = m_Case->Prompt(0, MakePoint(3, 3, 0));
@@ -262,13 +277,114 @@ public:
     CPPUNIT_ASSERT_MESSAGE("the unlocked lesion is pending in the next pair", next.Pending >= 1);
   }
 
+  void VerificationIsCountedPerLesion()
+  {
+    const auto first = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    const auto second = m_Case->Prompt(0, MakePoint(2, 1, 0));
+    const auto third = m_Case->Prompt(0, MakePoint(3, 1, 0));
+    m_Case->ApplyPropagation(0, { { first, MakePoint(1, 1, 10) }, { second, std::nullopt }, { third, MakePoint(3, 1, 10) } });
+
+    const auto startsWith = [](const std::string& text, const std::string& prefix) { return 0 == text.rfind(prefix, 0); };
+    CPPUNIT_ASSERT_EQUAL(std::size_t(3), mitk::LongiTrack::GetPairProgress(*m_Case, 0).ToVerify);
+    CPPUNIT_ASSERT(startsWith(mitk::LongiTrack::GetHint(*m_Case, first, 0), "Verify 1 of 3: "));
+
+    m_Case->Accept(first, 1);
+    CPPUNIT_ASSERT(startsWith(mitk::LongiTrack::GetHint(*m_Case, second, 0), "Verify 2 of 3: "));
+    CPPUNIT_ASSERT_MESSAGE("a verified lesion's hint has no count", !startsWith(mitk::LongiTrack::GetHint(*m_Case, first, 0), "Verify"));
+
+    m_Case->MarkAbsent(second, 1);
+    CPPUNIT_ASSERT(startsWith(mitk::LongiTrack::GetHint(*m_Case, third, 0), "Verify 3 of 3: "));
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::LongiTrack::GetPairProgress(*m_Case, 0).ToVerify);
+
+    // Work on both of a lesion's points counts once.
+    m_Case->Unlock(first, 0);
+    const auto rows = mitk::LongiTrack::GetLesionRows(*m_Case, 0);
+    const auto firstRow = std::find_if(rows.begin(), rows.end(), [&](const auto& row) { return row.Lesion == first; });
+    CPPUNIT_ASSERT(mitk::LongiTrack::HasVerificationWork(*firstRow));
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), mitk::LongiTrack::GetPairProgress(*m_Case, 0).ToVerify);
+    CPPUNIT_ASSERT(startsWith(mitk::LongiTrack::GetHint(*m_Case, third, 0), "Verify 2 of 3: "));
+  }
+
+  void StatusNamesTheStateAndFlags()
+  {
+    const auto statusOf = [this](const LesionUID& lesion, std::size_t pair)
+      {
+        for (const auto& row : mitk::LongiTrack::GetLesionRows(*m_Case, pair))
+        {
+          if (row.Lesion == lesion)
+            return mitk::LongiTrack::GetStatus(row);
+        }
+        return std::string("missing");
+      };
+
+    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    CPPUNIT_ASSERT_EQUAL(std::string("to propagate"), statusOf(lesion, 0));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 10) } });
+    CPPUNIT_ASSERT_EQUAL(std::string("proposed"), statusOf(lesion, 0));
+    CPPUNIT_ASSERT_EQUAL(std::string("pending"), statusOf(lesion, 1));
+    m_Case->Accept(lesion, 1);
+    CPPUNIT_ASSERT_EQUAL(std::string("accepted"), statusOf(lesion, 0));
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    CPPUNIT_ASSERT_EQUAL(std::string("segmented"), statusOf(lesion, 0));
+    m_Case->Unlock(lesion, 1);
+    CPPUNIT_ASSERT_EQUAL(std::string("proposed, M"), statusOf(lesion, 0));
+    m_Case->Accept(lesion, 1);
+    m_Case->Unlock(lesion, 0);
+    CPPUNIT_ASSERT_MESSAGE("unlocking the start makes the follow-up's point stale, too",
+      std::string("unlocked, P, M") == statusOf(lesion, 0));
+
+    const auto none = m_Case->Prompt(0, MakePoint(2, 1, 0));
+    m_Case->ApplyPropagation(0, { { none, std::nullopt } });
+    CPPUNIT_ASSERT_EQUAL(std::string("no proposal"), statusOf(none, 0));
+    m_Case->MovePoint(none, 1, MakePoint(2, 1, 10));
+    CPPUNIT_ASSERT_EQUAL(std::string("point set"), statusOf(none, 0));
+    m_Case->MarkAbsent(none, 1);
+    CPPUNIT_ASSERT_EQUAL(std::string("absent"), statusOf(none, 0));
+    CPPUNIT_ASSERT_EQUAL(std::string("ended"), statusOf(none, 1));
+
+    const auto later = m_Case->Prompt(1, MakePoint(3, 1, 10));
+    CPPUNIT_ASSERT_EQUAL(std::string("starts on follow-up"), statusOf(later, 0));
+  }
+
+  void RowsNameTheSegmentationWorkLeft()
+  {
+    const auto lesion = this->Accepted(0, 1);
+    const auto rowOf = [this](const LesionUID& wanted)
+      {
+        const auto rows = mitk::LongiTrack::GetLesionRows(*m_Case, 0);
+        return *std::find_if(rows.begin(), rows.end(), [&](const auto& row) { return row.Lesion == wanted; });
+      };
+
+    CPPUNIT_ASSERT(rowOf(lesion).NeedsSegmentation);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    CPPUNIT_ASSERT(!rowOf(lesion).NeedsSegmentation);
+
+    const auto absent = m_Case->Prompt(0, MakePoint(5, 1, 0));
+    m_Case->ApplyPropagation(0, { { absent, std::nullopt } });
+    m_Case->MarkAbsent(absent, 1);
+    CPPUNIT_ASSERT_MESSAGE("an absent lesion's start still needs its mask", rowOf(absent).NeedsSegmentation);
+  }
+
+  void StaleMaskHintSaysWhy()
+  {
+    const auto lesion = this->Accepted(0, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    m_Case->Unlock(lesion, 1);
+    m_Case->Accept(lesion, 1);
+
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 1)->MaskStale);
+    CPPUNIT_ASSERT_EQUAL(std::string("The mask is outdated because a point changed: Segment to update it."),
+      mitk::LongiTrack::GetHint(*m_Case, lesion, 0));
+  }
+
   void HintsNameTheNextStep()
   {
     const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 0));
     CPPUNIT_ASSERT(mitk::LongiTrack::GetHint(*m_Case, lesion, 0).find("Propagate") != std::string::npos);
 
     m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 10) } });
-    CPPUNIT_ASSERT_EQUAL(std::string("Drag the cyan point to correct it, then Accept."), mitk::LongiTrack::GetHint(*m_Case, lesion, 0));
+    CPPUNIT_ASSERT_EQUAL(std::string("Verify 1 of 1: Shift+click the lesion on the follow-up to move the point there, or drag it. Then Accept."),
+      mitk::LongiTrack::GetHint(*m_Case, lesion, 0));
     CPPUNIT_ASSERT(mitk::LongiTrack::GetHint(*m_Case, lesion, 1).find("Pending") != std::string::npos);
 
     m_Case->Accept(lesion, 1);

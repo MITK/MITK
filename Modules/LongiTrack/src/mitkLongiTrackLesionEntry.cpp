@@ -31,6 +31,7 @@ namespace
   const std::string PointStaleKey = Prefix + "pointStale";
   const std::string MaskStaleKey = Prefix + "maskStale";
   const std::string UnlockedKey = Prefix + "unlocked";
+  const std::string OpacityBeforeStaleKey = Prefix + "opacityBeforeStale";
   const std::string BasisBaselinePointKey = Prefix + "maskBasis.baselinePoint";
   const std::string BasisFollowupPointKey = Prefix + "maskBasis.followupPoint";
   const std::string BasisVoxelsKey = Prefix + "maskBasis.voxels";
@@ -104,6 +105,9 @@ mitk::LongiTrack::LesionEntry mitk::LongiTrack::ReadLesionEntry(const Label* lab
   entry.MaskStale = GetFlag(label, MaskStaleKey);
   entry.Unlocked = GetFlag(label, UnlockedKey);
 
+  if (const auto* opacity = GetTyped<FloatProperty>(label, OpacityBeforeStaleKey); nullptr != opacity)
+    entry.OpacityBeforeStale = opacity->GetValue();
+
   const auto baselinePoint = GetPoint(label, BasisBaselinePointKey);
   const auto followupPoint = GetPoint(label, BasisFollowupPointKey);
   const auto* voxels = GetTyped<UIntProperty>(label, BasisVoxelsKey);
@@ -129,6 +133,11 @@ void mitk::LongiTrack::WriteLesionEntry(const LesionEntry& entry, Label* label)
   label->SetProperty(PointStaleKey, BoolProperty::New(entry.PointStale));
   label->SetProperty(MaskStaleKey, BoolProperty::New(entry.MaskStale));
   label->SetProperty(UnlockedKey, BoolProperty::New(entry.Unlocked));
+
+  if (entry.OpacityBeforeStale.has_value())
+    label->SetProperty(OpacityBeforeStaleKey, FloatProperty::New(*entry.OpacityBeforeStale));
+  else
+    label->RemoveProperty(OpacityBeforeStaleKey);
 
   if (entry.Basis.has_value())
   {

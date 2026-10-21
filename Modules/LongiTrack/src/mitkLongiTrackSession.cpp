@@ -204,17 +204,17 @@ void mitk::LongiTrack::Session::Propagate()
 
   const auto inputs = m_Case->GetPropagationInputs(m_ActivePair);
   if (!inputs.empty())
-    this->StartPropagation(inputs);
+    this->StartPropagation(inputs, true);
 }
 
 void mitk::LongiTrack::Session::Repropagate(const LesionUID& lesion)
 {
   this->EnsureUsable();
   this->EnsureBackend();
-  this->StartPropagation({ m_Case->GetRepropagationInput(lesion, m_ActivePair) });
+  this->StartPropagation({ m_Case->GetRepropagationInput(lesion, m_ActivePair) }, false);
 }
 
-void mitk::LongiTrack::Session::StartPropagation(const std::vector<PropagationInput>& inputs)
+void mitk::LongiTrack::Session::StartPropagation(const std::vector<PropagationInput>& inputs, bool announce)
 {
   const auto pair = m_ActivePair;
   const DataNode* baselineNode = m_Case->GetImageNode(pair);
@@ -224,7 +224,7 @@ void mitk::LongiTrack::Session::StartPropagation(const std::vector<PropagationIn
   const auto refinementSteps = GetRefinementSteps(m_Quality);
 
   this->Start([this, backend = m_Backend, cache = m_ScanCache, progress = this->MakeProgressCallback(), pair, inputs,
-                baselineNode, followupNode, baselineImage, followupImage, refinementSteps]() -> Finisher
+                baselineNode, followupNode, baselineImage, followupImage, refinementSteps, announce]() -> Finisher
     {
       const auto baseline = cache->Get(baselineNode, baselineImage);
       const auto followup = cache->Get(followupNode, followupImage);
@@ -253,9 +253,12 @@ void mitk::LongiTrack::Session::StartPropagation(const std::vector<PropagationIn
           errors << "\n" << proposal.Error;
       }
 
-      return [this, pair, outcomes, errors = errors.str()]()
+      return [this, pair, outcomes, announce, errors = errors.str()]()
         {
           m_Case->ApplyPropagation(pair, outcomes);
+
+          if (announce)
+            emit Propagated();
 
           if (!errors.empty())
             emit Failed(QString::fromStdString("The backend could not propagate every lesion:" + errors));

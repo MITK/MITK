@@ -16,6 +16,7 @@ found in the LICENSE file.
 
 #include <mitkDICOMSegmentationPropertyHelper.h>
 #include <mitkIOUtil.h>
+#include <mitkImagePixelReadAccessor.h>
 #include <mitkLabelSetImageHelper.h>
 #include <mitkNodePredicateDataProperty.h>
 #include <mitkNodePredicateDataType.h>
@@ -37,6 +38,9 @@ namespace
   const std::string NextLesionNumberKey = "org.mitk.longitrack.nextLesionNumber";
 
   const mitk::MultiLabelSegmentation::GroupIndexType LesionGroup = 0;
+
+  // A third of a label's default opacity of 0.6: still visible, but plainly not current.
+  constexpr float StaleMaskOpacity = 0.2f;
 
   std::string GetStudyDate(const mitk::DataNode* imageNode)
   {
@@ -736,6 +740,24 @@ bool mitk::LongiTrack::Case::IsEditedByHand(const LesionUID& lesion, std::size_t
   return this->GetCurrentSnapshot(lesion, timepoint) != entry->Basis->Snapshot;
 }
 
+bool mitk::LongiTrack::Case::IsPointCoveredByMask(const LesionUID& lesion, std::size_t timepoint) const
+{
+  const auto entry = this->GetEntry(lesion, timepoint);
+  if (!entry.has_value() || !entry->Point.has_value() || !entry->Basis.has_value() || entry->MaskStale)
+    return false;
+
+  const auto* groupImage = this->GetSegmentation(timepoint)->GetGroupImage(LesionGroup);
+  const auto* geometry = groupImage->GetGeometry();
+  if (!geometry->IsInside(*entry->Point))
+    return false;
+
+  itk::Index<3> index;
+  geometry->WorldToIndex(*entry->Point, index);
+
+  ImagePixelReadAccessor<Label::PixelType, 3> accessor(groupImage);
+  return static_cast<Label::PixelType>(this->GetLesionNumber(lesion)) == accessor.GetPixelByIndex(index);
+}
+
 mitk::LongiTrack::MaskSnapshot mitk::LongiTrack::Case::GetCurrentSnapshot(const LesionUID& lesion, std::size_t timepoint) const
 {
   const auto* segmentation = this->GetSegmentation(timepoint);
@@ -814,7 +836,8 @@ std::vector<mitk::LongiTrack::PropagationInput> mitk::LongiTrack::Case::GetPropa
       continue;
 
     const auto followup = this->GetEntry(lesion, pair + 1);
-    const bool needsProposal = !followup.has_value() || PointState::NoProposal == followup->State ||
+    const bool needsProposal = !followup.has_value() ||
+      (PointState::NoProposal == followup->State && !followup->Point.has_value()) ||
       (PointState::Proposed == followup->State && followup->PointStale);
 
     if (needsProposal)
@@ -873,7 +896,7 @@ void mitk::LongiTrack::Case::Accept(const LesionUID& lesion, std::size_t timepoi
   this->EnsureNotBusy();
   auto entry = this->GetExistingEntry(lesion, timepoint);
 
-  if (PointState::Proposed == entry.State)
+  if (PointState::Proposed == entry.State || (PointState::NoProposal == entry.State && entry.Point.has_value()))
   {
     entry.State = PointState::Accepted;
     entry.PointStale = false;
@@ -884,7 +907,7 @@ void mitk::LongiTrack::Case::Accept(const LesionUID& lesion, std::size_t timepoi
   }
   else
   {
-    mitkThrowException(InvalidActionException) << "Only a Proposed or an unlocked Prompted point can be accepted.";
+    mitkThrowException(InvalidActionException) << "Only a Proposed point, a point set for a NoProposal entry or an unlocked Prompted point can be accepted.";
   }
 
   this->SetEntry(lesion, timepoint, entry);
@@ -896,25 +919,12 @@ void mitk::LongiTrack::Case::MovePoint(const LesionUID& lesion, std::size_t time
   this->EnsureNotBusy();
   auto entry = this->GetExistingEntry(lesion, timepoint);
 
-  if (PointState::Proposed != entry.State && !(PointState::Prompted == entry.State && entry.Unlocked))
-    mitkThrowException(InvalidActionException) << "Only a Proposed or an unlocked Prompted point can be moved.";
+  const bool movable = PointState::Proposed == entry.State || PointState::NoProposal == entry.State ||
+    (PointState::Prompted == entry.State && entry.Unlocked);
+  if (!movable)
+    mitkThrowException(InvalidActionException) << "Only a Proposed, a NoProposal or an unlocked Prompted point can be moved.";
 
   entry.Point = point;
-  this->SetEntry(lesion, timepoint, entry);
-  emit Changed();
-}
-
-void mitk::LongiTrack::Case::Place(const LesionUID& lesion, std::size_t timepoint, const Point3D& point)
-{
-  this->EnsureNotBusy();
-  auto entry = this->GetExistingEntry(lesion, timepoint);
-
-  if (PointState::NoProposal != entry.State)
-    mitkThrowException(InvalidActionException) << "A point can only be placed for an entry without proposal.";
-
-  entry.State = PointState::Accepted;
-  entry.Point = point;
-  entry.PointStale = false;
   this->SetEntry(lesion, timepoint, entry);
   emit Changed();
 }
@@ -1068,10 +1078,18 @@ mitk::LongiTrack::SegmentationRequest mitk::LongiTrack::Case::GetResegmentationR
   const auto baseline = this->GetEntry(lesion, pair);
   const auto followup = this->GetEntry(lesion, pair + 1);
 
-  if (!baseline.has_value() || !baseline->IsConfirmed() || !followup.has_value() || PointState::Accepted != followup->State)
-    mitkThrowException(InvalidActionException) << "Only a lesion confirmed on the baseline and Accepted on the follow-up can be segmented.";
+  const bool startsHere = this->GetStart(lesion) == pair;
+  if (baseline.has_value() && baseline->IsConfirmed() && baseline->Basis.has_value() && startsHere &&
+      followup.has_value() && followup->EndsChain())
+  {
+    return { lesion, pair, baseline->Point.value(), std::nullopt, true };
+  }
 
-  return { lesion, pair, baseline->Point.value(), followup->Point.value(), this->GetStart(lesion) == pair };
+  if (!baseline.has_value() || !baseline->IsConfirmed() || !followup.has_value() || PointState::Accepted != followup->State)
+    mitkThrowException(InvalidActionException) << "Only a lesion confirmed on the baseline and Accepted on the follow-up, or a "
+      "segmented start whose chain ends on the follow-up, can be segmented again.";
+
+  return { lesion, pair, baseline->Point.value(), followup->Point.value(), startsHere };
 }
 
 bool mitk::LongiTrack::Case::WouldOverwriteManualEdits(const SegmentationRequest& request) const
@@ -1193,9 +1211,37 @@ void mitk::LongiTrack::Case::SetEntry(const LesionUID& lesion, std::size_t timep
   auto* label = this->FindLabel(lesion, timepoint);
 
   if (nullptr == label)
+  {
     this->AddLesionLabel(lesion, timepoint, entry);
-  else
-    WriteLesionEntry(entry, label);
+    return;
+  }
+
+  // The faded opacity is part of the saved result, as the stale flag is.
+  const auto previous = ReadLesionEntry(label);
+  auto written = entry;
+  written.OpacityBeforeStale = previous.OpacityBeforeStale;
+  bool opacityChanged = false;
+
+  if (written.MaskStale && !previous.MaskStale)
+  {
+    written.OpacityBeforeStale = label->GetOpacity();
+    label->SetOpacity(StaleMaskOpacity);
+    opacityChanged = true;
+  }
+  else if (!written.MaskStale && previous.MaskStale)
+  {
+    if (previous.OpacityBeforeStale.has_value())
+    {
+      label->SetOpacity(*previous.OpacityBeforeStale);
+      opacityChanged = true;
+    }
+    written.OpacityBeforeStale.reset();
+  }
+
+  WriteLesionEntry(written, label);
+
+  if (opacityChanged)
+    this->GetSegmentation(timepoint)->UpdateLookupTable(label->GetValue());
 }
 
 mitk::Label* mitk::LongiTrack::Case::AddLesionLabel(const LesionUID& lesion, std::size_t timepoint, const LesionEntry& entry)

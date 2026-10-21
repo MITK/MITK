@@ -227,6 +227,11 @@ namespace mitk::LongiTrack
      */
     bool IsEditedByHand(const LesionUID& lesion, std::size_t timepoint) const;
 
+    /** \brief Whether the entry's point lies in its current mask: the entry has a point and a mask basis, the
+     *  mask is not stale, and the lesion's label holds the voxel at the point. A point outside the image is not
+     *  covered. */
+    bool IsPointCoveredByMask(const LesionUID& lesion, std::size_t timepoint) const;
+
     /** \brief A new lesion with its point on the pair's baseline. */
     LesionUID Prompt(std::size_t pair, const Point3D& point);
 
@@ -234,7 +239,11 @@ namespace mitk::LongiTrack
     void DeleteLesion(const LesionUID& lesion);
 
     /** \brief The lesions Propagate sends for the pair: confirmed on the baseline, with a missing,
-     *  NoProposal, or stale Proposed entry on the follow-up. */
+     *  NoProposal, or stale Proposed entry on the follow-up.
+     *
+     * A NoProposal entry with a point the user set is left out: propagating
+     * it again would replace that point.
+     */
     std::vector<PropagationInput> GetPropagationInputs(std::size_t pair) const;
 
     /** \brief Whether the follow-up entry is Accepted, Absent or NotAssessable with a stale point. */
@@ -244,14 +253,11 @@ namespace mitk::LongiTrack
     /** \brief Turns each outcome into a Proposed or NoProposal entry on the pair's follow-up. */
     void ApplyPropagation(std::size_t pair, const std::vector<PropagationOutcome>& outcomes);
 
-    /** \brief Confirms a Proposed point, or an unlocked Prompted point. */
+    /** \brief Confirms a Proposed point, a NoProposal entry's point the user set, or an unlocked Prompted point. */
     void Accept(const LesionUID& lesion, std::size_t timepoint);
 
-    /** \brief Moves a Proposed point or an unlocked Prompted point. */
+    /** \brief Moves a Proposed point or an unlocked Prompted point, or sets the point of a NoProposal entry. */
     void MovePoint(const LesionUID& lesion, std::size_t timepoint, const Point3D& point);
-
-    /** \brief Accepts a point the user set for a NoProposal entry. */
-    void Place(const LesionUID& lesion, std::size_t timepoint, const Point3D& point);
 
     /** \brief Ends the chain with volume 0. Removes the lesion's entries on later timepoints. */
     void MarkAbsent(const LesionUID& lesion, std::size_t timepoint);
@@ -283,7 +289,11 @@ namespace mitk::LongiTrack
      */
     std::vector<SegmentationRequest> GetSegmentationRequests(std::size_t pair) const;
 
-    /** \brief Re-segments an Accepted follow-up entry, overwriting the masks the pair owns. */
+    /** \brief Re-segments an Accepted follow-up entry, overwriting the masks the pair owns.
+     *
+     * For a lesion that starts on the pair's baseline and whose chain ends on
+     * the follow-up, it re-segments the baseline mask from the baseline alone.
+     */
     SegmentationRequest GetResegmentationRequest(const LesionUID& lesion, std::size_t pair) const;
 
     /** \brief Whether applying the request would overwrite a mask that was edited by hand. */

@@ -74,7 +74,9 @@ start it with; change it there.
   are on the <i>LongiTrack > Tracking Display</i> page.
 - Selecting a lesion in the table puts each column's crosshair on that
   lesion's point on its timepoint and centres the column's windows on it,
-  the 3D window included. Zoom and the 3D orientation are kept.
+  the 3D window included. Zoom and the 3D orientation are kept. The
+  lesion's masks are outlined: its label becomes the active label of every
+  timepoint's segmentation, which the Segmentation view follows, too.
 - While the tracking display is closed or behind another display, the view
   covers its pair, phase and lesion controls; the button on the cover opens
   the display or brings it to the front.
@@ -86,24 +88,40 @@ pair with the arrows or the pair box. The phase line shows where the pair's
 work stands:
 
 1. <b>Prompt.</b> Switch on <i>Prompt mode</i> and click each new lesion in
-   the baseline's axial or sagittal window. Lesions confirmed on that timepoint in the
-   previous pair are already there. Escape leaves the mode.
+   the baseline's axial or sagittal window. Like a segmentation tool, the
+   mode keeps clicks from moving the crosshair; scroll to search. To search
+   on a larger window, maximize the baseline's axial window. Lesions
+   confirmed on that timepoint in the previous pair are already there.
+   Escape, Propagate and Segment leave the mode.
 2. <b>Propagate.</b> The backend proposes each lesion's point on the
-   follow-up.
-3. <b>Verify</b> each proposal:
-   - <i>Accept</i> it, after dragging the cyan point to the right place if
-     needed;
-   - <i>Place</i> a point for a lesion without a proposal, then click it on
-     the follow-up;
-   - <i>Absent</i>: the lesion is gone; its volume is 0 and its chain ends;
+   follow-up. The view then selects the first lesion to verify.
+3. <b>Verify</b> each lesion. The hint line counts them, "Verify 2 of 5".
+   - <i>Accept</i> the proposal. If it is off, Shift+click the lesion on the
+     follow-up first, or drag the cyan point; a plain click still moves the
+     crosshair, so you can look around before you set the point.
+   - For a lesion without proposal, Shift+click it on the follow-up, then
+     <i>Accept</i>.
+   - <i>Absent</i>: the lesion is gone; its volume is 0 and its chain ends.
    - <i>Not assessable</i>: no statement is possible; its chain ends.
+
+   Accept, Absent and Not assessable select the next lesion to verify.
 4. <b>Segment</b> computes the masks of the accepted lesions. A lesion
    prompted on the pair's baseline and Absent or Not assessable on its
    follow-up gets its baseline mask, too, computed from the baseline alone.
 5. <b>Review</b> the volumes and their change.
 
-Confirmed points are yellow, points you can still drag are cyan, and the
-selected lesion's point is highlighted. Every point is labelled L<n>.
+Confirmed points are yellow, points you can still move are cyan, and the
+selected lesion's point is highlighted. Every point is labelled L<n>. Once a
+current mask covers a confirmed point, the point is hidden: the mask shows the
+lesion. It comes back when the mask goes stale, or when the mask does not
+cover it.
+
+The lesion table has a row per lesion: its colour and name, its status in the
+pair, and its volumes, "baseline -> follow-up" with the change. The tooltip of
+the status names both timepoints' states. <i>Accept</i>, <i>Absent</i> and
+<i>Not assessable</i> are buttons; the other actions are in <i>More</i> and in
+the table's context menu, which offers all of them for the row under the
+cursor.
 
 A lesion whose entry on the pair's baseline is not verified yet is pending:
 verify it in the previous pair first. Lesions without work in the pair are
@@ -115,7 +133,8 @@ listed greyed at the end of the table.
 it becomes stale: the masks computed with it, and the points and masks of the
 lesion on later timepoints. Nothing is recomputed by itself.
 
-- Accept the moved point to confirm it again.
+- Shift+click or drag the point to its place, then Accept it to confirm it
+  again.
 - <i>Re-propagate</i> asks the backend for a new proposal of a stale later
   point; <i>Re-segment</i> computes the pair's masks of the lesion again.
 - Ending a chain with Absent or Not assessable removes the lesion's entries on
@@ -123,17 +142,17 @@ lesion on later timepoints. Nothing is recomputed by itself.
   baseline mask computed from the baseline alone becomes stale then: once the
   lesion goes on, its mask is computed with the follow-up again.
 
-The flags column shows P for a stale point, M for a stale mask, and E for a
-mask edited by hand.
+The status shows P for a stale point, M for a stale mask, and E for a mask
+edited by hand. A stale mask is drawn faded, at a third of a label's usual
+opacity; the next Segment or Re-segment brings its opacity back.
 
 \section org_mitk_views_longitrack_Volumes Volumes and corrections
 
 The volumes come from MITK's image statistics, computed in the background for
 each timepoint's segmentation; "..." means the volume is being computed. A
-volume in italics is outdated: the segmentation changed since it was
-computed, for example because a point was moved, and the next computation
-updates it. The Image Statistics view shows the same results, together with
-further statistics of the lesions.
+volume in italics is outdated: the lesion's mask changed since it was
+computed, and the next computation updates it. The Image Statistics view shows
+the same results, together with further statistics of the lesions.
 
 <i>Correct</i> hands a lesion's mask to the Segmentation view: it opens that
 view with the timepoint's image and segmentation and selects the lesion's
@@ -187,12 +206,12 @@ the same as in the Segmentation Task List view, it uses the same keys.
 <table>
 <tr><th>Action</th><th>Keys</th></tr>
 <tr><td>Accept</td><td>Ctrl+Alt+A</td></tr>
-<tr><td>Place</td><td>Ctrl+Alt+C</td></tr>
 <tr><td>Absent</td><td>Ctrl+Alt+R</td></tr>
 <tr><td>Not assessable</td><td>Ctrl+Alt+X</td></tr>
 <tr><td>Next / previous lesion</td><td>Ctrl+Alt+N / Ctrl+Alt+P</td></tr>
 <tr><td>Next / previous lesion with work left</td><td>Ctrl+Shift+N / Ctrl+Shift+P</td></tr>
-<tr><td>Leave Prompt or Place mode</td><td>Escape</td></tr>
+<tr><td>Leave Prompt mode</td><td>Escape</td></tr>
+<tr><td>Set the selected lesion's point</td><td>Shift+click</td></tr>
 </table>
 
 While the Segmentation Task List view is shown, neither view's shortcuts work,
@@ -214,9 +233,21 @@ The connection to the backend is authenticated but not encrypted. Use an SSH
 tunnel or a trusted network. One backend per user is recommended: a backend
 serves all its users from one state.
 
+Under <i>New timepoints</i>, the page sets the window an image gets when it
+becomes a timepoint of a new case, or is appended:
+- <i>CT soft-tissue lesion (W 200, L 50)</i>, the default: -50 to 150 HU,
+  high contrast in soft tissue, where liver, lymph node and soft-tissue
+  lesions lie. It does not suit lung or bone lesions.
+- <i>MITK default (as loaded)</i>: the window the image came with.
+- <i>Custom</i>: a width and level of your own.
+
+Opening a saved case keeps the windows it was saved with.
+
 \section org_mitk_views_longitrack_Limitations Limitations
 
 - New lesions cannot be prompted on the last timepoint.
+- Selecting a lesion counts as a change of the case, because it makes the
+  lesion's label the active label of each segmentation.
 - Window and level are shared only within a column.
 - Jumps of other views, such as "go to label" in the Segmentation view or the
   Image Navigator, move every window of the tracking display to the same

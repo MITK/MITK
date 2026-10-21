@@ -21,10 +21,12 @@ found in the LICENSE file.
 #include <mitkLongiTrackPairOverview.h>
 
 #include <map>
+#include <optional>
 
 class QComboBox;
 class QLabel;
 class QListWidget;
+class QMenu;
 class QmitkButtonOverlayWidget;
 class QmitkInfoCard;
 class QmitkLongiTrackActiveCase;
@@ -114,13 +116,26 @@ private:
   void OnSegmentAccepted();
   void OnLesionSelected();
   void OnFocusStep(int delta, bool openWorkOnly);
-  void OnAction(mitk::LongiTrack::LesionAction action);
+  void OnTableContextMenu(const QPoint& position);
+
+  /** \brief Runs the action on the focused lesion, on the given timepoint or on one the user picks if it applies to
+   *  both. A verification action that succeeds moves the focus on to the next lesion to verify. */
+  void OnAction(mitk::LongiTrack::LesionAction action, std::optional<std::size_t> timepoint = std::nullopt);
+
+  /** \brief The timepoints the action applies to for the focused lesion; empty while the action is not possible. */
+  std::vector<std::size_t> GetActionTimepoints(mitk::LongiTrack::LesionAction action) const;
+  void FillActionMenu(QMenu* menu, const std::vector<mitk::LongiTrack::LesionAction>& actions);
+
+  /** \brief Focuses the first lesion with verification work, or the next one after the focused lesion. */
+  void FocusVerificationWork(bool next);
+  void LeavePromptMode();
+
   void Correct(const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint);
   void CloseTaskListView();
 
-  /** \brief Runs a case action, telling the user if it was refused. */
+  /** \brief Runs a case action, telling the user if it was refused; true if it was done. */
   template <class TAction>
-  void Run(TAction action);
+  bool Run(TAction action);
 
   bool Confirm(const QString& question);
   QString LesionName(const mitk::LongiTrack::LesionUID& lesion) const;
@@ -169,6 +184,7 @@ private:
 
   QTableWidget* m_LesionTable = nullptr;
   std::map<mitk::LongiTrack::LesionAction, QPushButton*> m_ActionButtons;
+  QToolButton* m_MoreButton = nullptr;
   QLabel* m_Hint = nullptr;
 
   QShortcut* m_EscapeShortcut = nullptr;

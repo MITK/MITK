@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include <mitkLongiTrackCase.h>
 #include <mitkLongiTrackDisplay.h>
 
+#include <mitkDisplayActionEventBroadcast.h>
 #include <mitkExclusiveInteraction.h>
 #include <mitkPointSet.h>
 #include <mitkPointSetDataInteractor.h>
@@ -33,18 +34,22 @@ namespace mitk::LongiTrack
    * The points are display and interaction nodes only. They are rebuilt from
    * the case's labels whenever the case changes, so they are never saved.
    * Each column has two point sets:
-   * - the confirmed set (yellow, no interaction): Prompted and Accepted points;
-   * - the editable set (cyan): Proposed points and unlocked Prompted points,
-   *   which can be dragged.
+   * - the confirmed set (yellow, no interaction): Prompted and Accepted points,
+   *   except those a current mask covers, because the mask then shows the
+   *   lesion;
+   * - the editable set (cyan): Proposed points, points the user set for a
+   *   NoProposal entry, and unlocked Prompted points, which can be dragged.
    *
    * A point's id is its lesion's number, and every point reads "L<n>". The
    * focused lesion's point is selected. Points are never removed by
    * interaction.
    *
-   * In Prompt mode a click on the baseline adds a lesion. In Place mode a
-   * click on the follow-up places the focused lesion's point, after which the
-   * mode ends. Both modes take the exclusive interaction slot, so arming a
-   * Segmentation tool ends them, and starting them disarms the tool.
+   * In Prompt mode a click on the baseline adds a lesion. The mode takes the
+   * exclusive interaction slot, so arming a Segmentation tool ends it, and
+   * starting it disarms the tool; like a tool, it keeps left clicks from
+   * moving the crosshair. Outside a mode, a Shift+click in a column whose
+   * timepoint holds an editable point of the focused lesion moves that point
+   * to the click, so plain clicks keep navigating.
    *
    * The point set nodes are helper objects with a global "visible" false, so
    * other editors do not show them. They are in the data storage from
@@ -58,8 +63,7 @@ namespace mitk::LongiTrack
     enum class Mode
     {
       None,
-      Prompt,
-      Place
+      Prompt
     };
 
     explicit PointSetInteraction(Case* aCase, QObject* parent = nullptr);
@@ -74,9 +78,6 @@ namespace mitk::LongiTrack
     void SetFocusedLesion(const std::optional<LesionUID>& lesion);
 
     Mode GetMode() const;
-
-    /** \brief Place needs a focused lesion without proposal on the follow-up.
-     *  \throw mitk::LongiTrack::InvalidActionException otherwise. */
     void SetMode(Mode mode);
 
     /** \brief The confirmed and the editable set of a column. */
@@ -100,11 +101,16 @@ namespace mitk::LongiTrack
       DataNode::Pointer Confirmed;
       DataNode::Pointer Editable;
       PointSetDataInteractor::Pointer Interactor;
+      std::string EventConfig;
       unsigned long Observer = 0;
     };
 
     void CreateColumn(Column column);
     void ConfigureInteractors();
+
+    /** \brief Whether the column's timepoint holds a point of the focused lesion that can still be moved. */
+    bool HasEditableFocus(Column column) const;
+
     void OnPointAdded(Column column);
     void OnPointMoved(Column column);
     void FlushMoves();
@@ -116,6 +122,7 @@ namespace mitk::LongiTrack
     std::optional<LesionUID> m_FocusedLesion;
     Mode m_Mode = Mode::None;
     ExclusiveInteraction::Claim m_Claim;
+    DisplayActionEventBroadcast::LeftButtonBlock m_LeftButtonBlock;
     std::array<ColumnSets, 2> m_Columns;
     bool m_Updating = false;
     std::map<std::pair<Column, unsigned int>, Point3D> m_PendingMoves;

@@ -59,13 +59,10 @@ namespace mitk::LongiTrack
       Kind State = Kind::None;
       double Milliliters = 0.0;
 
-      /** A Value computed before the segmentation last changed.
-       *
-       * Every change of a lesion's record changes the segmentation, too,
-       * although only voxel changes change volumes, and only those start a
-       * new computation. The last value therefore stays shown, marked as
-       * outdated, until the next computation replaces it.
-       */
+      /** A Value computed before the lesion's voxels last changed: it stays
+       *  shown, marked as outdated, until the next computation replaces it.
+       *  A change of a lesion's record, or of the active label, changes no
+       *  voxel and leaves the value current. */
       bool Outdated = false;
       std::string Error;
     };

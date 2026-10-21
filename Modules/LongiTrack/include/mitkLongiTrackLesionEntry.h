@@ -56,6 +56,9 @@ namespace mitk::LongiTrack
 
     std::optional<MaskBasis> Basis;
 
+    /** The label's opacity before its mask went stale, restored once the mask is current again. */
+    std::optional<float> OpacityBeforeStale;
+
     /** Prompted and locked, or Accepted: the point counts for the chain. */
     bool IsConfirmed() const;
 

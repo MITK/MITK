@@ -21,5 +21,6 @@ set(CPP_FILES
 set(RESOURCE_FILES
   Interactions/LongiTrackPointSet.xml
   Interactions/LongiTrackPointSetAdd.xml
+  Interactions/LongiTrackPointSetCorrect.xml
   Interactions/LongiTrackPointSetMove.xml
 )

@@ -25,7 +25,6 @@ namespace mitk::LongiTrack
   enum class LesionAction
   {
     Accept,
-    Place,
     Absent,
     NotAssessable,
     Unskip,
@@ -63,6 +62,9 @@ namespace mitk::LongiTrack
     /** A mask of the pair differs from what its transfer wrote. */
     bool EditedByHand = false;
 
+    /** Segment would compute a mask of the lesion in this pair. */
+    bool NeedsSegmentation = false;
+
     /** The pair has no work on the lesion: pending in the previous pair,
      *  ended before the follow-up, or starting on the follow-up. */
     bool Inactive = false;
@@ -82,6 +84,9 @@ namespace mitk::LongiTrack
 
     /** Lesions pending in the previous pair. */
     std::size_t Pending = 0;
+
+    /** Lesions with verification work in the pair; see HasVerificationWork(). */
+    std::size_t ToVerify = 0;
   };
 
   /** \brief The lesions with an entry on the pair's baseline or follow-up, active ones first, each group by number. */
@@ -101,7 +106,19 @@ namespace mitk::LongiTrack
   MITKLONGITRACK_EXPORT std::vector<std::size_t> GetActionTimepoints(const Case& aCase, const LesionUID& lesion,
     std::size_t pair, LesionAction action);
 
-  /** \brief The next step for the lesion in the pair, as one sentence for the user. */
+  /** \brief Whether a point of the row waits for the user's verification: a Proposed or NoProposal follow-up of an
+   *  active lesion, or an unlocked Prompted baseline. */
+  MITKLONGITRACK_EXPORT bool HasVerificationWork(const LesionRow& row);
+
+  /** \brief The row's state in the pair as one short phrase, with the stale and edit flags as a suffix. */
+  MITKLONGITRACK_EXPORT std::string GetStatus(const LesionRow& row);
+
+  /** \brief The next step for the lesion in the pair, as one sentence for the user.
+   *
+   * While the lesion has verification work, the sentence starts with
+   * "Verify k of N: ", counting the pair's active lesions that have
+   * verification work or a decided follow-up.
+   */
   MITKLONGITRACK_EXPORT std::string GetHint(const Case& aCase, const LesionUID& lesion, std::size_t pair);
 }
 

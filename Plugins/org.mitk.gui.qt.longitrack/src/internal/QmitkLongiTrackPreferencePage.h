@@ -16,12 +16,15 @@ found in the LICENSE file.
 #include <berryIQtPreferencePage.h>
 
 class QComboBox;
+class QDoubleSpinBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSpinBox;
 
-/** \brief The LongiTrack backend settings: where the backend runs, how to authenticate, which model and quality to use. */
+/** \brief The LongiTrack settings: where the backend runs, how to authenticate, which model and quality to use, and the
+ *  window of new timepoints. */
 class QmitkLongiTrackPreferencePage : public QObject, public berry::IQtPreferencePage
 {
   Q_OBJECT
@@ -40,6 +43,7 @@ public:
 
 private:
   void OnBrowseKeyFile();
+  void OnInitialWindowSelected();
 
   QWidget* m_Control = nullptr;
   QLineEdit* m_Host = nullptr;
@@ -48,6 +52,10 @@ private:
   QLineEdit* m_ModelLocation = nullptr;
   QComboBox* m_Quality = nullptr;
   QPushButton* m_TestButton = nullptr;
+  QFormLayout* m_WindowForm = nullptr;
+  QComboBox* m_InitialWindow = nullptr;
+  QDoubleSpinBox* m_WindowWidth = nullptr;
+  QDoubleSpinBox* m_WindowLevel = nullptr;
 };
 
 #endif

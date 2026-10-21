@@ -145,15 +145,16 @@ namespace
 
   /** A left click as a render window delivers it: the pointer arrives, presses and releases.
    *  \return Whether an interactor took the press. */
-  bool Click(mitk::BaseRenderer* renderer, const mitk::Point2D& position)
+  bool Click(mitk::BaseRenderer* renderer, const mitk::Point2D& position,
+    mitk::InteractionEvent::ModifierKeys modifiers = mitk::InteractionEvent::NoKey)
   {
     using mitk::InteractionEvent;
 
     bool handled = false;
-    Send(renderer, mitk::MouseMoveEvent::New(renderer, position, InteractionEvent::NoButton, InteractionEvent::NoKey));
-    Send(renderer, mitk::MousePressEvent::New(renderer, position, InteractionEvent::LeftMouseButton, InteractionEvent::NoKey,
+    Send(renderer, mitk::MouseMoveEvent::New(renderer, position, InteractionEvent::NoButton, modifiers));
+    Send(renderer, mitk::MousePressEvent::New(renderer, position, InteractionEvent::LeftMouseButton, modifiers,
       InteractionEvent::LeftMouseButton), &handled);
-    Send(renderer, mitk::MouseReleaseEvent::New(renderer, position, InteractionEvent::NoButton, InteractionEvent::NoKey,
+    Send(renderer, mitk::MouseReleaseEvent::New(renderer, position, InteractionEvent::NoButton, modifiers,
       InteractionEvent::LeftMouseButton));
     Pump();
     return handled;
@@ -197,6 +198,8 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   MITK_TEST(PromptClickReachesPointSetsCreatedBeforeTheDisplay);
   MITK_TEST(ClicksAddNothingOutsideTheirMode);
   MITK_TEST(DraggingMovesAnEditablePointInEveryMode);
+  MITK_TEST(ShiftClickSetsTheFocusedLesionsPoint);
+  MITK_TEST(FocusMakesTheLesionTheActiveLabel);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::StandaloneDataStorage::Pointer m_Storage;
@@ -686,6 +689,52 @@ public:
         m_Case->GetEntry(lesion, 0)->Point.value().EuclideanDistanceTo(WorldAt(renderer, to)) < 1e-3);
       from = to;
     }
+  }
+
+  void ShiftClickSetsTheFocusedLesionsPoint()
+  {
+    using mitk::InteractionEvent;
+    mitk::LongiTrack::PointSetInteraction points(m_Case.get());
+    this->BindWithPoints(0, points);
+
+    // Without a proposal there is no point to hit, so every click lands
+    // beside one, whatever size the render window has.
+    auto* baseline = RendererOf(Column::Baseline, CellRole::Axial);
+    auto* followup = RendererOf(Column::Followup, CellRole::Axial);
+    const auto lesion = m_Case->Prompt(0, WorldAt(baseline, CentreOf(baseline)));
+    m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
+    const auto target = CentreOf(followup);
+
+    CPPUNIT_ASSERT_MESSAGE("without a focused lesion a Shift+click sets nothing", !Click(followup, target, InteractionEvent::ShiftKey));
+
+    points.SetFocusedLesion(lesion);
+    CPPUNIT_ASSERT_MESSAGE("a plain click is left to the crosshair", !Click(followup, target));
+    CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 1)->Point.has_value());
+
+    CPPUNIT_ASSERT_MESSAGE("the point set interactor takes the Shift+click", Click(followup, target, InteractionEvent::ShiftKey));
+    const auto entry = m_Case->GetEntry(lesion, 1).value();
+    CPPUNIT_ASSERT(mitk::LongiTrack::PointState::NoProposal == entry.State);
+    CPPUNIT_ASSERT(entry.Point.value().EuclideanDistanceTo(WorldAt(followup, target)) < 1e-3);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Case->GetLesions().size());
+
+    m_Case->Accept(lesion, 1);
+    CPPUNIT_ASSERT_MESSAGE("a confirmed point takes no Shift+click", !Click(followup, target, InteractionEvent::ShiftKey));
+  }
+
+  void FocusMakesTheLesionTheActiveLabel()
+  {
+    const auto first = m_Case->Prompt(0, MakePoint(2, 2, 2));
+    const auto second = m_Case->Prompt(0, MakePoint(5, 2, 2));
+    m_Case->ApplyPropagation(0, { { first, MakePoint(2, 2, 52) }, { second, MakePoint(5, 2, 52) } });
+
+    mitk::LongiTrack::ActivateLesionLabels(*m_Case, second);
+    for (const std::size_t tp : { 0, 1 })
+      CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(2), m_Case->GetSegmentation(tp)->GetActiveLabel()->GetValue());
+
+    const auto* thirdBefore = m_Case->GetSegmentation(2)->GetActiveLabel();
+    mitk::LongiTrack::ActivateLesionLabels(*m_Case, first);
+    CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(1), m_Case->GetSegmentation(0)->GetActiveLabel()->GetValue());
+    CPPUNIT_ASSERT_MESSAGE("a timepoint without the lesion keeps its active label", thirdBefore == m_Case->GetSegmentation(2)->GetActiveLabel());
   }
 };
 

@@ -136,9 +136,20 @@ mitk::LongiTrack::Volumes::Cell mitk::LongiTrack::Volumes::Get(const LesionUID& 
 
   cell.State = Cell::Kind::Value;
 
-  // The same test the statistics use for an up-to-date result.
+  // Only voxels change a volume, so the lesion's group image, not the
+  // segmentation, decides whether the result is outdated. The segmentation's
+  // own MTime, which the statistics test, also moves with label records and
+  // with the active label, which the lesion focus sets; every volume would
+  // read outdated then, with no computation to follow. Once #999 takes the
+  // active label out of the segmentation, this can go back to the statistics'
+  // own test, at the price of outdated marks after label-only changes.
+  const auto* segmentation = m_Case->GetSegmentation(timepoint);
+  const auto value = static_cast<Label::PixelType>(m_Case->GetLesionNumber(lesion));
+  const auto voxelsTime = segmentation->ExistLabel(value)
+    ? segmentation->GetGroupImage(segmentation->GetGroupIndexOfLabel(value))->GetMTime()
+    : segmentation->GetMTime();
   const auto resultTime = statistics->GetMTime();
-  cell.Outdated = !(imageNode->GetData()->GetMTime() < resultTime && segmentationNode->GetData()->GetMTime() < resultTime);
+  cell.Outdated = !(imageNode->GetData()->GetMTime() < resultTime && voxelsTime < resultTime);
 
   // A label without voxels gets no statistics at all.
   const auto number = static_cast<ImageStatisticsContainer::LabelValueType>(m_Case->GetLesionNumber(lesion));

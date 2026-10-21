@@ -19,6 +19,8 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackQuality.h>
 
+#include <optional>
+
 /** \brief The LongiTrack preferences.
  *
  * They live in the view's node, never among the root keys of an editor's
@@ -56,6 +58,69 @@ namespace QmitkLongiTrackPreferences
   {
     Get()->Put(QualityKey, mitk::LongiTrack::ToString(quality));
     Get()->Flush();
+  }
+
+  /** \brief The window a timepoint image gets when it joins a case. */
+  enum class InitialWindow
+  {
+    /** The window the image was loaded with: its DICOM window, or MITK's automatic one. */
+    AsLoaded,
+    /** Width 200 and level 50 HU, -50 to 150 HU: high contrast in soft tissue, where most tracked lesions lie. */
+    CTSoftTissueLesion,
+    Custom
+  };
+
+  inline const std::string InitialWindowKey = "display.initialWindow";
+  inline const std::string InitialWindowWidthKey = "display.initialWindowWidth";
+  inline const std::string InitialWindowLevelKey = "display.initialWindowLevel";
+  inline constexpr double SoftTissueLesionWidth = 200.0;
+  inline constexpr double SoftTissueLesionLevel = 50.0;
+
+  inline std::string ToString(InitialWindow window)
+  {
+    switch (window)
+    {
+      case InitialWindow::AsLoaded:
+        return "as loaded";
+      case InitialWindow::Custom:
+        return "custom";
+      default:
+        return "CT soft-tissue lesion";
+    }
+  }
+
+  /** \brief The stored choice; an unknown value counts as the default. */
+  inline InitialWindow GetInitialWindow()
+  {
+    const auto stored = Get()->Get(InitialWindowKey, ToString(InitialWindow::CTSoftTissueLesion));
+    for (const auto window : { InitialWindow::AsLoaded, InitialWindow::CTSoftTissueLesion, InitialWindow::Custom })
+    {
+      if (ToString(window) == stored)
+        return window;
+    }
+
+    return InitialWindow::CTSoftTissueLesion;
+  }
+
+  struct WindowSetting
+  {
+    double Width;
+    double Level;
+  };
+
+  /** \brief The window for a new timepoint, or none to keep the image's own. */
+  inline std::optional<WindowSetting> GetNewTimepointWindow()
+  {
+    switch (GetInitialWindow())
+    {
+      case InitialWindow::AsLoaded:
+        return std::nullopt;
+      case InitialWindow::Custom:
+        return WindowSetting{ Get()->GetDouble(InitialWindowWidthKey, SoftTissueLesionWidth),
+          Get()->GetDouble(InitialWindowLevelKey, SoftTissueLesionLevel) };
+      default:
+        return WindowSetting{ SoftTissueLesionWidth, SoftTissueLesionLevel };
+    }
   }
 }
 

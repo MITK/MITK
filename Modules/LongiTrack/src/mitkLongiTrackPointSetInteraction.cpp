@@ -160,7 +160,8 @@ void mitk::LongiTrack::PointSetInteraction::CreateColumn(Column column)
   sets.Interactor->LoadStateMachine("LongiTrackPointSet.xml", module);
 
   // The interactor reads its config when it gets the node.
-  sets.Interactor->SetEventConfig("LongiTrackPointSetMove.xml", module);
+  sets.EventConfig = "LongiTrackPointSetMove.xml";
+  sets.Interactor->SetEventConfig(sets.EventConfig, module);
   sets.Interactor->EnableRemoval(false);
 
   // The columns' 3D cells show the points, too, but a point picked on a
@@ -189,9 +190,39 @@ void mitk::LongiTrack::PointSetInteraction::ConfigureInteractors()
 
   for (const auto column : { Column::Baseline, Column::Followup })
   {
-    const bool adds = (Mode::Prompt == m_Mode && Column::Baseline == column) || (Mode::Place == m_Mode && Column::Followup == column);
-    m_Columns[IndexOf(column)].Interactor->SetEventConfig(adds ? "LongiTrackPointSetAdd.xml" : "LongiTrackPointSetMove.xml", module);
+    std::string config = "LongiTrackPointSetMove.xml";
+    if (Mode::Prompt == m_Mode)
+    {
+      if (Column::Baseline == column)
+        config = "LongiTrackPointSetAdd.xml";
+    }
+    else if (this->HasEditableFocus(column))
+    {
+      config = "LongiTrackPointSetCorrect.xml";
+    }
+
+    // Update runs on every case change, during a drag, too; the drag keeps
+    // its config unless the config really changes.
+    auto& sets = m_Columns[IndexOf(column)];
+    if (config != sets.EventConfig)
+    {
+      sets.Interactor->SetEventConfig(config, module);
+      sets.EventConfig = config;
+    }
   }
+}
+
+bool mitk::LongiTrack::PointSetInteraction::HasEditableFocus(Column column) const
+{
+  if (!m_FocusedLesion.has_value())
+    return false;
+
+  const auto entry = m_Case->GetEntry(*m_FocusedLesion, this->TimepointOf(column));
+  if (!entry.has_value())
+    return false;
+
+  return PointState::Proposed == entry->State || PointState::NoProposal == entry->State ||
+    (PointState::Prompted == entry->State && entry->Unlocked);
 }
 
 std::size_t mitk::LongiTrack::PointSetInteraction::GetPair() const
@@ -217,10 +248,6 @@ std::optional<mitk::LongiTrack::LesionUID> mitk::LongiTrack::PointSetInteraction
 void mitk::LongiTrack::PointSetInteraction::SetFocusedLesion(const std::optional<LesionUID>& lesion)
 {
   m_FocusedLesion = lesion;
-
-  if (Mode::Place == m_Mode)
-    this->SetMode(Mode::None);
-
   this->Update();
 }
 
@@ -234,28 +261,27 @@ void mitk::LongiTrack::PointSetInteraction::SetMode(Mode mode)
   if (mode == m_Mode)
     return;
 
-  if (Mode::Place == mode)
-  {
-    const auto entry = m_FocusedLesion.has_value() ? m_Case->GetEntry(*m_FocusedLesion, m_Pair + 1) : std::nullopt;
-    if (!entry.has_value() || PointState::NoProposal != entry->State)
-      mitkThrowException(InvalidActionException) << "Place needs a focused lesion without proposal on the follow-up.";
-  }
-
   m_Mode = mode;
 
   if (Mode::None == mode)
   {
     m_Claim.Reset();
+    m_LeftButtonBlock.Reset();
   }
-  else if (!m_Claim.IsActive())
+  else
   {
-    m_Claim = ExclusiveInteraction::Acquire([this]()
-      {
-        // Another tool was armed: give the slot up and leave the mode.
-        m_Claim.Reset();
-        QMetaObject::invokeMethod(this, [this]() { this->SetMode(Mode::None); }, Qt::QueuedConnection);
-        return true;
-      });
+    if (!m_Claim.IsActive())
+    {
+      m_Claim = ExclusiveInteraction::Acquire([this]()
+        {
+          // Another tool was armed: give the slot up and leave the mode.
+          m_Claim.Reset();
+          QMetaObject::invokeMethod(this, [this]() { this->SetMode(Mode::None); }, Qt::QueuedConnection);
+          return true;
+        });
+    }
+
+    m_LeftButtonBlock = DisplayActionEventBroadcast::BlockLeftButton();
   }
 
   this->ConfigureInteractors();
@@ -289,10 +315,10 @@ void mitk::LongiTrack::PointSetInteraction::Update()
         continue;
 
       const auto number = m_Case->GetLesionNumber(lesion);
-      if (entry->IsConfirmed())
-        confirmed[number] = *entry->Point;
-      else
+      if (!entry->IsConfirmed())
         editable[number] = *entry->Point;
+      else if (!m_Case->IsPointCoveredByMask(lesion, timepoint))
+        confirmed[number] = *entry->Point;
 
       if (m_FocusedLesion == lesion)
         focused = number;
@@ -302,6 +328,8 @@ void mitk::LongiTrack::PointSetInteraction::Update()
     SetPoints(sets.Confirmed, confirmed, focused);
     SetPoints(sets.Editable, editable, focused);
   }
+
+  this->ConfigureInteractors();
 
   m_Updating = false;
   RenderingManager::GetInstance()->RequestUpdateAll();
@@ -339,10 +367,9 @@ void mitk::LongiTrack::PointSetInteraction::OnPointAdded(Column column)
           return;
         }
 
-        if (Column::Followup == column && Mode::Place == m_Mode && m_FocusedLesion.has_value())
+        if (Mode::None == m_Mode && this->HasEditableFocus(column))
         {
-          m_Case->Place(*m_FocusedLesion, m_Pair + 1, point);
-          this->SetMode(Mode::None);
+          m_Case->MovePoint(*m_FocusedLesion, this->TimepointOf(column), point);
           return;
         }
       }

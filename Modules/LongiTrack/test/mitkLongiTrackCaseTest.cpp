@@ -117,7 +117,8 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   MITK_TEST(RepropagateOnlyStaleClosedEntries);
   MITK_TEST(AcceptConfirmsProposed);
   MITK_TEST(EditThenAccept);
-  MITK_TEST(PlaceAcceptsAPointForNoProposal);
+  MITK_TEST(SetPointForNoProposalThenAccept);
+  MITK_TEST(PropagateKeepsAPointTheUserSet);
   MITK_TEST(AbsentAndNotAssessableEndTheChain);
   MITK_TEST(EndingTheChainRemovesLaterEntriesAndMask);
   MITK_TEST(UnskipRestoresTheProposal);
@@ -130,6 +131,8 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   MITK_TEST(UnskipMakesAMaskFromTheStartAloneStale);
   MITK_TEST(RepropagatingAnEndedChainMakesAMaskFromTheStartAloneStale);
   MITK_TEST(ApplySegmentationChecksTheMasksAgainstTheRequest);
+  MITK_TEST(PointsAreCoveredOnlyByTheirCurrentMask);
+  MITK_TEST(StaleMasksAreFadedUntilTheyAreCurrentAgain);
   MITK_TEST(SegmentationRecordsBasisAndProvenance);
   MITK_TEST(ManualEditsAreDetected);
   MITK_TEST(ResegmentOverwritesTheMasksThePairOwns);
@@ -492,15 +495,31 @@ public:
     CPPUNIT_ASSERT_THROW(m_Case->MovePoint(lesion, 1, MakePoint(2, 2, 2)), mitk::LongiTrack::InvalidActionException);
   }
 
-  void PlaceAcceptsAPointForNoProposal()
+  void SetPointForNoProposalThenAccept()
   {
     const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 1));
     m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
-    m_Case->Place(lesion, 1, MakePoint(7, 7, 17));
+    CPPUNIT_ASSERT_THROW(m_Case->Accept(lesion, 1), mitk::LongiTrack::InvalidActionException);
 
+    m_Case->MovePoint(lesion, 1, MakePoint(7, 7, 17));
+    CPPUNIT_ASSERT_MESSAGE("setting the point does not accept it", PointState::NoProposal == this->StateOf(lesion, 1));
+    CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 1)->Proposal.has_value());
+
+    m_Case->Accept(lesion, 1);
     CPPUNIT_ASSERT(PointState::Accepted == this->StateOf(lesion, 1));
     CPPUNIT_ASSERT(MakePoint(7, 7, 17) == m_Case->GetEntry(lesion, 1)->Point.value());
-    CPPUNIT_ASSERT_THROW(m_Case->Place(lesion, 1, MakePoint(7, 7, 17)), mitk::LongiTrack::InvalidActionException);
+    CPPUNIT_ASSERT_THROW(m_Case->MovePoint(lesion, 1, MakePoint(7, 7, 17)), mitk::LongiTrack::InvalidActionException);
+  }
+
+  void PropagateKeepsAPointTheUserSet()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 1));
+    m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
+    CPPUNIT_ASSERT_MESSAGE("a lesion without proposal is propagated again", Contains(m_Case->GetPropagationInputs(0), lesion));
+
+    m_Case->MovePoint(lesion, 1, MakePoint(7, 7, 17));
+    m_Case->Prompt(0, MakePoint(4, 4, 4));
+    CPPUNIT_ASSERT_MESSAGE("propagating it again would replace the user's point", !Contains(m_Case->GetPropagationInputs(0), lesion));
   }
 
   void AbsentAndNotAssessableEndTheChain()
@@ -696,7 +715,8 @@ public:
     }
 
     CPPUNIT_ASSERT(m_Case->GetSegmentationRequests(0).empty());
-    CPPUNIT_ASSERT_THROW(m_Case->GetResegmentationRequest(absent, 0), mitk::LongiTrack::InvalidActionException);
+    const auto again = m_Case->GetResegmentationRequest(absent, 0);
+    CPPUNIT_ASSERT_MESSAGE("Re-segment computes the start alone again", !again.FollowupPoint.has_value() && again.SegmentBaseline);
 
     // A continuing lesion's absence leaves its baseline mask to the previous pair.
     const auto continuing = this->PromptAndAccept(0);
@@ -745,6 +765,54 @@ public:
     CPPUNIT_ASSERT(PointState::Proposed == this->StateOf(lesion, 1));
     CPPUNIT_ASSERT_MESSAGE("a reopened chain's start needs its mask with the follow-up as context",
       m_Case->GetEntry(lesion, 0)->MaskStale);
+  }
+
+  void PointsAreCoveredOnlyByTheirCurrentMask()
+  {
+    // Voxel (4,2,3) is world (4,2,3) on TP A and (4,2,13) on TP B.
+    const auto lesion = m_Case->Prompt(0, MakePoint(4, 2, 3));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(4, 2, 13) } });
+    CPPUNIT_ASSERT(!m_Case->IsPointCoveredByMask(lesion, 0));
+
+    m_Case->Accept(lesion, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front(), 4);
+    CPPUNIT_ASSERT(m_Case->IsPointCoveredByMask(lesion, 0));
+    CPPUNIT_ASSERT(m_Case->IsPointCoveredByMask(lesion, 1));
+
+    m_Case->Unlock(lesion, 1);
+    CPPUNIT_ASSERT_MESSAGE("a stale mask covers nothing", !m_Case->IsPointCoveredByMask(lesion, 0));
+    CPPUNIT_ASSERT(!m_Case->IsPointCoveredByMask(lesion, 1));
+
+    m_Case->Accept(lesion, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front(), 6);
+    CPPUNIT_ASSERT_MESSAGE("a mask beside the point does not cover it", !m_Case->IsPointCoveredByMask(lesion, 0));
+
+    const auto outside = m_Case->Prompt(0, MakePoint(40, 2, 3));
+    m_Case->ApplyPropagation(0, { { outside, MakePoint(40, 2, 13) } });
+    m_Case->Accept(outside, 1);
+    this->Segment(*this->FindRequest(m_Case->GetSegmentationRequests(0), outside), 4);
+    CPPUNIT_ASSERT(!m_Case->IsPointCoveredByMask(outside, 0));
+  }
+
+  void StaleMasksAreFadedUntilTheyAreCurrentAgain()
+  {
+    const auto lesion = this->PromptAndAccept(0);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+
+    const auto label = m_Case->GetSegmentation(1)->GetLabel(1);
+    label->SetOpacity(0.8f);
+    m_Case->Unlock(lesion, 1);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.2, label->GetOpacity(), 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.8, m_Case->GetEntry(lesion, 1)->OpacityBeforeStale.value(), 1e-6);
+
+    // Writing the entry again while stale keeps the recorded opacity.
+    m_Case->MovePoint(lesion, 1, MakePoint(4, 5, 4));
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.8, m_Case->GetEntry(lesion, 1)->OpacityBeforeStale.value(), 1e-6);
+
+    m_Case->Accept(lesion, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.8, label->GetOpacity(), 1e-6);
+    CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 1)->OpacityBeforeStale.has_value());
   }
 
   void ApplySegmentationChecksTheMasksAgainstTheRequest()

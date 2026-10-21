@@ -96,6 +96,7 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkLongiTrackSessionTestSuite);
   MITK_TEST(PropagateConvertsThroughTheScanFiles);
+  MITK_TEST(OnlyPropagateAnnouncesItsOutcomes);
   MITK_TEST(QualityMapsToBackendParameters);
   MITK_TEST(SegmentSendsSegmentBaselineAndTransfersMasks);
   MITK_TEST(ChainEndingOnTheFollowupSegmentsTheStartFromItself);
@@ -179,6 +180,21 @@ public:
     const auto entry = this->GetCase()->GetEntry(lesion, 1).value();
     CPPUNIT_ASSERT(PointState::Proposed == entry.State);
     CPPUNIT_ASSERT(MakePoint(4, 5, 13).EuclideanDistanceTo(entry.Proposal.value()) < 1e-3);
+  }
+
+  void OnlyPropagateAnnouncesItsOutcomes()
+  {
+    int announced = 0;
+    QObject::connect(m_Session.get(), &Session::Propagated, [&announced]() { ++announced; });
+
+    const auto lesion = this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    CPPUNIT_ASSERT_EQUAL(1, announced);
+
+    this->GetCase()->Unlock(lesion, 0);
+    this->GetCase()->Accept(lesion, 0);
+    m_Session->Repropagate(lesion);
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    CPPUNIT_ASSERT_MESSAGE("Re-propagate concerns the focused lesion only", 1 == announced);
   }
 
   void QualityMapsToBackendParameters()

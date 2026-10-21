@@ -144,6 +144,10 @@ void QmitkLongiTrackActiveCase::SetFocusedLesion(const std::optional<mitk::Longi
 
   m_FocusedLesion = lesion;
   m_PointSets->SetFocusedLesion(lesion);
+
+  if (lesion.has_value())
+    mitk::LongiTrack::ActivateLesionLabels(*m_Session->GetCase(), *lesion);
+
   this->JumpToFocusedLesion();
 
   emit FocusChanged();

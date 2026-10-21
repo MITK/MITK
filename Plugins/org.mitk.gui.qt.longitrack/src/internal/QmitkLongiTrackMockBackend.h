@@ -25,7 +25,7 @@ found in the LICENSE file.
  * Its results are random but plausible:
  * - Propagation carries each point through the world coordinates of the two
  *   scans and adds noise (sigma 2 mm per axis). One point in ten gets no
- *   proposal, so that Place can be tried.
+ *   proposal, so that setting a point by hand can be tried.
  * - Each mask is a sphere around its point, with a radius drawn from 3 to
  *   12 mm for every mask, so volumes change between timepoints.
  *

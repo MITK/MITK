@@ -52,7 +52,8 @@ namespace mitk
    * - float: FloatProperty
    * - double: DoubleProperty
    * - map::core::String: StringProperty
-   * - itk::Array<double>: DoubleVectorProperty
+   * - itk::Array<double> and itk::OptimizerParameters<double> (e.g. TransformParameters):
+   *   DoubleVectorProperty
    *
    * MITK has no 64 bit integer properties, so long and unsigned long values are
    * range-checked against the property they map onto.

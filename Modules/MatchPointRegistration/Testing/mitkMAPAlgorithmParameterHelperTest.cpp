@@ -14,6 +14,7 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 
 #include <mitkMAPAlgorithmParameterHelper.h>
+#include <mitkMultiModalRigidDefaultRegistrationAlgorithm.h>
 #include <mitkProperties.h>
 #include <mitkStringProperty.h>
 #include <mitkVectorProperty.h>
@@ -129,6 +130,7 @@ class mitkMAPAlgorithmParameterHelperTestSuite : public mitk::TestFixture
   MITK_TEST(ConvertJson_TypedFormWithWrongType);
   MITK_TEST(ConvertJson_WrongJsonType);
   MITK_TEST(ConvertJson_OutOfRange);
+  MITK_TEST(TransformParameters_ReadAndSet);
   CPPUNIT_TEST_SUITE_END();
 
   TestParameterAlgorithm m_Algorithm;
@@ -332,6 +334,28 @@ public:
     CPPUNIT_ASSERT_THROW(this->FromJson("Offset", static_cast<std::int64_t>(std::numeric_limits<int>::max()) + 1),
                          mitk::MAPAlgorithmParameterException);
     CPPUNIT_ASSERT_THROW(this->FromJson("Factor", 1e300), mitk::MAPAlgorithmParameterException);
+  }
+
+  void TransformParameters_ReadAndSet()
+  {
+    // The transform parameters of ITK based algorithms are itk::OptimizerParameters, which
+    // derive from itk::Array but are a type of their own.
+    using RigidAlgorithmType =
+      mitk::MultiModalRigidDefaultRegistrationAlgorithm<::map::core::discrete::Elements<3>::InternalImageType>;
+    namespace ParameterHelper = mitk::MAPAlgorithmParameterHelper;
+
+    auto algorithm = RigidAlgorithmType::New();
+    const auto info = ParameterHelper::GetParameterInfo(*algorithm, "TransformParameters");
+
+    CPPUNIT_ASSERT(ParameterHelper::ParameterType::DoubleArray == ParameterHelper::GetParameterType(*info));
+
+    const auto initial = ParameterHelper::GetParameterValue(*algorithm, *info);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(6), As<mitk::DoubleVectorProperty>(initial)->GetValue().size());
+
+    const std::vector<double> parameters = { 0.1, 0.0, -0.2, 1.0, 2.0, 3.0 };
+    ParameterHelper::SetParameterValue(*algorithm, *info, *mitk::DoubleVectorProperty::New(parameters));
+
+    CPPUNIT_ASSERT(parameters == As<mitk::DoubleVectorProperty>(ParameterHelper::GetParameterValue(*algorithm, *info))->GetValue());
   }
 };
 

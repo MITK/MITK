@@ -20,6 +20,7 @@ found in the LICENSE file.
 #include <mapMetaPropertyAccessor.h>
 
 #include <itkArray.h>
+#include <itkOptimizerParameters.h>
 
 #include <nlohmann/json.hpp>
 
@@ -35,6 +36,21 @@ namespace
   using mitk::MAPAlgorithmParameterHelper::ParameterType;
 
   using DoubleArrayType = ::itk::Array<double>;
+  /** The transform parameters of ITK based algorithms; derives from DoubleArrayType but is a type of its own. */
+  using OptimizerParametersType = ::itk::OptimizerParameters<double>;
+
+  bool IsOptimizerParameters(const ParameterInfoType& info)
+  {
+    return info.getTypeInfo() == typeid(OptimizerParametersType);
+  }
+
+  template <typename TArray>
+  TArray MakeArray(const std::vector<double>& numbers)
+  {
+    TArray array(static_cast<typename TArray::SizeValueType>(numbers.size()));
+    std::copy(numbers.begin(), numbers.end(), array.begin());
+    return array;
+  }
 
   std::string GetPropertyClassName(ParameterType type)
   {
@@ -226,7 +242,7 @@ std::optional<mitk::MAPAlgorithmParameterHelper::ParameterType> mitk::MAPAlgorit
     return ParameterType::Double;
   if (typeInfo == typeid(::map::core::String))
     return ParameterType::String;
-  if (typeInfo == typeid(DoubleArrayType))
+  if (typeInfo == typeid(DoubleArrayType) || typeInfo == typeid(OptimizerParametersType))
     return ParameterType::DoubleArray;
 
   return std::nullopt;
@@ -284,7 +300,8 @@ mitk::BaseProperty::Pointer mitk::MAPAlgorithmParameterHelper::GetParameterValue
       return StringProperty::New(UnwrapValue<::map::core::String>(info, metaProperty)).GetPointer();
     case ParameterType::DoubleArray:
     {
-      const auto array = UnwrapValue<DoubleArrayType>(info, metaProperty);
+      const auto array = IsOptimizerParameters(info) ? DoubleArrayType(UnwrapValue<OptimizerParametersType>(info, metaProperty))
+                                                     : UnwrapValue<DoubleArrayType>(info, metaProperty);
       return DoubleVectorProperty::New(std::vector<double>(array.begin(), array.end())).GetPointer();
     }
   }
@@ -334,9 +351,9 @@ void mitk::MAPAlgorithmParameterHelper::SetParameterValue(AlgorithmType& algorit
     case ParameterType::DoubleArray:
     {
       const auto& numbers = CastProperty<DoubleVectorProperty>(info, type, value).GetValue();
-      DoubleArrayType array(static_cast<DoubleArrayType::SizeValueType>(numbers.size()));
-      std::copy(numbers.begin(), numbers.end(), array.begin());
-      metaProperty = Wrap(array);
+      // MatchPoint unwraps a meta property by the exact type the parameter declares.
+      metaProperty = IsOptimizerParameters(info) ? Wrap(MakeArray<OptimizerParametersType>(numbers))
+                                                 : Wrap(MakeArray<DoubleArrayType>(numbers));
       break;
     }
   }

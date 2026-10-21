@@ -12,6 +12,12 @@ found in the LICENSE file.
 
 #include <mitkMAPRegistrationWrapperIO.h>
 
+#include <mitkCoreServices.h>
+#include <mitkIPropertyDescriptions.h>
+#include <mitkIPropertyPersistence.h>
+#include <mitkMatchPointPropertyTags.h>
+#include <mitkPropertyKeyPath.h>
+
 #include <usModuleActivator.h>
 #include <usModuleContext.h>
 
@@ -28,6 +34,7 @@ public:
   void Load(us::ModuleContext* ) override
   {
     m_MAPRegistrationWrapperIO = new MAPRegistrationWrapperIO();
+    RegisterAlgorithmParameterPersistence();
   }
 
   void Unload(us::ModuleContext* ) override
@@ -36,6 +43,27 @@ public:
   }
 
 private:
+
+  /** The run parameters stored on registrations keep their property type in files. */
+  static void RegisterAlgorithmParameterPersistence()
+  {
+    const auto path = PropertyNameToPropertyKeyPath(Prop_RegAlgParameters).AddAnyElement();
+    const auto nameRegEx = PropertyKeyPathToPropertyRegEx(path);
+
+    auto info = PropertyPersistenceInfo::New();
+    info->UseRegEx(nameRegEx, PropertyKeyPathToPersistenceNameTemplate(path),
+      PropertyKeyPathToPersistenceKeyRegEx(path), PropertyKeyPathToPersistenceKeyTemplate(path));
+    info->SetSerializationFunction([](const BaseProperty* property)
+      { return ConvertPropertyToSelfContainedJson(property).dump(); });
+    info->SetDeserializationFunction([](const std::string& value)
+      { return ConvertPropertyFromSelfContainedJson(nlohmann::json::parse(value)); });
+
+    CoreServicePointer<IPropertyPersistence> persistence(CoreServices::GetPropertyPersistence());
+    persistence->AddInfo(info);
+
+    CoreServicePointer<IPropertyDescriptions> descriptions(CoreServices::GetPropertyDescriptions());
+    descriptions->AddDescriptionRegEx(nameRegEx, "Value of a parameter of the algorithm run that determined the registration.");
+  }
 
   mitk::MAPRegistrationWrapperIO* m_MAPRegistrationWrapperIO;
 };

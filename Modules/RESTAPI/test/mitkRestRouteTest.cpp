@@ -270,6 +270,7 @@ class mitkRestRouteTestSuite : public mitk::TestFixture
   MITK_TEST(TokenSurvivesRestartOfTheServer);
   MITK_TEST(SecondStartKeepsTheRunningConfiguration);
   MITK_TEST(JobsCanBeCanceled);
+  MITK_TEST(JobIdsComeFromTasks);
   MITK_TEST(StopEndsWaitsForJobs);
   MITK_TEST(InterruptionEndsOnlyTheWaitsOfItsRequests);
   MITK_TEST(StopEndsCallsThatWaitForTheDispatchThread);
@@ -890,6 +891,26 @@ public:
     CPPUNIT_ASSERT_EQUAL(409, again.Status);
     CPPUNIT_ASSERT_EQUAL(409, refused.Status);
     CPPUNIT_ASSERT(!stubborn->HasEnded());
+  }
+
+  void JobIdsComeFromTasks()
+  {
+    mitk::RestServer server;
+    server.SetConfig(MakeConfig());
+
+    const auto fromTask = server.CreateJob("Register 'MR' onto 'CT'", 17);
+    const auto withoutTask = server.CreateJob("Register 'MR' onto 'CT'", 0);
+
+    CPPUNIT_ASSERT_EQUAL(std::string("17"), fromTask->GetId());
+    CPPUNIT_ASSERT(withoutTask->GetId().starts_with("job_"));
+    CPPUNIT_ASSERT_THROW(server.CreateJob("Another job of the same task", 17), mitk::Exception);
+
+    CPPUNIT_ASSERT(server.Start());
+    const auto found = server.HandleRequest(MakeRequest("GET", "/api/v1/jobs/17"));
+    server.Stop();
+
+    CPPUNIT_ASSERT_EQUAL(200, found.Status);
+    CPPUNIT_ASSERT_EQUAL(std::string("17"), nlohmann::json::parse(found.Body)["data"]["id"].get<std::string>());
   }
 
   void StopEndsWaitsForJobs()

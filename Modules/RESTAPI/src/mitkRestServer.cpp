@@ -854,12 +854,36 @@ RestResponse RestServer::HandleRequest(RestRequest request)
 
 std::shared_ptr<RestJob> RestServer::CreateJob(const std::string& description)
 {
+  return this->CreateJob(description, 0);
+}
+
+std::shared_ptr<RestJob> RestServer::CreateJob(const std::string& description, ProgressTaskId taskId)
+{
   // Ended jobs beyond this many are forgotten, oldest first.
   constexpr std::size_t MaxEndedJobs = 100;
 
   std::lock_guard<std::mutex> lock(m_JobMutex);
 
-  auto job = std::make_shared<RestJob>("job_" + std::to_string(m_NextJobNumber++), description);
+  // A job and its task are one unit of work under one id. Task ids are decimal digits only and
+  // "job_N" never is, so the two kinds of ids cannot clash.
+  std::string id;
+
+  if (0 != taskId)
+  {
+    id = std::to_string(taskId);
+
+    if (m_Jobs.end() != std::find_if(m_Jobs.begin(), m_Jobs.end(),
+      [&id](const std::shared_ptr<RestJob>& item) { return item->GetId() == id; }))
+    {
+      mitkThrow() << "Cannot create a job for progress task " << id << ". There is a job of that task already.";
+    }
+  }
+  else
+  {
+    id = "job_" + std::to_string(m_NextJobNumber++);
+  }
+
+  auto job = std::make_shared<RestJob>(id, description);
   m_Jobs.push_back(job);
 
   job->SetWaitsInterrupted(m_StopGate->IsStopping());

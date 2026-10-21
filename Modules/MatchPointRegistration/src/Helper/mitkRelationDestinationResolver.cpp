@@ -20,7 +20,6 @@ found in the LICENSE file.
 
 #include <algorithm>
 #include <array>
-#include <regex>
 
 namespace
 {
@@ -38,12 +37,6 @@ namespace
   {
     const auto prop = provider->GetConstProperty(key);
     return prop.IsNotNull() ? prop->GetValueAsString() : std::string();
-  }
-
-  std::string GetRelationScopedValue(const mitk::IPropertyProvider* provider, const std::string& instanceID, const std::string& name)
-  {
-    return GetStringValue(provider, mitk::PropertyKeyPathToPropertyName(
-      mitk::PropertyRelationRuleBase::GetRootKeyPath().AddElement(instanceID).AddElement(name)));
   }
 
   void AddUIDs(const mitk::BaseProperty* prop, std::vector<std::string>& uids)
@@ -68,61 +61,33 @@ namespace
     }
   }
 
-  std::string FindInstanceID(const mitk::IPropertyProvider* source, const std::string& relationUID)
+  /** Whether the path is the one of the referenced SOP Instance UIDs of a Source Image Sequence item. */
+  bool IsReferencedSOPInstanceUIDPath(const mitk::PropertyKeyPath& path)
   {
-    const std::regex regEx(mitk::PropertyKeyPathToPropertyRegEx(mitk::PropertyRelationRuleBase::GetRIIRelationUIDPropertyKeyPath()));
-
-    for (const auto& key : source->GetPropertyKeys())
-    {
-      std::smatch match;
-      if (std::regex_match(key, match, regEx) && match.size() > 1 && GetStringValue(source, key) == relationUID)
-        return match[1];
-    }
-
-    return {};
+    return 5 == path.GetSize() && "DICOM" == path.GetNode(0).name && "0008" == path.GetNode(1).name
+      && "2112" == path.GetNode(2).name && "0008" == path.GetNode(3).name && "1155" == path.GetNode(4).name;
   }
 
-  mitk::RelationReference ReadReference(const mitk::IPropertyProvider* source, const std::string& relationUID)
+  mitk::RelationReference ReadReference(const mitk::PropertyRelationRuleBase& rule, const mitk::IPropertyProvider* source,
+    const std::string& relationUID)
   {
     mitk::RelationReference reference;
 
-    const std::string legacyPrefix = mitk::RegistrationLegacyRelationUIDPrefix;
-    if (relationUID.starts_with(legacyPrefix))
+    // The legacy layer of the registration relation rules is the one property holding the data.UID.
+    const bool isLegacy = relationUID.starts_with(mitk::RegistrationLegacyRelationUIDPrefix);
+    const auto destinationUIDName = mitk::PropertyRelationRuleBase::GetRIIDestinationUIDPropertyKeyPath().GetLastNode().name;
+
+    for (const auto& path : rule.GetRelationPropertyPaths(source, relationUID, mitk::PropertyRelationRuleBase::RelationType::Complete))
     {
-      reference.dataUID = GetStringValue(source, relationUID.substr(legacyPrefix.size()));
-      return reference;
-    }
+      const auto name = mitk::PropertyKeyPathToPropertyName(path);
+      const auto& leaf = path.GetLastNode().name;
 
-    // SourceImageRelationRule names a relation found only on the DICOM data layer by the
-    // property that holds the referenced SOP Instance UIDs.
-    if (relationUID.starts_with("DICOM."))
-    {
-      AddUIDs(source->GetConstProperty(relationUID), reference.sopInstanceUIDs);
-      return reference;
-    }
-
-    const auto instanceID = FindInstanceID(source, relationUID);
-    if (instanceID.empty())
-      return reference;
-
-    reference.dataUID = GetStringValue(source, mitk::PropertyKeyPathToPropertyName(
-      mitk::PropertyRelationRuleBase::GetRIIDestinationUIDPropertyKeyPath(instanceID)));
-    reference.seriesInstanceUID = GetRelationScopedValue(source, instanceID, mitk::RelationPropSourceSeriesInstanceUID);
-
-    const auto itemIndex = GetRelationScopedValue(source, instanceID, "SourceImageSequenceItem");
-    if (!itemIndex.empty())
-    {
-      try
-      {
-        mitk::PropertyKeyPath sopInstanceUIDsPath;
-        sopInstanceUIDsPath.AddElement("DICOM").AddElement("0008").AddSelection("2112", std::stoull(itemIndex))
-          .AddElement("0008").AddElement("1155");
-        AddUIDs(source->GetConstProperty(mitk::PropertyKeyPathToPropertyName(sopInstanceUIDsPath)), reference.sopInstanceUIDs);
-      }
-      catch (const std::exception& e)
-      {
-        MITK_WARN << "Malformed Source Image Sequence item index \"" << itemIndex << "\" of relation " << relationUID << ": " << e.what();
-      }
+      if (isLegacy || leaf == destinationUIDName)
+        reference.dataUID = GetStringValue(source, name);
+      else if (leaf == mitk::RelationPropSourceSeriesInstanceUID)
+        reference.seriesInstanceUID = GetStringValue(source, name);
+      else if (IsReferencedSOPInstanceUIDPath(path))
+        AddUIDs(source->GetConstProperty(name), reference.sopInstanceUIDs);
     }
 
     return reference;
@@ -149,7 +114,7 @@ mitk::RelationDestination mitk::ResolveRelationDestination(const PropertyRelatio
   if (relationUIDs.empty())
     return result;
 
-  result.reference = ReadReference(propertySource, relationUIDs.front());
+  result.reference = ReadReference(rule, propertySource, relationUIDs.front());
 
   std::vector<std::pair<DataNode::Pointer, RelationLayer>> matches;
   const std::string legacyPrefix = RegistrationLegacyRelationUIDPrefix;

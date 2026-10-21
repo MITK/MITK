@@ -15,12 +15,24 @@ found in the LICENSE file.
 #include "MatchPointBrowserPreferencesPage.h"
 
 #include <mitkMAPAlgorithmCatalog.h>
+#include <mitkMatchPointCoreHelperPluginConfig.h>
 
 #include <QmitkIconTheme.h>
 #include <QmitkNodeDescriptorManager.h>
 #include <mitkNodePredicateDataType.h>
 
 #include <usModuleInitialization.h>
+
+#if MITK_HAS_RESTAPI
+#include "QmitkRegistrationRestRoutes.h"
+
+#include <mitkIRestServerService.h>
+#include <mitkLog.h>
+
+#include <usModule.h>
+#include <usModuleContext.h>
+#include <usModuleRegistry.h>
+#endif
 
 US_INITIALIZE_MODULE
 
@@ -54,11 +66,43 @@ void org_mitk_matchpoint_core_helper_Activator::start(ctkPluginContext* context)
     manager->AddDescriptor(desc);
 
     m_AlgorithmCatalog = std::make_unique<mitk::MAPAlgorithmCatalog>();
+
+#if MITK_HAS_RESTAPI
+    // The REST server loads with the application's modules, before any plugin.
+    auto* mitkContext = us::ModuleRegistry::GetModule(1)->GetModuleContext();
+    const auto reference = mitkContext->GetServiceReference<mitk::IRestServerService>();
+    m_RestServer = reference ? mitkContext->GetService(reference) : nullptr;
+
+    if (m_RestServer != nullptr)
+    {
+      try
+      {
+        for (const auto& route : CreateRegistrationRoutes(m_RestServer))
+          m_RestRoutes.push_back(m_RestServer->AddRoute(route));
+      }
+      catch (const mitk::Exception& e)
+      {
+        MITK_ERROR << "Cannot offer the registration REST endpoints: " << e.GetDescription();
+      }
+    }
+#endif
 }
 
 void org_mitk_matchpoint_core_helper_Activator::stop(ctkPluginContext* context)
 {
     Q_UNUSED(context)
+
+#if MITK_HAS_RESTAPI
+    // The routes use the catalogue, so they go first.
+    if (m_RestServer != nullptr)
+    {
+      for (const auto id : m_RestRoutes)
+        m_RestServer->RemoveRoute(id);
+    }
+
+    m_RestRoutes.clear();
+    m_RestServer = nullptr;
+#endif
 
     m_AlgorithmCatalog.reset();
 

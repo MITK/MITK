@@ -15,11 +15,14 @@ found in the LICENSE file.
 
 #include <berryAbstractUICTKPlugin.h>
 
+#include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace mitk
 {
   class MAPAlgorithmCatalog;
+  struct IRestServerService;
 }
 
 class org_mitk_matchpoint_core_helper_Activator :
@@ -47,6 +50,10 @@ public:
 private:
 
     std::unique_ptr<mitk::MAPAlgorithmCatalog> m_AlgorithmCatalog;
+
+    /** \brief The server that offers the plugin's REST endpoints, if there is one. */
+    mitk::IRestServerService* m_RestServer = nullptr;
+    std::vector<std::uint64_t> m_RestRoutes;
 
     static ctkPluginContext* m_Context;
     static org_mitk_matchpoint_core_helper_Activator* m_Instance;

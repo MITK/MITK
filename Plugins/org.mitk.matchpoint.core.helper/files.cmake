@@ -12,6 +12,10 @@ set(INTERNAL_CPP_FILES
   QmitkFileListWidget.cpp
 )
 
+if(MITK_HAS_RESTAPI)
+  list(APPEND INTERNAL_CPP_FILES QmitkRegistrationRestRoutes.cpp)
+endif()
+
 set(UI_FILES
   src/internal/QmitkPathListWidget.ui
 )

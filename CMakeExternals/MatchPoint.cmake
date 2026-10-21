@@ -29,7 +29,7 @@ if(MITK_USE_MatchPoint)
     else()
       set(download_step
           GIT_REPOSITORY https://github.com/MIC-DKFZ/MatchPoint.git
-          GIT_TAG d02f5fbe4a06ac70722055c869d257437ecfaa4f # 2026-06-11
+          GIT_TAG d7612a82e85eb2f22c7bef586292a8290a546815 # 2026-10-20
          )
     endif()
 

@@ -192,6 +192,7 @@ class mitkPropertyRelationRuleBaseTestSuite : public mitk::TestFixture
   MITK_TEST(Disconnect);
   MITK_TEST(Disconnect_partial_ID);
   MITK_TEST(Disconnect_partial_Data);
+  MITK_TEST(Disconnect_keepsInstancesSharingThePrefix);
   MITK_TEST(Connect_abstract);
   MITK_TEST(Disconnect_abstract);
   MITK_TEST(GetRIIPropertyKeyPath);
@@ -1149,6 +1150,23 @@ public:
     path = mitk::PropertyRelationRuleBase::GetRIIDestinationUIDPropertyKeyPath("1");
     referencePath = { "MITK", "Relations", "1", "destinationUID" };
     CPPUNIT_ASSERT(referencePath == path);
+  }
+
+  void Disconnect_keepsInstancesSharingThePrefix()
+  {
+    auto source = mitk::DataNode::New();
+    source->AddProperty("MITK.Relations.1.relationUID", mitk::StringProperty::New("uid_instance1"));
+    source->AddProperty("MITK.Relations.1.destinationUID", mitk::StringProperty::New(dest_1_data->GetUID()));
+    source->AddProperty("MITK.Relations.1.ruleID", mitk::StringProperty::New(rule->GetRuleID()));
+    source->AddProperty("MITK.Relations.10.relationUID", mitk::StringProperty::New("uid_instance10"));
+    source->AddProperty("MITK.Relations.10.destinationUID", mitk::StringProperty::New(dest_2_data->GetUID()));
+    source->AddProperty("MITK.Relations.10.ruleID", mitk::StringProperty::New(rule->GetRuleID()));
+
+    rule->Disconnect(source, "uid_instance1");
+
+    CPPUNIT_ASSERT(!rule->HasRelation(source, dest_1));
+    CPPUNIT_ASSERT(rule->HasRelation(source, dest_2, mitk::PropertyRelationRuleBase::RelationType::ID));
+    CPPUNIT_ASSERT(this->hasRelationProperties(source, "10"));
   }
 
   static std::vector<std::string> SortedNames(const std::vector<mitk::PropertyKeyPath>& paths)

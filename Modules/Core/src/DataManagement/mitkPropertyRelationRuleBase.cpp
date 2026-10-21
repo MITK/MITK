@@ -585,7 +585,8 @@ void mitk::PropertyRelationRuleBase::Disconnect(IPropertyOwner *source, Relation
   auto instanceID = this->GetInstanceIDByRelationUID(source, relationUID);
   if ((layer == RelationType::ID || layer == RelationType::Complete) && instanceID != NULL_INSTANCE_ID())
   {
-    auto instancePrefix = PropertyKeyPathToPropertyName(GetRootKeyPath().AddElement(instanceID));
+    // With the dot, instance 1 does not match the properties of instance 10.
+    const auto instancePrefix = PropertyKeyPathToPropertyName(GetRootKeyPath().AddElement(instanceID)) + ".";
 
     //workaround until T24729 is done. You can use directly source->GetPropertyKeys again, when fixed.
     const auto keys = GetPropertyKeys(source);
@@ -594,7 +595,7 @@ void mitk::PropertyRelationRuleBase::Disconnect(IPropertyOwner *source, Relation
 
     for (const auto &key : keys)
     {
-      if (key.find(instancePrefix) == 0)
+      if (key.starts_with(instancePrefix))
       {
         source->RemoveProperty(key);
       }

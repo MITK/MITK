@@ -221,6 +221,15 @@ mitk::RestResponse mitk::RestResponse::FromData(const nlohmann::json& data, int 
   return response;
 }
 
+mitk::RestResponse mitk::RestResponse::FromDataWithMeta(const nlohmann::json& data, const nlohmann::json& meta, int status)
+{
+  RestResponse response;
+  response.Status = status;
+  response.ContentType = "application/json";
+  response.Body = nlohmann::json{ { "data", data }, { "meta", meta } }.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+  return response;
+}
+
 mitk::RestResponse mitk::RestResponse::FromError(const nlohmann::json& error)
 {
   RestResponse response;

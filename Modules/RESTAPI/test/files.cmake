@@ -12,6 +12,7 @@ set(MODULE_TESTS
   mitkRenderWindowBridgeTest.cpp
   mitkRestRenderingTest.cpp
   mitkRestRouteTest.cpp
+  mitkRestPaginationTest.cpp
   mitkRestTimeTest.cpp
   mitkRestWorkbenchTest.cpp
 )

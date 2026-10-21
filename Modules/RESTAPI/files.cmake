@@ -4,6 +4,7 @@ set(H_FILES
   include/mitkRestGuiThread.h
   include/mitkRestHelpers.h
   include/mitkRestJob.h
+  include/mitkRestPagination.h
   include/mitkRestPoints.h
   include/mitkRestRendering.h
   include/mitkRestRoute.h
@@ -16,6 +17,7 @@ set(CPP_FILES
   mitkIRestServerService.cpp
   mitkRestHelpers.cpp
   mitkRestJob.cpp
+  mitkRestPagination.cpp
   mitkRestPoints.cpp
   mitkRestRendering.cpp
   mitkRestRoute.cpp

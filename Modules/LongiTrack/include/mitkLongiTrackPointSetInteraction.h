@@ -38,7 +38,8 @@ namespace mitk::LongiTrack
    *   except those a current mask covers, because the mask then shows the
    *   lesion;
    * - the editable set (cyan): Proposed points, points the user set for a
-   *   NoProposal entry, and unlocked Prompted points, which can be dragged.
+   *   NoProposal entry, unlocked Prompted points, and Accepted points under
+   *   review (see Case::IsUnderReview()), which can be dragged.
    *
    * A point's id is its lesion's number, and every point reads "L<n>". The
    * focused lesion's point is selected. Points are never removed by

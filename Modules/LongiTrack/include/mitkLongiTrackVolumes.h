@@ -76,6 +76,14 @@ namespace mitk::LongiTrack
     /** \brief Matches the generators to the case's timepoints. Called on every change of the case. */
     void Update();
 
+    /** \brief The statistics nodes in the data storage of every timepoint's image and segmentation, finished or not.
+     *
+     * The computations add them as helper objects, and the Image Statistics
+     * view finds the same ones. They go with the case's segmentations, which
+     * are their masks.
+     */
+    std::vector<DataNode*> GetResultNodes() const;
+
   signals:
     /** \brief A result arrived or a computation failed. */
     void Changed();

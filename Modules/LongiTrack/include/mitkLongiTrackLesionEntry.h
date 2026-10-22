@@ -45,6 +45,9 @@ namespace mitk::LongiTrack
     /** The backend's proposal in world coordinates. */
     std::optional<Point3D> Proposal;
 
+    /** The backend clipped the proposal to the follow-up's volume, so the lesion probably lies outside the scan. */
+    bool ProposalOutOfBounds = false;
+
     /** An earlier point of the lesion changed since this point was confirmed or proposed. */
     bool PointStale = false;
 
@@ -64,6 +67,9 @@ namespace mitk::LongiTrack
 
     /** Absent or NotAssessable: no later timepoint follows. */
     bool EndsChain() const;
+
+    /** Proposed, and the point is still the backend's proposal clipped to the follow-up's volume. */
+    bool IsClippedProposal() const;
   };
 
   /** \brief Provenance of a lesion's mask beyond what DICOM SEG records. */

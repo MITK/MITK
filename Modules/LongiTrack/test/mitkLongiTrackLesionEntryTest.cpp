@@ -67,6 +67,7 @@ public:
     entry.State = mitk::LongiTrack::PointState::Proposed;
     entry.Point = MakePoint(1.25, -2.5, 3.0000001);
     entry.Proposal = MakePoint(1.0, -2.0, 3.0);
+    entry.ProposalOutOfBounds = true;
     entry.PointStale = true;
     entry.MaskStale = true;
     entry.Unlocked = false;
@@ -94,6 +95,7 @@ public:
     CPPUNIT_ASSERT(mitk::LongiTrack::PointState::Proposed == read.State);
     CPPUNIT_ASSERT(entry.Point.value() == read.Point.value());
     CPPUNIT_ASSERT(entry.Proposal.value() == read.Proposal.value());
+    CPPUNIT_ASSERT(read.ProposalOutOfBounds);
     CPPUNIT_ASSERT(read.PointStale);
     CPPUNIT_ASSERT(read.MaskStale);
     CPPUNIT_ASSERT(!read.Unlocked);

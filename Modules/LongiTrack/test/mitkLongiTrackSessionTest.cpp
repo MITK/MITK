@@ -96,6 +96,7 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkLongiTrackSessionTestSuite);
   MITK_TEST(PropagateConvertsThroughTheScanFiles);
+  MITK_TEST(PropagateKeepsAClippedProposal);
   MITK_TEST(OnlyPropagateAnnouncesItsOutcomes);
   MITK_TEST(QualityMapsToBackendParameters);
   MITK_TEST(SegmentSendsSegmentBaselineAndTransfersMasks);
@@ -180,6 +181,16 @@ public:
     const auto entry = this->GetCase()->GetEntry(lesion, 1).value();
     CPPUNIT_ASSERT(PointState::Proposed == entry.State);
     CPPUNIT_ASSERT(MakePoint(4, 5, 13).EuclideanDistanceTo(entry.Proposal.value()) < 1e-3);
+  }
+
+  void PropagateKeepsAClippedProposal()
+  {
+    m_Backend->OutOfBoundsFor = [](const mitk::LongiTrack::ScanIndex&) { return true; };
+    const auto lesion = this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    CPPUNIT_ASSERT(this->GetCase()->GetEntry(lesion, 1)->ProposalOutOfBounds);
   }
 
   void OnlyPropagateAnnouncesItsOutcomes()

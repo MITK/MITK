@@ -291,7 +291,11 @@ std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::OpenFile(DataSto
     storage->Add(taskListNode);
     added.push_back(taskListNode);
 
-    return Open(storage, taskListNode);
+    auto aCase = Open(storage, taskListNode);
+    for (const auto& imageNode : aCase->m_ImageNodes)
+      aCase->m_LoadedImages.insert(imageNode);
+
+    return aCase;
   }
   catch (...)
   {
@@ -411,6 +415,20 @@ std::vector<mitk::DataNode*> mitk::LongiTrack::Case::GetNodes() const
     nodes.push_back(m_SegmentationNodes[timepoint]);
   }
 
+  return nodes;
+}
+
+std::vector<mitk::DataNode*> mitk::LongiTrack::Case::GetOwnNodes() const
+{
+  std::vector<DataNode*> nodes(m_SegmentationNodes.begin(), m_SegmentationNodes.end());
+
+  for (const auto& imageNode : m_ImageNodes)
+  {
+    if (m_LoadedImages.count(imageNode) > 0)
+      nodes.push_back(imageNode);
+  }
+
+  nodes.push_back(m_TaskListNode);
   return nodes;
 }
 
@@ -879,6 +897,7 @@ void mitk::LongiTrack::Case::ApplyPropagation(std::size_t pair, const std::vecto
     auto followup = this->GetEntry(outcome.Lesion, pair + 1).value_or(LesionEntry{});
     followup.State = outcome.Proposal.has_value() ? PointState::Proposed : PointState::NoProposal;
     followup.Proposal = outcome.Proposal;
+    followup.ProposalOutOfBounds = outcome.Proposal.has_value() && outcome.OutOfBounds;
     followup.Point = outcome.Proposal;
     followup.PointStale = false;
 
@@ -889,6 +908,18 @@ void mitk::LongiTrack::Case::ApplyPropagation(std::size_t pair, const std::vecto
   }
 
   emit Changed();
+}
+
+bool mitk::LongiTrack::Case::IsUnderReview(const LesionUID& lesion, std::size_t timepoint) const
+{
+  if (0 == timepoint)
+    return false;
+
+  const auto entry = this->GetEntry(lesion, timepoint);
+  const auto previous = this->GetEntry(lesion, timepoint - 1);
+
+  return entry.has_value() && previous.has_value() && entry->PointStale &&
+    (PointState::Accepted == entry->State || entry->EndsChain()) && previous->IsConfirmed();
 }
 
 void mitk::LongiTrack::Case::Accept(const LesionUID& lesion, std::size_t timepoint)
@@ -905,9 +936,15 @@ void mitk::LongiTrack::Case::Accept(const LesionUID& lesion, std::size_t timepoi
   {
     entry.Unlocked = false;
   }
+  else if (PointState::Accepted == entry.State && this->IsUnderReview(lesion, timepoint))
+  {
+    // Kept: the point still fits the moved start. Its mask stays stale.
+    entry.PointStale = false;
+  }
   else
   {
-    mitkThrowException(InvalidActionException) << "Only a Proposed point, a point set for a NoProposal entry or an unlocked Prompted point can be accepted.";
+    mitkThrowException(InvalidActionException) << "Only a Proposed point, a point set for a NoProposal entry, an unlocked Prompted point "
+      "or an Accepted point under review can be accepted.";
   }
 
   this->SetEntry(lesion, timepoint, entry);
@@ -918,14 +955,31 @@ void mitk::LongiTrack::Case::MovePoint(const LesionUID& lesion, std::size_t time
 {
   this->EnsureNotBusy();
   auto entry = this->GetExistingEntry(lesion, timepoint);
+  const bool underReview = this->IsUnderReview(lesion, timepoint);
 
   const bool movable = PointState::Proposed == entry.State || PointState::NoProposal == entry.State ||
-    (PointState::Prompted == entry.State && entry.Unlocked);
+    (PointState::Prompted == entry.State && entry.Unlocked) || underReview;
   if (!movable)
-    mitkThrowException(InvalidActionException) << "Only a Proposed, a NoProposal or an unlocked Prompted point can be moved.";
+    mitkThrowException(InvalidActionException) << "Only a Proposed, a NoProposal, an unlocked Prompted point or a decision under review can be moved.";
+
+  if (underReview)
+  {
+    // The decision reopens and waits for Accept, as after Unlock or Un-skip.
+    if (entry.EndsChain())
+      entry.State = entry.Proposal.has_value() ? PointState::Proposed : PointState::NoProposal;
+    else
+      entry.State = PointState::Proposed;
+
+    entry.MaskStale = entry.Basis.has_value();
+    entry.PointStale = false;
+  }
 
   entry.Point = point;
   this->SetEntry(lesion, timepoint, entry);
+
+  if (underReview)
+    this->MarkStartMaskStaleIfComputedAlone(lesion, timepoint);
+
   emit Changed();
 }
 
@@ -944,17 +998,19 @@ void mitk::LongiTrack::Case::EndChain(const LesionUID& lesion, std::size_t timep
   this->EnsureNotBusy();
   auto entry = this->GetExistingEntry(lesion, timepoint);
 
-  if (PointState::Proposed != entry.State && PointState::NoProposal != entry.State)
-    mitkThrowException(InvalidActionException) << "Only a Proposed or NoProposal entry can end a chain.";
+  if (PointState::Proposed != entry.State && PointState::NoProposal != entry.State && !this->IsUnderReview(lesion, timepoint))
+    mitkThrowException(InvalidActionException) << "Only a Proposed or NoProposal entry, or a decision under review, can end a chain.";
 
   const auto number = static_cast<Label::PixelType>(this->GetLesionNumber(lesion));
 
   // Absent means volume 0 and NotAssessable no volume, so a mask left from
-  // before an Unlock must not survive as a stale volume.
+  // before an Unlock must not survive as a stale volume. Deciding is the
+  // check a stale point asks for.
   entry.State = state;
   entry.Point.reset();
   entry.Basis.reset();
   entry.MaskStale = false;
+  entry.PointStale = false;
   this->SetEntry(lesion, timepoint, entry);
   this->GetSegmentation(timepoint)->EraseLabel(number);
   m_SegmentationNodes[timepoint]->Modified();

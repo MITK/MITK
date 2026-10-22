@@ -163,6 +163,7 @@ class mitkLongiTrackPersistenceTestSuite : public mitk::TestFixture
   MITK_TEST(SavingLeavesTheSegmentationsAlone);
   MITK_TEST(OpeningLeavesNothingUnsaved);
   MITK_TEST(ACaseFileOpensOnlyOnce);
+  MITK_TEST(OwnNodesLeaveThePickedImagesOut);
   CPPUNIT_TEST_SUITE_END();
 
   fs::path m_Directory;
@@ -352,6 +353,42 @@ public:
     CPPUNIT_ASSERT_EQUAL(Describe(*m_Case), Describe(*reopened));
     CPPUNIT_ASSERT(fs::equivalent(this->CaseFolder(), reopened->GetWorkingDirectory().value()));
     CPPUNIT_ASSERT(!reopened->HasUnsavedChanges());
+
+    // The project brought the images; the case's own nodes are its results.
+    const auto own = reopened->GetOwnNodes();
+    CPPUNIT_ASSERT_EQUAL(reopened->GetNumberOfTimepoints() + 1, own.size());
+    CPPUNIT_ASSERT(taskListNode == own.back());
+  }
+
+  void OwnNodesLeaveThePickedImagesOut()
+  {
+    const auto isImage = [](const Case& aCase, const mitk::DataNode* node)
+      {
+        for (std::size_t tp = 0; tp < aCase.GetNumberOfTimepoints(); ++tp)
+        {
+          if (aCase.GetImageNode(tp) == node)
+            return true;
+        }
+        return false;
+      };
+
+    m_Case->AppendTimepoint(AddImage(m_Storage, "TP D", 30.0));
+    auto own = m_Case->GetOwnNodes();
+    CPPUNIT_ASSERT_EQUAL(std::size_t(5), own.size());
+    CPPUNIT_ASSERT(std::none_of(own.begin(), own.end(), [&](const mitk::DataNode* node) { return isImage(*m_Case, node); }));
+    CPPUNIT_ASSERT(m_Case->GetTaskListNode() == own.back());
+    for (std::size_t tp = 0; tp < 4; ++tp)
+      CPPUNIT_ASSERT(own.end() != std::find(own.begin(), own.end(), m_Case->GetSegmentationNode(tp)));
+
+    m_Case->SetWorkingDirectory(this->CaseFolder());
+    mitk::StandaloneDataStorage::Pointer storage;
+    const auto reopened = this->Reopen(storage);
+    own = reopened->GetOwnNodes();
+    CPPUNIT_ASSERT_MESSAGE("a case opened from its file loaded its images itself", 9 == own.size());
+
+    // Segmentations are derived from the images, so they come first.
+    const auto firstImage = std::find_if(own.begin(), own.end(), [&](const mitk::DataNode* node) { return isImage(*reopened, node); });
+    CPPUNIT_ASSERT(std::all_of(firstImage, own.end() - 1, [&](const mitk::DataNode* node) { return isImage(*reopened, node); }));
   }
 
   void AppendAndReorderReachTheCaseFile()

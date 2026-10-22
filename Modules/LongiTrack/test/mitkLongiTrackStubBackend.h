@@ -51,6 +51,7 @@ namespace mitk::LongiTrack::Test
     };
 
     std::function<std::optional<ScanIndex>(const ScanIndex&)> ProposalFor = [](const ScanIndex& index) { return index; };
+    std::function<bool(const ScanIndex&)> OutOfBoundsFor = [](const ScanIndex&) { return false; };
 
     std::vector<Call> GetCalls() const
     {
@@ -97,7 +98,7 @@ namespace mitk::LongiTrack::Test
 
       std::vector<PointProposal> proposals;
       for (const auto& point : points)
-        proposals.push_back({ this->ProposalFor(point), false, {} });
+        proposals.push_back({ this->ProposalFor(point), this->OutOfBoundsFor(point), {} });
 
       return proposals;
     }

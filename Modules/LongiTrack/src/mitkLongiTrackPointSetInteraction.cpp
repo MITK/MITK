@@ -222,7 +222,7 @@ bool mitk::LongiTrack::PointSetInteraction::HasEditableFocus(Column column) cons
     return false;
 
   return PointState::Proposed == entry->State || PointState::NoProposal == entry->State ||
-    (PointState::Prompted == entry->State && entry->Unlocked);
+    (PointState::Prompted == entry->State && entry->Unlocked) || m_Case->IsUnderReview(*m_FocusedLesion, this->TimepointOf(column));
 }
 
 std::size_t mitk::LongiTrack::PointSetInteraction::GetPair() const
@@ -315,7 +315,7 @@ void mitk::LongiTrack::PointSetInteraction::Update()
         continue;
 
       const auto number = m_Case->GetLesionNumber(lesion);
-      if (!entry->IsConfirmed())
+      if (!entry->IsConfirmed() || m_Case->IsUnderReview(lesion, timepoint))
         editable[number] = *entry->Point;
       else if (!m_Case->IsPointCoveredByMask(lesion, timepoint))
         confirmed[number] = *entry->Point;
@@ -345,9 +345,11 @@ void mitk::LongiTrack::PointSetInteraction::OnPointAdded(Column column)
   for (auto iter = pointSet->Begin(); iter != pointSet->End(); ++iter)
   {
     const auto lesion = this->LesionOfNumber(static_cast<unsigned int>(iter->Index()));
-    const auto entry = lesion.has_value() ? m_Case->GetEntry(*lesion, this->TimepointOf(column)) : std::nullopt;
+    const auto timepoint = this->TimepointOf(column);
+    const auto entry = lesion.has_value() ? m_Case->GetEntry(*lesion, timepoint) : std::nullopt;
+    const bool editable = entry.has_value() && (!entry->IsConfirmed() || m_Case->IsUnderReview(*lesion, timepoint));
 
-    if (!entry.has_value() || !entry->Point.has_value() || entry->IsConfirmed())
+    if (!entry.has_value() || !entry->Point.has_value() || !editable)
       added = iter->Value();
   }
 

@@ -20,6 +20,23 @@ found in the LICENSE file.
 
 #include <set>
 
+std::vector<mitk::DataNode*> mitk::LongiTrack::Volumes::GetResultNodes() const
+{
+  std::vector<DataNode*> nodes;
+
+  for (std::size_t timepoint = 0; timepoint < m_Case->GetNumberOfTimepoints(); ++timepoint)
+  {
+    const auto predicate = ImageStatisticsContainerManager::GetStatisticsPredicateForSources(
+      m_Case->GetImageNode(timepoint)->GetData(), m_Case->GetSegmentationNode(timepoint)->GetData());
+
+    const auto results = m_Case->GetDataStorage()->GetSubset(predicate);
+    for (const auto& node : *results)
+      nodes.push_back(node);
+  }
+
+  return nodes;
+}
+
 mitk::LongiTrack::Volumes::Volumes(Case* aCase, QObject* parent)
   : QObject(parent),
     m_Case(aCase)

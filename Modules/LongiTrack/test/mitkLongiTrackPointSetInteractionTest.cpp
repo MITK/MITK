@@ -144,6 +144,7 @@ class mitkLongiTrackPointSetInteractionTestSuite : public mitk::TestFixture
   MITK_TEST(PromptModeAddsALesion);
   MITK_TEST(ClicksOutsideAModeAreReverted);
   MITK_TEST(ShiftClickSetsTheFocusedLesionsEditablePoint);
+  MITK_TEST(APointUnderReviewIsEditable);
   MITK_TEST(ClickWithoutAnEditableFocusIsReverted);
   MITK_TEST(PromptModeKeepsLeftClicksFromTheDisplay);
   MITK_TEST(PointsCoveredByACurrentMaskAreHidden);
@@ -305,6 +306,29 @@ public:
     Pump();
     CPPUNIT_ASSERT(MakePoint(6, 5, 3) == m_Case->GetEntry(proposed, 0)->Point.value());
     CPPUNIT_ASSERT_EQUAL(std::size_t(2), m_Case->GetLesions().size());
+  }
+
+  void APointUnderReviewIsEditable()
+  {
+    using mitk::LongiTrack::PointState;
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 4, 2));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(3, 4, 52) } });
+    m_Case->Accept(lesion, 1);
+    CPPUNIT_ASSERT_EQUAL(0, PointsOf(Editable(Column::Followup))->GetSize());
+
+    m_Case->Unlock(lesion, 0);
+    m_Case->Accept(lesion, 0);
+    CPPUNIT_ASSERT(m_Case->IsUnderReview(lesion, 1));
+    CPPUNIT_ASSERT_MESSAGE("the accepted point is open for review", PointsOf(Editable(Column::Followup))->IndexExists(1));
+    CPPUNIT_ASSERT(!PointsOf(Confirmed(Column::Followup))->IndexExists(1));
+
+    m_Points->SetFocusedLesion(lesion);
+    Interact(Editable(Column::Followup), mitk::OpINSERT, 0, MakePoint(4, 5, 53));
+    Pump();
+    const auto entry = m_Case->GetEntry(lesion, 1).value();
+    CPPUNIT_ASSERT(MakePoint(4, 5, 53) == entry.Point.value());
+    CPPUNIT_ASSERT_MESSAGE("the moved point waits for Accept", PointState::Proposed == entry.State);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Case->GetLesions().size());
   }
 
   void ClickWithoutAnEditableFocusIsReverted()

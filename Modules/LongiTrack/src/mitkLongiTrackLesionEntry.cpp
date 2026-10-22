@@ -28,6 +28,7 @@ namespace
   const std::string StateKey = Prefix + "state";
   const std::string PointKey = Prefix + "point";
   const std::string ProposalKey = Prefix + "proposal";
+  const std::string ProposalOutOfBoundsKey = Prefix + "proposalOutOfBounds";
   const std::string PointStaleKey = Prefix + "pointStale";
   const std::string MaskStaleKey = Prefix + "maskStale";
   const std::string UnlockedKey = Prefix + "unlocked";
@@ -87,6 +88,11 @@ bool mitk::LongiTrack::LesionEntry::EndsChain() const
   return PointState::Absent == State || PointState::NotAssessable == State;
 }
 
+bool mitk::LongiTrack::LesionEntry::IsClippedProposal() const
+{
+  return PointState::Proposed == State && ProposalOutOfBounds && Point.has_value() && Point == Proposal;
+}
+
 bool mitk::LongiTrack::HasLesionEntry(const Label* label)
 {
   return nullptr != label && label->GetConstProperty(StateKey).IsNotNull();
@@ -101,6 +107,7 @@ mitk::LongiTrack::LesionEntry mitk::LongiTrack::ReadLesionEntry(const Label* lab
   entry.State = PointStateFromString(label->GetConstProperty(StateKey)->GetValueAsString());
   entry.Point = GetPoint(label, PointKey);
   entry.Proposal = GetPoint(label, ProposalKey);
+  entry.ProposalOutOfBounds = GetFlag(label, ProposalOutOfBoundsKey);
   entry.PointStale = GetFlag(label, PointStaleKey);
   entry.MaskStale = GetFlag(label, MaskStaleKey);
   entry.Unlocked = GetFlag(label, UnlockedKey);
@@ -130,6 +137,7 @@ void mitk::LongiTrack::WriteLesionEntry(const LesionEntry& entry, Label* label)
   label->SetProperty(StateKey, StringProperty::New(ToString(entry.State)));
   SetPoint(label, PointKey, entry.Point);
   SetPoint(label, ProposalKey, entry.Proposal);
+  label->SetProperty(ProposalOutOfBoundsKey, BoolProperty::New(entry.ProposalOutOfBounds));
   label->SetProperty(PointStaleKey, BoolProperty::New(entry.PointStale));
   label->SetProperty(MaskStaleKey, BoolProperty::New(entry.MaskStale));
   label->SetProperty(UnlockedKey, BoolProperty::New(entry.Unlocked));

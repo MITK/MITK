@@ -57,18 +57,27 @@ namespace
     switch (followup->State)
     {
       case PointState::Proposed:
-        return followup->PointStale ? "The proposal is stale: Re-propagate, or Shift+click the lesion on the follow-up and Accept."
-                                    : "Shift+click the lesion on the follow-up to move the point there, or drag it. Then Accept.";
+        // A stale proposal is a propagation input again; Re-propagate is for decided entries only.
+        if (followup->PointStale)
+          return "The proposal is outdated because an earlier point changed: Propagate to update it, or Shift+click the lesion on the follow-up and Accept.";
+        if (followup->IsClippedProposal())
+          return "The proposal lies outside the follow-up's field of view: the lesion is probably not on this scan. Mark it Not assessable, or Shift+click it if you find it.";
+        return "Shift+click the lesion on the follow-up to move the point there, or drag it. Then Accept.";
 
       case PointState::NoProposal:
-        return followup->Point.has_value()
-          ? "Accept the point you set, or Shift+click again to move it."
-          : "No proposal: Shift+click the lesion on the follow-up, then Accept. Or mark it Absent or Not assessable.";
+        if (followup->Point.has_value())
+          return "Accept the point you set, or Shift+click again to move it.";
+        if (followup->PointStale)
+          return "An earlier point changed since the backend found no proposal: Propagate to try again, or Shift+click the lesion on the follow-up.";
+        return "No proposal: Shift+click the lesion on the follow-up, then Accept. Or mark it Absent or Not assessable.";
 
       case PointState::Absent:
       case PointState::NotAssessable:
       {
         const std::string ended = PointState::Absent == followup->State ? "Absent" : "Not assessable";
+        if (followup->PointStale)
+          return ended + " was decided before the start moved: choose " + ended + " again to keep it, Shift+click the lesion "
+            "if you find it, or ask for a new proposal.";
         if (aCase.GetStart(lesion) == pair && !HasCurrentMask(baseline))
           return ended + ": the chain ends here. Segment computes the lesion's mask on the baseline from the baseline alone.";
         return ended + ": the chain ends here. Un-skip to revise.";
@@ -76,7 +85,7 @@ namespace
 
       case PointState::Accepted:
         if (followup->PointStale)
-          return "An earlier point changed: Re-propagate, or Unlock and check the point.";
+          return "The point was accepted before the start moved: Accept to keep it, Shift+click to move it, or ask for a new proposal.";
         if (followup->Basis.has_value() && followup->MaskStale)
           return "The mask is outdated because a point changed: Segment to update it.";
         if (!followup->Basis.has_value())
@@ -122,6 +131,7 @@ std::vector<mitk::LongiTrack::LesionRow> mitk::LongiTrack::GetLesionRows(const C
 
     row.NeedsSegmentation = std::any_of(requests.begin(), requests.end(),
       [&](const SegmentationRequest& request) { return request.Lesion == lesion; });
+    row.FollowupUnderReview = aCase.IsUnderReview(lesion, pair + 1);
 
     row.Inactive = !row.Baseline.has_value() || !row.Baseline->IsConfirmed();
 
@@ -157,7 +167,7 @@ mitk::LongiTrack::PairProgress mitk::LongiTrack::GetPairProgress(const Case& aCa
     if (row.Inactive)
       continue;
 
-    if (IsDecided(row.Followup))
+    if (IsDecided(row.Followup) && !row.FollowupUnderReview)
       ++progress.Verified;
 
     if (Is(row.Followup, PointState::Accepted) && HasCurrentMask(row.Followup))
@@ -175,7 +185,7 @@ mitk::LongiTrack::Phase mitk::LongiTrack::GetPhase(const Case& aCase, std::size_
   const auto rows = GetLesionRows(aCase, pair);
   const bool verifying = std::any_of(rows.begin(), rows.end(), [](const LesionRow& row)
     {
-      return !row.Inactive && (Is(row.Followup, PointState::Proposed) || Is(row.Followup, PointState::NoProposal));
+      return !row.Inactive && (Is(row.Followup, PointState::Proposed) || Is(row.Followup, PointState::NoProposal) || row.FollowupUnderReview);
     });
 
   if (verifying)
@@ -207,19 +217,21 @@ std::vector<std::size_t> mitk::LongiTrack::GetActionTimepoints(const Case& aCase
     return {};
 
   std::vector<std::size_t> timepoints;
+  const bool underReview = aCase.IsUnderReview(lesion, followupTimepoint);
 
   switch (action)
   {
     case LesionAction::Accept:
       if (baselineUnlocked)
         timepoints.push_back(baselineTimepoint);
-      if (Is(followup, PointState::Proposed) || (Is(followup, PointState::NoProposal) && followup->Point.has_value()))
+      if (Is(followup, PointState::Proposed) || (Is(followup, PointState::NoProposal) && followup->Point.has_value()) ||
+          (Is(followup, PointState::Accepted) && underReview))
         timepoints.push_back(followupTimepoint);
       break;
 
     case LesionAction::Absent:
     case LesionAction::NotAssessable:
-      if (baselineConfirmed && (Is(followup, PointState::Proposed) || Is(followup, PointState::NoProposal)))
+      if (baselineConfirmed && (Is(followup, PointState::Proposed) || Is(followup, PointState::NoProposal) || underReview))
         timepoints.push_back(followupTimepoint);
       break;
 
@@ -267,7 +279,7 @@ bool mitk::LongiTrack::HasVerificationWork(const LesionRow& row)
   if (Is(row.Baseline, PointState::Prompted) && row.Baseline->Unlocked)
     return true;
 
-  return !row.Inactive && (Is(row.Followup, PointState::Proposed) || Is(row.Followup, PointState::NoProposal));
+  return !row.Inactive && (Is(row.Followup, PointState::Proposed) || Is(row.Followup, PointState::NoProposal) || row.FollowupUnderReview);
 }
 
 std::string mitk::LongiTrack::GetStatus(const LesionRow& row)
@@ -338,4 +350,123 @@ std::string mitk::LongiTrack::GetHint(const Case& aCase, const LesionUID& lesion
   }
 
   return "Verify " + std::to_string(total - open + 1) + " of " + std::to_string(total) + ": " + hint;
+}
+
+namespace
+{
+  mitk::LongiTrack::EntryGlyph GlyphOf(const LesionEntry& entry)
+  {
+    using mitk::LongiTrack::EntryGlyph;
+
+    switch (entry.State)
+    {
+      case PointState::Prompted:
+        return entry.Unlocked ? EntryGlyph::Open : EntryGlyph::Accepted;
+      case PointState::Accepted:
+        return EntryGlyph::Accepted;
+      case PointState::Proposed:
+        return EntryGlyph::Open;
+      case PointState::NoProposal:
+        return entry.Point.has_value() ? EntryGlyph::Open : EntryGlyph::Undefined;
+      case PointState::Absent:
+        return EntryGlyph::Absent;
+      default:
+        return EntryGlyph::NotAssessable;
+    }
+  }
+}
+
+mitk::LongiTrack::EntryGlyph mitk::LongiTrack::GetBaselineGlyph(const LesionRow& row)
+{
+  return row.Baseline.has_value() ? GlyphOf(*row.Baseline) : EntryGlyph::None;
+}
+
+mitk::LongiTrack::EntryGlyph mitk::LongiTrack::GetFollowupGlyph(const LesionRow& row)
+{
+  if (row.Followup.has_value())
+    return GlyphOf(*row.Followup);
+
+  return row.Inactive ? EntryGlyph::None : EntryGlyph::Undefined;
+}
+
+mitk::LongiTrack::NextStep mitk::LongiTrack::GetNextStep(const LesionRow& row)
+{
+  const auto& baseline = row.Baseline;
+  const auto& followup = row.Followup;
+
+  if (!baseline.has_value())
+    return NextStep::StartsLater;
+
+  if (baseline->EndsChain())
+    return NextStep::Ended;
+
+  if (Is(baseline, PointState::Prompted) && baseline->Unlocked)
+    return NextStep::AcceptStart;
+
+  if (!baseline->IsConfirmed())
+    return NextStep::Pending;
+
+  if (!followup.has_value())
+    return NextStep::Propagate;
+
+  switch (followup->State)
+  {
+    case PointState::Proposed:
+      if (followup->PointStale)
+        return NextStep::Propagate;
+      return followup->IsClippedProposal() ? NextStep::CheckOutsideFieldOfView : NextStep::VerifyPoint;
+
+    case PointState::NoProposal:
+      if (followup->Point.has_value())
+        return NextStep::AcceptPoint;
+      // The start moved since the backend found nothing; it may find the lesion now.
+      return followup->PointStale ? NextStep::Propagate : NextStep::SetPoint;
+
+    default:
+      // Decided, but the decision may rest on an older start, and the masks may be missing.
+      if (row.FollowupUnderReview)
+        return NextStep::Reverify;
+      return row.NeedsSegmentation ? NextStep::Segment : NextStep::None;
+  }
+}
+
+std::string mitk::LongiTrack::ToString(NextStep step, std::size_t pair)
+{
+  switch (step)
+  {
+    case NextStep::Propagate:
+      return "Propagate";
+    case NextStep::VerifyPoint:
+      return "Verify point";
+    case NextStep::AcceptPoint:
+      return "Accept point";
+    case NextStep::SetPoint:
+      return "Set point";
+    case NextStep::CheckOutsideFieldOfView:
+      return "Check: outside FOV";
+    case NextStep::AcceptStart:
+      return "Accept start";
+    case NextStep::Segment:
+      return "Segment";
+    case NextStep::Reverify:
+      return "Re-verify";
+    case NextStep::Pending:
+      return "Pending in TP" + std::to_string(pair) + " -> TP" + std::to_string(pair + 1);
+    case NextStep::Ended:
+      return "Ended at TP" + std::to_string(pair + 1);
+    case NextStep::StartsLater:
+      return "Starts on TP" + std::to_string(pair + 2);
+    default:
+      return {};
+  }
+}
+
+bool mitk::LongiTrack::IsBackendStep(NextStep step)
+{
+  return NextStep::Propagate == step || NextStep::Segment == step;
+}
+
+bool mitk::LongiTrack::IsComplete(const LesionRow& row)
+{
+  return !row.Inactive && NextStep::None == GetNextStep(row);
 }

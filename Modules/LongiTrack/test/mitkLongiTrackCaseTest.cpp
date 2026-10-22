@@ -139,6 +139,10 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   MITK_TEST(BusyCaseRefusesChanges);
   MITK_TEST(ChangesAreSignalled);
   MITK_TEST(TimepointChangesAreSignalledBeforeTheChange);
+  MITK_TEST(OutOfBoundsBelongsToTheProposal);
+  MITK_TEST(ADecisionClearsTheStalePoint);
+  MITK_TEST(ADecisionUnderReviewIsKeptOrChanged);
+  MITK_TEST(MovingAPointUnderReviewReopensTheDecision);
   CPPUNIT_TEST_SUITE_END();
 
   std::string m_TempPath;
@@ -950,6 +954,91 @@ public:
     emitted.clear();
     m_Case->Prompt(0, MakePoint(1, 1, 1));
     CPPUNIT_ASSERT_MESSAGE("lesion changes leave the timepoints alone", QStringList({ "changed" }) == emitted);
+  }
+
+  void OutOfBoundsBelongsToTheProposal()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(4, 4, 13), true } });
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 1)->ProposalOutOfBounds);
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 1)->IsClippedProposal());
+
+    m_Case->MovePoint(lesion, 1, MakePoint(5, 5, 13));
+    CPPUNIT_ASSERT_MESSAGE("a point the user moved is no clipped proposal", !m_Case->GetEntry(lesion, 1)->IsClippedProposal());
+
+    m_Case->MarkNotAssessable(lesion, 1);
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 1)->ProposalOutOfBounds);
+    m_Case->Unskip(lesion, 1);
+    CPPUNIT_ASSERT_MESSAGE("Un-skip restores the clipped proposal", m_Case->GetEntry(lesion, 1)->IsClippedProposal());
+
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(4, 4, 13) } });
+    CPPUNIT_ASSERT_MESSAGE("a new proposal replaces the flag", !m_Case->GetEntry(lesion, 1)->ProposalOutOfBounds);
+
+    m_Case->ApplyPropagation(0, { { lesion, std::nullopt, true } });
+    CPPUNIT_ASSERT_MESSAGE("without a proposal nothing is clipped", !m_Case->GetEntry(lesion, 1)->ProposalOutOfBounds);
+  }
+
+  void ADecisionClearsTheStalePoint()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(4, 4, 13) } });
+    m_Case->Unlock(lesion, 0);
+    m_Case->MovePoint(lesion, 0, MakePoint(3, 4, 3));
+    m_Case->Accept(lesion, 0);
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 1)->PointStale);
+
+    // Deciding on the follow-up after the start moved is the check the stale flag asks for.
+    m_Case->MarkAbsent(lesion, 1);
+    CPPUNIT_ASSERT_MESSAGE("an Absent decided after the start moved is current", !m_Case->GetEntry(lesion, 1)->PointStale);
+  }
+
+  /** The lesion's follow-up decided, then its start moved and accepted again. */
+  void MoveTheStart(const LesionUID& lesion)
+  {
+    m_Case->Unlock(lesion, 0);
+    CPPUNIT_ASSERT_MESSAGE("not while the start is unlocked", !m_Case->IsUnderReview(lesion, 1));
+    m_Case->MovePoint(lesion, 0, MakePoint(3, 4, 3));
+    m_Case->Accept(lesion, 0);
+    CPPUNIT_ASSERT(m_Case->IsUnderReview(lesion, 1));
+  }
+
+  void ADecisionUnderReviewIsKeptOrChanged()
+  {
+    const auto accepted = this->PromptAndAccept(0);
+    const auto acceptedPoint = m_Case->GetEntry(accepted, 1)->Point.value();
+    this->MoveTheStart(accepted);
+    m_Case->Accept(accepted, 1);
+    CPPUNIT_ASSERT(!m_Case->IsUnderReview(accepted, 1));
+    CPPUNIT_ASSERT(PointState::Accepted == m_Case->GetEntry(accepted, 1)->State);
+    CPPUNIT_ASSERT_MESSAGE("keeping leaves the point where it was", acceptedPoint == m_Case->GetEntry(accepted, 1)->Point.value());
+
+    const auto absent = m_Case->Prompt(0, MakePoint(5, 5, 3));
+    m_Case->ApplyPropagation(0, { { absent, std::nullopt } });
+    m_Case->MarkAbsent(absent, 1);
+    this->MoveTheStart(absent);
+    m_Case->MarkNotAssessable(absent, 1);
+    CPPUNIT_ASSERT(!m_Case->IsUnderReview(absent, 1));
+    CPPUNIT_ASSERT(PointState::NotAssessable == m_Case->GetEntry(absent, 1)->State);
+
+    CPPUNIT_ASSERT_THROW_MESSAGE("a current decision cannot be decided again", m_Case->MarkAbsent(absent, 1), mitk::LongiTrack::InvalidActionException);
+  }
+
+  void MovingAPointUnderReviewReopensTheDecision()
+  {
+    const auto absent = m_Case->Prompt(0, MakePoint(5, 5, 3));
+    m_Case->ApplyPropagation(0, { { absent, MakePoint(5, 5, 13) } });
+    m_Case->MarkAbsent(absent, 1);
+    this->MoveTheStart(absent);
+
+    m_Case->MovePoint(absent, 1, MakePoint(6, 5, 13));
+    auto entry = m_Case->GetEntry(absent, 1).value();
+    CPPUNIT_ASSERT_MESSAGE("found after all: the point waits for Accept", PointState::Proposed == entry.State);
+    CPPUNIT_ASSERT(MakePoint(6, 5, 13) == entry.Point.value());
+    CPPUNIT_ASSERT(!entry.PointStale);
+    CPPUNIT_ASSERT(!m_Case->IsUnderReview(absent, 1));
+
+    m_Case->Accept(absent, 1);
+    CPPUNIT_ASSERT(PointState::Accepted == m_Case->GetEntry(absent, 1)->State);
   }
 };
 

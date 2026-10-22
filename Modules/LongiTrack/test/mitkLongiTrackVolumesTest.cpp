@@ -14,6 +14,7 @@ found in the LICENSE file.
 #include <mitkLongiTrackVolumes.h>
 
 #include <mitkIOUtil.h>
+#include <mitkImageStatisticsContainer.h>
 #include <mitkImageWriteAccessor.h>
 #include <mitkStandaloneDataStorage.h>
 
@@ -109,6 +110,7 @@ class mitkLongiTrackVolumesTestSuite : public mitk::TestFixture
   MITK_TEST(StatesWithoutComputation);
   MITK_TEST(SegmentedButEmptyIsZero);
   MITK_TEST(LabelOnlyChangesKeepTheVolume);
+  MITK_TEST(ResultNodesAreTheStatisticsInTheStorage);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
@@ -165,6 +167,24 @@ public:
       itksys::SystemTools::RemoveADirectory(m_TempPath);
     delete m_App;
     m_App = nullptr;
+  }
+
+  void ResultNodesAreTheStatisticsInTheStorage()
+  {
+    mitk::LongiTrack::Volumes volumes(m_Case.get());
+    const auto lesion = this->SegmentedLesion(12);
+    CPPUNIT_ASSERT(WaitFor(volumes, [&]()
+      {
+        return Kind::Value == volumes.Get(lesion, 0).State && Kind::Value == volumes.Get(lesion, 1).State;
+      }));
+
+    const auto results = volumes.GetResultNodes();
+    CPPUNIT_ASSERT_MESSAGE("one result per timepoint at least", results.size() >= 2);
+    for (const auto* node : results)
+    {
+      CPPUNIT_ASSERT(m_Storage->Exists(node));
+      CPPUNIT_ASSERT(nullptr != dynamic_cast<const mitk::ImageStatisticsContainer*>(node->GetData()));
+    }
   }
 
   void SegmentedLesionGetsItsVolume()

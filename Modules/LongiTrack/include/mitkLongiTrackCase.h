@@ -25,6 +25,7 @@ found in the LICENSE file.
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 namespace mitk::LongiTrack
@@ -44,6 +45,9 @@ namespace mitk::LongiTrack
   {
     LesionUID Lesion;
     std::optional<Point3D> Proposal;
+
+    /** The backend clipped the proposal to the follow-up's volume. */
+    bool OutOfBounds = false;
   };
 
   /** \brief One lesion to segment in a pair. */
@@ -170,6 +174,14 @@ namespace mitk::LongiTrack
     /** \brief The task list, the timepoint images and their segmentations. */
     std::vector<DataNode*> GetNodes() const;
 
+    /** \brief The nodes that exist for the case alone, derived nodes before their sources, so they can be removed in order.
+     *
+     * The segmentations and the task list, and the images OpenFile() loaded
+     * from the case's file. Images the user picked from the storage are the
+     * user's and are not listed.
+     */
+    std::vector<DataNode*> GetOwnNodes() const;
+
     /** \brief The folder the case is saved in, if it has one. */
     std::optional<fs::path> GetWorkingDirectory() const;
 
@@ -253,16 +265,36 @@ namespace mitk::LongiTrack
     /** \brief Turns each outcome into a Proposed or NoProposal entry on the pair's follow-up. */
     void ApplyPropagation(std::size_t pair, const std::vector<PropagationOutcome>& outcomes);
 
-    /** \brief Confirms a Proposed point, a NoProposal entry's point the user set, or an unlocked Prompted point. */
+    /** \brief Whether a decided entry waits to be verified again: it is Accepted, Absent or NotAssessable, an
+     *  earlier point of the lesion changed since, and the entry before it is confirmed again.
+     *
+     * The decision was made while the lesion was looked for near the old
+     * point. Accept, MarkAbsent, MarkNotAssessable and MovePoint take such an
+     * entry as they take a proposal, and Accept, Absent and Not assessable
+     * on the same decision keep it.
+     */
+    bool IsUnderReview(const LesionUID& lesion, std::size_t timepoint) const;
+
+    /** \brief Confirms a Proposed point, a NoProposal entry's point the user set, an unlocked Prompted point, or the
+     *  point of an Accepted entry under review. */
     void Accept(const LesionUID& lesion, std::size_t timepoint);
 
-    /** \brief Moves a Proposed point or an unlocked Prompted point, or sets the point of a NoProposal entry. */
+    /** \brief Moves a Proposed point or an unlocked Prompted point, or sets the point of a NoProposal entry.
+     *
+     * For an entry under review it reopens the decision: the entry becomes
+     * Proposed, or NoProposal if the backend never proposed a point, and
+     * waits for Accept.
+     */
     void MovePoint(const LesionUID& lesion, std::size_t timepoint, const Point3D& point);
 
-    /** \brief Ends the chain with volume 0. Removes the lesion's entries on later timepoints. */
+    /** \brief Ends the chain with volume 0. Removes the lesion's entries on later timepoints.
+     *
+     * Takes a Proposed or NoProposal entry, or one under review. */
     void MarkAbsent(const LesionUID& lesion, std::size_t timepoint);
 
-    /** \brief Ends the chain without a statement. Removes the lesion's entries on later timepoints. */
+    /** \brief Ends the chain without a statement. Removes the lesion's entries on later timepoints.
+     *
+     * Takes a Proposed or NoProposal entry, or one under review. */
     void MarkNotAssessable(const LesionUID& lesion, std::size_t timepoint);
 
     /** \brief Reverts Absent or NotAssessable to Proposed if there is a proposal, else to NoProposal.
@@ -351,6 +383,7 @@ namespace mitk::LongiTrack
     DataNode::Pointer m_TaskListNode;
     std::vector<DataNode::Pointer> m_ImageNodes;
     std::vector<DataNode::Pointer> m_SegmentationNodes;
+    std::set<const DataNode*> m_LoadedImages;
     bool m_Busy = false;
 
     /** Each timepoint's segmentation node and modification stamp when the case was last saved or opened, in chain order. */

@@ -65,9 +65,58 @@ namespace mitk::LongiTrack
     /** Segment would compute a mask of the lesion in this pair. */
     bool NeedsSegmentation = false;
 
+    /** The follow-up's decision waits to be verified again, see Case::IsUnderReview(). */
+    bool FollowupUnderReview = false;
+
     /** The pair has no work on the lesion: pending in the previous pair,
      *  ended before the follow-up, or starting on the follow-up. */
     bool Inactive = false;
+  };
+
+  /** \brief Where a lesion's point stands on one timepoint, as the lesion table shows it. */
+  enum class EntryGlyph
+  {
+    /** No entry: the lesion has no business on this timepoint. */
+    None,
+
+    /** The lesion should have a point here and has none yet. */
+    Undefined,
+
+    /** A point waits for a decision. */
+    Open,
+
+    Accepted,
+    Absent,
+    NotAssessable
+  };
+
+  /** \brief The next thing to do with a lesion in a pair, in the order the work depends on: the start, the follow-up
+   *  point, the masks. */
+  enum class NextStep
+  {
+    /** Nothing left in the pair. */
+    None,
+
+    Propagate,
+    VerifyPoint,
+    AcceptPoint,
+    SetPoint,
+    CheckOutsideFieldOfView,
+    AcceptStart,
+
+    /** The follow-up's decision was made before the start moved: keep it or change it. */
+    Reverify,
+
+    Segment,
+
+    /** Inactive: the start waits in the previous pair. */
+    Pending,
+
+    /** Inactive: the chain ended before the follow-up. */
+    Ended,
+
+    /** Inactive: the lesion starts on the follow-up. */
+    StartsLater
   };
 
   /** \brief Counts for the pair's progress line. */
@@ -107,11 +156,28 @@ namespace mitk::LongiTrack
     std::size_t pair, LesionAction action);
 
   /** \brief Whether a point of the row waits for the user's verification: a Proposed or NoProposal follow-up of an
-   *  active lesion, or an unlocked Prompted baseline. */
+   *  active lesion, a follow-up decision under review, or an unlocked Prompted baseline. */
   MITKLONGITRACK_EXPORT bool HasVerificationWork(const LesionRow& row);
 
   /** \brief The row's state in the pair as one short phrase, with the stale and edit flags as a suffix. */
   MITKLONGITRACK_EXPORT std::string GetStatus(const LesionRow& row);
+
+  MITKLONGITRACK_EXPORT EntryGlyph GetBaselineGlyph(const LesionRow& row);
+
+  /** \brief Undefined also for an active lesion's follow-up without an entry yet, which Propagate gives one. */
+  MITKLONGITRACK_EXPORT EntryGlyph GetFollowupGlyph(const LesionRow& row);
+
+  MITKLONGITRACK_EXPORT NextStep GetNextStep(const LesionRow& row);
+
+  /** \brief The step as one short command for the lesion table, e.g. "Verify point"; an inactive row's reason names
+   *  the timepoints, e.g. "Pending in TP1 -> TP2". Empty for NextStep::None. */
+  MITKLONGITRACK_EXPORT std::string ToString(NextStep step, std::size_t pair);
+
+  /** \brief Whether the step is a backend call: Propagate and Segment. */
+  MITKLONGITRACK_EXPORT bool IsBackendStep(NextStep step);
+
+  /** \brief An active row with nothing left in the pair; the lesion table then shows its values. */
+  MITKLONGITRACK_EXPORT bool IsComplete(const LesionRow& row);
 
   /** \brief The next step for the lesion in the pair, as one sentence for the user.
    *

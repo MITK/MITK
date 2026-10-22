@@ -87,7 +87,32 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
   MITK_TEST(RowsNameTheSegmentationWorkLeft);
   MITK_TEST(StaleMaskHintSaysWhy);
   MITK_TEST(HintsNameTheNextStep);
+  MITK_TEST(StaleProposalHintNamesPropagate);
+  MITK_TEST(StaleEndedHintOffersToKeepTheDecision);
+  MITK_TEST(ADecisionUnderReviewIsVerificationWork);
+  MITK_TEST(ClippedProposalHintSaysWhy);
+  MITK_TEST(GlyphsAndStepsFollowALesionThroughThePair);
+  MITK_TEST(GlyphsAndStepsOfOtherEndings);
+  MITK_TEST(InactiveRowsSayWhy);
   CPPUNIT_TEST_SUITE_END();
+
+  mitk::LongiTrack::LesionRow RowOf(const LesionUID& lesion, std::size_t pair) const
+  {
+    const auto rows = mitk::LongiTrack::GetLesionRows(*m_Case, pair);
+    const auto row = std::find_if(rows.begin(), rows.end(), [&](const auto& candidate) { return candidate.Lesion == lesion; });
+    CPPUNIT_ASSERT(rows.end() != row);
+    return *row;
+  }
+
+  void CheckRow(const LesionUID& lesion, std::size_t pair, mitk::LongiTrack::EntryGlyph baseline, mitk::LongiTrack::EntryGlyph followup,
+    mitk::LongiTrack::NextStep step, const std::string& when) const
+  {
+    const auto row = this->RowOf(lesion, pair);
+    CPPUNIT_ASSERT_MESSAGE(when + ": baseline glyph", baseline == mitk::LongiTrack::GetBaselineGlyph(row));
+    CPPUNIT_ASSERT_MESSAGE(when + ": follow-up glyph", followup == mitk::LongiTrack::GetFollowupGlyph(row));
+    CPPUNIT_ASSERT_MESSAGE(when + ": next step", step == mitk::LongiTrack::GetNextStep(row));
+    CPPUNIT_ASSERT_MESSAGE(when + ": complete", (mitk::LongiTrack::NextStep::None == step) == mitk::LongiTrack::IsComplete(row));
+  }
 
   std::string m_TempPath;
   mitk::StandaloneDataStorage::Pointer m_Storage;
@@ -408,6 +433,181 @@ public:
 
       CPPUNIT_ASSERT(mitk::LongiTrack::GetHint(*m_Case, ended, 0).find("Un-skip") != std::string::npos);
     }
+  }
+
+  void StaleProposalHintNamesPropagate()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 10) } });
+    m_Case->Unlock(lesion, 0);
+    m_Case->MovePoint(lesion, 0, MakePoint(2, 1, 0));
+    m_Case->Accept(lesion, 0);
+
+    const auto followup = m_Case->GetEntry(lesion, 1);
+    CPPUNIT_ASSERT(mitk::LongiTrack::PointState::Proposed == followup->State && followup->PointStale);
+
+    // Re-propagate is offered only for an Accepted or ended follow-up; a
+    // stale proposal is a propagation input again.
+    const auto hint = mitk::LongiTrack::GetHint(*m_Case, lesion, 0);
+    CPPUNIT_ASSERT_MESSAGE(hint, hint.find("Propagate") != std::string::npos);
+    CPPUNIT_ASSERT_MESSAGE(hint, hint.find("Re-propagate") == std::string::npos);
+  }
+
+  void StaleEndedHintOffersToKeepTheDecision()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
+    m_Case->MarkAbsent(lesion, 1);
+    m_Case->Unlock(lesion, 0);
+    m_Case->MovePoint(lesion, 0, MakePoint(2, 1, 0));
+    m_Case->Accept(lesion, 0);
+
+    CPPUNIT_ASSERT(m_Case->IsUnderReview(lesion, 1));
+
+    // Keeping the decision needs no backend; a new proposal is one choice of several.
+    const auto hint = mitk::LongiTrack::GetHint(*m_Case, lesion, 0);
+    CPPUNIT_ASSERT_MESSAGE(hint, hint.find("Absent again to keep it") != std::string::npos);
+    CPPUNIT_ASSERT_MESSAGE(hint, 0 == hint.rfind("Verify ", 0));
+  }
+
+  void ADecisionUnderReviewIsVerificationWork()
+  {
+    using Timepoints = std::vector<std::size_t>;
+
+    const auto accepted = this->Accepted(0, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    const auto absent = m_Case->Prompt(0, MakePoint(3, 1, 0));
+    m_Case->ApplyPropagation(0, { { absent, std::nullopt } });
+    m_Case->MarkAbsent(absent, 1);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), mitk::LongiTrack::GetPairProgress(*m_Case, 0).Verified);
+
+    for (const auto& lesion : { accepted, absent })
+    {
+      m_Case->Unlock(lesion, 0);
+      CPPUNIT_ASSERT_MESSAGE("the start comes first", !m_Case->IsUnderReview(lesion, 1));
+      m_Case->Accept(lesion, 0);
+      CPPUNIT_ASSERT(m_Case->IsUnderReview(lesion, 1));
+      CPPUNIT_ASSERT(mitk::LongiTrack::HasVerificationWork(this->RowOf(lesion, 0)));
+    }
+
+    const auto progress = mitk::LongiTrack::GetPairProgress(*m_Case, 0);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), progress.ToVerify);
+    CPPUNIT_ASSERT_MESSAGE("a decision under review is no longer verified", 0 == progress.Verified);
+    CPPUNIT_ASSERT(Phase::Verify == mitk::LongiTrack::GetPhase(*m_Case, 0));
+
+    const auto timepointsOf = [&](const LesionUID& lesion, LesionAction action)
+      {
+        return mitk::LongiTrack::GetActionTimepoints(*m_Case, lesion, 0, action);
+      };
+    CPPUNIT_ASSERT(Timepoints({ 1 }) == timepointsOf(accepted, LesionAction::Accept));
+    CPPUNIT_ASSERT(Timepoints({ 1 }) == timepointsOf(accepted, LesionAction::Absent));
+    CPPUNIT_ASSERT_MESSAGE("an absent lesion has no point to accept", timepointsOf(absent, LesionAction::Accept).empty());
+    CPPUNIT_ASSERT(Timepoints({ 1 }) == timepointsOf(absent, LesionAction::Absent));
+    CPPUNIT_ASSERT(Timepoints({ 1 }) == timepointsOf(absent, LesionAction::NotAssessable));
+    CPPUNIT_ASSERT(Timepoints({ 1 }) == timepointsOf(absent, LesionAction::Repropagate));
+  }
+
+  void ClippedProposalHintSaysWhy()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 10), true } });
+    CPPUNIT_ASSERT(mitk::LongiTrack::GetHint(*m_Case, lesion, 0).find("outside the follow-up's field of view") != std::string::npos);
+
+    m_Case->MovePoint(lesion, 1, MakePoint(2, 1, 10));
+    CPPUNIT_ASSERT_MESSAGE("the user's own point needs no warning",
+      mitk::LongiTrack::GetHint(*m_Case, lesion, 0).find("field of view") == std::string::npos);
+  }
+
+  void GlyphsAndStepsFollowALesionThroughThePair()
+  {
+    using Glyph = mitk::LongiTrack::EntryGlyph;
+    using Step = mitk::LongiTrack::NextStep;
+
+    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Undefined, Step::Propagate, "prompted");
+
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 10) } });
+    this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Open, Step::VerifyPoint, "propagated");
+
+    m_Case->Accept(lesion, 1);
+    this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Accepted, Step::Segment, "accepted");
+
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Accepted, Step::None, "segmented");
+
+    m_Case->Unlock(lesion, 1);
+    this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Open, Step::VerifyPoint, "follow-up unlocked");
+
+    m_Case->Accept(lesion, 1);
+    this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Accepted, Step::Segment, "follow-up accepted again");
+
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    m_Case->Unlock(lesion, 0);
+    this->CheckRow(lesion, 0, Glyph::Open, Glyph::Accepted, Step::AcceptStart, "start unlocked");
+
+    m_Case->Accept(lesion, 0);
+    this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Accepted, Step::Reverify, "start accepted");
+
+    m_Case->Accept(lesion, 1);
+    this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Accepted, Step::Segment, "follow-up point kept");
+  }
+
+  void GlyphsAndStepsOfOtherEndings()
+  {
+    using Glyph = mitk::LongiTrack::EntryGlyph;
+    using Step = mitk::LongiTrack::NextStep;
+
+    const auto none = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    const auto clipped = m_Case->Prompt(0, MakePoint(2, 1, 0));
+    const auto ended = m_Case->Prompt(0, MakePoint(3, 1, 0));
+    m_Case->ApplyPropagation(0, { { none, std::nullopt }, { clipped, MakePoint(2, 1, 10), true }, { ended, std::nullopt } });
+
+    this->CheckRow(none, 0, Glyph::Accepted, Glyph::Undefined, Step::SetPoint, "no proposal");
+    this->CheckRow(clipped, 0, Glyph::Accepted, Glyph::Open, Step::CheckOutsideFieldOfView, "clipped proposal");
+
+    m_Case->MovePoint(none, 1, MakePoint(1, 1, 10));
+    this->CheckRow(none, 0, Glyph::Accepted, Glyph::Open, Step::AcceptPoint, "point set");
+
+    m_Case->MarkNotAssessable(clipped, 1);
+    this->CheckRow(clipped, 0, Glyph::Accepted, Glyph::NotAssessable, Step::Segment, "not assessable, start without mask");
+
+    m_Case->MarkAbsent(ended, 1);
+    this->CheckRow(ended, 0, Glyph::Accepted, Glyph::Absent, Step::Segment, "absent, start without mask");
+
+    for (const auto& request : m_Case->GetSegmentationRequests(0))
+    {
+      if (request.Lesion == ended)
+        this->Segment(request);
+    }
+    this->CheckRow(ended, 0, Glyph::Accepted, Glyph::Absent, Step::None, "absent, start segmented");
+
+    m_Case->Unlock(ended, 0);
+    m_Case->Accept(ended, 0);
+    CPPUNIT_ASSERT_MESSAGE("keeping a decision needs no backend", !mitk::LongiTrack::IsBackendStep(mitk::LongiTrack::GetNextStep(this->RowOf(ended, 0))));
+    this->CheckRow(ended, 0, Glyph::Accepted, Glyph::Absent, Step::Reverify, "absent before the start moved");
+    CPPUNIT_ASSERT(mitk::LongiTrack::IsBackendStep(Step::Segment));
+    CPPUNIT_ASSERT(!mitk::LongiTrack::IsBackendStep(Step::AcceptPoint));
+  }
+
+  void InactiveRowsSayWhy()
+  {
+    using Glyph = mitk::LongiTrack::EntryGlyph;
+    using Step = mitk::LongiTrack::NextStep;
+
+    const auto pending = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    const auto ended = m_Case->Prompt(0, MakePoint(2, 1, 0));
+    m_Case->ApplyPropagation(0, { { pending, MakePoint(1, 1, 10) }, { ended, std::nullopt } });
+    m_Case->MarkAbsent(ended, 1);
+    const auto later = m_Case->Prompt(1, MakePoint(3, 1, 10));
+
+    this->CheckRow(pending, 1, Glyph::Open, Glyph::None, Step::Pending, "pending");
+    this->CheckRow(ended, 1, Glyph::Absent, Glyph::None, Step::Ended, "ended");
+    this->CheckRow(later, 0, Glyph::None, Glyph::Accepted, Step::StartsLater, "starts later");
+
+    CPPUNIT_ASSERT_EQUAL(std::string("Pending in TP1 -> TP2"), mitk::LongiTrack::ToString(Step::Pending, 1));
+    CPPUNIT_ASSERT_EQUAL(std::string("Ended at TP2"), mitk::LongiTrack::ToString(Step::Ended, 1));
+    CPPUNIT_ASSERT_EQUAL(std::string("Starts on TP2"), mitk::LongiTrack::ToString(Step::StartsLater, 0));
+    CPPUNIT_ASSERT(mitk::LongiTrack::ToString(Step::None, 0).empty());
   }
 };
 

@@ -247,7 +247,8 @@ void mitk::LongiTrack::Session::StartPropagation(const std::vector<PropagationIn
       {
         const auto& proposal = proposals[i];
         const bool usable = proposal.FollowupIndex.has_value() && proposal.Error.empty();
-        outcomes.push_back({ inputs[i].Lesion, usable ? std::optional<Point3D>(followup->IndexToWorld(*proposal.FollowupIndex)) : std::nullopt });
+        outcomes.push_back({ inputs[i].Lesion, usable ? std::optional<Point3D>(followup->IndexToWorld(*proposal.FollowupIndex)) : std::nullopt,
+          usable && proposal.OutOfBounds });
 
         if (!proposal.Error.empty())
           errors << "\n" << proposal.Error;

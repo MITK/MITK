@@ -160,14 +160,14 @@ public:
     auto registration = mitk::GenerateIdentityRegistration3D();
     auto mapped = CreateImage();
 
-    auto node = mitk::generateMappedResultNode("Mapped", mapped.GetPointer(), registration, input, false, "Linear");
+    auto node = mitk::generateMappedResultNode("Mapped", mapped.GetPointer(), registration, input, false, mitk::ImageMappingInterpolator::Linear);
 
     CPPUNIT_ASSERT(node->GetData() == mapped.GetPointer());
     CPPUNIT_ASSERT(mitk::MappingInputRelationRule::New()->HasRelation(mapped, input, RelationType::ID));
     CPPUNIT_ASSERT(mitk::MappingRegistrationRelationRule::New()->HasRelation(mapped, registration, RelationType::ID));
     CPPUNIT_ASSERT_EQUAL(inputUID, GetString(mapped, mitk::Prop_MappingInputData));
     CPPUNIT_ASSERT_EQUAL(registration->GetUID(), GetString(mapped, mitk::Prop_RegUID));
-    CPPUNIT_ASSERT_EQUAL(std::string("Linear"), GetString(mapped, mitk::Prop_MappingInterpolator));
+    CPPUNIT_ASSERT_EQUAL(std::string("linear"), GetString(mapped, mitk::Prop_MappingInterpolator));
     CPPUNIT_ASSERT(!GetString(mapped, mitk::Prop_UID).empty());
   }
 
@@ -176,11 +176,12 @@ public:
     auto input = mitk::PointSet::New();
     auto mapped = mitk::PointSet::New();
 
-    mitk::generateMappedResultNode("Mapped", mapped.GetPointer(), nullptr, input, false);
+    mitk::generateMappedResultNode("Mapped", mapped.GetPointer(), nullptr, input, false, mitk::ImageMappingInterpolator::Linear);
 
     CPPUNIT_ASSERT(mitk::MappingInputRelationRule::New()->HasRelation(mapped, input, RelationType::ID));
     CPPUNIT_ASSERT(mitk::MappingRegistrationRelationRule::New()->GetExistingRelations(mapped).empty());
     CPPUNIT_ASSERT(mapped->GetConstProperty(mitk::Prop_RegUID).IsNull());
+    CPPUNIT_ASSERT_EQUAL(std::string("none"), GetString(mapped, mitk::Prop_MappingInterpolator));
   }
 
   void MappedNode_MappedClone_OneRelationEach()
@@ -191,13 +192,13 @@ public:
     mitk::EnsureUID(origin);
     auto resampled = CreateImage();
     auto firstRegistration = mitk::GenerateIdentityRegistration3D();
-    mitk::generateMappedResultNode("Resampled", resampled.GetPointer(), firstRegistration, origin, false, "Linear");
+    mitk::generateMappedResultNode("Resampled", resampled.GetPointer(), firstRegistration, origin, false, mitk::ImageMappingInterpolator::Linear);
     // A source image relation of another rule, which a result in another space cannot vouch for.
     mitk::SourceImageRelationRule::New("other purpose")->Connect(resampled, origin);
 
     auto refined = resampled->Clone();
     auto secondRegistration = mitk::GenerateIdentityRegistration3D();
-    mitk::generateMappedResultNode("Refined", refined.GetPointer(), secondRegistration, resampled, true);
+    mitk::generateMappedResultNode("Refined", refined.GetPointer(), secondRegistration, resampled, true, mitk::ImageMappingInterpolator::Linear);
 
     auto inputRule = mitk::MappingInputRelationRule::New();
     auto registrationRule = mitk::MappingRegistrationRelationRule::New();
@@ -212,14 +213,15 @@ public:
     CPPUNIT_ASSERT(GetString(refined, mitk::Prop_UID) != GetString(resampled, mitk::Prop_UID));
     CPPUNIT_ASSERT_EQUAL(GetString(resampled, mitk::Prop_UID), GetString(refined, mitk::Prop_MappingInputData));
     CPPUNIT_ASSERT_EQUAL(secondRegistration->GetUID(), GetString(refined, mitk::Prop_RegUID));
-    CPPUNIT_ASSERT_EQUAL(std::string("None"), GetString(refined, mitk::Prop_MappingInterpolator));
+    CPPUNIT_ASSERT_EQUAL(std::string("none"), GetString(refined, mitk::Prop_MappingInterpolator));
   }
 
   void MappedNode_InvalidInputThrows()
   {
     auto image = CreateImage();
-    CPPUNIT_ASSERT_THROW(mitk::generateMappedResultNode("Mapped", nullptr, nullptr, image, false), mitk::Exception);
-    CPPUNIT_ASSERT_THROW(mitk::generateMappedResultNode("Mapped", CreateImage().GetPointer(), nullptr, nullptr, false), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::generateMappedResultNode("Mapped", nullptr, nullptr, image, false, mitk::ImageMappingInterpolator::Linear), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::generateMappedResultNode("Mapped", CreateImage().GetPointer(), nullptr, nullptr, false,
+      mitk::ImageMappingInterpolator::Linear), mitk::Exception);
   }
 };
 

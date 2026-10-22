@@ -15,6 +15,7 @@ found in the LICENSE file.
 #define mitkResultNodeGenerationHelper_h
 
 #include <mitkDataNode.h>
+#include <mitkImageMappingHelper.h>
 #include <mitkMAPRegistrationWrapper.h>
 
 #include <MitkMatchPointRegistrationExports.h>
@@ -51,21 +52,26 @@ namespace mitk
      * data.UID; a fresh data.UID is set. The DICOM identity of a clone stays. Also writes the
      * deprecated legacy relation properties.
      *
+     * Prop_MappingInterpolator gets the name of the interpolator as
+     * DataMappingHelper::InterpolatorToName() gives it if the data is a resampled image, "none"
+     * otherwise: a refined geometry, a segmentation or a point set needs no interpolation.
+     *
      * \param[in] nodeName Name of the result node.
      * \param[in] mappedData Pointer to the mapped data (must not be nullptr).
      * \param[in] registration The registration used, or nullptr for an identity mapping, which
      *            makes no registration relation.
      * \param[in] inputData The data used as input for the mapping (must not be nullptr).
      * \param[in] refinedGeometry True if the geometry was refined rather than fully mapped.
-     * \param[in] interpolator Name of the interpolation strategy used.
+     * \param[in] interpolator The interpolator the mapping used; stored only for resampled images.
      * \return Pointer to a data node with all properties properly set.
-     * \throw mitk::Exception if a pointer is nullptr or the data are no candidates of the rules.
+     * \throw mitk::Exception if a pointer is nullptr, the data are no candidates of the rules, or
+     *        a resampled image names ImageMappingInterpolator::UserDefined, which has no name.
      * \sa MappingInputRelationRule, MappingRegistrationRelationRule
      */
     MITKMATCHPOINTREGISTRATION_EXPORT mitk::DataNode::Pointer generateMappedResultNode(const std::string& nodeName,
       mitk::BaseData::Pointer mappedData, const mitk::MAPRegistrationWrapper* registration,
       const mitk::IPropertyProvider* inputData, const bool refinedGeometry,
-      const std::string& interpolator = "Unknown");
+      ImageMappingInterpolator::Type interpolator);
 
 }
 

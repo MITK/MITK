@@ -70,9 +70,6 @@ public:
    *  m_doGeometryRefinement is false. */
   mitk::ImageMappingInterpolator::Type m_InterpolatorType;
 
-  /** \brief Human-readable display name of the selected interpolation method. */
-  std::string m_InterpolatorLabel;
-
   /**
    * \brief Constructs default mapping job settings.
    *

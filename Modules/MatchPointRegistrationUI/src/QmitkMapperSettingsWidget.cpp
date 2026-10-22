@@ -45,7 +45,6 @@ void QmitkMapperSettingsWidget::ConfigureJobSettings(QmitkMappingJobSettings *se
   settings->m_paddingValue = m_Controls->m_sbPaddingValue->value();
   settings->m_allowUnregPixels = m_Controls->m_groupAllowUnregPixels->isChecked();
   settings->m_errorValue = m_Controls->m_sbErrorValue->value();
-  settings->m_InterpolatorLabel = m_Controls->m_comboInterpolator->currentText().toStdString();
   settings->m_InterpolatorType =
     mitk::DataMappingHelper::GetSelectableInterpolators().at(static_cast<std::size_t>(m_Controls->m_comboInterpolator->currentIndex()));
 }

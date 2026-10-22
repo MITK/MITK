@@ -489,7 +489,6 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
     pJob->m_paddingValue = m_Controls->m_sbPaddingValue->value();
     pJob->m_allowUnregPixels = m_Controls->m_groupAllowUnregPixels->isChecked();
     pJob->m_errorValue = m_Controls->m_sbErrorValue->value();
-    pJob->m_InterpolatorLabel = m_Controls->m_comboInterpolator->currentText().toStdString();
     pJob->m_InterpolatorType = mitk::DataMappingHelper::GetSelectableInterpolators().at(
       static_cast<std::size_t>(m_Controls->m_comboInterpolator->currentIndex()));
 
@@ -527,7 +526,7 @@ void QmitkMatchPointMapper::OnMapResultIsAvailable(mitk::BaseData::Pointer spMap
 
     mitk::DataNode::Pointer spMappedNode = mitk::generateMappedResultNode(job->m_MappedName,
         spMappedData, registration, job->m_spInputData,
-        job->m_doGeometryRefinement, job->m_InterpolatorLabel);
+        job->m_doGeometryRefinement, job->m_InterpolatorType);
     this->GetDataStorage()->Add(spMappedNode);
 
     auto* renderWindowPart = this->GetRenderWindowPart();

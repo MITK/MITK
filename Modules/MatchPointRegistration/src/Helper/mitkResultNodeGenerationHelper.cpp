@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include <mitkResultNodeGenerationHelper.h>
 
+#include <mitkDataMappingHelper.h>
 #include <mitkProperties.h>
 #include <mitkMatchPointPropertyTags.h>
 #include <mitkImage.h>
@@ -23,6 +24,8 @@ found in the LICENSE file.
 
 namespace
 {
+  const char* const NoInterpolatorName = "none";
+
   void WriteLegacyRelation(mitk::BaseData* source, const char* legacyKey, const mitk::IPropertyProvider* destination)
   {
     const auto uidProp = destination->GetConstProperty(mitk::Prop_UID);
@@ -97,7 +100,7 @@ mitk::DataNode::Pointer
 
 mitk::DataNode::Pointer
   mitk::generateMappedResultNode(const std::string& nodeName, mitk::BaseData::Pointer mappedData, const mitk::MAPRegistrationWrapper* registration,
-    const mitk::IPropertyProvider* inputData, const bool refinedGeometry, const std::string& interpolator)
+    const mitk::IPropertyProvider* inputData, const bool refinedGeometry, ImageMappingInterpolator::Type interpolator)
 {
   if (mappedData.IsNull())
   {
@@ -126,7 +129,7 @@ mitk::DataNode::Pointer
   mappedDataNode->SetName(nodeName);
   if (refinedGeometry)
   {
-    mappedData->SetProperty(mitk::Prop_MappingInterpolator, mitk::StringProperty::New("None"));
+    mappedData->SetProperty(mitk::Prop_MappingInterpolator, mitk::StringProperty::New(NoInterpolatorName));
     mappedData->SetProperty(mitk::Prop_MappingRefinedGeometry, mitk::BoolProperty::New(true));
   }
   else
@@ -135,11 +138,12 @@ mitk::DataNode::Pointer
 
     if(image)
     {
-      mappedData->SetProperty(mitk::Prop_MappingInterpolator, mitk::StringProperty::New(interpolator));
+      mappedData->SetProperty(mitk::Prop_MappingInterpolator,
+        mitk::StringProperty::New(mitk::DataMappingHelper::InterpolatorToName(interpolator)));
     }
     else
     {
-      mappedData->SetProperty(mitk::Prop_MappingInterpolator, mitk::StringProperty::New("None"));
+      mappedData->SetProperty(mitk::Prop_MappingInterpolator, mitk::StringProperty::New(NoInterpolatorName));
       mappedDataNode->SetColor(0.0, 0.0, 1.0);
     }
   }

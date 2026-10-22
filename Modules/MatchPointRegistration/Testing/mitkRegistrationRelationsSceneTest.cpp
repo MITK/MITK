@@ -88,7 +88,8 @@ public:
       mitk::RigidRegistrationHelper::GenerateRigidRegistration(mitk::RigidTransformParameters()));
     m_Storage->Add(mitk::generateRegistrationResultNode("registration", m_Registration, "org.mitk::test::1.0", m_Moving, target));
 
-    m_Storage->Add(mitk::generateMappedResultNode("mapped", CreateImage().GetPointer(), m_Registration, m_Moving, false, "Linear"));
+    m_Storage->Add(mitk::generateMappedResultNode("mapped", CreateImage().GetPointer(), m_Registration, m_Moving, false,
+      mitk::ImageMappingInterpolator::Linear));
   }
 
   void tearDown() override

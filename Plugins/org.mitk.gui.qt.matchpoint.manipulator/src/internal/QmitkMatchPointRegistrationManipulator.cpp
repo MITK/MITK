@@ -502,7 +502,6 @@ void QmitkMatchPointRegistrationManipulator::OnStoreBtnPushed()
     pMapJob->m_paddingValue = 100;
     pMapJob->m_allowUnregPixels = true;
     pMapJob->m_errorValue = 200;
-    pMapJob->m_InterpolatorLabel = "Linear Interpolation";
     pMapJob->m_InterpolatorType = mitk::ImageMappingInterpolator::Linear;
 
     connect(pMapJob, SIGNAL(Error(QString)), this, SLOT(Error(QString)));
@@ -534,7 +533,7 @@ void QmitkMatchPointRegistrationManipulator::OnStoreBtnPushed()
           refinedName, refinedImage,
           newRegWrapper,
           m_SelectedMovingNode->GetData(),
-          true, "geometry refinement");
+          true, mitk::ImageMappingInterpolator::Linear);
 
         this->GetDataStorage()->Add(spRefinedNode);
       }
@@ -565,7 +564,7 @@ void QmitkMatchPointRegistrationManipulator::OnMapResultIsAvailable(mitk::BaseDa
 {
   mitk::DataNode::Pointer spMappedNode = mitk::generateMappedResultNode(job->m_MappedName,
     spMappedData, dynamic_cast<const mitk::MAPRegistrationWrapper*>(job->m_spRegNode->GetData()),
-    job->m_spInputData, job->m_doGeometryRefinement, job->m_InterpolatorLabel);
+    job->m_spInputData, job->m_doGeometryRefinement, job->m_InterpolatorType);
   this->GetDataStorage()->Add(spMappedNode);
 
   auto* renderWindowPart = this->GetRenderWindowPart();

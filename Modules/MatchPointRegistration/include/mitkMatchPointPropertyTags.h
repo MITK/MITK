@@ -57,9 +57,11 @@ namespace mitk
    * \deprecated MappingInputRelationRule keeps the relation. The property is still written next
    * to it for older readers and will be removed. */
   const char* const Prop_MappingInputData = "matchpoint.Mapping.Input.Data";
-  /** \brief Property key storing the type of the interpolation strategy that was used to map the object.
+  /** \brief Property key storing the interpolator that was used to map the object.
    *
-   * If not set, no interpolation was needed for the mapping operation. */
+   * The name as DataMappingHelper::InterpolatorToName() gives it, like "linear", or "none" if the
+   * mapping needed no interpolation (refined geometry, segmentations, point sets). Data mapped by
+   * older MITK versions may hold a display label instead, like "Linear". */
   const char* const Prop_MappingInterpolator = "matchpoint.Mapping.Interpolator";
   /** \brief Property key indicating that the data was not mapped (resampled) but only had its geometry refined. */
   const char* const Prop_MappingRefinedGeometry = "matchpoint.Mapping.RefinedGeometry";

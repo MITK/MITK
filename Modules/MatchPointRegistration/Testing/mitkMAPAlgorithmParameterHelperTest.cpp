@@ -14,8 +14,10 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 
 #include <mitkMAPAlgorithmParameterHelper.h>
+#include <mitkMatchPointPropertyTags.h>
 #include <mitkMultiModalRigidDefaultRegistrationAlgorithm.h>
 #include <mitkProperties.h>
+#include <mitkPropertyList.h>
 #include <mitkStringProperty.h>
 #include <mitkVectorProperty.h>
 
@@ -131,6 +133,10 @@ class mitkMAPAlgorithmParameterHelperTestSuite : public mitk::TestFixture
   MITK_TEST(ConvertJson_WrongJsonType);
   MITK_TEST(ConvertJson_OutOfRange);
   MITK_TEST(TransformParameters_ReadAndSet);
+  MITK_TEST(GetParameterValues_ReadableSupportedParameters);
+  MITK_TEST(GetParameterValues_LeavesOutValuesOutOfRange);
+  MITK_TEST(StoredParameterValues_RoundTrip);
+  MITK_TEST(SetStoredParameterValues_ReplacesTheStoredValues);
   CPPUNIT_TEST_SUITE_END();
 
   TestParameterAlgorithm m_Algorithm;
@@ -356,6 +362,68 @@ public:
     ParameterHelper::SetParameterValue(*algorithm, *info, *mitk::DoubleVectorProperty::New(parameters));
 
     CPPUNIT_ASSERT(parameters == As<mitk::DoubleVectorProperty>(ParameterHelper::GetParameterValue(*algorithm, *info))->GetValue());
+  }
+
+  void GetParameterValues_ReadableSupportedParameters()
+  {
+    const auto values = mitk::MAPAlgorithmParameterHelper::GetParameterValues(m_Algorithm);
+
+    std::vector<std::string> names;
+    for (const auto& [name, value] : values)
+      names.push_back(name);
+
+    const std::vector<std::string> expected = { "Count", "Factor", "Flag", "Iterations", "Label", "Level", "Offset",
+                                                "ReadOnly", "Scales", "StepLength" };
+    CPPUNIT_ASSERT(expected == names);
+    CPPUNIT_ASSERT_EQUAL(-3, As<mitk::IntProperty>(values.at("Count"))->GetValue());
+    CPPUNIT_ASSERT(std::vector<double>({1.0, 1.0, 1.0}) == As<mitk::DoubleVectorProperty>(values.at("Scales"))->GetValue());
+  }
+
+  void GetParameterValues_LeavesOutValuesOutOfRange()
+  {
+    if constexpr (sizeof(long) > sizeof(int))
+    {
+      m_Algorithm.m_Offset = static_cast<long>(std::numeric_limits<int>::max()) + 1;
+      const auto values = mitk::MAPAlgorithmParameterHelper::GetParameterValues(m_Algorithm);
+
+      CPPUNIT_ASSERT(values.end() == values.find("Offset"));
+      CPPUNIT_ASSERT(values.end() != values.find("Count"));
+    }
+  }
+
+  void StoredParameterValues_RoundTrip()
+  {
+    namespace ParameterHelper = mitk::MAPAlgorithmParameterHelper;
+
+    auto owner = mitk::PropertyList::New();
+    owner->SetProperty("name", mitk::StringProperty::New("Reg #1"));
+
+    ParameterHelper::SetStoredParameterValues(*owner, ParameterHelper::GetParameterValues(m_Algorithm));
+    const auto stored = ParameterHelper::GetStoredParameterValues(*owner);
+
+    CPPUNIT_ASSERT_EQUAL(std::size_t(10), stored.size());
+    CPPUNIT_ASSERT_EQUAL(100u, dynamic_cast<const mitk::UIntProperty*>(stored.at("Iterations").GetPointer())->GetValue());
+    CPPUNIT_ASSERT(nullptr != owner->GetProperty(std::string(mitk::Prop_RegAlgParameters) + ".StepLength"));
+    CPPUNIT_ASSERT(stored.end() == stored.find("name"));
+  }
+
+  void SetStoredParameterValues_ReplacesTheStoredValues()
+  {
+    namespace ParameterHelper = mitk::MAPAlgorithmParameterHelper;
+
+    auto owner = mitk::PropertyList::New();
+    owner->SetProperty("name", mitk::StringProperty::New("Reg #1"));
+    ParameterHelper::SetStoredParameterValues(*owner, ParameterHelper::GetParameterValues(m_Algorithm));
+
+    ParameterHelper::SetStoredParameterValues(*owner, { { "Other", mitk::BoolProperty::New(true).GetPointer() } });
+    const auto stored = ParameterHelper::GetStoredParameterValues(*owner);
+
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), stored.size());
+    CPPUNIT_ASSERT(stored.end() != stored.find("Other"));
+    CPPUNIT_ASSERT(nullptr != owner->GetProperty("name"));
+
+    ParameterHelper::SetStoredParameterValues(*owner, {});
+    CPPUNIT_ASSERT(ParameterHelper::GetStoredParameterValues(*owner).empty());
   }
 };
 

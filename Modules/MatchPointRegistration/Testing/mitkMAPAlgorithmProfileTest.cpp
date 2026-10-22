@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <mitkException.h>
 #include <mitkFastSymmetricForcesDemonsMultiResDefaultRegistrationAlgorithm.h>
 #include <mitkMAPAlgorithmProfile.h>
 #include <mitkMultiModalTransDefaultRegistrationAlgorithm.h>
@@ -35,6 +36,11 @@ class mitkMAPAlgorithmProfileTestSuite : public mitk::TestFixture
   MITK_TEST(Capabilities_ImageAlgorithm);
   MITK_TEST(Capabilities_PointSetAlgorithm);
   MITK_TEST(Capabilities_MultiResolutionPDEAlgorithm);
+  MITK_TEST(UIDText_FullUID);
+  MITK_TEST(UIDText_BuildTagKeepsSeparators);
+  MITK_TEST(UIDText_ManualRegistration);
+  MITK_TEST(UIDText_NameOnly);
+  MITK_TEST(UIDText_EmptyRefused);
   CPPUNIT_TEST_SUITE_END();
 
   using ImageAlgorithmType =
@@ -282,6 +288,51 @@ public:
     // Before a run, the algorithm reports the maximum of its first level: the default of 10 iterations.
     CPPUNIT_ASSERT(capabilities.m_Iterative->m_MaxIterations.has_value());
     CPPUNIT_ASSERT_EQUAL(10ul, *capabilities.m_Iterative->m_MaxIterations);
+  }
+
+  void UIDText_FullUID()
+  {
+    const auto uid = ::map::algorithm::UID::New("org.mitk", "MultiModal.rigid.default", "1.0.0", "Oct 19 2026 14:03:22; MAP 2.0.0; ITK 5.4.0");
+    const auto text = mitk::MAPAlgorithmUIDText::Parse(uid->toStr());
+
+    CPPUNIT_ASSERT_EQUAL(mitk::MAPAlgorithmProfile::GetId(*uid), text.m_Id);
+    CPPUNIT_ASSERT_EQUAL(std::string("org.mitk"), text.m_Namespace);
+    CPPUNIT_ASSERT_EQUAL(std::string("MultiModal.rigid.default"), text.m_Name);
+    CPPUNIT_ASSERT_EQUAL(std::string("1.0.0"), text.m_Version);
+    CPPUNIT_ASSERT_EQUAL(std::string("Oct 19 2026 14:03:22; MAP 2.0.0; ITK 5.4.0"), text.m_BuildTag);
+  }
+
+  void UIDText_BuildTagKeepsSeparators()
+  {
+    const auto text = mitk::MAPAlgorithmUIDText::Parse("de.dkfz::Algo::2.1::tag::with::colons");
+
+    CPPUNIT_ASSERT_EQUAL(std::string("de.dkfz::Algo::2.1"), text.m_Id);
+    CPPUNIT_ASSERT_EQUAL(std::string("tag::with::colons"), text.m_BuildTag);
+  }
+
+  void UIDText_ManualRegistration()
+  {
+    const auto text = mitk::MAPAlgorithmUIDText::Parse("org.mitk::manual_registration");
+
+    CPPUNIT_ASSERT_EQUAL(std::string("org.mitk::manual_registration"), text.m_Id);
+    CPPUNIT_ASSERT_EQUAL(std::string("org.mitk"), text.m_Namespace);
+    CPPUNIT_ASSERT_EQUAL(std::string("manual_registration"), text.m_Name);
+    CPPUNIT_ASSERT(text.m_Version.empty());
+    CPPUNIT_ASSERT(text.m_BuildTag.empty());
+  }
+
+  void UIDText_NameOnly()
+  {
+    const auto text = mitk::MAPAlgorithmUIDText::Parse("SomeAlgorithm");
+
+    CPPUNIT_ASSERT_EQUAL(std::string("SomeAlgorithm"), text.m_Id);
+    CPPUNIT_ASSERT_EQUAL(std::string("SomeAlgorithm"), text.m_Name);
+    CPPUNIT_ASSERT(text.m_Namespace.empty());
+  }
+
+  void UIDText_EmptyRefused()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::MAPAlgorithmUIDText::Parse(""), mitk::Exception);
   }
 };
 

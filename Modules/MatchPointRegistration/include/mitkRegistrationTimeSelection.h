@@ -98,6 +98,21 @@ namespace mitk
                                                                     TimeStepType imageTimeStep,
                                                                     const BaseData& mask,
                                                                     TimePointType timePoint);
+
+  /**
+   * \brief The data of one time step of registration input, as a registration algorithm takes it.
+   *
+   * Data with a single time step is returned as it is. Of other images, the volume of the time
+   * step; of other point sets, a point set with the points of the time step as its only step,
+   * in world coordinates.
+   *
+   * \param[in] data An image or a point set.
+   * \param[in] timeStep The time step to select.
+   * \throw InvalidTimeStepException if the data has no such time step.
+   * \throw mitk::Exception if the data is neither image nor point set.
+   */
+  MITKMATCHPOINTREGISTRATION_EXPORT BaseData::ConstPointer SelectRegistrationTimeStepData(const BaseData& data,
+                                                                                         TimeStepType timeStep);
 }
 
 #endif

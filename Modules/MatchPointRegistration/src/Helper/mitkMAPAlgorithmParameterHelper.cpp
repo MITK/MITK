@@ -12,6 +12,8 @@ found in the LICENSE file.
 
 #include "mitkMAPAlgorithmParameterHelper.h"
 
+#include <mitkLog.h>
+#include <mitkMatchPointPropertyTags.h>
 #include <mitkProperties.h>
 #include <mitkStringProperty.h>
 #include <mitkVectorProperty.h>
@@ -397,4 +399,57 @@ mitk::BaseProperty::Pointer mitk::MAPAlgorithmParameterHelper::ConvertJsonToPara
     ThrowWrongJsonType(info, "a plain value inside {\"type\", \"value\"}", value);
 
   return ConvertPlainJson(info, type, value.at("value"));
+}
+
+std::map<std::string, mitk::BaseProperty::Pointer> mitk::MAPAlgorithmParameterHelper::GetParameterValues(
+  const AlgorithmType& algorithm)
+{
+  std::map<std::string, BaseProperty::Pointer> values;
+
+  for (const auto& info : algorithm.getPropertyInfos())
+  {
+    if (!info->isReadable() || !GetParameterType(*info).has_value())
+      continue;
+
+    try
+    {
+      values[info->getName()] = GetParameterValue(algorithm, *info);
+    }
+    catch (const MAPAlgorithmParameterException& e)
+    {
+      MITK_WARN << "Leaving out parameter " << info->getName() << ": " << e.GetDescription();
+    }
+  }
+
+  return values;
+}
+
+void mitk::MAPAlgorithmParameterHelper::SetStoredParameterValues(IPropertyOwner& owner,
+                                                                 const std::map<std::string, BaseProperty::Pointer>& values)
+{
+  const std::string prefix = std::string(Prop_RegAlgParameters) + ".";
+
+  for (const auto& key : owner.GetPropertyKeys())
+  {
+    if (key.starts_with(prefix))
+      owner.RemoveProperty(key);
+  }
+
+  for (const auto& [name, value] : values)
+    owner.SetProperty(prefix + name, value);
+}
+
+std::map<std::string, mitk::BaseProperty::ConstPointer> mitk::MAPAlgorithmParameterHelper::GetStoredParameterValues(
+  const IPropertyProvider& provider)
+{
+  const std::string prefix = std::string(Prop_RegAlgParameters) + ".";
+  std::map<std::string, BaseProperty::ConstPointer> values;
+
+  for (const auto& key : provider.GetPropertyKeys())
+  {
+    if (key.starts_with(prefix))
+      values[key.substr(prefix.size())] = provider.GetConstProperty(key);
+  }
+
+  return values;
 }

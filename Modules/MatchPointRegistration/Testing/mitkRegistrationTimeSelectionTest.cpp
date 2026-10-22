@@ -14,8 +14,12 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 
 #include <mitkImage.h>
+#include <mitkImagePixelReadAccessor.h>
+#include <mitkImagePixelWriteAccessor.h>
+#include <mitkPointSet.h>
 #include <mitkProportionalTimeGeometry.h>
 #include <mitkRegistrationTimeSelection.h>
+#include <mitkSurface.h>
 
 class mitkRegistrationTimeSelectionTestSuite : public mitk::TestFixture
 {
@@ -33,6 +37,12 @@ class mitkRegistrationTimeSelectionTestSuite : public mitk::TestFixture
   MITK_TEST(MaskStep_StaticMask);
   MITK_TEST(MaskStep_NoDataAtStartOfImageStep);
   MITK_TEST(MaskStep_ImageStepOutOfRange);
+  MITK_TEST(StepData_StaticImageAsItIs);
+  MITK_TEST(StepData_VolumeOfImageStep);
+  MITK_TEST(StepData_StaticPointSetAsItIs);
+  MITK_TEST(StepData_PointsOfPointSetStep);
+  MITK_TEST(StepData_StepOutOfRange);
+  MITK_TEST(StepData_OtherDataRefused);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::Image::Pointer m_Static;
@@ -56,6 +66,13 @@ class mitkRegistrationTimeSelectionTestSuite : public mitk::TestFixture
     }
 
     return image;
+  }
+
+  static mitk::Point3D MakePoint(double x)
+  {
+    mitk::Point3D point;
+    mitk::FillVector3D(point, x, 2.0 * x, 3.0 * x);
+    return point;
   }
 
 public:
@@ -164,6 +181,67 @@ public:
   void MaskStep_ImageStepOutOfRange()
   {
     CPPUNIT_ASSERT_THROW(mitk::SelectMaskTimeStep(*m_Dynamic, 3, *m_Mask, 0.0), mitk::InvalidTimeStepException);
+  }
+
+  void StepData_StaticImageAsItIs()
+  {
+    const auto data = mitk::SelectRegistrationTimeStepData(*m_Static, 0);
+
+    CPPUNIT_ASSERT(data.GetPointer() == m_Static.GetPointer());
+  }
+
+  void StepData_VolumeOfImageStep()
+  {
+    for (unsigned int step = 0; step < 3; ++step)
+    {
+      mitk::ImagePixelWriteAccessor<unsigned char, 3> accessor(m_Dynamic, m_Dynamic->GetVolumeData(step));
+      accessor.SetPixelByIndex({ { 1, 0, 0 } }, static_cast<unsigned char>(10 + step));
+    }
+
+    const auto data = mitk::SelectRegistrationTimeStepData(*m_Dynamic, 1);
+    const auto* volume = dynamic_cast<const mitk::Image*>(data.GetPointer());
+
+    CPPUNIT_ASSERT(nullptr != volume);
+    CPPUNIT_ASSERT_EQUAL(3u, volume->GetDimension());
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(1), volume->GetTimeSteps());
+
+    mitk::ImagePixelReadAccessor<unsigned char, 3> accessor(volume);
+    CPPUNIT_ASSERT_EQUAL(static_cast<unsigned char>(11), accessor.GetPixelByIndex({ { 1, 0, 0 } }));
+  }
+
+  void StepData_StaticPointSetAsItIs()
+  {
+    auto pointSet = mitk::PointSet::New();
+    pointSet->InsertPoint(0, MakePoint(1.0));
+
+    CPPUNIT_ASSERT(mitk::SelectRegistrationTimeStepData(*pointSet, 0).GetPointer() == pointSet.GetPointer());
+  }
+
+  void StepData_PointsOfPointSetStep()
+  {
+    auto pointSet = mitk::PointSet::New();
+    pointSet->InsertPoint(0, MakePoint(1.0), 0);
+    pointSet->InsertPoint(3, MakePoint(2.0), 1);
+    pointSet->InsertPoint(4, MakePoint(3.0), 1);
+
+    const auto data = mitk::SelectRegistrationTimeStepData(*pointSet, 1);
+    const auto* step = dynamic_cast<const mitk::PointSet*>(data.GetPointer());
+
+    CPPUNIT_ASSERT(nullptr != step);
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(1), step->GetTimeSteps());
+    CPPUNIT_ASSERT_EQUAL(2, step->GetSize(0));
+    CPPUNIT_ASSERT(MakePoint(2.0) == step->GetPoint(3, 0));
+    CPPUNIT_ASSERT(MakePoint(3.0) == step->GetPoint(4, 0));
+  }
+
+  void StepData_StepOutOfRange()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeStepData(*m_Dynamic, 3), mitk::InvalidTimeStepException);
+  }
+
+  void StepData_OtherDataRefused()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeStepData(*mitk::Surface::New(), 0), mitk::Exception);
   }
 };
 

@@ -12,6 +12,10 @@ found in the LICENSE file.
 
 #include "mitkRegistrationTimeSelection.h"
 
+#include <mitkImage.h>
+#include <mitkImageTimeSelector.h>
+#include <mitkPointSet.h>
+
 #include <cmath>
 #include <limits>
 
@@ -91,4 +95,36 @@ mitk::TimeStepType mitk::SelectMaskTimeStep(const BaseData& image,
   const bool hasStart = std::isfinite(stepStart) && stepStart > std::numeric_limits<TimePointType>::lowest() / 2;
 
   return TimeStepAt(mask, hasStart ? stepStart : timePoint, "mask");
+}
+
+mitk::BaseData::ConstPointer mitk::SelectRegistrationTimeStepData(const BaseData& data, TimeStepType timeStep)
+{
+  CheckTimeStep(data, timeStep, "input");
+
+  if (const auto* image = dynamic_cast<const Image*>(&data); nullptr != image)
+  {
+    if (1 == image->GetTimeSteps())
+      return image;
+
+    auto selector = ImageTimeSelector::New();
+    selector->SetInput(image);
+    selector->SetTimeNr(static_cast<int>(timeStep));
+    selector->UpdateLargestPossibleRegion();
+    return selector->GetOutput();
+  }
+
+  if (const auto* pointSet = dynamic_cast<const PointSet*>(&data); nullptr != pointSet)
+  {
+    if (1 == pointSet->GetTimeSteps())
+      return pointSet;
+
+    auto result = PointSet::New();
+
+    for (auto point = pointSet->Begin(timeStep); point != pointSet->End(timeStep); ++point)
+      result->InsertPoint(point->Index(), pointSet->GetPoint(point->Index(), timeStep));
+
+    return result.GetPointer();
+  }
+
+  mitkThrow() << "Cannot select a time step of " << data.GetNameOfClass() << " for a registration. Only images and point sets are registered.";
 }

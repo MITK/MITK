@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include <mitkMAPAlgorithmProfile.h>
 
+#include <mitkExceptionMacro.h>
 #include <mitkMAPAlgorithmHelper.h>
 #include <mitkMaskedAlgorithmHelper.h>
 
@@ -86,6 +87,58 @@ namespace
 std::string mitk::MAPAlgorithmProfile::GetId(const ::map::algorithm::UID& uid)
 {
   return uid.getNamespace() + "::" + uid.getName() + "::" + uid.getVersion();
+}
+
+mitk::MAPAlgorithmUIDText mitk::MAPAlgorithmUIDText::Parse(const std::string& text)
+{
+  if (text.empty())
+    mitkThrow() << "Cannot parse an algorithm UID from an empty text.";
+
+  const std::string separator = "::";
+  std::vector<std::string> parts;
+  std::string::size_type start = 0;
+
+  // The build tag is the rest of the text, whatever it holds.
+  while (parts.size() < 3)
+  {
+    const auto end = text.find(separator, start);
+
+    if (std::string::npos == end)
+      break;
+
+    parts.push_back(text.substr(start, end - start));
+    start = end + separator.size();
+  }
+
+  parts.push_back(text.substr(start));
+
+  MAPAlgorithmUIDText result;
+  result.m_Id = text;
+
+  switch (parts.size())
+  {
+    case 1:
+      result.m_Name = parts[0];
+      break;
+    case 2:
+      result.m_Namespace = parts[0];
+      result.m_Name = parts[1];
+      break;
+    case 3:
+      result.m_Namespace = parts[0];
+      result.m_Name = parts[1];
+      result.m_Version = parts[2];
+      break;
+    default:
+      result.m_Namespace = parts[0];
+      result.m_Name = parts[1];
+      result.m_Version = parts[2];
+      result.m_BuildTag = parts[3];
+      result.m_Id = MAPAlgorithmProfile::GetId(*::map::algorithm::UID::New(parts[0], parts[1], parts[2], parts[3]));
+      break;
+  }
+
+  return result;
 }
 
 mitk::MAPAlgorithmProfile mitk::MAPAlgorithmProfile::Parse(const ::map::algorithm::UID& uid, const std::string& profileString)

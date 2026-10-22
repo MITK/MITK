@@ -15,12 +15,14 @@ found in the LICENSE file.
 
 #include <mitkBaseProperty.h>
 #include <mitkExceptionMacro.h>
+#include <mitkIPropertyOwner.h>
 
 #include <mapMetaPropertyAlgorithmInterface.h>
 #include <mapMetaPropertyInfo.h>
 
 #include <nlohmann/json_fwd.hpp>
 
+#include <map>
 #include <optional>
 #include <string>
 
@@ -121,6 +123,26 @@ namespace mitk
      */
     MITKMATCHPOINTREGISTRATION_EXPORT BaseProperty::Pointer ConvertJsonToParameterValue(const ParameterInfoType& info,
                                                                                        const nlohmann::json& value);
+
+    /**
+     * \brief The current values of all parameters that can be read, by name.
+     *
+     * Leaves out parameters of unsupported types and values outside the range of their MITK
+     * property, with a warning for the latter.
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT std::map<std::string, BaseProperty::Pointer> GetParameterValues(
+      const AlgorithmType& algorithm);
+
+    /**
+     * \brief Stores parameter values on a registration as the properties
+     *        Prop_RegAlgParameters + "." + name, replacing the parameter values it had.
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT void SetStoredParameterValues(IPropertyOwner& owner,
+                                                                    const std::map<std::string, BaseProperty::Pointer>& values);
+
+    /** \brief The parameter values stored by SetStoredParameterValues(), by name; empty if there are none. */
+    MITKMATCHPOINTREGISTRATION_EXPORT std::map<std::string, BaseProperty::ConstPointer> GetStoredParameterValues(
+      const IPropertyProvider& provider);
   }
 }
 

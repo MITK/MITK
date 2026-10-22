@@ -77,6 +77,29 @@ namespace mitk
   };
 
   /**
+   * \brief The parts of an algorithm UID that a registration stores as text,
+   *        "namespace::name::version::build tag", as MatchPoint's UID::toStr() writes it.
+   *
+   * Also takes the shorter texts that registrations not computed by an algorithm store, like
+   * "org.mitk::manual_registration".
+   */
+  struct MITKMATCHPOINTREGISTRATION_EXPORT MAPAlgorithmUIDText
+  {
+    /** \brief "namespace::name::version" as MAPAlgorithmProfile::GetId() gives it, or the whole text if it has fewer parts. */
+    std::string m_Id;
+    /** \brief Empty if the text has a name only. */
+    std::string m_Namespace;
+    std::string m_Name;
+    /** \brief Empty if the text has none. */
+    std::string m_Version;
+    /** \brief Empty if the text has none. */
+    std::string m_BuildTag;
+
+    /** \throw mitk::Exception if the text is empty. */
+    static MAPAlgorithmUIDText Parse(const std::string& text);
+  };
+
+  /**
    * \brief Selects registration algorithms by their profiles. Criteria that are not set match
    *        every profile; text comparisons ignore case.
    */

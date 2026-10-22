@@ -55,6 +55,8 @@ found in the LICENSE file.
 
 #include <QThreadPool>
 
+#include <vnl/vnl_det.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -1203,6 +1205,38 @@ namespace
     return dimensions.size() >= 3 && dimensions[2] > 1;
   }
 
+  std::optional<std::string> GetName(const nlohmann::json& body, const std::string& path)
+  {
+    if (!body.contains("name"))
+      return std::nullopt;
+
+    if (!body["name"].is_string() || body["name"].get<std::string>().empty())
+      throw RestException(ErrorResponse::InvalidRequest("\"name\" must be a text that is not empty.", path));
+
+    return body["name"].get<std::string>();
+  }
+
+  /**
+   * The node of a relation that gives the default of a request field.
+   *
+   * \param what Where the default comes from, like "The target data of the registration \"Reg #1\" gives the default reference".
+   * \param remedy What the client does instead, like "Name the reference explicitly."
+   */
+  mitk::DataNode::Pointer GetResolvedDefault(const mitk::RelationDestination& destination, const std::string& what,
+    const std::string& remedy, const mitk::IRestServerService& server, const std::string& path)
+  {
+    using Status = mitk::RelationDestination::Status;
+
+    if (Status::Resolved == destination.status)
+      return destination.node;
+
+    auto error = ErrorResponse::Create("RELATION_UNRESOLVED", "Conflict", what + ", but it is " +
+      (Status::Ambiguous == destination.status ? "ambiguous" : Status::Unresolved == destination.status ? "not loaded" : "not recorded") +
+      ". " + remedy, 409, path);
+    error["error"]["details"] = DescribeNodeRef(destination, server);
+    throw RestException(error);
+  }
+
   /** The body of POST /registration/mappings, checked as far as it can be without its data. */
   struct MappingRequest
   {
@@ -1241,14 +1275,7 @@ namespace
       request.m_RegistrationNode = FindNode(server, *uid, path);
 
     request.m_ReferenceUid = GetOptionalUid(body, "reference", path);
-
-    if (body.contains("name"))
-    {
-      if (!body["name"].is_string() || body["name"].get<std::string>().empty())
-        throw RestException(ErrorResponse::InvalidRequest("\"name\" must be a text that is not empty.", path));
-
-      request.m_Name = body["name"].get<std::string>();
-    }
+    request.m_Name = GetName(body, path);
 
     auto errors = nlohmann::json::array();
 
@@ -1487,20 +1514,10 @@ namespace
       }
       else
       {
-        const auto target = mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(), registration, *run->m_Storage);
-
-        if (mitk::RelationDestination::Status::Resolved != target.status)
-        {
-          auto error = ErrorResponse::Create("RELATION_UNRESOLVED", "Conflict", "The target data of the registration \"" +
-            request.m_RegistrationNode->GetName() + "\" gives the default reference, but it is " +
-            (mitk::RelationDestination::Status::Ambiguous == target.status ? "ambiguous" :
-             mitk::RelationDestination::Status::Unresolved == target.status ? "not loaded" : "not recorded") +
-            ". Name the reference explicitly.", 409, path);
-          error["error"]["details"] = DescribeNodeRef(target, server);
-          throw RestException(error);
-        }
-
-        run->m_Reference = target.node;
+        run->m_Reference = GetResolvedDefault(
+          mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(), registration, *run->m_Storage),
+          "The target data of the registration \"" + request.m_RegistrationNode->GetName() + "\" gives the default reference",
+          "Name the reference explicitly.", server, path);
       }
 
       const auto* referenceData = run->m_Reference->GetData();
@@ -1585,6 +1602,377 @@ namespace
 
     QThreadPool::globalInstance()->start(job);
     return run->m_Job;
+  }
+
+  const std::string ManualRegistrationAlgorithmUID = "org.mitk::manual_registration";
+
+  using MatrixType = mitk::RigidRegistrationHelper::MatrixType;
+
+  bool IsGiven(const nlohmann::json& object, const std::string& key)
+  {
+    return object.contains(key) && !object[key].is_null();
+  }
+
+  /** \param field How the request names the value, for its validation error. */
+  std::optional<mitk::Vector3D> GetVector(const nlohmann::json& object, const std::string& key, const std::string& field,
+    nlohmann::json& errors)
+  {
+    if (!IsGiven(object, key))
+      return std::nullopt;
+
+    const auto& value = object[key];
+
+    if (!value.is_array() || 3 != value.size() || !std::all_of(value.begin(), value.end(), [](const nlohmann::json& c) { return c.is_number(); }))
+    {
+      AddValidationError(errors, field, "Must be [x, y, z], three numbers.");
+      return std::nullopt;
+    }
+
+    mitk::Vector3D vector;
+    mitk::FillVector3D(vector, value[0].get<double>(), value[1].get<double>(), value[2].get<double>());
+    return vector;
+  }
+
+  std::optional<MatrixType> GetMatrix(const nlohmann::json& object, const std::string& key, const std::string& field, nlohmann::json& errors)
+  {
+    if (!IsGiven(object, key))
+      return std::nullopt;
+
+    const auto& rows = object[key];
+    const auto isRow = [](const nlohmann::json& row) {
+      return row.is_array() && 3 == row.size() && std::all_of(row.begin(), row.end(), [](const nlohmann::json& c) { return c.is_number(); });
+    };
+
+    if (!rows.is_array() || 3 != rows.size() || !std::all_of(rows.begin(), rows.end(), isRow))
+    {
+      AddValidationError(errors, field, "Must be [[3 numbers], [3 numbers], [3 numbers]], the rows of a 3x3 matrix.");
+      return std::nullopt;
+    }
+
+    MatrixType matrix;
+
+    for (unsigned int row = 0; row < 3; ++row)
+    {
+      for (unsigned int column = 0; column < 3; ++column)
+        matrix[row][column] = rows[row][column].get<double>();
+    }
+
+    if (0.0 == vnl_det(matrix.GetVnlMatrix()))
+    {
+      AddValidationError(errors, field, "Cannot be inverted.");
+      return std::nullopt;
+    }
+
+    return matrix;
+  }
+
+  /** The RigidTransform fields of a manual registration body or a PATCH transform. */
+  struct TransformRequest
+  {
+    mitk::RigidTransformChange m_Rigid;
+    std::optional<MatrixType> m_Matrix;
+    /** \brief Only with m_Matrix. */
+    mitk::Vector3D m_Offset = mitk::Vector3D(0.0);
+  };
+
+  const std::vector<std::string> RigidTransformKeys = { "rotation_deg", "translation_mm", "center_mm", "center_target_mm" };
+
+  /** \param prefix How the request names the object holding the fields, like "transform.", for validation errors. */
+  TransformRequest GetTransformRequest(const nlohmann::json& object, const std::string& prefix, nlohmann::json& errors)
+  {
+    TransformRequest request;
+    request.m_Rigid.m_RotationDeg = GetVector(object, "rotation_deg", prefix + "rotation_deg", errors);
+    request.m_Rigid.m_Translation = GetVector(object, "translation_mm", prefix + "translation_mm", errors);
+
+    const auto center = GetVector(object, "center_mm", prefix + "center_mm", errors);
+    const auto targetCenter = GetVector(object, "center_target_mm", prefix + "center_target_mm", errors);
+
+    if (IsGiven(object, "center_mm") && IsGiven(object, "center_target_mm"))
+    {
+      AddValidationError(errors, prefix + "center_target_mm", "Cannot be combined with center_mm.");
+    }
+    else if (center.has_value() || targetCenter.has_value())
+    {
+      const auto& vector = center.has_value() ? *center : *targetCenter;
+      mitk::Point3D point;
+      mitk::FillVector3D(point, vector[0], vector[1], vector[2]);
+      request.m_Rigid.m_Center = point;
+      request.m_Rigid.m_CenterSpace = center.has_value() ? mitk::RigidTransformCenterSpace::Moving : mitk::RigidTransformCenterSpace::Target;
+    }
+
+    request.m_Matrix = GetMatrix(object, "matrix", prefix + "matrix", errors);
+    const auto offset = GetVector(object, "offset_mm", prefix + "offset_mm", errors);
+
+    if (IsGiven(object, "matrix"))
+    {
+      if (std::any_of(RigidTransformKeys.begin(), RigidTransformKeys.end(), [&object](const std::string& key) { return IsGiven(object, key); }))
+        AddValidationError(errors, prefix + "matrix", "Cannot be combined with rotation_deg, translation_mm, center_mm or center_target_mm.");
+
+      if (!IsGiven(object, "offset_mm"))
+        AddValidationError(errors, prefix + "offset_mm", "Is required with matrix.");
+    }
+    else if (IsGiven(object, "offset_mm"))
+    {
+      AddValidationError(errors, prefix + "offset_mm", "Applies only with matrix.");
+    }
+
+    request.m_Offset = offset.value_or(mitk::Vector3D(0.0));
+    return request;
+  }
+
+  /** Refuses data a registration cannot relate: no images, segmentations or point sets, or not 3D. Call in the GUI thread. */
+  void RequireRegistrableData(mitk::DataNode* node, const mitk::IRestServerService& server, const std::string& path)
+  {
+    const auto* data = node->GetData();
+
+    if (nullptr == data)
+      throw RestException(ErrorResponse::NoData(server.GetNodeUid(node), path));
+
+    const bool isPointSet = nullptr != dynamic_cast<const mitk::PointSet*>(data);
+
+    if (!isPointSet && nullptr == dynamic_cast<const mitk::Image*>(data) && nullptr == dynamic_cast<const mitk::MultiLabelSegmentation*>(data))
+    {
+      ThrowUnsupportedData("The node \"" + node->GetName() + "\" holds a " + data->GetNameOfClass() +
+        "; registrations relate images, segmentations and point sets.", "unsupported_type", path);
+    }
+
+    if (!isPointSet && !IsSpatially3D(*data))
+      ThrowUnsupportedData("The node \"" + node->GetName() + "\" holds no 3D data; registrations relate 3D data.", "wrong_dimension", path);
+  }
+
+  /** Where a manual registration starts without base and matrix. */
+  enum class ManualStart
+  {
+    Centers,
+    Identity
+  };
+
+  /** The center of rotation of a manual registration without center_mm and center_target_mm. */
+  enum class ManualCenter
+  {
+    MovingCenter,
+    WorldOrigin
+  };
+
+  /** The body of POST /registration/registrations/manual. */
+  struct ManualRequest
+  {
+    /** \brief nullptr: the moving data of the base. */
+    mitk::DataNode::Pointer m_MovingNode;
+    /** \brief nullptr: the target data of the base. */
+    mitk::DataNode::Pointer m_TargetNode;
+    mitk::DataNode::Pointer m_BaseNode;
+    ManualStart m_Start = ManualStart::Centers;
+    ManualCenter m_Center = ManualCenter::MovingCenter;
+    TransformRequest m_Transform;
+    std::optional<std::string> m_Name;
+  };
+
+  ManualRequest GetManualRequest(const mitk::IRestServerService& server, const nlohmann::json& body, const std::string& path)
+  {
+    if (!body.is_object())
+      throw RestException(ErrorResponse::InvalidRequest("The body must be a JSON object.", path));
+
+    const auto movingUid = GetOptionalUid(body, "moving", path);
+    const auto targetUid = GetOptionalUid(body, "target", path);
+    const auto baseUid = GetOptionalUid(body, "base", path);
+
+    if (!baseUid.has_value() && (!movingUid.has_value() || !targetUid.has_value()))
+      throw RestException(ErrorResponse::InvalidRequest("\"moving\" and \"target\" are required without \"base\".", path));
+
+    ManualRequest request;
+    request.m_Name = GetName(body, path);
+
+    auto errors = nlohmann::json::array();
+    request.m_Transform = GetTransformRequest(body, "", errors);
+
+    if (IsGiven(body, "initialize"))
+    {
+      const auto& start = body["initialize"];
+
+      if (baseUid.has_value())
+        AddValidationError(errors, "initialize", "Does not apply with base: the transform starts from the base.");
+      else if (IsGiven(body, "matrix"))
+        AddValidationError(errors, "initialize", "Does not apply with matrix, which replaces the start.");
+      else if (start.is_string() && "centers" == start.get<std::string>())
+        request.m_Start = ManualStart::Centers;
+      else if (start.is_string() && "none" == start.get<std::string>())
+        request.m_Start = ManualStart::Identity;
+      else
+        AddValidationError(errors, "initialize", "Must be centers or none.");
+    }
+
+    if (IsGiven(body, "center"))
+    {
+      const auto& center = body["center"];
+
+      if (IsGiven(body, "center_mm") || IsGiven(body, "center_target_mm"))
+        AddValidationError(errors, "center", "Cannot be combined with center_mm or center_target_mm.");
+      else if (center.is_string() && "moving_center" == center.get<std::string>())
+        request.m_Center = ManualCenter::MovingCenter;
+      else if (center.is_string() && "world_origin" == center.get<std::string>())
+        request.m_Center = ManualCenter::WorldOrigin;
+      else
+        AddValidationError(errors, "center", "Must be moving_center or world_origin.");
+    }
+
+    if (!errors.empty())
+      ThrowValidationErrors(errors, path);
+
+    if (movingUid.has_value())
+      request.m_MovingNode = FindNode(server, *movingUid, path);
+
+    if (targetUid.has_value())
+      request.m_TargetNode = FindNode(server, *targetUid, path);
+
+    if (baseUid.has_value())
+      request.m_BaseNode = FindNode(server, *baseUid, path);
+
+    if (request.m_Transform.m_Matrix.has_value() && !mitk::RigidRegistrationHelper::IsRigid(*request.m_Transform.m_Matrix))
+    {
+      ThrowUnsupportedData("matrix is no rotation, but a manual registration is rigid; PATCH a copy to make it affine.",
+        "not_rigid", path);
+    }
+
+    return request;
+  }
+
+  /** Creates the registration of a manual request and adds its node. Call in the GUI thread. */
+  RegistrationDescription CreateManualRegistration(const ManualRequest& request, const mitk::IRestServerService& server,
+    mitk::DataStorage& storage, const std::string& path)
+  {
+    const Registration3DType* base = nullptr;
+    auto movingNode = request.m_MovingNode;
+    auto targetNode = request.m_TargetNode;
+
+    if (request.m_BaseNode.IsNotNull())
+    {
+      const auto* baseRegistration = GetBodyRegistration(request.m_BaseNode, "base", path);
+      base = Get3DRegistration(*baseRegistration);
+
+      if (nullptr == base)
+        ThrowUnsupportedData("Only 3D registrations can be built on.", "wrong_dimension", path);
+
+      const auto relations = ResolveRegistrationRelations(*baseRegistration, storage);
+      const auto baseName = "\"" + request.m_BaseNode->GetName() + "\"";
+
+      if (movingNode.IsNull())
+      {
+        movingNode = GetResolvedDefault(relations.m_Moving, "The moving data of the base " + baseName + " gives the default of moving",
+          "Name moving explicitly.", server, path);
+      }
+
+      if (targetNode.IsNull())
+      {
+        targetNode = GetResolvedDefault(relations.m_Target, "The target data of the base " + baseName + " gives the default of target",
+          "Name target explicitly.", server, path);
+      }
+    }
+
+    RequireRegistrableData(movingNode, server, path);
+    RequireRegistrableData(targetNode, server, path);
+
+    auto* movingData = movingNode->GetData();
+    auto* targetData = targetNode->GetData();
+    const auto& transform = request.m_Transform;
+
+    mitk::Point3D center(0.0);
+    auto centerSpace = mitk::RigidTransformCenterSpace::Moving;
+
+    if (transform.m_Rigid.m_Center.has_value())
+    {
+      center = *transform.m_Rigid.m_Center;
+      centerSpace = transform.m_Rigid.m_CenterSpace;
+    }
+    else if (ManualCenter::MovingCenter == request.m_Center)
+    {
+      center = movingData->GetTimeGeometry()->GetCenterInWorld();
+    }
+
+    mitk::RigidRegistrationHelper::RegistrationType::Pointer generated;
+
+    if (transform.m_Matrix.has_value())
+    {
+      generated = mitk::RigidRegistrationHelper::GenerateMatrixRegistration(*transform.m_Matrix, transform.m_Offset, center, base);
+    }
+    else
+    {
+      mitk::Vector3D start(0.0);
+
+      if (nullptr == base && ManualStart::Centers == request.m_Start)
+        start = targetData->GetTimeGeometry()->GetCenterInWorld() - movingData->GetTimeGeometry()->GetCenterInWorld();
+
+      mitk::RigidTransformParameters parameters;
+      parameters.m_RotationDeg = transform.m_Rigid.m_RotationDeg.value_or(mitk::Vector3D(0.0));
+      parameters.m_Translation = transform.m_Rigid.m_Translation.value_or(mitk::Vector3D(0.0));
+      parameters.m_Center = center;
+      generated = mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters, start, centerSpace, base);
+    }
+
+    // The writer copies these into the deprecated legacy relation properties, as for registrations of the views.
+    mitk::EnsureUID(movingData);
+    mitk::EnsureUID(targetData);
+
+    const auto name = request.m_Name.has_value() ? *request.m_Name : mitk::DataMappingHelper::GenerateManualRegistrationName(
+      request.m_BaseNode.IsNotNull() ? std::optional<std::string>(request.m_BaseNode->GetName()) : std::nullopt);
+
+    auto registration = MAPRegistrationWrapper::New(generated.GetPointer());
+    auto node = mitk::generateRegistrationResultNode(name, registration, ManualRegistrationAlgorithmUID, movingData, targetData);
+    storage.Add(node);
+
+    try
+    {
+      auto description = DescribeRegistration(node, *registration, ResolveRegistrationRelations(*registration, storage), server, true);
+      mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+      return description;
+    }
+    catch (...)
+    {
+      storage.Remove(node);
+      throw;
+    }
+  }
+
+  /** Replaces the transform of a registration as a PATCH asks. Call in the GUI thread, where the mappers read the kernels. */
+  void PatchTransform(MAPRegistrationWrapper& registration, const std::string& name, const TransformRequest& transform,
+    const std::string& algorithmUID, const std::string& path)
+  {
+    const auto* registration3D = Get3DRegistration(registration);
+
+    if (nullptr == registration3D)
+      ThrowUnsupportedData("Only the transform of a 3D registration can be changed.", "wrong_dimension", path);
+
+    const auto current = mitk::RigidRegistrationHelper::GetReplaceableTransform(*registration3D);
+
+    if (!current.has_value())
+    {
+      ThrowUnsupportedData("The registration \"" + name + "\" takes no transform: its direct kernel is no matrix (rigid or "
+        "affine), or its inverse kernel is a deformation field.", "not_matrix", path);
+    }
+
+    if (!transform.m_Matrix.has_value() && !current->m_Rigid.has_value())
+    {
+      ThrowUnsupportedData("The registration \"" + name + "\" is affine; send its new transform as matrix and offset_mm.",
+        "not_rigid", path);
+    }
+
+    try
+    {
+      if (transform.m_Matrix.has_value())
+      {
+        mitk::RigidRegistrationHelper::ReplaceTransform(registration, *transform.m_Matrix, transform.m_Offset, current->m_Center, algorithmUID);
+      }
+      else
+      {
+        mitk::RigidRegistrationHelper::ReplaceTransform(registration,
+          mitk::RigidRegistrationHelper::ChangeRigidTransform(*current->m_Rigid, transform.m_Rigid), algorithmUID);
+      }
+    }
+    catch (const mitk::RegistrationInUseException&)
+    {
+      Throw("REGISTRATION_IN_USE", "Conflict", "A mapping or precompute job reads the registration \"" + name + "\", started "
+        "through REST or in a view. PATCH its transform once the job has ended.", 409, path);
+    }
   }
 }
 
@@ -1761,13 +2149,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       runRequest.m_TimePoint = body["timepoint_ms"].get<mitk::TimePointType>();
     }
 
-    if (body.contains("name"))
-    {
-      if (!body["name"].is_string() || body["name"].get<std::string>().empty())
-        throw RestException(ErrorResponse::InvalidRequest("\"name\" must be a text that is not empty.", path));
-
-      runRequest.m_Name = body["name"].get<std::string>();
-    }
+    runRequest.m_Name = GetName(body, path);
 
     auto run = std::make_shared<RegistrationRun>();
     run->m_Server = server;
@@ -1874,12 +2256,13 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "Path parameter: the uid of a registration node. Never generates a kernel. Returns {data: {uid, name, "
     "registration_uid, algorithm, dimensions: {moving, target}, moving, target, direct, inverse, parameters, tags}}. "
     "algorithm: {id, name, build_tag, location} from the algorithm UID the registration stores, location only if the "
-    "catalogue has the id; registrations made in the Registration Manipulator have id org.mitk::manual_registration; "
-    "null if unknown. moving, target: the data the registration relates, as NodeRef. " + nodeRefDescription + " " +
-    kernelDescription + " parameters: the parameter values the run started with, in the property JSON of node "
-    "properties, null if the registration stores none (made before MITK stored them, or not computed by an algorithm). "
-    "tags: MatchPoint's registration tags. Errors: 404 NODE_NOT_FOUND, REGISTRATION_NOT_FOUND (the node holds no "
-    "registration); 503 DATASTORAGE_NOT_AVAILABLE.";
+    "catalogue has the id; registrations made in the Registration Manipulator or with POST "
+    "/api/v1/registration/registrations/manual have id org.mitk::manual_registration, those whose transform was PATCHed "
+    "the id the PATCH named; null if unknown. moving, target: the data the registration relates, as NodeRef. " +
+    nodeRefDescription + " " + kernelDescription + " parameters: the parameter values the run started with, in the "
+    "property JSON of node properties, null if the registration stores none (made before MITK stored them, not computed "
+    "by an algorithm, or its transform was PATCHed). tags: MatchPoint's registration tags. Errors: 404 NODE_NOT_FOUND, "
+    "REGISTRATION_NOT_FOUND (the node holds no registration); 503 DATASTORAGE_NOT_AVAILABLE.";
   getRegistration.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
     const auto& uid = request.PathParams.at("uid");
@@ -1894,6 +2277,148 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     return RestResponse::FromData(description.Complete());
   };
   routes.push_back(getRegistration);
+
+  const std::string rigidTransformDescription =
+    "The direct transform maps a moving point p to R (p - c) + c + t, with c the center of rotation, t the translation "
+    "in mm, and R from rotation_deg, Euler angles in degrees in the convention of itk::Euler3DTransform: R = Rz Rx Ry, "
+    "i.e. rotation around y first, then x, then z.";
+
+  RestRoute createManual;
+  createManual.Method = "POST";
+  createManual.Path = RegistrationsPath + "/manual";
+  createManual.Summary = "Create a rigid registration from a translation and rotation, as the Registration Manipulator view does";
+  createManual.Description =
+    "For initial alignment where algorithms fail (data far apart or flipped), corrections of a result by a few mm or "
+    "degrees, and transforms known from elsewhere. Synchronous. Body: {moving, target: uids of the images, "
+    "segmentations or point sets the registration relates, required without base, with base defaulting to the base's "
+    "moving and target data; base (optional): uid of a registration to build on: the result is the base followed by "
+    "this transform, which then acts in the base's target space, on the moving data as the base places it; base "
+    "alone, without transform fields, copies the registration; initialize (optional, not with base or matrix): "
+    "centers (default), starting from the offset that moves the center of the moving data onto the center of the "
+    "target data, or none, starting from the identity; rotation_deg: [x, y, z] in degrees; translation_mm: [x, y, z], "
+    "added to the start; center_mm: [x, y, z], the center of rotation in moving space (with base: in the base's target "
+    "space), or center_target_mm: a point in target space, like one read off a screenshot of the aligned data, moved "
+    "into moving space by the start; center (optional, instead of these two): moving_center (default), the center of "
+    "the moving data's own geometry, or world_origin; matrix: [[3 rows of 3 numbers]] with offset_mm: [x, y, z], the "
+    "direct transform p -> matrix p + offset_mm, as GET reports direct.affine, instead of rotation_deg, translation_mm "
+    "and the center fields, must be a rotation; center then gives the center of rotation the registration reports; "
+    "name (optional, default \"ManualRegistration\", with base \"<base name> manual refined\")}. " +
+    rigidTransformDescription + " Without base and matrix, t is the start offset plus translation_mm, and GET reports "
+    "their sum as translation_mm. Both directions are concrete matrices, unless base contributes a direction that is "
+    "generated on first use. The registration's algorithm is org.mitk::manual_registration; to tune it, PATCH it. "
+    "Returns 201 with {data: registration as GET /api/v1/registration/registrations/{uid} gives it, meta: {location}}. "
+    "The node is added without parent, related to moving and target data. Errors: 400 INVALID_REQUEST (malformed body; "
+    "moving or target missing without base; with validation_errors [{field, message}] for invalid values, matrix "
+    "combined with the other transform fields, options that do not apply); 404 NODE_NOT_FOUND, NO_DATA; 409 "
+    "RELATION_UNRESOLVED (with base and without moving or target: the base's moving or target data is not loaded, "
+    "ambiguous or not recorded; details is its NodeRef); 422 NOT_A_REGISTRATION (base), UNSUPPORTED_DATA "
+    "(details.reason not_rigid for a matrix that is no rotation, wrong_dimension for data or a base that is not 3D, "
+    "unsupported_type); 503 DATASTORAGE_NOT_AVAILABLE.";
+  createManual.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto manualRequest = GetManualRequest(*server, request.GetJsonBody(), path);
+    const auto storage = GetDataStorage(*server, path);
+
+    const auto description = mitk::CallInGuiThread(*server, [&]() {
+      return CreateManualRegistration(manualRequest, *server, *storage, path);
+    });
+
+    const auto location = "/api/v1" + RegistrationsPath + "/" + description.m_Json.at("uid").get<std::string>();
+    return RestResponse::FromDataWithMeta(description.Complete(), { { "location", location } }, 201);
+  };
+  routes.push_back(createManual);
+
+  RestRoute patchRegistration;
+  patchRegistration.Method = "PATCH";
+  patchRegistration.Path = RegistrationsPath + "/:uid";
+  patchRegistration.Summary = "Rename a registration, or change the transform of a rigid or affine registration in place, as the "
+    "Registration Manipulator view changes its preview";
+  patchRegistration.Description =
+    "Path parameter: the uid of a registration node. Body, all optional: {name: the new name; transform: the new direct "
+    "transform, absolute, never a delta: rotation_deg, translation_mm and center_mm or center_target_mm as GET reports "
+    "them in direct.affine, or matrix with offset_mm instead; algorithm (only with transform): what produced the new "
+    "transform, stored as the registration's algorithm, default org.mitk::manual_registration; name another origin "
+    "here, like an external tool}. Changes the registration in place, so that evaluations, the field visualization "
+    "and relations to it stay and show the change at once. " + rigidTransformDescription + " Fields of transform that "
+    "are left out keep their values: a new center (center_mm in moving space, or center_target_mm, a point in target "
+    "space moved into moving space by the registration as it is) keeps the mapping, the translation follows it; then "
+    "rotation_deg and translation_mm replace the current values. So writing back what GET reports changes nothing, and "
+    "{rotation_deg, center_target_mm} rotates around that target point, which stays where it is. matrix is [[3 rows "
+    "of 3 numbers]] with offset_mm, the transform p -> matrix p + offset_mm, as direct.affine reports them, and may be "
+    "affine; the registration keeps its center of rotation. Only registrations whose direct kernel is a matrix (rigid "
+    "or affine) and whose inverse kernel is no deformation field take a transform, and an affine one only as matrix. "
+    "A transform replaces the algorithm and removes the stored run parameters, which belong to the former one. Data "
+    "mapped with the registration before is out of date then, and nothing tracks that: GET "
+    "/api/v1/registration/relations/{uid} lists it (other_role mapped data); map it again if it is still needed. There "
+    "is no undo: to keep the original, copy it first with POST /api/v1/registration/registrations/manual and only "
+    "base, and PATCH the copy. Returns {data: registration as GET gives it}. Errors: 400 INVALID_REQUEST (malformed "
+    "body; with validation_errors [{field, message}] for invalid values, matrix combined with the other transform "
+    "fields, algorithm without transform); 404 NODE_NOT_FOUND, REGISTRATION_NOT_FOUND (the node holds no "
+    "registration); 409 REGISTRATION_IN_USE (a mapping or precompute job reads the registration, started through REST "
+    "or in a view; PATCH once it has ended); 422 UNSUPPORTED_DATA (details.reason not_matrix; not_rigid for "
+    "rotation_deg, translation_mm or a center on an affine registration, which takes matrix; wrong_dimension for a "
+    "registration that is not 3D); 503 DATASTORAGE_NOT_AVAILABLE.";
+  patchRegistration.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto& uid = request.PathParams.at("uid");
+    const auto body = request.GetJsonBody();
+
+    if (!body.is_object())
+      throw RestException(ErrorResponse::InvalidRequest("The body must be a JSON object.", path));
+
+    const auto name = GetName(body, path);
+    auto errors = nlohmann::json::array();
+    std::optional<TransformRequest> transform;
+
+    if (IsGiven(body, "transform"))
+    {
+      const auto& fields = body["transform"];
+      const auto isGiven = [&fields](const std::string& key) { return IsGiven(fields, key); };
+
+      if (!fields.is_object())
+        AddValidationError(errors, "transform", "Must be an object.");
+      else if (std::none_of(RigidTransformKeys.begin(), RigidTransformKeys.end(), isGiven) && !isGiven("matrix") && !isGiven("offset_mm"))
+        AddValidationError(errors, "transform", "Must hold rotation_deg, translation_mm, center_mm or center_target_mm, or matrix with offset_mm.");
+      else
+        transform = GetTransformRequest(fields, "transform.", errors);
+    }
+
+    auto algorithm = ManualRegistrationAlgorithmUID;
+
+    if (IsGiven(body, "algorithm"))
+    {
+      if (!IsGiven(body, "transform"))
+        AddValidationError(errors, "algorithm", "Applies only with transform.");
+      else if (!body["algorithm"].is_string() || body["algorithm"].get<std::string>().empty())
+        AddValidationError(errors, "algorithm", "Must be a text that is not empty.");
+      else
+        algorithm = body["algorithm"].get<std::string>();
+    }
+
+    if (!errors.empty())
+      ThrowValidationErrors(errors, path);
+
+    const auto node = FindNode(*server, uid, path);
+    const auto storage = GetDataStorage(*server, path);
+
+    const auto description = mitk::CallInGuiThread(*server, [&]() {
+      auto* registration = GetRegistration(node, uid, path);
+
+      if (transform.has_value())
+        PatchTransform(*registration, node->GetName(), *transform, algorithm, path);
+
+      if (name.has_value())
+        node->SetName(*name);
+
+      if (transform.has_value() || name.has_value())
+        mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+
+      return DescribeRegistration(node, *registration, ResolveRegistrationRelations(*registration, *storage), *server, true);
+    });
+
+    return RestResponse::FromData(description.Complete());
+  };
+  routes.push_back(patchRegistration);
 
   RestRoute precompute;
   precompute.Method = "POST";

@@ -12,53 +12,166 @@ found in the LICENSE file.
 
 #include "mitkRigidRegistrationHelper.h"
 
+#include <mitkMAPAlgorithmParameterHelper.h>
+#include <mitkMatchPointPropertyTags.h>
+#include <mitkProperties.h>
+#include <mitkRegistrationKernelHelper.h>
+#include <mitkStringProperty.h>
+
 #include <mapPreCachedRegistrationKernel.h>
 #include <mapRegistrationCombinator.h>
 #include <mapRegistrationKernel.h>
 #include <mapRegistrationManipulator.h>
 
+#include <itkAffineTransform.h>
 #include <itkEuler3DTransform.h>
 #include <itkMatrixOffsetTransformBase.h>
 
 #include <vnl/vnl_det.h>
 
 #include <cmath>
+#include <mutex>
 #include <numbers>
+#include <shared_mutex>
 
 namespace
 {
-  using EulerTransformType = itk::Euler3DTransform<::map::core::continuous::ScalarType>;
-  using MatrixOffsetTransformType = itk::MatrixOffsetTransformBase<::map::core::continuous::ScalarType, 3, 3>;
+  using ScalarType = ::map::core::continuous::ScalarType;
+  using EulerTransformType = itk::Euler3DTransform<ScalarType>;
+  using AffineTransformType = itk::AffineTransform<ScalarType, 3>;
+  using MatrixOffsetTransformType = itk::MatrixOffsetTransformBase<ScalarType, 3, 3>;
   using KernelType = ::map::core::RegistrationKernel<3, 3>;
-  using MatrixType = mitk::MatrixKernelDecomposition::MatrixType;
+  using RegistrationType = mitk::RigidRegistrationHelper::RegistrationType;
+  using MatrixType = mitk::RigidRegistrationHelper::MatrixType;
 
   constexpr double DegToRad = std::numbers::pi / 180.0;
   constexpr double RadToDeg = 180.0 / std::numbers::pi;
 
-  bool IsRotation(const MatrixType& matrix)
+  EulerTransformType::Pointer CreateEulerTransform(const mitk::RigidTransformParameters& parameters)
   {
-    const auto product = matrix.GetVnlMatrix().transpose() * matrix.GetVnlMatrix();
+    EulerTransformType::InputPointType center;
+    EulerTransformType::OutputVectorType translation;
 
-    for (unsigned int row = 0; row < 3; ++row)
+    for (unsigned int i = 0; i < 3; ++i)
     {
-      for (unsigned int column = 0; column < 3; ++column)
-      {
-        const double expected = row == column ? 1.0 : 0.0;
-
-        if (std::abs(product(row, column) - expected) > mitk::RigidRegistrationHelper::RigidityTolerance)
-          return false;
-      }
+      center[i] = parameters.m_Center[i];
+      translation[i] = parameters.m_Translation[i];
     }
 
-    return std::abs(vnl_det(matrix.GetVnlMatrix()) - 1.0) <= mitk::RigidRegistrationHelper::RigidityTolerance;
+    auto transform = EulerTransformType::New();
+    transform->SetCenter(center);
+    transform->SetRotation(parameters.m_RotationDeg[0] * DegToRad,
+                           parameters.m_RotationDeg[1] * DegToRad,
+                           parameters.m_RotationDeg[2] * DegToRad);
+    transform->SetTranslation(translation);
+    return transform;
   }
 
-  ::map::core::PreCachedRegistrationKernel<3, 3>::Pointer CreateKernel(EulerTransformType* transform)
+  ::map::core::PreCachedRegistrationKernel<3, 3>::Pointer CreateKernel(MatrixOffsetTransformType* transform)
   {
     auto kernel = ::map::core::PreCachedRegistrationKernel<3, 3>::New();
     kernel->setTransformModel(transform);
     return kernel;
   }
+
+  /** Sets concrete kernels of the transform and of its inverse; throws before changing anything if the transform cannot be inverted. */
+  template <typename TTransform>
+  void SetKernels(RegistrationType& registration, TTransform* directTransform)
+  {
+    auto inverseTransform = TTransform::New();
+
+    if (!directTransform->GetInverse(inverseTransform))
+      mitkThrow() << "The transform cannot be inverted: its matrix is singular.";
+
+    ::map::core::RegistrationManipulator<RegistrationType> manipulator(&registration);
+    manipulator.setDirectMapping(CreateKernel(directTransform));
+    manipulator.setInverseMapping(CreateKernel(inverseTransform));
+  }
+
+  void SetMatrixKernels(RegistrationType& registration, const MatrixType& matrix, const mitk::Vector3D& offset, const mitk::Point3D& center)
+  {
+    MatrixOffsetTransformType::InputPointType transformCenter;
+    MatrixOffsetTransformType::OutputVectorType transformOffset;
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      transformCenter[i] = center[i];
+      transformOffset[i] = offset[i];
+    }
+
+    if (mitk::RigidRegistrationHelper::IsRigid(matrix))
+    {
+      // itk::Euler3DTransform keeps the rotation of the Euler angles it derives from the matrix, not
+      // the matrix, which may be a rotation only within the tolerance. So writing back the angles
+      // the kernel reports reproduces it exactly.
+      auto euler = EulerTransformType::New();
+      euler->SetCenter(transformCenter);
+      euler->SetMatrix(matrix, mitk::RigidRegistrationHelper::RigidityTolerance);
+      euler->SetOffset(transformOffset);
+      SetKernels(registration, euler.GetPointer());
+      return;
+    }
+
+    auto affine = AffineTransformType::New();
+    affine->SetCenter(transformCenter);
+    affine->SetMatrix(matrix);
+    affine->SetOffset(transformOffset);
+    SetKernels(registration, affine.GetPointer());
+  }
+
+  RegistrationType::Pointer CombineWithBase(RegistrationType::Pointer registration, const RegistrationType* baseRegistration)
+  {
+    if (nullptr == baseRegistration)
+      return registration;
+
+    using CombinatorType = ::map::core::RegistrationCombinator<RegistrationType, RegistrationType>;
+    auto combinator = CombinatorType::New();
+    return combinator->process(*baseRegistration, *registration);
+  }
+
+  template <typename TSetKernels>
+  void ReplaceKernels(mitk::MAPRegistrationWrapper& wrapper, const std::string& algorithmUID, TSetKernels setKernels)
+  {
+    auto* registration = dynamic_cast<RegistrationType*>(wrapper.GetRegistration());
+
+    if (nullptr == registration)
+      mitkThrow() << "Only the transform of a 3D registration can be replaced.";
+
+    std::unique_lock<std::shared_mutex> lock(wrapper.GetUseLock(), std::try_to_lock);
+
+    if (!lock.owns_lock())
+    {
+      mitkThrowException(mitk::RegistrationInUseException)
+        << "Running work, like a mapping, reads the registration; its transform can be replaced once that has ended.";
+    }
+
+    setKernels(*registration);
+
+    wrapper.SetProperty(mitk::Prop_RegAlgUsed, mitk::StringProperty::New(algorithmUID));
+    ::map::core::RegistrationBaseManipulator manipulator(registration);
+    manipulator.getTagValues()[::map::tags::AlgorithmUID] = algorithmUID;
+    mitk::MAPAlgorithmParameterHelper::SetStoredParameterValues(wrapper, {});
+    wrapper.Modified();
+  }
+}
+
+bool mitk::RigidRegistrationHelper::IsRigid(const MatrixType& matrix)
+{
+  // M M^T, as itk::Rigid3DTransform checks orthogonality, so that a matrix rigid here is accepted there.
+  const auto product = matrix.GetVnlMatrix() * matrix.GetVnlMatrix().transpose();
+
+  for (unsigned int row = 0; row < 3; ++row)
+  {
+    for (unsigned int column = 0; column < 3; ++column)
+    {
+      const double expected = row == column ? 1.0 : 0.0;
+
+      if (std::abs(product(row, column) - expected) > RigidityTolerance)
+        return false;
+    }
+  }
+
+  return std::abs(vnl_det(matrix.GetVnlMatrix()) - 1.0) <= RigidityTolerance;
 }
 
 mitk::RigidRegistrationHelper::RegistrationType::Pointer mitk::RigidRegistrationHelper::GenerateRigidRegistration(
@@ -67,39 +180,19 @@ mitk::RigidRegistrationHelper::RegistrationType::Pointer mitk::RigidRegistration
   RigidTransformCenterSpace centerSpace,
   const RegistrationType* baseRegistration)
 {
-  EulerTransformType::InputPointType center;
-  EulerTransformType::OutputVectorType translation;
+  auto movingSpaceParameters = parameters;
 
   for (unsigned int i = 0; i < 3; ++i)
   {
-    center[i] = RigidTransformCenterSpace::Target == centerSpace ? parameters.m_Center[i] - startOffset[i]
-                                                                  : parameters.m_Center[i];
-    translation[i] = startOffset[i] + parameters.m_Translation[i];
+    if (RigidTransformCenterSpace::Target == centerSpace)
+      movingSpaceParameters.m_Center[i] -= startOffset[i];
+
+    movingSpaceParameters.m_Translation[i] += startOffset[i];
   }
-
-  auto directTransform = EulerTransformType::New();
-  directTransform->SetCenter(center);
-  directTransform->SetRotation(parameters.m_RotationDeg[0] * DegToRad,
-                               parameters.m_RotationDeg[1] * DegToRad,
-                               parameters.m_RotationDeg[2] * DegToRad);
-  directTransform->SetTranslation(translation);
-
-  auto inverseTransform = EulerTransformType::New();
-  directTransform->GetInverse(inverseTransform);
 
   auto registration = RegistrationType::New();
-  ::map::core::RegistrationManipulator<RegistrationType> manipulator(registration);
-  manipulator.setDirectMapping(CreateKernel(directTransform));
-  manipulator.setInverseMapping(CreateKernel(inverseTransform));
-
-  if (nullptr != baseRegistration)
-  {
-    using CombinatorType = ::map::core::RegistrationCombinator<RegistrationType, RegistrationType>;
-    auto combinator = CombinatorType::New();
-    registration = combinator->process(*baseRegistration, *registration);
-  }
-
-  return registration;
+  SetKernels(*registration, CreateEulerTransform(movingSpaceParameters).GetPointer());
+  return CombineWithBase(registration, baseRegistration);
 }
 
 std::optional<mitk::MatrixKernelDecomposition> mitk::RigidRegistrationHelper::DecomposeMatrixKernel(
@@ -123,20 +216,19 @@ std::optional<mitk::MatrixKernelDecomposition> mitk::RigidRegistrationHelper::De
   for (unsigned int i = 0; i < 3; ++i)
     result.m_Offset[i] = offset[i];
 
-  if (!IsRotation(matrix))
-    return result;
-
-  Point3D center(0.0);
-
   if (const auto* matrixOffsetTransform = dynamic_cast<const MatrixOffsetTransformType*>(modelKernel->getTransformModel());
       nullptr != matrixOffsetTransform)
   {
     const auto transformCenter = matrixOffsetTransform->GetCenter();
 
     for (unsigned int i = 0; i < 3; ++i)
-      center[i] = transformCenter[i];
+      result.m_Center[i] = transformCenter[i];
   }
 
+  if (!IsRigid(matrix))
+    return result;
+
+  const auto& center = result.m_Center;
   auto euler = EulerTransformType::New();
   euler->SetMatrix(matrix, RigidityTolerance);
 
@@ -154,4 +246,96 @@ std::optional<mitk::MatrixKernelDecomposition> mitk::RigidRegistrationHelper::De
 
   result.m_Rigid = rigid;
   return result;
+}
+
+mitk::RigidTransformParameters mitk::RigidRegistrationHelper::ChangeRigidTransform(
+  const RigidTransformParameters& current, const RigidTransformChange& change)
+{
+  auto result = current;
+
+  if (change.m_Center.has_value())
+  {
+    auto transform = CreateEulerTransform(current);
+    EulerTransformType::InputPointType center;
+
+    for (unsigned int i = 0; i < 3; ++i)
+      center[i] = (*change.m_Center)[i];
+
+    if (RigidTransformCenterSpace::Target == change.m_CenterSpace)
+    {
+      auto inverse = EulerTransformType::New();
+      transform->GetInverse(inverse);
+      center = inverse->TransformPoint(center);
+    }
+
+    const auto offset = transform->GetOffset();
+    transform->SetCenter(center);
+    transform->SetOffset(offset);
+
+    const auto translation = transform->GetTranslation();
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      result.m_Center[i] = center[i];
+      result.m_Translation[i] = translation[i];
+    }
+  }
+
+  if (change.m_RotationDeg.has_value())
+    result.m_RotationDeg = *change.m_RotationDeg;
+
+  if (change.m_Translation.has_value())
+    result.m_Translation = *change.m_Translation;
+
+  return result;
+}
+
+mitk::RigidRegistrationHelper::RegistrationType::Pointer mitk::RigidRegistrationHelper::GenerateMatrixRegistration(
+  const MatrixType& matrix,
+  const Vector3D& offset,
+  const Point3D& center,
+  const RegistrationType* baseRegistration)
+{
+  auto registration = RegistrationType::New();
+  SetMatrixKernels(*registration, matrix, offset, center);
+  return CombineWithBase(registration, baseRegistration);
+}
+
+std::optional<mitk::MatrixKernelDecomposition> mitk::RigidRegistrationHelper::GetReplaceableTransform(
+  const RegistrationType& registration)
+{
+  auto direct = DecomposeMatrixKernel(registration.getDirectMapping());
+
+  if (!direct.has_value())
+    return std::nullopt;
+
+  const auto& inverse = registration.getInverseMapping();
+
+  if (MAPRegistrationWrapper::KernelStatus::Available == RegistrationKernelHelper::GetKernelStatus(inverse) &&
+      !DecomposeMatrixKernel(inverse).has_value())
+  {
+    return std::nullopt;
+  }
+
+  return direct;
+}
+
+void mitk::RigidRegistrationHelper::ReplaceTransform(MAPRegistrationWrapper& registration,
+                                                     const RigidTransformParameters& parameters,
+                                                     const std::string& algorithmUID)
+{
+  ReplaceKernels(registration, algorithmUID, [&parameters](RegistrationType& target) {
+    SetKernels(target, CreateEulerTransform(parameters).GetPointer());
+  });
+}
+
+void mitk::RigidRegistrationHelper::ReplaceTransform(MAPRegistrationWrapper& registration,
+                                                     const MatrixType& matrix,
+                                                     const Vector3D& offset,
+                                                     const Point3D& center,
+                                                     const std::string& algorithmUID)
+{
+  ReplaceKernels(registration, algorithmUID, [&](RegistrationType& target) {
+    SetMatrixKernels(target, matrix, offset, center);
+  });
 }

@@ -13,6 +13,8 @@ found in the LICENSE file.
 #ifndef mitkRigidRegistrationHelper_h
 #define mitkRigidRegistrationHelper_h
 
+#include <mitkExceptionMacro.h>
+#include <mitkMAPRegistrationWrapper.h>
 #include <mitkPoint.h>
 #include <mitkVector.h>
 
@@ -22,6 +24,7 @@ found in the LICENSE file.
 #include <itkMatrix.h>
 
 #include <optional>
+#include <string>
 
 #include <MitkMatchPointRegistrationExports.h>
 
@@ -64,25 +67,54 @@ namespace mitk
     /** \brief See m_Matrix. */
     Vector3D m_Offset;
     /**
+     * \brief The center of the kernel's ITK transform where it has one, else the world origin.
+     *
+     * It does not change how the kernel maps; it is the center of rotation of m_Rigid.
+     */
+    Point3D m_Center = Point3D(0.0);
+    /**
      * \brief Euler angles, translation and center of the kernel, if the matrix is orthonormal
      *        with determinant +1.
      *
-     * The center is the center of the kernel's ITK transform where it has one, else the
-     * world origin; the translation follows from it as t = offset - c + R c.
+     * The center is m_Center; the translation follows from it as t = offset - c + R c.
      */
     std::optional<RigidTransformParameters> m_Rigid;
   };
 
+  /** \brief How a rigid transform changes; what is not set stays as it is. */
+  struct MITKMATCHPOINTREGISTRATION_EXPORT RigidTransformChange
+  {
+    /** \brief New rotation angles around the x, y and z axis in degrees. */
+    std::optional<Vector3D> m_RotationDeg;
+    /** \brief New translation in mm. */
+    std::optional<Vector3D> m_Translation;
+    /** \brief New center of rotation, in the space m_CenterSpace names. */
+    std::optional<Point3D> m_Center;
+    RigidTransformCenterSpace m_CenterSpace = RigidTransformCenterSpace::Moving;
+  };
+
+  /** \brief Thrown for a registration whose kernels are read by running work, so that they cannot be replaced now. */
+  class MITKMATCHPOINTREGISTRATION_EXPORT RegistrationInUseException : public Exception
+  {
+  public:
+    mitkExceptionClassMacro(RegistrationInUseException, Exception);
+  };
+
   /**
-   * \brief Creates rigid registrations from parameters and decomposes matrix kernels into them.
+   * \brief Creates rigid and matrix registrations from parameters, decomposes matrix kernels into
+   *        them, and replaces the transform of a registration in place.
    */
   namespace RigidRegistrationHelper
   {
     using RegistrationType = ::map::core::Registration<3, 3>;
     using KernelBaseType = ::map::core::RegistrationKernelBase<3, 3>;
+    using MatrixType = MatrixKernelDecomposition::MatrixType;
 
     /** \brief Tolerance of the rigidity check of a matrix, element-wise on R^T R - I and on det(R) - 1. */
     constexpr double RigidityTolerance = 1e-6;
+
+    /** \brief Whether the matrix is a rotation: orthonormal with determinant +1, within RigidityTolerance. */
+    MITKMATCHPOINTREGISTRATION_EXPORT bool IsRigid(const MatrixType& matrix);
 
     /**
      * \brief Creates a rigid registration.
@@ -115,6 +147,94 @@ namespace mitk
      */
     MITKMATCHPOINTREGISTRATION_EXPORT std::optional<MatrixKernelDecomposition> DecomposeMatrixKernel(
       const KernelBaseType& kernel);
+
+    /**
+     * \brief Changes the parameters of a rigid transform.
+     *
+     * A new center comes first and keeps the mapping: the translation follows it, so that the
+     * transform maps every point as before. Then a new rotation or translation replaces the
+     * current one. So a new center with a new rotation and without translation rotates around
+     * the new center, which stays where the transform mapped it. A change that repeats the
+     * current values changes nothing, and applying a change twice gives what applying it once
+     * gives.
+     *
+     * \param[in] current The transform as it is.
+     * \param[in] change What changes. A center in target space is moved into moving space by
+     *            the current transform.
+     * \return The changed transform.
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT RigidTransformParameters ChangeRigidTransform(
+      const RigidTransformParameters& current, const RigidTransformChange& change);
+
+    /**
+     * \brief Creates a registration from a matrix and an offset.
+     *
+     * Its direct kernel maps a point p to matrix p + offset, and its inverse kernel maps back;
+     * both are concrete matrix kernels. A rigid matrix (IsRigid()) is replaced by the rotation of
+     * its Euler angles, so that the parameters DecomposeMatrixKernel() reports give exactly this
+     * registration again.
+     *
+     * \param[in] matrix The matrix of the direct transform.
+     * \param[in] offset The offset of the direct transform.
+     * \param[in] center Center of the kernels' transform in moving space. It does not change the
+     *            mapping; it is the center DecomposeMatrixKernel() reports and rotates around.
+     * \param[in] baseRegistration Optional registration the result builds on: the result is the base
+     *            followed by the transform, so the transform acts in the base's target space.
+     * \return The registration.
+     * \throw mitk::Exception if the matrix cannot be inverted.
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT RegistrationType::Pointer GenerateMatrixRegistration(
+      const MatrixType& matrix,
+      const Vector3D& offset,
+      const Point3D& center,
+      const RegistrationType* baseRegistration = nullptr);
+
+    /**
+     * \brief The direct transform of a registration whose transform ReplaceTransform() can
+     *        replace: its direct kernel decomposes into matrix and offset, and its inverse kernel
+     *        is no field.
+     *
+     * Never generates a lazy kernel.
+     *
+     * \return The decomposition of the direct kernel, or nothing for other registrations.
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT std::optional<MatrixKernelDecomposition> GetReplaceableTransform(
+      const RegistrationType& registration);
+
+    /**
+     * \brief Replaces the transform of a registration in place by a rigid transform.
+     *
+     * Both kernels become concrete matrix kernels: the direct one maps a point p to
+     * R (p - c) + c + t, the inverse one maps back. The registration keeps its UID and its other
+     * tags, so that relations to it hold. Its algorithm, Prop_RegAlgUsed and MatchPoint's
+     * AlgorithmUID tag, becomes algorithmUID; the parameter values it stores of the former
+     * algorithm are removed. Takes the use lock exclusively while it replaces the kernels, without
+     * waiting for it. Call in the thread that renders the registration.
+     *
+     * \param[in,out] registration The registration to change.
+     * \param[in] parameters The new direct transform.
+     * \param[in] algorithmUID What produced the new transform.
+     * \throw RegistrationInUseException if running work reads the kernels: the use lock is held.
+     * \throw mitk::Exception if the wrapper holds no 3D registration.
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT void ReplaceTransform(MAPRegistrationWrapper& registration,
+                                                            const RigidTransformParameters& parameters,
+                                                            const std::string& algorithmUID);
+
+    /**
+     * \brief Replaces the transform of a registration in place by a matrix and an offset.
+     *
+     * As the other overload, with the kernels GenerateMatrixRegistration() makes of matrix,
+     * offset and center.
+     *
+     * \throw RegistrationInUseException if running work reads the kernels: the use lock is held.
+     * \throw mitk::Exception if the wrapper holds no 3D registration, or the matrix cannot be inverted.
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT void ReplaceTransform(MAPRegistrationWrapper& registration,
+                                                            const MatrixType& matrix,
+                                                            const Vector3D& offset,
+                                                            const Point3D& center,
+                                                            const std::string& algorithmUID);
   }
 }
 

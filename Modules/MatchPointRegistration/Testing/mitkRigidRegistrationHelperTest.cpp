@@ -13,16 +13,25 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <mitkMAPAlgorithmParameterHelper.h>
+#include <mitkMatchPointPropertyTags.h>
+#include <mitkProperties.h>
 #include <mitkRigidRegistrationHelper.h>
+#include <mitkStringProperty.h>
 
+#include <mapGenericVectorFieldTransform.h>
 #include <mapNullRegistrationKernel.h>
 #include <mapPreCachedRegistrationKernel.h>
 #include <mapRegistrationManipulator.h>
 
 #include <itkAffineTransform.h>
+#include <itkEuler3DTransform.h>
 
 #include <cmath>
+#include <future>
 #include <numbers>
+#include <shared_mutex>
+#include <thread>
 
 class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
 {
@@ -37,6 +46,21 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(Decomposition_Affine);
   MITK_TEST(Decomposition_NoMatrixKernel);
   MITK_TEST(BaseRegistration_CopyOfAffineMapsAsBase);
+  MITK_TEST(IsRigid_OnlyRotations);
+  MITK_TEST(ChangeRigidTransform_RotationKeepsCenterAndTranslation);
+  MITK_TEST(ChangeRigidTransform_CenterKeepsMapping);
+  MITK_TEST(ChangeRigidTransform_TargetCenterStaysPut);
+  MITK_TEST(ChangeRigidTransform_CurrentValuesChangeNothing);
+  MITK_TEST(ChangeRigidTransform_Idempotent);
+  MITK_TEST(MatrixRegistration_Rigid);
+  MITK_TEST(MatrixRegistration_NearlyRigidReproducedByItsParameters);
+  MITK_TEST(MatrixRegistration_Affine);
+  MITK_TEST(MatrixRegistration_SingularRefused);
+  MITK_TEST(ReplaceableTransform_MatrixRegistration);
+  MITK_TEST(ReplaceableTransform_NotForFields);
+  MITK_TEST(ReplaceTransform_KeepsIdentityChangesAlgorithm);
+  MITK_TEST(ReplaceTransform_Matrix);
+  MITK_TEST(ReplaceTransform_RefusedWhileInUse);
   CPPUNIT_TEST_SUITE_END();
 
   using RegistrationType = mitk::RigidRegistrationHelper::RegistrationType;
@@ -95,6 +119,22 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
 
   using MatrixType = mitk::MatrixKernelDecomposition::MatrixType;
 
+  /** The matrix of RotateZXY(), column by column. */
+  static MatrixType RotationMatrix(const mitk::Vector3D& anglesDeg)
+  {
+    MatrixType matrix;
+
+    for (unsigned int column = 0; column < 3; ++column)
+    {
+      const auto image = RotateZXY(anglesDeg, MakePoint(0 == column ? 1.0 : 0.0, 1 == column ? 1.0 : 0.0, 2 == column ? 1.0 : 0.0));
+
+      for (unsigned int row = 0; row < 3; ++row)
+        matrix[row][column] = image[row];
+    }
+
+    return matrix;
+  }
+
   static mitk::Point3D ToMitkPoint(const PointType& point)
   {
     mitk::Point3D result;
@@ -103,6 +143,57 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
       result[i] = point[i];
 
     return result;
+  }
+
+  static PointType ToPoint(const mitk::Point3D& point)
+  {
+    return MakePoint(point[0], point[1], point[2]);
+  }
+
+  static mitk::RigidTransformParameters MakeParameters(const mitk::Vector3D& rotationDeg, const mitk::Vector3D& translation,
+    const PointType& center)
+  {
+    mitk::RigidTransformParameters parameters;
+    parameters.m_RotationDeg = rotationDeg;
+    parameters.m_Translation = translation;
+    parameters.m_Center = ToMitkPoint(center);
+    return parameters;
+  }
+
+  static mitk::RigidTransformParameters CurrentParameters()
+  {
+    return MakeParameters(MakeVector(10.0, -20.0, 35.0), MakeVector(1.0, 2.0, -3.0), MakePoint(12.5, -40.0, 88.0));
+  }
+
+  static void AssertParametersEqual(const mitk::RigidTransformParameters& expected, const mitk::RigidTransformParameters& actual)
+  {
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("rotation " + std::to_string(i), expected.m_RotationDeg[i], actual.m_RotationDeg[i], 1e-9);
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("translation " + std::to_string(i), expected.m_Translation[i], actual.m_Translation[i], 1e-9);
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("center " + std::to_string(i), expected.m_Center[i], actual.m_Center[i], 1e-9);
+    }
+  }
+
+  static void AssertDecompositionsEqual(const mitk::MatrixKernelDecomposition& expected, const mitk::MatrixKernelDecomposition& actual)
+  {
+    for (unsigned int row = 0; row < 3; ++row)
+    {
+      for (unsigned int column = 0; column < 3; ++column)
+      {
+        CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("matrix " + std::to_string(row) + "," + std::to_string(column),
+          expected.m_Matrix[row][column], actual.m_Matrix[row][column], 1e-9);
+      }
+
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("offset " + std::to_string(row), expected.m_Offset[row], actual.m_Offset[row], 1e-9);
+    }
+  }
+
+  static mitk::MatrixKernelDecomposition DecomposeDirect(const RegistrationType* registration)
+  {
+    const auto decomposition = mitk::RigidRegistrationHelper::DecomposeMatrixKernel(registration->getDirectMapping());
+    CPPUNIT_ASSERT(decomposition.has_value());
+    return *decomposition;
   }
 
   static void AssertMapsAlike(const RegistrationType* expected, const RegistrationType* actual)
@@ -123,6 +214,40 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
     return matrix;
   }
 
+  static ::map::core::PreCachedRegistrationKernel<3, 3>::Pointer CreateEulerKernel()
+  {
+    auto transform = itk::Euler3DTransform<::map::core::continuous::ScalarType>::New();
+    transform->SetRotation(0.0, 0.0, 0.5);
+
+    auto kernel = ::map::core::PreCachedRegistrationKernel<3, 3>::New();
+    kernel->setTransformModel(transform);
+    return kernel;
+  }
+
+  /** A displacement field of 3 x 3 x 3 samples, all displaced by (1, 0, 0). */
+  static ::map::core::PreCachedRegistrationKernel<3, 3>::Pointer CreateFieldKernel()
+  {
+    using FieldTransformType = ::itk::GenericVectorFieldTransform<::map::core::continuous::ScalarType, 3, 3>;
+    using FieldType = FieldTransformType::GenericVectorFieldType;
+
+    auto field = FieldType::New();
+    FieldType::SizeType size;
+    size.Fill(3);
+    field->SetRegions(FieldType::RegionType(size));
+    field->Allocate();
+    FieldType::PixelType displacement;
+    displacement.Fill(0.0);
+    displacement[0] = 1.0;
+    field->FillBuffer(displacement);
+
+    auto transform = FieldTransformType::New();
+    transform->SetDisplacementField(field);
+
+    auto kernel = ::map::core::PreCachedRegistrationKernel<3, 3>::New();
+    kernel->setTransformModel(transform);
+    return kernel;
+  }
+
   static RegistrationType::Pointer CreateRegistration(RegistrationType::DirectMappingType* directKernel,
     RegistrationType::InverseMappingType* inverseKernel)
   {
@@ -130,6 +255,13 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
     ::map::core::RegistrationManipulator<RegistrationType> manipulator(registration);
     manipulator.setDirectMapping(directKernel);
     manipulator.setInverseMapping(inverseKernel);
+    return registration;
+  }
+
+  static const RegistrationType* Get3DRegistration(const mitk::MAPRegistrationWrapper* wrapper)
+  {
+    const auto* registration = dynamic_cast<const RegistrationType*>(wrapper->GetRegistration());
+    CPPUNIT_ASSERT(nullptr != registration);
     return registration;
   }
 
@@ -307,6 +439,258 @@ public:
     AssertMapsAlike(base, copy);
     CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::DecomposeMatrixKernel(copy->getDirectMapping()).has_value());
     CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::DecomposeMatrixKernel(copy->getInverseMapping()).has_value());
+  }
+
+  void IsRigid_OnlyRotations()
+  {
+    CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::IsRigid(RotationMatrix(MakeVector(10.0, -20.0, 35.0))));
+    CPPUNIT_ASSERT(!mitk::RigidRegistrationHelper::IsRigid(AffineMatrix()));
+
+    MatrixType reflection;
+    reflection.SetIdentity();
+    reflection[2][2] = -1.0;
+    CPPUNIT_ASSERT(!mitk::RigidRegistrationHelper::IsRigid(reflection));
+  }
+
+  void ChangeRigidTransform_RotationKeepsCenterAndTranslation()
+  {
+    const auto current = CurrentParameters();
+    mitk::RigidTransformChange change;
+    change.m_RotationDeg = MakeVector(0.0, 0.0, 10.0);
+
+    auto expected = current;
+    expected.m_RotationDeg = *change.m_RotationDeg;
+    AssertParametersEqual(expected, mitk::RigidRegistrationHelper::ChangeRigidTransform(current, change));
+  }
+
+  void ChangeRigidTransform_CenterKeepsMapping()
+  {
+    const auto current = CurrentParameters();
+    mitk::RigidTransformChange change;
+    change.m_Center = ToMitkPoint(MakePoint(-3.0, 7.0, 20.0));
+
+    const auto changed = mitk::RigidRegistrationHelper::ChangeRigidTransform(current, change);
+
+    AssertPointsEqual(ToPoint(*change.m_Center), ToPoint(changed.m_Center));
+    AssertMapsAlike(mitk::RigidRegistrationHelper::GenerateRigidRegistration(current),
+                    mitk::RigidRegistrationHelper::GenerateRigidRegistration(changed));
+  }
+
+  void ChangeRigidTransform_TargetCenterStaysPut()
+  {
+    const auto current = CurrentParameters();
+    const auto pivot = MakePoint(30.0, 7.0, -12.0);
+
+    mitk::RigidTransformChange change;
+    change.m_RotationDeg = MakeVector(0.0, 15.0, 0.0);
+    change.m_Center = ToMitkPoint(pivot);
+    change.m_CenterSpace = mitk::RigidTransformCenterSpace::Target;
+
+    const auto changed = mitk::RigidRegistrationHelper::ChangeRigidTransform(current, change);
+
+    // The center is the moving point that the current transform maps onto the pivot, and the new
+    // rotation turns around it, so that the pivot stays where it is.
+    AssertPointsEqual(pivot, MapDirect(mitk::RigidRegistrationHelper::GenerateRigidRegistration(current), ToPoint(changed.m_Center)));
+    AssertPointsEqual(pivot, MapDirect(mitk::RigidRegistrationHelper::GenerateRigidRegistration(changed), ToPoint(changed.m_Center)));
+
+    for (unsigned int i = 0; i < 3; ++i)
+      CPPUNIT_ASSERT_DOUBLES_EQUAL((*change.m_RotationDeg)[i], changed.m_RotationDeg[i], 1e-12);
+  }
+
+  void ChangeRigidTransform_CurrentValuesChangeNothing()
+  {
+    const auto current = CurrentParameters();
+    mitk::RigidTransformChange change;
+    change.m_RotationDeg = current.m_RotationDeg;
+    change.m_Translation = current.m_Translation;
+    change.m_Center = current.m_Center;
+
+    AssertParametersEqual(current, mitk::RigidRegistrationHelper::ChangeRigidTransform(current, change));
+  }
+
+  void ChangeRigidTransform_Idempotent()
+  {
+    mitk::RigidTransformChange change;
+    change.m_RotationDeg = MakeVector(0.0, 0.0, -25.0);
+    change.m_Center = ToMitkPoint(MakePoint(30.0, 7.0, -12.0));
+    change.m_CenterSpace = mitk::RigidTransformCenterSpace::Target;
+
+    const auto once = mitk::RigidRegistrationHelper::ChangeRigidTransform(CurrentParameters(), change);
+    const auto twice = mitk::RigidRegistrationHelper::ChangeRigidTransform(once, change);
+
+    AssertParametersEqual(once, twice);
+  }
+
+  void MatrixRegistration_Rigid()
+  {
+    const auto matrix = RotationMatrix(MakeVector(10.0, 20.0, -30.0));
+    const auto offset = MakeVector(1.0, 2.0, 3.0);
+    const auto center = ToMitkPoint(MakePoint(4.0, 5.0, 6.0));
+
+    const auto registration = mitk::RigidRegistrationHelper::GenerateMatrixRegistration(matrix, offset, center);
+
+    const auto point = MakePoint(-7.0, 3.0, 11.0);
+    const auto rotated = RotateZXY(MakeVector(10.0, 20.0, -30.0), point);
+    const auto expected = MakePoint(rotated[0] + offset[0], rotated[1] + offset[1], rotated[2] + offset[2]);
+    AssertPointsEqual(expected, MapDirect(registration, point));
+    AssertPointsEqual(point, MapInverse(registration, expected));
+
+    const auto decomposition = DecomposeDirect(registration);
+    CPPUNIT_ASSERT(decomposition.m_Rigid.has_value());
+    AssertPointsEqual(ToPoint(center), ToPoint(decomposition.m_Rigid->m_Center));
+    AssertDecompositionsEqual(decomposition,
+      DecomposeDirect(mitk::RigidRegistrationHelper::GenerateRigidRegistration(*decomposition.m_Rigid)));
+  }
+
+  void MatrixRegistration_NearlyRigidReproducedByItsParameters()
+  {
+    auto matrix = RotationMatrix(MakeVector(10.0, 20.0, -30.0));
+    matrix[0][1] += 1e-7;
+    CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::IsRigid(matrix));
+
+    const auto registration = mitk::RigidRegistrationHelper::GenerateMatrixRegistration(matrix, MakeVector(1.0, 2.0, 3.0),
+      ToMitkPoint(MakePoint(4.0, 5.0, 6.0)));
+
+    // Writing back what the registration reports gives the registration again.
+    const auto decomposition = DecomposeDirect(registration);
+    CPPUNIT_ASSERT(decomposition.m_Rigid.has_value());
+    AssertDecompositionsEqual(decomposition,
+      DecomposeDirect(mitk::RigidRegistrationHelper::GenerateRigidRegistration(*decomposition.m_Rigid)));
+  }
+
+  void MatrixRegistration_Affine()
+  {
+    const auto center = ToMitkPoint(MakePoint(4.0, 5.0, 6.0));
+    const auto registration = mitk::RigidRegistrationHelper::GenerateMatrixRegistration(AffineMatrix(), MakeVector(1.0, -2.0, 3.0), center);
+
+    AssertPointsEqual(MakePoint(3.0, 1.5, 6.0), MapDirect(registration, MakePoint(1.0, 2.0, 3.0)));
+    AssertPointsEqual(MakePoint(1.0, 2.0, 3.0), MapInverse(registration, MakePoint(3.0, 1.5, 6.0)));
+
+    const auto decomposition = DecomposeDirect(registration);
+    CPPUNIT_ASSERT(!decomposition.m_Rigid.has_value());
+    AssertPointsEqual(ToPoint(center), ToPoint(decomposition.m_Center));
+  }
+
+  void MatrixRegistration_SingularRefused()
+  {
+    MatrixType matrix;
+    matrix.Fill(0.0);
+
+    CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::GenerateMatrixRegistration(matrix, MakeVector(0.0, 0.0, 0.0),
+      ToMitkPoint(MakePoint(0.0, 0.0, 0.0))), mitk::Exception);
+  }
+
+  void ReplaceableTransform_MatrixRegistration()
+  {
+    const auto parameters = CurrentParameters();
+    const auto transform = mitk::RigidRegistrationHelper::GetReplaceableTransform(
+      *mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters));
+
+    CPPUNIT_ASSERT(transform.has_value());
+    CPPUNIT_ASSERT(transform->m_Rigid.has_value());
+    AssertParametersEqual(parameters, *transform->m_Rigid);
+
+    // A missing inverse is derived from the direct transform when it is replaced.
+    const auto oneWay = CreateRegistration(CreateEulerKernel(), ::map::core::NullRegistrationKernel<3, 3>::New());
+    CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::GetReplaceableTransform(*oneWay).has_value());
+  }
+
+  void ReplaceableTransform_NotForFields()
+  {
+    const auto field = CreateRegistration(CreateFieldKernel(), ::map::core::NullRegistrationKernel<3, 3>::New());
+    CPPUNIT_ASSERT(!mitk::RigidRegistrationHelper::GetReplaceableTransform(*field).has_value());
+
+    const auto fieldInverse = CreateRegistration(CreateEulerKernel(), CreateFieldKernel());
+    CPPUNIT_ASSERT(!mitk::RigidRegistrationHelper::GetReplaceableTransform(*fieldInverse).has_value());
+  }
+
+  void ReplaceTransform_KeepsIdentityChangesAlgorithm()
+  {
+    auto wrapper = mitk::MAPRegistrationWrapper::New(mitk::RigidRegistrationHelper::GenerateRigidRegistration(CurrentParameters()));
+    const auto registrationUID = wrapper->GetRegistration()->getRegistrationUID();
+
+    {
+      ::map::core::RegistrationBaseManipulator manipulator(wrapper->GetRegistration());
+      manipulator.getTagValues()["Custom"] = "kept";
+      manipulator.getTagValues()[::map::tags::AlgorithmUID] = "org.mitk::MultiModal.rigid.default::1.0.0";
+    }
+
+    wrapper->SetProperty(mitk::Prop_RegAlgUsed, mitk::StringProperty::New("org.mitk::MultiModal.rigid.default::1.0.0"));
+    mitk::MAPAlgorithmParameterHelper::SetStoredParameterValues(*wrapper, { { "NumberOfIterations", mitk::UIntProperty::New(100).GetPointer() } });
+    const auto modifiedBefore = wrapper->GetMTime();
+
+    const auto parameters = MakeParameters(MakeVector(0.0, 0.0, 90.0), MakeVector(1.0, 2.0, 3.0), MakePoint(4.0, 5.0, 6.0));
+    mitk::RigidRegistrationHelper::ReplaceTransform(*wrapper, parameters, "org.mitk::manual_registration");
+
+    const auto* registration = Get3DRegistration(wrapper);
+    AssertMapsAlike(mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters), registration);
+    AssertParametersEqual(parameters, *DecomposeDirect(registration).m_Rigid);
+    CPPUNIT_ASSERT_EQUAL(registrationUID, registration->getRegistrationUID());
+
+    std::string tag;
+    CPPUNIT_ASSERT(wrapper->GetTagValue("Custom", tag));
+    CPPUNIT_ASSERT_EQUAL(std::string("kept"), tag);
+    CPPUNIT_ASSERT(wrapper->GetTagValue(::map::tags::AlgorithmUID, tag));
+    CPPUNIT_ASSERT_EQUAL(std::string("org.mitk::manual_registration"), tag);
+    CPPUNIT_ASSERT_EQUAL(std::string("org.mitk::manual_registration"), wrapper->GetConstProperty(mitk::Prop_RegAlgUsed)->GetValueAsString());
+    CPPUNIT_ASSERT(mitk::MAPAlgorithmParameterHelper::GetStoredParameterValues(*wrapper).empty());
+    CPPUNIT_ASSERT(wrapper->GetMTime() > modifiedBefore);
+  }
+
+  void ReplaceTransform_Matrix()
+  {
+    auto wrapper = mitk::MAPRegistrationWrapper::New(mitk::RigidRegistrationHelper::GenerateRigidRegistration(CurrentParameters()));
+    const auto offset = MakeVector(1.0, -2.0, 3.0);
+    const auto center = ToMitkPoint(MakePoint(4.0, 5.0, 6.0));
+
+    mitk::RigidRegistrationHelper::ReplaceTransform(*wrapper, AffineMatrix(), offset, center, "an external tool");
+
+    const auto* registration = Get3DRegistration(wrapper);
+    AssertMapsAlike(mitk::RigidRegistrationHelper::GenerateMatrixRegistration(AffineMatrix(), offset, center), registration);
+    AssertPointsEqual(ToPoint(center), ToPoint(DecomposeDirect(registration).m_Center));
+    CPPUNIT_ASSERT_EQUAL(std::string("an external tool"), wrapper->GetConstProperty(mitk::Prop_RegAlgUsed)->GetValueAsString());
+  }
+
+  void ReplaceTransform_RefusedWhileInUse()
+  {
+    const auto before = CurrentParameters();
+    const auto after = MakeParameters(MakeVector(0.0, 0.0, 45.0), MakeVector(0.0, 0.0, 0.0), MakePoint(0.0, 0.0, 0.0));
+    auto wrapper = mitk::MAPRegistrationWrapper::New(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before));
+
+    // The shared lock is taken in another thread, as mapping jobs take it in theirs; a thread that
+    // holds it itself must not try to take it exclusively.
+    std::promise<void> locked;
+    std::promise<void> release;
+    std::thread reader([&wrapper, &locked, released = release.get_future()]() {
+      std::shared_lock<std::shared_mutex> lock(wrapper->GetUseLock());
+      locked.set_value();
+      released.wait();
+    });
+    locked.get_future().wait();
+
+    bool refused = false;
+
+    try
+    {
+      mitk::RigidRegistrationHelper::ReplaceTransform(*wrapper, after, "org.mitk::manual_registration");
+    }
+    catch (const mitk::RegistrationInUseException&)
+    {
+      refused = true;
+    }
+    catch (...)
+    {
+    }
+
+    release.set_value();
+    reader.join();
+
+    CPPUNIT_ASSERT(refused);
+    AssertMapsAlike(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before), Get3DRegistration(wrapper));
+    CPPUNIT_ASSERT(wrapper->GetConstProperty(mitk::Prop_RegAlgUsed).IsNull());
+
+    mitk::RigidRegistrationHelper::ReplaceTransform(*wrapper, after, "org.mitk::manual_registration");
+    AssertMapsAlike(mitk::RigidRegistrationHelper::GenerateRigidRegistration(after), Get3DRegistration(wrapper));
   }
 };
 

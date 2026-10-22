@@ -36,6 +36,7 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(Decomposition_RoundTrip);
   MITK_TEST(Decomposition_Affine);
   MITK_TEST(Decomposition_NoMatrixKernel);
+  MITK_TEST(BaseRegistration_CopyOfAffineMapsAsBase);
   CPPUNIT_TEST_SUITE_END();
 
   using RegistrationType = mitk::RigidRegistrationHelper::RegistrationType;
@@ -90,6 +91,46 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
     const PointType afterY = MakePoint(cy * p[0] + sy * p[2], p[1], -sy * p[0] + cy * p[2]);
     const PointType afterX = MakePoint(afterY[0], cx * afterY[1] - sx * afterY[2], sx * afterY[1] + cx * afterY[2]);
     return MakePoint(cz * afterX[0] - sz * afterX[1], sz * afterX[0] + cz * afterX[1], afterX[2]);
+  }
+
+  using MatrixType = mitk::MatrixKernelDecomposition::MatrixType;
+
+  static mitk::Point3D ToMitkPoint(const PointType& point)
+  {
+    mitk::Point3D result;
+
+    for (unsigned int i = 0; i < 3; ++i)
+      result[i] = point[i];
+
+    return result;
+  }
+
+  static void AssertMapsAlike(const RegistrationType* expected, const RegistrationType* actual)
+  {
+    for (const auto& point : { MakePoint(0.0, 0.0, 0.0), MakePoint(30.0, 7.0, -12.0), MakePoint(-5.0, 60.0, 4.0) })
+    {
+      AssertPointsEqual(MapDirect(expected, point), MapDirect(actual, point));
+      AssertPointsEqual(MapInverse(expected, point), MapInverse(actual, point));
+    }
+  }
+
+  static MatrixType AffineMatrix()
+  {
+    MatrixType matrix;
+    matrix.SetIdentity();
+    matrix[0][0] = 2.0;
+    matrix[1][2] = 0.5;
+    return matrix;
+  }
+
+  static RegistrationType::Pointer CreateRegistration(RegistrationType::DirectMappingType* directKernel,
+    RegistrationType::InverseMappingType* inverseKernel)
+  {
+    auto registration = RegistrationType::New();
+    ::map::core::RegistrationManipulator<RegistrationType> manipulator(registration);
+    manipulator.setDirectMapping(directKernel);
+    manipulator.setInverseMapping(inverseKernel);
+    return registration;
   }
 
 public:
@@ -237,6 +278,35 @@ public:
     const auto kernel = ::map::core::NullRegistrationKernel<3, 3>::New();
 
     CPPUNIT_ASSERT(!mitk::RigidRegistrationHelper::DecomposeMatrixKernel(*kernel).has_value());
+  }
+
+  void BaseRegistration_CopyOfAffineMapsAsBase()
+  {
+    using AffineTransformType = itk::AffineTransform<::map::core::continuous::ScalarType, 3>;
+    auto directTransform = AffineTransformType::New();
+    directTransform->SetMatrix(AffineMatrix());
+    AffineTransformType::OutputVectorType offset;
+    offset[0] = 1.0;
+    offset[1] = -2.0;
+    offset[2] = 3.0;
+    directTransform->SetOffset(offset);
+    auto inverseTransform = AffineTransformType::New();
+    CPPUNIT_ASSERT(directTransform->GetInverse(inverseTransform));
+
+    auto directKernel = ::map::core::PreCachedRegistrationKernel<3, 3>::New();
+    directKernel->setTransformModel(directTransform);
+    auto inverseKernel = ::map::core::PreCachedRegistrationKernel<3, 3>::New();
+    inverseKernel->setTransformModel(inverseTransform);
+    const auto base = CreateRegistration(directKernel, inverseKernel);
+
+    mitk::RigidTransformParameters identity;
+    identity.m_Center = ToMitkPoint(MakePoint(10.0, 20.0, 30.0));
+    const auto copy = mitk::RigidRegistrationHelper::GenerateRigidRegistration(identity, MakeVector(0.0, 0.0, 0.0),
+      mitk::RigidTransformCenterSpace::Moving, base);
+
+    AssertMapsAlike(base, copy);
+    CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::DecomposeMatrixKernel(copy->getDirectMapping()).has_value());
+    CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::DecomposeMatrixKernel(copy->getInverseMapping()).has_value());
   }
 };
 

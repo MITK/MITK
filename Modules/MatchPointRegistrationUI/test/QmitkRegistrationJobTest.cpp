@@ -22,8 +22,11 @@ found in the LICENSE file.
 #include <mitkIProgressService.h>
 #include <mitkImagePixelWriteAccessor.h>
 #include <mitkMAPAlgorithmHelper.h>
+#include <mitkMAPAlgorithmParameterHelper.h>
 #include <mitkPointSet.h>
+#include <mitkProperties.h>
 #include <mitkRigidClosedFormPointsDefaultRegistrationAlgorithm.h>
+#include <mitkMultiModalRigidDefaultRegistrationAlgorithm.h>
 #include <mitkMultiModalTransDefaultRegistrationAlgorithm.h>
 
 #include <mapAlgorithmEvents.h>
@@ -75,6 +78,8 @@ namespace
     mitk::RigidClosedFormPointsDefaultRegistrationAlgorithm<::map::core::continuous::Elements<3>::InternalPointSetType>;
   using ImageAlgorithmType =
     mitk::MultiModalTranslationDefaultRegistrationAlgorithm<::map::core::discrete::Elements<3>::InternalImageType>;
+  using RigidAlgorithmType =
+    mitk::MultiModalRigidDefaultRegistrationAlgorithm<::map::core::discrete::Elements<3>::InternalImageType>;
 
   mitk::PointSet::Pointer CreatePointSet(double shift)
   {
@@ -146,6 +151,8 @@ class QmitkRegistrationJobTestSuite : public mitk::TestFixture
   MITK_TEST(RegistrationJob_DeletedWithoutRun);
   MITK_TEST(RegistrationJob_CancelStopsTheAlgorithm);
   MITK_TEST(RegistrationJob_CancelBeforeRunSkipsTheRun);
+  MITK_TEST(RegistrationJob_StoresTheParametersTheRunStartedWith);
+  MITK_TEST(RegistrationJob_ReportsProgressAndStopCondition);
   MITK_TEST(FramesRegistrationJob_CountsAsRunAndShowsTask);
   MITK_TEST(MappingJob_TaskIsIndeterminateAndNotCancelable);
   MITK_TEST(MappingJob_WaitsForExclusiveUseLock);
@@ -165,6 +172,20 @@ class QmitkRegistrationJobTestSuite : public mitk::TestFixture
   {
     const auto snapshots = m_Listener->GetSnapshots(id);
     return !snapshots.empty() && snapshots.back().Finished;
+  }
+
+  /** A registration of two blob images, limited to a few iterations per level. */
+  template <typename TAlgorithm>
+  static QmitkRegistrationJob* CreateShortImageJob(TAlgorithm* algorithm)
+  {
+    namespace ParameterHelper = mitk::MAPAlgorithmParameterHelper;
+    ParameterHelper::SetParameterValue(*algorithm, *ParameterHelper::GetParameterInfo(*algorithm, "NumberOfIterations"),
+                                       *mitk::UIntProperty::New(7));
+
+    auto* job = new QmitkRegistrationJob(algorithm, "short");
+    job->m_spMovingData = CreateBlobImage(13.0);
+    job->m_spTargetData = CreateBlobImage(16.0);
+    return job;
   }
 
   static QmitkMappingJob* CreatePointSetMappingJob(const std::string& taskName)
@@ -320,6 +341,68 @@ public:
     CPPUNIT_ASSERT(job->IsCanceledBeforeResult());
     CPPUNIT_ASSERT(!delivered);
     CPPUNIT_ASSERT(finished);
+
+    delete job;
+  }
+
+  void RegistrationJob_StoresTheParametersTheRunStartedWith()
+  {
+    namespace ParameterHelper = mitk::MAPAlgorithmParameterHelper;
+
+    auto algorithm = RigidAlgorithmType::New();
+    auto* job = CreateShortImageJob(algorithm.GetPointer());
+    const auto configured = ParameterHelper::GetParameterValues(*algorithm);
+
+    mitk::MAPRegistrationWrapper::Pointer result;
+    QObject::connect(job, &QmitkRegistrationJob::RegResultIsAvailable,
+                     [&result](mitk::MAPRegistrationWrapper::Pointer registration, const QmitkRegistrationJob*) { result = registration; });
+
+    job->run();
+    delete job;
+
+    CPPUNIT_ASSERT(result.IsNotNull());
+    const auto stored = ParameterHelper::GetStoredParameterValues(*result);
+
+    const auto* iterations = dynamic_cast<const mitk::UIntProperty*>(stored.at("NumberOfIterations").GetPointer());
+    CPPUNIT_ASSERT(nullptr != iterations);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A value that was set is stored", 7u, iterations->GetValue());
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Every readable parameter is stored", configured.size(), stored.size());
+
+    for (const auto& [name, value] : configured)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Stored as configured: " + name, *value == *stored.at(name));
+    }
+  }
+
+  void RegistrationJob_ReportsProgressAndStopCondition()
+  {
+    auto algorithm = ImageAlgorithmType::New();
+    auto* job = CreateShortImageJob(algorithm.GetPointer());
+
+    CPPUNIT_ASSERT(job->GetStopCondition().empty());
+    CPPUNIT_ASSERT(!job->GetRunProgress().m_Fraction.has_value());
+
+    std::vector<QmitkRegistrationJob::RunProgress> reported;
+    QObject::connect(job, &QmitkRegistrationJob::AlgorithmIterated,
+                     [&reported, job](QString, bool, unsigned long) { reported.push_back(job->GetRunProgress()); });
+
+    job->run();
+
+    CPPUNIT_ASSERT(!reported.empty());
+
+    for (const auto& progress : reported)
+    {
+      CPPUNIT_ASSERT_EQUAL(3ul, progress.m_Levels.value());
+      CPPUNIT_ASSERT(progress.m_Level.value() >= 1 && progress.m_Level.value() <= 3);
+      CPPUNIT_ASSERT_EQUAL(7ul, progress.m_MaxIterations.value());
+      CPPUNIT_ASSERT(progress.m_Iteration.value() <= 7);
+      CPPUNIT_ASSERT(progress.m_Fraction.value() >= 0.0 && progress.m_Fraction.value() <= 1.0);
+    }
+
+    CPPUNIT_ASSERT_MESSAGE("Later iterations are further", reported.back().m_Fraction.value() > reported.front().m_Fraction.value());
+    CPPUNIT_ASSERT_EQUAL(3ul, reported.back().m_Level.value());
+    CPPUNIT_ASSERT_MESSAGE("The optimizer tells why it stopped", !job->GetStopCondition().empty());
 
     delete job;
   }

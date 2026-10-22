@@ -18,6 +18,7 @@ found in the LICENSE file.
 #include <mitkMAPAlgorithmHelper.h>
 #include <mitkImageAccessByItk.h>
 #include <mitkImageMappingHelper.h>
+#include <mitkMAPAlgorithmParameterHelper.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkMaskedAlgorithmHelper.h>
 #include <mitkMatchPointPropertyTags.h>
@@ -32,6 +33,8 @@ found in the LICENSE file.
 #include <mapImageRegistrationAlgorithmInterface.h>
 #include <mapRegistrationAlgorithmInterface.h>
 #include <mapStoppableAlgorithmInterface.h>
+
+#include <algorithm>
 
 namespace
 {
@@ -71,6 +74,18 @@ bool QmitkRegistrationJob::IsCanceledBeforeResult() const
   return m_CanceledBeforeResult;
 }
 
+QmitkRegistrationJob::RunProgress QmitkRegistrationJob::GetRunProgress() const
+{
+  std::lock_guard<std::mutex> lock(m_ReportMutex);
+  return m_RunProgress;
+}
+
+std::string QmitkRegistrationJob::GetStopCondition() const
+{
+  std::lock_guard<std::mutex> lock(m_ReportMutex);
+  return m_StopCondition;
+}
+
 void QmitkRegistrationJob::UpdateTask()
 {
   const auto* iterative = dynamic_cast<const IIterativeAlgorithm*>(m_spLoadedAlgorithm.GetPointer());
@@ -87,11 +102,32 @@ void QmitkRegistrationJob::UpdateTask()
     m_Task->AddStepsToDo(static_cast<unsigned int>(levels * m_IterationsPerLevel));
   }
 
-  if (mitk::ProgressTask::Indeterminate != m_Task->GetStepsToDo())
+  RunProgress progress;
+
+  if (hasLevels)
+  {
+    progress.m_Level = multiRes->getCurrentLevel() + 1;
+    progress.m_Levels = multiRes->getResolutionLevels();
+  }
+
+  if (nullptr != iterative && iterative->hasIterationCount())
+    progress.m_Iteration = iterative->getCurrentIteration();
+
+  if (nullptr != iterative && iterative->hasMaxIterationCount())
+    progress.m_MaxIterations = iterative->getMaxIterations();
+
+  if (const auto steps = m_Task->GetStepsToDo(); mitk::ProgressTask::Indeterminate != steps)
   {
     const unsigned long level = hasLevels ? multiRes->getCurrentLevel() : 0;
     const unsigned long iteration = iterative->hasIterationCount() ? iterative->getCurrentIteration() : 0;
-    m_Task->SetProgress(static_cast<unsigned int>(level * m_IterationsPerLevel + iteration));
+    const auto done = std::min<unsigned long>(level * m_IterationsPerLevel + iteration, steps);
+    m_Task->SetProgress(static_cast<unsigned int>(done));
+    progress.m_Fraction = static_cast<double>(done) / steps;
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(m_ReportMutex);
+    m_RunProgress = progress;
   }
 
   if (!m_StopRequested && m_Task->IsCancelRequested())
@@ -158,6 +194,11 @@ void QmitkRegistrationJob::OnMapAlgorithmEvent(::itk::Object *, const itk::Event
   }
   else if (pStoppedEvent)
   {
+    {
+      std::lock_guard<std::mutex> lock(m_ReportMutex);
+      m_StopCondition = pStoppedEvent->getComment();
+    }
+
     emit AlgorithmStatusChanged(QString("Stopped algorithm ..."));
 
     if (!pStoppedEvent->getComment().empty())
@@ -265,6 +306,15 @@ void QmitkRegistrationJob::run()
     helper.SetData(this->m_spMovingData, this->m_spTargetData);
     maskedHelper.SetMasks(this->m_spMovingMask, this->m_spTargetMask);
 
+    // Read before the run, so that the registration stores the values the run started with,
+    // whatever the algorithm does with its parameters while it runs.
+    std::map<std::string, mitk::BaseProperty::Pointer> parameters;
+    if (const auto* metaAlgorithm = dynamic_cast<const mitk::MAPAlgorithmParameterHelper::AlgorithmType*>(m_spLoadedAlgorithm.GetPointer());
+        nullptr != metaAlgorithm)
+    {
+      parameters = mitk::MAPAlgorithmParameterHelper::GetParameterValues(*metaAlgorithm);
+    }
+
     // perform registration
     m_spResultRegistration = helper.GetRegistration();
     m_CanceledBeforeResult = m_Task->IsCancelRequested();
@@ -277,6 +327,7 @@ void QmitkRegistrationJob::run()
     else
     {
       auto spRegWrapper = mitk::MAPRegistrationWrapper::New(m_spResultRegistration);
+      mitk::MAPAlgorithmParameterHelper::SetStoredParameterValues(*spRegWrapper, parameters);
 
       emit RegResultIsAvailable(spRegWrapper, this);
     }

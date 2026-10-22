@@ -37,6 +37,9 @@ found in the LICENSE file.
 
 #include <atomic>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
 
 /**
  * \class QmitkRegistrationJob
@@ -60,6 +63,9 @@ found in the LICENSE file.
  * Every live instance counts as a registration run (GetLiveRunCount()), from construction
  * until it is deleted, so a run counts while it is queued and while a cancelled algorithm is
  * still stopping.
+ *
+ * The registration the job delivers carries the values of the algorithm's parameters that the
+ * run started with (mitk::MAPAlgorithmParameterHelper::GetStoredParameterValues()).
  *
  * \sa QmitkFramesRegistrationJob, QmitkMappingJob, mitk::MAPAlgorithmHelper
  */
@@ -111,12 +117,43 @@ public:
    */
   static std::size_t GetLiveRunCount();
 
+  /** \brief How far a run has come, as far as its algorithm tells. */
+  struct RunProgress
+  {
+    /** \brief The current resolution level, counted from 1; absent for algorithms without levels. */
+    std::optional<unsigned long> m_Level;
+    /** \brief The number of resolution levels; absent where m_Level is. */
+    std::optional<unsigned long> m_Levels;
+    /** \brief The current iteration of the level; absent if the algorithm does not count them. */
+    std::optional<unsigned long> m_Iteration;
+    /** \brief The maximum iterations of the current level, as the algorithm reports it; absent if it reports none. */
+    std::optional<unsigned long> m_MaxIterations;
+    /** \brief The part of the run that is done, from 0 to 1; absent if the algorithm reports no maximum iterations. */
+    std::optional<double> m_Fraction;
+  };
+
+  /**
+   * \brief How far the run has come.
+   *
+   * Updated before AlgorithmIterated and LevelChanged are emitted. Safe to call from any thread.
+   */
+  RunProgress GetRunProgress() const;
+
+  /**
+   * \brief Why the algorithm stopped, as MatchPoint words it, like the stop condition of its
+   *        optimizer; empty before the algorithm stopped and if it gives no reason.
+   *
+   * Safe to call from any thread.
+   */
+  std::string GetStopCondition() const;
+
   /**
    * \brief Executes the registration algorithm.
    *
    * Sets moving and target data (and optional masks) on the algorithm via
-   * mitk::MAPAlgorithmHelper, runs the registration, and wraps the result
-   * in a mitk::MAPRegistrationWrapper. Emits RegResultIsAvailable on success
+   * mitk::MAPAlgorithmHelper, reads the values of the algorithm's parameters,
+   * runs the registration, and wraps the result in a mitk::MAPRegistrationWrapper
+   * that stores the parameter values. Emits RegResultIsAvailable on success
    * or Error on failure. Always emits Finished.
    */
   void run() override;
@@ -217,6 +254,10 @@ protected:
   std::atomic<bool> m_CanceledBeforeResult;
   bool m_StopRequested;
   unsigned long m_IterationsPerLevel;
+
+  mutable std::mutex m_ReportMutex;
+  RunProgress m_RunProgress;
+  std::string m_StopCondition;
 
   void UpdateTask();
 

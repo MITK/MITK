@@ -46,6 +46,11 @@ it is not saved yet.
   folder's path says when there are unsaved changes. LongiTrack also asks to
   save before another case becomes active, and, while the LongiTrack view is
   open, when the Workbench closes.
+- <i>Discard</i> in that question removes the case from the Data Manager: its
+  segmentations and task list, and the images if <i>Open case...</i> loaded
+  them. Images you picked for <i>New case...</i> stay. A saved case can be
+  opened again from its working directory, as last saved. When the
+  Workbench closes, Discard only closes without saving.
 - <i>Open case...</i> in the case box opens a <tt>case.json</tt> with its
   images and segmentations. New lesions are numbered after the highest
   lesion number in the case.
@@ -77,6 +82,11 @@ start it with; change it there.
   the 3D window included. Zoom and the 3D orientation are kept. The
   lesion's masks are outlined: its label becomes the active label of every
   timepoint's segmentation, which the Segmentation view follows, too.
+- Where the lesion has no point on a timepoint (no proposal, Absent, Not
+  assessable), the column goes to the lesion's last earlier point, at the
+  same position, if that timepoint's scan contains it. This finds the lesion
+  only if the scans share a frame, as scans of one scanner without
+  repositioning do. Otherwise the column stays where it is.
 - While the tracking display is closed or behind another display, the view
   covers its pair, phase and lesion controls; the button on the cover opens
   the display or brings it to the front.
@@ -103,8 +113,12 @@ work stands:
      <i>Accept</i>.
    - <i>Absent</i>: the lesion is gone; its volume is 0 and its chain ends.
    - <i>Not assessable</i>: no statement is possible; its chain ends.
+   - A proposal the backend had to clip to the follow-up's volume is marked
+     "outside FOV": the lesion probably lies outside that scan.
 
    Accept, Absent and Not assessable select the next lesion to verify.
+   They are offered in the display, too, see
+   \ref org_mitk_views_longitrack_Plate.
 4. <b>Segment</b> computes the masks of the accepted lesions. A lesion
    prompted on the pair's baseline and Absent or Not assessable on its
    follow-up gets its baseline mask, too, computed from the baseline alone.
@@ -116,16 +130,58 @@ current mask covers a confirmed point, the point is hidden: the mask shows the
 lesion. It comes back when the mask goes stale, or when the mask does not
 cover it.
 
-The lesion table has a row per lesion: its colour and name, its status in the
-pair, and its volumes, "baseline -> follow-up" with the change. The tooltip of
-the status names both timepoints' states. <i>Accept</i>, <i>Absent</i> and
-<i>Not assessable</i> are buttons; the other actions are in <i>More</i> and in
-the table's context menu, which offers all of them for the row under the
-cursor.
+The lesion table has a row per lesion: its colour and name, a glyph for its
+point on the baseline (BL) and on the follow-up (FU), and what is next.
+
+- The glyph's circle is the point: dashed while the lesion has no point there
+  yet, plain while the point waits for a decision. Inside, a check means
+  accepted, a slash Absent, a bar Not assessable. The tooltip spells the
+  state out.
+- <i>Next / result</i> names the lesion's next step: Propagate, Verify point,
+  Accept point, Set point, Check: outside FOV, Accept start, Re-verify or
+  Segment. Its tooltip is the full hint. Once nothing is left for the
+  lesion in the pair, its glyphs turn green, a Not assessable bar stays grey,
+  and the cell shows the volumes, "baseline -> follow-up ml" with the change.
+  An asterisk marks a volume whose mask was edited by hand.
+
+<i>Accept</i>, <i>Absent</i> and <i>Not assessable</i> are buttons; the other
+actions are in <i>More</i> and in the table's context menu. Both list only
+what is possible for the lesion.
 
 A lesion whose entry on the pair's baseline is not verified yet is pending:
 verify it in the previous pair first. Lesions without work in the pair are
-listed greyed at the end of the table.
+listed greyed at the end of the table, and Next says why.
+
+Prompting, verifying, correcting, reviewing and saving work without a backend.
+When the pair has work for Propagate or Segment and no backend is connected,
+the phase group says so above those buttons and offers <i>Connect</i>; the
+hint line says so, too, when the selected lesion's next step needs the
+backend.
+
+\section org_mitk_views_longitrack_Plate Deciding in the display
+
+While a lesion waits for a decision, a plate beside its point in the tracking
+display offers the decisions: Accept, and on the follow-up also Absent and
+Not assessable. Each shows the glyph of the state it leads to, as the lesion
+table draws it.
+
+- The plate stands in the axial window of the column the decision is about:
+  the follow-up, or the baseline after an Unlock of the start.
+- Where the full plate does not fit, a compact one shows only the glyphs and
+  keys; their tooltips name the decisions.
+- Without a point of its own, the plate stands where the column looks for
+  the lesion, or in the window's corner.
+- When the point is on another slice or outside the view, a small note says
+  how far away it is; a click on it returns.
+- While you drag in the window, the plate steps aside. While you hold Shift,
+  it fades and lets the click through, so a Shift+click sets the point
+  where the plate was.
+- The keys A (Accept), R (Absent) and X (Not assessable) act while the
+  keyboard focus is in the tracking display or in the LongiTrack view, and
+  only then do they show on the plate. A click into the image, or on the
+  plate, gives the display the focus.
+- A double click on the plate decides once: the next lesion's plate appears
+  where the last one was, and the second click does not decide it.
 
 \section org_mitk_views_longitrack_Unlock Changing a verified point
 
@@ -135,16 +191,29 @@ lesion on later timepoints. Nothing is recomputed by itself.
 
 - Shift+click or drag the point to its place, then Accept it to confirm it
   again.
-- <i>Re-propagate</i> asks the backend for a new proposal of a stale later
-  point; <i>Re-segment</i> computes the pair's masks of the lesion again.
+- <i>Re-propagate</i> asks the backend for a new proposal of a decided later
+  point whose start moved; <i>Re-segment</i> computes the pair's masks of the
+  lesion again.
 - Ending a chain with Absent or Not assessable removes the lesion's entries on
   later timepoints, after asking. <i>Un-skip</i> reverts the decision. A
   baseline mask computed from the baseline alone becomes stale then: once the
   lesion goes on, its mask is computed with the follow-up again.
 
-The status shows P for a stale point, M for a stale mask, and E for a mask
-edited by hand. A stale mask is drawn faded, at a third of a label's usual
-opacity; the next Segment or Re-segment brings its opacity back.
+An unlocked point shows as a plain circle again, and Next names the step that
+brings the lesion back: Accept start or Verify point, then Propagate or
+Segment. A stale mask is drawn faded, at a third of a label's usual opacity;
+the next Segment or Re-segment brings its opacity back.
+
+When a start moves after its follow-up was decided (Accepted, Absent or Not
+assessable), the decision was made while the lesion was looked for near the
+old start. Once the start is accepted again, the follow-up waits to be
+verified again: Next reads "Re-verify", the walk stays on the lesion, and the
+plate offers the decisions again, the current one marked "as before".
+- Choosing the current decision again keeps it, with one key: A for the
+  accepted point, R for Absent, X for Not assessable.
+- Another decision replaces it. A Shift+click sets or moves the point; Accept
+  then confirms it, also for a lesion that was Absent.
+- <i>New proposal</i> (P) asks the backend again for this lesion.
 
 \section org_mitk_views_longitrack_Volumes Volumes and corrections
 
@@ -195,8 +264,8 @@ the display or brings it to the front.
   work and repeats the last value.
 - Selecting a lesion in the table, or clicking a point of its curve, focuses
   it in both views and puts every window of both displays on that lesion's
-  point on its timepoint. A window whose timepoint has no point stays where
-  it is.
+  point on its timepoint. Where the lesion has no point, a window goes to its
+  last earlier point, as in the tracking display.
 
 \section org_mitk_views_longitrack_Shortcuts Keyboard shortcuts
 
@@ -212,6 +281,7 @@ the same as in the Segmentation Task List view, it uses the same keys.
 <tr><td>Next / previous lesion with work left</td><td>Ctrl+Shift+N / Ctrl+Shift+P</td></tr>
 <tr><td>Leave Prompt mode</td><td>Escape</td></tr>
 <tr><td>Set the selected lesion's point</td><td>Shift+click</td></tr>
+<tr><td>Accept / Absent / Not assessable on the plate</td><td>A / R / X, while they show on the plate</td></tr>
 </table>
 
 While the Segmentation Task List view is shown, neither view's shortcuts work,
@@ -229,6 +299,10 @@ The quality trades speed for accuracy, with the levels of the LongiTrack
 napari plugin. The quality box in the view edits the same setting; a change
 applies to later backend calls.
 
+<i>Connect when LongiTrack opens</i>, on by default, connects when the
+LongiTrack view opens, if a host is set. A failure shows in the view's
+backend line only.
+
 The connection to the backend is authenticated but not encrypted. Use an SSH
 tunnel or a trusted network. One backend per user is recommended: a backend
 serves all its users from one state.
@@ -242,6 +316,10 @@ becomes a timepoint of a new case, or is appended:
 - <i>Custom</i>: a width and level of your own.
 
 Opening a saved case keeps the windows it was saved with.
+
+Under <i>Decision plate</i>, <i>Opacity while Shift is held</i> sets how far
+the plate in the display fades while Shift is held, 15 % by default; 0 hides
+it.
 
 \section org_mitk_views_longitrack_Limitations Limitations
 

@@ -15,6 +15,7 @@ found in the LICENSE file.
 
 #include <berryIQtPreferencePage.h>
 
+class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QFormLayout;
@@ -23,8 +24,8 @@ class QLineEdit;
 class QPushButton;
 class QSpinBox;
 
-/** \brief The LongiTrack settings: where the backend runs, how to authenticate, which model and quality to use, and the
- *  window of new timepoints. */
+/** \brief The LongiTrack settings: where the backend runs, how to authenticate, which model and quality to use, whether
+ *  to connect on opening, the window of new timepoints, and the decision plate. */
 class QmitkLongiTrackPreferencePage : public QObject, public berry::IQtPreferencePage
 {
   Q_OBJECT
@@ -51,7 +52,9 @@ private:
   QLineEdit* m_KeyFile = nullptr;
   QLineEdit* m_ModelLocation = nullptr;
   QComboBox* m_Quality = nullptr;
+  QCheckBox* m_AutoConnect = nullptr;
   QPushButton* m_TestButton = nullptr;
+  QSpinBox* m_PlateShiftOpacity = nullptr;
   QFormLayout* m_WindowForm = nullptr;
   QComboBox* m_InitialWindow = nullptr;
   QDoubleSpinBox* m_WindowWidth = nullptr;

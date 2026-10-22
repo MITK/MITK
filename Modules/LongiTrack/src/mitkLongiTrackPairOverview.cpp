@@ -282,52 +282,6 @@ bool mitk::LongiTrack::HasVerificationWork(const LesionRow& row)
   return !row.Inactive && (Is(row.Followup, PointState::Proposed) || Is(row.Followup, PointState::NoProposal) || row.FollowupUnderReview);
 }
 
-std::string mitk::LongiTrack::GetStatus(const LesionRow& row)
-{
-  std::string status;
-
-  if (!row.Baseline.has_value())
-    status = "starts on follow-up";
-  else if (row.Baseline->EndsChain())
-    status = "ended";
-  else if (Is(row.Baseline, PointState::Prompted) && row.Baseline->Unlocked)
-    status = "unlocked";
-  else if (row.Inactive)
-    status = "pending";
-  else if (!row.Followup.has_value())
-    status = "to propagate";
-  else
-  {
-    switch (row.Followup->State)
-    {
-      case PointState::Proposed:
-        status = "proposed";
-        break;
-      case PointState::NoProposal:
-        status = row.Followup->Point.has_value() ? "point set" : "no proposal";
-        break;
-      case PointState::Accepted:
-        status = HasCurrentMask(row.Followup) ? "segmented" : "accepted";
-        break;
-      case PointState::Absent:
-        status = "absent";
-        break;
-      default:
-        status = "not assessable";
-        break;
-    }
-  }
-
-  if (row.PointStale)
-    status += ", P";
-  if (row.MaskStale)
-    status += ", M";
-  if (row.EditedByHand)
-    status += ", E";
-
-  return status;
-}
-
 std::string mitk::LongiTrack::GetHint(const Case& aCase, const LesionUID& lesion, std::size_t pair)
 {
   const auto hint = StepHint(aCase, lesion, pair);

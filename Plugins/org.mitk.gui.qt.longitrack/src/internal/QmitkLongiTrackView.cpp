@@ -22,6 +22,9 @@ found in the LICENSE file.
 #include <QmitkButtonOverlayWidget.h>
 #include <QmitkIconTheme.h>
 #include <QmitkInfoCard.h>
+#include <QmitkLongiTrackDecisionPlates.h>
+#include <QmitkLongiTrackGlyphs.h>
+#include <QmitkMxNMultiWidget.h>
 #include <QmitkNodeSelectionDialog.h>
 #include <QmitkPreferencesDialog.h>
 
@@ -45,10 +48,12 @@ found in the LICENSE file.
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QShortcut>
 #include <QStyle>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -69,12 +74,65 @@ namespace
   const QString TaskListViewId = "org.mitk.views.segmentationtasklist";
   const QString SegmentationViewId = "org.mitk.views.segmentation";
 
+  using mitk::LongiTrack::EntryGlyph;
+  using mitk::LongiTrack::NextStep;
+
   enum TableColumn
   {
     LesionColumn,
-    StatusColumn,
-    VolumeColumn,
+    BaselineColumn,
+    FollowupColumn,
+    NextColumn,
     ColumnCount
+  };
+
+  enum GlyphRoles
+  {
+    GlyphRole = Qt::UserRole,
+    CompleteRole,
+    InactiveRole
+  };
+
+  constexpr int GlyphSize = 16;
+  constexpr int GlyphColumnWidth = 24;
+
+  /** The theme's colour of a lesion with nothing left in the pair. The values beside it stay neutral: green or red on a
+   *  volume change would read as response or progression. */
+  const QColor CompleteColor(0x6C, 0xC5, 0x7A);
+
+  /** Paints the BL and FU columns' glyphs over the cell's normal background and selection. */
+  class GlyphDelegate : public QStyledItemDelegate
+  {
+  public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+      QStyleOptionViewItem cell(option);
+      this->initStyleOption(&cell, index);
+      cell.text.clear();
+      cell.icon = QIcon();
+      const auto* style = nullptr != cell.widget ? cell.widget->style() : QApplication::style();
+      style->drawControl(QStyle::CE_ItemViewItem, &cell, painter, cell.widget);
+
+      const auto glyph = static_cast<EntryGlyph>(index.data(GlyphRole).toInt());
+      const bool selected = option.state.testFlag(QStyle::State_Selected);
+
+      // A not-assessable lesion has no value, so its bar stays grey when the lesion is complete.
+      QColor ink = option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+      if (index.data(InactiveRole).toBool())
+        ink = option.palette.color(QPalette::Disabled, QPalette::Text);
+      else if (!selected && index.data(CompleteRole).toBool() && EntryGlyph::NotAssessable != glyph)
+        ink = CompleteColor;
+
+      const QRectF box(option.rect.center().x() - GlyphSize / 2.0 + 0.5, option.rect.center().y() - GlyphSize / 2.0 + 0.5, GlyphSize, GlyphSize);
+      QmitkLongiTrackGlyphs::Paint(painter, box, glyph, ink);
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+      return QSize(GlyphColumnWidth, std::max(GlyphSize + 4, QStyledItemDelegate::sizeHint(option, index).height()));
+    }
   };
 
   /** Labels, keys and placement of the lesion actions. The keys match the
@@ -136,20 +194,31 @@ namespace
     }
   }
 
-  /** The status cell: the pair's state in one phrase, both entries and the flags in the tooltip. */
-  QTableWidgetItem* StatusItem(const mitk::LongiTrack::LesionRow& row)
+  /** A BL or FU cell. GlyphDelegate paints the glyph; the tooltip names the timepoint and spells the state out. */
+  QTableWidgetItem* GlyphItem(EntryGlyph glyph, const std::optional<mitk::LongiTrack::LesionEntry>& entry, const QString& side,
+    std::size_t timepoint, const mitk::LongiTrack::LesionRow& row)
   {
-    auto* item = new QTableWidgetItem(QString::fromStdString(mitk::LongiTrack::GetStatus(row)));
+    auto* item = new QTableWidgetItem;
+    item->setData(GlyphRole, static_cast<int>(glyph));
+    item->setData(CompleteRole, mitk::LongiTrack::IsComplete(row));
+    item->setData(InactiveRole, row.Inactive);
 
-    QStringList details = { QObject::tr("Baseline: %1").arg(StateText(row.Baseline)),
-      QObject::tr("Follow-up: %1").arg(StateText(row.Followup)) };
-    if (row.PointStale)
-      details << QObject::tr("P: a point is stale");
-    if (row.MaskStale)
-      details << QObject::tr("M: a mask is stale");
-    if (row.EditedByHand)
-      details << QObject::tr("E: a mask was edited by hand");
-    item->setToolTip(details.join("\n"));
+    const auto where = QObject::tr("%1 (TP%2)").arg(side).arg(timepoint + 1);
+    if (!entry.has_value())
+    {
+      if (EntryGlyph::Undefined == glyph)
+        item->setToolTip(QObject::tr("%1: no point yet").arg(where));
+      return item;
+    }
+
+    QStringList lines = { QObject::tr("%1: %2").arg(where, StateText(entry)) };
+    if (entry->IsClippedProposal())
+      lines << QObject::tr("The proposal lies outside the follow-up's field of view.");
+    if (entry->PointStale)
+      lines << QObject::tr("An earlier point changed since.");
+    if (entry->Basis.has_value())
+      lines << (entry->MaskStale ? QObject::tr("The mask is outdated.") : QObject::tr("Segmented."));
+    item->setToolTip(lines.join("\n"));
 
     return item;
   }
@@ -172,20 +241,46 @@ namespace
     }
   }
 
-  /** The volume cell, "<baseline> -> <follow-up> (<change>%)": "..." while computing, the failure as tooltip, in
-   *  italics while a side is outdated. */
-  QTableWidgetItem* VolumeItem(const mitk::LongiTrack::Volumes::Cell& baseline, const mitk::LongiTrack::Volumes::Cell& followup,
-    const mitk::LongiTrack::LesionRow& row)
+  /** The Next / result cell: the lesion's next step, with the hint as tooltip. Once nothing is left in the pair, its
+   *  values, "<baseline> -> <follow-up> ml (<change>%)": "..." while computing, the failure as tooltip, in italics while
+   *  a side is outdated, and an asterisk after a side whose mask was edited by hand. */
+  QTableWidgetItem* NextItem(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionRow& row, std::size_t pair,
+    const mitk::LongiTrack::Volumes::Cell& baseline, const mitk::LongiTrack::Volumes::Cell& followup)
   {
     using Kind = mitk::LongiTrack::Volumes::Cell::Kind;
 
-    auto text = VolumeText(baseline, row.Baseline) + " -> " + VolumeText(followup, row.Followup);
+    const auto step = mitk::LongiTrack::GetNextStep(row);
+    if (NextStep::None != step)
+    {
+      auto* item = new QTableWidgetItem(QString::fromStdString(mitk::LongiTrack::ToString(step, pair)));
+      item->setToolTip(QString::fromStdString(mitk::LongiTrack::GetHint(aCase, row.Lesion, pair)));
+      return item;
+    }
+
+    QStringList notes;
+    const auto sideText = [&](const mitk::LongiTrack::Volumes::Cell& cell, const std::optional<mitk::LongiTrack::LesionEntry>& entry,
+      std::size_t timepoint, const QString& side)
+      {
+        auto text = VolumeText(cell, entry);
+        if (aCase.IsEditedByHand(row.Lesion, timepoint))
+        {
+          text += "*";
+          notes << QObject::tr("* The %1 mask (TP%2) was edited by hand.").arg(side).arg(timepoint + 1);
+        }
+        return text;
+      };
+
+    auto text = sideText(baseline, row.Baseline, pair, QObject::tr("baseline"));
+    if (Kind::Value == baseline.State && Kind::Value != followup.State)
+      text += " ml";
+    text += " -> " + sideText(followup, row.Followup, pair + 1, QObject::tr("follow-up"));
+    if (Kind::Value == followup.State)
+      text += " ml";
     if (Kind::Value == baseline.State && Kind::Value == followup.State && baseline.Milliliters > 0.0)
       text += QString::asprintf(" (%+.1f%%)", 100.0 * (followup.Milliliters - baseline.Milliliters) / baseline.Milliliters);
 
     auto* item = new QTableWidgetItem(text);
 
-    QStringList notes;
     for (const auto& [cell, side] : { std::pair{ &baseline, QObject::tr("baseline") }, std::pair{ &followup, QObject::tr("follow-up") } })
     {
       if (Kind::Pending == cell->State)
@@ -348,11 +443,15 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
       QMessageBox::information(m_Parent, tr("LongiTrack"), reason);
     });
   connect(m_ActiveCase, &QmitkLongiTrackActiveCase::TrackingDisplayChanged, this, &QmitkLongiTrackView::RefreshDisplayOverlay);
+  connect(m_ActiveCase, &QmitkLongiTrackActiveCase::TrackingDisplayChanged, this, &QmitkLongiTrackView::OnTrackingDisplayChanged);
 
   auto page = this->GetSite()->GetPage();
   page->AddPartListener(this);
   m_ActiveCase->SetTrackingDisplay(QmitkLongiTrackDisplays::Find(page.GetPointer(), EDITOR_ID));
   m_DisplayShown = QmitkLongiTrackDisplays::IsShown(page.GetPointer(), EDITOR_ID);
+
+  // The display may have been set before this view existed, without a change to signal.
+  this->OnTrackingDisplayChanged();
 
   // Without restoring it: a view never shown has no shortcuts yet.
   const auto taskListReference = page->FindViewReference(TaskListViewId);
@@ -360,6 +459,12 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
   this->ShowTaskListOverlay(taskList.IsNotNull() && page->IsPartVisible(taskList));
 
   this->OnCaseChanged();
+
+  // The backend outlives this view, so a reopened view finds it connected.
+  const auto* preferences = QmitkLongiTrackPreferences::Get();
+  if (nullptr == m_ActiveCase->GetBackend() && preferences->GetBool(QmitkLongiTrackPreferences::AutoConnectKey, true) &&
+      !preferences->Get(QmitkLongiTrackPreferences::HostKey, "").empty())
+    this->Connect(true);
 }
 
 void QmitkLongiTrackView::SetFocus()
@@ -430,10 +535,11 @@ QWidget* QmitkLongiTrackView::CreateBackendGroup()
 
   auto* statusRow = new QHBoxLayout;
   m_BackendStatus = new QLabel(group);
+  m_BackendStatus->setWordWrap(true);
   // Until this build has a backend client, Connect connects to a mock.
   m_ConnectButton = new QPushButton(tr("Connect"), group);
   m_ConnectButton->setToolTip(tr("Connects to a mock backend with random results: this build has no backend client yet"));
-  connect(m_ConnectButton, &QPushButton::clicked, this, &QmitkLongiTrackView::OnConnect);
+  connect(m_ConnectButton, &QPushButton::clicked, this, [this]() { this->Connect(false); });
   auto* settings = new QPushButton(tr("Settings..."), group);
   connect(settings, &QPushButton::clicked, this, &QmitkLongiTrackView::OnOpenSettings);
   statusRow->addWidget(m_BackendStatus, 1);
@@ -518,6 +624,17 @@ QWidget* QmitkLongiTrackView::CreatePhaseGroup()
   m_PhaseSteps->setTextFormat(Qt::RichText);
   layout->addWidget(m_PhaseSteps);
 
+  // Here rather than in the backend group: this is where a disabled Propagate
+  // or Segment leaves the user wondering why.
+  m_NotConnectedPlate = new QmitkInfoCard(group);
+  m_NotConnectedPlate->SetMessage(tr("Not connected: Propagate and Segment need the backend."), QmitkInfoCard::Severity::Warning);
+  layout->addWidget(m_NotConnectedPlate);
+
+  m_PhaseConnectButton = new QPushButton(tr("Connect"), group);
+  m_PhaseConnectButton->setToolTip(tr("Connects to a mock backend with random results: this build has no backend client yet"));
+  connect(m_PhaseConnectButton, &QPushButton::clicked, this, [this]() { this->Connect(false); });
+  layout->addWidget(m_PhaseConnectButton, 0, Qt::AlignLeft);
+
   auto* buttons = new QHBoxLayout;
   m_PromptMode = new QPushButton(tr("Prompt mode"), group);
   m_PromptMode->setCheckable(true);
@@ -543,16 +660,23 @@ QWidget* QmitkLongiTrackView::CreateLesionGroup()
   auto* layout = new QVBoxLayout(group);
 
   m_LesionTable = new QTableWidget(0, ColumnCount, group);
-  m_LesionTable->setHorizontalHeaderLabels({ tr("Lesion"), tr("Status"), tr("Volume (ml)") });
-  m_LesionTable->horizontalHeaderItem(StatusColumn)->setToolTip(
-    tr("The lesion's state in the pair. P: stale point, M: stale mask, E: mask edited by hand"));
-  m_LesionTable->horizontalHeaderItem(VolumeColumn)->setToolTip(tr("Baseline -> follow-up, and the change"));
+  m_LesionTable->setHorizontalHeaderLabels({ tr("Lesion"), tr("BL"), tr("FU"), tr("Next / result") });
+  m_LesionTable->horizontalHeaderItem(NextColumn)->setToolTip(
+    tr("The lesion's next step in the pair; once nothing is left, baseline -> follow-up volume and the change. "
+       "* marks a mask edited by hand."));
   m_LesionTable->setSelectionBehavior(QAbstractItemView::SelectRows);
   m_LesionTable->setSelectionMode(QAbstractItemView::SingleSelection);
   m_LesionTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
   m_LesionTable->verticalHeader()->setVisible(false);
   m_LesionTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
   m_LesionTable->horizontalHeader()->setStretchLastSection(true);
+
+  for (const auto column : { BaselineColumn, FollowupColumn })
+  {
+    m_LesionTable->setItemDelegateForColumn(column, new GlyphDelegate(m_LesionTable));
+    m_LesionTable->horizontalHeader()->setSectionResizeMode(column, QHeaderView::Fixed);
+    m_LesionTable->setColumnWidth(column, GlyphColumnWidth);
+  }
   m_LesionTable->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(m_LesionTable, &QTableWidget::itemSelectionChanged, this, &QmitkLongiTrackView::OnLesionSelected);
   connect(m_LesionTable, &QTableWidget::customContextMenuRequested, this, &QmitkLongiTrackView::OnTableContextMenu);
@@ -771,6 +895,7 @@ void QmitkLongiTrackView::Refresh()
   this->RefreshLesions();
   this->RefreshActions();
   this->RefreshDisplayOverlay();
+  this->RefreshDecisionPlate();
   m_Refreshing = false;
 }
 
@@ -849,7 +974,11 @@ void QmitkLongiTrackView::RefreshBackend()
 {
   const auto* session = m_ActiveCase->GetSession();
   const bool connected = nullptr != m_ActiveCase->GetBackend();
-  m_BackendStatus->setText(connected ? tr("mock backend") : tr("not connected"));
+  if (connected)
+    m_BackendStatus->setText(tr("mock backend"));
+  else
+    m_BackendStatus->setText(m_ConnectError.isEmpty() ? tr("not connected") : tr("not connected: %1").arg(m_ConnectError));
+
   m_ConnectButton->setVisible(!connected);
   m_ConnectButton->setEnabled(nullptr == session || !session->IsBusy());
   m_MockPlate->setVisible(connected);
@@ -917,12 +1046,20 @@ void QmitkLongiTrackView::RefreshPhase()
 
   const bool hasBackend = nullptr != session && session->HasBackend();
   const auto pair = m_ActiveCase->GetPair();
-  m_Propagate->setEnabled(idle && hasBackend && !aCase->GetPropagationInputs(pair).empty());
-  m_Segment->setEnabled(idle && hasBackend && !aCase->GetSegmentationRequests(pair).empty());
+  const bool canPropagate = nullptr != aCase && !aCase->GetPropagationInputs(pair).empty();
+  const bool canSegment = nullptr != aCase && !aCase->GetSegmentationRequests(pair).empty();
+  m_Propagate->setEnabled(idle && hasBackend && canPropagate);
+  m_Segment->setEnabled(idle && hasBackend && canSegment);
 
   const auto noBackend = hasBackend ? QString() : tr("Connect a backend first");
   m_Propagate->setToolTip(noBackend);
   m_Segment->setToolTip(noBackend);
+
+  // Only while the pair has work for them; otherwise nothing is held up.
+  const bool blocked = nullptr != aCase && !hasBackend && (canPropagate || canSegment);
+  m_NotConnectedPlate->setVisible(blocked);
+  m_PhaseConnectButton->setVisible(blocked);
+  m_PhaseConnectButton->setEnabled(idle);
 }
 
 void QmitkLongiTrackView::RefreshLesions()
@@ -954,8 +1091,9 @@ void QmitkLongiTrackView::RefreshLesions()
 
     auto* name = new QTableWidgetItem(QIcon(swatch), QString("L%1").arg(lesion.Number));
     m_LesionTable->setItem(row, LesionColumn, name);
-    m_LesionTable->setItem(row, StatusColumn, StatusItem(lesion));
-    m_LesionTable->setItem(row, VolumeColumn, VolumeItem(volumes->Get(lesion.Lesion, pair), volumes->Get(lesion.Lesion, pair + 1), lesion));
+    m_LesionTable->setItem(row, BaselineColumn, GlyphItem(mitk::LongiTrack::GetBaselineGlyph(lesion), lesion.Baseline, tr("Baseline"), pair, lesion));
+    m_LesionTable->setItem(row, FollowupColumn, GlyphItem(mitk::LongiTrack::GetFollowupGlyph(lesion), lesion.Followup, tr("Follow-up"), pair + 1, lesion));
+    m_LesionTable->setItem(row, NextColumn, NextItem(*aCase, lesion, pair, volumes->Get(lesion.Lesion, pair), volumes->Get(lesion.Lesion, pair + 1)));
 
     if (lesion.Inactive)
     {
@@ -976,11 +1114,27 @@ void QmitkLongiTrackView::RefreshActions()
   for (const auto& [action, button] : m_ActionButtons)
     button->setEnabled(!this->GetActionTimepoints(action).empty());
 
-  m_MoreButton->setEnabled(nullptr != aCase && focused.has_value());
+  const bool anyMore = std::any_of(Actions().begin(), Actions().end(), [this](const ActionInfo& info)
+    {
+      return !info.Button && !this->GetActionTimepoints(info.Action).empty();
+    });
+  m_MoreButton->setEnabled(anyMore);
 
-  m_Hint->setText(nullptr != aCase && focused.has_value()
-    ? QString::fromStdString(mitk::LongiTrack::GetHint(*aCase, *focused, m_ActiveCase->GetPair()))
-    : QString());
+  if (nullptr == aCase || !focused.has_value())
+  {
+    m_Hint->clear();
+    return;
+  }
+
+  auto hint = QString::fromStdString(mitk::LongiTrack::GetHint(*aCase, *focused, m_ActiveCase->GetPair()));
+
+  const auto row = std::find_if(m_Rows.begin(), m_Rows.end(), [&](const auto& candidate) { return candidate.Lesion == *focused; });
+  const auto* session = m_ActiveCase->GetSession();
+  if (m_Rows.end() != row && mitk::LongiTrack::IsBackendStep(mitk::LongiTrack::GetNextStep(*row)) &&
+      (nullptr == session || !session->HasBackend()))
+    hint += tr(" Connect the backend first.");
+
+  m_Hint->setText(hint);
 }
 
 std::vector<std::size_t> QmitkLongiTrackView::GetActionTimepoints(LesionAction action) const
@@ -1007,6 +1161,10 @@ void QmitkLongiTrackView::FillActionMenu(QMenu* menu, const std::vector<LesionAc
     const auto label = tr(info->Label);
     const auto timepoints = this->GetActionTimepoints(action);
 
+    // Only what can be done now: a list of mostly disabled entries reads as a wall of text.
+    if (timepoints.empty())
+      continue;
+
     // Unlock and Correct can mean either timepoint of the pair; the menu lets the user pick.
     if (timepoints.size() > 1 && (LesionAction::Unlock == action || LesionAction::Correct == action))
     {
@@ -1022,7 +1180,6 @@ void QmitkLongiTrackView::FillActionMenu(QMenu* menu, const std::vector<LesionAc
     auto* item = menu->addAction(label, this, [this, action]() { this->OnAction(action); });
     if (!info->Keys.isEmpty())
       item->setShortcut(info->Keys);
-    item->setEnabled(!timepoints.empty());
   }
 }
 
@@ -1041,7 +1198,8 @@ void QmitkLongiTrackView::OnTableContextMenu(const QPoint& position)
 
   QMenu menu(m_LesionTable);
   this->FillActionMenu(&menu, actions);
-  menu.exec(m_LesionTable->viewport()->mapToGlobal(position));
+  if (!menu.isEmpty())
+    menu.exec(m_LesionTable->viewport()->mapToGlobal(position));
 }
 
 void QmitkLongiTrackView::FocusVerificationWork(bool next)
@@ -1110,6 +1268,143 @@ void QmitkLongiTrackView::RefreshDisplayOverlay()
   m_DisplayOverlay->setVisible(show);
   if (show)
     m_DisplayOverlay->raise();
+}
+
+void QmitkLongiTrackView::OnTrackingDisplayChanged()
+{
+  m_DecisionPlates.reset();
+
+  if (auto* display = m_ActiveCase->GetTrackingDisplay(); nullptr != display)
+  {
+    // The keys act while the focus is in the display or in this view, which shows the same lesion.
+    m_DecisionPlates = std::make_unique<QmitkLongiTrackDecisionPlates>(display, std::vector<QWidget*>{ display, m_Parent });
+
+    // Queued: the action changes the case, whose refresh may remove the plate
+    // while its click or key handler still runs.
+    connect(m_DecisionPlates.get(), &QmitkLongiTrackDecisionPlates::ActionTriggered, this, [this](LesionAction action, std::size_t timepoint)
+      {
+        QMetaObject::invokeMethod(this, [this, action, timepoint]() { this->OnAction(action, timepoint); }, Qt::QueuedConnection);
+      });
+
+    connect(m_DecisionPlates.get(), &QmitkLongiTrackDecisionPlates::ReturnRequested, this, [this](std::size_t timepoint)
+      {
+        QMetaObject::invokeMethod(this, [this, timepoint]() { this->ReturnToDecisionPoint(timepoint); }, Qt::QueuedConnection);
+      });
+  }
+
+  this->RefreshDecisionPlate();
+}
+
+void QmitkLongiTrackView::RefreshDecisionPlate()
+{
+  if (nullptr == m_DecisionPlates)
+    return;
+
+  const auto* aCase = m_ActiveCase->GetCase();
+  const auto* points = m_ActiveCase->GetPointSets();
+  const auto focused = m_ActiveCase->GetFocusedLesion();
+  const auto pair = m_ActiveCase->GetPair();
+
+  // The plate decides about one timepoint: Accept's, which prefers an
+  // unlocked baseline, otherwise the follow-up that Absent and Not
+  // assessable end. Actions on the other timepoint stay in the view.
+  std::optional<std::size_t> timepoint;
+  std::vector<QmitkLongiTrackDecisionPlate::Option> options;
+
+  if (nullptr != aCase && focused.has_value() && mitk::LongiTrack::PointSetInteraction::Mode::None == points->GetMode())
+  {
+    for (const auto& info : Actions())
+    {
+      if (!IsVerification(info.Action))
+        continue;
+
+      const auto timepoints = this->GetActionTimepoints(info.Action);
+      if (timepoints.empty())
+        continue;
+
+      if (!timepoint.has_value())
+        timepoint = timepoints.front();
+
+      if (std::find(timepoints.begin(), timepoints.end(), *timepoint) != timepoints.end())
+        options.push_back({ info.Action, tr(info.Label), QKeySequence(info.Keys[0].key()) });
+    }
+  }
+
+  if (options.empty())
+  {
+    m_DecisionPlates->SetDecision(std::nullopt);
+    return;
+  }
+
+  const auto lesion = *focused;
+  const auto entry = aCase->GetEntry(lesion, *timepoint);
+  const auto column = *timepoint == pair ? mitk::LongiTrack::Column::Baseline : mitk::LongiTrack::Column::Followup;
+  const auto color = aCase->GetLesionColor(lesion);
+  const bool underReview = aCase->IsUnderReview(lesion, *timepoint);
+
+  if (underReview)
+  {
+    // The decision made before the start moved: its own key keeps it.
+    const auto current = PointState::Accepted == entry->State ? LesionAction::Accept
+      : (PointState::Absent == entry->State ? LesionAction::Absent : LesionAction::NotAssessable);
+    for (auto& option : options)
+    {
+      if (option.Action == current)
+        option.Label = tr("%1 (as before)").arg(option.Label);
+    }
+
+    const auto repropagate = this->GetActionTimepoints(LesionAction::Repropagate);
+    if (std::find(repropagate.begin(), repropagate.end(), *timepoint) != repropagate.end())
+      options.push_back({ LesionAction::Repropagate, tr("New proposal"), QKeySequence(Qt::Key_P) });
+  }
+
+  QmitkLongiTrackDecisionPlates::Decision decision;
+  decision.Column = column;
+  decision.Timepoint = *timepoint;
+  decision.Lesion = this->LesionName(lesion);
+  decision.Color = QColor::fromRgbF(color.GetRed(), color.GetGreen(), color.GetBlue());
+  const auto role = mitk::LongiTrack::Column::Baseline == column ? tr("baseline") : tr("follow-up");
+  decision.Title = tr("%1 %2 (TP%3)").arg(this->LesionName(lesion), role).arg(*timepoint + 1);
+  decision.Options = options;
+
+  if (underReview)
+    decision.Note = tr("Decided before the start moved: keep or change it");
+  else if (entry->IsClippedProposal())
+    decision.Note = tr("Outside the follow-up's field of view");
+  else if (entry->Point.has_value())
+    decision.Note = tr("Shift+click or drag to move");
+  else
+    decision.Note = tr("Shift+click the lesion to set its point");
+
+  // Without a point of its own, the plate stands where the column looks for the lesion.
+  decision.Anchor = mitk::LongiTrack::GetJumpTarget(*aCase, lesion, *timepoint);
+
+  // Shown exactly where the point mapper draws the point.
+  float visibleDistance = 4.0f;
+  points->GetNodes(column).back()->GetFloatProperty("Pointset.2D.distance to plane", visibleDistance);
+  decision.VisibleDistance = visibleDistance;
+
+  m_DecisionPlates->SetShiftOpacity(QmitkLongiTrackPreferences::GetPlateShiftOpacity());
+  m_DecisionPlates->SetDecision(decision);
+}
+
+void QmitkLongiTrackView::ReturnToDecisionPoint(std::size_t timepoint)
+{
+  auto* display = m_ActiveCase->GetTrackingDisplay();
+  const auto* aCase = m_ActiveCase->GetCase();
+  const auto lesion = m_ActiveCase->GetFocusedLesion();
+  if (nullptr == display || nullptr == aCase || !lesion.has_value())
+    return;
+
+  const auto target = mitk::LongiTrack::GetJumpTarget(*aCase, *lesion, timepoint);
+  if (!target.has_value())
+    return;
+
+  for (const auto& column : mitk::LongiTrack::GetTrackingColumns(display->GetMultiWidgetName(), m_ActiveCase->GetPair()))
+  {
+    if (column.Timepoint == timepoint)
+      mitk::LongiTrack::JumpColumn(display, column, *target);
+  }
 }
 
 void QmitkLongiTrackView::OnCaseSelected(int index)
@@ -1310,31 +1605,75 @@ bool QmitkLongiTrackView::SaveCase()
   return true;
 }
 
-bool QmitkLongiTrackView::ConfirmLeavingCase(const QString& title)
+bool QmitkLongiTrackView::ConfirmLeavingCase(const QString& title, bool removeOnDiscard)
 {
   const auto* aCase = m_ActiveCase->GetCase();
   if (nullptr == aCase || !aCase->HasUnsavedChanges())
     return true;
 
   const auto name = QString::fromStdString(aCase->GetTaskListNode()->GetName());
-  const auto text = aCase->GetWorkingDirectory().has_value()
-    ? tr("The case \"%1\" has unsaved changes.").arg(name)
-    : tr("The case \"%1\" is not saved yet.").arg(name);
+  const bool saved = aCase->GetWorkingDirectory().has_value();
 
-  switch (QMessageBox::question(m_Parent, title, text, QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel))
+  QMessageBox question(QMessageBox::Question, title,
+    saved ? tr("The case \"%1\" has unsaved changes.").arg(name) : tr("The case \"%1\" is not saved yet.").arg(name),
+    QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, m_Parent);
+  question.setDefaultButton(QMessageBox::Cancel);
+
+  if (removeOnDiscard)
+  {
+    // The images the case loaded itself go, too; images picked for New case are the user's and stay.
+    const bool loadedImages = aCase->GetOwnNodes().size() > aCase->GetNumberOfTimepoints() + 1;
+    auto details = loadedImages
+      ? tr("Discard removes the case from the Data Manager: its segmentations, its task list and the images it loaded.")
+      : tr("Discard removes the case's segmentations and task list from the Data Manager. The images stay.");
+    details += saved ? tr(" The case can be reopened from its working directory as last saved.")
+                     : tr(" Its work is lost.");
+    question.setInformativeText(details);
+  }
+
+  switch (question.exec())
   {
     case QMessageBox::Save:
       return this->SaveCase();
     case QMessageBox::Discard:
+      if (removeOnDiscard)
+        this->DiscardCase();
       return true;
     default:
       return false;
   }
 }
 
+void QmitkLongiTrackView::DiscardCase()
+{
+  auto* aCase = m_ActiveCase->GetCase();
+  if (nullptr == aCase)
+    return;
+
+  mitk::DataStorage::Pointer storage = aCase->GetDataStorage();
+  std::vector<mitk::DataNode::Pointer> nodes;
+
+  // The volumes' statistics first: their masks are the case's segmentations.
+  if (const auto* volumes = m_ActiveCase->GetVolumes(); nullptr != volumes)
+  {
+    for (auto* node : volumes->GetResultNodes())
+      nodes.push_back(node);
+  }
+
+  for (auto* node : aCase->GetOwnNodes())
+    nodes.push_back(node);
+
+  // Closed first: removing a node of the open case would close it with a
+  // message for the user that the case was closed.
+  m_ActiveCase->Close();
+
+  for (const auto& node : nodes)
+    storage->Remove(node);
+}
+
 bool QmitkLongiTrackView::PreShutdown(berry::IWorkbench*, bool)
 {
-  return this->ConfirmLeavingCase(tr("Application shutdown"));
+  return this->ConfirmLeavingCase(tr("Application shutdown"), false);
 }
 
 void QmitkLongiTrackView::OnMoveTimepoint(int delta)
@@ -1368,8 +1707,25 @@ void QmitkLongiTrackView::OnAppendTimepoint()
     ApplyNewTimepointWindow(aCase->GetImageNode(aCase->GetNumberOfTimepoints() - 1));
 }
 
-void QmitkLongiTrackView::OnConnect()
+void QmitkLongiTrackView::Connect(bool quietly)
 {
+  m_ConnectError.clear();
+
+  if (quietly)
+  {
+    try
+    {
+      m_ActiveCase->SetBackend(std::make_shared<QmitkLongiTrackMockBackend>());
+    }
+    catch (const mitk::Exception& e)
+    {
+      m_ConnectError = QString::fromStdString(e.GetDescription());
+    }
+
+    this->Refresh();
+    return;
+  }
+
   this->Run([this]() { m_ActiveCase->SetBackend(std::make_shared<QmitkLongiTrackMockBackend>()); });
 }
 
@@ -1573,7 +1929,7 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
       break;
 
     case LesionAction::Repropagate:
-      if (this->Confirm(tr("Propagate %1 again? Its point on the follow-up is replaced by the new proposal.").arg(this->LesionName(lesion))))
+      if (this->Confirm(tr("Propagate %1 again? Its decision on the follow-up is replaced by the new proposal.").arg(this->LesionName(lesion))))
       {
         this->LeavePromptMode();
         this->Run([&]() { session->Repropagate(lesion); });
@@ -1605,7 +1961,13 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
       break;
   }
 
-  if (done && IsVerification(action))
+  if (!done || !IsVerification(action))
+    return;
+
+  // A start that was just accepted again may leave its follow-up to verify again: the walk stays then.
+  const auto rows = mitk::LongiTrack::GetLesionRows(*aCase, pair);
+  const auto row = std::find_if(rows.begin(), rows.end(), [&](const auto& candidate) { return candidate.Lesion == lesion; });
+  if (rows.end() == row || !mitk::LongiTrack::HasVerificationWork(*row))
     this->FocusVerificationWork(true);
 }
 

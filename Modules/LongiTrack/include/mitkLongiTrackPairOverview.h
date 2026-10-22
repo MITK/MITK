@@ -159,9 +159,6 @@ namespace mitk::LongiTrack
    *  active lesion, a follow-up decision under review, or an unlocked Prompted baseline. */
   MITKLONGITRACK_EXPORT bool HasVerificationWork(const LesionRow& row);
 
-  /** \brief The row's state in the pair as one short phrase, with the stale and edit flags as a suffix. */
-  MITKLONGITRACK_EXPORT std::string GetStatus(const LesionRow& row);
-
   MITKLONGITRACK_EXPORT EntryGlyph GetBaselineGlyph(const LesionRow& row);
 
   /** \brief Undefined also for an active lesion's follow-up without an entry yet, which Propagate gives one. */

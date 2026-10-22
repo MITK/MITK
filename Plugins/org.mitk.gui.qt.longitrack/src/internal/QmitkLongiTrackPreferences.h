@@ -19,6 +19,7 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackQuality.h>
 
+#include <algorithm>
 #include <optional>
 
 /** \brief The LongiTrack preferences.
@@ -35,7 +36,14 @@ namespace QmitkLongiTrackPreferences
   inline const std::string ModelLocationKey = "backend.modelLocation";
   inline const std::string QualityKey = "quality";
 
+  /** Connect when the LongiTrack view opens, if a host is set. */
+  inline const std::string AutoConnectKey = "backend.autoConnect";
+
+  /** The decision plate's opacity while Shift is held, in percent; 0 hides it. */
+  inline const std::string PlateShiftOpacityKey = "display.plateShiftOpacity";
+
   inline constexpr int DefaultPort = 8765;
+  inline constexpr int DefaultPlateShiftOpacity = 15;
 
   inline mitk::IPreferences* Get()
   {
@@ -52,6 +60,11 @@ namespace QmitkLongiTrackPreferences
     {
       return mitk::LongiTrack::Quality::Balanced;
     }
+  }
+
+  inline double GetPlateShiftOpacity()
+  {
+    return std::clamp(Get()->GetInt(PlateShiftOpacityKey, DefaultPlateShiftOpacity), 0, 100) / 100.0;
   }
 
   inline void SetQuality(mitk::LongiTrack::Quality quality)

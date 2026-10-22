@@ -21,6 +21,7 @@ found in the LICENSE file.
 #include <mitkLongiTrackPairOverview.h>
 
 #include <map>
+#include <memory>
 #include <optional>
 
 class QComboBox;
@@ -30,6 +31,7 @@ class QMenu;
 class QmitkButtonOverlayWidget;
 class QmitkInfoCard;
 class QmitkLongiTrackActiveCase;
+class QmitkLongiTrackDecisionPlates;
 class QProgressBar;
 class QPushButton;
 class QShortcut;
@@ -91,6 +93,13 @@ private:
   void RefreshActions();
   void ShowTaskListOverlay(bool show);
   void RefreshDisplayOverlay();
+  void OnTrackingDisplayChanged();
+
+  /** \brief Shows the focused lesion's verification options beside its point in the tracking display, or removes them. */
+  void RefreshDecisionPlate();
+
+  /** \brief Jumps the column of the timepoint back to the focused lesion's point. */
+  void ReturnToDecisionPoint(std::size_t timepoint);
 
   void OnCaseSelected(int index);
   void OnNewCase();
@@ -103,11 +112,20 @@ private:
   /** \brief Saves the active case, asking for a working directory first if it has none. */
   bool SaveCase();
 
-  /** \brief Asks to save unsaved changes of the active case; false if the user cancels. */
-  bool ConfirmLeavingCase(const QString& title);
+  /** \brief Asks to save unsaved changes of the active case; false if the user cancels.
+   *
+   * Discard closes the case and, unless the application is shutting down,
+   * removes it from the data storage, see mitk::LongiTrack::Case::GetOwnNodes().
+   */
+  bool ConfirmLeavingCase(const QString& title, bool removeOnDiscard = true);
+
+  /** \brief Closes the active case and removes the nodes that exist for it alone. */
+  void DiscardCase();
   void OnMoveTimepoint(int delta);
   void OnAppendTimepoint();
-  void OnConnect();
+
+  /** \brief Connects the backend. Quietly, a failure shows in the backend's status line only. */
+  void Connect(bool quietly);
   void OnQualitySelected(int index);
   void OnOpenSettings();
   void OnPairSelected(int index);
@@ -150,6 +168,9 @@ private:
   QmitkButtonOverlayWidget* m_TaskListOverlay = nullptr;
   QmitkButtonOverlayWidget* m_DisplayOverlay = nullptr;
 
+  /** The plates of the open tracking display; none while it is closed. */
+  std::unique_ptr<QmitkLongiTrackDecisionPlates> m_DecisionPlates;
+
   /** The tracking display is open and not hidden behind another editor. */
   bool m_DisplayShown = false;
 
@@ -166,6 +187,7 @@ private:
   QLabel* m_BackendStatus = nullptr;
   QPushButton* m_ConnectButton = nullptr;
   QmitkInfoCard* m_MockPlate = nullptr;
+  QString m_ConnectError;
   QComboBox* m_Quality = nullptr;
   QWidget* m_ActivityRow = nullptr;
   QLabel* m_ProgressMessage = nullptr;
@@ -178,6 +200,8 @@ private:
   QLabel* m_PairProgress = nullptr;
 
   QLabel* m_PhaseSteps = nullptr;
+  QmitkInfoCard* m_NotConnectedPlate = nullptr;
+  QPushButton* m_PhaseConnectButton = nullptr;
   QPushButton* m_PromptMode = nullptr;
   QPushButton* m_Propagate = nullptr;
   QPushButton* m_Segment = nullptr;

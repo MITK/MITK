@@ -83,7 +83,6 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
   MITK_TEST(PhaseFollowsTheWorkLeft);
   MITK_TEST(ProgressCountsThePair);
   MITK_TEST(VerificationIsCountedPerLesion);
-  MITK_TEST(StatusNamesTheStateAndFlags);
   MITK_TEST(RowsNameTheSegmentationWorkLeft);
   MITK_TEST(StaleMaskHintSaysWhy);
   MITK_TEST(HintsNameTheNextStep);
@@ -328,47 +327,6 @@ public:
     CPPUNIT_ASSERT(mitk::LongiTrack::HasVerificationWork(*firstRow));
     CPPUNIT_ASSERT_EQUAL(std::size_t(2), mitk::LongiTrack::GetPairProgress(*m_Case, 0).ToVerify);
     CPPUNIT_ASSERT(startsWith(mitk::LongiTrack::GetHint(*m_Case, third, 0), "Verify 2 of 3: "));
-  }
-
-  void StatusNamesTheStateAndFlags()
-  {
-    const auto statusOf = [this](const LesionUID& lesion, std::size_t pair)
-      {
-        for (const auto& row : mitk::LongiTrack::GetLesionRows(*m_Case, pair))
-        {
-          if (row.Lesion == lesion)
-            return mitk::LongiTrack::GetStatus(row);
-        }
-        return std::string("missing");
-      };
-
-    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 0));
-    CPPUNIT_ASSERT_EQUAL(std::string("to propagate"), statusOf(lesion, 0));
-    m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 10) } });
-    CPPUNIT_ASSERT_EQUAL(std::string("proposed"), statusOf(lesion, 0));
-    CPPUNIT_ASSERT_EQUAL(std::string("pending"), statusOf(lesion, 1));
-    m_Case->Accept(lesion, 1);
-    CPPUNIT_ASSERT_EQUAL(std::string("accepted"), statusOf(lesion, 0));
-    this->Segment(m_Case->GetSegmentationRequests(0).front());
-    CPPUNIT_ASSERT_EQUAL(std::string("segmented"), statusOf(lesion, 0));
-    m_Case->Unlock(lesion, 1);
-    CPPUNIT_ASSERT_EQUAL(std::string("proposed, M"), statusOf(lesion, 0));
-    m_Case->Accept(lesion, 1);
-    m_Case->Unlock(lesion, 0);
-    CPPUNIT_ASSERT_MESSAGE("unlocking the start makes the follow-up's point stale, too",
-      std::string("unlocked, P, M") == statusOf(lesion, 0));
-
-    const auto none = m_Case->Prompt(0, MakePoint(2, 1, 0));
-    m_Case->ApplyPropagation(0, { { none, std::nullopt } });
-    CPPUNIT_ASSERT_EQUAL(std::string("no proposal"), statusOf(none, 0));
-    m_Case->MovePoint(none, 1, MakePoint(2, 1, 10));
-    CPPUNIT_ASSERT_EQUAL(std::string("point set"), statusOf(none, 0));
-    m_Case->MarkAbsent(none, 1);
-    CPPUNIT_ASSERT_EQUAL(std::string("absent"), statusOf(none, 0));
-    CPPUNIT_ASSERT_EQUAL(std::string("ended"), statusOf(none, 1));
-
-    const auto later = m_Case->Prompt(1, MakePoint(3, 1, 10));
-    CPPUNIT_ASSERT_EQUAL(std::string("starts on follow-up"), statusOf(later, 0));
   }
 
   void RowsNameTheSegmentationWorkLeft()

@@ -16,6 +16,9 @@ set(CPP_FILES
   mitkLongiTrackScanFile.cpp
   mitkLongiTrackSession.cpp
   mitkLongiTrackVolumes.cpp
+  QmitkLongiTrackDecisionPlate.cpp
+  QmitkLongiTrackDecisionPlates.cpp
+  QmitkLongiTrackGlyphs.cpp
 )
 
 set(RESOURCE_FILES

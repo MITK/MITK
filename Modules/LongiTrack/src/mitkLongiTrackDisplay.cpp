@@ -30,6 +30,7 @@ found in the LICENSE file.
 #include <vtkRenderer.h>
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 
 namespace
@@ -307,15 +308,85 @@ void mitk::LongiTrack::JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColu
   }
 }
 
+std::optional<mitk::Point3D> mitk::LongiTrack::GetJumpTarget(const Case& aCase, const LesionUID& lesion, std::size_t timepoint)
+{
+  const auto entry = aCase.GetEntry(lesion, timepoint);
+  if (!entry.has_value())
+    return std::nullopt;
+
+  auto target = entry->Point;
+
+  for (auto earlier = timepoint; !target.has_value() && earlier-- > 0;)
+  {
+    const auto previous = aCase.GetEntry(lesion, earlier);
+    if (!previous.has_value())
+      break;
+
+    target = previous->Point;
+  }
+
+  // A borrowed position lies outside the scan when the scans do not share a frame.
+  if (target.has_value() && !aCase.GetImageNode(timepoint)->GetData()->GetGeometry()->IsInside(*target))
+    return std::nullopt;
+
+  return target;
+}
+
 void mitk::LongiTrack::JumpToLesion(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns,
   const LesionUID& lesion)
 {
   for (const auto& column : columns)
   {
-    const auto entry = aCase.GetEntry(lesion, column.Timepoint);
-    if (entry.has_value() && entry->Point.has_value())
-      JumpColumn(widget, column, *entry->Point);
+    const auto target = GetJumpTarget(aCase, lesion, column.Timepoint);
+    if (target.has_value())
+      JumpColumn(widget, column, *target);
   }
+}
+
+std::optional<mitk::LongiTrack::WindowAnchor> mitk::LongiTrack::GetWindowAnchor(const BaseRenderer* renderer,
+  const Point3D& point, double devicePixelRatio)
+{
+  if (nullptr == renderer || BaseRenderer::Standard2D != renderer->GetMapperID() || renderer->GetSizeX() <= 0 ||
+      renderer->GetSizeY() <= 0 || devicePixelRatio <= 0.0)
+    return std::nullopt;
+
+  const auto* plane = renderer->GetCurrentWorldPlaneGeometry();
+  const auto* world = renderer->GetCurrentWorldGeometry();
+  if (nullptr == plane || nullptr == world)
+    return std::nullopt;
+
+  Point3D projected;
+  if (!plane->Project(point, projected))
+    return std::nullopt;
+
+  Point2D display;
+  renderer->WorldToDisplay(projected, display);
+
+  // VTK counts device pixels from the bottom left, Qt logical pixels from the top left.
+  WindowAnchor anchor;
+  anchor.Position = QPointF(display[0] / devicePixelRatio, (renderer->GetSizeY() - display[1]) / devicePixelRatio);
+  anchor.PlaneDistance = plane->Distance(point);
+  anchor.SliceThickness = world->GetSpacing()[2];
+  anchor.PixelsPerMillimeter = 1.0 / (renderer->GetScaleFactorMMPerDisplayUnit() * devicePixelRatio);
+  return anchor;
+}
+
+std::optional<QRect> mitk::LongiTrack::PlaceBeside(const QRect& area, const QPointF& anchor, const QSize& size, int gap)
+{
+  if (size.width() > area.width() || size.height() > area.height())
+    return std::nullopt;
+
+  const int top = std::clamp(static_cast<int>(std::lround(anchor.y() - size.height() / 2.0)), area.top(), area.bottom() + 1 - size.height());
+  const int right = static_cast<int>(std::lround(anchor.x())) + gap;
+  const int left = static_cast<int>(std::lround(anchor.x())) - gap - size.width();
+
+  if (right >= area.left() && right + size.width() <= area.right() + 1)
+    return QRect(QPoint(right, top), size);
+
+  if (left >= area.left() && left + size.width() <= area.right() + 1)
+    return QRect(QPoint(left, top), size);
+
+  return std::nullopt;
 }
 
 void mitk::LongiTrack::ActivateLesionLabels(const Case& aCase, const LesionUID& lesion)

@@ -17,11 +17,19 @@ found in the LICENSE file.
 
 #include <nlohmann/json.hpp>
 
+#include <QPointF>
+#include <QRect>
 #include <QString>
 
+#include <optional>
 #include <vector>
 
 class QmitkMxNMultiWidget;
+
+namespace mitk
+{
+  class BaseRenderer;
+}
 
 namespace mitk::LongiTrack
 {
@@ -124,9 +132,51 @@ namespace mitk::LongiTrack
    */
   MITKLONGITRACK_EXPORT void JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column, const Point3D& point);
 
-  /** \brief Jumps each column to the lesion's point on its timepoint; a column whose timepoint has none stays where it is. */
+  /** \brief Where the display looks for the lesion on the timepoint.
+   *
+   * The entry's point. For an entry without one (no proposal, Absent, Not
+   * assessable) it is the lesion's last earlier point at the same world
+   * position, which finds the lesion only if the scans share a frame. None
+   * without an entry, or if the timepoint's image does not contain the
+   * position.
+   */
+  MITKLONGITRACK_EXPORT std::optional<Point3D> GetJumpTarget(const Case& aCase, const LesionUID& lesion, std::size_t timepoint);
+
+  /** \brief Jumps each column to the lesion's jump target on its timepoint, see GetJumpTarget(); a column without one
+   *  stays where it is. */
   MITKLONGITRACK_EXPORT void JumpToLesion(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns,
     const LesionUID& lesion);
+
+  /** \brief Where a world point appears in a 2D cell, see GetWindowAnchor(). */
+  struct WindowAnchor
+  {
+    /** The point projected onto the shown plane, in the render window's widget coordinates (logical pixels, origin top
+     *  left). It may lie outside the window. */
+    QPointF Position;
+
+    /** The point's distance from the shown plane, in mm. */
+    double PlaneDistance = 0.0;
+
+    /** The distance between two slices of the cell, in mm. */
+    double SliceThickness = 0.0;
+
+    /** The cell's zoom, in logical pixels per mm. */
+    double PixelsPerMillimeter = 0.0;
+  };
+
+  /** \brief Where the point appears in the 2D renderer's window, whose widget has the given device pixel ratio.
+   *
+   * None for a 3D renderer or one without a plane or a size yet.
+   */
+  MITKLONGITRACK_EXPORT std::optional<WindowAnchor> GetWindowAnchor(const BaseRenderer* renderer, const Point3D& point,
+    double devicePixelRatio);
+
+  /** \brief A rect of the size inside the area, the gap right of the anchor, or left of it if it does not fit there.
+   *
+   * The rect is centred on the anchor vertically and moved into the area
+   * where needed. None if it fits on neither side.
+   */
+  MITKLONGITRACK_EXPORT std::optional<QRect> PlaceBeside(const QRect& area, const QPointF& anchor, const QSize& size, int gap);
 
   /** \brief Makes the lesion's label the active label of every timepoint's segmentation that has it.
    *

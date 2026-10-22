@@ -200,6 +200,9 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   MITK_TEST(DraggingMovesAnEditablePointInEveryMode);
   MITK_TEST(ShiftClickSetsTheFocusedLesionsPoint);
   MITK_TEST(FocusMakesTheLesionTheActiveLabel);
+  MITK_TEST(JumpTargetWithoutAPointIsTheLastEarlierPoint);
+  MITK_TEST(JumpWithoutAPointFindsTheLesionInAScanOfTheSameFrame);
+  MITK_TEST(JumpLeavesAColumnWhoseScanMissesTheTarget);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::StandaloneDataStorage::Pointer m_Storage;
@@ -735,6 +738,77 @@ public:
     mitk::LongiTrack::ActivateLesionLabels(*m_Case, first);
     CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(1), m_Case->GetSegmentation(0)->GetActiveLabel()->GetValue());
     CPPUNIT_ASSERT_MESSAGE("a timepoint without the lesion keeps its active label", thirdBefore == m_Case->GetSegmentation(2)->GetActiveLabel());
+  }
+
+  void JumpTargetWithoutAPointIsTheLastEarlierPoint()
+  {
+    // Scans of one frame: the same world position is the same place in the body.
+    const auto frame = mitk::LongiTrack::Case::Create(m_Storage, { AddImage(m_Storage, "frame A", 0.0), AddImage(m_Storage, "frame B", 0.0) }, "frame");
+
+    const auto start = MakePoint(10.0, 20.0, 8.0);
+    const auto lesion = frame->Prompt(0, start);
+    CPPUNIT_ASSERT(start == mitk::LongiTrack::GetJumpTarget(*frame, lesion, 0).value());
+    CPPUNIT_ASSERT_MESSAGE("no entry, no target", !mitk::LongiTrack::GetJumpTarget(*frame, lesion, 1).has_value());
+
+    frame->ApplyPropagation(0, { { lesion, std::nullopt } });
+    CPPUNIT_ASSERT(start == mitk::LongiTrack::GetJumpTarget(*frame, lesion, 1).value());
+
+    frame->MarkAbsent(lesion, 1);
+    CPPUNIT_ASSERT(start == mitk::LongiTrack::GetJumpTarget(*frame, lesion, 1).value());
+
+    frame->Unskip(lesion, 1);
+    const auto own = MakePoint(12.0, 20.0, 8.0);
+    frame->MovePoint(lesion, 1, own);
+    CPPUNIT_ASSERT(own == mitk::LongiTrack::GetJumpTarget(*frame, lesion, 1).value());
+
+    // TP B of the fixture lies 100 mm above TP A, so TP A's point is outside it.
+    const auto apart = m_Case->Prompt(0, start);
+    m_Case->ApplyPropagation(0, { { apart, std::nullopt } });
+    CPPUNIT_ASSERT_MESSAGE("a position outside the scan is no target", !mitk::LongiTrack::GetJumpTarget(*m_Case, apart, 1).has_value());
+  }
+
+  void JumpWithoutAPointFindsTheLesionInAScanOfTheSameFrame()
+  {
+    // Scans of one frame: the same world position is the same place in the body.
+    m_Widget.reset();
+    m_Case.reset();
+    m_Case = mitk::LongiTrack::Case::Create(m_Storage, { AddImage(m_Storage, "frame A", 0.0), AddImage(m_Storage, "frame B", 0.0) }, "frame");
+    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString()));
+    this->Bind(0);
+    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0);
+    for (const auto& column : columns)
+      mitk::LongiTrack::ReinitColumn(m_Widget.get(), column);
+    Pump();
+
+    const auto start = MakePoint(10.0, 20.0, 8.0);
+    const auto lesion = m_Case->Prompt(0, start);
+    m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
+
+    mitk::LongiTrack::JumpToLesion(m_Widget.get(), *m_Case, columns, lesion);
+    Pump();
+
+    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(columns[1].CrosshairWindowId).EuclideanDistanceTo(start) < 1.01);
+  }
+
+  void JumpLeavesAColumnWhoseScanMissesTheTarget()
+  {
+    this->Bind(0);
+    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0);
+    for (const auto& column : columns)
+      mitk::LongiTrack::ReinitColumn(m_Widget.get(), column);
+    Pump();
+
+    // TP B lies 100 mm above TP A, so TP A's point is outside it.
+    const auto start = MakePoint(10.0, 20.0, 8.0);
+    const auto lesion = m_Case->Prompt(0, start);
+    m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
+
+    const auto untouched = m_Widget->GetSelectedPosition(columns[1].CrosshairWindowId);
+    mitk::LongiTrack::JumpToLesion(m_Widget.get(), *m_Case, columns, lesion);
+    Pump();
+
+    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(columns[0].CrosshairWindowId).EuclideanDistanceTo(start) < 1.01);
+    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(columns[1].CrosshairWindowId).EuclideanDistanceTo(untouched) < 1e-6);
   }
 };
 

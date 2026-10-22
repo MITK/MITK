@@ -16,7 +16,12 @@ set(MODULE_TESTS
   mitkLongiTrackVolumesTest.cpp
 )
 
+set(MODULE_RENDERING_TESTS
+  mitkLongiTrackWindowAnchorTest.cpp
+)
+
 set(MODULE_CUSTOM_TESTS
+  QmitkLongiTrackDecisionPlatesTest.cpp
   mitkLongiTrackDICOMSegTest.cpp
   mitkLongiTrackDisplayTest.cpp
   mitkLongiTrackPointSetInteractionTest.cpp

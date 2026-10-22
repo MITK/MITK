@@ -12,31 +12,65 @@ found in the LICENSE file.
 
 #include "QmitkRegistrationRestRoutes.h"
 
+#include <QmitkRegistrationJob.h>
+
+#include <mitkCoreServices.h>
+#include <mitkDataMappingHelper.h>
 #include <mitkErrorResponse.h>
 #include <mitkException.h>
 #include <mitkExceptionMacro.h>
+#include <mitkIProgressService.h>
 #include <mitkIRestServerService.h>
+#include <mitkImageTimeSelector.h>
+#include <mitkLabelSetImage.h>
+#include <mitkLabelSetImageConverter.h>
 #include <mitkLog.h>
 #include <mitkMAPAlgorithmCatalog.h>
+#include <mitkMAPAlgorithmHelper.h>
 #include <mitkMAPAlgorithmParameterHelper.h>
 #include <mitkMAPAlgorithmProfile.h>
+#include <mitkMAPRegistrationWrapper.h>
+#include <mitkMaskedAlgorithmHelper.h>
+#include <mitkMatchPointPropertyTags.h>
+#include <mitkMultiLabelPredicateHelper.h>
+#include <mitkPointSet.h>
+#include <mitkProgressTask.h>
+#include <mitkRegistrationHelper.h>
+#include <mitkRegistrationKernelHelper.h>
+#include <mitkRegistrationRelationRules.h>
+#include <mitkRegistrationTimeSelection.h>
+#include <mitkRelationDestinationResolver.h>
+#include <mitkRenderingManager.h>
+#include <mitkRestGuiThread.h>
 #include <mitkRestPagination.h>
+#include <mitkResultNodeGenerationHelper.h>
+#include <mitkTimeNavigationController.h>
+#include <mitkUIDHelper.h>
 
 #include <mapMetaPropertyAlgorithmInterface.h>
+#include <mapRegistration.h>
+
+#include <QThreadPool>
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdint>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <sstream>
 #include <string_view>
 
 using mitk::ErrorResponse;
 using mitk::MAPAlgorithmCatalog;
+using mitk::MAPRegistrationWrapper;
 using mitk::RestException;
+using mitk::RestJob;
 using mitk::RestRequest;
 using mitk::RestResponse;
 using mitk::RestRoute;
@@ -44,6 +78,7 @@ using mitk::RestRoute;
 namespace
 {
   const std::string AlgorithmsPath = "/registration/algorithms";
+  const std::string RegistrationsPath = "/registration/registrations";
 
   [[noreturn]] void Throw(const std::string& code, const std::string& title, const std::string& detail, int status, const std::string& path)
   {
@@ -340,9 +375,769 @@ namespace
     std::mutex m_Mutex;
     std::map<std::string, CachedDetails> m_Cache;
   };
+
+  using KernelStatus = MAPRegistrationWrapper::KernelStatus;
+  using Registration3DType = ::map::core::Registration<3, 3>;
+
+  [[noreturn]] void ThrowValidationErrors(const nlohmann::json& errors, const std::string& path)
+  {
+    std::string message = "The request is invalid.";
+
+    for (const auto& error : errors)
+      message += " " + error["field"].get<std::string>() + ": " + error["message"].get<std::string>();
+
+    auto response = ErrorResponse::InvalidRequest(message, path);
+    response["error"]["validation_errors"] = errors;
+    throw RestException(response);
+  }
+
+  void AddValidationError(nlohmann::json& errors, const std::string& field, const std::string& message)
+  {
+    errors.push_back({ { "field", field }, { "message", message } });
+  }
+
+  /** \param reason details.reason, if the error has one. */
+  [[noreturn]] void ThrowUnsupportedData(const std::string& detail, const std::string& reason, const std::string& path)
+  {
+    auto response = ErrorResponse::Create("UNSUPPORTED_DATA", "Unprocessable Entity", detail, 422, path);
+
+    if (!reason.empty())
+      response["error"]["details"] = { { "reason", reason } };
+
+    throw RestException(response);
+  }
+
+  mitk::DataStorage::Pointer GetDataStorage(const mitk::IRestServerService& server, const std::string& path)
+  {
+    auto storage = server.GetDataStorage();
+
+    if (storage.IsNull())
+      throw RestException(ErrorResponse::DataStorageNotAvailable(path));
+
+    return storage;
+  }
+
+  mitk::DataNode::Pointer FindNode(const mitk::IRestServerService& server, const std::string& uid, const std::string& path)
+  {
+    auto node = server.FindNode(uid);
+
+    if (node.IsNull())
+      throw RestException(ErrorResponse::NodeNotFound(uid, path));
+
+    return node;
+  }
+
+  /** \param name How the request names the field, like "moving_mask.segmentation". */
+  mitk::DataNode::Pointer FindNode(const mitk::IRestServerService& server, const nlohmann::json& object, const std::string& key,
+    const std::string& name, const std::string& path)
+  {
+    if (!object.contains(key) || !object[key].is_string())
+      throw RestException(ErrorResponse::InvalidRequest("\"" + name + "\" must be the uid of a node.", path));
+
+    return FindNode(server, object[key].get<std::string>(), path);
+  }
+
+  /** The registration of a node of a registration path. Call in the GUI thread. */
+  MAPRegistrationWrapper* GetRegistration(mitk::DataNode* node, const std::string& uid, const std::string& path)
+  {
+    auto* registration = dynamic_cast<MAPRegistrationWrapper*>(node->GetData());
+
+    if (nullptr == registration)
+    {
+      Throw("REGISTRATION_NOT_FOUND", "Not Found", "The node " + uid + " (\"" + node->GetName() + "\") holds no registration.",
+        404, path);
+    }
+
+    return registration;
+  }
+
+  const Registration3DType* Get3DRegistration(const MAPRegistrationWrapper& registration)
+  {
+    return dynamic_cast<const Registration3DType*>(registration.GetRegistration());
+  }
+
+  std::string ToJson(KernelStatus status)
+  {
+    switch (status)
+    {
+      case KernelStatus::Available: return "available";
+      case KernelStatus::Lazy: return "lazy";
+      case KernelStatus::Missing: return "missing";
+    }
+
+    mitkThrow() << "Unknown kernel status " << static_cast<int>(status) << ".";
+  }
+
+  std::string ToJson(mitk::RelationLayer layer)
+  {
+    switch (layer)
+    {
+      case mitk::RelationLayer::Complete: return "complete";
+      case mitk::RelationLayer::ID: return "id";
+      case mitk::RelationLayer::Data: return "data";
+      case mitk::RelationLayer::Legacy: return "legacy";
+    }
+
+    mitkThrow() << "Unknown relation layer " << static_cast<int>(layer) << ".";
+  }
+
+  template <typename TVector>
+  nlohmann::json ToArray(const TVector& vector)
+  {
+    return { vector[0], vector[1], vector[2] };
+  }
+
+  template <typename TMatrix>
+  nlohmann::json ToRows(const TMatrix& matrix)
+  {
+    auto rows = nlohmann::json::array();
+
+    for (unsigned int row = 0; row < 3; ++row)
+      rows.push_back({ matrix[row][0], matrix[row][1], matrix[row][2] });
+
+    return rows;
+  }
+
+  nlohmann::json DescribeGeometry(const mitk::Geometry3D* geometry)
+  {
+    if (nullptr == geometry)
+      return nullptr;
+
+    const auto spacing = geometry->GetSpacing();
+    auto direction = geometry->GetIndexToWorldTransform()->GetMatrix();
+
+    for (unsigned int row = 0; row < 3; ++row)
+    {
+      for (unsigned int column = 0; column < 3; ++column)
+        direction[row][column] /= spacing[column];
+    }
+
+    return {
+      { "origin_mm", ToArray(geometry->GetOrigin()) },
+      { "spacing_mm", ToArray(spacing) },
+      { "size", { std::lround(geometry->GetExtent(0)), std::lround(geometry->GetExtent(1)), std::lround(geometry->GetExtent(2)) } },
+      { "direction", ToRows(direction) }
+    };
+  }
+
+  /** \param complete Whether to describe the kernel completely, or only by status and model. */
+  nlohmann::json DescribeKernel(const mitk::RegistrationKernelFacts& facts, bool complete)
+  {
+    nlohmann::json model = nullptr;
+
+    if (facts.m_Model.has_value())
+      model = mitk::RegistrationKernelModel::Matrix == *facts.m_Model ? "matrix" : "field";
+
+    nlohmann::json json = { { "status", ToJson(facts.m_Status) }, { "model", model } };
+
+    if (!complete)
+      return json;
+
+    nlohmann::json affine = nullptr;
+
+    if (facts.m_Decomposition.has_value())
+    {
+      const auto& decomposition = *facts.m_Decomposition;
+      affine = {
+        { "matrix", ToRows(decomposition.m_Matrix) },
+        { "offset_mm", ToArray(decomposition.m_Offset) },
+        { "rigid", decomposition.m_Rigid.has_value() }
+      };
+
+      if (decomposition.m_Rigid.has_value())
+      {
+        affine["center_mm"] = ToArray(decomposition.m_Rigid->m_Center);
+        affine["translation_mm"] = ToArray(decomposition.m_Rigid->m_Translation);
+        affine["rotation_deg"] = ToArray(decomposition.m_Rigid->m_RotationDeg);
+      }
+    }
+
+    json["model_name"] = ToJson(facts.m_ModelName);
+    json["affine"] = affine;
+    json["field"] = DescribeGeometry(facts.m_Field);
+    json["limited_to"] = DescribeGeometry(facts.m_LimitedTo);
+    return json;
+  }
+
+  /** A NodeRef: the node a relation points to, or why there is none. */
+  nlohmann::json DescribeNodeRef(const mitk::RelationDestination& destination, const mitk::IRestServerService& server)
+  {
+    using Status = mitk::RelationDestination::Status;
+
+    switch (destination.status)
+    {
+      case Status::NoRelation:
+        return nullptr;
+
+      case Status::Resolved:
+      {
+        const auto* data = destination.node->GetData();
+
+        return {
+          { "uid", server.GetNodeUid(destination.node) },
+          { "name", destination.node->GetName() },
+          { "data_type", nullptr != data ? nlohmann::json(data->GetNameOfClass()) : nlohmann::json() },
+          { "relation", ToJson(destination.layer) }
+        };
+      }
+
+      case Status::Ambiguous:
+      {
+        auto candidates = nlohmann::json::array();
+
+        for (const auto& candidate : destination.candidates)
+          candidates.push_back({ { "uid", server.GetNodeUid(candidate) }, { "name", candidate->GetName() } });
+
+        return { { "uid", nullptr }, { "ambiguous", true }, { "candidates", candidates } };
+      }
+
+      case Status::Unresolved:
+      {
+        const auto& stored = destination.reference;
+        auto reference = nlohmann::json::object();
+
+        if (!stored.dataUID.empty())
+          reference["data_uid"] = stored.dataUID;
+        if (!stored.sopInstanceUIDs.empty())
+          reference["sop_instance_uids"] = stored.sopInstanceUIDs;
+        if (!stored.seriesInstanceUID.empty())
+          reference["series_instance_uid"] = stored.seriesInstanceUID;
+
+        return { { "uid", nullptr }, { "loaded", false }, { "reference", reference } };
+      }
+    }
+
+    mitkThrow() << "Unknown relation status " << static_cast<int>(destination.status) << ".";
+  }
+
+  /** Whether a relation points to the node, also as one of the candidates of an ambiguous relation. */
+  bool Refers(const mitk::RelationDestination& destination, const mitk::DataNode* node)
+  {
+    using Status = mitk::RelationDestination::Status;
+
+    if (Status::Resolved == destination.status)
+      return destination.node.GetPointer() == node;
+
+    return Status::Ambiguous == destination.status &&
+      std::any_of(destination.candidates.begin(), destination.candidates.end(),
+        [node](const mitk::DataNode::Pointer& candidate) { return candidate.GetPointer() == node; });
+  }
+
+  struct RegistrationRelations
+  {
+    mitk::RelationDestination m_Moving;
+    mitk::RelationDestination m_Target;
+  };
+
+  /** Call in the GUI thread, which owns the data storage. */
+  RegistrationRelations ResolveRegistrationRelations(const MAPRegistrationWrapper& registration, const mitk::DataStorage& storage)
+  {
+    return {
+      mitk::ResolveRelationDestination(*mitk::RegistrationMovingDataRelationRule::New(), &registration, storage),
+      mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(), &registration, storage)
+    };
+  }
+
+  /** The stored algorithm UID: MatchPoint's AlgorithmUID tag, which .mapr files keep, else the property MITK writes. */
+  std::optional<std::string> GetAlgorithmUID(const MAPRegistrationWrapper& registration)
+  {
+    std::string uid;
+
+    if (registration.GetTagValue(::map::tags::AlgorithmUID, uid) && !uid.empty())
+      return uid;
+
+    if (const auto property = registration.GetConstProperty(mitk::Prop_RegAlgUsed); property.IsNotNull())
+    {
+      uid = property->GetValueAsString();
+
+      if (!uid.empty())
+        return uid;
+    }
+
+    return std::nullopt;
+  }
+
+  /** Looks the algorithm up in the catalogue, which may scan the search locations first; hence not in the GUI thread. */
+  nlohmann::json DescribeAlgorithm(const std::optional<std::string>& uid)
+  {
+    if (!uid.has_value())
+      return nullptr;
+
+    const auto text = mitk::MAPAlgorithmUIDText::Parse(*uid);
+    const auto entry = MAPAlgorithmCatalog::GetInstance().FindEntry(text.m_Id);
+
+    return {
+      { "id", text.m_Id },
+      { "name", text.m_Name },
+      { "build_tag", text.m_BuildTag.empty() ? nlohmann::json() : nlohmann::json(text.m_BuildTag) },
+      { "location", entry.has_value() ? GetLocation(entry->m_Id) : nlohmann::json() }
+    };
+  }
+
+  /** A registration as clients see it, but for its algorithm, which DescribeAlgorithm() adds outside the GUI thread. */
+  struct RegistrationDescription
+  {
+    nlohmann::json m_Json;
+    std::optional<std::string> m_AlgorithmUID;
+
+    nlohmann::json Complete() const
+    {
+      auto json = m_Json;
+      json["algorithm"] = DescribeAlgorithm(m_AlgorithmUID);
+      return json;
+    }
+  };
+
+  /**
+   * Call in the GUI thread, where the kernels change. Never generates a kernel.
+   *
+   * \param complete Whether to describe everything, or only what the list of registrations shows.
+   */
+  RegistrationDescription DescribeRegistration(mitk::DataNode* node, const MAPRegistrationWrapper& registration,
+    const RegistrationRelations& relations, const mitk::IRestServerService& server, bool complete)
+  {
+    nlohmann::json json = {
+      { "uid", server.GetNodeUid(node) },
+      { "name", node->GetName() },
+      { "moving", DescribeNodeRef(relations.m_Moving, server) },
+      { "target", DescribeNodeRef(relations.m_Target, server) },
+      { "direct", nullptr },
+      { "inverse", nullptr }
+    };
+
+    if (const auto* registration3D = Get3DRegistration(registration); nullptr != registration3D)
+    {
+      json["direct"] = DescribeKernel(mitk::RegistrationKernelHelper::GetKernelFacts(registration3D->getDirectMapping()), complete);
+      json["inverse"] = DescribeKernel(mitk::RegistrationKernelHelper::GetKernelFacts(registration3D->getInverseMapping()), complete);
+    }
+
+    if (complete)
+    {
+      nlohmann::json parameters = nullptr;
+
+      for (const auto& [name, value] : mitk::MAPAlgorithmParameterHelper::GetStoredParameterValues(registration))
+      {
+        if (parameters.is_null())
+          parameters = nlohmann::json::object();
+
+        parameters[name] = mitk::ConvertPropertyToSelfContainedJson(value);
+      }
+
+      json["registration_uid"] = registration.GetRegistration()->getRegistrationUID();
+      json["dimensions"] = { { "moving", registration.GetMovingDimensions() }, { "target", registration.GetTargetDimensions() } };
+      json["parameters"] = parameters;
+      json["tags"] = registration.GetTags();
+    }
+
+    return { json, GetAlgorithmUID(registration) };
+  }
+
+  struct MaskRequest
+  {
+    /** \brief How the request names the mask, "moving_mask" or "target_mask". */
+    std::string m_Field;
+    mitk::DataNode::Pointer m_Segmentation;
+    mitk::MultiLabelSegmentation::LabelValueType m_Label = 0;
+  };
+
+  std::optional<MaskRequest> GetMaskRequest(const mitk::IRestServerService& server, const nlohmann::json& body,
+    const std::string& field, const std::string& path)
+  {
+    if (!body.contains(field) || body[field].is_null())
+      return std::nullopt;
+
+    const auto& mask = body[field];
+
+    if (!mask.is_object() || !mask.contains("label") || !mask["label"].is_number_unsigned() ||
+        mask["label"].get<std::uint64_t>() > std::numeric_limits<mitk::MultiLabelSegmentation::LabelValueType>::max())
+    {
+      throw RestException(ErrorResponse::InvalidRequest(
+        "\"" + field + "\" must be {\"segmentation\": uid of a segmentation, \"label\": label value}.", path));
+    }
+
+    return MaskRequest{ field, FindNode(server, mask, "segmentation", field + ".segmentation", path),
+      mask["label"].get<mitk::MultiLabelSegmentation::LabelValueType>() };
+  }
+
+  std::optional<mitk::TimeStepType> GetTimeStep(const nlohmann::json& body, const std::string& field, const std::string& path)
+  {
+    if (!body.contains(field) || body[field].is_null())
+      return std::nullopt;
+
+    if (!body[field].is_number_unsigned())
+      throw RestException(ErrorResponse::InvalidRequest("\"" + field + "\" must be a time step: a whole number from 0.", path));
+
+    return body[field].get<mitk::TimeStepType>();
+  }
+
+  /** Sets the overrides of a run body on the algorithm, by the type each parameter declares. */
+  void SetParameters(MAPAlgorithmCatalog::AlgorithmType& algorithm, const nlohmann::json& parameters, const std::string& path)
+  {
+    namespace ParameterHelper = mitk::MAPAlgorithmParameterHelper;
+
+    if (!parameters.is_object())
+      throw RestException(ErrorResponse::InvalidRequest("\"parameters\" must be an object of parameter values by name.", path));
+
+    auto* metaAlgorithm = dynamic_cast<ParameterHelper::AlgorithmType*>(&algorithm);
+    auto errors = nlohmann::json::array();
+
+    for (const auto& [name, value] : parameters.items())
+    {
+      if (nullptr == metaAlgorithm)
+      {
+        AddValidationError(errors, "parameters." + name, "The algorithm has no parameters.");
+        continue;
+      }
+
+      try
+      {
+        const auto info = ParameterHelper::GetParameterInfo(*metaAlgorithm, name);
+        ParameterHelper::SetParameterValue(*metaAlgorithm, *info, *ParameterHelper::ConvertJsonToParameterValue(*info, value));
+      }
+      catch (const mitk::MAPAlgorithmParameterException& e)
+      {
+        AddValidationError(errors, "parameters." + name, e.GetDescription());
+      }
+    }
+
+    if (!errors.empty())
+      ThrowValidationErrors(errors, path);
+  }
+
+  /** What a registration run of POST /registration/registrations shares with the signal handlers of its job. */
+  struct RegistrationRun
+  {
+    mitk::IRestServerService* m_Server = nullptr;
+    std::shared_ptr<RestJob> m_Job;
+    mitk::DataStorage::Pointer m_Storage;
+    /** \brief The data of the request, whose time step the job registers; the result is related to them. */
+    mitk::BaseData::Pointer m_MovingData;
+    mitk::BaseData::Pointer m_TargetData;
+    std::string m_Name;
+    std::string m_AlgorithmUID;
+    mitk::RegistrationTimeSteps m_TimeSteps;
+    bool m_Casted = false;
+
+    /** \brief Set by the signal handlers, which all run in the job's thread. */
+    double m_Fraction = -1.0;
+    MAPRegistrationWrapper::Pointer m_Result;
+    std::string m_Error;
+  };
+
+  std::string DescribeProgress(const QmitkRegistrationJob::RunProgress& progress)
+  {
+    std::ostringstream text;
+
+    if (progress.m_Level.has_value() && progress.m_Levels.has_value())
+      text << "Level " << *progress.m_Level << " of " << *progress.m_Levels;
+
+    if (progress.m_Iteration.has_value())
+    {
+      text << (text.tellp() > 0 ? ", iteration " : "Iteration ") << *progress.m_Iteration;
+
+      if (progress.m_MaxIterations.has_value())
+        text << " of " << *progress.m_MaxIterations;
+    }
+
+    return text.str();
+  }
+
+  /** Ends the REST job of a run once its registration job has finished. Runs in the registration job's thread. */
+  void FinishRun(RegistrationRun& run, const QmitkRegistrationJob& job)
+  {
+    auto& restJob = *run.m_Job;
+
+    // Ended already: cancelled through DELETE /api/v1/jobs/{id}. Whatever the run gave is discarded.
+    if (restJob.HasEnded())
+      return;
+
+    // A cancel from the task card stops the algorithm as the Stop of the views does, which looks like a
+    // failure to the job; it has to end as cancelled.
+    if (job.IsCanceledBeforeResult())
+    {
+      restJob.Cancel();
+      return;
+    }
+
+    if (run.m_Result.IsNull())
+    {
+      restJob.Fail(run.m_Error.empty() ? "The algorithm gave no registration." : run.m_Error);
+      return;
+    }
+
+    // The writer tags the registration with the algorithm UID only if the algorithm did not.
+    const auto algorithm = DescribeAlgorithm(GetAlgorithmUID(*run.m_Result).value_or(run.m_AlgorithmUID));
+    const auto stopCondition = job.GetStopCondition();
+    std::string error;
+
+    run.m_Server->Dispatch([&]() {
+      try
+      {
+        if (restJob.HasEnded())
+          return;
+
+        auto node = mitk::generateRegistrationResultNode(run.m_Name, run.m_Result, run.m_AlgorithmUID, run.m_MovingData, run.m_TargetData);
+        run.m_Storage->Add(node);
+
+        try
+        {
+          auto registration = DescribeRegistration(node, *run.m_Result, ResolveRegistrationRelations(*run.m_Result, *run.m_Storage),
+            *run.m_Server, true).m_Json;
+          registration["algorithm"] = algorithm;
+
+          restJob.Succeed({
+            { "node", { { "uid", registration["uid"] }, { "name", node->GetName() }, { "data_type", run.m_Result->GetNameOfClass() } } },
+            { "registration", registration },
+            { "time_steps", { { "moving", run.m_TimeSteps.m_Moving }, { "target", run.m_TimeSteps.m_Target } } },
+            { "stop_condition", stopCondition.empty() ? nlohmann::json() : nlohmann::json(stopCondition) },
+            { "casted", run.m_Casted }
+          });
+        }
+        catch (...)
+        {
+          run.m_Storage->Remove(node);
+          throw;
+        }
+
+        // RestJob::Cancel() can end the job between the HasEnded() check and Succeed(), which then
+        // changes nothing. A cancelled job must not leave a result behind, so the node goes again.
+        if (RestJob::State::Cancelled == restJob.GetState())
+          run.m_Storage->Remove(node);
+
+        mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+      }
+      catch (const mitk::Exception& e)
+      {
+        error = e.GetDescription();
+      }
+      catch (const std::exception& e)
+      {
+        error = e.what();
+      }
+    });
+
+    if (!error.empty())
+      restJob.Fail("Cannot store the registration: " + error);
+  }
+
+  /**
+   * Starts the registration job of a run whose request is valid, unless a run is live. Call in
+   * the GUI thread: the views construct their registration jobs there, so the check of the live
+   * runs and the construction of this one cannot interleave with theirs.
+   */
+  std::shared_ptr<RestJob> StartRun(const std::shared_ptr<RegistrationRun>& run, MAPAlgorithmCatalog::AlgorithmType::Pointer algorithm,
+    mitk::BaseData::ConstPointer movingInput, mitk::BaseData::ConstPointer targetInput, mitk::Image::ConstPointer movingMask,
+    mitk::Image::ConstPointer targetMask, const std::string& description, const std::string& path)
+  {
+    if (QmitkRegistrationJob::GetLiveRunCount() > 0)
+    {
+      Throw("BUSY", "Conflict", "A registration run is in progress, started through REST or in a view, or a cancelled "
+        "run is still stopping. Wait until it has ended.", 409, path);
+    }
+
+    // The writers copy these into the deprecated legacy relation properties, as for runs of the views.
+    mitk::EnsureUID(run->m_MovingData);
+    mitk::EnsureUID(run->m_TargetData);
+
+    // From here on the job is either started or deleted, so that it never keeps the run count up.
+    auto* job = new QmitkRegistrationJob(algorithm, description);
+
+    try
+    {
+      run->m_Job = run->m_Server->CreateJob(description, job->GetTaskId());
+    }
+    catch (...)
+    {
+      delete job;
+      throw;
+    }
+
+    job->setAutoDelete(true);
+    job->m_spMovingData = movingInput;
+    job->m_spTargetData = targetInput;
+    job->m_spMovingMask = movingMask;
+    job->m_spTargetMask = targetMask;
+    job->m_JobName = run->m_Name;
+
+    // Captures only the task id: RestJob calls the handler also after the job object has deleted itself.
+    if (const auto taskId = job->GetTaskId(); 0 != taskId && mitk::MAPAlgorithmCapabilities::Get(*algorithm).m_Stoppable)
+      run->m_Job->SetCancelHandler([taskId]() { mitk::CoreServices::GetProgressService()->RequestCancel(taskId); });
+
+    // Without a context object, the handlers run directly in the job's thread, which has no event loop.
+    const auto reportProgress = [run, job]() {
+      const auto progress = job->GetRunProgress();
+      run->m_Fraction = progress.m_Fraction.value_or(-1.0);
+      run->m_Job->SetProgress(run->m_Fraction, DescribeProgress(progress));
+    };
+
+    QObject::connect(job, &QmitkRegistrationJob::AlgorithmIterated, reportProgress);
+    QObject::connect(job, &QmitkRegistrationJob::LevelChanged, reportProgress);
+    QObject::connect(job, &QmitkRegistrationJob::AlgorithmStatusChanged,
+      [run](QString status) { run->m_Job->SetProgress(run->m_Fraction, status.toStdString()); });
+    QObject::connect(job, &QmitkRegistrationJob::RegResultIsAvailable,
+      [run](MAPRegistrationWrapper::Pointer result, const QmitkRegistrationJob*) { run->m_Result = result; });
+    QObject::connect(job, &QmitkRegistrationJob::Error, [run](QString error) { run->m_Error = error.toStdString(); });
+    QObject::connect(job, &QmitkRegistrationJob::Finished, [run, job]() { FinishRun(*run, *job); });
+
+    QThreadPool::globalInstance()->start(job);
+    return run->m_Job;
+  }
+
+  /** The body of POST /registration/registrations, checked as far as it can be outside the GUI thread. */
+  struct RunRequest
+  {
+    MAPAlgorithmCatalog::AlgorithmType::Pointer m_Algorithm;
+    mitk::DataNode::Pointer m_MovingNode;
+    mitk::DataNode::Pointer m_TargetNode;
+    std::optional<MaskRequest> m_MovingMask;
+    std::optional<MaskRequest> m_TargetMask;
+    std::optional<mitk::TimeStepType> m_MovingTimeStep;
+    std::optional<mitk::TimeStepType> m_TargetTimeStep;
+    std::optional<mitk::TimePointType> m_TimePoint;
+    std::optional<std::string> m_Name;
+  };
+
+  /**
+   * The mask volume of a mask request, at the time step of the mask that covers the start of its
+   * image's time step. Adds what is wrong with the request to errors. Call in the GUI thread.
+   */
+  mitk::Image::ConstPointer SelectMask(const std::optional<MaskRequest>& request, const mitk::BaseData* data,
+    mitk::TimeStepType timeStep, mitk::TimePointType timePoint, nlohmann::json& errors, const std::string& path)
+  {
+    if (!request.has_value())
+      return nullptr;
+
+    const auto* image = dynamic_cast<const mitk::Image*>(data);
+
+    if (nullptr == image)
+    {
+      AddValidationError(errors, request->m_Field, "Masks are only for images.");
+      return nullptr;
+    }
+
+    const auto& segmentationNode = request->m_Segmentation;
+    const auto* segmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(segmentationNode->GetData());
+
+    if (nullptr == segmentation)
+    {
+      AddValidationError(errors, request->m_Field + ".segmentation", "The node \"" + segmentationNode->GetName() + "\" is no segmentation.");
+      return nullptr;
+    }
+
+    if (!mitk::GetMultiLabelSegmentationPredicate(image->GetGeometry())->CheckNode(segmentationNode))
+    {
+      AddValidationError(errors, request->m_Field + ".segmentation",
+        "The segmentation \"" + segmentationNode->GetName() + "\" does not have the geometry of its image.");
+      return nullptr;
+    }
+
+    if (!segmentation->ExistLabel(request->m_Label))
+    {
+      AddValidationError(errors, request->m_Field + ".label",
+        "The segmentation \"" + segmentationNode->GetName() + "\" has no label " + std::to_string(request->m_Label) + ".");
+      return nullptr;
+    }
+
+    try
+    {
+      const auto maskTimeStep = mitk::SelectMaskTimeStep(*image, timeStep, *segmentation, timePoint);
+      return mitk::SelectImageByTimeStep(mitk::CreateLabelMask(segmentation, request->m_Label), maskTimeStep).GetPointer();
+    }
+    catch (const mitk::NoDataAtTimePointException& e)
+    {
+      Throw("NO_DATA_AT_TIME_POINT", "Unprocessable Entity", e.GetDescription(), 422, path);
+    }
+  }
+
+  /** Checks the data, time and masks of a run request and starts the run. Call in the GUI thread. */
+  std::shared_ptr<RestJob> PrepareRun(const RunRequest& request, const std::shared_ptr<RegistrationRun>& run, const std::string& path)
+  {
+    auto* movingData = request.m_MovingNode->GetData();
+    auto* targetData = request.m_TargetNode->GetData();
+
+    for (const auto& node : { request.m_MovingNode, request.m_TargetNode })
+    {
+      const auto* data = node->GetData();
+
+      if (nullptr == data)
+        throw RestException(ErrorResponse::NoData(run->m_Server->GetNodeUid(node), path));
+
+      if (nullptr == dynamic_cast<const mitk::Image*>(data) && nullptr == dynamic_cast<const mitk::PointSet*>(data))
+      {
+        ThrowUnsupportedData("The node \"" + node->GetName() + "\" holds a " + data->GetNameOfClass() +
+          "; registrations take images and point sets.", "unsupported_type", path);
+      }
+    }
+
+    const auto selectedTimePoint = mitk::RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
+
+    try
+    {
+      run->m_TimeSteps = mitk::SelectRegistrationTimeSteps(*movingData, *targetData, request.m_MovingTimeStep,
+        request.m_TargetTimeStep, request.m_TimePoint, selectedTimePoint);
+    }
+    catch (const mitk::AmbiguousTimeSelectionException& e)
+    {
+      auto errors = nlohmann::json::array();
+      AddValidationError(errors, "timepoint_ms", e.GetDescription());
+      ThrowValidationErrors(errors, path);
+    }
+    catch (const mitk::InvalidTimeStepException& e)
+    {
+      throw RestException(ErrorResponse::InvalidRequest(e.GetDescription(), path));
+    }
+    catch (const mitk::NoDataAtTimePointException& e)
+    {
+      Throw("NO_DATA_AT_TIME_POINT", "Unprocessable Entity", e.GetDescription(), 422, path);
+    }
+
+    // Registering data onto itself gives nothing, and the helpers cannot access one image twice at once.
+    if (request.m_MovingNode == request.m_TargetNode && run->m_TimeSteps.m_Moving == run->m_TimeSteps.m_Target)
+    {
+      throw RestException(ErrorResponse::InvalidRequest("Moving and target are the same data: the node \"" +
+        request.m_MovingNode->GetName() + "\" at time step " + std::to_string(run->m_TimeSteps.m_Moving) + ".", path));
+    }
+
+    const auto movingInput = mitk::SelectRegistrationTimeStepData(*movingData, run->m_TimeSteps.m_Moving);
+    const auto targetInput = mitk::SelectRegistrationTimeStepData(*targetData, run->m_TimeSteps.m_Target);
+
+    auto check = mitk::MAPAlgorithmHelper::CheckError::none;
+    mitk::MAPAlgorithmHelper(request.m_Algorithm).CheckData(movingInput, targetInput, check);
+
+    if (mitk::MAPAlgorithmHelper::CheckError::wrongDimension == check)
+      ThrowUnsupportedData("The algorithm does not register data of these dimensions.", "wrong_dimension", path);
+
+    if (mitk::MAPAlgorithmHelper::CheckError::unsupportedDataType == check)
+      ThrowUnsupportedData("The algorithm does not register data of these types.", "unsupported_type", path);
+
+    run->m_Casted = mitk::MAPAlgorithmHelper::CheckError::onlyByCasting == check;
+
+    const auto maskTimePoint = request.m_TimePoint.value_or(selectedTimePoint);
+    auto errors = nlohmann::json::array();
+    const auto movingMask = SelectMask(request.m_MovingMask, movingData, run->m_TimeSteps.m_Moving, maskTimePoint, errors, path);
+    const auto targetMask = SelectMask(request.m_TargetMask, targetData, run->m_TimeSteps.m_Target, maskTimePoint, errors, path);
+
+    if (!errors.empty())
+      ThrowValidationErrors(errors, path);
+
+    if ((movingMask.IsNotNull() || targetMask.IsNotNull()) &&
+        !mitk::MaskedAlgorithmHelper(request.m_Algorithm).CheckSupport(movingMask, targetMask))
+    {
+      ThrowUnsupportedData("The algorithm does not take masks of these dimensions.", "wrong_dimension", path);
+    }
+
+    run->m_MovingData = movingData;
+    run->m_TargetData = targetData;
+    run->m_Name = request.m_Name.has_value() ? *request.m_Name : mitk::DataMappingHelper::GenerateRegistrationName(*run->m_Storage);
+
+    const auto description = "Register '" + request.m_MovingNode->GetName() + "' onto '" + request.m_TargetNode->GetName() +
+      "' as '" + run->m_Name + "'";
+
+    return StartRun(run, request.m_Algorithm, movingInput, targetInput, movingMask, targetMask, description, path);
+  }
 }
 
-std::vector<RestRoute> CreateRegistrationRoutes([[maybe_unused]] mitk::IRestServerService* server)
+std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server)
 {
   std::vector<RestRoute> routes;
 
@@ -430,6 +1225,334 @@ std::vector<RestRoute> CreateRegistrationRoutes([[maybe_unused]] mitk::IRestServ
     return RestResponse::FromData(details->Get(request.PathParams.at("id"), request.Path));
   };
   routes.push_back(getAlgorithm);
+
+  const std::string nodeRefDescription =
+    "NodeRef: {uid, name, data_type, relation}, relation being where the relation was found: complete (by id and DICOM), "
+    "id, data (DICOM only) or legacy (properties of older MITK versions); {uid: null, loaded: false, reference: "
+    "{data_uid, sop_instance_uids, series_instance_uid}} if the data is not loaded, with what the relation stores; "
+    "{uid: null, ambiguous: true, candidates: [{uid, name}]} if several nodes match, like clones sharing DICOM UIDs; "
+    "null without relation.";
+
+  const std::string kernelDescription =
+    "direct maps moving to target space (points, point sets), inverse target to moving space (resampling images); "
+    "each is {status, model, model_name, affine, field, limited_to}, or null for a registration that is not 3D. status: "
+    "available; lazy, generated on first use, which can take minutes for a deformation field, so that endpoints "
+    "needing it answer 409 KERNEL_NOT_AVAILABLE and POST /api/v1/registration/registrations/{uid}/precompute "
+    "generates it; missing, the direction cannot be mapped. model: matrix or field, null where not known without "
+    "generating. affine, for the matrix model: {matrix (3x3 rows), offset_mm, rigid, and for rigid ones center_mm, "
+    "translation_mm, rotation_deg}. The direct transform maps a moving point p to R (p - c) + c + t, with c the center "
+    "of rotation in moving space (the center of the kernel's transform where it has one, else the world origin), t the "
+    "translation in mm, and R from rotation_deg in the convention of itk::Euler3DTransform: R = Rz Rx Ry, i.e. rotation "
+    "around y first, then x, then z. The matrix and offset relate to them by t = offset - c + R c. field: the grid "
+    "{origin_mm, spacing_mm, size, direction} of a deformation field, null if none or not known without generating; "
+    "limited_to: the region a limited kernel is defined in, same shape, null if unlimited.";
+
+  RestRoute runRegistration;
+  runRegistration.Method = "POST";
+  runRegistration.Path = RegistrationsPath;
+  runRegistration.Summary = "Compute a registration of moving onto target data with an algorithm, as the Registration Algorithm view does";
+  runRegistration.Description =
+    "Runs as a job: query parameter wait (seconds, at most 120) waits for it; follow it at GET /api/v1/jobs/{id}. Body: "
+    "{algorithm: an id of GET /api/v1/registration/algorithms (a full UID is taken too; the build in use runs), moving, "
+    "target: uids of images or point sets as the algorithm's inputs allow, moving_mask, target_mask (optional, images "
+    "only, for algorithms with masks): {segmentation: uid of a segmentation with the geometry of the image, label: label "
+    "value}, parameters (optional): values of writable parameters by name, plain JSON or {type, value} as the algorithm "
+    "resource shows them, converted by the parameter's value_type, timepoint_ms (optional), moving_time_step, "
+    "target_time_step (optional, counted from 0), name (optional, default \"Reg #N\")}. Registrations are 3D, so data "
+    "with several time steps contributes one: its explicit time step, else the one covering timepoint_ms, else the one "
+    "covering the selected time point; timepoint_ms together with both time steps is refused. A mask uses the time step "
+    "of its segmentation that covers the start of its image's step. Masks have to cover a sizeable region on many "
+    "slices: a mask that misses every sample point of a coarse resolution level, like a thin label on a few slices, can "
+    "keep the algorithm in its first iteration forever (seen with MultiModal.rigid.default), so that the run can "
+    "neither end nor be cancelled and blocks further runs until MITK restarts. Images are cast to the algorithm's pixel "
+    "type where needed. TransformParameters, where an algorithm has them, set the transform the run starts from, as "
+    "ITK parameters of the transform from target to moving space (the inverse direction; rigid: the rotations around "
+    "x, y and z in radians, then the translation in mm). MITK's rigid, affine and translation algorithms then "
+    "initialize center and translation by the image geometries, keeping the rotation, unless PreinitTransform is "
+    "false; with false, the run starts exactly from TransformParameters, rotating around the world origin. One run at "
+    "a time: 409 BUSY while a run is in progress, also one the user started in a view "
+    "or a cancelled one that is still stopping; wait, or ask the user. The job's id is the id of the run's progress task, which GET "
+    "/api/v1/workbench/tasks lists and the user sees as a card. progress is the share of resolution levels times "
+    "iterations done, null if the algorithm tells no maximum; message names level and iteration. A run of a stoppable "
+    "algorithm is cancellable, with DELETE /api/v1/jobs/{id} or by the user on the card; a cancelled run stores nothing. "
+    "After DELETE, the state in the answer counts: a job that had succeeded already stays succeeded. On success the "
+    "job's result is {node: {uid, name, data_type}, registration: as GET /api/v1/registration/registrations/{uid} "
+    "gives it, time_steps: {moving, target}, stop_condition: why the algorithm stopped, or null, casted: whether images "
+    "were cast}. The registration node is added without parent, related to moving and target data, and stores all "
+    "parameter values the run started with. Errors: 400 INVALID_REQUEST (malformed body; moving and target the same node "
+    "at the same time step; with validation_errors [{field, message}] for parameters, masks and a time selected "
+    "twice); 404 NODE_NOT_FOUND, NO_DATA, ALGORITHM_NOT_FOUND; 409 BUSY; 422 UNSUPPORTED_DATA (details.reason wrong_dimension or unsupported_type; also masks for an algorithm without masks), "
+    "NO_DATA_AT_TIME_POINT, REGISTRATION_FAILED (the algorithm cannot be loaded); 503 DATASTORAGE_NOT_AVAILABLE. A "
+    "failing algorithm ends the job as failed, with its message.";
+  runRegistration.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto body = request.GetJsonBody();
+
+    if (!body.is_object())
+      throw RestException(ErrorResponse::InvalidRequest("The body must be a JSON object.", path));
+
+    if (!body.contains("algorithm") || !body["algorithm"].is_string())
+      throw RestException(ErrorResponse::InvalidRequest("\"algorithm\" must be the id of an algorithm.", path));
+
+    RunRequest runRequest;
+    runRequest.m_MovingNode = FindNode(*server, body, "moving", "moving", path);
+    runRequest.m_TargetNode = FindNode(*server, body, "target", "target", path);
+    runRequest.m_MovingMask = GetMaskRequest(*server, body, "moving_mask", path);
+    runRequest.m_TargetMask = GetMaskRequest(*server, body, "target_mask", path);
+    runRequest.m_MovingTimeStep = GetTimeStep(body, "moving_time_step", path);
+    runRequest.m_TargetTimeStep = GetTimeStep(body, "target_time_step", path);
+
+    if (body.contains("timepoint_ms") && !body["timepoint_ms"].is_null())
+    {
+      if (!body["timepoint_ms"].is_number())
+        throw RestException(ErrorResponse::InvalidRequest("\"timepoint_ms\" must be a time point in milliseconds.", path));
+
+      runRequest.m_TimePoint = body["timepoint_ms"].get<mitk::TimePointType>();
+    }
+
+    if (body.contains("name"))
+    {
+      if (!body["name"].is_string() || body["name"].get<std::string>().empty())
+        throw RestException(ErrorResponse::InvalidRequest("\"name\" must be a text that is not empty.", path));
+
+      runRequest.m_Name = body["name"].get<std::string>();
+    }
+
+    auto run = std::make_shared<RegistrationRun>();
+    run->m_Server = server;
+    run->m_Storage = GetDataStorage(*server, path);
+
+    auto& catalog = MAPAlgorithmCatalog::GetInstance();
+    const auto entry = catalog.FindEntry(body["algorithm"].get<std::string>());
+
+    if (!entry.has_value())
+    {
+      Throw("ALGORITHM_NOT_FOUND", "Not Found", "The catalogue has no algorithm " + body["algorithm"].get<std::string>() +
+        ". GET /api/v1/registration/algorithms lists the algorithms.", 404, path);
+    }
+
+    try
+    {
+      runRequest.m_Algorithm = catalog.CreateAlgorithm(*entry);
+    }
+    catch (const mitk::Exception& e)
+    {
+      Throw("REGISTRATION_FAILED", "Unprocessable Entity", "Cannot load the algorithm " + entry->m_Id + ": " + e.GetDescription(), 422, path);
+    }
+
+    run->m_AlgorithmUID = runRequest.m_Algorithm->getUID()->toStr();
+
+    if ((runRequest.m_MovingMask.has_value() || runRequest.m_TargetMask.has_value()) &&
+        !mitk::MaskedAlgorithmHelper::HasMaskedRegistrationAlgorithmInterface(runRequest.m_Algorithm))
+    {
+      ThrowUnsupportedData("The algorithm " + entry->m_Id + " takes no masks.", "", path);
+    }
+
+    if (body.contains("parameters"))
+      SetParameters(*runRequest.m_Algorithm, body["parameters"], path);
+
+    return RestJob::Respond(request, mitk::CallInGuiThread(*server, [&]() { return PrepareRun(runRequest, run, path); }));
+  };
+  routes.push_back(runRegistration);
+
+  RestRoute listRegistrations;
+  listRegistrations.Method = "GET";
+  listRegistrations.Path = RegistrationsPath;
+  listRegistrations.Summary = "List the registrations with their moving and target data";
+  listRegistrations.Description =
+    "Registrations are the nodes holding a MAPRegistrationWrapper. Query parameters, all optional: moving, target, "
+    "involving: a node uid, to list only registrations with that node as moving data, as target data, or as either; "
+    "a node counts also as one of the candidates of an ambiguous relation; limit (default 50, at most 1000) and offset. "
+    "Returns {data: [{uid, name, algorithm, moving, target, direct: {status, model}, inverse: {status, model}}], meta: "
+    "{total_count, returned_count, limit, offset, links}}, the fields as GET /api/v1/registration/registrations/{uid} "
+    "gives them. " + nodeRefDescription + " Never generates a kernel. Errors: 400 INVALID_REQUEST; 404 NODE_NOT_FOUND for "
+    "an unknown filter node; 503 DATASTORAGE_NOT_AVAILABLE.";
+  listRegistrations.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto findFilterNode = [&](const std::string& name) {
+      const auto uid = GetText(request, name);
+      return uid.has_value() ? FindNode(*server, *uid, path) : mitk::DataNode::Pointer();
+    };
+
+    const auto moving = findFilterNode("moving");
+    const auto target = findFilterNode("target");
+    const auto involving = findFilterNode("involving");
+    const auto page = mitk::RestPage::FromRequest(request);
+    const auto storage = GetDataStorage(*server, path);
+
+    std::size_t totalCount = 0;
+    const auto descriptions = mitk::CallInGuiThread(*server, [&]() {
+      std::vector<RegistrationDescription> pageDescriptions;
+      const auto nodes = storage->GetSubset(mitk::MITKRegistrationHelper::RegNodePredicate());
+
+      for (const auto& node : *nodes)
+      {
+        const auto* registration = dynamic_cast<const MAPRegistrationWrapper*>(node->GetData());
+        const auto relations = ResolveRegistrationRelations(*registration, *storage);
+
+        if ((moving.IsNotNull() && !Refers(relations.m_Moving, moving)) ||
+            (target.IsNotNull() && !Refers(relations.m_Target, target)) ||
+            (involving.IsNotNull() && !Refers(relations.m_Moving, involving) && !Refers(relations.m_Target, involving)))
+        {
+          continue;
+        }
+
+        if (totalCount >= page.Offset && pageDescriptions.size() < page.Limit)
+          pageDescriptions.push_back(DescribeRegistration(node, *registration, relations, *server, false));
+
+        ++totalCount;
+      }
+
+      return pageDescriptions;
+    });
+
+    auto data = nlohmann::json::array();
+
+    for (const auto& description : descriptions)
+      data.push_back(description.Complete());
+
+    return RestResponse::FromDataWithMeta(data, page.MakeMeta(request, totalCount));
+  };
+  routes.push_back(listRegistrations);
+
+  RestRoute getRegistration;
+  getRegistration.Method = "GET";
+  getRegistration.Path = RegistrationsPath + "/:uid";
+  getRegistration.Summary = "Describe a registration: algorithm, moving and target data, and what each mapping direction is";
+  getRegistration.Description =
+    "Path parameter: the uid of a registration node. Never generates a kernel. Returns {data: {uid, name, "
+    "registration_uid, algorithm, dimensions: {moving, target}, moving, target, direct, inverse, parameters, tags}}. "
+    "algorithm: {id, name, build_tag, location} from the algorithm UID the registration stores, location only if the "
+    "catalogue has the id; registrations made in the Registration Manipulator have id org.mitk::manual_registration; "
+    "null if unknown. moving, target: the data the registration relates, as NodeRef. " + nodeRefDescription + " " +
+    kernelDescription + " parameters: the parameter values the run started with, in the property JSON of node "
+    "properties, null if the registration stores none (made before MITK stored them, or not computed by an algorithm). "
+    "tags: MatchPoint's registration tags. Errors: 404 NODE_NOT_FOUND, REGISTRATION_NOT_FOUND (the node holds no "
+    "registration); 503 DATASTORAGE_NOT_AVAILABLE.";
+  getRegistration.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto& uid = request.PathParams.at("uid");
+    const auto node = FindNode(*server, uid, path);
+    const auto storage = GetDataStorage(*server, path);
+
+    const auto description = mitk::CallInGuiThread(*server, [&]() {
+      const auto* registration = GetRegistration(node, uid, path);
+      return DescribeRegistration(node, *registration, ResolveRegistrationRelations(*registration, *storage), *server, true);
+    });
+
+    return RestResponse::FromData(description.Complete());
+  };
+  routes.push_back(getRegistration);
+
+  RestRoute precompute;
+  precompute.Method = "POST";
+  precompute.Path = RegistrationsPath + "/:uid/precompute";
+  precompute.Summary = "Generate a mapping direction of a registration that is computed on first use, like the inversion of a deformation field";
+  precompute.Description =
+    "Path parameter: the uid of a registration node. Body: {direction: direct or inverse}. MatchPoint computes the "
+    "direction an algorithm did not compute: rigid and affine registrations get both at once, deformation fields are "
+    "inverted on first use, which can take minutes. Requests that need a lazy direction answer 409 "
+    "KERNEL_NOT_AVAILABLE instead of waiting; this endpoint generates it as a job: query parameter wait (seconds, at "
+    "most 120) waits for it. The job is not cancellable; its id is the id of its progress task. Its result is "
+    "{registration: as GET /api/v1/registration/registrations/{uid} gives it}, with the direction available. A "
+    "direction that is available already gives a job that has ended. Errors: 400 INVALID_REQUEST; 404 NODE_NOT_FOUND, "
+    "REGISTRATION_NOT_FOUND; 409 KERNEL_NOT_AVAILABLE if the direction is missing, so that there is nothing to "
+    "generate it from; 422 UNSUPPORTED_DATA (wrong_dimension) for a registration that is not 3D; 503 "
+    "DATASTORAGE_NOT_AVAILABLE.";
+  precompute.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto& uid = request.PathParams.at("uid");
+    const auto body = request.GetJsonBody();
+
+    const auto direction = body.is_object() && body.contains("direction") && body["direction"].is_string()
+      ? body["direction"].get<std::string>()
+      : std::string();
+
+    if ("direct" != direction && "inverse" != direction)
+      throw RestException(ErrorResponse::InvalidRequest("\"direction\" must be direct or inverse.", path));
+
+    const bool direct = "direct" == direction;
+    const auto node = FindNode(*server, uid, path);
+    const auto storage = GetDataStorage(*server, path);
+
+    struct Target
+    {
+      MAPRegistrationWrapper::Pointer m_Registration;
+      std::optional<RegistrationDescription> m_Available;
+    };
+
+    const auto target = mitk::CallInGuiThread(*server, [&]() {
+      auto* registration = GetRegistration(node, uid, path);
+
+      if (nullptr == Get3DRegistration(*registration))
+        ThrowUnsupportedData("Only directions of 3D registrations can be generated.", "wrong_dimension", path);
+
+      const auto status = direct ? registration->GetDirectKernelStatus() : registration->GetInverseKernelStatus();
+
+      if (KernelStatus::Missing == status)
+      {
+        auto error = ErrorResponse::Create("KERNEL_NOT_AVAILABLE", "Conflict",
+          "The registration has no " + direction + " kernel, and nothing to generate one from.", 409, path);
+        error["error"]["details"] = { { "direction", direction }, { "status", ToJson(status) }, { "precompute", nullptr } };
+        throw RestException(error);
+      }
+
+      Target result{ registration, std::nullopt };
+
+      if (KernelStatus::Available == status)
+        result.m_Available = DescribeRegistration(node, *registration, ResolveRegistrationRelations(*registration, *storage), *server, true);
+
+      return result;
+    });
+
+    const auto description = "Precompute the " + direction + " mapping of '" + node->GetName() + "'";
+
+    if (target.m_Available.has_value())
+    {
+      auto job = server->CreateJob(description);
+      job->Succeed({ { "registration", target.m_Available->Complete() } });
+      return RestJob::Respond(request, job);
+    }
+
+    auto task = std::make_shared<mitk::ProgressTask>(description);
+    auto job = server->CreateJob(description, task->GetId());
+
+    QThreadPool::globalInstance()->start([server, job, task = std::move(task), registration = target.m_Registration, node, storage, direct]() {
+      try
+      {
+        {
+          // Generating only reads the kernels, as a mapping does; whoever replaces them has to wait.
+          std::shared_lock<std::shared_mutex> lock(registration->GetUseLock());
+
+          if (direct)
+            registration->PrecomputeDirectMapping();
+          else
+            registration->PrecomputeInverseMapping();
+        }
+
+        task->Finish();
+
+        const auto generated = mitk::CallInGuiThread(*server, [&]() {
+          return DescribeRegistration(node, *registration, ResolveRegistrationRelations(*registration, *storage), *server, true);
+        });
+
+        job->Succeed({ { "registration", generated.Complete() } });
+      }
+      catch (const mitk::Exception& e)
+      {
+        job->Fail(e.GetDescription());
+      }
+      catch (const std::exception& e)
+      {
+        job->Fail(e.what());
+      }
+
+      task->Finish();
+    });
+
+    return RestJob::Respond(request, job);
+  };
+  routes.push_back(precompute);
 
   return routes;
 }

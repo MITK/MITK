@@ -21,16 +21,25 @@ the network; see \ref org_mitk_views_longitrack_Settings.
 
 Load the images of all timepoints: 3D images with one time step each.
 
-- In the LongiTrack view, choose <i>New case...</i> in the case box and select
-  the images of all timepoints. The selection offers only images a case can
-  take. When every image has a DICOM Study Date, the case orders them by it;
-  the first one is the baseline.
-- Until you prompt the first lesion, you can still reorder the timepoints
-  with <i>Up</i> and <i>Down</i>; the tracking display follows.
-- <i>Append timepoint...</i> adds a newly arrived scan as the new last
-  timepoint at any time.
+- In the LongiTrack view, click <i>New case</i>, the first button beside the
+  case selector, and select the images of all timepoints. The selection
+  offers only images a case can take. When every image has a date, the case
+  orders them by it; the first one is the baseline.
+- A timepoint's date is its DICOM Study Date, or, where that is empty, its
+  Series, Acquisition or Content Date. A timepoint without any is named after
+  its image.
+- Below the selector, a line sums the case up: the number of timepoints, the
+  first and the last, and the number of lesions. Above it stand the patient's
+  name and ID, each only if every timepoint's image has it and all agree.
+- <i>Timepoints...</i> lists the timepoints in chain order. Until you prompt
+  the first lesion, <i>Up</i> and <i>Down</i> there still reorder them; the
+  tracking display follows. <i>Append timepoint...</i> adds a newly arrived
+  scan as the new last timepoint at any time.
 
-Several cases can be in the data storage; the case box chooses the active one.
+Several cases can be in the data storage; the case selector chooses the
+active one. Clearing the selection closes the active case. Before another
+case becomes active, or the active one closes, LongiTrack asks to save
+unsaved changes; Cancel keeps the case.
 
 \section org_mitk_views_longitrack_Saving Saving and opening a case
 
@@ -47,13 +56,13 @@ it is not saved yet.
   save before another case becomes active, and, while the LongiTrack view is
   open, when the Workbench closes.
 - <i>Discard</i> in that question removes the case from the Data Manager: its
-  segmentations and task list, and the images if <i>Open case...</i> loaded
-  them. Images you picked for <i>New case...</i> stay. A saved case can be
+  segmentations and task list, and the images if <i>Open case</i> loaded
+  them. Images you picked for <i>New case</i> stay. A saved case can be
   opened again from its working directory, as last saved. When the
   Workbench closes, Discard only closes without saving.
-- <i>Open case...</i> in the case box opens a <tt>case.json</tt> with its
-  images and segmentations. New lesions are numbered after the highest
-  lesion number in the case.
+- <i>Open case</i>, the second button beside the case selector, opens a
+  <tt>case.json</tt> with its images and segmentations. New lesions are
+  numbered after the highest lesion number in the case.
 - <i>Save Project</i> stores a case that has a working directory, too;
   reopening the project offers the case again. Save the case when LongiTrack
   asks: if you decline and save only the project, the working directory
@@ -73,8 +82,12 @@ without transfer function gets the one the Volume Visualization view would
 start it with; change it there.
 
 - The crosshair is linked within a column only, because each column shows
-  another timepoint. Zoom is linked between the same windows of both
-  columns.
+  another timepoint.
+- Zoom is shared by all four 2D windows: zooming one zooms the other window
+  of its column and both windows of the other timepoint. They then show the
+  same height in millimetres, so the smaller sagittal windows show a lesion
+  smaller than the axial ones. The two 3D windows share their zoom, too.
+- Panning is each window's own.
 - The layout is locked, so it cannot be changed by accident. Its preferences
   are on the <i>LongiTrack > Tracking Display</i> page.
 - Selecting a lesion in the table puts each column's crosshair on that
@@ -88,14 +101,34 @@ start it with; change it there.
   only if the scans share a frame, as scans of one scanner without
   repositioning do. Otherwise the column stays where it is.
 - While the tracking display is closed or behind another display, the view
-  covers its pair, phase and lesion controls; the button on the cover opens
-  the display or brings it to the front.
+  covers its pair and lesion controls; the button on the cover opens the
+  display or brings it to the front.
 
 \section org_mitk_views_longitrack_Pairs Working pair by pair
 
 The chain is worked as pairs: TP1 -> TP2, TP2 -> TP3, and so on. Choose the
-pair with the arrows or the pair box. The phase line shows where the pair's
-work stands:
+pair with the arrows or the pair box. Each entry of the pair box names the
+timepoints with their dates, "TP1 2024-03-12 -> TP2 2024-09-01", and says
+where its pair stands:
+- "3 open": three lesions have a next step in the pair;
+- "2 pending": nothing is open, but two lesions wait for their start to be
+  verified in the previous pair;
+- "done": every lesion of the pair is complete;
+- no state: the pair has no lesions to track yet.
+
+The entry's tooltip counts the pair's verified, segmented, stale and pending
+lesions. While other pairs have work left, a line below the pair box says in
+how many, and <i>Go to earliest</i> switches to the first of them: a later
+pair's start waits for the earlier pair's decision on its follow-up.
+
+The pair's work runs in the steps below. The button of the pair's next step
+is bold: <i>Prompt mode</i>, <i>Propagate</i> or <i>Segment</i>. While
+lesions wait to be verified or reviewed, none is: the lesion table, its
+<i>Next</i> column and the plate in the display lead through them.
+Below <i>Propagate</i> and <i>Segment</i> stands how many lesions they would
+work on. A green check replaces the number once the pair is past the step:
+every lesion has its follow-up point, or every mask is current. While the
+buttons are disabled, their tooltip says why.
 
 1. <b>Prompt.</b> Switch on <i>Prompt mode</i> and click each new lesion in
    the baseline's axial or sagittal window. Like a segmentation tool, the
@@ -144,9 +177,12 @@ point on the baseline (BL) and on the follow-up (FU), and what is next.
   and the cell shows the volumes, "baseline -> follow-up ml" with the change.
   An asterisk marks a volume whose mask was edited by hand.
 
-<i>Accept</i>, <i>Absent</i> and <i>Not assessable</i> are buttons; the other
-actions are in <i>More</i> and in the table's context menu. Both list only
-what is possible for the lesion.
+<i>Accept</i>, <i>Absent</i> and <i>Not assessable</i> are buttons, the last
+one labelled <i>N/A</i>; the other actions are in <i>More</i> and in the
+table's context menu. Both list only
+what is possible for the lesion. The decisions carry the glyph of the state
+they lead to, on the buttons and in the menus; <i>Re-propagate</i> carries
+the plain circle of the new proposal.
 
 A lesion whose entry on the pair's baseline is not verified yet is pending:
 verify it in the previous pair first. Lesions without work in the pair are
@@ -154,8 +190,8 @@ listed greyed at the end of the table, and Next says why.
 
 Prompting, verifying, correcting, reviewing and saving work without a backend.
 When the pair has work for Propagate or Segment and no backend is connected,
-the phase group says so above those buttons and offers <i>Connect</i>; the
-hint line says so, too, when the selected lesion's next step needs the
+a warning above those buttons says so; <i>Connect</i> is in the backend box.
+The hint line says so, too, when the selected lesion's next step needs the
 backend.
 
 \section org_mitk_views_longitrack_Plate Deciding in the display
@@ -169,8 +205,10 @@ table draws it.
   the follow-up, or the baseline after an Unlock of the start.
 - Where the full plate does not fit, a compact one shows only the glyphs and
   keys; their tooltips name the decisions.
-- Without a point of its own, the plate stands where the column looks for
-  the lesion, or in the window's corner.
+- Without a point of its own, for a lesion without proposal, the plate
+  stands in the window's top-left corner and stays there on every slice
+  while you search. It offers Absent and Not assessable. Once you Shift+click
+  the lesion, the plate moves beside the point and offers Accept, too.
 - When the point is on another slice or outside the view, a small note says
   how far away it is; a click on it returns.
 - While you drag in the window, the plate steps aside. While you hold Shift,
@@ -258,8 +296,8 @@ the display or brings it to the front.
   The last column gives the change since the lesion's first value; "(open)"
   marks it while work is left.
 - The <b>chart</b> plots each lesion's volume, or its change since the first
-  value, over the study dates, or over the timepoints if an image has no
-  Study Date. Filled points are values; Absent is a point at 0; Not
+  value, over the timepoints' dates, or over the timepoints if an image has
+  no date. Filled points are values; Absent is a point at 0; Not
   assessable breaks the curve; a hollow point on a dashed line marks open
   work and repeats the last value.
 - Selecting a lesion in the table, or clicking a point of its curve, focuses
@@ -331,7 +369,7 @@ it.
   Image Navigator, move every window of the tracking display to the same
   point, although its columns show different timepoints.
 - A <tt>case.json</tt> opened through <i>File > Open</i> is not taken up by
-  LongiTrack; use <i>Open case...</i> in the LongiTrack view.
+  LongiTrack; use <i>Open case</i> in the LongiTrack view.
 - Do not export LongiTrack segmentations as DICOM SEG yet. Lesions without
   voxels (Absent, Not assessable, not segmented yet) are dropped by the
   binary encoding, which renumbers the other lesions, and make the labelmap

@@ -8,6 +8,7 @@ set(INTERNAL_CPP_FILES
   QmitkLongiTrackExplorationView.cpp
   QmitkLongiTrackMockBackend.cpp
   QmitkLongiTrackPreferencePage.cpp
+  QmitkLongiTrackTimepointsDialog.cpp
   QmitkLongiTrackView.cpp
 )
 
@@ -16,6 +17,7 @@ set(MOC_H_FILES
   src/internal/QmitkLongiTrackActiveCase.h
   src/internal/QmitkLongiTrackExplorationView.h
   src/internal/QmitkLongiTrackPreferencePage.h
+  src/internal/QmitkLongiTrackTimepointsDialog.h
   src/internal/QmitkLongiTrackView.h
 )
 
@@ -23,6 +25,10 @@ set(CACHED_RESOURCE_FILES
   plugin.xml
   resources/LongiTrackExploration.json
   resources/LongiTrackTracking.json
+)
+
+set(QRC_FILES
+  resources/LongiTrack.qrc
 )
 
 foreach(file ${SRC_CPP_FILES})

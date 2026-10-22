@@ -18,7 +18,11 @@ found in the LICENSE file.
 #include <berryIPartListener.h>
 #include <berryIWorkbenchListener.h>
 
+#include <QmitkAbstractNodeSelectionWidget.h>
+
 #include <mitkLongiTrackPairOverview.h>
+
+#include <QColor>
 
 #include <map>
 #include <memory>
@@ -26,12 +30,12 @@ found in the LICENSE file.
 
 class QComboBox;
 class QLabel;
-class QListWidget;
 class QMenu;
 class QmitkButtonOverlayWidget;
 class QmitkInfoCard;
 class QmitkLongiTrackActiveCase;
 class QmitkLongiTrackDecisionPlates;
+class QmitkSingleNodeSelectionWidget;
 class QProgressBar;
 class QPushButton;
 class QShortcut;
@@ -70,27 +74,30 @@ public:
   /** \brief Opens the tracking display, or brings it to the front, if a case is active. */
   void ShowTrackingDisplay();
 
-protected:
-  void NodeAdded(const mitk::DataNode* node) override;
-  void NodeRemoved(const mitk::DataNode* node) override;
-
 private:
   QWidget* CreateCaseGroup();
   QWidget* CreateBackendGroup();
   QWidget* CreatePairGroup();
-  QWidget* CreatePhaseGroup();
   QWidget* CreateLesionGroup();
   void CreateShortcuts();
 
   void OnCaseChanged();
   void Refresh();
+
+  /** \brief Shows the active case in the case selector. */
   void RefreshCases();
-  void RefreshTimepoints();
+
+  void RefreshCaseProfile();
   void RefreshBackend();
   void RefreshPair();
-  void RefreshPhase();
+
+  /** \brief Prompt mode, Propagate and Segment: their counts, why they are disabled, and which one is next. */
+  void RefreshPairSteps();
   void RefreshLesions();
   void RefreshActions();
+
+  /** \brief Paints the glyph icons of the decision and step buttons again when the theme's text colour changed. */
+  void RefreshGlyphIcons();
   void ShowTaskListOverlay(bool show);
   void RefreshDisplayOverlay();
   void OnTrackingDisplayChanged();
@@ -101,7 +108,10 @@ private:
   /** \brief Jumps the column of the timepoint back to the focused lesion's point. */
   void ReturnToDecisionPoint(std::size_t timepoint);
 
-  void OnCaseSelected(int index);
+  void OnCaseSelectionChanged(QmitkAbstractNodeSelectionWidget::NodeList nodes);
+
+  /** \brief Makes the case of the task-list node active, or closes the active case for none, after asking to save. */
+  void SelectCase(mitk::DataNode* node);
   void OnNewCase();
   void OnOpenCase();
   void RefreshSaveState();
@@ -121,8 +131,9 @@ private:
 
   /** \brief Closes the active case and removes the nodes that exist for it alone. */
   void DiscardCase();
-  void OnMoveTimepoint(int delta);
-  void OnAppendTimepoint();
+  void OnShowTimepoints();
+  void OnMoveTimepoint(std::size_t timepoint, int delta);
+  void OnAppendTimepoint(QWidget* dialogParent);
 
   /** \brief Connects the backend. Quietly, a failure shows in the backend's status line only. */
   void Connect(bool quietly);
@@ -161,7 +172,6 @@ private:
   QmitkLongiTrackActiveCase* m_ActiveCase;
   QWidget* m_Parent = nullptr;
   bool m_Refreshing = false;
-  std::vector<mitk::DataNode*> m_CaseNodes;
   std::vector<mitk::LongiTrack::LesionRow> m_Rows;
   std::vector<QMetaObject::Connection> m_CaseConnections;
 
@@ -174,15 +184,15 @@ private:
   /** The tracking display is open and not hidden behind another editor. */
   bool m_DisplayShown = false;
 
-  QComboBox* m_CaseCombo = nullptr;
+  QmitkSingleNodeSelectionWidget* m_CaseSelector = nullptr;
+  QToolButton* m_NewCaseButton = nullptr;
+  QToolButton* m_OpenCaseButton = nullptr;
+  QLabel* m_CaseProfile = nullptr;
+  QPushButton* m_TimepointsButton = nullptr;
   QmitkInfoCard* m_WorkingDirectoryPlate = nullptr;
   QPushButton* m_ChooseDirectoryButton = nullptr;
   QLabel* m_WorkingDirectoryLabel = nullptr;
   QPushButton* m_SaveCaseButton = nullptr;
-  QListWidget* m_Timepoints = nullptr;
-  QPushButton* m_TimepointUp = nullptr;
-  QPushButton* m_TimepointDown = nullptr;
-  QPushButton* m_AppendTimepoint = nullptr;
 
   QLabel* m_BackendStatus = nullptr;
   QPushButton* m_ConnectButton = nullptr;
@@ -197,19 +207,25 @@ private:
   QToolButton* m_PreviousPair = nullptr;
   QToolButton* m_NextPair = nullptr;
   QComboBox* m_PairCombo = nullptr;
-  QLabel* m_PairProgress = nullptr;
+  QWidget* m_OtherPairsRow = nullptr;
+  QLabel* m_OtherPairsLabel = nullptr;
+  QPushButton* m_EarliestPairButton = nullptr;
+  std::size_t m_EarliestOpenPair = 0;
 
-  QLabel* m_PhaseSteps = nullptr;
   QmitkInfoCard* m_NotConnectedPlate = nullptr;
-  QPushButton* m_PhaseConnectButton = nullptr;
   QPushButton* m_PromptMode = nullptr;
   QPushButton* m_Propagate = nullptr;
   QPushButton* m_Segment = nullptr;
+  QLabel* m_PropagateStatus = nullptr;
+  QLabel* m_SegmentStatus = nullptr;
 
   QTableWidget* m_LesionTable = nullptr;
   std::map<mitk::LongiTrack::LesionAction, QPushButton*> m_ActionButtons;
   QToolButton* m_MoreButton = nullptr;
   QLabel* m_Hint = nullptr;
+
+  /** The colour the buttons' glyph icons are painted in. */
+  QColor m_GlyphInk;
 
   QShortcut* m_EscapeShortcut = nullptr;
 };

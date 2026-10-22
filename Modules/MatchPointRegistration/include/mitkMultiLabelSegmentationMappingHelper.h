@@ -76,6 +76,23 @@ namespace mitk
       bool throwOnOutOfInputAreaError = false, const ResultGeometryType* resultGeometry = nullptr,
       bool throwOnMappingError = true, const MultiLabelSegmentation::LabelValueType& errorValue = 0);
 
+    /**
+     * \brief Refines the geometry of a multi-label segmentation by the registration instead of
+     *        resampling it, as ImageMappingHelper::refineGeometry() does for images.
+     *
+     * The result is a copy of the input whose geometry, and that of each of its group images,
+     * is composed with the direct kernel of the registration in every time step. Labels and
+     * voxels stay as they are.
+     *
+     * \param[in] input The segmentation whose geometry should be refined.
+     * \param[in] registration The registration to apply.
+     * \return The copy with the refined geometry.
+     * \throw mitk::Exception if a pointer is nullptr or the direct kernel of the registration
+     *        cannot be decomposed into a matrix and an offset (see ImageMappingHelper::canRefineGeometry()).
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT MultiLabelSegmentation::Pointer refineGeometry(const MultiLabelSegmentation* input,
+      const RegistrationType* registration);
+
   }
 
 }

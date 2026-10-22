@@ -48,14 +48,18 @@ mitk::BaseData::Pointer mitk::DataMappingHelper::Map(const BaseData* input,
   if (nullptr == registration)
     mitkThrow() << "Cannot map data. Registration is null.";
 
+  // Refuses exactly the inputs GetDataMappingUse() refuses, with its exceptions.
+  GetDataMappingUse(*input, settings.m_RefineGeometry);
+
   const auto* inputImage = dynamic_cast<const Image*>(input);
+  const auto* inputSegmentation = dynamic_cast<const MultiLabelSegmentation*>(input);
 
   if (settings.m_RefineGeometry)
   {
-    if (nullptr == inputImage)
-      mitkThrow() << "Cannot refine the geometry of " << input->GetNameOfClass() << " data. Only images are supported.";
+    if (nullptr != inputImage)
+      return ImageMappingHelper::refineGeometry(inputImage, registration, true).GetPointer();
 
-    return ImageMappingHelper::refineGeometry(inputImage, registration, true).GetPointer();
+    return MultiLabelSegmentationMappingHelper::refineGeometry(inputSegmentation, registration).GetPointer();
   }
 
   if (nullptr != inputImage)
@@ -70,7 +74,7 @@ mitk::BaseData::Pointer mitk::DataMappingHelper::Map(const BaseData* input,
                                    settings.m_Interpolator).GetPointer();
   }
 
-  if (const auto* inputSegmentation = dynamic_cast<const MultiLabelSegmentation*>(input); nullptr != inputSegmentation)
+  if (nullptr != inputSegmentation)
   {
     return MultiLabelSegmentationMappingHelper::map(inputSegmentation,
                                                     registration,
@@ -80,18 +84,46 @@ mitk::BaseData::Pointer mitk::DataMappingHelper::Map(const BaseData* input,
                                                     settings.m_ErrorValue).GetPointer();
   }
 
-  if (const auto* inputPointSet = dynamic_cast<const PointSet*>(input); nullptr != inputPointSet)
-  {
-    PointSet::PointDataType errorValue;
-    errorValue.id = -1;
-    errorValue.pointSpec = PTUNDEFINED;
-    errorValue.selected = false;
+  PointSet::PointDataType errorValue;
+  errorValue.id = -1;
+  errorValue.pointSpec = PTUNDEFINED;
+  errorValue.selected = false;
 
-    return PointSetMappingHelper::map(inputPointSet, registration, TIMESTEP_INVALID, false, errorValue).GetPointer();
+  return PointSetMappingHelper::map(static_cast<const PointSet*>(input), registration, TIMESTEP_INVALID, false, errorValue).GetPointer();
+}
+
+mitk::DataMappingUse mitk::DataMappingHelper::GetDataMappingUse(const BaseData& input, bool refineGeometry)
+{
+  const bool isImage = nullptr != dynamic_cast<const Image*>(&input);
+  const bool isSegmentation = nullptr != dynamic_cast<const MultiLabelSegmentation*>(&input);
+  const bool isPointSet = nullptr != dynamic_cast<const PointSet*>(&input);
+
+  if (!isImage && !isSegmentation && !isPointSet)
+  {
+    mitkThrowException(UnmappableDataException) << "Cannot map " << input.GetNameOfClass()
+                                                << " data. Only images, segmentations and point sets are supported.";
   }
 
-  mitkThrow() << "Cannot map " << input->GetNameOfClass()
-              << " data. Only images, segmentations and point sets are supported.";
+  if (refineGeometry && isPointSet)
+  {
+    mitkThrowException(UnrefinableDataException) << "Cannot refine the geometry of " << input.GetNameOfClass()
+                                                 << " data. Only images and segmentations are supported.";
+  }
+
+  DataMappingUse use;
+
+  if (refineGeometry || isPointSet)
+  {
+    use.m_Direction = MappingDirection::Direct;
+    return use;
+  }
+
+  use.m_Direction = MappingDirection::Inverse;
+  use.m_ReferenceGeometry = true;
+  use.m_Interpolator = isImage;
+  use.m_PaddingValue = isImage;
+  use.m_ErrorValue = true;
+  return use;
 }
 
 mitk::DataMappingSettings mitk::DataMappingHelper::GetDefaultSettings(const BaseData* input)

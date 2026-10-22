@@ -14,10 +14,12 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 
 #include <mitkDataMappingHelper.h>
+#include <mitkImagePixelReadAccessor.h>
 #include <mitkImagePixelWriteAccessor.h>
 #include <mitkLabelSetImage.h>
 #include <mitkMAPAlgorithmHelper.h>
 #include <mitkPointSet.h>
+#include <mitkRigidRegistrationHelper.h>
 #include <mitkStandaloneDataStorage.h>
 #include <mitkSurface.h>
 
@@ -39,6 +41,12 @@ class mitkDataMappingHelperTestSuite : public mitk::TestFixture
   MITK_TEST(Map_PointSet);
   MITK_TEST(Map_UnsupportedData);
   MITK_TEST(Map_RefineGeometryOfPointSet);
+  MITK_TEST(Map_RefineGeometryOfSegmentation);
+  MITK_TEST(GetDataMappingUse_ResampleImage);
+  MITK_TEST(GetDataMappingUse_ResampleSegmentation);
+  MITK_TEST(GetDataMappingUse_RefineReadsTheDirectKernelOnly);
+  MITK_TEST(GetDataMappingUse_PointSet);
+  MITK_TEST(GetDataMappingUse_UnmappableData);
   CPPUNIT_TEST_SUITE_END();
 
   static mitk::Image::Pointer CreateImage()
@@ -52,6 +60,27 @@ class mitkDataMappingHelperTestSuite : public mitk::TestFixture
     std::fill(data, data + 64, static_cast<unsigned char>(7));
 
     return image;
+  }
+
+  /** A segmentation of CreateImage()'s geometry with label 3 at index (1, 2, 3) only. */
+  static mitk::MultiLabelSegmentation::Pointer CreateSegmentation()
+  {
+    using LabelValueType = mitk::MultiLabelSegmentation::LabelValueType;
+
+    auto labelImage = mitk::Image::New();
+    unsigned int dimensions[3] = { 4, 4, 4 };
+    labelImage->Initialize(mitk::MakeScalarPixelType<LabelValueType>(), 3, dimensions);
+
+    {
+      mitk::ImagePixelWriteAccessor<LabelValueType, 3> accessor(labelImage);
+      auto* data = accessor.GetData();
+      std::fill(data, data + 64, static_cast<LabelValueType>(0));
+      accessor.SetPixelByIndex({ { 1, 2, 3 } }, static_cast<LabelValueType>(3));
+    }
+
+    auto segmentation = mitk::MultiLabelSegmentation::New();
+    segmentation->InitializeByLabeledImage(labelImage);
+    return segmentation;
   }
 
   static mitk::DataNode::Pointer CreateNode(const std::string& name, mitk::BaseData* data)
@@ -193,7 +222,7 @@ public:
 
     CPPUNIT_ASSERT_THROW(mitk::DataMappingHelper::Map(mitk::Surface::New(), registration->GetRegistration(), nullptr,
                                                       mitk::DataMappingSettings()),
-                         mitk::Exception);
+                         mitk::UnmappableDataException);
   }
 
   void Map_RefineGeometryOfPointSet()
@@ -203,7 +232,103 @@ public:
     settings.m_RefineGeometry = true;
 
     CPPUNIT_ASSERT_THROW(mitk::DataMappingHelper::Map(mitk::PointSet::New(), registration->GetRegistration(), nullptr, settings),
-                         mitk::Exception);
+                         mitk::UnrefinableDataException);
+  }
+
+  void Map_RefineGeometryOfSegmentation()
+  {
+    using LabelValueType = mitk::MultiLabelSegmentation::LabelValueType;
+
+    const auto segmentation = CreateSegmentation();
+    const auto inputGeometry = segmentation->GetGeometry()->Clone();
+
+    mitk::RigidTransformParameters parameters;
+    mitk::FillVector3D(parameters.m_Translation, 10.0, -5.0, 2.5);
+    const auto registration = mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters);
+
+    mitk::DataMappingSettings settings;
+    settings.m_RefineGeometry = true;
+    const auto result = mitk::DataMappingHelper::Map(segmentation, registration.GetPointer(), nullptr, settings);
+
+    const auto* refined = dynamic_cast<const mitk::MultiLabelSegmentation*>(result.GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("Refining a segmentation gives a segmentation", nullptr != refined);
+    CPPUNIT_ASSERT_MESSAGE("Refining copies the segmentation", refined != segmentation.GetPointer());
+
+    CPPUNIT_ASSERT_MESSAGE("The input keeps its geometry",
+      mitk::Equal(*inputGeometry, *segmentation->GetGeometry(), mitk::eps, mitk::eps, true));
+    CPPUNIT_ASSERT_MESSAGE("The direct kernel moves the geometry once",
+      mitk::Equal(inputGeometry->GetOrigin() + parameters.m_Translation, refined->GetGeometry()->GetOrigin()));
+    CPPUNIT_ASSERT(mitk::Equal(inputGeometry->GetSpacing(), refined->GetGeometry()->GetSpacing()));
+
+    CPPUNIT_ASSERT_EQUAL(segmentation->GetNumberOfGroups(), refined->GetNumberOfGroups());
+    for (mitk::MultiLabelSegmentation::GroupIndexType groupID = 0; groupID < refined->GetNumberOfGroups(); ++groupID)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Group images have the geometry of their segmentation",
+        mitk::Equal(*refined->GetGeometry(), *refined->GetGroupImage(groupID)->GetGeometry(), mitk::eps, mitk::eps, true));
+    }
+
+    CPPUNIT_ASSERT(refined->ExistLabel(3));
+    mitk::ImagePixelReadAccessor<LabelValueType, 3> accessor(refined->GetGroupImage(0));
+    CPPUNIT_ASSERT_EQUAL(static_cast<LabelValueType>(3), accessor.GetPixelByIndex({ { 1, 2, 3 } }));
+    CPPUNIT_ASSERT_EQUAL(static_cast<LabelValueType>(0), accessor.GetPixelByIndex({ { 0, 0, 0 } }));
+  }
+
+  void GetDataMappingUse_ResampleImage()
+  {
+    const auto use = mitk::DataMappingHelper::GetDataMappingUse(*CreateImage(), false);
+
+    CPPUNIT_ASSERT(mitk::MappingDirection::Inverse == use.m_Direction);
+    CPPUNIT_ASSERT(use.m_ReferenceGeometry);
+    CPPUNIT_ASSERT(use.m_Interpolator);
+    CPPUNIT_ASSERT(use.m_PaddingValue);
+    CPPUNIT_ASSERT(use.m_ErrorValue);
+  }
+
+  void GetDataMappingUse_ResampleSegmentation()
+  {
+    const auto use = mitk::DataMappingHelper::GetDataMappingUse(*CreateSegmentation(), false);
+
+    CPPUNIT_ASSERT(mitk::MappingDirection::Inverse == use.m_Direction);
+    CPPUNIT_ASSERT(use.m_ReferenceGeometry);
+    CPPUNIT_ASSERT_MESSAGE("Labels are not interpolated", !use.m_Interpolator);
+    CPPUNIT_ASSERT_MESSAGE("The segmentation helper has no padding value", !use.m_PaddingValue);
+    CPPUNIT_ASSERT(use.m_ErrorValue);
+  }
+
+  void GetDataMappingUse_RefineReadsTheDirectKernelOnly()
+  {
+    for (const mitk::BaseData::Pointer& input : { mitk::BaseData::Pointer(CreateImage()), mitk::BaseData::Pointer(CreateSegmentation()) })
+    {
+      const auto use = mitk::DataMappingHelper::GetDataMappingUse(*input, true);
+
+      CPPUNIT_ASSERT(mitk::MappingDirection::Direct == use.m_Direction);
+      CPPUNIT_ASSERT(!use.m_ReferenceGeometry);
+      CPPUNIT_ASSERT(!use.m_Interpolator);
+      CPPUNIT_ASSERT(!use.m_PaddingValue);
+      CPPUNIT_ASSERT(!use.m_ErrorValue);
+    }
+  }
+
+  void GetDataMappingUse_PointSet()
+  {
+    const auto pointSet = mitk::PointSet::New();
+    const auto use = mitk::DataMappingHelper::GetDataMappingUse(*pointSet, false);
+
+    CPPUNIT_ASSERT(mitk::MappingDirection::Direct == use.m_Direction);
+    CPPUNIT_ASSERT(!use.m_ReferenceGeometry);
+    CPPUNIT_ASSERT(!use.m_Interpolator);
+    CPPUNIT_ASSERT(!use.m_PaddingValue);
+    CPPUNIT_ASSERT(!use.m_ErrorValue);
+
+    CPPUNIT_ASSERT_THROW(mitk::DataMappingHelper::GetDataMappingUse(*pointSet, true), mitk::UnrefinableDataException);
+  }
+
+  void GetDataMappingUse_UnmappableData()
+  {
+    const auto surface = mitk::Surface::New();
+
+    CPPUNIT_ASSERT_THROW(mitk::DataMappingHelper::GetDataMappingUse(*surface, false), mitk::UnmappableDataException);
+    CPPUNIT_ASSERT_THROW(mitk::DataMappingHelper::GetDataMappingUse(*surface, true), mitk::UnmappableDataException);
   }
 };
 

@@ -15,6 +15,7 @@ found in the LICENSE file.
 
 #include <mitkBaseData.h>
 #include <mitkDataStorage.h>
+#include <mitkExceptionMacro.h>
 #include <mitkImageMappingHelper.h>
 
 #include <mapRegistrationBase.h>
@@ -35,7 +36,7 @@ namespace mitk
    */
   struct MITKMATCHPOINTREGISTRATION_EXPORT DataMappingSettings
   {
-    /** \brief Only refine the geometry of the input instead of resampling it (images only). */
+    /** \brief Only refine the geometry of the input instead of resampling it (images and segmentations). */
     bool m_RefineGeometry = false;
 
     /** \brief Fill result pixels outside the input with m_PaddingValue; otherwise mapping fails there. */
@@ -54,6 +55,42 @@ namespace mitk
     ImageMappingInterpolator::Type m_Interpolator = ImageMappingInterpolator::Linear;
   };
 
+  /** \brief A direction in which a registration maps. */
+  enum class MappingDirection
+  {
+    Direct, /**< \brief Moving to target space, by the direct kernel. */
+    Inverse /**< \brief Target to moving space, by the inverse kernel. */
+  };
+
+  /** \brief What DataMappingHelper::Map() reads and uses when it maps an input. */
+  struct MITKMATCHPOINTREGISTRATION_EXPORT DataMappingUse
+  {
+    /** \brief The kernel of the registration the mapping reads. */
+    MappingDirection m_Direction = MappingDirection::Inverse;
+    /** \brief Whether the reference geometry gives the grid of the result. */
+    bool m_ReferenceGeometry = false;
+    /** \brief Whether DataMappingSettings::m_Interpolator applies. */
+    bool m_Interpolator = false;
+    /** \brief Whether DataMappingSettings::m_PaddingValue applies. */
+    bool m_PaddingValue = false;
+    /** \brief Whether DataMappingSettings::m_ErrorValue applies. */
+    bool m_ErrorValue = false;
+  };
+
+  /** \brief Thrown for data that DataMappingHelper::Map() cannot map: no image, segmentation or point set. */
+  class MITKMATCHPOINTREGISTRATION_EXPORT UnmappableDataException : public Exception
+  {
+  public:
+    mitkExceptionClassMacro(UnmappableDataException, Exception);
+  };
+
+  /** \brief Thrown for mappable data whose geometry cannot be refined: point sets. */
+  class MITKMATCHPOINTREGISTRATION_EXPORT UnrefinableDataException : public Exception
+  {
+  public:
+    mitkExceptionClassMacro(UnrefinableDataException, Exception);
+  };
+
   /**
    * \brief Maps images, segmentations and point sets with a registration, and names the results.
    */
@@ -63,9 +100,9 @@ namespace mitk
      * \brief Maps an image, a segmentation or a point set with a registration.
      *
      * Images and segmentations are resampled through the inverse kernel onto the reference
-     * geometry, or, with DataMappingSettings::m_RefineGeometry, get a refined geometry (images
-     * only). Point sets are mapped through the direct kernel. All time steps of the input are
-     * mapped.
+     * geometry, or, with DataMappingSettings::m_RefineGeometry, are copied with their geometry
+     * composed with the direct kernel. Point sets are mapped through the direct kernel. All time
+     * steps of the input are mapped.
      *
      * \param[in] input The data to map.
      * \param[in] registration The registration to map with.
@@ -73,12 +110,30 @@ namespace mitk
      *            Ignored for point sets and for geometry refinement.
      * \param[in] settings How to map.
      * \return The mapped data.
-     * \throw mitk::Exception if the input is no supported type or the mapping fails.
+     * \throw UnmappableDataException, UnrefinableDataException as GetDataMappingUse() does.
+     * \throw mitk::Exception if a pointer is nullptr or the mapping fails.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT BaseData::Pointer Map(const BaseData* input,
                                                             const ::map::core::RegistrationBase* registration,
                                                             const BaseGeometry* referenceGeometry,
                                                             const DataMappingSettings& settings);
+
+    /**
+     * \brief What Map() reads and uses when it maps the input, as resampling or as geometry
+     *        refinement.
+     *
+     * Resampling an image reads the inverse kernel and uses the reference geometry, the
+     * interpolator, the padding and the error value. Resampling a segmentation reads the inverse
+     * kernel and uses the reference geometry and the error value, as label value. Refining the
+     * geometry of an image or a segmentation and mapping a point set read the direct kernel and
+     * use none of them.
+     *
+     * \param[in] input The data to map.
+     * \param[in] refineGeometry Whether to refine the geometry instead of resampling.
+     * \throw UnmappableDataException if the input is no image, segmentation or point set.
+     * \throw UnrefinableDataException if refineGeometry is true for a point set.
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT DataMappingUse GetDataMappingUse(const BaseData& input, bool refineGeometry);
 
     /**
      * \brief The defaults for mapping the input: nearest neighbor interpolation and padding

@@ -164,10 +164,10 @@ namespace mitk
         PointSetRegInterface* pPointSetInterface = dynamic_cast<PointSetRegInterface*>
             (m_AlgorithmBase.GetPointer());
 
-        if (!pPointSetInterface)
+        if (pPointSetInterface)
         {
-          result = false;
-          m_Error = CheckError::unsupportedDataType;
+          result = true;
+          m_Error = CheckError::none;
         }
       }
       else if (GetDataAsImage(moving) && GetDataAsImage(target))

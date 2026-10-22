@@ -150,8 +150,9 @@ namespace mitk::LongiTrack
     /** \brief Whether the node holds a 3D image with one time step. */
     static bool IsValidTimepointImage(const DataNode* node);
 
-    /** \brief Orders images by DICOM Study Date if every image has one, keeping the given order for ties; otherwise returns them unchanged. */
-    static std::vector<DataNode*> OrderByStudyDate(std::vector<DataNode*> imageNodes);
+    /** \brief Orders images by their date, see GetDate(), if every image has one, keeping the given order for ties;
+     *  otherwise returns them unchanged. */
+    static std::vector<DataNode*> OrderByDate(std::vector<DataNode*> imageNodes);
 
     ~Case() override;
 
@@ -165,7 +166,11 @@ namespace mitk::LongiTrack
     DataNode* GetSegmentationNode(std::size_t timepoint) const;
     MultiLabelSegmentation* GetSegmentation(std::size_t timepoint) const;
 
-    /** \brief The formatted Study Date, otherwise the image node's name. */
+    /** \brief The image's date as YYYY-MM-DD: its DICOM Study Date, or else the first of its Series, Acquisition and
+     *  Content Date that is set. Empty if it has none. */
+    std::string GetDate(std::size_t timepoint) const;
+
+    /** \brief The date, otherwise the image node's name. */
     std::string GetDisplayName(std::size_t timepoint) const;
 
     /** \brief "TP<k> (<display name>)", with k counted from 1. */

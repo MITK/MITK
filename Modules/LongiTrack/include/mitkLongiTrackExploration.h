@@ -135,8 +135,8 @@ namespace mitk::LongiTrack
    */
   MITKLONGITRACK_EXPORT std::vector<ChartSeries> GetChartSeries(const std::vector<ExplorationRow>& rows, ChartAxis axis);
 
-  /** \brief Each timepoint's DICOM Study Date, or none at all if one is missing. */
-  MITKLONGITRACK_EXPORT std::vector<QDate> GetStudyDates(const Case& aCase);
+  /** \brief Each timepoint's date, see Case::GetDate(), or none at all if one is missing. */
+  MITKLONGITRACK_EXPORT std::vector<QDate> GetDates(const Case& aCase);
 }
 
 #endif

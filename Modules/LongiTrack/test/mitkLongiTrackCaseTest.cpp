@@ -104,8 +104,9 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(mitkLongiTrackCaseTestSuite);
   MITK_TEST(CreateBuildsTaskListAndSegmentations);
   MITK_TEST(CreateRejectsInvalidImages);
-  MITK_TEST(OrderByStudyDateOnlyWhenEveryImageHasOne);
-  MITK_TEST(DisplayNameIsStudyDateOrNodeName);
+  MITK_TEST(OrderByDateOnlyWhenEveryImageHasOne);
+  MITK_TEST(DisplayNameIsDateOrNodeName);
+  MITK_TEST(DateFallsBackToTheOtherDicomDates);
   MITK_TEST(OpenFindsTheCaseAgain);
   MITK_TEST(ReorderOnlyUntilFirstPrompt);
   MITK_TEST(AppendAddsLastTimepointAndPair);
@@ -273,21 +274,21 @@ public:
     CPPUNIT_ASSERT(!Case::IsValidTimepointImage(m_Case->GetSegmentationNode(0)));
   }
 
-  void OrderByStudyDateOnlyWhenEveryImageHasOne()
+  void OrderByDateOnlyWhenEveryImageHasOne()
   {
     auto a = AddImage(m_Storage, "a", 0.0, "20240312");
     auto b = AddImage(m_Storage, "b", 0.0, "20230101");
     auto c = AddImage(m_Storage, "c", 0.0, "20240312");
     auto undated = AddImage(m_Storage, "undated", 0.0);
 
-    const auto ordered = Case::OrderByStudyDate({ a, b, c });
+    const auto ordered = Case::OrderByDate({ a, b, c });
     CPPUNIT_ASSERT(ordered == std::vector<mitk::DataNode*>({ b, a, c }));
 
-    const auto unchanged = Case::OrderByStudyDate({ a, b, undated });
+    const auto unchanged = Case::OrderByDate({ a, b, undated });
     CPPUNIT_ASSERT(unchanged == std::vector<mitk::DataNode*>({ a, b, undated }));
   }
 
-  void DisplayNameIsStudyDateOrNodeName()
+  void DisplayNameIsDateOrNodeName()
   {
     auto dated = AddImage(m_Storage, "dated", 0.0, "20240312");
     auto undated = AddImage(m_Storage, "undated", 0.0);
@@ -295,6 +296,34 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(std::string("2024-03-12"), dateCase->GetDisplayName(0));
     CPPUNIT_ASSERT_EQUAL(std::string("undated"), dateCase->GetDisplayName(1));
+  }
+
+  void DateFallsBackToTheOtherDicomDates()
+  {
+    const auto withDate = [this](const std::string& name, unsigned int element, const std::string& date)
+      {
+        auto node = AddImage(m_Storage, name, 0.0);
+        node->GetData()->SetProperty(mitk::GeneratePropertyNameForDICOMTag(0x0008, element).c_str(),
+          mitk::TemporoSpatialStringProperty::New(date));
+        return node;
+      };
+
+    // Study Date (0008,0020) wins over Acquisition Date (0008,0022).
+    auto study = withDate("study", 0x0022, "20240313");
+    study->GetData()->SetProperty(mitk::GeneratePropertyNameForDICOMTag(0x0008, 0x0020).c_str(),
+      mitk::TemporoSpatialStringProperty::New("20240312"));
+    auto series = withDate("series", 0x0021, "20230101");
+    auto acquisition = withDate("acquisition", 0x0022, "20220202");
+    auto content = withDate("content", 0x0023, "20210303");
+
+    const auto dateCase = Case::Create(m_Storage, { study, series, acquisition, content }, "fallbacks");
+    CPPUNIT_ASSERT_EQUAL(std::string("2024-03-12"), dateCase->GetDate(0));
+    CPPUNIT_ASSERT_EQUAL(std::string("2023-01-01"), dateCase->GetDate(1));
+    CPPUNIT_ASSERT_EQUAL(std::string("2022-02-02"), dateCase->GetDate(2));
+    CPPUNIT_ASSERT_EQUAL(std::string("2021-03-03"), dateCase->GetDisplayName(3));
+
+    CPPUNIT_ASSERT(Case::OrderByDate({ study, series, acquisition, content }) ==
+      std::vector<mitk::DataNode*>({ content, acquisition, series, study }));
   }
 
   void OpenFindsTheCaseAgain()

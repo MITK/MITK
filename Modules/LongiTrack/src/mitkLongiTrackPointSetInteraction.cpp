@@ -147,6 +147,9 @@ void mitk::LongiTrack::PointSetInteraction::CreateColumn(Column column)
       node->SetVisibility(false);
       node->SetColor(r, g, b);
       node->SetFloatProperty("pointsize", 4.0f);
+
+      // The 2D mapper's default of 1 px is barely visible over a CT.
+      node->SetIntProperty("point line width", 3);
       m_Case->GetDataStorage()->Add(node);
       return node;
     };

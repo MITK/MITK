@@ -16,6 +16,10 @@ mitkAddCustomModuleTest(QmitkLongiTrackDecisionPlatesTest QmitkLongiTrackDecisio
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkLongiTrackGlyphsTest QmitkLongiTrackGlyphsTest
+  -platform minimal
+)
+
 # The DICOM SEG export needs DICOM timepoints. dcmqi's checked-in ct-3slice
 # series serves, as for Multilabel's DICOM SEG tests; a build without the
 # dcmqi source tree skips the test. The directory reaches the test through a

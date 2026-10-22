@@ -303,15 +303,6 @@ namespace
     return item;
   }
 
-  bool HasOpenWork(const mitk::LongiTrack::LesionRow& row)
-  {
-    if (row.Inactive)
-      return false;
-
-    return !row.Followup.has_value() || row.PointStale || row.MaskStale || row.NeedsSegmentation ||
-      mitk::LongiTrack::HasVerificationWork(row);
-  }
-
   /** Gives a node that just became a timepoint the window of the preferences, if they name one. */
   void ApplyNewTimepointWindow(mitk::DataNode* node)
   {
@@ -1451,7 +1442,7 @@ void QmitkLongiTrackView::OnNewCase()
   if (!this->ConfirmLeavingCase(tr("New case")))
     return;
 
-  const auto nodes = mitk::LongiTrack::Case::OrderByStudyDate(PickTimepointImages(m_Parent, this->GetDataStorage(),
+  const auto nodes = mitk::LongiTrack::Case::OrderByDate(PickTimepointImages(m_Parent, this->GetDataStorage(),
     tr("New LongiTrack case"),
     tr("Choose the images of all timepoints. If every image has a DICOM Study Date, the case orders them by it. "
        "Until the first lesion is prompted, Up and Down change the order."),
@@ -1855,7 +1846,7 @@ void QmitkLongiTrackView::OnFocusStep(int delta, bool openWorkOnly)
   for (int step = 1; step <= count; ++step)
   {
     const int candidate = ((row < 0 ? (delta > 0 ? -1 : 0) : row) + delta * step + count * step) % count;
-    if (!openWorkOnly || HasOpenWork(m_Rows[candidate]))
+    if (!openWorkOnly || mitk::LongiTrack::HasOpenWork(m_Rows[candidate]))
     {
       m_ActiveCase->SetFocusedLesion(m_Rows[candidate].Lesion);
       return;

@@ -439,7 +439,7 @@ void QmitkLongiTrackExplorationView::RefreshChart()
   }
 
   const auto axis = 0 == m_Axis->currentIndex() ? mitk::LongiTrack::ChartAxis::Milliliters : mitk::LongiTrack::ChartAxis::PercentSinceFirst;
-  const auto dates = mitk::LongiTrack::GetStudyDates(*aCase);
+  const auto dates = mitk::LongiTrack::GetDates(*aCase);
   const auto numberOfTimepoints = aCase->GetNumberOfTimepoints();
 
   if (dates.empty())

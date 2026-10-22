@@ -12,8 +12,6 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackExploration.h>
 
-#include <mitkPropertyNameHelper.h>
-
 #include <algorithm>
 
 namespace
@@ -240,19 +238,13 @@ std::vector<mitk::LongiTrack::ChartSeries> mitk::LongiTrack::GetChartSeries(cons
   return allSeries;
 }
 
-std::vector<QDate> mitk::LongiTrack::GetStudyDates(const Case& aCase)
+std::vector<QDate> mitk::LongiTrack::GetDates(const Case& aCase)
 {
   std::vector<QDate> dates;
 
   for (std::size_t timepoint = 0; timepoint < aCase.GetNumberOfTimepoints(); ++timepoint)
   {
-    const auto* data = aCase.GetImageNode(timepoint)->GetData();
-    std::string value;
-
-    if (nullptr == data || !GetDICOMPropertyValue(0x0008, 0x0020, data->GetPropertyList(), value))
-      return {};
-
-    const auto date = QDate::fromString(QString::fromStdString(value).trimmed(), "yyyyMMdd");
+    const auto date = QDate::fromString(QString::fromStdString(aCase.GetDate(timepoint)), "yyyy-MM-dd");
     if (!date.isValid())
       return {};
 

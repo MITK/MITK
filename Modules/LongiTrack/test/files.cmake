@@ -22,6 +22,7 @@ set(MODULE_RENDERING_TESTS
 
 set(MODULE_CUSTOM_TESTS
   QmitkLongiTrackDecisionPlatesTest.cpp
+  QmitkLongiTrackGlyphsTest.cpp
   mitkLongiTrackDICOMSegTest.cpp
   mitkLongiTrackDisplayTest.cpp
   mitkLongiTrackPointSetInteractionTest.cpp

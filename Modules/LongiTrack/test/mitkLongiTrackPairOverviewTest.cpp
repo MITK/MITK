@@ -93,6 +93,9 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
   MITK_TEST(GlyphsAndStepsFollowALesionThroughThePair);
   MITK_TEST(GlyphsAndStepsOfOtherEndings);
   MITK_TEST(InactiveRowsSayWhy);
+  MITK_TEST(OpenWorkIsWhatIsNotComplete);
+  MITK_TEST(AStaleMaskIsOpenWorkOfThePairThatOwnsIt);
+  MITK_TEST(OpenWorkIsCountedPerPair);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::LongiTrack::LesionRow RowOf(const LesionUID& lesion, std::size_t pair) const
@@ -566,6 +569,85 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::string("Ended at TP2"), mitk::LongiTrack::ToString(Step::Ended, 1));
     CPPUNIT_ASSERT_EQUAL(std::string("Starts on TP2"), mitk::LongiTrack::ToString(Step::StartsLater, 0));
     CPPUNIT_ASSERT(mitk::LongiTrack::ToString(Step::None, 0).empty());
+  }
+
+  void OpenWorkIsWhatIsNotComplete()
+  {
+    const auto check = [this](const LesionUID& lesion, std::size_t pair, bool open, const std::string& when)
+      {
+        const auto row = this->RowOf(lesion, pair);
+        CPPUNIT_ASSERT_MESSAGE(when, open == mitk::LongiTrack::HasOpenWork(row));
+        CPPUNIT_ASSERT_MESSAGE(when + ": the table agrees", row.Inactive || open != mitk::LongiTrack::IsComplete(row));
+      };
+
+    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    check(lesion, 0, true, "prompted");
+
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 10) } });
+    check(lesion, 0, true, "propagated");
+    check(lesion, 1, false, "pending in the next pair");
+
+    m_Case->Accept(lesion, 1);
+    check(lesion, 0, true, "accepted");
+    check(lesion, 1, true, "the next pair's start");
+
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    check(lesion, 0, false, "segmented");
+
+    m_Case->Unlock(lesion, 0);
+    check(lesion, 0, true, "start unlocked");
+  }
+
+  void AStaleMaskIsOpenWorkOfThePairThatOwnsIt()
+  {
+    const auto lesion = this->Accepted(0, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    m_Case->ApplyPropagation(1, { { lesion, MakePoint(1, 1, 20) } });
+    m_Case->Accept(lesion, 2);
+    this->Segment(m_Case->GetSegmentationRequests(1).front());
+
+    // TP2 is unlocked and accepted again in TP1 -> TP2. Its follow-up in
+    // TP2 -> TP3 is kept and segmented again, but TP2's own mask stays stale.
+    m_Case->Unlock(lesion, 1);
+    m_Case->Accept(lesion, 1);
+    m_Case->Accept(lesion, 2);
+    this->Segment(m_Case->GetSegmentationRequests(1).front());
+
+    const auto later = this->RowOf(lesion, 1);
+    CPPUNIT_ASSERT_MESSAGE("TP2's stale mask shows in the later pair's row", later.MaskStale);
+    CPPUNIT_ASSERT(mitk::LongiTrack::IsComplete(later));
+    CPPUNIT_ASSERT_MESSAGE("nothing is left to do in TP2 -> TP3", !mitk::LongiTrack::HasOpenWork(later));
+    CPPUNIT_ASSERT_EQUAL(std::size_t(0), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 1));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("a complete lesion counts as verified, which tells a done pair from an empty one",
+      std::size_t(1), mitk::LongiTrack::GetPairProgress(*m_Case, 1).Verified);
+
+    CPPUNIT_ASSERT(mitk::LongiTrack::NextStep::Segment == mitk::LongiTrack::GetNextStep(this->RowOf(lesion, 0)));
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 0));
+  }
+
+  void OpenWorkIsCountedPerPair()
+  {
+    CPPUNIT_ASSERT_EQUAL(std::size_t(0), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 0));
+
+    const auto verified = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    const auto proposed = m_Case->Prompt(0, MakePoint(2, 1, 0));
+    m_Case->Prompt(0, MakePoint(3, 1, 0));
+    CPPUNIT_ASSERT_EQUAL(std::size_t(3), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 0));
+
+    m_Case->ApplyPropagation(0, { { verified, MakePoint(1, 1, 10) }, { proposed, MakePoint(2, 1, 10) } });
+    m_Case->Accept(verified, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 0));
+
+    // Pending lesions are no work of the later pair: their start waits.
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 1));
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::LongiTrack::GetPairProgress(*m_Case, 1).Pending);
+
+    // A decision under review is open again.
+    m_Case->Unlock(verified, 0);
+    m_Case->Accept(verified, 0);
+    CPPUNIT_ASSERT(m_Case->IsUnderReview(verified, 1));
+    CPPUNIT_ASSERT_EQUAL(std::size_t(3), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 0));
   }
 };
 

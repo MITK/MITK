@@ -301,8 +301,13 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::string("bl"), m_Widget->GetSyncLink(blAxial, QmitkMxNSyncDimension::Crosshair).value().group);
     CPPUNIT_ASSERT_EQUAL(std::string("bl"), m_Widget->GetSyncLink(blSagittal, QmitkMxNSyncDimension::Crosshair).value().group);
     CPPUNIT_ASSERT_EQUAL(std::string("fu"), m_Widget->GetSyncLink(fuAxial, QmitkMxNSyncDimension::Crosshair).value().group);
-    CPPUNIT_ASSERT_EQUAL(std::string("axial"), m_Widget->GetSyncLink(fuAxial, QmitkMxNSyncDimension::Zoom).value().group);
+    // Zoom is shared by every 2D cell: within a column and across the timepoints.
+    for (const auto& id : { blAxial, blSagittal, fuAxial })
+      CPPUNIT_ASSERT_EQUAL(std::string("all2d"), m_Widget->GetSyncLink(id, QmitkMxNSyncDimension::Zoom).value().group);
+    CPPUNIT_ASSERT_EQUAL(std::string("3d"), m_Widget->GetSyncLink(bl3d, QmitkMxNSyncDimension::Zoom).value().group);
     CPPUNIT_ASSERT_EQUAL(std::string("all2d"), m_Widget->GetSyncLink(fuAxial, QmitkMxNSyncDimension::Windowing).value().group);
+
+    // Not linked: MxN pans in each plane's own coordinates, which differ between axial and sagittal.
     CPPUNIT_ASSERT(!m_Widget->GetSyncLink(blAxial, QmitkMxNSyncDimension::Pan).has_value());
     CPPUNIT_ASSERT(!m_Widget->GetSyncLink(blAxial, QmitkMxNSyncDimension::Slice).has_value());
   }

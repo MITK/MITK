@@ -2,7 +2,6 @@
   "groups": {
     "3d": {},
     "all2d": {},
-    "axial": {},
     "bl": {
       "name": "Baseline",
       "select_all": false
@@ -10,8 +9,7 @@
     "fu": {
       "name": "Follow-up",
       "select_all": false
-    },
-    "sagittal": {}
+    }
   },
   "name": "LongiTrack tracking",
   "root": {
@@ -25,7 +23,7 @@
               "lut": "all2d",
               "selection": "bl",
               "windowing": "all2d",
-              "zoom": "axial"
+              "zoom": "all2d"
             },
             "name": "Baseline axial",
             "size": 7,
@@ -41,7 +39,7 @@
                   "lut": "all2d",
                   "selection": "bl",
                   "windowing": "all2d",
-                  "zoom": "sagittal"
+                  "zoom": "all2d"
                 },
                 "name": "Baseline sagittal",
                 "type": "window",
@@ -76,7 +74,7 @@
               "lut": "all2d",
               "selection": "fu",
               "windowing": "all2d",
-              "zoom": "axial"
+              "zoom": "all2d"
             },
             "name": "Follow-up axial",
             "size": 7,
@@ -92,7 +90,7 @@
                   "lut": "all2d",
                   "selection": "fu",
                   "windowing": "all2d",
-                  "zoom": "sagittal"
+                  "zoom": "all2d"
                 },
                 "name": "Follow-up sagittal",
                 "type": "window",

@@ -116,7 +116,7 @@ class mitkLongiTrackExplorationTestSuite : public mitk::TestFixture
   MITK_TEST(OpenCellsAreCountedPerTimepoint);
   MITK_TEST(ChartSeriesFollowTheCells);
   MITK_TEST(ChartSeriesInPercentSinceFirst);
-  MITK_TEST(StudyDatesOnlyWhenEveryImageHasOne);
+  MITK_TEST(DatesOnlyWhenEveryImageHasOne);
   CPPUNIT_TEST_SUITE_END();
 
   fs::path m_Directory;
@@ -373,13 +373,13 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(-100.0, points[2].Value, 1e-9);
   }
 
-  void StudyDatesOnlyWhenEveryImageHasOne()
+  void DatesOnlyWhenEveryImageHasOne()
   {
-    CPPUNIT_ASSERT(mitk::LongiTrack::GetStudyDates(*m_Case).empty());
+    CPPUNIT_ASSERT(mitk::LongiTrack::GetDates(*m_Case).empty());
 
     auto storage = mitk::StandaloneDataStorage::New();
     const auto dated = Case::Create(storage, { AddImage(storage, "A", 0.0, "20240312"), AddImage(storage, "B", 10.0, "20240915") }, "patient");
-    const auto dates = mitk::LongiTrack::GetStudyDates(*dated);
+    const auto dates = mitk::LongiTrack::GetDates(*dated);
     CPPUNIT_ASSERT(std::vector<QDate>({ QDate(2024, 3, 12), QDate(2024, 9, 15) }) == dates);
   }
 };

@@ -176,6 +176,17 @@ namespace mitk::LongiTrack
   /** \brief An active row with nothing left in the pair; the lesion table then shows its values. */
   MITKLONGITRACK_EXPORT bool IsComplete(const LesionRow& row);
 
+  /** \brief An active row with a next step in the pair: neither complete nor inactive.
+   *
+   * Work on a timepoint counts in the pair that owns it. A stale mask of the
+   * pair's baseline, for example, is open work of the previous pair, where
+   * Segment updates it, not of this one.
+   */
+  MITKLONGITRACK_EXPORT bool HasOpenWork(const LesionRow& row);
+
+  /** \brief The number of the pair's lesions with open work; see HasOpenWork(). */
+  MITKLONGITRACK_EXPORT std::size_t GetOpenWorkCount(const Case& aCase, std::size_t pair);
+
   /** \brief The next step for the lesion in the pair, as one sentence for the user.
    *
    * While the lesion has verification work, the sentence starts with

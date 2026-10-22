@@ -424,3 +424,16 @@ bool mitk::LongiTrack::IsComplete(const LesionRow& row)
 {
   return !row.Inactive && NextStep::None == GetNextStep(row);
 }
+
+bool mitk::LongiTrack::HasOpenWork(const LesionRow& row)
+{
+  // Not the row's stale flags: they include the baseline, whose point and
+  // mask the previous pair owns.
+  return !row.Inactive && NextStep::None != GetNextStep(row);
+}
+
+std::size_t mitk::LongiTrack::GetOpenWorkCount(const Case& aCase, std::size_t pair)
+{
+  const auto rows = GetLesionRows(aCase, pair);
+  return static_cast<std::size_t>(std::count_if(rows.begin(), rows.end(), [](const LesionRow& row) { return HasOpenWork(row); }));
+}

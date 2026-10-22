@@ -42,15 +42,27 @@ namespace
   // A third of a label's default opacity of 0.6: still visible, but plainly not current.
   constexpr float StaleMaskOpacity = 0.2f;
 
-  std::string GetStudyDate(const mitk::DataNode* imageNode)
+  /** YYYYMMDD, or empty. The Study Date may be empty by the DICOM standard, so the image's other dates stand in. */
+  std::string ReadDate(const mitk::DataNode* imageNode)
   {
-    std::string date;
     const auto* data = imageNode->GetData();
-
-    if (nullptr == data || !mitk::GetDICOMPropertyValue(0x0008, 0x0020, data->GetPropertyList(), date))
+    if (nullptr == data)
       return {};
 
-    return date;
+    // Study, Series, Acquisition and Content Date.
+    for (const unsigned int element : { 0x0020u, 0x0021u, 0x0022u, 0x0023u })
+    {
+      std::string date;
+      if (!mitk::GetDICOMPropertyValue(0x0008, element, data->GetPropertyList(), date))
+        continue;
+
+      date.erase(0, date.find_first_not_of(' '));
+      date.erase(date.find_last_not_of(' ') + 1);
+      if (8 == date.size())
+        return date;
+    }
+
+    return {};
   }
 
   std::string TaskName(std::size_t timepoint)
@@ -324,16 +336,16 @@ bool mitk::LongiTrack::Case::IsValidTimepointImage(const DataNode* node)
     3 == image->GetDimension() && 1 == image->GetTimeSteps();
 }
 
-std::vector<mitk::DataNode*> mitk::LongiTrack::Case::OrderByStudyDate(std::vector<DataNode*> imageNodes)
+std::vector<mitk::DataNode*> mitk::LongiTrack::Case::OrderByDate(std::vector<DataNode*> imageNodes)
 {
   const bool everyImageHasDate = std::all_of(imageNodes.begin(), imageNodes.end(),
-    [](const DataNode* node) { return nullptr != node && !GetStudyDate(node).empty(); });
+    [](const DataNode* node) { return nullptr != node && !ReadDate(node).empty(); });
 
   if (everyImageHasDate)
   {
     // DICOM dates are YYYYMMDD, so their string order is their chronological order.
     std::stable_sort(imageNodes.begin(), imageNodes.end(),
-      [](const DataNode* a, const DataNode* b) { return GetStudyDate(a) < GetStudyDate(b); });
+      [](const DataNode* a, const DataNode* b) { return ReadDate(a) < ReadDate(b); });
   }
 
   return imageNodes;
@@ -389,15 +401,16 @@ mitk::MultiLabelSegmentation* mitk::LongiTrack::Case::GetSegmentation(std::size_
   return static_cast<MultiLabelSegmentation*>(this->GetSegmentationNode(timepoint)->GetData());
 }
 
+std::string mitk::LongiTrack::Case::GetDate(std::size_t timepoint) const
+{
+  const auto date = ReadDate(this->GetImageNode(timepoint));
+  return date.empty() ? date : date.substr(0, 4) + "-" + date.substr(4, 2) + "-" + date.substr(6, 2);
+}
+
 std::string mitk::LongiTrack::Case::GetDisplayName(std::size_t timepoint) const
 {
-  const auto* imageNode = this->GetImageNode(timepoint);
-  const auto date = GetStudyDate(imageNode);
-
-  if (8 == date.size())
-    return date.substr(0, 4) + "-" + date.substr(4, 2) + "-" + date.substr(6, 2);
-
-  return imageNode->GetName();
+  const auto date = this->GetDate(timepoint);
+  return date.empty() ? this->GetImageNode(timepoint)->GetName() : date;
 }
 
 std::string mitk::LongiTrack::Case::GetTimepointLabel(std::size_t timepoint) const

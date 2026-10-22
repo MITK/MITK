@@ -89,12 +89,14 @@ namespace
       return window;
     }
 
-    const auto direction = CellRole::Axial == role ? "axial" : "sagittal";
-    window["view_direction"] = direction;
+    // Zoom is shared within the column and across the timepoints. Pan is not
+    // linked: MxN pans in each plane's own coordinates, so a sagittal cell
+    // would follow an axial one to an unrelated region.
+    window["view_direction"] = CellRole::Axial == role ? "axial" : "sagittal";
     window["links"] = {
       { "selection", group },
       { "crosshair", group },
-      { "zoom", direction },
+      { "zoom", "all2d" },
       { "windowing", "all2d" },
       { "lut", "all2d" }
     };
@@ -175,8 +177,6 @@ nlohmann::json mitk::LongiTrack::CreateTrackingLayout(const std::string& widgetN
     { "groups", {
       { "bl", { { "select_all", false }, { "name", "Baseline" } } },
       { "fu", { { "select_all", false }, { "name", "Follow-up" } } },
-      { "axial", nlohmann::json::object() },
-      { "sagittal", nlohmann::json::object() },
       { "3d", nlohmann::json::object() },
       { "all2d", nlohmann::json::object() }
     } },

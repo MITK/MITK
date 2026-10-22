@@ -761,6 +761,7 @@ void mitk::RegEvaluationMapper2D::Update(mitk::BaseRenderer* renderer)
   }
 
   const DataNode *node = this->GetDataNode();
+  const auto* registration = this->GetRegistration();
   data->UpdateOutputInformation();
 
   //check if something important has changed and we need to rerender
@@ -776,6 +777,7 @@ void mitk::RegEvaluationMapper2D::Update(mitk::BaseRenderer* renderer)
     || (localStorage->m_LastUpdateTime < this->GetTargetNode()->GetPropertyList(renderer)->GetMTime())
     || (localStorage->m_LastUpdateTime < this->GetMovingNode()->GetPropertyList()->GetMTime()) //was a moving node property modified?
     || (localStorage->m_LastUpdateTime < this->GetMovingNode()->GetPropertyList(renderer)->GetMTime())
+    || (nullptr != registration && localStorage->m_LastUpdateTime < registration->GetMTime()) //was the registration changed in place? The node does not see it.
     || (localStorage->m_LastUpdateTimeStep != this->GetTimestep()))
   {
     this->GenerateDataForRenderer( renderer );

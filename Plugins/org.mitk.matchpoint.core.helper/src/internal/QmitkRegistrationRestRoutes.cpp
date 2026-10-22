@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include "QmitkRegistrationRestRoutes.h"
 
+#include <QmitkMappingJob.h>
 #include <QmitkRegistrationJob.h>
 
 #include <mitkCoreServices.h>
@@ -43,7 +44,9 @@ found in the LICENSE file.
 #include <mitkRenderingManager.h>
 #include <mitkRestGuiThread.h>
 #include <mitkRestPagination.h>
+#include <mitkRestPoints.h>
 #include <mitkResultNodeGenerationHelper.h>
+#include <mitkRigidRegistrationHelper.h>
 #include <mitkTimeNavigationController.h>
 #include <mitkUIDHelper.h>
 
@@ -79,6 +82,7 @@ namespace
 {
   const std::string AlgorithmsPath = "/registration/algorithms";
   const std::string RegistrationsPath = "/registration/registrations";
+  const std::string MappingsPath = "/registration/mappings";
 
   [[noreturn]] void Throw(const std::string& code, const std::string& title, const std::string& detail, int status, const std::string& path)
   {
@@ -466,6 +470,48 @@ namespace
     }
 
     mitkThrow() << "Unknown kernel status " << static_cast<int>(status) << ".";
+  }
+
+  std::string ToJson(mitk::MappingDirection direction)
+  {
+    switch (direction)
+    {
+      case mitk::MappingDirection::Direct: return "direct";
+      case mitk::MappingDirection::Inverse: return "inverse";
+    }
+
+    mitkThrow() << "Unknown mapping direction " << static_cast<int>(direction) << ".";
+  }
+
+  /** Call in the GUI thread, where the kernels change. */
+  KernelStatus GetKernelStatus(const MAPRegistrationWrapper& registration, mitk::MappingDirection direction)
+  {
+    return mitk::MappingDirection::Direct == direction ? registration.GetDirectKernelStatus() : registration.GetInverseKernelStatus();
+  }
+
+  /** \param uid The node uid of the registration, for the precompute endpoint a lazy kernel needs. */
+  [[noreturn]] void ThrowKernelNotAvailable(const std::string& uid, mitk::MappingDirection direction, KernelStatus status,
+    const std::string& path)
+  {
+    const auto name = ToJson(direction);
+    const auto precompute = "/api/v1" + RegistrationsPath + "/" + uid + "/precompute";
+    const bool lazy = KernelStatus::Lazy == status;
+
+    auto error = ErrorResponse::Create("KERNEL_NOT_AVAILABLE", "Conflict", lazy
+      ? "The " + name + " mapping of the registration is generated on first use, which can take minutes. Generate it "
+        "first with POST " + precompute + " and {\"direction\": \"" + name + "\"}."
+      : "The registration has no " + name + " kernel, and nothing to generate one from.", 409, path);
+    error["error"]["details"] = { { "direction", name }, { "status", ToJson(status) },
+      { "precompute", lazy ? nlohmann::json(precompute) : nlohmann::json() } };
+    throw RestException(error);
+  }
+
+  /** Refuses a 3D registration whose kernel of the direction is not available. Call in the GUI thread. */
+  void RequireKernel(const std::string& uid, const MAPRegistrationWrapper& registration, mitk::MappingDirection direction,
+    const std::string& path)
+  {
+    if (const auto status = GetKernelStatus(registration, direction); KernelStatus::Available != status)
+      ThrowKernelNotAvailable(uid, direction, status, path);
   }
 
   std::string ToJson(mitk::RelationLayer layer)
@@ -1135,6 +1181,411 @@ namespace
 
     return StartRun(run, request.m_Algorithm, movingInput, targetInput, movingMask, targetMask, description, path);
   }
+
+  /** The registration a body field names. Call in the GUI thread. */
+  MAPRegistrationWrapper* GetBodyRegistration(mitk::DataNode* node, const std::string& field, const std::string& path)
+  {
+    auto* registration = dynamic_cast<MAPRegistrationWrapper*>(node->GetData());
+
+    if (nullptr == registration)
+    {
+      Throw("NOT_A_REGISTRATION", "Unprocessable Entity", "\"" + field + "\" names the node \"" + node->GetName() +
+        "\", which holds no registration.", 422, path);
+    }
+
+    return registration;
+  }
+
+  /** Whether image-based data is 3D in space, with one or several time steps, as MITK images count dimensions. */
+  bool IsSpatially3D(const mitk::BaseData& data)
+  {
+    const auto dimensions = mitk::DetermineImageDimensionsFromTimeGeometry(data.GetTimeGeometry());
+    return dimensions.size() >= 3 && dimensions[2] > 1;
+  }
+
+  /** The body of POST /registration/mappings, checked as far as it can be without its data. */
+  struct MappingRequest
+  {
+    mitk::DataNode::Pointer m_InputNode;
+    /** \brief nullptr for an identity mapping. */
+    mitk::DataNode::Pointer m_RegistrationNode;
+    std::optional<std::string> m_ReferenceUid;
+    std::optional<mitk::ImageMappingInterpolator::Type> m_Interpolator;
+    bool m_RefineGeometry = false;
+    std::optional<double> m_PaddingValue;
+    std::optional<double> m_ErrorValue;
+    std::optional<mitk::Vector3D> m_SuperSampling;
+    std::optional<std::string> m_Name;
+  };
+
+  std::optional<std::string> GetOptionalUid(const nlohmann::json& body, const std::string& field, const std::string& path)
+  {
+    if (!body.contains(field) || body[field].is_null())
+      return std::nullopt;
+
+    if (!body[field].is_string())
+      throw RestException(ErrorResponse::InvalidRequest("\"" + field + "\" must be the uid of a node.", path));
+
+    return body[field].get<std::string>();
+  }
+
+  MappingRequest GetMappingRequest(const mitk::IRestServerService& server, const nlohmann::json& body, const std::string& path)
+  {
+    if (!body.is_object())
+      throw RestException(ErrorResponse::InvalidRequest("The body must be a JSON object.", path));
+
+    MappingRequest request;
+    request.m_InputNode = FindNode(server, body, "input", "input", path);
+
+    if (const auto uid = GetOptionalUid(body, "registration", path); uid.has_value())
+      request.m_RegistrationNode = FindNode(server, *uid, path);
+
+    request.m_ReferenceUid = GetOptionalUid(body, "reference", path);
+
+    if (body.contains("name"))
+    {
+      if (!body["name"].is_string() || body["name"].get<std::string>().empty())
+        throw RestException(ErrorResponse::InvalidRequest("\"name\" must be a text that is not empty.", path));
+
+      request.m_Name = body["name"].get<std::string>();
+    }
+
+    auto errors = nlohmann::json::array();
+
+    if (body.contains("interpolator"))
+    {
+      try
+      {
+        if (!body["interpolator"].is_string())
+          mitkThrow() << "Not a text.";
+
+        request.m_Interpolator = mitk::DataMappingHelper::InterpolatorFromName(body["interpolator"].get<std::string>());
+      }
+      catch (const mitk::Exception&)
+      {
+        AddValidationError(errors, "interpolator", "Must be nearest, linear, bspline3, wsinc_hamming or wsinc_welch.");
+      }
+    }
+
+    if (body.contains("refine_geometry"))
+    {
+      if (body["refine_geometry"].is_boolean())
+        request.m_RefineGeometry = body["refine_geometry"].get<bool>();
+      else
+        AddValidationError(errors, "refine_geometry", "Must be true or false.");
+    }
+
+    for (const auto& [field, value] : { std::pair{ "padding_value", &request.m_PaddingValue }, std::pair{ "error_value", &request.m_ErrorValue } })
+    {
+      if (!body.contains(field))
+        continue;
+
+      if (body[field].is_number())
+        *value = body[field].get<double>();
+      else
+        AddValidationError(errors, field, "Must be a number.");
+    }
+
+    if (body.contains("super_sampling"))
+    {
+      const auto& sampling = body["super_sampling"];
+      const auto isFactor = [](const nlohmann::json& factor) { return factor.is_number() && factor.get<double>() > 0.0; };
+
+      if (isFactor(sampling))
+      {
+        request.m_SuperSampling = mitk::Vector3D(sampling.get<double>());
+      }
+      else if (sampling.is_array() && 3 == sampling.size() && std::all_of(sampling.begin(), sampling.end(), isFactor))
+      {
+        mitk::Vector3D factors;
+        mitk::FillVector3D(factors, sampling[0].get<double>(), sampling[1].get<double>(), sampling[2].get<double>());
+        request.m_SuperSampling = factors;
+      }
+      else
+      {
+        AddValidationError(errors, "super_sampling", "Must be a factor above 0, or [x, y, z] of such factors.");
+      }
+    }
+
+    if (!errors.empty())
+      ThrowValidationErrors(errors, path);
+
+    return request;
+  }
+
+  /** What a mapping of POST /registration/mappings shares with the signal handlers of its job. */
+  struct MappingRun
+  {
+    mitk::IRestServerService* m_Server = nullptr;
+    std::shared_ptr<RestJob> m_Job;
+    mitk::DataStorage::Pointer m_Storage;
+    mitk::BaseData::Pointer m_InputData;
+    /** \brief nullptr for an identity mapping, which relates the result to no registration. */
+    MAPRegistrationWrapper::Pointer m_Registration;
+    /** \brief nullptr where the mapping takes no grid from a reference. */
+    mitk::DataNode::Pointer m_Reference;
+    std::string m_Name;
+    bool m_RefineGeometry = false;
+    mitk::ImageMappingInterpolator::Type m_Interpolator = mitk::ImageMappingInterpolator::Linear;
+    bool m_Interpolated = false;
+  };
+
+  /** Ends the REST job of a mapping with its stored result. Runs in the mapping job's thread. */
+  void FinishMapping(const MappingRun& mapping, mitk::BaseData::Pointer mappedData)
+  {
+    auto& restJob = *mapping.m_Job;
+    std::string error;
+
+    mapping.m_Server->Dispatch([&]() {
+      try
+      {
+        auto node = mitk::generateMappedResultNode(mapping.m_Name, mappedData, mapping.m_Registration, mapping.m_InputData,
+          mapping.m_RefineGeometry, mapping.m_Interpolator);
+        mapping.m_Storage->Add(node);
+
+        try
+        {
+          const auto& server = *mapping.m_Server;
+          nlohmann::json reference = nullptr;
+
+          if (mapping.m_Reference.IsNotNull())
+          {
+            const auto* referenceData = mapping.m_Reference->GetData();
+            reference = {
+              { "uid", server.GetNodeUid(mapping.m_Reference) },
+              { "name", mapping.m_Reference->GetName() },
+              { "data_type", nullptr != referenceData ? nlohmann::json(referenceData->GetNameOfClass()) : nlohmann::json() }
+            };
+          }
+
+          restJob.Succeed({
+            { "node", { { "uid", server.GetNodeUid(node) }, { "name", node->GetName() }, { "data_type", mappedData->GetNameOfClass() } } },
+            { "input", DescribeNodeRef(mitk::ResolveRelationDestination(*mitk::MappingInputRelationRule::New(), mappedData, *mapping.m_Storage), server) },
+            { "registration", mapping.m_Registration.IsNull() ? nlohmann::json() : DescribeNodeRef(mitk::ResolveRelationDestination(
+              *mitk::MappingRegistrationRelationRule::New(), mappedData, *mapping.m_Storage), server) },
+            { "reference", reference },
+            { "interpolator", mapping.m_Interpolated ? nlohmann::json(mitk::DataMappingHelper::InterpolatorToName(mapping.m_Interpolator)) : nlohmann::json() },
+            { "refined_geometry", mapping.m_RefineGeometry }
+          });
+        }
+        catch (...)
+        {
+          mapping.m_Storage->Remove(node);
+          throw;
+        }
+
+        mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+      }
+      catch (const mitk::Exception& e)
+      {
+        error = e.GetDescription();
+      }
+      catch (const std::exception& e)
+      {
+        error = e.what();
+      }
+    });
+
+    if (!error.empty())
+      restJob.Fail("Cannot store the mapped data: " + error);
+  }
+
+  /** Checks the data of a mapping request against each other and starts the mapping. Call in the GUI thread. */
+  std::shared_ptr<RestJob> PrepareMapping(const MappingRequest& request, const std::shared_ptr<MappingRun>& run, const std::string& path)
+  {
+    auto& server = *run->m_Server;
+    const auto& inputNode = request.m_InputNode;
+    auto* inputData = inputNode->GetData();
+
+    if (nullptr == inputData)
+      throw RestException(ErrorResponse::NoData(server.GetNodeUid(inputNode), path));
+
+    mitk::DataMappingUse use;
+
+    try
+    {
+      use = mitk::DataMappingHelper::GetDataMappingUse(*inputData, request.m_RefineGeometry);
+    }
+    catch (const mitk::UnmappableDataException&)
+    {
+      ThrowUnsupportedData("The node \"" + inputNode->GetName() + "\" holds a " + inputData->GetNameOfClass() +
+        "; mappings take images, segmentations and point sets.", "unsupported_type", path);
+    }
+    catch (const mitk::UnrefinableDataException& e)
+    {
+      auto errors = nlohmann::json::array();
+      AddValidationError(errors, "refine_geometry", e.GetDescription());
+      ThrowValidationErrors(errors, path);
+    }
+
+    const bool isPointSet = nullptr != dynamic_cast<const mitk::PointSet*>(inputData);
+    const bool isSegmentation = nullptr != dynamic_cast<const mitk::MultiLabelSegmentation*>(inputData);
+    const std::string what = request.m_RefineGeometry ? "refining a geometry"
+      : isPointSet ? "mapping a point set" : isSegmentation ? "mapping a segmentation" : "mapping an image";
+
+    auto errors = nlohmann::json::array();
+    const auto refuseUnused = [&](bool given, bool used, const std::string& field) {
+      if (given && !used)
+        AddValidationError(errors, field, "Does not apply when " + what + ".");
+    };
+
+    refuseUnused(request.m_Interpolator.has_value(), use.m_Interpolator, "interpolator");
+    refuseUnused(request.m_PaddingValue.has_value(), use.m_PaddingValue, "padding_value");
+    refuseUnused(request.m_ErrorValue.has_value(), use.m_ErrorValue, "error_value");
+    refuseUnused(request.m_SuperSampling.has_value(), use.m_ReferenceGeometry, "super_sampling");
+
+    using LabelValueType = mitk::MultiLabelSegmentation::LabelValueType;
+
+    if (isSegmentation && request.m_ErrorValue.has_value() && use.m_ErrorValue &&
+        (*request.m_ErrorValue < 0.0 || *request.m_ErrorValue > std::numeric_limits<LabelValueType>::max() ||
+         std::floor(*request.m_ErrorValue) != *request.m_ErrorValue))
+    {
+      AddValidationError(errors, "error_value", "The error value of a segmentation is a label value, a whole number from 0 to " +
+        std::to_string(std::numeric_limits<LabelValueType>::max()) + ".");
+    }
+
+    if (!errors.empty())
+      ThrowValidationErrors(errors, path);
+
+    if (!isPointSet && !IsSpatially3D(*inputData))
+      ThrowUnsupportedData("The node \"" + inputNode->GetName() + "\" holds no 3D data; registrations map 3D data.", "wrong_dimension", path);
+
+    // As in the mapper view, which offers refinement only with a registration.
+    if (request.m_RefineGeometry && request.m_RegistrationNode.IsNull())
+      throw RestException(ErrorResponse::InvalidRequest("Refining a geometry needs \"registration\".", path));
+
+    MAPRegistrationWrapper* registration = nullptr;
+
+    if (request.m_RegistrationNode.IsNotNull())
+    {
+      registration = GetBodyRegistration(request.m_RegistrationNode, "registration", path);
+
+      if (nullptr == Get3DRegistration(*registration))
+        ThrowUnsupportedData("Only 3D registrations map data.", "wrong_dimension", path);
+
+      const auto uid = server.GetNodeUid(request.m_RegistrationNode);
+      RequireKernel(uid, *registration, use.m_Direction, path);
+
+      if (request.m_RefineGeometry &&
+          !mitk::RigidRegistrationHelper::DecomposeMatrixKernel(Get3DRegistration(*registration)->getDirectMapping()).has_value())
+      {
+        ThrowUnsupportedData("Refining a geometry takes a registration whose direct kernel is a matrix, rigid or affine; "
+          "the registration \"" + request.m_RegistrationNode->GetName() + "\" is a deformation field.", "not_matrix", path);
+      }
+    }
+
+    if (use.m_ReferenceGeometry)
+    {
+      if (request.m_ReferenceUid.has_value())
+      {
+        run->m_Reference = FindNode(server, *request.m_ReferenceUid, path);
+      }
+      else if (nullptr == registration)
+      {
+        throw RestException(ErrorResponse::InvalidRequest("A mapping without registration needs \"reference\", the node whose "
+          "grid the result gets.", path));
+      }
+      else
+      {
+        const auto target = mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(), registration, *run->m_Storage);
+
+        if (mitk::RelationDestination::Status::Resolved != target.status)
+        {
+          auto error = ErrorResponse::Create("RELATION_UNRESOLVED", "Conflict", "The target data of the registration \"" +
+            request.m_RegistrationNode->GetName() + "\" gives the default reference, but it is " +
+            (mitk::RelationDestination::Status::Ambiguous == target.status ? "ambiguous" :
+             mitk::RelationDestination::Status::Unresolved == target.status ? "not loaded" : "not recorded") +
+            ". Name the reference explicitly.", 409, path);
+          error["error"]["details"] = DescribeNodeRef(target, server);
+          throw RestException(error);
+        }
+
+        run->m_Reference = target.node;
+      }
+
+      const auto* referenceData = run->m_Reference->GetData();
+
+      if (nullptr == referenceData)
+        throw RestException(ErrorResponse::NoData(server.GetNodeUid(run->m_Reference), path));
+
+      if (nullptr == dynamic_cast<const mitk::Image*>(referenceData) && nullptr == dynamic_cast<const mitk::MultiLabelSegmentation*>(referenceData))
+      {
+        ThrowUnsupportedData("The reference \"" + run->m_Reference->GetName() + "\" holds a " + referenceData->GetNameOfClass() +
+          "; references are images or segmentations.", "unsupported_type", path);
+      }
+
+      if (!IsSpatially3D(*referenceData))
+        ThrowUnsupportedData("The reference \"" + run->m_Reference->GetName() + "\" holds no 3D data.", "wrong_dimension", path);
+    }
+
+    auto settings = mitk::DataMappingHelper::GetDefaultSettings(inputData);
+    settings.m_Interpolator = request.m_Interpolator.value_or(settings.m_Interpolator);
+    settings.m_PaddingValue = request.m_PaddingValue.value_or(settings.m_PaddingValue);
+    settings.m_ErrorValue = request.m_ErrorValue.value_or(settings.m_ErrorValue);
+
+    run->m_InputData = inputData;
+    run->m_Registration = registration;
+    run->m_RefineGeometry = request.m_RefineGeometry;
+    run->m_Interpolator = settings.m_Interpolator;
+    run->m_Interpolated = use.m_Interpolator;
+    run->m_Name = request.m_Name.has_value() ? *request.m_Name : mitk::DataMappingHelper::GenerateMappedDataName(inputNode->GetName(),
+      request.m_RegistrationNode.IsNotNull() ? std::optional<std::string>(request.m_RegistrationNode->GetName()) : std::nullopt);
+
+    // The writer copies it into the deprecated legacy relation property, as for mappings of the views.
+    mitk::EnsureUID(inputData);
+
+    const auto description = "Map '" + inputNode->GetName() + "' as '" + run->m_Name + "'";
+    auto* job = new QmitkMappingJob(description);
+
+    try
+    {
+      run->m_Job = server.CreateJob(description, job->GetTaskId());
+    }
+    catch (...)
+    {
+      delete job;
+      throw;
+    }
+
+    job->setAutoDelete(true);
+    job->m_spInputData = inputData;
+    job->m_MappedName = run->m_Name;
+    job->m_doGeometryRefinement = request.m_RefineGeometry;
+    job->m_allowUndefPixels = settings.m_AllowUndefinedPixels;
+    job->m_paddingValue = settings.m_PaddingValue;
+    job->m_allowUnregPixels = settings.m_AllowUnregisteredPixels;
+    job->m_errorValue = settings.m_ErrorValue;
+    job->m_InterpolatorType = settings.m_Interpolator;
+
+    if (request.m_RegistrationNode.IsNotNull())
+    {
+      job->m_spRegNode = request.m_RegistrationNode;
+    }
+    else
+    {
+      job->m_spRegNode = mitk::DataNode::New();
+      job->m_spRegNode->SetData(mitk::GenerateIdentityRegistration3D());
+    }
+
+    if (run->m_Reference.IsNotNull())
+    {
+      job->m_spRefGeometry = run->m_Reference->GetData()->GetGeometry()->Clone().GetPointer();
+
+      if (request.m_SuperSampling.has_value())
+      {
+        const auto& factors = *request.m_SuperSampling;
+        job->m_spRefGeometry = mitk::ImageMappingHelper::GenerateSuperSampledGeometry(job->m_spRefGeometry, factors[0], factors[1], factors[2]);
+      }
+    }
+
+    // Without a context object, the handlers run directly in the job's thread, which has no event loop.
+    QObject::connect(job, &QmitkMappingJob::MapResultIsAvailable,
+      [run](mitk::BaseData::Pointer mappedData, const QmitkMappingJob*) { FinishMapping(*run, mappedData); });
+    QObject::connect(job, &QmitkMappingJob::Error, [run](QString error) { run->m_Job->Fail(error.toStdString()); });
+
+    QThreadPool::globalInstance()->start(job);
+    return run->m_Job;
+  }
 }
 
 std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server)
@@ -1487,15 +1938,11 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       if (nullptr == Get3DRegistration(*registration))
         ThrowUnsupportedData("Only directions of 3D registrations can be generated.", "wrong_dimension", path);
 
-      const auto status = direct ? registration->GetDirectKernelStatus() : registration->GetInverseKernelStatus();
+      const auto mappingDirection = direct ? mitk::MappingDirection::Direct : mitk::MappingDirection::Inverse;
+      const auto status = GetKernelStatus(*registration, mappingDirection);
 
       if (KernelStatus::Missing == status)
-      {
-        auto error = ErrorResponse::Create("KERNEL_NOT_AVAILABLE", "Conflict",
-          "The registration has no " + direction + " kernel, and nothing to generate one from.", 409, path);
-        error["error"]["details"] = { { "direction", direction }, { "status", ToJson(status) }, { "precompute", nullptr } };
-        throw RestException(error);
-      }
+        ThrowKernelNotAvailable(uid, mappingDirection, status, path);
 
       Target result{ registration, std::nullopt };
 
@@ -1553,6 +2000,111 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     return RestJob::Respond(request, job);
   };
   routes.push_back(precompute);
+
+  RestRoute mapPoints;
+  mapPoints.Method = "POST";
+  mapPoints.Path = RegistrationsPath + "/:uid/map-points";
+  mapPoints.Summary = "Map points with a registration, from moving to target space or back";
+  mapPoints.Description =
+    "Path parameter: the uid of a registration node. Body: {direction: moving_to_target, by the direct kernel, or "
+    "target_to_moving, by the inverse kernel; and the points, either points: [[x, y, z], ...] in world mm, or pixels: "
+    "[[x, y], ...] of a screenshot of a 2D render window with window, the window's id, and image_size: [width, height] "
+    "of the screenshot}. Points of the moving data reach target space with moving_to_target; resampling an image onto "
+    "the target pulls its values the other way, target_to_moving. Returns {data: {direction, points: [{input, output, "
+    "mapped}]}}, input and output in world mm; output is null and mapped false where the kernel cannot map the point, "
+    "like outside a limited deformation field. PUT /api/v1/rendering/selected-position shows a mapped point. Never "
+    "generates a kernel: a lazy direction answers 409 KERNEL_NOT_AVAILABLE with details {direction, status, precompute}, "
+    "precompute being the endpoint that generates the direction (null if the direction is missing). Errors: 400 "
+    "INVALID_REQUEST; 404 NODE_NOT_FOUND, REGISTRATION_NOT_FOUND (the node holds no registration); 409 "
+    "KERNEL_NOT_AVAILABLE; 422 UNSUPPORTED_DATA (wrong_dimension) for a registration that is not 3D.";
+  mapPoints.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto& uid = request.PathParams.at("uid");
+    const auto body = request.GetJsonBody();
+
+    const auto directionName = body.is_object() && body.contains("direction") && body["direction"].is_string()
+      ? body["direction"].get<std::string>()
+      : std::string();
+
+    if ("moving_to_target" != directionName && "target_to_moving" != directionName)
+      throw RestException(ErrorResponse::InvalidRequest("\"direction\" must be moving_to_target or target_to_moving.", path));
+
+    const auto direction = "moving_to_target" == directionName ? mitk::MappingDirection::Direct : mitk::MappingDirection::Inverse;
+    const auto node = FindNode(*server, uid, path);
+
+    const auto points = mitk::CallInGuiThread(*server, [&]() {
+      const auto* registration = GetRegistration(node, uid, path);
+
+      if (nullptr == Get3DRegistration(*registration))
+        ThrowUnsupportedData("Only 3D registrations map points.", "wrong_dimension", path);
+
+      RequireKernel(uid, *registration, direction, path);
+
+      auto result = nlohmann::json::array();
+
+      for (const auto& point : mitk::GetRestWorldPoints(body, path))
+      {
+        mitk::Point3D output;
+        const bool mapped = mitk::MappingDirection::Direct == direction
+          ? registration->MapPoint<3, 3>(point, output)
+          : registration->MapPointInverse<3, 3>(point, output);
+
+        result.push_back({
+          { "input", mitk::ToRestJson(point) },
+          { "output", mapped ? mitk::ToRestJson(output) : nlohmann::json() },
+          { "mapped", mapped }
+        });
+      }
+
+      return result;
+    });
+
+    return RestResponse::FromData({ { "direction", directionName }, { "points", points } });
+  };
+  routes.push_back(mapPoints);
+
+  RestRoute mapData;
+  mapData.Method = "POST";
+  mapData.Path = MappingsPath;
+  mapData.Summary = "Map an image, segmentation or point set with a registration, as the Registration Mapper view does";
+  mapData.Description =
+    "Runs as a job: query parameter wait (seconds, at most 120) waits for it; follow it at GET /api/v1/jobs/{id}. The "
+    "job is not cancellable; its id is the id of its progress task. Body: {input: uid of an image, segmentation or "
+    "point set; registration (optional): uid of a registration, without it the identity, which resamples input onto "
+    "the grid of reference; reference (optional): uid of an image or segmentation whose grid (of its first time step) "
+    "the result gets, default the registration's target data, required without registration; refine_geometry "
+    "(optional, default false): instead of resampling, copy the input (image or segmentation) and compose its geometry "
+    "with the registration's direct kernel, which has to be a matrix (rigid or affine); needs a registration; "
+    "interpolator (optional, images only): nearest, linear (default), bspline3, wsinc_hamming or wsinc_welch; "
+    "padding_value (optional, images only, default 0): the value of result pixels outside the input; error_value "
+    "(optional, default 0): the value of result pixels the registration cannot map, for segmentations a label value; "
+    "super_sampling (optional): a factor or [x, y, z] factors for the reference grid, 2 doubles the resolution, 0.5 "
+    "halves it; name (optional, default mapped_<input>_by_<registration>, without registration resampled_<input>)}. "
+    "Options the mapping does not use are refused with validation_errors: interpolator, padding_value, error_value "
+    "and super_sampling when refining a geometry or mapping a point set, interpolator and padding_value when mapping a "
+    "segmentation; reference is ignored where no grid is needed. Resampling images and segmentations reads the "
+    "registration's inverse direction, point sets and refinement read the direct one; a lazy direction answers 409 "
+    "KERNEL_NOT_AVAILABLE, whose details.precompute names the endpoint that generates it. All time steps of the input "
+    "are mapped. On success the job's result is {node: {uid, name, data_type}, input: NodeRef, registration: NodeRef, "
+    "null for the identity, reference: {uid, name, data_type}, null where no grid was used, interpolator: its name, "
+    "null where none applies, refined_geometry}. The mapped node is added without parent and related to input and "
+    "registration. " + nodeRefDescription + " Errors: 400 INVALID_REQUEST (malformed body; with validation_errors "
+    "[{field, message}] for the options); 404 NODE_NOT_FOUND, NO_DATA; 409 KERNEL_NOT_AVAILABLE, RELATION_UNRESOLVED "
+    "(the default reference is not loaded, ambiguous or not recorded: name it; details is its NodeRef); 422 "
+    "NOT_A_REGISTRATION, UNSUPPORTED_DATA (details.reason unsupported_type, wrong_dimension for data or registrations "
+    "that are not 3D, not_matrix for refining with a deformation field); 503 DATASTORAGE_NOT_AVAILABLE. A failing "
+    "mapping ends the job as failed, with its message.";
+  mapData.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto mappingRequest = GetMappingRequest(*server, request.GetJsonBody(), path);
+
+    auto run = std::make_shared<MappingRun>();
+    run->m_Server = server;
+    run->m_Storage = GetDataStorage(*server, path);
+
+    return RestJob::Respond(request, mitk::CallInGuiThread(*server, [&]() { return PrepareMapping(mappingRequest, run, path); }));
+  };
+  routes.push_back(mapData);
 
   return routes;
 }

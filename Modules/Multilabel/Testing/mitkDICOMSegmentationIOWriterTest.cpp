@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include <mitkLabel.h>
 #include <mitkLabelSetImage.h>
 #include <mitkProperties.h>
+#include <mitkImagePixelReadAccessor.h>
 #include <mitkImageWriteAccessor.h>
 #include <mitkPropertyList.h>
 #include <mitkPropertyNameHelper.h>
@@ -372,6 +373,13 @@ namespace
     return label;
   }
 
+  // The voxel column that only the label with the given value occupies in
+  // BuildFullyAttributedSingleGroupSeg.
+  unsigned int ColumnOfLabel(mitk::Label::PixelType value)
+  {
+    return value - 1;
+  }
+
   // One group holding fully attributed labels 1..labelCount, each on its own
   // voxel column so every label becomes a segment with frames.
   mitk::MultiLabelSegmentation::Pointer BuildFullyAttributedSingleGroupSeg(const mitk::Image* source,
@@ -392,7 +400,7 @@ namespace
       for (unsigned int z = 0; z < dims[2]; ++z)
       {
         for (mitk::Label::PixelType value = 1; value <= labelCount; ++value)
-          pixels[z * sliceSize + value - 1] = value;
+          pixels[z * sliceSize + ColumnOfLabel(value)] = value;
       }
     }
 
@@ -454,6 +462,8 @@ namespace
   // Loads the SEG at path and asserts that it restores every label of seg
   // with all of its attributes. Labels are matched by name, which every
   // encoding restores, so the check holds wherever the reader puts a label.
+  // Each reloaded label must also own its voxels, i.e. the pixel in the
+  // label's column of its group carries the reloaded label's value.
   mitk::MultiLabelSegmentation::ConstPointer AssertReloadRestoresAttributesOfEveryLabel(
     const mitk::MultiLabelSegmentation* seg, const std::string& path, const std::string& context)
   {
@@ -480,6 +490,19 @@ namespace
 
     if (!diag.str().empty())
       CPPUNIT_FAIL(context + " round trip lost label attributes:" + diag.str());
+
+    for (const auto& expected : seg->GetConstLabelsByValue(seg->GetAllLabelValues()))
+    {
+      const auto reloaded = *std::find_if(loadedLabels.begin(), loadedLabels.end(),
+        [&expected](const mitk::Label* label) { return label->GetName() == expected->GetName(); });
+
+      const mitk::Image* groupImage = loadedSeg->GetGroupImage(loadedSeg->GetGroupIndexOfLabel(reloaded->GetValue()));
+      mitk::ImagePixelReadAccessor<mitk::Label::PixelType, 3> accessor(groupImage);
+      const itk::Index<3> index = {{static_cast<itk::IndexValueType>(ColumnOfLabel(expected->GetValue())), 0, 0}};
+
+      CPPUNIT_ASSERT_EQUAL_MESSAGE(context + ": voxels of " + expected->GetName() + " carry its reloaded value",
+                                   reloaded->GetValue(), accessor.GetPixelByIndex(index));
+    }
 
     return loadedSeg;
   }

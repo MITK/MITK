@@ -58,6 +58,7 @@ found in the LICENSE file.
 #include <vnl/vnl_det.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -85,6 +86,7 @@ namespace
   const std::string AlgorithmsPath = "/registration/algorithms";
   const std::string RegistrationsPath = "/registration/registrations";
   const std::string MappingsPath = "/registration/mappings";
+  const std::string RelationsPath = "/registration/relations";
 
   [[noreturn]] void Throw(const std::string& code, const std::string& title, const std::string& detail, int status, const std::string& path)
   {
@@ -607,6 +609,17 @@ namespace
     return json;
   }
 
+  nlohmann::json DescribeNode(mitk::DataNode* node, const mitk::IRestServerService& server)
+  {
+    const auto* data = node->GetData();
+
+    return {
+      { "uid", server.GetNodeUid(node) },
+      { "name", node->GetName() },
+      { "data_type", nullptr != data ? nlohmann::json(data->GetNameOfClass()) : nlohmann::json() }
+    };
+  }
+
   /** A NodeRef: the node a relation points to, or why there is none. */
   nlohmann::json DescribeNodeRef(const mitk::RelationDestination& destination, const mitk::IRestServerService& server)
   {
@@ -619,14 +632,9 @@ namespace
 
       case Status::Resolved:
       {
-        const auto* data = destination.node->GetData();
-
-        return {
-          { "uid", server.GetNodeUid(destination.node) },
-          { "name", destination.node->GetName() },
-          { "data_type", nullptr != data ? nlohmann::json(data->GetNameOfClass()) : nlohmann::json() },
-          { "relation", ToJson(destination.layer) }
-        };
+        auto json = DescribeNode(destination.node, server);
+        json["relation"] = ToJson(destination.layer);
+        return json;
       }
 
       case Status::Ambiguous:
@@ -658,19 +666,6 @@ namespace
     mitkThrow() << "Unknown relation status " << static_cast<int>(destination.status) << ".";
   }
 
-  /** Whether a relation points to the node, also as one of the candidates of an ambiguous relation. */
-  bool Refers(const mitk::RelationDestination& destination, const mitk::DataNode* node)
-  {
-    using Status = mitk::RelationDestination::Status;
-
-    if (Status::Resolved == destination.status)
-      return destination.node.GetPointer() == node;
-
-    return Status::Ambiguous == destination.status &&
-      std::any_of(destination.candidates.begin(), destination.candidates.end(),
-        [node](const mitk::DataNode::Pointer& candidate) { return candidate.GetPointer() == node; });
-  }
-
   struct RegistrationRelations
   {
     mitk::RelationDestination m_Moving;
@@ -684,6 +679,57 @@ namespace
       mitk::ResolveRelationDestination(*mitk::RegistrationMovingDataRelationRule::New(), &registration, storage),
       mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(), &registration, storage)
     };
+  }
+
+  /** How the node is related through registrations, in both directions. Call in the GUI thread, which owns the data storage. */
+  nlohmann::json DescribeRelations(const mitk::DataNode* node, const mitk::DataStorage& storage, const mitk::IRestServerService& server)
+  {
+    auto relations = nlohmann::json::array();
+    const auto* data = node->GetData();
+
+    if (nullptr == data)
+      return relations;
+
+    const std::array<mitk::PropertyRelationRuleBase::ConstPointer, 4> rules = {
+      mitk::RegistrationMovingDataRelationRule::New(),
+      mitk::RegistrationTargetDataRelationRule::New(),
+      mitk::MappingInputRelationRule::New(),
+      mitk::MappingRegistrationRelationRule::New()
+    };
+
+    for (const auto& rule : rules)
+    {
+      const auto makeRelation = [&rule](bool nodeIsSource, const nlohmann::json& other) {
+        return nlohmann::json{
+          { "rule", rule->GetDisplayName() },
+          { "role", nodeIsSource ? rule->GetSourceRoleName() : rule->GetDestinationRoleName() },
+          { "other_role", nodeIsSource ? rule->GetDestinationRoleName() : rule->GetSourceRoleName() },
+          { "other", other }
+        };
+      };
+
+      if (rule->IsSourceCandidate(data))
+      {
+        const auto destination = mitk::ResolveRelationDestination(*rule, data, storage);
+
+        if (mitk::RelationDestination::Status::NoRelation != destination.status)
+          relations.push_back(makeRelation(true, DescribeNodeRef(destination, server)));
+      }
+
+      for (const auto& source : mitk::FindRelationSources(*rule, node, storage))
+      {
+        auto other = DescribeNode(source.node, server);
+        other["relation"] = ToJson(source.layer);
+        auto relation = makeRelation(false, other);
+
+        if (source.ambiguous)
+          relation["ambiguous"] = true;
+
+        relations.push_back(relation);
+      }
+    }
+
+    return relations;
   }
 
   /** The stored algorithm UID: MatchPoint's AlgorithmUID tag, which .mapr files keep, else the property MITK writes. */
@@ -2223,9 +2269,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
         const auto* registration = dynamic_cast<const MAPRegistrationWrapper*>(node->GetData());
         const auto relations = ResolveRegistrationRelations(*registration, *storage);
 
-        if ((moving.IsNotNull() && !Refers(relations.m_Moving, moving)) ||
-            (target.IsNotNull() && !Refers(relations.m_Target, target)) ||
-            (involving.IsNotNull() && !Refers(relations.m_Moving, involving) && !Refers(relations.m_Target, involving)))
+        if ((moving.IsNotNull() && !relations.m_Moving.Refers(moving)) ||
+            (target.IsNotNull() && !relations.m_Target.Refers(target)) ||
+            (involving.IsNotNull() && !relations.m_Moving.Refers(involving) && !relations.m_Target.Refers(involving)))
         {
           continue;
         }
@@ -2630,6 +2676,37 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     return RestJob::Respond(request, mitk::CallInGuiThread(*server, [&]() { return PrepareMapping(mappingRequest, run, path); }));
   };
   routes.push_back(mapData);
+
+  RestRoute getRelations;
+  getRelations.Method = "GET";
+  getRelations.Path = RelationsPath + "/:uid";
+  getRelations.Summary = "List how data is related through registrations: as moving or target data, as mapped data or its input";
+  getRelations.Description =
+    "Path parameter: the uid of any node. Lists the relations of the node through registrations, in both directions: "
+    "a registration relates to its moving and target data, mapped data to its input and to the registration it was "
+    "mapped with. Returns {data: {node: {uid, name, data_type}, relations: [{rule, role, other_role, other}]}}. rule: "
+    "registration moving data, registration target data, mapping input or mapping registration; role: the node's "
+    "role, registration, moving data, target data, mapped data or mapping input; other_role: the role of other, the "
+    "related node. For a registration, the relations with other_role mapped data are the data mapped with it, which "
+    "a PATCH of its transform puts out of date. Where the node is the registration or the mapped data, other is a "
+    "NodeRef, which says when the related data is not loaded or was removed. Where another node relates to this one, "
+    "other is {uid, name, data_type, relation}; it is listed if its relation resolves to this node, and also if its "
+    "relation matches this node among others, which ambiguous: true on the entry then says (the relations of the "
+    "other node name the candidates). " + nodeRefDescription + " Order: by rule as listed above, per rule the node's "
+    "own relation first, then those of other nodes in no particular order. Errors: 404 NODE_NOT_FOUND; 503 "
+    "DATASTORAGE_NOT_AVAILABLE.";
+  getRelations.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto node = FindNode(*server, request.PathParams.at("uid"), path);
+    const auto storage = GetDataStorage(*server, path);
+
+    const auto data = mitk::CallInGuiThread(*server, [&]() {
+      return nlohmann::json{ { "node", DescribeNode(node, *server) }, { "relations", DescribeRelations(node, *storage, *server) } };
+    });
+
+    return RestResponse::FromData(data);
+  };
+  routes.push_back(getRelations);
 
   return routes;
 }

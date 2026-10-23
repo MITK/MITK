@@ -79,6 +79,17 @@ namespace mitk
     this->Modified();
   };
 
+  bool RegEvaluationObject::RefersTo(const DataNode* node) const
+  {
+    if (nullptr == node)
+      return false;
+
+    if (node == m_MovingNode.GetPointer() || node == m_TargetNode.GetPointer())
+      return true;
+
+    return m_Registration.IsNotNull() && node->GetData() == m_Registration.GetPointer();
+  }
+
   void RegEvaluationObject::SetTargetImage(const mitk::Image* tImg)
   {
     itkDebugMacro("setting TargetImage to " << tImg);

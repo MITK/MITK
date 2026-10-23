@@ -21,6 +21,8 @@ found in the LICENSE file.
 #include <mitkRegVisHelper.h>
 #include <mitkRegVisPropertyTags.h>
 
+#include <algorithm>
+
 class mitkRegVisHelperTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkRegVisHelperTestSuite);
@@ -28,7 +30,30 @@ class mitkRegVisHelperTestSuite : public mitk::TestFixture
   MITK_TEST(InitializeRegVisProperties_KeepsExistingValues);
   MITK_TEST(DeriveRegVisFieldOfView_CoversReference);
   MITK_TEST(DeriveRegVisFieldOfView_CapsGridCells);
+  MITK_TEST(HasRegVisProperties_OnlyAfterInitialization);
+  MITK_TEST(HasRegVisProperties_FalseWithoutPointStyle);
+  MITK_TEST(GetRegVisSettings_ReadsDefaults);
+  MITK_TEST(GetRegVisSettings_ThrowsWithoutProperties);
+  MITK_TEST(GetRegVisSettings_StyleFromGridAndGlyph);
+  MITK_TEST(SetRegVisSettings_RoundTrip);
+  MITK_TEST(SetRegVisSettings_RefusesAndLeavesNodeUnchanged);
+  MITK_TEST(CheckRegVisSettings_AcceptsDefaults);
+  MITK_TEST(CheckRegVisSettings_RefusesEachRule);
   CPPUNIT_TEST_SUITE_END();
+
+  static mitk::DataNode::Pointer CreateInitializedNode()
+  {
+    auto node = mitk::DataNode::New();
+    mitk::InitializeRegVisProperties(node);
+    return node;
+  }
+
+  static bool HasViolation(const mitk::RegVisSettings& settings, mitk::RegVisSetting setting)
+  {
+    const auto violations = mitk::CheckRegVisSettings(settings);
+    return std::any_of(violations.begin(), violations.end(),
+      [setting](const mitk::RegVisSettingsViolation& violation) { return setting == violation.m_Setting; });
+  }
 
   static mitk::Geometry3D::Pointer CreateGeometry(const mitk::Vector3D& cells, const mitk::Vector3D& spacing)
   {
@@ -182,6 +207,211 @@ public:
     mitk::Vector3D expectedSize;
     mitk::FillVector3D(expectedSize, 100.0, 80.0, 20.0);
     CPPUNIT_ASSERT(mitk::Equal(expectedSize, fov.m_Size));
+  }
+
+  void HasRegVisProperties_OnlyAfterInitialization()
+  {
+    auto node = mitk::DataNode::New();
+    CPPUNIT_ASSERT(!mitk::HasRegVisProperties(node));
+    CPPUNIT_ASSERT(!mitk::HasRegVisProperties(nullptr));
+
+    mitk::InitializeRegVisProperties(node);
+    CPPUNIT_ASSERT(mitk::HasRegVisProperties(node));
+  }
+
+  void HasRegVisProperties_FalseWithoutPointStyle()
+  {
+    auto node = CreateInitializedNode();
+    node->GetPropertyList()->DeleteProperty(mitk::nodeProp_RegVisPoints);
+
+    CPPUNIT_ASSERT(!mitk::HasRegVisProperties(node));
+  }
+
+  void GetRegVisSettings_ReadsDefaults()
+  {
+    const auto settings = mitk::GetRegVisSettings(CreateInitializedNode());
+
+    CPPUNIT_ASSERT(settings.m_Style.has_value() && mitk::RegVisStyle::Grid == *settings.m_Style);
+    CPPUNIT_ASSERT(mitk::MappingDirection::Inverse == settings.m_Direction);
+    CPPUNIT_ASSERT_EQUAL(3, settings.m_GridFrequency);
+    CPPUNIT_ASSERT(!settings.m_ShowStartGrid);
+    CPPUNIT_ASSERT(MakeColor(0.5f, 0.f, 0.f) == settings.m_StartGridColor);
+    CPPUNIT_ASSERT(mitk::RegVisColorStyle::Magnitude == settings.m_ColorStyle);
+    CPPUNIT_ASSERT(MakeColor(0.f, 0.5f, 0.f) == settings.m_UniformColor);
+    CPPUNIT_ASSERT(settings.m_InterpolateColors);
+
+    const double magnitudes[4] = { 0.0, 1.0, 5.0, 15.0 };
+    const mitk::Color colors[4] = {
+      MakeColor(0.f, 0.f, 0.5f), MakeColor(0.f, 0.7f, 0.f), MakeColor(1.f, 1.f, 0.f), MakeColor(1.f, 0.f, 0.f)
+    };
+
+    for (std::size_t band = 0; band < 4; ++band)
+    {
+      CPPUNIT_ASSERT_EQUAL(magnitudes[band], settings.m_MagnitudeColors[band].m_Magnitude);
+      CPPUNIT_ASSERT(colors[band] == settings.m_MagnitudeColors[band].m_Color);
+    }
+
+    mitk::Point3D worldOrigin;
+    worldOrigin.Fill(0.0);
+    CPPUNIT_ASSERT(mitk::Equal(worldOrigin, settings.m_FieldOfView.m_Origin));
+    CPPUNIT_ASSERT(mitk::Equal(mitk::Vector3D(100.0), settings.m_FieldOfView.m_Size));
+    CPPUNIT_ASSERT(mitk::Equal(mitk::Vector3D(5.0), settings.m_FieldOfView.m_Spacing));
+
+    mitk::AffineTransform3D::MatrixType identity;
+    identity.SetIdentity();
+    CPPUNIT_ASSERT(mitk::MatrixEqualElementWise(identity, settings.m_FieldOfView.m_Orientation));
+  }
+
+  void GetRegVisSettings_ThrowsWithoutProperties()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::GetRegVisSettings(mitk::DataNode::New()), mitk::Exception);
+
+    auto node = CreateInitializedNode();
+    node->GetPropertyList()->DeleteProperty(mitk::nodeProp_RegVisColor3Magnitude);
+    CPPUNIT_ASSERT_THROW(mitk::GetRegVisSettings(node), mitk::Exception);
+  }
+
+  void GetRegVisSettings_StyleFromGridAndGlyph()
+  {
+    auto node = CreateInitializedNode();
+
+    node->SetBoolProperty(mitk::nodeProp_RegVisGrid, false);
+    node->SetBoolProperty(mitk::nodeProp_RegVisGlyph, true);
+    auto settings = mitk::GetRegVisSettings(node);
+    CPPUNIT_ASSERT(settings.m_Style.has_value() && mitk::RegVisStyle::Glyph == *settings.m_Style);
+
+    // The mappers draw the grid if both are on.
+    node->SetBoolProperty(mitk::nodeProp_RegVisGrid, true);
+    settings = mitk::GetRegVisSettings(node);
+    CPPUNIT_ASSERT(settings.m_Style.has_value() && mitk::RegVisStyle::Grid == *settings.m_Style);
+
+    node->SetBoolProperty(mitk::nodeProp_RegVisGrid, false);
+    node->SetBoolProperty(mitk::nodeProp_RegVisGlyph, false);
+    settings = mitk::GetRegVisSettings(node);
+    CPPUNIT_ASSERT(!settings.m_Style.has_value());
+  }
+
+  void SetRegVisSettings_RoundTrip()
+  {
+    auto node = CreateInitializedNode();
+    node->SetBoolProperty(mitk::nodeProp_RegVisPoints, true);
+
+    auto settings = mitk::GetRegVisSettings(node);
+    settings.m_Style = mitk::RegVisStyle::Glyph;
+    settings.m_Direction = mitk::MappingDirection::Direct;
+    settings.m_GridFrequency = 7;
+    settings.m_ShowStartGrid = true;
+    settings.m_StartGridColor = MakeColor(0.1f, 0.2f, 0.3f);
+    settings.m_ColorStyle = mitk::RegVisColorStyle::Uniform;
+    settings.m_UniformColor = MakeColor(0.4f, 0.5f, 0.6f);
+    settings.m_MagnitudeColors = { {
+      { 0.0, MakeColor(0.f, 0.f, 1.f) }, { 2.0, MakeColor(0.f, 1.f, 0.f) },
+      { 4.0, MakeColor(1.f, 1.f, 0.f) }, { 8.0, MakeColor(1.f, 0.f, 1.f) }
+    } };
+    settings.m_InterpolateColors = false;
+    mitk::FillVector3D(settings.m_FieldOfView.m_Origin, -10.0, 20.0, 30.0);
+    mitk::FillVector3D(settings.m_FieldOfView.m_Size, 50.0, 60.0, 70.0);
+    mitk::FillVector3D(settings.m_FieldOfView.m_Spacing, 2.0, 3.0, 4.0);
+    settings.m_FieldOfView.m_Orientation.Fill(0.0);
+    settings.m_FieldOfView.m_Orientation[0][1] = 1.0;
+    settings.m_FieldOfView.m_Orientation[1][0] = 1.0;
+    settings.m_FieldOfView.m_Orientation[2][2] = 1.0;
+
+    mitk::SetRegVisSettings(node, settings);
+    const auto read = mitk::GetRegVisSettings(node);
+
+    CPPUNIT_ASSERT(read.m_Style.has_value() && mitk::RegVisStyle::Glyph == *read.m_Style);
+    bool flag = true;
+    CPPUNIT_ASSERT(node->GetBoolProperty(mitk::nodeProp_RegVisGrid, flag) && !flag);
+    CPPUNIT_ASSERT(node->GetBoolProperty(mitk::nodeProp_RegVisPoints, flag) && !flag);
+    CPPUNIT_ASSERT(mitk::MappingDirection::Direct == read.m_Direction);
+    CPPUNIT_ASSERT_EQUAL(7, read.m_GridFrequency);
+    CPPUNIT_ASSERT(read.m_ShowStartGrid);
+    CPPUNIT_ASSERT(settings.m_StartGridColor == read.m_StartGridColor);
+    CPPUNIT_ASSERT(mitk::RegVisColorStyle::Uniform == read.m_ColorStyle);
+    CPPUNIT_ASSERT(settings.m_UniformColor == read.m_UniformColor);
+
+    for (std::size_t band = 0; band < 4; ++band)
+    {
+      CPPUNIT_ASSERT_EQUAL(settings.m_MagnitudeColors[band].m_Magnitude, read.m_MagnitudeColors[band].m_Magnitude);
+      CPPUNIT_ASSERT(settings.m_MagnitudeColors[band].m_Color == read.m_MagnitudeColors[band].m_Color);
+    }
+
+    CPPUNIT_ASSERT(!read.m_InterpolateColors);
+    CPPUNIT_ASSERT(mitk::Equal(settings.m_FieldOfView.m_Origin, read.m_FieldOfView.m_Origin));
+    CPPUNIT_ASSERT(mitk::Equal(settings.m_FieldOfView.m_Size, read.m_FieldOfView.m_Size));
+    CPPUNIT_ASSERT(mitk::Equal(settings.m_FieldOfView.m_Spacing, read.m_FieldOfView.m_Spacing));
+    CPPUNIT_ASSERT(mitk::MatrixEqualElementWise(settings.m_FieldOfView.m_Orientation, read.m_FieldOfView.m_Orientation));
+
+    mitk::Geometry3D::Pointer grid;
+    unsigned int frequency = 0;
+    mitk::GetGridGeometryFromNode(node, grid, frequency);
+    CPPUNIT_ASSERT_EQUAL(7u, frequency);
+    CPPUNIT_ASSERT(mitk::Equal(settings.m_FieldOfView.m_Origin, grid->GetOrigin()));
+  }
+
+  void SetRegVisSettings_RefusesAndLeavesNodeUnchanged()
+  {
+    auto node = CreateInitializedNode();
+    auto settings = mitk::GetRegVisSettings(node);
+    settings.m_ShowStartGrid = true;
+    settings.m_GridFrequency = 0;
+
+    CPPUNIT_ASSERT_THROW(mitk::SetRegVisSettings(node, settings), mitk::InvalidRegVisSettingsException);
+
+    const auto read = mitk::GetRegVisSettings(node);
+    CPPUNIT_ASSERT_EQUAL(3, read.m_GridFrequency);
+    CPPUNIT_ASSERT(!read.m_ShowStartGrid);
+  }
+
+  void CheckRegVisSettings_AcceptsDefaults()
+  {
+    CPPUNIT_ASSERT(mitk::CheckRegVisSettings(mitk::GetRegVisSettings(CreateInitializedNode())).empty());
+  }
+
+  void CheckRegVisSettings_RefusesEachRule()
+  {
+    const auto valid = mitk::GetRegVisSettings(CreateInitializedNode());
+
+    auto settings = valid;
+    settings.m_Style.reset();
+    CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::Style));
+
+    settings = valid;
+    settings.m_GridFrequency = 0;
+    CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::GridFrequency));
+
+    settings = valid;
+    settings.m_StartGridColor = MakeColor(0.f, 1.5f, 0.f);
+    CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::StartGridColor));
+
+    settings = valid;
+    settings.m_UniformColor = MakeColor(-0.1f, 0.f, 0.f);
+    CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::UniformColor));
+
+    settings = valid;
+    settings.m_MagnitudeColors[0].m_Magnitude = 0.5;
+    CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::MagnitudeColors));
+
+    settings = valid;
+    settings.m_MagnitudeColors[2].m_Magnitude = settings.m_MagnitudeColors[1].m_Magnitude;
+    CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::MagnitudeColors));
+
+    settings = valid;
+    settings.m_MagnitudeColors[3].m_Magnitude = 2.0;
+    CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::MagnitudeColors));
+
+    settings = valid;
+    settings.m_MagnitudeColors[1].m_Color = MakeColor(0.f, 0.f, 2.f);
+    CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::MagnitudeColors));
+
+    settings = valid;
+    settings.m_FieldOfView.m_Size[1] = 0.0;
+    CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::FieldOfViewSize));
+
+    settings = valid;
+    settings.m_FieldOfView.m_Spacing[2] = -1.0;
+    CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::FieldOfViewSpacing));
   }
 };
 

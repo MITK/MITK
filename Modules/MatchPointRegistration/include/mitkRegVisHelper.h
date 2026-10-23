@@ -19,7 +19,10 @@ found in the LICENSE file.
 #include <vtkPolyData.h>
 
 //MITK
+#include <mitkColorProperty.h>
+#include <mitkDataMappingHelper.h>
 #include <mitkDataNode.h>
+#include <mitkExceptionMacro.h>
 #include <mitkGeometry3D.h>
 
 //MatchPoint
@@ -27,6 +30,11 @@ found in the LICENSE file.
 
 // MITK
 #include <MitkMatchPointRegistrationExports.h>
+
+#include <array>
+#include <optional>
+#include <string>
+#include <vector>
 
 
 namespace mitk
@@ -70,6 +78,118 @@ void MITKMATCHPOINTREGISTRATION_EXPORT InitializeRegVisProperties(mitk::DataNode
  * \return The field of view.
  */
 RegVisFieldOfView MITKMATCHPOINTREGISTRATION_EXPORT DeriveRegVisFieldOfView(const mitk::BaseGeometry* reference);
+
+/** \brief How a registration visualization draws the registration. */
+enum class RegVisStyle
+{
+  Grid, /**< \brief A grid deformed by the registration. */
+  Glyph /**< \brief Arrows of the displacement at the grid points. */
+};
+
+/** \brief How a registration visualization is colored. */
+enum class RegVisColorStyle
+{
+  Uniform,  /**< \brief One color. */
+  Magnitude /**< \brief By the magnitude of the displacement, in four bands. */
+};
+
+/** \brief A band of the magnitude color coding. */
+struct MITKMATCHPOINTREGISTRATION_EXPORT RegVisMagnitudeColor
+{
+  /** \brief Displacement magnitude in mm at which the band's color applies. */
+  double m_Magnitude;
+  mitk::Color m_Color;
+};
+
+/**
+ * \brief How a registration visualization looks: the visualization properties of a registration node
+ *        (mitkRegVisPropertyTags.h) as one value.
+ */
+struct MITKMATCHPOINTREGISTRATION_EXPORT RegVisSettings
+{
+  /** \brief Empty if the node enables neither grid nor glyphs, which the mappers cannot draw. */
+  std::optional<RegVisStyle> m_Style;
+  /** \brief The kernel that is drawn. */
+  MappingDirection m_Direction;
+  /** \brief Every how many grid cells a grid line is drawn. */
+  int m_GridFrequency;
+  /** \brief Whether the undeformed grid is drawn as well. */
+  bool m_ShowStartGrid;
+  mitk::Color m_StartGridColor;
+  RegVisColorStyle m_ColorStyle;
+  /** \brief The color of RegVisColorStyle::Uniform. */
+  mitk::Color m_UniformColor;
+  /** \brief The bands of RegVisColorStyle::Magnitude, by ascending magnitude; the first applies from 0 mm. */
+  std::array<RegVisMagnitudeColor, 4> m_MagnitudeColors;
+  /** \brief Whether colors are interpolated between the bands, or each band has one color. */
+  bool m_InterpolateColors;
+  /** \brief The region that is drawn. Its orientation is stored, but the mappers draw the grid along the world axes. */
+  RegVisFieldOfView m_FieldOfView;
+};
+
+/** \brief A setting of RegVisSettings that CheckRegVisSettings() can refuse. */
+enum class RegVisSetting
+{
+  Style,
+  GridFrequency,
+  StartGridColor,
+  UniformColor,
+  MagnitudeColors,
+  FieldOfViewSize,
+  FieldOfViewSpacing
+};
+
+/** \brief Why CheckRegVisSettings() refuses a setting. */
+struct MITKMATCHPOINTREGISTRATION_EXPORT RegVisSettingsViolation
+{
+  RegVisSetting m_Setting;
+  std::string m_Message;
+};
+
+/** \brief Thrown for registration visualization settings the mappers cannot draw. */
+class MITKMATCHPOINTREGISTRATION_EXPORT InvalidRegVisSettingsException : public Exception
+{
+public:
+  mitkExceptionClassMacro(InvalidRegVisSettingsException, Exception);
+};
+
+/**
+ * \brief Whether a registration node has every visualization property, with the expected type.
+ *
+ * Without them the mappers cannot draw the registration; InitializeRegVisProperties() adds them.
+ *
+ * \param[in] regNode The data node of the registration.
+ */
+bool MITKMATCHPOINTREGISTRATION_EXPORT HasRegVisProperties(const mitk::DataNode* regNode);
+
+/**
+ * \brief The visualization settings of a registration node.
+ *
+ * \param[in] regNode The data node of the registration.
+ * \throw mitk::Exception if HasRegVisProperties() is false for the node.
+ */
+RegVisSettings MITKMATCHPOINTREGISTRATION_EXPORT GetRegVisSettings(const mitk::DataNode* regNode);
+
+/**
+ * \brief The settings the mappers cannot draw, empty if they can draw all.
+ *
+ * Refused are: no style; a grid frequency below 1; colors with components outside [0, 1];
+ * magnitude bands whose first does not start at 0 mm or that do not ascend strictly; a field of
+ * view with a size or spacing that is not positive.
+ */
+std::vector<RegVisSettingsViolation> MITKMATCHPOINTREGISTRATION_EXPORT CheckRegVisSettings(const RegVisSettings& settings);
+
+/**
+ * \brief Sets the visualization properties of a registration node to the settings.
+ *
+ * Disables the point style, which no view offers. Does not change the geometry of the
+ * registration, which the Registration Visualizer view sets to the grid when it updates.
+ *
+ * \param[in] regNode The data node of the registration.
+ * \param[in] settings The settings to store.
+ * \throw InvalidRegVisSettingsException if CheckRegVisSettings() refuses the settings; the node is not changed then.
+ */
+void MITKMATCHPOINTREGISTRATION_EXPORT SetRegVisSettings(mitk::DataNode* regNode, const RegVisSettings& settings);
 
 /**
  * \brief Generate the geometry info used to visualize a registration.

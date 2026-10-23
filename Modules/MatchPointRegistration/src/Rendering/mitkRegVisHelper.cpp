@@ -37,6 +37,61 @@ found in the LICENSE file.
 //MAP
 #include <mapRegistration.h>
 
+#include <cmath>
+#include <sstream>
+
+namespace
+{
+  const char* const MagnitudeColorKeys[4] = {
+    mitk::nodeProp_RegVisColor1Value, mitk::nodeProp_RegVisColor2Value, mitk::nodeProp_RegVisColor3Value, mitk::nodeProp_RegVisColor4Value
+  };
+
+  /** The first band has no magnitude property: the mappers always start it at 0 mm. */
+  const char* const MagnitudeKeys[4] = {
+    nullptr, mitk::nodeProp_RegVisColor2Magnitude, mitk::nodeProp_RegVisColor3Magnitude, mitk::nodeProp_RegVisColor4Magnitude
+  };
+
+  const char* const OrientationKeys[3] = {
+    mitk::nodeProp_RegVisFOVOrientation1, mitk::nodeProp_RegVisFOVOrientation2, mitk::nodeProp_RegVisFOVOrientation3
+  };
+
+  template <typename TProperty>
+  const TProperty& GetRequiredProperty(const mitk::DataNode* regNode, const char* key)
+  {
+    const auto* property = dynamic_cast<const TProperty*>(regNode->GetProperty(key));
+
+    if (nullptr == property)
+    {
+      mitkThrow() << "The registration node lacks the visualization property " << key << " of type "
+        << TProperty::GetStaticNameOfClass() << ".";
+    }
+
+    return *property;
+  }
+
+  bool IsColor(const mitk::Color& color)
+  {
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      if (!(color[i] >= 0.f && color[i] <= 1.f))
+        return false;
+    }
+
+    return true;
+  }
+
+  bool IsPositive(const mitk::Vector3D& vector)
+  {
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      if (!(vector[i] > 0.0 && std::isfinite(vector[i])))
+        return false;
+    }
+
+    return true;
+  }
+}
+
 namespace mitk
 {
 
@@ -96,6 +151,175 @@ namespace mitk
     }
 
     return fov;
+  }
+
+  bool HasRegVisProperties(const mitk::DataNode* regNode)
+  {
+    // The settings leave out the point style, but the mappers read its property too.
+    if (nullptr == regNode || nullptr == dynamic_cast<const mitk::BoolProperty*>(regNode->GetProperty(mitk::nodeProp_RegVisPoints)))
+      return false;
+
+    try
+    {
+      GetRegVisSettings(regNode);
+      return true;
+    }
+    catch (const mitk::Exception&)
+    {
+      return false;
+    }
+  }
+
+  RegVisSettings GetRegVisSettings(const mitk::DataNode* regNode)
+  {
+    if (nullptr == regNode)
+      mitkThrow() << "Cannot read the visualization settings: no registration node.";
+
+    RegVisSettings settings;
+
+    if (GetRequiredProperty<mitk::BoolProperty>(regNode, mitk::nodeProp_RegVisGrid).GetValue())
+      settings.m_Style = RegVisStyle::Grid;
+    else if (GetRequiredProperty<mitk::BoolProperty>(regNode, mitk::nodeProp_RegVisGlyph).GetValue())
+      settings.m_Style = RegVisStyle::Glyph;
+
+    settings.m_Direction = 0 == GetRequiredProperty<mitk::RegVisDirectionProperty>(regNode, mitk::nodeProp_RegVisDirection).GetValueAsId()
+      ? MappingDirection::Direct
+      : MappingDirection::Inverse;
+    settings.m_GridFrequency = GetRequiredProperty<mitk::IntProperty>(regNode, mitk::nodeProp_RegVisGridFrequence).GetValue();
+    settings.m_ShowStartGrid = GetRequiredProperty<mitk::BoolProperty>(regNode, mitk::nodeProp_RegVisGridShowStart).GetValue();
+    settings.m_StartGridColor = GetRequiredProperty<mitk::ColorProperty>(regNode, mitk::nodeProp_RegVisGridStartColor).GetColor();
+    settings.m_ColorStyle = 0 == GetRequiredProperty<mitk::RegVisColorStyleProperty>(regNode, mitk::nodeProp_RegVisColorStyle).GetValueAsId()
+      ? RegVisColorStyle::Uniform
+      : RegVisColorStyle::Magnitude;
+    settings.m_UniformColor = GetRequiredProperty<mitk::ColorProperty>(regNode, mitk::nodeProp_RegVisColorUni).GetColor();
+
+    for (std::size_t band = 0; band < settings.m_MagnitudeColors.size(); ++band)
+    {
+      settings.m_MagnitudeColors[band].m_Magnitude = nullptr != MagnitudeKeys[band]
+        ? GetRequiredProperty<mitk::DoubleProperty>(regNode, MagnitudeKeys[band]).GetValue()
+        : 0.0;
+      settings.m_MagnitudeColors[band].m_Color = GetRequiredProperty<mitk::ColorProperty>(regNode, MagnitudeColorKeys[band]).GetColor();
+    }
+
+    settings.m_InterpolateColors = GetRequiredProperty<mitk::BoolProperty>(regNode, mitk::nodeProp_RegVisColorInterpolate).GetValue();
+
+    auto& fov = settings.m_FieldOfView;
+    fov.m_Origin = GetRequiredProperty<mitk::Point3dProperty>(regNode, mitk::nodeProp_RegVisFOVOrigin).GetValue();
+    fov.m_Size = GetRequiredProperty<mitk::Vector3DProperty>(regNode, mitk::nodeProp_RegVisFOVSize).GetValue();
+    fov.m_Spacing = GetRequiredProperty<mitk::Vector3DProperty>(regNode, mitk::nodeProp_RegVisFOVSpacing).GetValue();
+
+    for (unsigned int row = 0; row < 3; ++row)
+    {
+      const auto& axis = GetRequiredProperty<mitk::Vector3DProperty>(regNode, OrientationKeys[row]).GetValue();
+      fov.m_Orientation.GetVnlMatrix().set_row(row, axis.GetVnlVector());
+    }
+
+    return settings;
+  }
+
+  std::vector<RegVisSettingsViolation> CheckRegVisSettings(const RegVisSettings& settings)
+  {
+    std::vector<RegVisSettingsViolation> violations;
+
+    if (!settings.m_Style.has_value())
+      violations.push_back({ RegVisSetting::Style, "Neither grid nor glyph is chosen." });
+
+    if (settings.m_GridFrequency < 1)
+      violations.push_back({ RegVisSetting::GridFrequency, "Must be at least 1." });
+
+    if (!IsColor(settings.m_StartGridColor))
+      violations.push_back({ RegVisSetting::StartGridColor, "Color components must be in [0, 1]." });
+
+    if (!IsColor(settings.m_UniformColor))
+      violations.push_back({ RegVisSetting::UniformColor, "Color components must be in [0, 1]." });
+
+    const auto& bands = settings.m_MagnitudeColors;
+
+    if (0.0 != bands.front().m_Magnitude)
+    {
+      violations.push_back({ RegVisSetting::MagnitudeColors, "The first band must start at 0 mm." });
+    }
+    else
+    {
+      for (std::size_t band = 1; band < bands.size(); ++band)
+      {
+        if (!(bands[band].m_Magnitude > bands[band - 1].m_Magnitude && std::isfinite(bands[band].m_Magnitude)))
+        {
+          violations.push_back({ RegVisSetting::MagnitudeColors, "The magnitudes of the bands must ascend strictly." });
+          break;
+        }
+      }
+    }
+
+    for (const auto& band : bands)
+    {
+      if (!IsColor(band.m_Color))
+      {
+        violations.push_back({ RegVisSetting::MagnitudeColors, "Color components must be in [0, 1]." });
+        break;
+      }
+    }
+
+    if (!IsPositive(settings.m_FieldOfView.m_Size))
+      violations.push_back({ RegVisSetting::FieldOfViewSize, "Must be positive along every axis." });
+
+    if (!IsPositive(settings.m_FieldOfView.m_Spacing))
+      violations.push_back({ RegVisSetting::FieldOfViewSpacing, "Must be positive along every axis." });
+
+    return violations;
+  }
+
+  void SetRegVisSettings(mitk::DataNode* regNode, const RegVisSettings& settings)
+  {
+    if (nullptr == regNode)
+      mitkThrow() << "Cannot set the visualization settings: no registration node.";
+
+    const auto violations = CheckRegVisSettings(settings);
+
+    if (!violations.empty())
+    {
+      std::ostringstream message;
+      message << "The registration visualization cannot be drawn with these settings:";
+
+      for (const auto& violation : violations)
+        message << " " << violation.m_Message;
+
+      mitkThrowException(InvalidRegVisSettingsException) << message.str();
+    }
+
+    regNode->SetBoolProperty(mitk::nodeProp_RegVisGrid, RegVisStyle::Grid == *settings.m_Style);
+    regNode->SetBoolProperty(mitk::nodeProp_RegVisGlyph, RegVisStyle::Glyph == *settings.m_Style);
+    regNode->SetBoolProperty(mitk::nodeProp_RegVisPoints, false);
+    regNode->SetProperty(mitk::nodeProp_RegVisDirection,
+      mitk::RegVisDirectionProperty::New(MappingDirection::Direct == settings.m_Direction ? 0 : 1));
+    regNode->SetIntProperty(mitk::nodeProp_RegVisGridFrequence, settings.m_GridFrequency);
+    regNode->SetBoolProperty(mitk::nodeProp_RegVisGridShowStart, settings.m_ShowStartGrid);
+    regNode->SetProperty(mitk::nodeProp_RegVisGridStartColor, mitk::ColorProperty::New(settings.m_StartGridColor));
+    regNode->SetProperty(mitk::nodeProp_RegVisColorStyle,
+      mitk::RegVisColorStyleProperty::New(RegVisColorStyle::Uniform == settings.m_ColorStyle ? 0 : 1));
+    regNode->SetProperty(mitk::nodeProp_RegVisColorUni, mitk::ColorProperty::New(settings.m_UniformColor));
+
+    for (std::size_t band = 0; band < settings.m_MagnitudeColors.size(); ++band)
+    {
+      regNode->SetProperty(MagnitudeColorKeys[band], mitk::ColorProperty::New(settings.m_MagnitudeColors[band].m_Color));
+
+      if (nullptr != MagnitudeKeys[band])
+        regNode->SetProperty(MagnitudeKeys[band], mitk::DoubleProperty::New(settings.m_MagnitudeColors[band].m_Magnitude));
+    }
+
+    regNode->SetBoolProperty(mitk::nodeProp_RegVisColorInterpolate, settings.m_InterpolateColors);
+
+    const auto& fov = settings.m_FieldOfView;
+    regNode->SetProperty(mitk::nodeProp_RegVisFOVOrigin, mitk::Point3dProperty::New(fov.m_Origin));
+    regNode->SetProperty(mitk::nodeProp_RegVisFOVSize, mitk::Vector3DProperty::New(fov.m_Size));
+    regNode->SetProperty(mitk::nodeProp_RegVisFOVSpacing, mitk::Vector3DProperty::New(fov.m_Spacing));
+
+    for (unsigned int row = 0; row < 3; ++row)
+    {
+      mitk::Vector3D axis;
+      axis.SetVnlVector(fov.m_Orientation.GetVnlMatrix().get_row(row).as_ref());
+      regNode->SetProperty(OrientationKeys[row], mitk::Vector3DProperty::New(axis));
+    }
   }
 
   void GetGridGeometryFromNode(const mitk::DataNode* regNode, mitk::Geometry3D::Pointer& gridDesc, unsigned int& gridFrequ)

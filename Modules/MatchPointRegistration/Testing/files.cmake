@@ -10,6 +10,7 @@ SET(MODULE_TESTS
   mitkDataMappingHelperTest.cpp
   mitkRegistrationTimeSelectionTest.cpp
   mitkRegVisHelperTest.cpp
+  mitkRegEvaluationObjectTest.cpp
   mitkRigidRegistrationHelperTest.cpp
   mitkRegistrationKernelHelperTest.cpp
   mitkRegistrationRelationRulesTest.cpp

@@ -77,7 +77,9 @@ void org_mitk_matchpoint_core_helper_Activator::start(ctkPluginContext* context)
     {
       try
       {
-        for (const auto& route : CreateRegistrationRoutes(m_RestServer))
+        m_EvaluationCleanup = std::make_shared<QmitkRegistrationEvaluationCleanup>();
+
+        for (const auto& route : CreateRegistrationRoutes(m_RestServer, m_EvaluationCleanup))
           m_RestRoutes.push_back(m_RestServer->AddRoute(route));
       }
       catch (const mitk::Exception& e)
@@ -102,6 +104,9 @@ void org_mitk_matchpoint_core_helper_Activator::stop(ctkPluginContext* context)
 
     m_RestRoutes.clear();
     m_RestServer = nullptr;
+
+    // Detaches from the data storage here, unless a request that still runs holds the routes' share.
+    m_EvaluationCleanup.reset();
 #endif
 
     m_AlgorithmCatalog.reset();

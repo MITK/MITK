@@ -34,13 +34,22 @@ found in the LICENSE file.
 #include <mitkMaskedAlgorithmHelper.h>
 #include <mitkMatchPointPropertyTags.h>
 #include <mitkMultiLabelPredicateHelper.h>
+#include <mitkNodePredicateDataType.h>
 #include <mitkPointSet.h>
 #include <mitkProgressTask.h>
+#include <mitkProperties.h>
+#include <mitkRegEvalStyleProperty.h>
+#include <mitkRegEvalWipeStyleProperty.h>
+#include <mitkRegEvaluationMapper2D.h>
+#include <mitkRegEvaluationObject.h>
+#include <mitkRegVisHelper.h>
+#include <mitkRegVisPropertyTags.h>
 #include <mitkRegistrationHelper.h>
 #include <mitkRegistrationKernelHelper.h>
 #include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationTimeSelection.h>
 #include <mitkRelationDestinationResolver.h>
+#include <mitkRenderWindowBridge.h>
 #include <mitkRenderingManager.h>
 #include <mitkRestGuiThread.h>
 #include <mitkRestPagination.h>
@@ -60,8 +69,10 @@ found in the LICENSE file.
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iomanip>
 #include <limits>
 #include <map>
@@ -87,6 +98,7 @@ namespace
   const std::string RegistrationsPath = "/registration/registrations";
   const std::string MappingsPath = "/registration/mappings";
   const std::string RelationsPath = "/registration/relations";
+  const std::string EvaluationsPath = "/registration/evaluations";
 
   [[noreturn]] void Throw(const std::string& code, const std::string& title, const std::string& detail, int status, const std::string& path)
   {
@@ -2020,9 +2032,823 @@ namespace
         "through REST or in a view. PATCH its transform once the job has ended.", 409, path);
     }
   }
+
+  /** By the ids of mitk::RegEvalStyleProperty. */
+  const std::vector<std::string> EvaluationStyleNames = { "blend", "color_blend", "checkerboard", "wipe", "difference", "contour" };
+
+  /** By the ids of mitk::RegEvalWipeStyleProperty. */
+  const std::vector<std::string> WipeStyleNames = { "cross", "horizontal", "vertical" };
+
+  /** Like "a, b or c". */
+  std::string DescribeChoice(const std::vector<std::string>& names)
+  {
+    std::string text;
+
+    for (std::size_t index = 0; index < names.size(); ++index)
+      text += (0 == index ? "" : index + 1 == names.size() ? " or " : ", ") + names[index];
+
+    return text;
+  }
+
+  /** The id of a named value of the field, if it is one of the names; else a validation error. */
+  std::optional<std::size_t> GetChoice(const nlohmann::json& object, const std::string& key, const std::vector<std::string>& names,
+    nlohmann::json& errors)
+  {
+    if (!IsGiven(object, key))
+      return std::nullopt;
+
+    const auto& value = object[key];
+    const auto position = value.is_string() ? std::find(names.begin(), names.end(), value.get<std::string>()) : names.end();
+
+    if (names.end() == position)
+    {
+      AddValidationError(errors, key, "Must be " + DescribeChoice(names) + ".");
+      return std::nullopt;
+    }
+
+    return static_cast<std::size_t>(position - names.begin());
+  }
+
+  std::optional<bool> GetBool(const nlohmann::json& object, const std::string& key, nlohmann::json& errors)
+  {
+    if (!IsGiven(object, key))
+      return std::nullopt;
+
+    if (!object[key].is_boolean())
+    {
+      AddValidationError(errors, key, "Must be true or false.");
+      return std::nullopt;
+    }
+
+    return object[key].get<bool>();
+  }
+
+  std::optional<int> GetInteger(const nlohmann::json& object, const std::string& key, int minimum, int maximum,
+    const std::string& rule, nlohmann::json& errors)
+  {
+    if (!IsGiven(object, key))
+      return std::nullopt;
+
+    const auto& value = object[key];
+
+    if (!value.is_number_integer() || value.get<std::int64_t>() < minimum || value.get<std::int64_t>() > maximum)
+    {
+      AddValidationError(errors, key, rule);
+      return std::nullopt;
+    }
+
+    return value.get<int>();
+  }
+
+  std::optional<mitk::Point3D> GetPoint(const nlohmann::json& object, const std::string& key, const std::string& field,
+    nlohmann::json& errors)
+  {
+    const auto vector = GetVector(object, key, field, errors);
+
+    if (!vector.has_value())
+      return std::nullopt;
+
+    mitk::Point3D point;
+    mitk::FillVector3D(point, (*vector)[0], (*vector)[1], (*vector)[2]);
+    return point;
+  }
+
+  /** Whether the components are in [0, 1] is for mitk::CheckRegVisSettings() to say. */
+  std::optional<mitk::Color> GetColor(const nlohmann::json& object, const std::string& key, const std::string& field,
+    nlohmann::json& errors)
+  {
+    if (!IsGiven(object, key))
+      return std::nullopt;
+
+    const auto& value = object[key];
+
+    if (!value.is_array() || 3 != value.size() || !std::all_of(value.begin(), value.end(), [](const nlohmann::json& c) { return c.is_number(); }))
+    {
+      AddValidationError(errors, field, "Must be [r, g, b], three numbers from 0 to 1.");
+      return std::nullopt;
+    }
+
+    mitk::Color color;
+    color.Set(value[0].get<float>(), value[1].get<float>(), value[2].get<float>());
+    return color;
+  }
+
+  /** The shortest decimals that read back as the same floats: 0.7 instead of 0.699999988, and writing back what was read changes nothing. */
+  nlohmann::json ToJson(const mitk::Color& color)
+  {
+    const auto shortest = [](float component) {
+      std::array<char, 32> text;
+      const auto end = std::to_chars(text.data(), text.data() + text.size(), component).ptr;
+      return std::strtod(std::string(text.data(), end).c_str(), nullptr);
+    };
+
+    return { shortest(color[0]), shortest(color[1]), shortest(color[2]) };
+  }
+
+  /** The evaluation settings a POST or PATCH body gives. */
+  struct EvaluationSettingsRequest
+  {
+    std::optional<std::size_t> m_Style;
+    std::optional<int> m_BlendFactor;
+    std::optional<int> m_CheckerCount;
+    std::optional<std::size_t> m_WipeStyle;
+    std::optional<mitk::Point3D> m_WipePosition;
+    std::optional<bool> m_TargetContour;
+  };
+
+  EvaluationSettingsRequest GetEvaluationSettingsRequest(const nlohmann::json& body, nlohmann::json& errors)
+  {
+    EvaluationSettingsRequest request;
+    request.m_Style = GetChoice(body, "style", EvaluationStyleNames, errors);
+    request.m_BlendFactor = GetInteger(body, "blend_factor", 0, 100, "Must be a whole number from 0 to 100.", errors);
+    request.m_CheckerCount = GetInteger(body, "checker_count", 1, std::numeric_limits<int>::max(), "Must be a whole number of at least 1.", errors);
+    request.m_WipeStyle = GetChoice(body, "wipe_style", WipeStyleNames, errors);
+    request.m_WipePosition = GetPoint(body, "wipe_position", "wipe_position", errors);
+    request.m_TargetContour = GetBool(body, "target_contour", errors);
+    return request;
+  }
+
+  void ApplyEvaluationSettings(mitk::DataNode& node, const EvaluationSettingsRequest& settings)
+  {
+    if (settings.m_Style.has_value())
+      node.SetProperty(mitk::nodeProp_RegEvalStyle, mitk::RegEvalStyleProperty::New(static_cast<mitk::RegEvalStyleProperty::IdType>(*settings.m_Style)));
+
+    if (settings.m_BlendFactor.has_value())
+      node.SetIntProperty(mitk::nodeProp_RegEvalBlendFactor, *settings.m_BlendFactor);
+
+    if (settings.m_CheckerCount.has_value())
+      node.SetIntProperty(mitk::nodeProp_RegEvalCheckerCount, *settings.m_CheckerCount);
+
+    if (settings.m_WipeStyle.has_value())
+    {
+      node.SetProperty(mitk::nodeProp_RegEvalWipeStyle,
+        mitk::RegEvalWipeStyleProperty::New(static_cast<mitk::RegEvalWipeStyleProperty::IdType>(*settings.m_WipeStyle)));
+    }
+
+    if (settings.m_WipePosition.has_value())
+      node.SetProperty(mitk::nodeProp_RegEvalCurrentPosition, mitk::Point3dProperty::New(*settings.m_WipePosition));
+
+    if (settings.m_TargetContour.has_value())
+      node.SetBoolProperty(mitk::nodeProp_RegEvalTargetContour, *settings.m_TargetContour);
+  }
+
+  /** The evaluation of a node of an evaluation path. Call in the GUI thread. */
+  mitk::RegEvaluationObject* GetEvaluation(mitk::DataNode* node, const std::string& uid, const std::string& path)
+  {
+    auto* evaluation = dynamic_cast<mitk::RegEvaluationObject*>(node->GetData());
+
+    if (nullptr == evaluation)
+    {
+      Throw("EVALUATION_NOT_FOUND", "Not Found", "The node " + uid + " (\"" + node->GetName() + "\") holds no evaluation.",
+        404, path);
+    }
+
+    return evaluation;
+  }
+
+  /** The node of the storage that is the given one; the storage hands it out modifiable. Call in the GUI thread. */
+  mitk::DataNode::Pointer FindStorageNode(const mitk::DataStorage& storage, const mitk::DataNode* node)
+  {
+    if (nullptr == node)
+      return nullptr;
+
+    const auto nodes = storage.GetAll();
+
+    for (const auto& candidate : *nodes)
+    {
+      if (candidate.GetPointer() == node)
+        return candidate;
+    }
+
+    return nullptr;
+  }
+
+  /** Call in the GUI thread, which owns the data storage. */
+  nlohmann::json DescribeEvaluation(mitk::DataNode* node, const mitk::RegEvaluationObject& evaluation, const mitk::DataStorage& storage,
+    const mitk::IRestServerService& server)
+  {
+    const auto describe = [&server](mitk::DataNode* related) {
+      return nullptr != related ? DescribeNode(related, server) : nlohmann::json();
+    };
+
+    // The evaluation holds the registration itself; an identity of its own is held by no node.
+    mitk::DataNode::Pointer registrationNode;
+
+    if (const auto* registration = evaluation.GetRegistration(); nullptr != registration)
+    {
+      const auto registrations = storage.GetSubset(mitk::MITKRegistrationHelper::RegNodePredicate());
+
+      for (const auto& candidate : *registrations)
+      {
+        if (candidate->GetData() == registration)
+        {
+          registrationNode = candidate;
+          break;
+        }
+      }
+    }
+
+    const auto nameOf = [](const std::vector<std::string>& names, mitk::EnumerationProperty* property) {
+      return nullptr != property && property->GetValueAsId() < names.size() ? nlohmann::json(names[property->GetValueAsId()]) : nlohmann::json();
+    };
+
+    mitk::RegEvalStyleProperty* style = nullptr;
+    node->GetProperty(style, mitk::nodeProp_RegEvalStyle);
+    mitk::RegEvalWipeStyleProperty* wipeStyle = nullptr;
+    node->GetProperty(wipeStyle, mitk::nodeProp_RegEvalWipeStyle);
+
+    int blendFactor = 0;
+    int checkerCount = 0;
+    bool targetContour = false;
+    bool helper = false;
+    mitk::Point3D wipePosition;
+    nlohmann::json wipePositionJson = nullptr;
+
+    if (node->GetPropertyValue(mitk::nodeProp_RegEvalCurrentPosition, wipePosition))
+      wipePositionJson = mitk::ToRestJson(wipePosition);
+
+    return {
+      { "uid", server.GetNodeUid(node) },
+      { "name", node->GetName() },
+      { "registration", describe(registrationNode) },
+      { "moving", describe(FindStorageNode(storage, evaluation.GetMovingNode())) },
+      { "target", describe(FindStorageNode(storage, evaluation.GetTargetNode())) },
+      { "style", nameOf(EvaluationStyleNames, style) },
+      { "blend_factor", node->GetIntProperty(mitk::nodeProp_RegEvalBlendFactor, blendFactor) ? nlohmann::json(blendFactor) : nlohmann::json() },
+      { "checker_count", node->GetIntProperty(mitk::nodeProp_RegEvalCheckerCount, checkerCount) ? nlohmann::json(checkerCount) : nlohmann::json() },
+      { "wipe_style", nameOf(WipeStyleNames, wipeStyle) },
+      { "wipe_position", wipePositionJson },
+      { "target_contour", node->GetBoolProperty(mitk::nodeProp_RegEvalTargetContour, targetContour) ? nlohmann::json(targetContour) : nlohmann::json() },
+      { "helper", node->GetBoolProperty("helper object", helper) && helper }
+    };
+  }
+
+  /** The body of POST /registration/evaluations. */
+  struct EvaluationRequest
+  {
+    /** \brief nullptr for the identity. */
+    mitk::DataNode::Pointer m_RegistrationNode;
+    /** \brief nullptr: the moving data of the registration. */
+    mitk::DataNode::Pointer m_MovingNode;
+    /** \brief nullptr: the target data of the registration. */
+    mitk::DataNode::Pointer m_TargetNode;
+    EvaluationSettingsRequest m_Settings;
+    bool m_Helper = false;
+    std::optional<std::string> m_Name;
+  };
+
+  EvaluationRequest GetEvaluationRequest(const mitk::IRestServerService& server, const nlohmann::json& body, const std::string& path)
+  {
+    if (!body.is_object())
+      throw RestException(ErrorResponse::InvalidRequest("The body must be a JSON object.", path));
+
+    const auto registrationUid = GetOptionalUid(body, "registration", path);
+    const auto movingUid = GetOptionalUid(body, "moving", path);
+    const auto targetUid = GetOptionalUid(body, "target", path);
+
+    if (!registrationUid.has_value() && (!movingUid.has_value() || !targetUid.has_value()))
+      throw RestException(ErrorResponse::InvalidRequest("\"moving\" and \"target\" are required without \"registration\".", path));
+
+    EvaluationRequest request;
+    request.m_Name = GetName(body, path);
+
+    auto errors = nlohmann::json::array();
+    request.m_Settings = GetEvaluationSettingsRequest(body, errors);
+    request.m_Helper = GetBool(body, "helper", errors).value_or(false);
+
+    if (!errors.empty())
+      ThrowValidationErrors(errors, path);
+
+    if (registrationUid.has_value())
+      request.m_RegistrationNode = FindNode(server, *registrationUid, path);
+
+    if (movingUid.has_value())
+      request.m_MovingNode = FindNode(server, *movingUid, path);
+
+    if (targetUid.has_value())
+      request.m_TargetNode = FindNode(server, *targetUid, path);
+
+    return request;
+  }
+
+  /** Refuses nodes without an image, the only data the evaluation mapper shows. */
+  void RequireImage(mitk::DataNode* node, const std::string& field, const mitk::IRestServerService& server, const std::string& path)
+  {
+    const auto* data = node->GetData();
+
+    if (nullptr == data)
+      throw RestException(ErrorResponse::NoData(server.GetNodeUid(node), path));
+
+    if (nullptr == dynamic_cast<const mitk::Image*>(data))
+    {
+      ThrowUnsupportedData("\"" + field + "\" names the node \"" + node->GetName() + "\", which holds a " + data->GetNameOfClass() +
+        "; evaluations show images.", "unsupported_type", path);
+    }
+  }
+
+  /** The selected position, if the Workbench shows one. Not in the GUI thread: the bridge dispatches there itself. */
+  std::optional<mitk::Point3D> GetSelectedPosition(mitk::IRestServerService& server)
+  {
+    const auto* bridge = server.GetRenderWindowBridge();
+
+    if (nullptr == bridge)
+      return std::nullopt;
+
+    try
+    {
+      return bridge->GetSelectedPosition().position;
+    }
+    catch (const std::exception&)
+    {
+      return std::nullopt;
+    }
+  }
+
+  /**
+   * Creates the evaluation of a request and adds its node. Call in the GUI thread.
+   *
+   * \param selectedPosition The default wipe position, if any.
+   */
+  nlohmann::json CreateEvaluation(const EvaluationRequest& request, const std::optional<mitk::Point3D>& selectedPosition,
+    const mitk::IRestServerService& server, mitk::DataStorage& storage, QmitkRegistrationEvaluationCleanup& cleanup,
+    const std::string& path)
+  {
+    auto movingNode = request.m_MovingNode;
+    auto targetNode = request.m_TargetNode;
+    MAPRegistrationWrapper::Pointer registration;
+
+    if (request.m_RegistrationNode.IsNotNull())
+    {
+      registration = GetBodyRegistration(request.m_RegistrationNode, "registration", path);
+
+      if (nullptr == Get3DRegistration(*registration))
+        ThrowUnsupportedData("Only 3D registrations can be evaluated.", "wrong_dimension", path);
+
+      const auto relations = ResolveRegistrationRelations(*registration, storage);
+      const auto registrationName = "\"" + request.m_RegistrationNode->GetName() + "\"";
+
+      if (movingNode.IsNull())
+      {
+        movingNode = GetResolvedDefault(relations.m_Moving, "The moving data of the registration " + registrationName +
+          " gives the default of moving", "Name moving explicitly.", server, path);
+      }
+
+      if (targetNode.IsNull())
+      {
+        targetNode = GetResolvedDefault(relations.m_Target, "The target data of the registration " + registrationName +
+          " gives the default of target", "Name target explicitly.", server, path);
+      }
+    }
+
+    RequireImage(movingNode, "moving", server, path);
+    RequireImage(targetNode, "target", server, path);
+
+    if (registration.IsNotNull())
+    {
+      RequireKernel(server.GetNodeUid(request.m_RegistrationNode), *registration, mitk::MappingDirection::Inverse, path);
+    }
+    else
+    {
+      // As the Registration Evaluator view compares data without registration.
+      registration = mitk::GenerateIdentityRegistration3D();
+    }
+
+    auto evaluation = mitk::RegEvaluationObject::New();
+    evaluation->SetRegistration(registration);
+    evaluation->SetTargetNode(targetNode);
+    evaluation->SetMovingNode(movingNode);
+
+    auto node = mitk::DataNode::New();
+    node->SetData(evaluation);
+    mitk::RegEvaluationMapper2D::SetDefaultProperties(node);
+
+    if (request.m_Name.has_value())
+      node->SetName(*request.m_Name);
+    else if (request.m_RegistrationNode.IsNotNull())
+      node->SetName("Evaluation of " + request.m_RegistrationNode->GetName());
+    else
+      node->SetName("Evaluation of " + movingNode->GetName() + " on " + targetNode->GetName());
+
+    if (request.m_Helper)
+      node->SetBoolProperty("helper object", true);
+
+    auto settings = request.m_Settings;
+
+    if (!settings.m_WipePosition.has_value())
+      settings.m_WipePosition = selectedPosition.value_or(targetNode->GetData()->GetTimeGeometry()->GetCenterInWorld());
+
+    ApplyEvaluationSettings(*node, settings);
+
+    cleanup.Watch(&storage);
+    storage.Add(node);
+
+    try
+    {
+      auto description = DescribeEvaluation(node, *evaluation, storage, server);
+      mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+      return description;
+    }
+    catch (...)
+    {
+      storage.Remove(node);
+      throw;
+    }
+  }
+
+  /** A field of view a PATCH gives explicitly; the mappers do not use an orientation. */
+  struct FieldOfViewRequest
+  {
+    mitk::Point3D m_Origin;
+    mitk::Vector3D m_Size;
+    mitk::Vector3D m_Spacing;
+  };
+
+  /** The body of PATCH /registration/registrations/{uid}/visualization. */
+  struct VisualizationRequest
+  {
+    std::optional<bool> m_Visible;
+    std::optional<mitk::RegVisStyle> m_Style;
+    std::optional<mitk::MappingDirection> m_Direction;
+    std::optional<int> m_GridFrequency;
+    std::optional<bool> m_ShowStartGrid;
+    std::optional<mitk::Color> m_StartGridColor;
+    std::optional<mitk::RegVisColorStyle> m_ColorStyle;
+    std::optional<mitk::Color> m_UniformColor;
+    std::optional<std::array<mitk::RegVisMagnitudeColor, 4>> m_MagnitudeColors;
+    std::optional<bool> m_InterpolateColors;
+    /** \brief The uid of the data whose geometry gives the field of view. */
+    std::optional<std::string> m_FieldOfViewReference;
+    std::optional<FieldOfViewRequest> m_FieldOfView;
+  };
+
+  const std::vector<std::string> VisualizationStyleNames = { "grid", "glyph" };
+  const std::vector<std::string> DirectionNames = { "direct", "inverse" };
+  const std::vector<std::string> ColorStyleNames = { "uniform", "magnitude" };
+
+  std::optional<std::array<mitk::RegVisMagnitudeColor, 4>> GetMagnitudeColors(const nlohmann::json& body, nlohmann::json& errors)
+  {
+    if (!IsGiven(body, "magnitude_colors"))
+      return std::nullopt;
+
+    const auto& bands = body["magnitude_colors"];
+
+    if (!bands.is_array() || 4 != bands.size())
+    {
+      AddValidationError(errors, "magnitude_colors", "Must be four bands [{magnitude_mm, color}, ...].");
+      return std::nullopt;
+    }
+
+    const auto errorCount = errors.size();
+    std::array<mitk::RegVisMagnitudeColor, 4> result;
+
+    for (std::size_t index = 0; index < bands.size(); ++index)
+    {
+      const auto& band = bands[index];
+      const auto field = "magnitude_colors[" + std::to_string(index) + "]";
+
+      if (!band.is_object())
+      {
+        AddValidationError(errors, field, "Must be {magnitude_mm, color}.");
+        continue;
+      }
+
+      if (IsGiven(band, "magnitude_mm"))
+      {
+        if (band["magnitude_mm"].is_number())
+          result[index].m_Magnitude = band["magnitude_mm"].get<double>();
+        else
+          AddValidationError(errors, field + ".magnitude_mm", "Must be a number in mm.");
+      }
+      else if (0 == index)
+      {
+        result[index].m_Magnitude = 0.0;
+      }
+      else
+      {
+        AddValidationError(errors, field + ".magnitude_mm", "Is required.");
+      }
+
+      if (const auto color = GetColor(band, "color", field + ".color", errors); color.has_value())
+        result[index].m_Color = *color;
+      else if (!IsGiven(band, "color"))
+        AddValidationError(errors, field + ".color", "Is required.");
+    }
+
+    return errors.size() == errorCount ? std::optional(result) : std::nullopt;
+  }
+
+  void GetFieldOfViewRequest(const nlohmann::json& body, VisualizationRequest& request, nlohmann::json& errors)
+  {
+    if (!IsGiven(body, "fov"))
+      return;
+
+    const auto& fov = body["fov"];
+    const std::array<std::string, 3> keys = { "origin_mm", "size_mm", "spacing_mm" };
+
+    if (!fov.is_object())
+    {
+      AddValidationError(errors, "fov", "Must be {reference} or {origin_mm, size_mm, spacing_mm}.");
+    }
+    else if (IsGiven(fov, "reference"))
+    {
+      if (std::any_of(keys.begin(), keys.end(), [&fov](const std::string& key) { return IsGiven(fov, key); }))
+        AddValidationError(errors, "fov.reference", "Cannot be combined with origin_mm, size_mm and spacing_mm.");
+      else if (!fov["reference"].is_string())
+        AddValidationError(errors, "fov.reference", "Must be the uid of a node.");
+      else
+        request.m_FieldOfViewReference = fov["reference"].get<std::string>();
+    }
+    else
+    {
+      const auto origin = GetPoint(fov, "origin_mm", "fov.origin_mm", errors);
+      const auto size = GetVector(fov, "size_mm", "fov.size_mm", errors);
+      const auto spacing = GetVector(fov, "spacing_mm", "fov.spacing_mm", errors);
+
+      for (const auto& key : keys)
+      {
+        if (!IsGiven(fov, key))
+          AddValidationError(errors, "fov." + key, "Is required without reference.");
+      }
+
+      if (origin.has_value() && size.has_value() && spacing.has_value())
+        request.m_FieldOfView = FieldOfViewRequest{ *origin, *size, *spacing };
+    }
+  }
+
+  VisualizationRequest GetVisualizationRequest(const nlohmann::json& body, const std::string& path)
+  {
+    if (!body.is_object())
+      throw RestException(ErrorResponse::InvalidRequest("The body must be a JSON object.", path));
+
+    auto errors = nlohmann::json::array();
+    VisualizationRequest request;
+    request.m_Visible = GetBool(body, "visible", errors);
+
+    if (const auto style = GetChoice(body, "style", VisualizationStyleNames, errors); style.has_value())
+      request.m_Style = 0 == *style ? mitk::RegVisStyle::Grid : mitk::RegVisStyle::Glyph;
+
+    if (const auto direction = GetChoice(body, "direction", DirectionNames, errors); direction.has_value())
+      request.m_Direction = 0 == *direction ? mitk::MappingDirection::Direct : mitk::MappingDirection::Inverse;
+
+    // The rule "at least 1" is mitk::CheckRegVisSettings()'s; here only the type.
+    request.m_GridFrequency = GetInteger(body, "grid_frequency", std::numeric_limits<int>::min(), std::numeric_limits<int>::max(),
+      "Must be a whole number of at least 1.", errors);
+    request.m_ShowStartGrid = GetBool(body, "show_start_grid", errors);
+    request.m_StartGridColor = GetColor(body, "start_grid_color", "start_grid_color", errors);
+
+    if (const auto colorStyle = GetChoice(body, "color_style", ColorStyleNames, errors); colorStyle.has_value())
+      request.m_ColorStyle = 0 == *colorStyle ? mitk::RegVisColorStyle::Uniform : mitk::RegVisColorStyle::Magnitude;
+
+    request.m_UniformColor = GetColor(body, "uniform_color", "uniform_color", errors);
+    request.m_MagnitudeColors = GetMagnitudeColors(body, errors);
+    request.m_InterpolateColors = GetBool(body, "interpolate_colors", errors);
+    GetFieldOfViewRequest(body, request, errors);
+
+    if (!errors.empty())
+      ThrowValidationErrors(errors, path);
+
+    return request;
+  }
+
+  /** Call in the GUI thread. Has no side effects, also not on a registration whose visualization was never set. */
+  nlohmann::json DescribeVisualization(const mitk::DataNode* node)
+  {
+    bool visible = true;
+    node->GetVisibility(visible, nullptr);
+
+    nlohmann::json json = {
+      { "initialized", false },
+      { "visible", visible },
+      { "style", nullptr },
+      { "direction", nullptr },
+      { "grid_frequency", nullptr },
+      { "show_start_grid", nullptr },
+      { "start_grid_color", nullptr },
+      { "color_style", nullptr },
+      { "uniform_color", nullptr },
+      { "magnitude_colors", nullptr },
+      { "interpolate_colors", nullptr },
+      { "fov", nullptr }
+    };
+
+    if (!mitk::HasRegVisProperties(node))
+      return json;
+
+    const auto settings = mitk::GetRegVisSettings(node);
+    auto bands = nlohmann::json::array();
+
+    for (const auto& band : settings.m_MagnitudeColors)
+      bands.push_back({ { "magnitude_mm", band.m_Magnitude }, { "color", ToJson(band.m_Color) } });
+
+    json["initialized"] = true;
+
+    if (settings.m_Style.has_value())
+      json["style"] = mitk::RegVisStyle::Grid == *settings.m_Style ? "grid" : "glyph";
+
+    json["direction"] = ToJson(settings.m_Direction);
+    json["grid_frequency"] = settings.m_GridFrequency;
+    json["show_start_grid"] = settings.m_ShowStartGrid;
+    json["start_grid_color"] = ToJson(settings.m_StartGridColor);
+    json["color_style"] = mitk::RegVisColorStyle::Uniform == settings.m_ColorStyle ? "uniform" : "magnitude";
+    json["uniform_color"] = ToJson(settings.m_UniformColor);
+    json["magnitude_colors"] = bands;
+    json["interpolate_colors"] = settings.m_InterpolateColors;
+    json["fov"] = {
+      { "origin_mm", ToArray(settings.m_FieldOfView.m_Origin) },
+      { "size_mm", ToArray(settings.m_FieldOfView.m_Size) },
+      { "spacing_mm", ToArray(settings.m_FieldOfView.m_Spacing) }
+    };
+
+    return json;
+  }
+
+  std::string GetVisualizationField(mitk::RegVisSetting setting)
+  {
+    switch (setting)
+    {
+      case mitk::RegVisSetting::Style: return "style";
+      case mitk::RegVisSetting::GridFrequency: return "grid_frequency";
+      case mitk::RegVisSetting::StartGridColor: return "start_grid_color";
+      case mitk::RegVisSetting::UniformColor: return "uniform_color";
+      case mitk::RegVisSetting::MagnitudeColors: return "magnitude_colors";
+      case mitk::RegVisSetting::FieldOfViewSize: return "fov.size_mm";
+      case mitk::RegVisSetting::FieldOfViewSpacing: return "fov.spacing_mm";
+    }
+
+    mitkThrow() << "Unknown visualization setting " << static_cast<int>(setting) << ".";
+  }
+
+  /**
+   * Changes the visualization of a registration as a PATCH asks; a refused PATCH changes nothing. Call in the GUI thread.
+   *
+   * \param fovReference The node a PATCH names as fov.reference, else nullptr.
+   */
+  nlohmann::json PatchVisualization(mitk::DataNode* node, const std::string& uid, const VisualizationRequest& request,
+    mitk::DataNode* fovReference, const mitk::DataStorage& storage, const mitk::IRestServerService& server, const std::string& path)
+  {
+    auto* registration = GetRegistration(node, uid, path);
+
+    if (nullptr == Get3DRegistration(*registration))
+      ThrowUnsupportedData("Only 3D registrations can be visualized.", "wrong_dimension", path);
+
+    const bool initialize = !mitk::HasRegVisProperties(node);
+    mitk::RegVisSettings settings;
+
+    if (initialize)
+    {
+      // The defaults the visualizer view initializes, taken from a scratch node, so that a refused PATCH leaves the node as it is.
+      auto defaults = mitk::DataNode::New();
+      mitk::InitializeRegVisProperties(defaults);
+      settings = mitk::GetRegVisSettings(defaults);
+    }
+    else
+    {
+      settings = mitk::GetRegVisSettings(node);
+    }
+
+    if (request.m_Style.has_value())
+      settings.m_Style = *request.m_Style;
+    if (request.m_Direction.has_value())
+      settings.m_Direction = *request.m_Direction;
+    if (request.m_GridFrequency.has_value())
+      settings.m_GridFrequency = *request.m_GridFrequency;
+    if (request.m_ShowStartGrid.has_value())
+      settings.m_ShowStartGrid = *request.m_ShowStartGrid;
+    if (request.m_StartGridColor.has_value())
+      settings.m_StartGridColor = *request.m_StartGridColor;
+    if (request.m_ColorStyle.has_value())
+      settings.m_ColorStyle = *request.m_ColorStyle;
+    if (request.m_UniformColor.has_value())
+      settings.m_UniformColor = *request.m_UniformColor;
+    if (request.m_MagnitudeColors.has_value())
+      settings.m_MagnitudeColors = *request.m_MagnitudeColors;
+    if (request.m_InterpolateColors.has_value())
+      settings.m_InterpolateColors = *request.m_InterpolateColors;
+
+    mitk::DataNode::Pointer fovNode = fovReference;
+
+    if (request.m_FieldOfView.has_value())
+    {
+      settings.m_FieldOfView.m_Origin = request.m_FieldOfView->m_Origin;
+      settings.m_FieldOfView.m_Size = request.m_FieldOfView->m_Size;
+      settings.m_FieldOfView.m_Spacing = request.m_FieldOfView->m_Spacing;
+    }
+    else if (fovNode.IsNull() && initialize)
+    {
+      // As the visualizer view: the data the drawn direction maps from; later direction changes keep the field of view.
+      const auto relations = ResolveRegistrationRelations(*registration, storage);
+      const bool direct = mitk::MappingDirection::Direct == settings.m_Direction;
+      fovNode = GetResolvedDefault(direct ? relations.m_Moving : relations.m_Target, "The " + std::string(direct ? "moving" : "target") +
+        " data of the registration \"" + node->GetName() + "\" gives the default fov", "Give fov explicitly.", server, path);
+    }
+
+    if (fovNode.IsNotNull())
+    {
+      const auto* data = fovNode->GetData();
+
+      if (nullptr == data)
+        throw RestException(ErrorResponse::NoData(server.GetNodeUid(fovNode), path));
+
+      settings.m_FieldOfView = mitk::DeriveRegVisFieldOfView(data->GetGeometry());
+    }
+
+    auto errors = nlohmann::json::array();
+
+    for (const auto& violation : mitk::CheckRegVisSettings(settings))
+    {
+      const bool derivedFieldOfView = fovNode.IsNotNull() && (mitk::RegVisSetting::FieldOfViewSize == violation.m_Setting ||
+        mitk::RegVisSetting::FieldOfViewSpacing == violation.m_Setting);
+
+      if (derivedFieldOfView)
+        AddValidationError(errors, "fov", "The field of view derived from \"" + fovNode->GetName() + "\" is invalid: " + violation.m_Message);
+      else
+        AddValidationError(errors, GetVisualizationField(violation.m_Setting), violation.m_Message);
+    }
+
+    if (!errors.empty())
+      ThrowValidationErrors(errors, path);
+
+    bool visible = true;
+    node->GetVisibility(visible, nullptr);
+
+    // Drawing a lazy direction would generate it in the GUI thread; a hidden node is not drawn.
+    if (request.m_Visible.value_or(visible))
+      RequireKernel(uid, *registration, settings.m_Direction, path);
+
+    mitk::SetRegVisSettings(node, settings);
+
+    if (request.m_Visible.has_value())
+      node->SetVisibility(*request.m_Visible);
+
+    // As the visualizer view's update: the registration's geometry is the drawn grid.
+    mitk::Geometry3D::Pointer grid;
+    unsigned int gridFrequency = 0;
+    mitk::GetGridGeometryFromNode(node, grid, gridFrequency);
+    registration->SetGeometry(grid);
+
+    mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+    return DescribeVisualization(node);
+  }
 }
 
-std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server)
+QmitkRegistrationEvaluationCleanup::~QmitkRegistrationEvaluationCleanup()
+{
+  this->Detach();
+}
+
+void QmitkRegistrationEvaluationCleanup::Watch(mitk::DataStorage* storage)
+{
+  std::lock_guard<std::mutex> lock(m_Mutex);
+
+  if (m_Storage.Lock().GetPointer() == storage)
+    return;
+
+  if (auto watched = m_Storage.Lock(); watched.IsNotNull())
+  {
+    watched->RemoveNodeEvent.RemoveListener(
+      mitk::MessageDelegate1<QmitkRegistrationEvaluationCleanup, const mitk::DataNode*>(this, &QmitkRegistrationEvaluationCleanup::OnNodeRemoved));
+  }
+
+  m_Storage = storage;
+
+  if (nullptr != storage)
+  {
+    storage->RemoveNodeEvent.AddListener(
+      mitk::MessageDelegate1<QmitkRegistrationEvaluationCleanup, const mitk::DataNode*>(this, &QmitkRegistrationEvaluationCleanup::OnNodeRemoved));
+  }
+}
+
+void QmitkRegistrationEvaluationCleanup::Detach()
+{
+  this->Watch(nullptr);
+}
+
+void QmitkRegistrationEvaluationCleanup::OnNodeRemoved(const mitk::DataNode* node)
+{
+  mitk::DataStorage::Pointer storage;
+
+  {
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    storage = m_Storage.Lock();
+  }
+
+  if (storage.IsNull())
+    return;
+
+  // Removing an evaluation calls this again, for a node no evaluation refers to.
+  const auto evaluations = storage->GetSubset(mitk::TNodePredicateDataType<mitk::RegEvaluationObject>::New());
+
+  for (const auto& evaluationNode : *evaluations)
+  {
+    const auto* evaluation = dynamic_cast<const mitk::RegEvaluationObject*>(evaluationNode->GetData());
+
+    if (evaluationNode.GetPointer() != node && nullptr != evaluation && evaluation->RefersTo(node))
+      storage->Remove(evaluationNode);
+  }
+}
+
+std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server,
+  std::shared_ptr<QmitkRegistrationEvaluationCleanup> evaluationCleanup)
 {
   std::vector<RestRoute> routes;
 
@@ -2707,6 +3533,247 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     return RestResponse::FromData(data);
   };
   routes.push_back(getRelations);
+
+  const std::string evaluationDescription =
+    "Evaluation: {uid, name, registration, moving, target: {uid, name, data_type} of what it shows, registration null "
+    "for the identity; style; blend_factor; checker_count; wipe_style; wipe_position: [x, y, z] in world mm; "
+    "target_contour; helper}.";
+
+  const std::string evaluationSettingsDescription =
+    "style: blend, color_blend, checkerboard, wipe, difference or contour; blend_factor: 0-100, the share of the moving "
+    "image in blend; checker_count: at least 1, checkers per side in checkerboard; wipe_style: cross, horizontal or "
+    "vertical; wipe_position: [x, y, z] in world mm where wipe splits the view; unlike in the Registration Evaluator "
+    "view it does not follow the crosshair; target_contour: whether contour outlines the target image too";
+
+  RestRoute createEvaluation;
+  createEvaluation.Method = "POST";
+  createEvaluation.Path = EvaluationsPath;
+  createEvaluation.Summary = "Show moving data mapped by a registration over the target data as blend, checkerboard, wipe, "
+    "difference or contour, as the Registration Evaluator view does";
+  createEvaluation.Description =
+    "Synchronous. Body: {registration (optional): uid of a registration, without it the identity, comparing the data as "
+    "they are; moving, target: uids of images, with registration defaulting to its moving and target data; the "
+    "settings, all optional: " + evaluationSettingsDescription + "; defaults: style blend, blend_factor 50, "
+    "checker_count 3, wipe_style cross, wipe_position the selected position (the center of the target image without "
+    "render window), target_contour true; helper (optional, default false): true hides the node in the Data Manager, "
+    "as the view's own evaluation is hidden; name (optional, default \"Evaluation of <registration>\", for the "
+    "identity \"Evaluation of <moving> on <target>\")}. The new node shows the moving image mapped onto the target "
+    "image in the 2D render windows; it is added without parent, and the render windows keep their geometry (the "
+    "rendering endpoints re-initialize them). Mapping moving onto target reads the registration's inverse direction: "
+    "a lazy one answers 409 KERNEL_NOT_AVAILABLE, whose details.precompute names the endpoint that generates it. The "
+    "evaluation shows changes of the registration, like a PATCH of its transform, at once. It stays until its node is "
+    "removed with DELETE /api/v1/datastorage/nodes/{uid}; removing its registration, moving or target data removes it "
+    "too. Returns 201 with {data: evaluation, meta: {location}}. " + evaluationDescription + " Errors: 400 "
+    "INVALID_REQUEST (malformed body; moving or target missing without registration; with validation_errors [{field, "
+    "message}] for invalid settings); 404 NODE_NOT_FOUND, NO_DATA; 409 KERNEL_NOT_AVAILABLE, RELATION_UNRESOLVED (the "
+    "registration's moving or target data is not loaded, ambiguous or not recorded: name it; details is its NodeRef); "
+    "422 NOT_A_REGISTRATION, UNSUPPORTED_DATA (details.reason unsupported_type for data that is no image, "
+    "wrong_dimension for a registration that is not 3D); 503 DATASTORAGE_NOT_AVAILABLE.";
+  createEvaluation.Handler = [server, evaluationCleanup](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto evaluationRequest = GetEvaluationRequest(*server, request.GetJsonBody(), path);
+    const auto storage = GetDataStorage(*server, path);
+
+    const auto selectedPosition = evaluationRequest.m_Settings.m_WipePosition.has_value()
+      ? std::optional<mitk::Point3D>()
+      : GetSelectedPosition(*server);
+
+    const auto evaluation = mitk::CallInGuiThread(*server, [&]() {
+      return CreateEvaluation(evaluationRequest, selectedPosition, *server, *storage, *evaluationCleanup, path);
+    });
+
+    const auto location = "/api/v1" + EvaluationsPath + "/" + evaluation.at("uid").get<std::string>();
+    return RestResponse::FromDataWithMeta(evaluation, { { "location", location } }, 201);
+  };
+  routes.push_back(createEvaluation);
+
+  RestRoute listEvaluations;
+  listEvaluations.Method = "GET";
+  listEvaluations.Path = EvaluationsPath;
+  listEvaluations.Summary = "List the evaluations";
+  listEvaluations.Description =
+    "All evaluation nodes, also those the Registration Evaluator view made. Query parameters, all optional: "
+    "registration: a node uid, to list only evaluations of that registration; limit (default 50, at most 1000) and "
+    "offset. Returns {data: [evaluation], meta: {total_count, returned_count, limit, offset, links}}. " +
+    evaluationDescription + " Errors: 400 INVALID_REQUEST; 404 NODE_NOT_FOUND for an unknown filter node; 503 "
+    "DATASTORAGE_NOT_AVAILABLE.";
+  listEvaluations.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto registrationUid = GetText(request, "registration");
+    const auto registrationNode = registrationUid.has_value() ? FindNode(*server, *registrationUid, path) : mitk::DataNode::Pointer();
+    const auto page = mitk::RestPage::FromRequest(request);
+    const auto storage = GetDataStorage(*server, path);
+
+    std::size_t totalCount = 0;
+    const auto data = mitk::CallInGuiThread(*server, [&]() {
+      auto pageData = nlohmann::json::array();
+      const auto nodes = storage->GetSubset(mitk::TNodePredicateDataType<mitk::RegEvaluationObject>::New());
+
+      for (const auto& node : *nodes)
+      {
+        const auto* evaluation = dynamic_cast<const mitk::RegEvaluationObject*>(node->GetData());
+
+        if (registrationNode.IsNotNull() &&
+            (nullptr == registrationNode->GetData() || registrationNode->GetData() != evaluation->GetRegistration()))
+        {
+          continue;
+        }
+
+        if (totalCount >= page.Offset && pageData.size() < page.Limit)
+          pageData.push_back(DescribeEvaluation(node, *evaluation, *storage, *server));
+
+        ++totalCount;
+      }
+
+      return pageData;
+    });
+
+    return RestResponse::FromDataWithMeta(data, page.MakeMeta(request, totalCount));
+  };
+  routes.push_back(listEvaluations);
+
+  RestRoute getEvaluation;
+  getEvaluation.Method = "GET";
+  getEvaluation.Path = EvaluationsPath + "/:uid";
+  getEvaluation.Summary = "Get an evaluation";
+  getEvaluation.Description =
+    "Path parameter: the uid of an evaluation node. Returns {data: evaluation}. " + evaluationDescription + " Errors: "
+    "404 NODE_NOT_FOUND, EVALUATION_NOT_FOUND (the node holds no evaluation); 503 DATASTORAGE_NOT_AVAILABLE.";
+  getEvaluation.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto& uid = request.PathParams.at("uid");
+    const auto node = FindNode(*server, uid, path);
+    const auto storage = GetDataStorage(*server, path);
+
+    const auto data = mitk::CallInGuiThread(*server, [&]() {
+      return DescribeEvaluation(node, *GetEvaluation(node, uid, path), *storage, *server);
+    });
+
+    return RestResponse::FromData(data);
+  };
+  routes.push_back(getEvaluation);
+
+  RestRoute patchEvaluation;
+  patchEvaluation.Method = "PATCH";
+  patchEvaluation.Path = EvaluationsPath + "/:uid";
+  patchEvaluation.Summary = "Change the style of an evaluation";
+  patchEvaluation.Description =
+    "Path parameter: the uid of an evaluation node. Body, all optional: {" + evaluationSettingsDescription + "; name}. "
+    "What an evaluation shows cannot change: registration, moving, target and helper are refused; create a new "
+    "evaluation instead. Returns {data: evaluation}. " + evaluationDescription + " Errors: 400 INVALID_REQUEST "
+    "(malformed body; with validation_errors [{field, message}] for invalid values); 404 NODE_NOT_FOUND, "
+    "EVALUATION_NOT_FOUND (the node holds no evaluation); 503 DATASTORAGE_NOT_AVAILABLE.";
+  patchEvaluation.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto& uid = request.PathParams.at("uid");
+    const auto body = request.GetJsonBody();
+
+    if (!body.is_object())
+      throw RestException(ErrorResponse::InvalidRequest("The body must be a JSON object.", path));
+
+    const auto name = GetName(body, path);
+    auto errors = nlohmann::json::array();
+    const auto settings = GetEvaluationSettingsRequest(body, errors);
+
+    for (const auto* key : { "registration", "moving", "target", "helper" })
+    {
+      if (body.contains(key))
+        AddValidationError(errors, key, "Cannot be changed; create a new evaluation instead.");
+    }
+
+    if (!errors.empty())
+      ThrowValidationErrors(errors, path);
+
+    const auto node = FindNode(*server, uid, path);
+    const auto storage = GetDataStorage(*server, path);
+
+    const auto data = mitk::CallInGuiThread(*server, [&]() {
+      const auto* evaluation = GetEvaluation(node, uid, path);
+
+      ApplyEvaluationSettings(*node, settings);
+
+      if (name.has_value())
+        node->SetName(*name);
+
+      mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+      return DescribeEvaluation(node, *evaluation, *storage, *server);
+    });
+
+    return RestResponse::FromData(data);
+  };
+  routes.push_back(patchEvaluation);
+
+  const std::string visualizationDescription =
+    "Visualization: {initialized: whether the registration has visualization settings yet (the first PATCH or the "
+    "Registration Visualizer view sets them); visible: the node's visibility; style: grid or glyph; direction: direct, "
+    "the moving to target mapping, drawn over the moving data, or inverse, the target to moving mapping, drawn over the "
+    "target data; grid_frequency: every how many grid cells a line is drawn; show_start_grid, start_grid_color: the "
+    "undeformed grid; color_style: uniform, in uniform_color, or magnitude, coloured by the displacement in mm through "
+    "magnitude_colors, four bands [{magnitude_mm, color}] from 0 mm on; interpolate_colors: whether colours blend "
+    "between the bands; fov: {origin_mm, size_mm, spacing_mm}, the region drawn, along the world axes, with a grid "
+    "point or glyph every spacing_mm}. Colours are [r, g, b] from 0 to 1. Before initialized, all but initialized and "
+    "visible are null.";
+
+  RestRoute getVisualization;
+  getVisualization.Method = "GET";
+  getVisualization.Path = RegistrationsPath + "/:uid/visualization";
+  getVisualization.Summary = "Get how a registration is drawn as deformation grid or glyphs";
+  getVisualization.Description =
+    "Path parameter: the uid of a registration node. Has no side effects. Returns {data: visualization}. " +
+    visualizationDescription + " Errors: 404 NODE_NOT_FOUND, REGISTRATION_NOT_FOUND (the node holds no "
+    "registration); 503 DATASTORAGE_NOT_AVAILABLE.";
+  getVisualization.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto& uid = request.PathParams.at("uid");
+    const auto node = FindNode(*server, uid, path);
+
+    const auto data = mitk::CallInGuiThread(*server, [&]() {
+      GetRegistration(node, uid, path);
+      return DescribeVisualization(node);
+    });
+
+    return RestResponse::FromData(data);
+  };
+  routes.push_back(getVisualization);
+
+  RestRoute patchVisualization;
+  patchVisualization.Method = "PATCH";
+  patchVisualization.Path = RegistrationsPath + "/:uid/visualization";
+  patchVisualization.Summary = "Draw a registration as deformation grid or glyphs, as the Registration Visualizer view does";
+  patchVisualization.Description =
+    "Path parameter: the uid of a registration node. Body, all optional: {visible, style, direction, grid_frequency "
+    "(at least 1), show_start_grid, start_grid_color, color_style, uniform_color, magnitude_colors (all four bands, "
+    "the first at magnitude_mm 0, the others strictly ascending), interpolate_colors, fov: {reference: uid of data "
+    "whose geometry gives origin, size and spacing, the spacing coarsened to at most 20 grid cells per axis} or "
+    "{origin_mm, size_mm, spacing_mm}}. The first PATCH initializes the settings with the defaults of the view: grid, "
+    "inverse, grid_frequency 3, magnitude colours with bands at 0, 1, 5 and 15 mm, and fov from the moving data for "
+    "direct, the target data for inverse, unless the PATCH gives fov; later PATCHes keep fov, also when direction "
+    "changes. Magnitude colours make deformable registrations plausible at a glance. Drawing reads the registration's "
+    "direct or inverse direction: while the node is visible after the PATCH, a lazy one answers 409 "
+    "KERNEL_NOT_AVAILABLE, whose details.precompute names the endpoint that generates it; hiding is always possible. "
+    "The drawing follows changes of the registration, like a PATCH of its transform, at once. Returns {data: "
+    "visualization}. " + visualizationDescription + " Errors: 400 INVALID_REQUEST (malformed body; with "
+    "validation_errors [{field, message}] for invalid values, like a degenerate fov); 404 NODE_NOT_FOUND, NO_DATA, "
+    "REGISTRATION_NOT_FOUND (the node holds no registration); 409 KERNEL_NOT_AVAILABLE, RELATION_UNRESOLVED (the data "
+    "giving the default fov is not loaded, ambiguous or not recorded: give fov; details is its NodeRef); 422 "
+    "UNSUPPORTED_DATA (wrong_dimension) for a registration that is not 3D; 503 DATASTORAGE_NOT_AVAILABLE.";
+  patchVisualization.Handler = [server](const RestRequest& request) {
+    const auto& path = request.Path;
+    const auto& uid = request.PathParams.at("uid");
+    const auto visualizationRequest = GetVisualizationRequest(request.GetJsonBody(), path);
+    const auto node = FindNode(*server, uid, path);
+    const auto fovReference = visualizationRequest.m_FieldOfViewReference.has_value()
+      ? FindNode(*server, *visualizationRequest.m_FieldOfViewReference, path)
+      : mitk::DataNode::Pointer();
+    const auto storage = GetDataStorage(*server, path);
+
+    const auto data = mitk::CallInGuiThread(*server, [&]() {
+      return PatchVisualization(node, uid, visualizationRequest, fovReference, *storage, *server, path);
+    });
+
+    return RestResponse::FromData(data);
+  };
+  routes.push_back(patchVisualization);
 
   return routes;
 }

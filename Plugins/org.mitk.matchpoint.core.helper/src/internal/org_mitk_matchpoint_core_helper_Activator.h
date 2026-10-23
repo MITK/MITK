@@ -25,6 +25,8 @@ namespace mitk
   struct IRestServerService;
 }
 
+class QmitkRegistrationEvaluationCleanup;
+
 class org_mitk_matchpoint_core_helper_Activator :
     public berry::AbstractUICTKPlugin
 {
@@ -54,6 +56,7 @@ private:
     /** \brief The server that offers the plugin's REST endpoints, if there is one. */
     mitk::IRestServerService* m_RestServer = nullptr;
     std::vector<std::uint64_t> m_RestRoutes;
+    std::shared_ptr<QmitkRegistrationEvaluationCleanup> m_EvaluationCleanup;
 
     static ctkPluginContext* m_Context;
     static org_mitk_matchpoint_core_helper_Activator* m_Instance;

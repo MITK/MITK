@@ -46,7 +46,7 @@ namespace mitk
   };
 
   /** \brief The node a relation of a source points to, as found in a data storage. */
-  struct RelationDestination
+  struct MITKMATCHPOINTREGISTRATION_EXPORT RelationDestination
   {
     enum class Status
     {
@@ -61,6 +61,9 @@ namespace mitk
     RelationLayer layer = RelationLayer::ID;
     std::vector<DataNode::Pointer> candidates;
     RelationReference reference;
+
+    /** \brief Whether the relation points to the node, also as one of the candidates of an ambiguous relation. */
+    bool Refers(const DataNode* other) const;
   };
 
   /**
@@ -80,6 +83,33 @@ namespace mitk
    */
   MITKMATCHPOINTREGISTRATION_EXPORT RelationDestination ResolveRelationDestination(
     const PropertyRelationRuleBase& rule, const IPropertyProvider* source, const DataStorage& storage);
+
+  /** \brief A node whose relation of a rule points to a given destination. */
+  struct RelationSource
+  {
+    DataNode::Pointer node;
+    /** \brief The layer on which the source relates to the destination. */
+    RelationLayer layer = RelationLayer::ID;
+    /** \brief Whether the source's relation matches other nodes as well as the destination. */
+    bool ambiguous = false;
+  };
+
+  /**
+   * \brief Find the nodes whose relation of the rule points to the destination.
+   *
+   * A node counts if ResolveRelationDestination() for it gives the destination, or names it among the
+   * candidates of an ambiguous relation. A node whose relation matches the destination on a layer
+   * that another node decides over does not count, so both directions agree.
+   *
+   * \param[in] rule A concrete rule.
+   * \param[in] destination A node of the storage.
+   * \param[in] storage The data storage to search.
+   * \return The sources in no particular order; empty if the destination's data is no destination
+   *         candidate of the rule.
+   * \throw mitk::Exception if destination is nullptr.
+   */
+  MITKMATCHPOINTREGISTRATION_EXPORT std::vector<RelationSource> FindRelationSources(
+    const PropertyRelationRuleBase& rule, const DataNode* destination, const DataStorage& storage);
 }
 
 #endif

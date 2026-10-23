@@ -26,6 +26,9 @@ found in the LICENSE file.
 #include <mitkStringProperty.h>
 #include <mitkTemporoSpatialStringProperty.h>
 
+#include <algorithm>
+#include <tuple>
+
 class mitkRegistrationRelationRulesTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkRegistrationRelationRulesTestSuite);
@@ -53,6 +56,14 @@ class mitkRegistrationRelationRulesTestSuite : public mitk::TestFixture
   MITK_TEST(Resolve_Unresolved_Reference);
   MITK_TEST(Resolve_LegacyUnresolved_Reference);
   MITK_TEST(Resolve_SkipsTheSource);
+  MITK_TEST(Resolve_Zombie);
+  MITK_TEST(Refers_ResolvedAndCandidates);
+  MITK_TEST(FindSources_NoRelation);
+  MITK_TEST(FindSources_Layers);
+  MITK_TEST(FindSources_MappingRegistration);
+  MITK_TEST(FindSources_NotWhereAnotherNodeDecides);
+  MITK_TEST(FindSources_Ambiguous);
+  MITK_TEST(FindSources_SkipsTheDestination);
   CPPUNIT_TEST_SUITE_END();
 
   using RelationType = mitk::PropertyRelationRuleBase::RelationType;
@@ -551,6 +562,182 @@ public:
     const auto result = mitk::ResolveRelationDestination(*m_InputRule, mappedNode, *m_Storage);
 
     CPPUNIT_ASSERT(Status::Unresolved == result.status);
+  }
+
+  void Resolve_Zombie()
+  {
+    auto image = CreateImage();
+    SetDICOMIdentity(image, "1.2.3");
+    auto node = AddNode(m_Storage, image, "moving");
+    m_MovingRule->Connect(m_Registration, image);
+    m_Storage->Remove(node);
+
+    const auto result = mitk::ResolveRelationDestination(*m_MovingRule, m_Registration, *m_Storage);
+
+    CPPUNIT_ASSERT(Status::Unresolved == result.status);
+    CPPUNIT_ASSERT_EQUAL(image->GetUID(), result.reference.dataUID);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), result.reference.sopInstanceUIDs.size());
+    CPPUNIT_ASSERT_EQUAL(std::string("1.2.3"), result.reference.sopInstanceUIDs.front());
+  }
+
+  void Refers_ResolvedAndCandidates()
+  {
+    auto node = mitk::DataNode::New();
+    auto other = mitk::DataNode::New();
+    auto third = mitk::DataNode::New();
+
+    mitk::RelationDestination destination;
+    CPPUNIT_ASSERT(!destination.Refers(node));
+
+    destination.status = Status::Resolved;
+    destination.node = node;
+    CPPUNIT_ASSERT(destination.Refers(node));
+    CPPUNIT_ASSERT(!destination.Refers(other));
+
+    destination.status = Status::Ambiguous;
+    destination.node = nullptr;
+    destination.candidates = { node, other };
+    CPPUNIT_ASSERT(destination.Refers(node));
+    CPPUNIT_ASSERT(destination.Refers(other));
+    CPPUNIT_ASSERT(!destination.Refers(third));
+
+    destination.status = Status::Unresolved;
+    CPPUNIT_ASSERT(!destination.Refers(node));
+  }
+
+  void FindSources_NoRelation()
+  {
+    auto imageNode = AddNode(m_Storage, CreateImage(), "image");
+    auto registrationNode = AddNode(m_Storage, m_Registration, "registration");
+    auto emptyNode = AddNode(m_Storage, nullptr, "empty");
+
+    CPPUNIT_ASSERT(mitk::FindRelationSources(*m_MovingRule, imageNode, *m_Storage).empty());
+    CPPUNIT_ASSERT(mitk::FindRelationSources(*m_MovingRule, registrationNode, *m_Storage).empty());
+    CPPUNIT_ASSERT(mitk::FindRelationSources(*m_MovingRule, emptyNode, *m_Storage).empty());
+    CPPUNIT_ASSERT_THROW(mitk::FindRelationSources(*m_MovingRule, nullptr, *m_Storage), mitk::Exception);
+  }
+
+  void FindSources_Layers()
+  {
+    auto image = CreateImage();
+    SetDICOMIdentity(image, "1.2.3");
+    auto imageNode = AddNode(m_Storage, image, "moving");
+    auto pointSet = mitk::PointSet::New();
+    auto pointSetNode = AddNode(m_Storage, pointSet, "target");
+    auto registrationNode = AddNode(m_Storage, m_Registration, "registration");
+    m_MovingRule->Connect(m_Registration, image);
+    m_TargetRule->Connect(m_Registration, pointSet);
+
+    // Made with data that is not loaded; its DICOM identity is loaded again.
+    auto dicomImage = CreateImage();
+    SetDICOMIdentity(dicomImage, "4.5.6");
+    auto dataRegistration = mitk::GenerateIdentityRegistration3D();
+    m_MovingRule->Connect(dataRegistration, dicomImage);
+    auto reloaded = CreateImage();
+    SetDICOMIdentity(reloaded, "4.5.6");
+    auto reloadedNode = AddNode(m_Storage, reloaded, "moving reloaded");
+    auto dataRegistrationNode = AddNode(m_Storage, dataRegistration, "data registration");
+
+    auto legacyImage = CreateImage();
+    legacyImage->SetProperty(mitk::Prop_UID, mitk::StringProperty::New("legacy-moving"));
+    auto legacyImageNode = AddNode(m_Storage, legacyImage, "legacy moving");
+    auto legacyRegistration = mitk::GenerateIdentityRegistration3D();
+    legacyRegistration->SetProperty(mitk::Prop_RegAlgMovingData, mitk::StringProperty::New("legacy-moving"));
+    auto legacyRegistrationNode = AddNode(m_Storage, legacyRegistration, "legacy registration");
+
+    const std::vector<std::tuple<const mitk::PropertyRelationRuleBase*, mitk::DataNode::Pointer, mitk::DataNode::Pointer, mitk::RelationLayer>> cases = {
+      { m_MovingRule, imageNode, registrationNode, mitk::RelationLayer::Complete },
+      { m_TargetRule, pointSetNode, registrationNode, mitk::RelationLayer::ID },
+      { m_MovingRule, reloadedNode, dataRegistrationNode, mitk::RelationLayer::Data },
+      { m_MovingRule, legacyImageNode, legacyRegistrationNode, mitk::RelationLayer::Legacy } };
+
+    for (const auto& [rule, destination, expectedSource, expectedLayer] : cases)
+    {
+      const auto sources = mitk::FindRelationSources(*rule, destination, *m_Storage);
+
+      CPPUNIT_ASSERT_EQUAL_MESSAGE(destination->GetName(), std::size_t(1), sources.size());
+      CPPUNIT_ASSERT_MESSAGE(destination->GetName(), expectedSource == sources.front().node);
+      CPPUNIT_ASSERT_MESSAGE(destination->GetName(), expectedLayer == sources.front().layer);
+      CPPUNIT_ASSERT_MESSAGE(destination->GetName(), !sources.front().ambiguous);
+    }
+
+    CPPUNIT_ASSERT(mitk::FindRelationSources(*m_MovingRule, pointSetNode, *m_Storage).empty());
+  }
+
+  void FindSources_MappingRegistration()
+  {
+    auto mapped = CreateImage();
+    auto mappedNode = AddNode(m_Storage, mapped, "mapped");
+    auto registrationNode = AddNode(m_Storage, m_Registration, "registration");
+    m_RegistrationRule->Connect(mapped, m_Registration);
+    auto legacyMapped = CreateImage();
+    legacyMapped->SetProperty(mitk::Prop_RegUID, mitk::StringProperty::New(m_Registration->GetUID()));
+    auto legacyMappedNode = AddNode(m_Storage, legacyMapped, "legacy mapped");
+
+    auto sources = mitk::FindRelationSources(*m_RegistrationRule, registrationNode, *m_Storage);
+    std::sort(sources.begin(), sources.end(), [](const auto& a, const auto& b) { return a.layer < b.layer; });
+
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), sources.size());
+    CPPUNIT_ASSERT(mappedNode == sources[0].node);
+    CPPUNIT_ASSERT(mitk::RelationLayer::ID == sources[0].layer);
+    CPPUNIT_ASSERT(legacyMappedNode == sources[1].node);
+    CPPUNIT_ASSERT(mitk::RelationLayer::Legacy == sources[1].layer);
+  }
+
+  void FindSources_NotWhereAnotherNodeDecides()
+  {
+    // A clone shares the DICOM identity but not the Identifiable UID; the ID layer decides for the original.
+    auto image = CreateImage();
+    SetDICOMIdentity(image, "1.2.3");
+    auto imageNode = AddNode(m_Storage, image, "moving");
+    auto cloneNode = AddNode(m_Storage, image->Clone(), "moving clone");
+    auto registrationNode = AddNode(m_Storage, m_Registration, "registration");
+    m_MovingRule->Connect(m_Registration, image);
+
+    CPPUNIT_ASSERT(m_MovingRule->HasRelation(m_Registration, cloneNode->GetData(), RelationType::Data));
+    CPPUNIT_ASSERT(mitk::FindRelationSources(*m_MovingRule, cloneNode, *m_Storage).empty());
+
+    const auto sources = mitk::FindRelationSources(*m_MovingRule, imageNode, *m_Storage);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), sources.size());
+    CPPUNIT_ASSERT(registrationNode == sources.front().node);
+  }
+
+  void FindSources_Ambiguous()
+  {
+    // Loaded twice from DICOM after the registration was made: the ID layer finds neither.
+    auto image = CreateImage();
+    SetDICOMIdentity(image, "1.2.3");
+    m_MovingRule->Connect(m_Registration, image);
+    auto loaded = CreateImage();
+    SetDICOMIdentity(loaded, "1.2.3");
+    auto loadedNode = AddNode(m_Storage, loaded, "moving loaded");
+    auto loadedAgainNode = AddNode(m_Storage, loaded->Clone(), "moving loaded again");
+    auto registrationNode = AddNode(m_Storage, m_Registration, "registration");
+
+    for (const auto& node : { loadedNode, loadedAgainNode })
+    {
+      const auto sources = mitk::FindRelationSources(*m_MovingRule, node, *m_Storage);
+
+      CPPUNIT_ASSERT_EQUAL_MESSAGE(node->GetName(), std::size_t(1), sources.size());
+      CPPUNIT_ASSERT_MESSAGE(node->GetName(), registrationNode == sources.front().node);
+      CPPUNIT_ASSERT_MESSAGE(node->GetName(), mitk::RelationLayer::Data == sources.front().layer);
+      CPPUNIT_ASSERT_MESSAGE(node->GetName(), sources.front().ambiguous);
+    }
+  }
+
+  void FindSources_SkipsTheDestination()
+  {
+    // A refined result is a clone of its input and shares its DICOM identity, so with the input gone
+    // its input relation matches the result itself.
+    auto input = CreateImage();
+    SetDICOMIdentity(input, "1.2.3");
+    auto mapped = input->Clone();
+    m_InputRule->Connect(mapped, input);
+    m_InputRule->Disconnect(mapped, input, RelationType::ID);
+    auto mappedNode = AddNode(m_Storage, mapped, "mapped");
+
+    CPPUNIT_ASSERT(m_InputRule->HasRelation(mapped, mapped, RelationType::Data));
+    CPPUNIT_ASSERT(mitk::FindRelationSources(*m_InputRule, mappedNode, *m_Storage).empty());
   }
 };
 

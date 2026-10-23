@@ -20,6 +20,7 @@ found in the LICENSE file.
 
 #include <algorithm>
 #include <array>
+#include <optional>
 
 namespace
 {
@@ -97,6 +98,40 @@ namespace
   {
     return types.end() != std::find(types.begin(), types.end(), type);
   }
+
+  /** The layer on which the source relates to the destination by the rule, if it does. */
+  std::optional<mitk::RelationLayer> GetRelationLayer(const mitk::PropertyRelationRuleBase& rule,
+    const mitk::IPropertyProvider* source, const mitk::IPropertyProvider* destination)
+  {
+    using RelationType = mitk::PropertyRelationRuleBase::RelationType;
+
+    const auto types = rule.GetRelationTypes(source, destination);
+
+    if (Contains(types, RelationType::Complete))
+      return mitk::RelationLayer::Complete;
+
+    if (Contains(types, RelationType::ID))
+      return mitk::RelationLayer::ID;
+
+    if (Contains(types, RelationType::Data))
+    {
+      const auto uids = rule.GetRelationUIDs(source, destination);
+      const bool isLegacy = std::any_of(uids.begin(), uids.end(),
+        [](const std::string& uid) { return uid.starts_with(mitk::RegistrationLegacyRelationUIDPrefix); });
+      return isLegacy ? mitk::RelationLayer::Legacy : mitk::RelationLayer::Data;
+    }
+
+    return std::nullopt;
+  }
+}
+
+bool mitk::RelationDestination::Refers(const DataNode* other) const
+{
+  if (Status::Resolved == status)
+    return node.GetPointer() == other;
+
+  return Status::Ambiguous == status &&
+    std::any_of(candidates.begin(), candidates.end(), [other](const DataNode::Pointer& candidate) { return candidate.GetPointer() == other; });
 }
 
 mitk::RelationDestination mitk::ResolveRelationDestination(const PropertyRelationRuleBase& rule,
@@ -104,8 +139,6 @@ mitk::RelationDestination mitk::ResolveRelationDestination(const PropertyRelatio
 {
   if (nullptr == source)
     mitkThrow() << "Cannot resolve the destination of a relation. The source is nullptr.";
-
-  using RelationType = PropertyRelationRuleBase::RelationType;
 
   const auto* propertySource = GetPropertySource(source);
   RelationDestination result;
@@ -117,7 +150,6 @@ mitk::RelationDestination mitk::ResolveRelationDestination(const PropertyRelatio
   result.reference = ReadReference(rule, propertySource, relationUIDs.front());
 
   std::vector<std::pair<DataNode::Pointer, RelationLayer>> matches;
-  const std::string legacyPrefix = RegistrationLegacyRelationUIDPrefix;
 
   const auto nodes = storage.GetAll();
   for (const auto& node : *nodes)
@@ -126,22 +158,8 @@ mitk::RelationDestination mitk::ResolveRelationDestination(const PropertyRelatio
     if (nullptr == data || static_cast<const IPropertyProvider*>(data) == propertySource || !rule.IsDestinationCandidate(data))
       continue;
 
-    const auto types = rule.GetRelationTypes(propertySource, data);
-    if (Contains(types, RelationType::Complete))
-    {
-      matches.emplace_back(node, RelationLayer::Complete);
-    }
-    else if (Contains(types, RelationType::ID))
-    {
-      matches.emplace_back(node, RelationLayer::ID);
-    }
-    else if (Contains(types, RelationType::Data))
-    {
-      const auto uids = rule.GetRelationUIDs(propertySource, data);
-      const bool isLegacy = std::any_of(uids.begin(), uids.end(),
-        [&legacyPrefix](const std::string& uid) { return uid.starts_with(legacyPrefix); });
-      matches.emplace_back(node, isLegacy ? RelationLayer::Legacy : RelationLayer::Data);
-    }
+    if (const auto layer = GetRelationLayer(rule, propertySource, data); layer.has_value())
+      matches.emplace_back(node, *layer);
   }
 
   const std::array<std::vector<RelationLayer>, 3> ranks = { {
@@ -173,5 +191,36 @@ mitk::RelationDestination mitk::ResolveRelationDestination(const PropertyRelatio
   }
 
   result.status = RelationDestination::Status::Unresolved;
+  return result;
+}
+
+std::vector<mitk::RelationSource> mitk::FindRelationSources(const PropertyRelationRuleBase& rule,
+  const DataNode* destination, const DataStorage& storage)
+{
+  if (nullptr == destination)
+    mitkThrow() << "Cannot find the sources of relations. The destination is nullptr.";
+
+  std::vector<RelationSource> result;
+  const BaseData* destinationData = destination->GetData();
+
+  if (nullptr == destinationData || !rule.IsDestinationCandidate(destinationData))
+    return result;
+
+  const auto nodes = storage.GetAll();
+  for (const auto& node : *nodes)
+  {
+    const BaseData* data = node->GetData();
+    if (nullptr == data || node.GetPointer() == destination || !rule.IsSourceCandidate(data))
+      continue;
+
+    const auto layer = GetRelationLayer(rule, data, destinationData);
+    if (!layer.has_value())
+      continue;
+
+    const auto resolved = ResolveRelationDestination(rule, data, storage);
+    if (resolved.Refers(destination))
+      result.push_back({ node, *layer, RelationDestination::Status::Ambiguous == resolved.status });
+  }
+
   return result;
 }

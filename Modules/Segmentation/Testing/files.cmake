@@ -3,6 +3,7 @@ set(MODULE_TESTS
   mitkImageToContourFilterTest.cpp
   mitkLabelGroupPlacerTest.cpp
   mitkSegmentationInterpolationTest.cpp
+  mitkSegmentationTaskListIOTest.cpp
   mitkOtsuSegmentationFilterTest.cpp
   mitkOverwriteSliceFilterTest.cpp
   mitkOverwriteSliceFilterObliquePlaneTest.cpp
@@ -15,6 +16,7 @@ set(MODULE_TESTS
 )
 
 set(MODULE_CUSTOM_TESTS
+  mitkSingleImageSceneDICOMPropertiesTest.cpp
 )
 
 set(MODULE_TESTIMAGE

@@ -2,6 +2,7 @@ set(MODULE_TESTS
     mitkDICOMSegPerFrameSliceKeyingTest.cpp
     mitkDICOMSegmentationIOWriterTest.cpp
     mitkDICOMSegmentationPropertyHelperTest.cpp
+    mitkLabelCustomPropertyRoundTripTest.cpp
     mitkLabelTest.cpp
     mitkLabelSetImageTest.cpp
     mitkLabelSuggestionHelperTest.cpp

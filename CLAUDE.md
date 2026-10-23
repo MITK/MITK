@@ -220,6 +220,35 @@ See also: #456, #789
 Sign-off (`git commit -s`) is required only for external
 contributors. See `CONTRIBUTING.md`.
 
+### Breaking changes
+
+A commit that breaks existing users must say so explicitly. This
+covers removed or renamed public API, changed signatures, changed
+observable behaviour, file formats, and command-line interfaces.
+Judge this against `develop`, not against earlier commits of the
+same feature branch: changing something the branch itself
+introduced is not a breaking change. Within the seven rules above:
+
+- Start the subject with `BREAKING: `. The prefix counts toward the
+  50 characters; the rest stays capitalized and imperative.
+- In the body, state what breaks and why.
+- Add a paragraph starting with `How to adapt:` that names the
+  replacement or migration step, and whether a deprecated alias
+  remains. If there is no adaptation path, say so there.
+- Issue references stay at the bottom, after that paragraph.
+
+```
+BREAKING: Remove MultiLabelSegmentation::MaskStamp
+
+MaskStamp() duplicates what TransferLabelContent() already does
+and has fallen out of date with the group-based label model.
+
+How to adapt: Call TransferLabelContent() to move the mask pixels
+into the target group image. No deprecated alias is kept.
+
+Resolves: #123
+```
+
 ## Pointers
 
 - Style guide:

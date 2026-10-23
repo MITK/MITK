@@ -128,8 +128,10 @@ private:
     void ConfigureNodePredicates();
 
     /**
-     * Updates the properties of the selected node according to the states of the gui controls.*/
-    void StoreStateInNode();
+     * Updates the properties of the selected node according to the states of the gui controls.
+     * Returns false, after reporting the error, if the visualization cannot be drawn with them;
+     * the node is not changed then.*/
+    bool StoreStateInNode();
 
     /**
      * Updates the state of the gui controls according to the properties of the selected node.*/

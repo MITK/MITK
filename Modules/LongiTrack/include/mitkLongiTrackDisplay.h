@@ -21,6 +21,7 @@ found in the LICENSE file.
 #include <QRect>
 #include <QString>
 
+#include <array>
 #include <optional>
 #include <vector>
 
@@ -28,6 +29,7 @@ class QmitkMxNMultiWidget;
 
 namespace mitk
 {
+  class BaseGeometry;
   class BaseRenderer;
 }
 
@@ -40,26 +42,66 @@ namespace mitk::LongiTrack
     Followup
   };
 
-  /** \brief The cells of a tracking column. */
+  /** \brief The cells of a tracking column: the large primary cell, and the two cells under it. */
   enum class CellRole
+  {
+    Primary,
+    FirstSub,
+    SecondSub
+  };
+
+  /** \brief What a tracking cell shows: a plane, or 3D. */
+  enum class CellView
   {
     Axial,
     Sagittal,
+    Coronal,
     ThreeD
   };
 
-  /** \brief The full window id of a tracking cell, "<widgetName>__bl_axial" and so on. */
+  /** \brief What the cells of both tracking columns show. */
+  struct MITKLONGITRACK_EXPORT TrackingArrangement
+  {
+    /** A plane. The column's crosshair and the decision plate live in this cell. */
+    CellView Primary = CellView::Axial;
+
+    CellView FirstSub = CellView::Sagittal;
+    CellView SecondSub = CellView::Coronal;
+
+    /** Whether 3D cells volume-render the image; costly for large images. */
+    bool VolumeRendering = false;
+
+    CellView GetView(CellRole role) const;
+
+    bool operator==(const TrackingArrangement&) const = default;
+  };
+
+  /** \brief The two planes other than the given one, in the order axial, sagittal, coronal. */
+  MITKLONGITRACK_EXPORT std::array<CellView, 2> GetOtherPlanes(CellView primary);
+
+  /** \brief The plane of the image's slices as stored: the plane its first two index axes span, named by the world
+   *  axis closest to its third. */
+  MITKLONGITRACK_EXPORT CellView GetSliceView(const BaseGeometry& geometry);
+
+  /** \brief The full window id of a tracking cell, "<widgetName>__bl_primary" and so on. */
   MITKLONGITRACK_EXPORT QString GetTrackingWindowId(const QString& widgetName, Column column, CellRole role);
 
   /** \brief The layout document of the tracking editor.
    *
-   * Two columns of equal width, each with a large axial cell over a sagittal
-   * and a 3D cell. Selection and crosshair are linked within a column, zoom
-   * per role across the columns, windowing and colormap across the 2D cells.
-   * The selection groups show no data on their own (select_all false);
-   * BindColumns() decides what each cell shows.
+   * Two columns of equal width, each with a large primary cell over the two
+   * sub cells, all as the arrangement says. Selection and crosshair are
+   * linked within a column; zoom, windowing and colormap across the 2D cells
+   * of both columns, zoom across the 3D cells. The selection groups show no
+   * data on their own (select_all false); BindColumns() decides what each
+   * cell shows.
+   *
+   * \throw mitk::LongiTrack::Exception if the primary cell is no plane.
    */
-  MITKLONGITRACK_EXPORT nlohmann::json CreateTrackingLayout(const std::string& widgetName);
+  MITKLONGITRACK_EXPORT nlohmann::json CreateTrackingLayout(const std::string& widgetName, const TrackingArrangement& arrangement = {});
+
+  /** \brief Whether the widget's cells are those CreateTrackingLayout() makes for the arrangement: the same ids, view
+   *  directions and render modes. */
+  MITKLONGITRACK_EXPORT bool ShowsTrackingLayout(const QmitkMxNMultiWidget& widget, const TrackingArrangement& arrangement);
 
   /** \brief The cells that show one timepoint, and what they show besides its image and segmentation. */
   struct DisplayColumn
@@ -80,10 +122,14 @@ namespace mitk::LongiTrack
 
     /** Nodes only this column shows, e.g. interaction point sets. */
     std::vector<DataNode*> ExtraNodes;
+
+    /** Whether the column's 3D cells volume-render its image. */
+    bool VolumeRendering = false;
   };
 
-  /** \brief The two columns of the tracking editor for a pair. */
-  MITKLONGITRACK_EXPORT std::vector<DisplayColumn> GetTrackingColumns(const QString& widgetName, std::size_t pair);
+  /** \brief The two columns of the tracking editor for a pair, with the cells of the arrangement. */
+  MITKLONGITRACK_EXPORT std::vector<DisplayColumn> GetTrackingColumns(const QString& widgetName, std::size_t pair,
+    const TrackingArrangement& arrangement = {});
 
   /** \brief Makes each column's cells show exactly their timepoint's image and segmentation, plus the column's extra nodes.
    *
@@ -95,9 +141,10 @@ namespace mitk::LongiTrack
    * lost these properties, so the binding must be repeated then.
    *
    * A column's 3D cells volume-render its image through the renderer-specific
-   * "volumerendering". An image without transfer function gets the default
-   * preset of mitk::TransferFunctionPresets on the node, as the Volume
-   * Visualization view would give it.
+   * "volumerendering" if the column says so, and switch it off otherwise. An
+   * image to volume-render without transfer function gets the default preset
+   * of mitk::TransferFunctionPresets on the node, as the Volume Visualization
+   * view would give it.
    *
    * The nodes must already be in the data storage. A node that carries a
    * renderer-specific "visible" true when it is added would enter the cell's
@@ -114,7 +161,19 @@ namespace mitk::LongiTrack
   /** \brief Fits each cell of the column to what it shows. Puts the crosshair back on the plane's centre. */
   MITKLONGITRACK_EXPORT void ReinitColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column);
 
-  /** \brief Puts the column's crosshair on the point and centres the column's cells on it, keeping their zoom.
+  /** \brief How a jump moves the cells. */
+  enum class JumpMode
+  {
+    /** The crosshair goes to the point, and the cells are centred on it. */
+    Centre,
+
+    /** Only the crosshair goes to the point; the view stays where it is. For a point the user just clicked, where
+     *  the user looks already. */
+    CrosshairOnly
+  };
+
+  /** \brief Puts the column's crosshair on the point and, with JumpMode::Centre, centres the column's cells on it,
+   *  keeping their zoom.
    *
    * The 3D cells keep their orientation, too. Moving their cameras here
    * reaches no other cell: MxN relays only camera changes made by the
@@ -130,7 +189,8 @@ namespace mitk::LongiTrack
    * Call it after any reinit, which would put the crosshair back on the
    * plane's centre.
    */
-  MITKLONGITRACK_EXPORT void JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column, const Point3D& point);
+  MITKLONGITRACK_EXPORT void JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column, const Point3D& point,
+    JumpMode mode = JumpMode::Centre);
 
   /** \brief Where the display looks for the lesion on the timepoint.
    *
@@ -145,7 +205,7 @@ namespace mitk::LongiTrack
   /** \brief Jumps each column to the lesion's jump target on its timepoint, see GetJumpTarget(); a column without one
    *  stays where it is. */
   MITKLONGITRACK_EXPORT void JumpToLesion(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns,
-    const LesionUID& lesion);
+    const LesionUID& lesion, JumpMode mode = JumpMode::Centre);
 
   /** \brief Where a world point appears in a 2D cell, see GetWindowAnchor(). */
   struct WindowAnchor
@@ -171,12 +231,14 @@ namespace mitk::LongiTrack
   MITKLONGITRACK_EXPORT std::optional<WindowAnchor> GetWindowAnchor(const BaseRenderer* renderer, const Point3D& point,
     double devicePixelRatio);
 
-  /** \brief A rect of the size inside the area, the gap right of the anchor, or left of it if it does not fit there.
+  /** \brief A rect of the size inside the area, the gap right of the anchor, or left of it if it does not fit there;
+   *  with \c preferLeft the other way round.
    *
    * The rect is centred on the anchor vertically and moved into the area
    * where needed. None if it fits on neither side.
    */
-  MITKLONGITRACK_EXPORT std::optional<QRect> PlaceBeside(const QRect& area, const QPointF& anchor, const QSize& size, int gap);
+  MITKLONGITRACK_EXPORT std::optional<QRect> PlaceBeside(const QRect& area, const QPointF& anchor, const QSize& size, int gap,
+    bool preferLeft = false);
 
   /** \brief Makes the lesion's label the active label of every timepoint's segmentation that has it.
    *

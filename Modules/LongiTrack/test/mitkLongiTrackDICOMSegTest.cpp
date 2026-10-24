@@ -55,6 +55,7 @@ class mitkLongiTrackDICOMSegTestSuite : public mitk::TestFixture
   MITK_TEST(DICOMTimepointExportsInStrictMode);
   MITK_TEST(ReopenedDICOMTimepointExportsInStrictMode);
   MITK_TEST(OtherTimepointNeedsSyntheticMode);
+  MITK_TEST(TheMaskDecisionIsTheSegmentDescription);
   CPPUNIT_TEST_SUITE_END();
 
   fs::path m_Directory;
@@ -157,8 +158,8 @@ class mitkLongiTrackDICOMSegTestSuite : public mitk::TestFixture
     }
   }
 
-  /** Exports a timepoint's segmentation and checks the lesion's identity in what reads back. */
-  void ExportAndCheck(const Case& aCase, std::size_t timepoint, const mitk::IFileWriter::Options& options)
+  /** Exports a timepoint's segmentation, checks the lesion's identity in what reads back, and returns its label. */
+  mitk::Label::ConstPointer ExportAndCheck(const Case& aCase, std::size_t timepoint, const mitk::IFileWriter::Options& options)
   {
     const auto path = (m_Directory / ("tp" + std::to_string(timepoint) + ".dcm")).string();
     mitk::IOUtil::Save(aCase.GetSegmentation(timepoint), path, options);
@@ -169,6 +170,7 @@ class mitkLongiTrackDICOMSegTestSuite : public mitk::TestFixture
     const auto label = FindByTrackingUID(read, m_Lesion);
     CPPUNIT_ASSERT_MESSAGE("the lesion keeps its Tracking UID", label.IsNotNull());
     CPPUNIT_ASSERT_EQUAL(std::string("Lesion 1"), label->GetTrackingID());
+    return label;
   }
 
 public:
@@ -230,6 +232,15 @@ public:
     mitk::IFileWriter::Options synthetic;
     synthetic["Strict / synthetic mode"] = std::string("synthetic");
     this->ExportAndCheck(*m_Case, 1, synthetic);
+  }
+
+  void TheMaskDecisionIsTheSegmentDescription()
+  {
+    this->CreateSegmentedCase(this->AddDICOMImage("baseline"), this->AddDICOMImage("follow-up"));
+    m_Case->AcceptMask(m_Lesion, 1);
+
+    CPPUNIT_ASSERT_EQUAL(std::string("LongiTrack: mask not reviewed"), this->ExportAndCheck(*m_Case, 0, {})->GetDescription());
+    CPPUNIT_ASSERT_EQUAL(std::string("LongiTrack: mask accepted"), this->ExportAndCheck(*m_Case, 1, {})->GetDescription());
   }
 };
 

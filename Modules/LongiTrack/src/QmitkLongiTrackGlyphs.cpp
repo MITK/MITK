@@ -182,6 +182,7 @@ mitk::LongiTrack::EntryGlyph QmitkLongiTrackGlyphs::GetResultGlyph(mitk::LongiTr
   switch (action)
   {
     case LesionAction::Accept:
+    case LesionAction::AcceptMask:
       return EntryGlyph::Accepted;
     case LesionAction::Absent:
       return EntryGlyph::Absent;

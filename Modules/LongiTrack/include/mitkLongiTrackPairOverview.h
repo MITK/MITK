@@ -25,6 +25,7 @@ namespace mitk::LongiTrack
   enum class LesionAction
   {
     Accept,
+    AcceptMask,
     Absent,
     NotAssessable,
     Unskip,
@@ -42,7 +43,12 @@ namespace mitk::LongiTrack
     Propagate,
     Verify,
     Segment,
-    Review
+
+    /** Masks wait for the user's review. */
+    Review,
+
+    /** Every lesion of the pair is finished. */
+    Done
   };
 
   /** \brief A lesion as the pair's lesion table shows it. */
@@ -67,6 +73,10 @@ namespace mitk::LongiTrack
 
     /** The follow-up's decision waits to be verified again, see Case::IsUnderReview(). */
     bool FollowupUnderReview = false;
+
+    /** The timepoints of the pair whose current mask of the lesion waits for review, baseline first; see
+     *  GetOwnedMasks(). */
+    std::vector<std::size_t> MasksToReview;
 
     /** The pair has no work on the lesion: pending in the previous pair,
      *  ended before the follow-up, or starting on the follow-up. */
@@ -109,6 +119,9 @@ namespace mitk::LongiTrack
 
     Segment,
 
+    /** A mask the pair computed waits for the user's decision: accept it, correct it, or segment again. */
+    ReviewMask,
+
     /** Inactive: the start waits in the previous pair. */
     Pending,
 
@@ -128,7 +141,11 @@ namespace mitk::LongiTrack
     /** Accepted follow-up entries with a current mask. */
     std::size_t Segmented = 0;
 
-    /** Lesions with a stale point or mask in the pair. */
+    /** Lesions whose masks in the pair are all accepted; see GetOwnedMasks(). */
+    std::size_t Reviewed = 0;
+
+    /** Lesions with a stale point or mask that the pair owns: the follow-up's point, and the masks of
+     *  GetOwnedMasks(). The baseline's point belongs to the previous pair. */
     std::size_t Stale = 0;
 
     /** Lesions pending in the previous pair. */
@@ -143,8 +160,19 @@ namespace mitk::LongiTrack
 
   MITKLONGITRACK_EXPORT PairProgress GetPairProgress(const Case& aCase, std::size_t pair);
 
-  /** \brief The first step with work left: Propagate, Verify, Segment; Prompt for a pair without lesions, otherwise Review. */
+  /** \brief The first step with work left: Propagate, Verify, Segment, Review; Prompt for a pair without active lesions,
+   *  otherwise Done. */
   MITKLONGITRACK_EXPORT Phase GetPhase(const Case& aCase, std::size_t pair);
+
+  /** \brief The timepoints of the pair whose mask of the lesion the pair computes and the user reviews in it, baseline
+   *  first, as far as the masks exist.
+   *
+   * The follow-up's mask always belongs to the pair whose follow-up it is.
+   * The baseline's mask belongs to the pair only for a lesion that starts on
+   * the baseline; any other lesion's baseline mask belongs to the previous
+   * pair.
+   */
+  MITKLONGITRACK_EXPORT std::vector<std::size_t> GetOwnedMasks(const Case& aCase, const LesionUID& lesion, std::size_t pair);
 
   /** \brief The timepoints of the pair the action applies to for the lesion, in order of preference.
    *
@@ -173,8 +201,16 @@ namespace mitk::LongiTrack
   /** \brief Whether the step is a backend call: Propagate and Segment. */
   MITKLONGITRACK_EXPORT bool IsBackendStep(NextStep step);
 
-  /** \brief An active row with nothing left in the pair; the lesion table then shows its values. */
+  /** \brief An active row with nothing left in the pair: its follow-up is decided and every mask the pair owns is
+   *  accepted. */
   MITKLONGITRACK_EXPORT bool IsComplete(const LesionRow& row);
+
+  /** \brief Whether a mask of the row waits for review; see LesionRow::MasksToReview. */
+  MITKLONGITRACK_EXPORT bool HasReviewWork(const LesionRow& row);
+
+  /** \brief Whether the lesion table shows the row's volumes: its masks are computed, so all that may be left is
+   *  reviewing them. In a row that is not complete, the values are provisional. */
+  MITKLONGITRACK_EXPORT bool ShowsVolumes(const LesionRow& row);
 
   /** \brief An active row with a next step in the pair: neither complete nor inactive.
    *
@@ -191,7 +227,9 @@ namespace mitk::LongiTrack
    *
    * While the lesion has verification work, the sentence starts with
    * "Verify k of N: ", counting the pair's active lesions that have
-   * verification work or a decided follow-up.
+   * verification work or a decided follow-up. While a mask of it waits for
+   * review, it starts with "Review mask k of N: ", counting the pair's
+   * current masks it owns.
    */
   MITKLONGITRACK_EXPORT std::string GetHint(const Case& aCase, const LesionUID& lesion, std::size_t pair);
 }

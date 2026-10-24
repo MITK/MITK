@@ -37,6 +37,8 @@ namespace
   const std::string BasisFollowupPointKey = Prefix + "maskBasis.followupPoint";
   const std::string BasisVoxelsKey = Prefix + "maskBasis.voxels";
   const std::string BasisHashKey = Prefix + "maskBasis.hash";
+  const std::string AcceptedVoxelsKey = Prefix + "acceptedMask.voxels";
+  const std::string AcceptedHashKey = Prefix + "acceptedMask.hash";
   const std::string ModelLocationKey = Prefix + "provenance.modelLocation";
   const std::string ModelVersionKey = Prefix + "provenance.modelVersion";
   const std::string TTAKey = Prefix + "provenance.testTimeAugmentation";
@@ -67,6 +69,38 @@ namespace
   {
     const auto* property = GetTyped<mitk::BoolProperty>(label, key);
     return nullptr != property && property->GetValue();
+  }
+
+  std::optional<mitk::LongiTrack::MaskSnapshot> GetSnapshot(const mitk::Label* label, const std::string& voxelsKey,
+    const std::string& hashKey)
+  {
+    const auto* voxels = GetTyped<mitk::UIntProperty>(label, voxelsKey);
+    const auto* hash = GetTyped<mitk::StringProperty>(label, hashKey);
+
+    if (nullptr == voxels && nullptr == hash)
+      return std::nullopt;
+
+    if (nullptr == voxels || nullptr == hash)
+      mitkThrowException(mitk::LongiTrack::Exception) << "The label's record has an incomplete mask snapshot.";
+
+    return mitk::LongiTrack::MaskSnapshot{ voxels->GetValue(), hash->GetValue() };
+  }
+
+  void SetSnapshot(mitk::Label* label, const std::string& voxelsKey, const std::string& hashKey,
+    const std::optional<mitk::LongiTrack::MaskSnapshot>& snapshot)
+  {
+    if (!snapshot.has_value())
+    {
+      label->RemoveProperty(voxelsKey);
+      label->RemoveProperty(hashKey);
+      return;
+    }
+
+    if (snapshot->Voxels > std::numeric_limits<unsigned int>::max())
+      mitkThrowException(mitk::LongiTrack::Exception) << "A mask of " << snapshot->Voxels << " voxels exceeds the record's range.";
+
+    label->SetProperty(voxelsKey, mitk::UIntProperty::New(static_cast<unsigned int>(snapshot->Voxels)));
+    label->SetProperty(hashKey, mitk::StringProperty::New(snapshot->Hash));
   }
 
   void SetPoint(mitk::Label* label, const std::string& key, const std::optional<mitk::Point3D>& point)
@@ -117,17 +151,18 @@ mitk::LongiTrack::LesionEntry mitk::LongiTrack::ReadLesionEntry(const Label* lab
 
   const auto baselinePoint = GetPoint(label, BasisBaselinePointKey);
   const auto followupPoint = GetPoint(label, BasisFollowupPointKey);
-  const auto* voxels = GetTyped<UIntProperty>(label, BasisVoxelsKey);
-  const auto* hash = GetTyped<StringProperty>(label, BasisHashKey);
+  const auto snapshot = GetSnapshot(label, BasisVoxelsKey, BasisHashKey);
 
-  if (baselinePoint.has_value() && nullptr != voxels && nullptr != hash)
+  if (baselinePoint.has_value() && snapshot.has_value())
   {
-    entry.Basis = MaskBasis{ *baselinePoint, followupPoint, { voxels->GetValue(), hash->GetValue() } };
+    entry.Basis = MaskBasis{ *baselinePoint, followupPoint, *snapshot };
   }
-  else if (baselinePoint.has_value() || followupPoint.has_value() || nullptr != voxels || nullptr != hash)
+  else if (baselinePoint.has_value() || followupPoint.has_value() || snapshot.has_value())
   {
     mitkThrowException(Exception) << "The label's mask basis is incomplete.";
   }
+
+  entry.AcceptedMask = GetSnapshot(label, AcceptedVoxelsKey, AcceptedHashKey);
 
   return entry;
 }
@@ -149,19 +184,18 @@ void mitk::LongiTrack::WriteLesionEntry(const LesionEntry& entry, Label* label)
 
   if (entry.Basis.has_value())
   {
-    if (entry.Basis->Snapshot.Voxels > std::numeric_limits<unsigned int>::max())
-      mitkThrowException(Exception) << "A mask of " << entry.Basis->Snapshot.Voxels << " voxels exceeds the record's range.";
-
+    SetSnapshot(label, BasisVoxelsKey, BasisHashKey, entry.Basis->Snapshot);
     label->SetProperty(BasisBaselinePointKey, Point3dProperty::New(entry.Basis->BaselinePoint));
     SetPoint(label, BasisFollowupPointKey, entry.Basis->FollowupPoint);
-    label->SetProperty(BasisVoxelsKey, UIntProperty::New(static_cast<unsigned int>(entry.Basis->Snapshot.Voxels)));
-    label->SetProperty(BasisHashKey, StringProperty::New(entry.Basis->Snapshot.Hash));
   }
   else
   {
-    for (const auto* key : { &BasisBaselinePointKey, &BasisFollowupPointKey, &BasisVoxelsKey, &BasisHashKey })
-      label->RemoveProperty(*key);
+    SetSnapshot(label, BasisVoxelsKey, BasisHashKey, std::nullopt);
+    label->RemoveProperty(BasisBaselinePointKey);
+    label->RemoveProperty(BasisFollowupPointKey);
   }
+
+  SetSnapshot(label, AcceptedVoxelsKey, AcceptedHashKey, entry.AcceptedMask);
 }
 
 mitk::LongiTrack::MaskProvenance mitk::LongiTrack::MakeMaskProvenance(const std::string& modelLocation, bool testTimeAugmentation)

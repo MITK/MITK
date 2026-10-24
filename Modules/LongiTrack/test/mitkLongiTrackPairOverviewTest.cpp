@@ -96,6 +96,9 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
   MITK_TEST(OpenWorkIsWhatIsNotComplete);
   MITK_TEST(AStaleMaskIsOpenWorkOfThePairThatOwnsIt);
   MITK_TEST(OpenWorkIsCountedPerPair);
+  MITK_TEST(MasksAreReviewedInThePairThatOwnsThem);
+  MITK_TEST(ReviewIsCountedPerMask);
+  MITK_TEST(VolumesShowFromTheReviewOn);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::LongiTrack::LesionRow RowOf(const LesionUID& lesion, std::size_t pair) const
@@ -147,6 +150,13 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
       baseline = mitk::LongiTrack::TimepointMask{ FullMask(), bounds, m_Scans[request.Pair].get() };
 
     m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MakeMaskProvenance("", true));
+  }
+
+  /** Accepts every mask the pair owns of the lesion. */
+  void AcceptMasks(const LesionUID& lesion, std::size_t pair)
+  {
+    for (const auto timepoint : mitk::LongiTrack::GetOwnedMasks(*m_Case, lesion, pair))
+      m_Case->AcceptMask(lesion, timepoint);
   }
 
 public:
@@ -277,6 +287,9 @@ public:
 
     this->Segment(m_Case->GetSegmentationRequests(0).front());
     CPPUNIT_ASSERT(Phase::Review == mitk::LongiTrack::GetPhase(*m_Case, 0));
+
+    this->AcceptMasks(lesion, 0);
+    CPPUNIT_ASSERT(Phase::Done == mitk::LongiTrack::GetPhase(*m_Case, 0));
   }
 
   void ProgressCountsThePair()
@@ -292,8 +305,12 @@ public:
     auto progress = mitk::LongiTrack::GetPairProgress(*m_Case, 0);
     CPPUNIT_ASSERT_EQUAL(std::size_t(3), progress.Verified);
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), progress.Segmented);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(0), progress.Reviewed);
     CPPUNIT_ASSERT_EQUAL(std::size_t(0), progress.Stale);
     CPPUNIT_ASSERT_EQUAL(std::size_t(0), progress.Pending);
+
+    this->AcceptMasks(segmented, 0);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::LongiTrack::GetPairProgress(*m_Case, 0).Reviewed);
 
     m_Case->Unlock(segmented, 1);
     progress = mitk::LongiTrack::GetPairProgress(*m_Case, 0);
@@ -392,6 +409,9 @@ public:
       for (const auto& request : requests)
         this->Segment(request);
 
+      CPPUNIT_ASSERT(mitk::LongiTrack::GetHint(*m_Case, ended, 0).find("Accept the mask") != std::string::npos);
+
+      this->AcceptMasks(ended, 0);
       CPPUNIT_ASSERT(mitk::LongiTrack::GetHint(*m_Case, ended, 0).find("Un-skip") != std::string::npos);
     }
   }
@@ -494,7 +514,10 @@ public:
     this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Accepted, Step::Segment, "accepted");
 
     this->Segment(m_Case->GetSegmentationRequests(0).front());
-    this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Accepted, Step::None, "segmented");
+    this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Accepted, Step::ReviewMask, "segmented");
+
+    this->AcceptMasks(lesion, 0);
+    this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Accepted, Step::None, "masks accepted");
 
     m_Case->Unlock(lesion, 1);
     this->CheckRow(lesion, 0, Glyph::Accepted, Glyph::Open, Step::VerifyPoint, "follow-up unlocked");
@@ -540,7 +563,10 @@ public:
       if (request.Lesion == ended)
         this->Segment(request);
     }
-    this->CheckRow(ended, 0, Glyph::Accepted, Glyph::Absent, Step::None, "absent, start segmented");
+    this->CheckRow(ended, 0, Glyph::Accepted, Glyph::Absent, Step::ReviewMask, "absent, start segmented");
+
+    m_Case->AcceptMask(ended, 0);
+    this->CheckRow(ended, 0, Glyph::Accepted, Glyph::Absent, Step::None, "absent, start's mask accepted");
 
     m_Case->Unlock(ended, 0);
     m_Case->Accept(ended, 0);
@@ -592,7 +618,10 @@ public:
     check(lesion, 1, true, "the next pair's start");
 
     this->Segment(m_Case->GetSegmentationRequests(0).front());
-    check(lesion, 0, false, "segmented");
+    check(lesion, 0, true, "segmented, masks to review");
+
+    this->AcceptMasks(lesion, 0);
+    check(lesion, 0, false, "masks accepted");
 
     m_Case->Unlock(lesion, 0);
     check(lesion, 0, true, "start unlocked");
@@ -612,6 +641,7 @@ public:
     m_Case->Accept(lesion, 1);
     m_Case->Accept(lesion, 2);
     this->Segment(m_Case->GetSegmentationRequests(1).front());
+    this->AcceptMasks(lesion, 1);
 
     const auto later = this->RowOf(lesion, 1);
     CPPUNIT_ASSERT_MESSAGE("TP2's stale mask shows in the later pair's row", later.MaskStale);
@@ -623,6 +653,9 @@ public:
 
     CPPUNIT_ASSERT(mitk::LongiTrack::NextStep::Segment == mitk::LongiTrack::GetNextStep(this->RowOf(lesion, 0)));
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 0));
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("stale counts where it is open work", std::size_t(0), mitk::LongiTrack::GetPairProgress(*m_Case, 1).Stale);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::LongiTrack::GetPairProgress(*m_Case, 0).Stale);
   }
 
   void OpenWorkIsCountedPerPair()
@@ -637,6 +670,9 @@ public:
     m_Case->ApplyPropagation(0, { { verified, MakePoint(1, 1, 10) }, { proposed, MakePoint(2, 1, 10) } });
     m_Case->Accept(verified, 1);
     this->Segment(m_Case->GetSegmentationRequests(0).front());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("masks to review are open work", std::size_t(3), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 0));
+
+    this->AcceptMasks(verified, 0);
     CPPUNIT_ASSERT_EQUAL(std::size_t(2), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 0));
 
     // Pending lesions are no work of the later pair: their start waits.
@@ -648,6 +684,71 @@ public:
     m_Case->Accept(verified, 0);
     CPPUNIT_ASSERT(m_Case->IsUnderReview(verified, 1));
     CPPUNIT_ASSERT_EQUAL(std::size_t(3), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 0));
+  }
+
+  void MasksAreReviewedInThePairThatOwnsThem()
+  {
+    // Starts on TP1 and goes on to TP3: TP1's and TP2's masks belong to
+    // TP1 -> TP2, TP3's to TP2 -> TP3.
+    const auto lesion = this->Accepted(0, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    m_Case->ApplyPropagation(1, { { lesion, MakePoint(1, 1, 20) } });
+    m_Case->Accept(lesion, 2);
+    this->Segment(m_Case->GetSegmentationRequests(1).front());
+
+    CPPUNIT_ASSERT(Timepoints({ 0, 1 }) == mitk::LongiTrack::GetOwnedMasks(*m_Case, lesion, 0));
+    CPPUNIT_ASSERT_MESSAGE("a continuing lesion's baseline mask belongs to the previous pair",
+      Timepoints({ 2 }) == mitk::LongiTrack::GetOwnedMasks(*m_Case, lesion, 1));
+    CPPUNIT_ASSERT(Timepoints({ 0, 1 }) == this->RowOf(lesion, 0).MasksToReview);
+    CPPUNIT_ASSERT(Timepoints({ 2 }) == this->RowOf(lesion, 1).MasksToReview);
+    CPPUNIT_ASSERT(Timepoints({ 0, 1 }) == mitk::LongiTrack::GetActionTimepoints(*m_Case, lesion, 0, LesionAction::AcceptMask));
+
+    m_Case->AcceptMask(lesion, 1);
+    CPPUNIT_ASSERT_MESSAGE("accepting the follow-up's mask leaves the start's", Timepoints({ 0 }) == this->RowOf(lesion, 0).MasksToReview);
+    CPPUNIT_ASSERT_MESSAGE("TP2's mask is no work of TP2 -> TP3", Timepoints({ 2 }) == this->RowOf(lesion, 1).MasksToReview);
+
+    m_Case->AcceptMask(lesion, 0);
+    CPPUNIT_ASSERT(mitk::LongiTrack::IsComplete(this->RowOf(lesion, 0)));
+    CPPUNIT_ASSERT(mitk::LongiTrack::NextStep::ReviewMask == mitk::LongiTrack::GetNextStep(this->RowOf(lesion, 1)));
+  }
+
+  void ReviewIsCountedPerMask()
+  {
+    const auto starting = this->Accepted(0, 1);
+    const auto ended = m_Case->Prompt(0, MakePoint(3, 1, 0));
+    m_Case->ApplyPropagation(0, { { ended, std::nullopt } });
+    m_Case->MarkAbsent(ended, 1);
+    for (const auto& request : m_Case->GetSegmentationRequests(0))
+      this->Segment(request);
+
+    // L1 owns two masks, the absent lesion its start's mask.
+    const auto startsWith = [](const std::string& text, const std::string& prefix) { return 0 == text.rfind(prefix, 0); };
+    CPPUNIT_ASSERT(startsWith(mitk::LongiTrack::GetHint(*m_Case, starting, 0), "Review mask 1 of 3: "));
+
+    m_Case->AcceptMask(starting, 0);
+    CPPUNIT_ASSERT(startsWith(mitk::LongiTrack::GetHint(*m_Case, starting, 0), "Review mask 2 of 3: "));
+    CPPUNIT_ASSERT(startsWith(mitk::LongiTrack::GetHint(*m_Case, ended, 0), "Review mask 2 of 3: "));
+
+    m_Case->AcceptMask(starting, 1);
+    m_Case->AcceptMask(ended, 0);
+    CPPUNIT_ASSERT_MESSAGE("nothing to count once every mask is accepted", !startsWith(mitk::LongiTrack::GetHint(*m_Case, starting, 0), "Review"));
+  }
+
+  void VolumesShowFromTheReviewOn()
+  {
+    const auto lesion = this->Accepted(0, 1);
+    CPPUNIT_ASSERT(!mitk::LongiTrack::ShowsVolumes(this->RowOf(lesion, 0)));
+
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    const auto reviewing = this->RowOf(lesion, 0);
+    CPPUNIT_ASSERT_MESSAGE("values show during the review, in a row that is not complete",
+      mitk::LongiTrack::ShowsVolumes(reviewing) && !mitk::LongiTrack::IsComplete(reviewing));
+
+    this->AcceptMasks(lesion, 0);
+    CPPUNIT_ASSERT(mitk::LongiTrack::ShowsVolumes(this->RowOf(lesion, 0)));
+
+    m_Case->Unlock(lesion, 1);
+    CPPUNIT_ASSERT(!mitk::LongiTrack::ShowsVolumes(this->RowOf(lesion, 0)));
   }
 };
 

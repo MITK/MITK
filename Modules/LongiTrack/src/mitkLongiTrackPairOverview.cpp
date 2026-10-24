@@ -34,6 +34,28 @@ namespace
     return entry.has_value() && (PointState::Accepted == entry->State || entry->EndsChain());
   }
 
+  /** The owned masks that are current and not accepted, in walk order. */
+  std::vector<std::size_t> MasksToReview(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionUID& lesion, std::size_t pair)
+  {
+    std::vector<std::size_t> timepoints;
+
+    for (const auto timepoint : mitk::LongiTrack::GetOwnedMasks(aCase, lesion, pair))
+    {
+      if (HasCurrentMask(aCase.GetEntry(lesion, timepoint)) && !aCase.IsMaskAccepted(lesion, timepoint))
+        timepoints.push_back(timepoint);
+    }
+
+    return timepoints;
+  }
+
+  std::string ReviewHint(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint)
+  {
+    if (aCase.IsMaskChangedSinceAcceptance(lesion, timepoint))
+      return "The mask changed after it was accepted: review it again.";
+
+    return "Accept the mask, correct it, or segment again.";
+  }
+
   std::string StepHint(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionUID& lesion, std::size_t pair)
   {
     const auto baseline = aCase.GetEntry(lesion, pair);
@@ -80,19 +102,21 @@ namespace
             "if you find it, or ask for a new proposal.";
         if (aCase.GetStart(lesion) == pair && !HasCurrentMask(baseline))
           return ended + ": the chain ends here. Segment computes the lesion's mask on the baseline from the baseline alone.";
+        if (const auto review = MasksToReview(aCase, lesion, pair); !review.empty())
+          return ReviewHint(aCase, lesion, review.front());
         return ended + ": the chain ends here. Un-skip to revise.";
       }
 
       case PointState::Accepted:
         if (followup->PointStale)
           return "The point was accepted before the start moved: Accept to keep it, Shift+click to move it, or ask for a new proposal.";
-        if (followup->Basis.has_value() && followup->MaskStale)
+        if ((followup->Basis.has_value() && followup->MaskStale) || (aCase.GetStart(lesion) == pair && baseline->Basis.has_value() && baseline->MaskStale))
           return "The mask is outdated because a point changed: Segment to update it.";
         if (!followup->Basis.has_value())
           return "Segment the accepted lesions to compute their masks.";
-        if (aCase.IsEditedByHand(lesion, pair + 1))
-          return "The mask was edited by hand. Re-segment would ask before overwriting it.";
-        return "Review the volume. Correct hands the mask to the Segmentation tools.";
+        if (const auto review = MasksToReview(aCase, lesion, pair); !review.empty())
+          return ReviewHint(aCase, lesion, review.front());
+        return "The masks are accepted. Correct hands a mask to the Segmentation tools; accept it again afterwards.";
 
       default:
         return {};
@@ -135,6 +159,9 @@ std::vector<mitk::LongiTrack::LesionRow> mitk::LongiTrack::GetLesionRows(const C
 
     row.Inactive = !row.Baseline.has_value() || !row.Baseline->IsConfirmed();
 
+    if (!row.Inactive)
+      row.MasksToReview = MasksToReview(aCase, lesion, pair);
+
     // An unlocked start is being edited in this pair, so it is not pending.
     if (Is(row.Baseline, PointState::Prompted) && row.Baseline->Unlocked)
       row.Inactive = false;
@@ -152,7 +179,11 @@ mitk::LongiTrack::PairProgress mitk::LongiTrack::GetPairProgress(const Case& aCa
 
   for (const auto& row : GetLesionRows(aCase, pair))
   {
-    if (row.PointStale || row.MaskStale)
+    const auto owned = GetOwnedMasks(aCase, row.Lesion, pair);
+    const bool ownedMaskStale = std::any_of(owned.begin(), owned.end(),
+      [&](std::size_t timepoint) { return aCase.GetEntry(row.Lesion, timepoint)->MaskStale; });
+
+    if ((row.Followup.has_value() && row.Followup->PointStale) || ownedMaskStale)
       ++progress.Stale;
 
     if (HasVerificationWork(row))
@@ -172,6 +203,9 @@ mitk::LongiTrack::PairProgress mitk::LongiTrack::GetPairProgress(const Case& aCa
 
     if (Is(row.Followup, PointState::Accepted) && HasCurrentMask(row.Followup))
       ++progress.Segmented;
+
+    if (!owned.empty() && std::all_of(owned.begin(), owned.end(), [&](std::size_t timepoint) { return aCase.IsMaskAccepted(row.Lesion, timepoint); }))
+      ++progress.Reviewed;
   }
 
   return progress;
@@ -194,8 +228,26 @@ mitk::LongiTrack::Phase mitk::LongiTrack::GetPhase(const Case& aCase, std::size_
   if (!aCase.GetSegmentationRequests(pair).empty())
     return Phase::Segment;
 
+  if (std::any_of(rows.begin(), rows.end(), [](const LesionRow& row) { return HasReviewWork(row); }))
+    return Phase::Review;
+
   const bool hasActive = std::any_of(rows.begin(), rows.end(), [](const LesionRow& row) { return !row.Inactive; });
-  return hasActive ? Phase::Review : Phase::Prompt;
+  return hasActive ? Phase::Done : Phase::Prompt;
+}
+
+std::vector<std::size_t> mitk::LongiTrack::GetOwnedMasks(const Case& aCase, const LesionUID& lesion, std::size_t pair)
+{
+  std::vector<std::size_t> timepoints;
+
+  const auto baseline = aCase.GetEntry(lesion, pair);
+  if (baseline.has_value() && baseline->Basis.has_value() && aCase.GetStart(lesion) == pair)
+    timepoints.push_back(pair);
+
+  const auto followup = aCase.GetEntry(lesion, pair + 1);
+  if (followup.has_value() && followup->Basis.has_value())
+    timepoints.push_back(pair + 1);
+
+  return timepoints;
 }
 
 std::vector<std::size_t> mitk::LongiTrack::GetActionTimepoints(const Case& aCase, const LesionUID& lesion,
@@ -227,6 +279,11 @@ std::vector<std::size_t> mitk::LongiTrack::GetActionTimepoints(const Case& aCase
       if (Is(followup, PointState::Proposed) || (Is(followup, PointState::NoProposal) && followup->Point.has_value()) ||
           (Is(followup, PointState::Accepted) && underReview))
         timepoints.push_back(followupTimepoint);
+      break;
+
+    case LesionAction::AcceptMask:
+      if (baselineConfirmed)
+        timepoints = MasksToReview(aCase, lesion, pair);
       break;
 
     case LesionAction::Absent:
@@ -288,8 +345,30 @@ std::string mitk::LongiTrack::GetHint(const Case& aCase, const LesionUID& lesion
 
   const auto rows = GetLesionRows(aCase, pair);
   const auto row = std::find_if(rows.begin(), rows.end(), [&](const LesionRow& candidate) { return candidate.Lesion == lesion; });
-  if (rows.end() == row || !HasVerificationWork(*row))
+  if (rows.end() == row)
     return hint;
+
+  if (!HasVerificationWork(*row))
+  {
+    if (!HasReviewWork(*row))
+      return hint;
+
+    // Counted per mask: a lesion that starts on the baseline has two to review.
+    std::size_t total = 0;
+    std::size_t open = 0;
+    for (const auto& candidate : rows)
+    {
+      if (candidate.Inactive)
+        continue;
+
+      for (const auto timepoint : GetOwnedMasks(aCase, candidate.Lesion, pair))
+        total += HasCurrentMask(aCase.GetEntry(candidate.Lesion, timepoint)) ? 1 : 0;
+
+      open += candidate.MasksToReview.size();
+    }
+
+    return "Review mask " + std::to_string(total - open + 1) + " of " + std::to_string(total) + ": " + hint;
+  }
 
   // Counted per lesion, so that a lesion with work on both of its points counts once.
   std::size_t total = 0;
@@ -377,10 +456,12 @@ mitk::LongiTrack::NextStep mitk::LongiTrack::GetNextStep(const LesionRow& row)
       return followup->PointStale ? NextStep::Propagate : NextStep::SetPoint;
 
     default:
-      // Decided, but the decision may rest on an older start, and the masks may be missing.
+      // Decided, but the decision may rest on an older start, and the masks may be missing or unreviewed.
       if (row.FollowupUnderReview)
         return NextStep::Reverify;
-      return row.NeedsSegmentation ? NextStep::Segment : NextStep::None;
+      if (row.NeedsSegmentation)
+        return NextStep::Segment;
+      return row.MasksToReview.empty() ? NextStep::None : NextStep::ReviewMask;
   }
 }
 
@@ -404,6 +485,8 @@ std::string mitk::LongiTrack::ToString(NextStep step, std::size_t pair)
       return "Segment";
     case NextStep::Reverify:
       return "Re-verify";
+    case NextStep::ReviewMask:
+      return "Review mask";
     case NextStep::Pending:
       return "Pending in TP" + std::to_string(pair) + " -> TP" + std::to_string(pair + 1);
     case NextStep::Ended:
@@ -423,6 +506,17 @@ bool mitk::LongiTrack::IsBackendStep(NextStep step)
 bool mitk::LongiTrack::IsComplete(const LesionRow& row)
 {
   return !row.Inactive && NextStep::None == GetNextStep(row);
+}
+
+bool mitk::LongiTrack::HasReviewWork(const LesionRow& row)
+{
+  return !row.Inactive && NextStep::ReviewMask == GetNextStep(row);
+}
+
+bool mitk::LongiTrack::ShowsVolumes(const LesionRow& row)
+{
+  const auto step = GetNextStep(row);
+  return !row.Inactive && (NextStep::None == step || NextStep::ReviewMask == step);
 }
 
 bool mitk::LongiTrack::HasOpenWork(const LesionRow& row)

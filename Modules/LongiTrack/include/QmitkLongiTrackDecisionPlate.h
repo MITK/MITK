@@ -25,6 +25,7 @@ found in the LICENSE file.
 #include <QDeadlineTimer>
 #include <QKeySequence>
 #include <QPointer>
+#include <QStringList>
 #include <QWidget>
 
 #include <optional>
@@ -35,7 +36,7 @@ class QVariantAnimation;
 class vtkObject;
 class vtkRenderWindow;
 
-/** \brief The decisions on the focused lesion's point, shown beside the point in a 2D cell of the tracking display.
+/** \brief The decisions on the focused lesion, shown beside its point in a 2D cell of the tracking display.
  *
  * The plate is a child of the cell's render window, so the cell's viewport
  * furniture stays above it. It keeps clear of the window's edges, where that
@@ -45,14 +46,17 @@ class vtkRenderWindow;
  * Where it stands is its form:
  * - Panel: while the point is drawn, beside it; without a point, in the
  *   window's top left corner. Each option shows its key, the glyph of the
- *   state it leads to, and its label.
+ *   state it leads to, and its label. The note under the options wraps at
+ *   the width the title and the options need, so it never widens the plate.
  * - Compact: where the panel does not fit, a row of the options' keys and
  *   glyphs, with the labels in their tooltips.
  * - Chip: while the point is on another slice or outside the view, a small
  *   note where it would be; a click asks to return to it.
  * - Hidden: when it fits nowhere.
  *
- * While the user drags in the window the plate is hidden, whatever its form.
+ * While the user drags the point in the window, the plate is a ghost that
+ * follows the point and keeps its side; any other drag in the window hides
+ * the plate until the release.
  *
  * A click on the plate never reaches the render window. The wheel does, so
  * scrolling over the plate still changes the slice. A ghosted plate lets
@@ -78,11 +82,13 @@ public:
     Chip
   };
 
+
   /** \param renderWindow The 2D cell's render window; also the parent. */
   explicit QmitkLongiTrackDecisionPlate(QmitkRenderWindow* renderWindow);
   ~QmitkLongiTrackDecisionPlate() override;
 
-  /** \brief What the plate offers: the lesion's name and colour, the title, the options, and the note under them. */
+  /** \brief What the plate offers: the lesion's name and colour, the title, the options, and the note under them, one
+   *  line per line of the text. */
   void SetDecision(const QString& lesion, const QColor& color, const QString& title, const std::vector<Option>& options,
     const QString& note);
 
@@ -99,6 +105,10 @@ public:
 
   /** \brief A ghosted plate is painted at the opacity and lets every click through; at opacity 0 it is hidden. */
   void SetGhosted(bool ghosted, double opacity);
+
+  /** \brief The point is being moved. During a drag in the plate's window, this makes the drag a point drag: the
+   *  plate is ghosted at the ghost opacity until the release, instead of hidden. */
+  void NotePointDrag();
 
   /** \brief The expanded navigator takes more of the window's bottom edge. */
   void SetNavigatorExpanded(bool expanded);
@@ -136,6 +146,8 @@ private:
   void ScheduleUpdate();
   void UpdatePlacement();
   void UpdateVisibility();
+  /** \brief The width the title and the options need. */
+  int ContentWidth() const;
   QSize PanelSize() const;
   QSize CompactSize() const;
   QSize ChipSize() const;
@@ -144,6 +156,9 @@ private:
   int KeyWidth() const;
   int CompactCellWidth() const;
   int CompactNameWidth() const;
+
+  /** \brief The note's lines, wrapped at the width of the title and the options. */
+  QStringList NoteLines() const;
 
   /** \brief The option under the position, -1 for none; the whole chip counts as one. */
   int RowAt(const QPoint& position) const;
@@ -174,6 +189,8 @@ private:
   QString m_ChipText;
   bool m_Shown = false;
   bool m_Dragging = false;
+  bool m_PointDragging = false;
+  std::optional<bool> m_DragOnLeft;
   bool m_ButtonDown = false;
   bool m_Ghosted = false;
   double m_GhostOpacity = 1.0;

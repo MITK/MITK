@@ -35,8 +35,9 @@ namespace mitk::LongiTrack
    * While a call runs, the session is busy, and so is its case: every action
    * that would change the case throws mitk::LongiTrack::CaseBusyException,
    * including a pair switch. Navigation stays possible. If a node of the case
-   * leaves the data storage during a call, the call's result is discarded on
-   * return and the session closes; without a call it closes at once.
+   * leaves the data storage, or the case becomes invalid, during a call, the
+   * call's result is discarded on return and the session closes; without a
+   * call it closes at once.
    *
    * All methods are called on the UI thread.
    */
@@ -98,6 +99,9 @@ namespace mitk::LongiTrack
     /** \brief Propagate's outcomes are in the case; Re-propagate does not send it. */
     void Propagated();
 
+    /** \brief The masks of a Segment call are in the case, as far as they could be transferred. */
+    void Segmented();
+
     void Failed(const QString& message);
 
     void Closed(const QString& reason);
@@ -116,6 +120,7 @@ namespace mitk::LongiTrack
     void Finish(const Finisher& finisher, std::exception_ptr error);
     void Close(const QString& reason);
     void OnNodeRemoved(const DataNode* node);
+    void CloseOrDiscard(const QString& reason);
     void StartPropagation(const std::vector<PropagationInput>& inputs, bool announce);
     ProgressCallback MakeProgressCallback();
 

@@ -72,6 +72,7 @@ public:
     entry.MaskStale = true;
     entry.Unlocked = false;
     entry.Basis = mitk::LongiTrack::MaskBasis{ MakePoint(0.5, 0.5, 0.5), MakePoint(1.5, 1.5, 1.5), { 123u, "00ff00ff00ff00ff" } };
+    entry.AcceptedMask = mitk::LongiTrack::MaskSnapshot{ 120u, "00ff00ff00ff00fe" };
     entry.OpacityBeforeStale = 0.75f;
 
     auto label = mitk::Label::New(4, "Lesion 4");
@@ -103,6 +104,7 @@ public:
     CPPUNIT_ASSERT(entry.Basis->BaselinePoint == read.Basis->BaselinePoint);
     CPPUNIT_ASSERT(entry.Basis->FollowupPoint == read.Basis->FollowupPoint);
     CPPUNIT_ASSERT(entry.Basis->Snapshot == read.Basis->Snapshot);
+    CPPUNIT_ASSERT(entry.AcceptedMask == read.AcceptedMask);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(0.75, read.OpacityBeforeStale.value(), 1e-6);
 
     const auto provenance = mitk::LongiTrack::ReadMaskProvenance(loadedLabel).value();
@@ -118,17 +120,20 @@ public:
     entry.Point = MakePoint(1, 2, 3);
     entry.Proposal = MakePoint(1, 2, 3);
     entry.Basis = mitk::LongiTrack::MaskBasis{ MakePoint(0, 0, 0), MakePoint(1, 1, 1), { 1u, "0" } };
+    entry.AcceptedMask = mitk::LongiTrack::MaskSnapshot{ 1u, "0" };
     mitk::LongiTrack::WriteLesionEntry(entry, label);
 
     entry.Point.reset();
     entry.Proposal.reset();
     entry.Basis.reset();
+    entry.AcceptedMask.reset();
     mitk::LongiTrack::WriteLesionEntry(entry, label);
 
     const auto read = mitk::LongiTrack::ReadLesionEntry(label);
     CPPUNIT_ASSERT(!read.Point.has_value());
     CPPUNIT_ASSERT(!read.Proposal.has_value());
     CPPUNIT_ASSERT(!read.Basis.has_value());
+    CPPUNIT_ASSERT(!read.AcceptedMask.has_value());
     CPPUNIT_ASSERT(!mitk::LongiTrack::ReadMaskProvenance(label).has_value());
   }
 
@@ -145,6 +150,11 @@ public:
     mitk::LongiTrack::WriteLesionEntry({}, onlyFollowup);
     onlyFollowup->SetProperty("org.mitk.longitrack.maskBasis.followupPoint", mitk::Point3dProperty::New(MakePoint(1, 1, 1)));
     CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadLesionEntry(onlyFollowup), mitk::LongiTrack::Exception);
+
+    auto halfAccepted = mitk::Label::New(4, "Lesion 4");
+    mitk::LongiTrack::WriteLesionEntry({}, halfAccepted);
+    halfAccepted->SetProperty("org.mitk.longitrack.acceptedMask.voxels", mitk::UIntProperty::New(1u));
+    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadLesionEntry(halfAccepted), mitk::LongiTrack::Exception);
   }
 
   void BasisFromItsOwnTimepointHasNoFollowupPoint()

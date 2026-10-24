@@ -75,7 +75,7 @@ void QmitkLongiTrackDecisionPlates::SetDecision(const std::optional<Decision>& d
     return;
   }
 
-  // The plate lives in the axial cell of the decision's column.
+  // The plate lives in the primary cell of the decision's column.
   if (m_Decision.has_value() && decision->Column != m_Decision->Column)
     this->RemovePlate();
 
@@ -89,12 +89,18 @@ void QmitkLongiTrackDecisionPlates::SetDecision(const std::optional<Decision>& d
   this->Choose();
 }
 
-void QmitkLongiTrackDecisionPlates::SetShiftOpacity(double opacity)
+void QmitkLongiTrackDecisionPlates::SetGhostOpacity(double opacity)
 {
-  m_ShiftOpacity = opacity;
+  m_GhostOpacity = opacity;
 
   if (nullptr != m_Plate)
-    m_Plate->SetGhosted(m_ShiftHeld, m_ShiftOpacity);
+    m_Plate->SetGhosted(m_ShiftHeld, m_GhostOpacity);
+}
+
+void QmitkLongiTrackDecisionPlates::NotePointDrag()
+{
+  if (nullptr != m_Plate)
+    m_Plate->NotePointDrag();
 }
 
 QmitkLongiTrackDecisionPlate* QmitkLongiTrackDecisionPlates::GetShownPlate() const
@@ -131,7 +137,7 @@ QmitkRenderWindow* QmitkLongiTrackDecisionPlates::RenderWindowOf(mitk::LongiTrac
     return nullptr;
 
   return m_Display->GetRenderWindow(mitk::LongiTrack::GetTrackingWindowId(m_Display->GetMultiWidgetName(), column,
-    mitk::LongiTrack::CellRole::Axial));
+    mitk::LongiTrack::CellRole::Primary));
 }
 
 void QmitkLongiTrackDecisionPlates::EnsurePlate()
@@ -157,7 +163,7 @@ void QmitkLongiTrackDecisionPlates::EnsurePlate()
   connect(m_Plate, &QmitkLongiTrackDecisionPlate::FormChanged, this, &QmitkLongiTrackDecisionPlates::Choose);
 
   m_Plate->SetNavigatorExpanded(m_Display->IsNavigatorExpanded());
-  m_Plate->SetGhosted(m_ShiftHeld, m_ShiftOpacity);
+  m_Plate->SetGhosted(m_ShiftHeld, m_GhostOpacity);
   this->ApplyDecision();
 }
 
@@ -246,7 +252,7 @@ void QmitkLongiTrackDecisionPlates::SetShiftHeld(bool held)
   m_ShiftHeld = held;
 
   if (nullptr != m_Plate)
-    m_Plate->SetGhosted(held, m_ShiftOpacity);
+    m_Plate->SetGhosted(held, m_GhostOpacity);
 }
 
 void QmitkLongiTrackDecisionPlates::Trigger(mitk::LongiTrack::LesionAction action)

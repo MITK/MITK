@@ -31,13 +31,13 @@ class QShortcut;
 
 /** \brief The decision plate of the tracking display, and the keys of its options.
  *
- * The plate stands in the axial cell of the decision's column. A new layout
+ * The plate stands in the primary cell of the decision's column. A new layout
  * rebuilds the cells, and the plate with them.
  *
  * An option's key acts exactly while it shows on the plate: while the
  * keyboard focus is inside one of the shortcut scopes and the plate offers
  * its options. While Shift is held, which announces a Shift+click that sets
- * the point, the plate is a ghost.
+ * the point, and while the point is dragged, the plate is a ghost.
  */
 class MITKLONGITRACK_EXPORT QmitkLongiTrackDecisionPlates : public QObject
 {
@@ -75,8 +75,11 @@ public:
    */
   void SetDecision(const std::optional<Decision>& decision);
 
-  /** \brief The plate's opacity while Shift is held, 0 to 1; at 0 it is hidden then. */
-  void SetShiftOpacity(double opacity);
+  /** \brief The plate's opacity as a ghost, 0 to 1; at 0 it is hidden then. */
+  void SetGhostOpacity(double opacity);
+
+  /** \brief The point is being moved; see QmitkLongiTrackDecisionPlate::NotePointDrag(). */
+  void NotePointDrag();
 
   /** \brief The plate that shows, or null. Exposed for verification. */
   QmitkLongiTrackDecisionPlate* GetShownPlate() const;
@@ -109,7 +112,7 @@ private:
   QPointer<QmitkLongiTrackDecisionPlate> m_Plate;
   std::map<std::pair<std::size_t, mitk::LongiTrack::LesionAction>, QPointer<QShortcut>> m_Shortcuts;
   QDeadlineTimer m_DisarmedUntil;
-  double m_ShiftOpacity = 0.15;
+  double m_GhostOpacity = 0.2;
   bool m_ShiftHeld = false;
   bool m_KeysActive = false;
 };

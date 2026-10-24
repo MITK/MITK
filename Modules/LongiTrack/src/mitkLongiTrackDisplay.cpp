@@ -12,6 +12,8 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackDisplay.h>
 
+#include <mitkLongiTrackExceptions.h>
+
 #include <QmitkMxN3DCamera.h>
 #include <QmitkMxNMultiWidget.h>
 
@@ -36,54 +38,75 @@ found in the LICENSE file.
 namespace
 {
   using mitk::LongiTrack::CellRole;
+  using mitk::LongiTrack::CellView;
   using mitk::LongiTrack::Column;
+
+  constexpr std::array<CellRole, 3> Roles = { CellRole::Primary, CellRole::FirstSub, CellRole::SecondSub };
 
   std::string GroupOf(Column column)
   {
     return Column::Baseline == column ? "bl" : "fu";
   }
 
+  // By role, not by view: the cells keep their ids when the arrangement changes.
   std::string LocalName(Column column, CellRole role)
   {
     switch (role)
     {
-      case CellRole::Axial:
-        return GroupOf(column) + "_axial";
-      case CellRole::Sagittal:
-        return GroupOf(column) + "_sagittal";
+      case CellRole::Primary:
+        return GroupOf(column) + "_primary";
+      case CellRole::FirstSub:
+        return GroupOf(column) + "_sub1";
       default:
-        return GroupOf(column) + "_3d";
+        return GroupOf(column) + "_sub2";
     }
   }
 
+  /** The view direction as MxN names it. */
+  QString DirectionOf(CellView view)
+  {
+    switch (view)
+    {
+      case CellView::Axial:
+        return "axial";
+      case CellView::Sagittal:
+        return "sagittal";
+      case CellView::Coronal:
+        return "coronal";
+      default:
+        return "free";
+    }
+  }
+
+  // The cell's place, not its view: each cell shows its view direction itself.
   std::string DisplayName(Column column, CellRole role)
   {
-    const std::string prefix = Column::Baseline == column ? "Baseline" : "Follow-up";
+    const std::string prefix = Column::Baseline == column ? "Baseline " : "Follow-up ";
 
     switch (role)
     {
-      case CellRole::Axial:
-        return prefix + " axial";
-      case CellRole::Sagittal:
-        return prefix + " sagittal";
+      case CellRole::Primary:
+        return prefix + "primary";
+      case CellRole::FirstSub:
+        return prefix + "lower left";
       default:
-        return prefix + " 3D";
+        return prefix + "lower right";
     }
   }
 
-  nlohmann::json Window(const std::string& widgetName, Column column, CellRole role)
+  nlohmann::json Window(const std::string& widgetName, Column column, CellRole role, CellView view)
   {
     const auto group = GroupOf(column);
 
     nlohmann::json window = {
       { "type", "window" },
       { "id", widgetName + "__" + LocalName(column, role) },
-      { "name", DisplayName(column, role) }
+      { "name", DisplayName(column, role) },
+      { "view_direction", DirectionOf(view).toStdString() }
     };
 
-    if (CellRole::ThreeD == role)
+    if (CellView::ThreeD == view)
     {
-      window["view_direction"] = "free";
       window["render_mode"] = "3d";
       window["links"] = { { "selection", group }, { "zoom", "3d" } };
       return window;
@@ -92,7 +115,6 @@ namespace
     // Zoom is shared within the column and across the timepoints. Pan is not
     // linked: MxN pans in each plane's own coordinates, so a sagittal cell
     // would follow an axial one to an unrelated region.
-    window["view_direction"] = CellRole::Axial == role ? "axial" : "sagittal";
     window["links"] = {
       { "selection", group },
       { "crosshair", group },
@@ -104,21 +126,22 @@ namespace
     return window;
   }
 
-  nlohmann::json ColumnSplit(const std::string& widgetName, Column column)
+  nlohmann::json ColumnSplit(const std::string& widgetName, Column column, const mitk::LongiTrack::TrackingArrangement& arrangement)
   {
-    auto axial = Window(widgetName, column, CellRole::Axial);
-    axial["size"] = 7;
+    auto primary = Window(widgetName, column, CellRole::Primary, arrangement.Primary);
+    primary["size"] = 7;
 
     return {
       { "type", "split" },
       { "orientation", "vertical" },
       { "children", {
-        axial,
+        primary,
         {
           { "type", "split" },
           { "orientation", "horizontal" },
           { "size", 3 },
-          { "children", { Window(widgetName, column, CellRole::Sagittal), Window(widgetName, column, CellRole::ThreeD) } }
+          { "children", { Window(widgetName, column, CellRole::FirstSub, arrangement.FirstSub),
+                          Window(widgetName, column, CellRole::SecondSub, arrangement.SecondSub) } }
         }
       } }
     };
@@ -164,13 +187,59 @@ namespace
   }
 }
 
+mitk::LongiTrack::CellView mitk::LongiTrack::TrackingArrangement::GetView(CellRole role) const
+{
+  switch (role)
+  {
+    case CellRole::Primary:
+      return Primary;
+    case CellRole::FirstSub:
+      return FirstSub;
+    default:
+      return SecondSub;
+  }
+}
+
+std::array<mitk::LongiTrack::CellView, 2> mitk::LongiTrack::GetOtherPlanes(CellView primary)
+{
+  std::array<CellView, 2> others = { CellView::Sagittal, CellView::Coronal };
+  std::size_t next = 0;
+
+  for (const auto plane : { CellView::Axial, CellView::Sagittal, CellView::Coronal })
+  {
+    if (plane != primary && next < others.size())
+      others[next++] = plane;
+  }
+
+  return others;
+}
+
+mitk::LongiTrack::CellView mitk::LongiTrack::GetSliceView(const BaseGeometry& geometry)
+{
+  // The slices are stacked along the third index axis; the world axis it
+  // runs closest to is the slices' normal.
+  const auto& matrix = geometry.GetIndexToWorldTransform()->GetMatrix();
+  unsigned int normal = 0;
+
+  for (unsigned int axis = 1; axis < 3; ++axis)
+  {
+    if (std::abs(matrix(axis, 2)) > std::abs(matrix(normal, 2)))
+      normal = axis;
+  }
+
+  return 0 == normal ? CellView::Sagittal : (1 == normal ? CellView::Coronal : CellView::Axial);
+}
+
 QString mitk::LongiTrack::GetTrackingWindowId(const QString& widgetName, Column column, CellRole role)
 {
   return widgetName + "__" + QString::fromStdString(LocalName(column, role));
 }
 
-nlohmann::json mitk::LongiTrack::CreateTrackingLayout(const std::string& widgetName)
+nlohmann::json mitk::LongiTrack::CreateTrackingLayout(const std::string& widgetName, const TrackingArrangement& arrangement)
 {
+  if (CellView::ThreeD == arrangement.Primary)
+    mitkThrowException(Exception) << "The primary cell of a tracking column must show a plane.";
+
   return {
     { "version", "3.0" },
     { "name", "LongiTrack tracking" },
@@ -183,12 +252,39 @@ nlohmann::json mitk::LongiTrack::CreateTrackingLayout(const std::string& widgetN
     { "root", {
       { "type", "split" },
       { "orientation", "horizontal" },
-      { "children", { ColumnSplit(widgetName, Column::Baseline), ColumnSplit(widgetName, Column::Followup) } }
+      { "children", { ColumnSplit(widgetName, Column::Baseline, arrangement), ColumnSplit(widgetName, Column::Followup, arrangement) } }
     } }
   };
 }
 
-std::vector<mitk::LongiTrack::DisplayColumn> mitk::LongiTrack::GetTrackingColumns(const QString& widgetName, std::size_t pair)
+bool mitk::LongiTrack::ShowsTrackingLayout(const QmitkMxNMultiWidget& widget, const TrackingArrangement& arrangement)
+{
+  const auto descriptors = widget.ListWindowDescriptors();
+  if (2 * Roles.size() != descriptors.size())
+    return false;
+
+  const auto widgetName = widget.GetMultiWidgetName();
+
+  for (const auto column : { Column::Baseline, Column::Followup })
+  {
+    for (const auto role : Roles)
+    {
+      const auto id = GetTrackingWindowId(widgetName, column, role);
+      const auto view = arrangement.GetView(role);
+      const auto descriptor = std::find_if(descriptors.begin(), descriptors.end(),
+        [&id](const QmitkMxNMultiWidget::WindowDescriptor& candidate) { return candidate.id == id; });
+
+      if (descriptors.end() == descriptor || DirectionOf(view) != descriptor->viewDirection ||
+          (CellView::ThreeD == view) != (QmitkMxNMultiWidget::RenderMode::ThreeD == descriptor->renderMode))
+        return false;
+    }
+  }
+
+  return true;
+}
+
+std::vector<mitk::LongiTrack::DisplayColumn> mitk::LongiTrack::GetTrackingColumns(const QString& widgetName, std::size_t pair,
+  const TrackingArrangement& arrangement)
 {
   std::vector<DisplayColumn> columns;
 
@@ -196,10 +292,18 @@ std::vector<mitk::LongiTrack::DisplayColumn> mitk::LongiTrack::GetTrackingColumn
   {
     DisplayColumn display;
     display.Timepoint = Column::Baseline == column ? pair : pair + 1;
-    display.CrosshairWindowId = GetTrackingWindowId(widgetName, column, CellRole::Axial);
-    display.CentredWindowIds = { display.CrosshairWindowId, GetTrackingWindowId(widgetName, column, CellRole::Sagittal) };
-    display.WindowIds = { display.CrosshairWindowId, display.CentredWindowIds[1], GetTrackingWindowId(widgetName, column, CellRole::ThreeD) };
+    display.CrosshairWindowId = GetTrackingWindowId(widgetName, column, CellRole::Primary);
     display.SelectionGroup = GroupOf(column);
+    display.VolumeRendering = arrangement.VolumeRendering;
+
+    for (const auto role : Roles)
+    {
+      const auto id = GetTrackingWindowId(widgetName, column, role);
+      display.WindowIds.push_back(id);
+      if (CellView::ThreeD != arrangement.GetView(role))
+        display.CentredWindowIds.push_back(id);
+    }
+
     columns.push_back(display);
   }
 
@@ -228,8 +332,10 @@ void mitk::LongiTrack::BindColumns(QmitkMxNMultiWidget* widget, const Case& aCas
 
       if (BaseRenderer::Standard3D == renderer->GetMapperID())
       {
-        EnsureTransferFunction(imageNode);
-        imageNode->SetBoolProperty("volumerendering", true, renderer);
+        if (column.VolumeRendering)
+          EnsureTransferFunction(imageNode);
+
+        imageNode->SetBoolProperty("volumerendering", column.VolumeRendering, renderer);
       }
 
       RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
@@ -273,7 +379,7 @@ void mitk::LongiTrack::ReinitColumn(QmitkMxNMultiWidget* widget, const DisplayCo
   }
 }
 
-void mitk::LongiTrack::JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column, const Point3D& point)
+void mitk::LongiTrack::JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column, const Point3D& point, JumpMode mode)
 {
   auto* sender = RendererOf(column.CrosshairWindowId);
   if (nullptr == sender)
@@ -281,6 +387,9 @@ void mitk::LongiTrack::JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColu
 
   auto interactionEvent = InteractionEvent::New(sender);
   widget->GetInteractionEventHandler()->InvokeEvent(DisplaySetCrosshairEvent(interactionEvent, point));
+
+  if (JumpMode::CrosshairOnly == mode)
+    return;
 
   for (const auto& windowId : column.CentredWindowIds)
   {
@@ -333,13 +442,13 @@ std::optional<mitk::Point3D> mitk::LongiTrack::GetJumpTarget(const Case& aCase, 
 }
 
 void mitk::LongiTrack::JumpToLesion(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns,
-  const LesionUID& lesion)
+  const LesionUID& lesion, JumpMode mode)
 {
   for (const auto& column : columns)
   {
     const auto target = GetJumpTarget(aCase, lesion, column.Timepoint);
     if (target.has_value())
-      JumpColumn(widget, column, *target);
+      JumpColumn(widget, column, *target, mode);
   }
 }
 
@@ -371,7 +480,8 @@ std::optional<mitk::LongiTrack::WindowAnchor> mitk::LongiTrack::GetWindowAnchor(
   return anchor;
 }
 
-std::optional<QRect> mitk::LongiTrack::PlaceBeside(const QRect& area, const QPointF& anchor, const QSize& size, int gap)
+std::optional<QRect> mitk::LongiTrack::PlaceBeside(const QRect& area, const QPointF& anchor, const QSize& size, int gap,
+  bool preferLeft)
 {
   if (size.width() > area.width() || size.height() > area.height())
     return std::nullopt;
@@ -379,12 +489,13 @@ std::optional<QRect> mitk::LongiTrack::PlaceBeside(const QRect& area, const QPoi
   const int top = std::clamp(static_cast<int>(std::lround(anchor.y() - size.height() / 2.0)), area.top(), area.bottom() + 1 - size.height());
   const int right = static_cast<int>(std::lround(anchor.x())) + gap;
   const int left = static_cast<int>(std::lround(anchor.x())) - gap - size.width();
+  const auto fits = [&area, &size](int x) { return x >= area.left() && x + size.width() <= area.right() + 1; };
 
-  if (right >= area.left() && right + size.width() <= area.right() + 1)
-    return QRect(QPoint(right, top), size);
-
-  if (left >= area.left() && left + size.width() <= area.right() + 1)
-    return QRect(QPoint(left, top), size);
+  for (const int x : preferLeft ? std::initializer_list<int>{ left, right } : std::initializer_list<int>{ right, left })
+  {
+    if (fits(x))
+      return QRect(QPoint(x, top), size);
+  }
 
   return std::nullopt;
 }

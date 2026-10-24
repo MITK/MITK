@@ -26,10 +26,13 @@ found in the LICENSE file.
 #include <mitkStandaloneDataStorage.h>
 #include <mitkStringProperty.h>
 
+#include <QStringList>
+
 #include <algorithm>
 #include <limits>
 #include <map>
 #include <set>
+#include <utility>
 
 namespace
 {
@@ -41,6 +44,11 @@ namespace
 
   // A third of a label's default opacity of 0.6: still visible, but plainly not current.
   constexpr float StaleMaskOpacity = 0.2f;
+
+  // DICOM SEG exports a label's description as Segment Description (LO, at most 64 characters).
+  const std::string DescriptionPrefix = "LongiTrack:";
+  const std::string AcceptedDescription = DescriptionPrefix + " mask accepted";
+  const std::string NotReviewedDescription = DescriptionPrefix + " mask not reviewed";
 
   /** YYYYMMDD, or empty. The Study Date may be empty by the DICOM standard, so the image's other dates stand in. */
   std::string ReadDate(const mitk::DataNode* imageNode)
@@ -149,6 +157,7 @@ std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::Create(DataStora
   for (auto* imageNode : imageNodes)
     result->AddTimepoint(imageNode);
 
+  result->Observe();
   return result;
 }
 
@@ -196,14 +205,28 @@ std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::Open(DataStorage
 
     result->m_ImageNodes.push_back(parents->front());
     result->m_SegmentationNodes.push_back(iter->second);
+    result->m_Images.push_back(static_cast<Image*>(parents->front()->GetData()));
+    result->m_Segmentations.push_back(static_cast<MultiLabelSegmentation*>(iter->second->GetData()));
+    result->m_KnownEntries.push_back(result->GetLesionsOn(task));
   }
 
   if (segmentationsByTask.size() != numberOfTasks)
     mitkThrowException(InvalidCaseException) << "The case has segmentations for tasks it does not contain.";
 
+  result->ValidateRecords();
+
   if (result->GetWorkingDirectory().has_value())
     result->MarkSaved();
 
+  // Masks edited while the case was closed are no longer accepted; their
+  // descriptions follow, which leaves the case unsaved.
+  for (std::size_t timepoint = 0; timepoint < result->GetNumberOfTimepoints(); ++timepoint)
+  {
+    for (const auto& lesion : result->GetLesionsOn(timepoint))
+      result->UpdateDescription(result->FindLabel(lesion, timepoint), result->GetExistingEntry(lesion, timepoint), lesion, timepoint);
+  }
+
+  result->Observe();
   return result;
 }
 
@@ -353,7 +376,8 @@ std::vector<mitk::DataNode*> mitk::LongiTrack::Case::OrderByDate(std::vector<Dat
 
 mitk::LongiTrack::Case::Case(DataStorage* storage, DataNode* taskListNode)
   : m_DataStorage(storage),
-    m_TaskListNode(taskListNode)
+    m_TaskListNode(taskListNode),
+    m_TaskList(static_cast<SegmentationTaskList*>(taskListNode->GetData()))
 {
 }
 
@@ -398,7 +422,14 @@ mitk::DataNode* mitk::LongiTrack::Case::GetSegmentationNode(std::size_t timepoin
 
 mitk::MultiLabelSegmentation* mitk::LongiTrack::Case::GetSegmentation(std::size_t timepoint) const
 {
-  return static_cast<MultiLabelSegmentation*>(this->GetSegmentationNode(timepoint)->GetData());
+  this->EnsureTimepoint(timepoint);
+  return m_Segmentations[timepoint];
+}
+
+mitk::Image* mitk::LongiTrack::Case::GetImage(std::size_t timepoint) const
+{
+  this->EnsureTimepoint(timepoint);
+  return m_Images[timepoint];
 }
 
 std::string mitk::LongiTrack::Case::GetDate(std::size_t timepoint) const
@@ -517,6 +548,9 @@ void mitk::LongiTrack::Case::SetWorkingDirectory(const fs::path& directory)
 
   written->SetProperty(CaseUIDKey, this->GetTaskList()->GetProperty(CaseUIDKey.c_str()));
   written->SetProperty(NextLesionNumberKey, this->GetTaskList()->GetProperty(NextLesionNumberKey.c_str()));
+
+  // Held first, so that the node's replaced data is the case's own.
+  m_TaskList = written;
   m_TaskListNode->SetData(written);
   m_TaskListNode->SetBoolProperty("helper object", false);
   this->MarkSaved();
@@ -561,17 +595,22 @@ bool mitk::LongiTrack::Case::HasUnsavedChanges() const
 
 itk::ModifiedTimeType mitk::LongiTrack::Case::GetModificationStamp(std::size_t timepoint) const
 {
-  // A label catches up with its changed records only when its time is read
-  // (PropertyList::GetMTime() modifies it then), and that modifies the
-  // segmentation, too. So the labels come first, and the segmentation's
-  // time, which covers its group images, last.
+  // Not Label::GetMTime(): PropertyList::GetMTime() catches the label up with
+  // a property changed without it, such as the centre of mass, by modifying
+  // the label, which modifies the segmentation and makes the case handle a
+  // change. The label's own time and its properties' times give the same
+  // stamp without writing.
   const auto* segmentation = this->GetSegmentation(timepoint);
-  itk::ModifiedTimeType stamp = 0;
+  itk::ModifiedTimeType stamp = segmentation->GetMTime();
 
   for (const auto& label : segmentation->GetLabels())
-    stamp = std::max(stamp, label->GetMTime());
+  {
+    stamp = std::max(stamp, label->itk::Object::GetMTime());
+    for (const auto& [key, property] : *label->GetMap())
+      stamp = std::max(stamp, property->GetMTime());
+  }
 
-  return std::max(stamp, segmentation->GetMTime());
+  return stamp;
 }
 
 void mitk::LongiTrack::Case::MarkSaved()
@@ -607,17 +646,26 @@ void mitk::LongiTrack::Case::Reorder(const std::vector<std::size_t>& order)
 
   std::vector<DataNode::Pointer> imageNodes;
   std::vector<DataNode::Pointer> segmentationNodes;
+  std::vector<Image::Pointer> images;
+  std::vector<MultiLabelSegmentation::Pointer> segmentations;
+  std::vector<std::set<LesionUID>> knownEntries;
   std::vector<SegmentationTaskList::Task> tasks;
 
   for (const auto oldIndex : order)
   {
     imageNodes.push_back(m_ImageNodes[oldIndex]);
     segmentationNodes.push_back(m_SegmentationNodes[oldIndex]);
+    images.push_back(m_Images[oldIndex]);
+    segmentations.push_back(m_Segmentations[oldIndex]);
+    knownEntries.push_back(m_KnownEntries[oldIndex]);
     tasks.push_back(*this->GetTaskList()->GetTask(oldIndex));
   }
 
   m_ImageNodes = imageNodes;
   m_SegmentationNodes = segmentationNodes;
+  m_Images = images;
+  m_Segmentations = segmentations;
+  m_KnownEntries = knownEntries;
 
   // A saved timepoint keeps its files.
   for (std::size_t timepoint = 0; timepoint < tasks.size(); ++timepoint)
@@ -626,7 +674,7 @@ void mitk::LongiTrack::Case::Reorder(const std::vector<std::size_t>& order)
   this->UpdateTaskIndices();
 
   emit TimepointsChanged();
-  emit Changed();
+  this->NotifyChanged();
 }
 
 void mitk::LongiTrack::Case::AppendTimepoint(DataNode* imageNode)
@@ -660,8 +708,10 @@ void mitk::LongiTrack::Case::AppendTimepoint(DataNode* imageNode)
     task->SetResult(ResultPath(number));
   }
 
+  this->Observe();
+
   emit TimepointsChanged();
-  emit Changed();
+  this->NotifyChanged();
 }
 
 void mitk::LongiTrack::Case::AddTimepoint(DataNode* imageNode)
@@ -684,6 +734,9 @@ void mitk::LongiTrack::Case::AddTimepoint(DataNode* imageNode)
 
   m_ImageNodes.push_back(imageNode);
   m_SegmentationNodes.push_back(segmentationNode);
+  m_Images.push_back(static_cast<Image*>(imageNode->GetData()));
+  m_Segmentations.push_back(segmentation);
+  m_KnownEntries.emplace_back();
 }
 
 void mitk::LongiTrack::Case::UpdateTaskIndices()
@@ -789,6 +842,39 @@ bool mitk::LongiTrack::Case::IsPointCoveredByMask(const LesionUID& lesion, std::
   return static_cast<Label::PixelType>(this->GetLesionNumber(lesion)) == accessor.GetPixelByIndex(index);
 }
 
+bool mitk::LongiTrack::Case::IsMaskAccepted(const LesionUID& lesion, std::size_t timepoint) const
+{
+  const auto entry = this->GetEntry(lesion, timepoint);
+  return entry.has_value() && entry->Basis.has_value() && !entry->MaskStale && entry->AcceptedMask.has_value() &&
+    *entry->AcceptedMask == this->GetCurrentSnapshot(lesion, timepoint);
+}
+
+bool mitk::LongiTrack::Case::IsMaskChangedSinceAcceptance(const LesionUID& lesion, std::size_t timepoint) const
+{
+  const auto entry = this->GetEntry(lesion, timepoint);
+  return entry.has_value() && entry->Basis.has_value() && !entry->MaskStale && entry->AcceptedMask.has_value() &&
+    *entry->AcceptedMask != this->GetCurrentSnapshot(lesion, timepoint);
+}
+
+bool mitk::LongiTrack::Case::IsMaskEmpty(const LesionUID& lesion, std::size_t timepoint) const
+{
+  const auto entry = this->GetEntry(lesion, timepoint);
+  return entry.has_value() && entry->Basis.has_value() && !entry->MaskStale && 0 == this->GetCurrentSnapshot(lesion, timepoint).Voxels;
+}
+
+void mitk::LongiTrack::Case::AcceptMask(const LesionUID& lesion, std::size_t timepoint)
+{
+  this->EnsureNotBusy();
+  auto entry = this->GetExistingEntry(lesion, timepoint);
+
+  if (!entry.Basis.has_value() || entry.MaskStale)
+    mitkThrowException(InvalidActionException) << "Only a current mask can be accepted.";
+
+  entry.AcceptedMask = this->GetCurrentSnapshot(lesion, timepoint);
+  this->SetEntry(lesion, timepoint, entry);
+  this->NotifyChanged();
+}
+
 mitk::LongiTrack::MaskSnapshot mitk::LongiTrack::Case::GetCurrentSnapshot(const LesionUID& lesion, std::size_t timepoint) const
 {
   const auto* segmentation = this->GetSegmentation(timepoint);
@@ -814,6 +900,16 @@ mitk::LongiTrack::LesionUID mitk::LongiTrack::Case::Prompt(std::size_t pair, con
   int number = 0;
   taskList->GetPropertyList()->GetIntProperty(NextLesionNumberKey.c_str(), number);
 
+  // A label added outside LongiTrack may hold the next number already.
+  const auto inUse = [this](int value)
+    {
+      return std::any_of(m_Segmentations.begin(), m_Segmentations.end(),
+        [value](const MultiLabelSegmentation::Pointer& segmentation) { return segmentation->ExistLabel(static_cast<Label::PixelType>(value)); });
+    };
+
+  while (number >= 1 && number <= std::numeric_limits<Label::PixelType>::max() && inUse(number))
+    ++number;
+
   if (number < 1 || number > std::numeric_limits<Label::PixelType>::max())
     mitkThrowException(InvalidActionException) << "The case cannot hold another lesion.";
 
@@ -832,27 +928,22 @@ mitk::LongiTrack::LesionUID mitk::LongiTrack::Case::Prompt(std::size_t pair, con
   WriteLesionEntry(entry, label);
 
   this->GetSegmentation(pair)->AddLabel(label, LesionGroup, false, false);
+  m_KnownEntries[pair].insert(label->GetTrackingUID());
   taskList->SetProperty(NextLesionNumberKey, IntProperty::New(number + 1));
 
-  emit Changed();
+  this->NotifyChanged();
   return label->GetTrackingUID();
 }
 
 void mitk::LongiTrack::Case::DeleteLesion(const LesionUID& lesion)
 {
   this->EnsureNotBusy();
-  const auto number = static_cast<Label::PixelType>(this->GetLesionNumber(lesion));
+  this->GetStart(lesion);
 
   for (std::size_t timepoint = 0; timepoint < m_SegmentationNodes.size(); ++timepoint)
-  {
-    if (nullptr != this->FindLabel(lesion, timepoint))
-    {
-      this->GetSegmentation(timepoint)->RemoveLabel(number);
-      m_SegmentationNodes[timepoint]->Modified();
-    }
-  }
+    this->RemoveLesionLabel(lesion, timepoint);
 
-  emit Changed();
+  this->NotifyChanged();
 }
 
 std::vector<mitk::LongiTrack::PropagationInput> mitk::LongiTrack::Case::GetPropagationInputs(std::size_t pair) const
@@ -920,7 +1011,7 @@ void mitk::LongiTrack::Case::ApplyPropagation(std::size_t pair, const std::vecto
     this->MarkStartMaskStaleIfComputedAlone(outcome.Lesion, pair + 1);
   }
 
-  emit Changed();
+  this->NotifyChanged();
 }
 
 bool mitk::LongiTrack::Case::IsUnderReview(const LesionUID& lesion, std::size_t timepoint) const
@@ -961,7 +1052,7 @@ void mitk::LongiTrack::Case::Accept(const LesionUID& lesion, std::size_t timepoi
   }
 
   this->SetEntry(lesion, timepoint, entry);
-  emit Changed();
+  this->NotifyChanged();
 }
 
 void mitk::LongiTrack::Case::MovePoint(const LesionUID& lesion, std::size_t timepoint, const Point3D& point)
@@ -993,7 +1084,7 @@ void mitk::LongiTrack::Case::MovePoint(const LesionUID& lesion, std::size_t time
   if (underReview)
     this->MarkStartMaskStaleIfComputedAlone(lesion, timepoint);
 
-  emit Changed();
+  this->NotifyChanged();
 }
 
 void mitk::LongiTrack::Case::MarkAbsent(const LesionUID& lesion, std::size_t timepoint)
@@ -1029,15 +1120,9 @@ void mitk::LongiTrack::Case::EndChain(const LesionUID& lesion, std::size_t timep
   m_SegmentationNodes[timepoint]->Modified();
 
   for (auto later = timepoint + 1; later < m_SegmentationNodes.size(); ++later)
-  {
-    if (nullptr != this->FindLabel(lesion, later))
-    {
-      this->GetSegmentation(later)->RemoveLabel(number);
-      m_SegmentationNodes[later]->Modified();
-    }
-  }
+    this->RemoveLesionLabel(lesion, later);
 
-  emit Changed();
+  this->NotifyChanged();
 }
 
 void mitk::LongiTrack::Case::Unskip(const LesionUID& lesion, std::size_t timepoint)
@@ -1052,7 +1137,7 @@ void mitk::LongiTrack::Case::Unskip(const LesionUID& lesion, std::size_t timepoi
   entry.Point = entry.Proposal;
   this->SetEntry(lesion, timepoint, entry);
   this->MarkStartMaskStaleIfComputedAlone(lesion, timepoint);
-  emit Changed();
+  this->NotifyChanged();
 }
 
 void mitk::LongiTrack::Case::MarkStartMaskStaleIfComputedAlone(const LesionUID& lesion, std::size_t timepoint)
@@ -1082,13 +1167,19 @@ void mitk::LongiTrack::Case::Unlock(const LesionUID& lesion, std::size_t timepoi
     entry.Unlocked = true;
 
   // Stale only matters for a mask that exists; a missing one is "not segmented" anyway.
+  entry.MaskStale = entry.Basis.has_value();
+  this->SetEntry(lesion, timepoint, entry);
+  this->MarkLaterEntriesAsAfterUnlock(lesion, timepoint);
+
+  this->NotifyChanged();
+}
+
+void mitk::LongiTrack::Case::MarkLaterEntriesAsAfterUnlock(const LesionUID& lesion, std::size_t timepoint)
+{
   const auto markMaskStale = [](LesionEntry& target) { target.MaskStale = target.Basis.has_value(); };
 
-  markMaskStale(entry);
-  this->SetEntry(lesion, timepoint, entry);
-
   // A lesion's mask on its first timepoint is predicted with the next
-  // timepoint as context, so it depends on the point unlocked here.
+  // timepoint as context, so it depends on the point of this timepoint.
   if (timepoint > 0 && this->GetStart(lesion) == timepoint - 1)
   {
     auto previous = this->GetExistingEntry(lesion, timepoint - 1);
@@ -1106,8 +1197,6 @@ void mitk::LongiTrack::Case::Unlock(const LesionUID& lesion, std::size_t timepoi
     markMaskStale(laterEntry);
     this->SetEntry(lesion, later, laterEntry);
   }
-
-  emit Changed();
 }
 
 std::vector<mitk::LongiTrack::SegmentationRequest> mitk::LongiTrack::Case::GetSegmentationRequests(std::size_t pair) const
@@ -1128,17 +1217,28 @@ std::vector<mitk::LongiTrack::SegmentationRequest> mitk::LongiTrack::Case::GetSe
     if (followup->EndsChain())
     {
       if (baselineMaskNeeded)
-        requests.push_back({ lesion, pair, baseline->Point.value(), std::nullopt, true });
+        requests.push_back(this->WithMasksBefore({ lesion, pair, baseline->Point.value(), std::nullopt, true }));
       continue;
     }
 
     if (PointState::Accepted != followup->State || (followup->Basis.has_value() && !followup->MaskStale))
       continue;
 
-    requests.push_back({ lesion, pair, baseline->Point.value(), followup->Point.value(), baselineMaskNeeded });
+    requests.push_back(this->WithMasksBefore({ lesion, pair, baseline->Point.value(), followup->Point.value(), baselineMaskNeeded }));
   }
 
   return requests;
+}
+
+mitk::LongiTrack::SegmentationRequest mitk::LongiTrack::Case::WithMasksBefore(SegmentationRequest request) const
+{
+  if (request.FollowupPoint.has_value())
+    request.FollowupMaskBefore = this->GetCurrentSnapshot(request.Lesion, request.Pair + 1);
+
+  if (request.SegmentBaseline)
+    request.BaselineMaskBefore = this->GetCurrentSnapshot(request.Lesion, request.Pair);
+
+  return request;
 }
 
 mitk::LongiTrack::SegmentationRequest mitk::LongiTrack::Case::GetResegmentationRequest(const LesionUID& lesion, std::size_t pair) const
@@ -1151,14 +1251,14 @@ mitk::LongiTrack::SegmentationRequest mitk::LongiTrack::Case::GetResegmentationR
   if (baseline.has_value() && baseline->IsConfirmed() && baseline->Basis.has_value() && startsHere &&
       followup.has_value() && followup->EndsChain())
   {
-    return { lesion, pair, baseline->Point.value(), std::nullopt, true };
+    return this->WithMasksBefore({ lesion, pair, baseline->Point.value(), std::nullopt, true });
   }
 
   if (!baseline.has_value() || !baseline->IsConfirmed() || !followup.has_value() || PointState::Accepted != followup->State)
     mitkThrowException(InvalidActionException) << "Only a lesion confirmed on the baseline and Accepted on the follow-up, or a "
       "segmented start whose chain ends on the follow-up, can be segmented again.";
 
-  return { lesion, pair, baseline->Point.value(), followup->Point.value(), startsHere };
+  return this->WithMasksBefore({ lesion, pair, baseline->Point.value(), followup->Point.value(), startsHere });
 }
 
 bool mitk::LongiTrack::Case::WouldOverwriteManualEdits(const SegmentationRequest& request) const
@@ -1169,8 +1269,8 @@ bool mitk::LongiTrack::Case::WouldOverwriteManualEdits(const SegmentationRequest
   return request.SegmentBaseline && this->IsEditedByHand(request.Lesion, request.Pair);
 }
 
-void mitk::LongiTrack::Case::ApplySegmentation(const SegmentationRequest& request, const std::optional<TimepointMask>& followup,
-  const std::optional<TimepointMask>& baseline, const MaskProvenance& provenance)
+std::vector<std::size_t> mitk::LongiTrack::Case::ApplySegmentation(const SegmentationRequest& request,
+  const std::optional<TimepointMask>& followup, const std::optional<TimepointMask>& baseline, const MaskProvenance& provenance)
 {
   this->EnsureNotBusy();
   this->EnsurePair(request.Pair);
@@ -1183,19 +1283,45 @@ void mitk::LongiTrack::Case::ApplySegmentation(const SegmentationRequest& reques
   const bool followupAsRequested = followupEntry.has_value() &&
     (request.FollowupPoint.has_value() ? PointState::Accepted == followupEntry->State : followupEntry->EndsChain());
 
-  if (!baselineEntry.has_value() || !baselineEntry->IsConfirmed() || !followupAsRequested)
+  // The user can move the points while the backend computes; masks from the
+  // old points would no longer match them. A segmentation replaced from
+  // outside meanwhile is taken over only after the call.
+  const bool pointsAsRequested = baselineEntry.has_value() && baselineEntry->Point == request.BaselinePoint &&
+    (!request.FollowupPoint.has_value() || (followupEntry.has_value() && followupEntry->Point == request.FollowupPoint));
+  const bool segmentationsHeld = 0 == m_ReplacedSegmentations.count(request.Pair) && 0 == m_ReplacedSegmentations.count(request.Pair + 1);
+
+  if (!baselineEntry.has_value() || !baselineEntry->IsConfirmed() || !followupAsRequested || !pointsAsRequested || !segmentationsHeld)
     mitkThrowException(InvalidActionException) << "Lesion " << request.Lesion << " changed since its segmentation was requested.";
 
   if (request.SegmentBaseline != baseline.has_value() || request.FollowupPoint.has_value() != followup.has_value())
     mitkThrowException(InvalidActionException) << "The masks do not match the request.";
 
+  // A mask the user edited during the call is kept: the edit is newer than the result.
+  const auto editedSince = [&](std::size_t timepoint, const std::optional<MaskSnapshot>& before)
+    {
+      return before.has_value() && *before != this->GetCurrentSnapshot(request.Lesion, timepoint);
+    };
+
+  std::vector<std::size_t> kept;
+
   if (followup.has_value())
-    this->TransferAndRecord(request, request.Pair + 1, *followup, provenance);
+  {
+    if (editedSince(request.Pair + 1, request.FollowupMaskBefore))
+      kept.push_back(request.Pair + 1);
+    else
+      this->TransferAndRecord(request, request.Pair + 1, *followup, provenance);
+  }
 
   if (baseline.has_value())
-    this->TransferAndRecord(request, request.Pair, *baseline, provenance);
+  {
+    if (editedSince(request.Pair, request.BaselineMaskBefore))
+      kept.push_back(request.Pair);
+    else
+      this->TransferAndRecord(request, request.Pair, *baseline, provenance);
+  }
 
-  emit Changed();
+  this->NotifyChanged();
+  return kept;
 }
 
 void mitk::LongiTrack::Case::TransferAndRecord(const SegmentationRequest& request, std::size_t timepoint,
@@ -1209,9 +1335,11 @@ void mitk::LongiTrack::Case::TransferAndRecord(const SegmentationRequest& reques
 
   TransferMask(mask.Mask, mask.Bounds, *mask.Scan, segmentation, number);
 
+  // A new mask is not yet reviewed, even if it equals the accepted one.
   auto entry = this->GetExistingEntry(request.Lesion, timepoint);
   entry.Basis = MaskBasis{ request.BaselinePoint, request.FollowupPoint, this->GetCurrentSnapshot(request.Lesion, timepoint) };
   entry.MaskStale = false;
+  entry.AcceptedMask.reset();
   this->SetEntry(request.Lesion, timepoint, entry);
 
   auto* label = this->FindLabel(request.Lesion, timepoint);
@@ -1230,11 +1358,23 @@ bool mitk::LongiTrack::Case::IsBusy() const
 void mitk::LongiTrack::Case::SetBusy(bool busy)
 {
   m_Busy = busy;
+
+  // Queued: the call's results are applied first.
+  if (!busy && m_ReconcileDeferred)
+  {
+    m_ReconcileDeferred = false;
+    this->ScheduleReconcile();
+  }
+}
+
+QString mitk::LongiTrack::Case::GetInvalidReason() const
+{
+  return m_InvalidReason;
 }
 
 mitk::SegmentationTaskList* mitk::LongiTrack::Case::GetTaskList() const
 {
-  return static_cast<SegmentationTaskList*>(m_TaskListNode->GetData());
+  return m_TaskList;
 }
 
 void mitk::LongiTrack::Case::EnsureNotBusy() const
@@ -1291,6 +1431,10 @@ void mitk::LongiTrack::Case::SetEntry(const LesionUID& lesion, std::size_t timep
   written.OpacityBeforeStale = previous.OpacityBeforeStale;
   bool opacityChanged = false;
 
+  // Only a current mask can be accepted.
+  if (!written.Basis.has_value() || written.MaskStale)
+    written.AcceptedMask.reset();
+
   if (written.MaskStale && !previous.MaskStale)
   {
     written.OpacityBeforeStale = label->GetOpacity();
@@ -1308,6 +1452,7 @@ void mitk::LongiTrack::Case::SetEntry(const LesionUID& lesion, std::size_t timep
   }
 
   WriteLesionEntry(written, label);
+  this->UpdateDescription(label, written, lesion, timepoint);
 
   if (opacityChanged)
     this->GetSegmentation(timepoint)->UpdateLookupTable(label->GetValue());
@@ -1316,6 +1461,12 @@ void mitk::LongiTrack::Case::SetEntry(const LesionUID& lesion, std::size_t timep
 mitk::Label* mitk::LongiTrack::Case::AddLesionLabel(const LesionUID& lesion, std::size_t timepoint, const LesionEntry& entry)
 {
   const auto* existing = this->FindLabel(lesion, this->GetStart(lesion));
+  auto* segmentation = this->GetSegmentation(timepoint);
+
+  // A label added outside LongiTrack can hold the lesion's value on another timepoint.
+  if (segmentation->ExistLabel(existing->GetValue()))
+    mitkThrowException(InvalidActionException) << this->GetTimepointLabel(timepoint) << " has a label \"" << segmentation->GetLabel(existing->GetValue())->GetName()
+      << "\" with the value " << existing->GetValue() << " of lesion " << existing->GetValue() << ". Remove or renumber it to continue the lesion there.";
 
   auto label = Label::New(existing->GetValue(), existing->GetName());
   label->SetTrackingID(existing->GetTrackingID());
@@ -1323,5 +1474,349 @@ mitk::Label* mitk::LongiTrack::Case::AddLesionLabel(const LesionUID& lesion, std
   label->SetColor(existing->GetColor());
   WriteLesionEntry(entry, label);
 
-  return this->GetSegmentation(timepoint)->AddLabel(label, LesionGroup, false, false);
+  auto* added = segmentation->AddLabel(label, LesionGroup, false, false);
+  m_KnownEntries[timepoint].insert(lesion);
+  return added;
+}
+
+void mitk::LongiTrack::Case::RemoveLesionLabel(const LesionUID& lesion, std::size_t timepoint)
+{
+  const auto* label = this->FindLabel(lesion, timepoint);
+  m_KnownEntries[timepoint].erase(lesion);
+
+  if (nullptr == label)
+    return;
+
+  this->GetSegmentation(timepoint)->RemoveLabel(label->GetValue());
+  m_SegmentationNodes[timepoint]->Modified();
+}
+
+void mitk::LongiTrack::Case::UpdateDescription(Label* label, const LesionEntry& entry, const LesionUID& lesion, std::size_t timepoint)
+{
+  std::string description;
+
+  if (entry.Basis.has_value())
+  {
+    const bool accepted = !entry.MaskStale && entry.AcceptedMask.has_value() && *entry.AcceptedMask == this->GetCurrentSnapshot(lesion, timepoint);
+    description = accepted ? AcceptedDescription : NotReviewedDescription;
+  }
+  else if (0 != label->GetDescription().rfind(DescriptionPrefix, 0))
+  {
+    // Without a mask there is nothing to decide about; a description the user wrote stays.
+    return;
+  }
+
+  if (description != label->GetDescription())
+    label->SetDescription(description);
+}
+
+std::set<mitk::LongiTrack::LesionUID> mitk::LongiTrack::Case::GetLesionsOn(std::size_t timepoint) const
+{
+  std::set<LesionUID> lesions;
+
+  for (const auto& label : this->GetSegmentation(timepoint)->GetLabels())
+  {
+    if (HasLesionEntry(label))
+      lesions.insert(label->GetTrackingUID());
+  }
+
+  return lesions;
+}
+
+void mitk::LongiTrack::Case::NotifyChanged()
+{
+  // The data events of the case's own writes need no handling of their own.
+  m_ChangePending = false;
+  emit Changed();
+}
+
+void mitk::LongiTrack::Case::Observe()
+{
+  m_Observers.clear();
+
+  // Most modifications of a node are its properties, which are presentation;
+  // only data the case does not hold is a change of the case.
+  const auto onNode = [this](const itk::EventObject&) { this->OnNodeModified(); };
+  const auto onData = [this](const itk::EventObject&) { this->OnDataChanged(); };
+
+  m_Observers.emplace_back(m_TaskListNode, itk::ModifiedEvent(), onNode);
+
+  for (std::size_t timepoint = 0; timepoint < m_SegmentationNodes.size(); ++timepoint)
+  {
+    m_Observers.emplace_back(m_ImageNodes[timepoint], itk::ModifiedEvent(), onNode);
+    m_Observers.emplace_back(m_SegmentationNodes[timepoint], itk::ModifiedEvent(), onNode);
+
+    // Labels report through their segmentation; voxels only through their group image.
+    const auto* segmentation = m_Segmentations[timepoint].GetPointer();
+    m_Observers.emplace_back(segmentation, LabelAddedEvent(), onData);
+    m_Observers.emplace_back(segmentation, LabelModifiedEvent(), onData);
+    m_Observers.emplace_back(segmentation, LabelRemovedEvent(), onData);
+    m_Observers.emplace_back(segmentation, GroupAddedEvent(), onData);
+    m_Observers.emplace_back(segmentation, GroupModifiedEvent(), onData);
+    m_Observers.emplace_back(segmentation, GroupRemovedEvent(), onData);
+
+    for (MultiLabelSegmentation::GroupIndexType group = 0; group < segmentation->GetNumberOfGroups(); ++group)
+      m_Observers.emplace_back(segmentation->GetGroupImage(group), itk::ModifiedEvent(), onData);
+  }
+}
+
+void mitk::LongiTrack::Case::OnNodeModified()
+{
+  if (!m_InvalidReason.isEmpty())
+    return;
+
+  if (m_TaskListNode->GetData() != m_TaskList)
+  {
+    this->Invalidate(QString("The case's task list \"%1\" was replaced.").arg(QString::fromStdString(m_TaskListNode->GetName())));
+    return;
+  }
+
+  for (std::size_t timepoint = 0; timepoint < m_SegmentationNodes.size(); ++timepoint)
+  {
+    const auto timepointLabel = QString::fromStdString(this->GetTimepointLabel(timepoint));
+
+    if (m_ImageNodes[timepoint]->GetData() != m_Images[timepoint])
+    {
+      this->Invalidate(QString("The image of %1 was replaced.").arg(timepointLabel));
+      return;
+    }
+
+    if (m_SegmentationNodes[timepoint]->GetData() == m_Segmentations[timepoint])
+      continue;
+
+    if (nullptr == dynamic_cast<MultiLabelSegmentation*>(m_SegmentationNodes[timepoint]->GetData()))
+    {
+      this->Invalidate(QString("The segmentation of %1 was replaced by data that is no segmentation.").arg(timepointLabel));
+      return;
+    }
+
+    m_ReplacedSegmentations.insert(timepoint);
+    this->OnDataChanged();
+  }
+}
+
+void mitk::LongiTrack::Case::OnDataChanged()
+{
+  if (!m_InvalidReason.isEmpty())
+    return;
+
+  m_ChangePending = true;
+
+  // The reconcile's own writes are part of the change it handles.
+  if (!m_Reconciling)
+    this->ScheduleReconcile();
+}
+
+void mitk::LongiTrack::Case::ScheduleReconcile()
+{
+  if (m_ReconcileScheduled)
+    return;
+
+  // Once per event loop pass: a single edit fires many events, and the
+  // handling must not run inside the code that is still editing.
+  m_ReconcileScheduled = true;
+  QMetaObject::invokeMethod(this, [this]()
+    {
+      m_ReconcileScheduled = false;
+      this->Reconcile();
+    }, Qt::QueuedConnection);
+}
+
+void mitk::LongiTrack::Case::Reconcile()
+{
+  if (!m_InvalidReason.isEmpty())
+    return;
+
+  if (m_Busy)
+  {
+    // The writes wait for the call's end, but views show the change now.
+    try
+    {
+      this->ValidateRecords();
+    }
+    catch (const InvalidCaseException& e)
+    {
+      this->Invalidate(QString::fromStdString(e.GetDescription()));
+      return;
+    }
+
+    m_ReconcileDeferred = true;
+    if (m_ChangePending)
+      this->NotifyChanged();
+    return;
+  }
+
+  m_Reconciling = true;
+  QStringList notices;
+
+  try
+  {
+    const auto replaced = std::exchange(m_ReplacedSegmentations, {});
+    for (const auto timepoint : replaced)
+      this->AdoptSegmentation(timepoint);
+
+    this->ValidateRecords();
+
+    for (const auto timepoint : replaced)
+    {
+      for (const auto& lesion : this->GetLesionsOn(timepoint))
+        this->TreatAsUnlocked(lesion, timepoint);
+    }
+
+    for (std::size_t timepoint = 0; timepoint < m_SegmentationNodes.size(); ++timepoint)
+    {
+      const auto current = this->GetLesionsOn(timepoint);
+      const auto known = m_KnownEntries[timepoint];
+
+      for (const auto& lesion : known)
+      {
+        if (0 != current.count(lesion))
+          continue;
+
+        const auto notice = this->HandleRemovedEntry(lesion, timepoint);
+        if (!notice.isEmpty())
+          notices << notice;
+      }
+    }
+
+    for (std::size_t timepoint = 0; timepoint < m_SegmentationNodes.size(); ++timepoint)
+    {
+      for (const auto& lesion : this->GetLesionsOn(timepoint))
+        this->UpdateDescription(this->FindLabel(lesion, timepoint), this->GetExistingEntry(lesion, timepoint), lesion, timepoint);
+    }
+  }
+  catch (const Exception& e)
+  {
+    m_Reconciling = false;
+    this->Invalidate(QString::fromStdString(e.GetDescription()));
+    return;
+  }
+
+  for (std::size_t timepoint = 0; timepoint < m_SegmentationNodes.size(); ++timepoint)
+    m_KnownEntries[timepoint] = this->GetLesionsOn(timepoint);
+
+  // A replaced segmentation or a group added from outside has new objects to observe.
+  this->Observe();
+  m_Reconciling = false;
+
+  if (m_ChangePending)
+    this->NotifyChanged();
+
+  for (const auto& notice : notices)
+    emit Notice(notice);
+}
+
+void mitk::LongiTrack::Case::ValidateRecords() const
+{
+  std::set<LesionUID> known;
+  for (const auto& lesions : m_KnownEntries)
+    known.insert(lesions.begin(), lesions.end());
+
+  std::map<LesionUID, Label::PixelType> values;
+
+  for (std::size_t timepoint = 0; timepoint < m_Segmentations.size(); ++timepoint)
+  {
+    for (const auto& label : m_Segmentations[timepoint]->GetLabels())
+    {
+      if (!HasLesionEntry(label))
+        continue;
+
+      const auto where = this->GetTimepointLabel(timepoint) + ", label \"" + label->GetName() + "\"";
+
+      try
+      {
+        ReadLesionEntry(label);
+      }
+      catch (const Exception& e)
+      {
+        mitkThrowException(InvalidCaseException) << "The LongiTrack record of " << where << " is malformed: " << e.GetDescription();
+      }
+
+      const auto lesion = label->GetTrackingUID();
+      if (0 == known.count(lesion))
+        mitkThrowException(InvalidCaseException) << where << " carries a LongiTrack record of no lesion of the case; its Tracking UID was changed.";
+
+      const auto [value, inserted] = values.emplace(lesion, label->GetValue());
+      if (!inserted && value->second != label->GetValue())
+        mitkThrowException(InvalidCaseException) << "The label value of " << where << " differs from its lesion's other labels.";
+    }
+  }
+}
+
+void mitk::LongiTrack::Case::AdoptSegmentation(std::size_t timepoint)
+{
+  auto* segmentation = dynamic_cast<MultiLabelSegmentation*>(m_SegmentationNodes[timepoint]->GetData());
+  if (nullptr == segmentation)
+    mitkThrowException(InvalidCaseException) << "The segmentation of " << this->GetTimepointLabel(timepoint) << " was replaced by data that is no segmentation.";
+
+  // Data from elsewhere lacks the case's identity, without which the case
+  // would not be found again in a saved project.
+  segmentation->SetProperty(CaseUIDKey, StringProperty::New(this->GetUID()));
+  segmentation->SetProperty(TaskIndexKey, IntProperty::New(static_cast<int>(timepoint)));
+
+  m_SnapshotCache.erase(m_Segmentations[timepoint]);
+  m_Segmentations[timepoint] = segmentation;
+}
+
+void mitk::LongiTrack::Case::TreatAsUnlocked(const LesionUID& lesion, std::size_t timepoint)
+{
+  auto entry = this->GetExistingEntry(lesion, timepoint);
+
+  // As after Unlock, except that the entry's mask needs review instead of
+  // turning stale: the replacement may hold the corrected mask.
+  if (PointState::Prompted == entry.State)
+    entry.Unlocked = true;
+  else if (PointState::Accepted == entry.State || entry.EndsChain())
+    entry.PointStale = true;
+
+  entry.AcceptedMask.reset();
+  this->SetEntry(lesion, timepoint, entry);
+  this->MarkLaterEntriesAsAfterUnlock(lesion, timepoint);
+}
+
+QString mitk::LongiTrack::Case::HandleRemovedEntry(const LesionUID& lesion, std::size_t timepoint)
+{
+  bool earlierEntry = false;
+  bool anyEntry = false;
+  for (std::size_t other = 0; other < m_SegmentationNodes.size(); ++other)
+  {
+    const bool present = nullptr != this->FindLabel(lesion, other);
+    anyEntry = anyEntry || present;
+    earlierEntry = earlierEntry || (present && other < timepoint);
+  }
+
+  if (!anyEntry)
+    return {};
+
+  if (earlierEntry)
+  {
+    this->MarkLaterEntriesAsAfterUnlock(lesion, timepoint);
+    return {};
+  }
+
+  // Every later entry was derived from the start.
+  std::optional<Label::PixelType> number;
+  for (std::size_t later = timepoint + 1; later < m_SegmentationNodes.size(); ++later)
+  {
+    if (const auto* label = this->FindLabel(lesion, later); nullptr != label)
+    {
+      number = label->GetValue();
+      this->RemoveLesionLabel(lesion, later);
+    }
+  }
+
+  if (!number.has_value())
+    return {};
+
+  return QString("The start of lesion L%1 on %2 was removed outside LongiTrack, so L%1 was deleted on every timepoint.")
+    .arg(*number).arg(QString::fromStdString(this->GetTimepointLabel(timepoint)));
+}
+
+void mitk::LongiTrack::Case::Invalidate(const QString& reason)
+{
+  if (!m_InvalidReason.isEmpty())
+    return;
+
+  m_InvalidReason = reason;
+  emit Invalidated(reason);
 }

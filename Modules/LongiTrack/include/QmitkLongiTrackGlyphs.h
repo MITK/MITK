@@ -43,8 +43,8 @@ namespace QmitkLongiTrackGlyphs
   /** \brief The step's glyph as an icon like GetIcon(); a null icon for Verify and Review. */
   MITKLONGITRACK_EXPORT QIcon GetStepIcon(mitk::LongiTrack::Phase step, const QColor& ink);
 
-  /** \brief The state an action on the decision plate leads to: Accept, Absent and Not assessable their decisions,
-   *  Re-propagate a point that waits for a decision. None for other actions. */
+  /** \brief The state an action on the decision plate leads to: Accept, Accept mask, Absent and Not assessable their
+   *  decisions, Re-propagate a point that waits for a decision. None for other actions. */
   MITKLONGITRACK_EXPORT mitk::LongiTrack::EntryGlyph GetResultGlyph(mitk::LongiTrack::LesionAction action);
 }
 

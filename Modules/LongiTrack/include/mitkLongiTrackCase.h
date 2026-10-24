@@ -17,6 +17,7 @@ found in the LICENSE file.
 #include <mitkLongiTrackScanFile.h>
 
 #include <mitkDataStorage.h>
+#include <mitkITKEventObserverGuard.h>
 #include <mitkLabelSetImage.h>
 #include <mitkSegmentationTaskList.h>
 
@@ -63,6 +64,11 @@ namespace mitk::LongiTrack
 
     /** Whether the pair's baseline mask is computed, too; see Case::GetSegmentationRequests(). */
     bool SegmentBaseline = false;
+
+    /** The follow-up's and the baseline's mask when the request was made. Case::ApplySegmentation() keeps a mask
+     *  that changed since, because the user edited it during the call. Not checked where absent. */
+    std::optional<MaskSnapshot> FollowupMaskBefore;
+    std::optional<MaskSnapshot> BaselineMaskBefore;
   };
 
   /** \brief A mask the backend computed for one timepoint, as TransferMask() takes it. */
@@ -112,6 +118,26 @@ namespace mitk::LongiTrack
    * throws mitk::LongiTrack::InvalidActionException otherwise. While a backend
    * call runs, every action that changes the case throws
    * mitk::LongiTrack::CaseBusyException.
+   *
+   * \section LongiTrackCaseOutside Changes from outside
+   * The rest of the application can change the case's data: paint into a
+   * segmentation, rename or remove its labels, or replace a node's data. The
+   * case observes its nodes, segmentations and group images, handles such a
+   * change once per event loop pass, and then emits Changed():
+   * - A mask that differs from the accepted one is no longer accepted; this
+   *   follows from the voxels on every read. No mask turns stale, because
+   *   the edit may be the correction itself.
+   * - A lesion's entry that was removed is handled as after an Unlock of it:
+   *   the lesion's later entries wait for verification again. A lesion whose
+   *   start was removed is deleted, and Notice() says so.
+   * - A segmentation replaced by another one is taken over; every entry on
+   *   it is handled as if unlocked, and its masks need review again.
+   * - Data of another type, a replaced image or task list, or a record that
+   *   is malformed or no longer matches its lesion make the case invalid;
+   *   see Invalidated(). It then emits nothing more.
+   *
+   * The handling waits while a backend call runs. The case reads only the
+   * data it holds, so a node's replaced data is never misread meanwhile.
    *
    * All methods are called on the UI thread.
    */
@@ -165,6 +191,7 @@ namespace mitk::LongiTrack
     DataNode* GetImageNode(std::size_t timepoint) const;
     DataNode* GetSegmentationNode(std::size_t timepoint) const;
     MultiLabelSegmentation* GetSegmentation(std::size_t timepoint) const;
+    Image* GetImage(std::size_t timepoint) const;
 
     /** \brief The image's date as YYYY-MM-DD: its DICOM Study Date, or else the first of its Series, Acquisition and
      *  Content Date that is set. Empty if it has none. */
@@ -248,6 +275,25 @@ namespace mitk::LongiTrack
      *  mask is not stale, and the lesion's label holds the voxel at the point. A point outside the image is not
      *  covered. */
     bool IsPointCoveredByMask(const LesionUID& lesion, std::size_t timepoint) const;
+
+    /** \brief Whether the user accepted the lesion's mask on the timepoint as it is: the mask is current, and its
+     *  voxels are still those AcceptMask() saw. */
+    bool IsMaskAccepted(const LesionUID& lesion, std::size_t timepoint) const;
+
+    /** \brief Whether the current mask was accepted and its voxels changed since. */
+    bool IsMaskChangedSinceAcceptance(const LesionUID& lesion, std::size_t timepoint) const;
+
+    /** \brief Whether the lesion's current mask on the timepoint has no voxels. */
+    bool IsMaskEmpty(const LesionUID& lesion, std::size_t timepoint) const;
+
+    /** \brief Accepts the lesion's current mask on the timepoint as its result.
+     *
+     * The acceptance also goes into the label's description, which DICOM SEG
+     * exports as Segment Description.
+     *
+     * \throw mitk::LongiTrack::InvalidActionException if the entry has no current mask.
+     */
+    void AcceptMask(const LesionUID& lesion, std::size_t timepoint);
 
     /** \brief A new lesion with its point on the pair's baseline. */
     LesionUID Prompt(std::size_t pair, const Point3D& point);
@@ -340,9 +386,12 @@ namespace mitk::LongiTrack
      *
      * The request decides which masks belong to it: a follow-up mask exactly
      * when it has a follow-up point, a baseline mask exactly when it segments
-     * the baseline.
+     * the baseline. A mask that changed since the request was made is kept.
+     *
+     * \return The timepoints whose mask was kept.
+     * \throw mitk::LongiTrack::InvalidActionException if the lesion's state or a point of the request changed since.
      */
-    void ApplySegmentation(const SegmentationRequest& request, const std::optional<TimepointMask>& followup,
+    std::vector<std::size_t> ApplySegmentation(const SegmentationRequest& request, const std::optional<TimepointMask>& followup,
       const std::optional<TimepointMask>& baseline, const MaskProvenance& provenance);
 
     bool IsBusy() const;
@@ -350,9 +399,18 @@ namespace mitk::LongiTrack
     /** \brief Set by the session while a backend call runs. */
     void SetBusy(bool busy);
 
+    /** \brief Why the case's data no longer forms the case; empty while it does. */
+    QString GetInvalidReason() const;
+
   signals:
-    /** \brief Emitted after every change of the case's timepoints or lesions. */
+    /** \brief Emitted after every change of the case's timepoints or lesions, also from outside. */
     void Changed();
+
+    /** \brief The case's data no longer forms the case. Emitted once, from within the change that caused it. */
+    void Invalidated(const QString& reason);
+
+    /** \brief The case handled a change from outside in a way the user should learn about. */
+    void Notice(const QString& message);
 
     /** \brief Emitted before Changed() when timepoints were reordered or appended,
      *  so that whatever shows a timepoint by its index can follow. */
@@ -370,6 +428,31 @@ namespace mitk::LongiTrack
     itk::ModifiedTimeType GetModificationStamp(std::size_t timepoint) const;
     void MarkSaved();
 
+    void Observe();
+    void OnNodeModified();
+    void OnDataChanged();
+    void ScheduleReconcile();
+    void Reconcile();
+
+    /** \throw mitk::LongiTrack::InvalidCaseException if a record is malformed or does not match its lesion. */
+    void ValidateRecords() const;
+
+    void AdoptSegmentation(std::size_t timepoint);
+    void TreatAsUnlocked(const LesionUID& lesion, std::size_t timepoint);
+    /** Returns what the user should learn about it, if anything. */
+    QString HandleRemovedEntry(const LesionUID& lesion, std::size_t timepoint);
+    void Invalidate(const QString& reason);
+
+    /** Emits Changed() at the end of an action of the case's own, which covers the data events it caused. */
+    void NotifyChanged();
+
+    std::set<LesionUID> GetLesionsOn(std::size_t timepoint) const;
+    void RemoveLesionLabel(const LesionUID& lesion, std::size_t timepoint);
+    void MarkLaterEntriesAsAfterUnlock(const LesionUID& lesion, std::size_t timepoint);
+
+    /** Writes whether the mask is accepted into the label's description, if it differs. */
+    void UpdateDescription(Label* label, const LesionEntry& entry, const LesionUID& lesion, std::size_t timepoint);
+
     Label* FindLabel(const LesionUID& lesion, std::size_t timepoint) const;
     MaskSnapshot GetCurrentSnapshot(const LesionUID& lesion, std::size_t timepoint) const;
     LesionEntry GetExistingEntry(const LesionUID& lesion, std::size_t timepoint) const;
@@ -384,12 +467,33 @@ namespace mitk::LongiTrack
     void TransferAndRecord(const SegmentationRequest& request, std::size_t timepoint, const TimepointMask& mask,
       const MaskProvenance& provenance);
 
+    /** The request with the masks it would replace as they are now. */
+    SegmentationRequest WithMasksBefore(SegmentationRequest request) const;
+
     DataStorage::Pointer m_DataStorage;
     DataNode::Pointer m_TaskListNode;
     std::vector<DataNode::Pointer> m_ImageNodes;
     std::vector<DataNode::Pointer> m_SegmentationNodes;
     std::set<const DataNode*> m_LoadedImages;
     bool m_Busy = false;
+
+    /** The data the case works on, in chain order. A node's data replaced from outside is taken over or makes the
+     *  case invalid; until then the case reads what it holds. */
+    SegmentationTaskList::Pointer m_TaskList;
+    std::vector<Image::Pointer> m_Images;
+    std::vector<MultiLabelSegmentation::Pointer> m_Segmentations;
+
+    std::vector<ITKEventObserverGuard> m_Observers;
+    bool m_ReconcileScheduled = false;
+    bool m_ReconcileDeferred = false;
+    bool m_ChangePending = false;
+    bool m_Reconciling = false;
+    std::set<std::size_t> m_ReplacedSegmentations;
+    QString m_InvalidReason;
+
+    /** The lesions with an entry on each timepoint, as the case left them: an entry missing now was removed from
+     *  outside. */
+    std::vector<std::set<LesionUID>> m_KnownEntries;
 
     /** Each timepoint's segmentation node and modification stamp when the case was last saved or opened, in chain order. */
     std::vector<std::pair<const DataNode*, itk::ModifiedTimeType>> m_SavedState;

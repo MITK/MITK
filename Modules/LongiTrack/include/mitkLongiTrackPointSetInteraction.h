@@ -96,6 +96,9 @@ namespace mitk::LongiTrack
     /** \brief An edit could not be applied to the case and was reverted. */
     void ActionFailed(const QString& message);
 
+    /** \brief The user drags an editable point; sent on every move of the drag. */
+    void PointDragged();
+
   private:
     struct ColumnSets
     {

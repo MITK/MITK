@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include "QmitkTestQApplication.h"
 
 #include <mitkLongiTrackDisplay.h>
+#include <mitkLongiTrackExceptions.h>
 #include <mitkLongiTrackPointSetInteraction.h>
 
 #include <QmitkMxNMultiWidget.h>
@@ -21,6 +22,7 @@ found in the LICENSE file.
 
 #include <mitkCameraController.h>
 #include <mitkDispatcher.h>
+#include <mitkGeometry3D.h>
 #include <mitkImageGenerator.h>
 #include <mitkMouseMoveEvent.h>
 #include <mitkMousePressEvent.h>
@@ -45,6 +47,10 @@ found in the LICENSE file.
 namespace
 {
   using mitk::LongiTrack::CellRole;
+  using mitk::LongiTrack::CellView;
+
+  /** Axial over sagittal and 3D, with volume rendering: every kind of cell, which most tests here need. */
+  const mitk::LongiTrack::TrackingArrangement WithThreeD = { CellView::Axial, CellView::Sagittal, CellView::ThreeD, true };
   using mitk::LongiTrack::Column;
   using Mode = mitk::LongiTrack::PointSetInteraction::Mode;
 
@@ -180,6 +186,10 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(mitkLongiTrackDisplayTestSuite);
   MITK_TEST(TrackingLayoutApplies);
   MITK_TEST(DeclaredLayoutIsTheGeneratedOne);
+  MITK_TEST(TheDefaultArrangementHasNoThreeDCell);
+  MITK_TEST(TheArrangementChoosesTheCells);
+  MITK_TEST(OtherPlanesFollowAxialSagittalCoronal);
+  MITK_TEST(SliceViewIsThePlaneOfTheStoredSlices);
   MITK_TEST(BindingShowsEachColumnItsTimepoint);
   MITK_TEST(PairSwitchFlipsTheBinding);
   MITK_TEST(PointSetsAreShownOnlyInTheirColumn);
@@ -188,12 +198,14 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   MITK_TEST(BindingMustBeRepeatedForAReopenedEditor);
   MITK_TEST(JumpSetsEachColumnToItsOwnPoint);
   MITK_TEST(JumpCentresEachThreeDCellOnItsOwnPoint);
+  MITK_TEST(ACrosshairOnlyJumpLeavesTheViewWhereItIs);
   MITK_TEST(SelectionGroupsCarryTheTimepointLabel);
   MITK_TEST(UnbindingHidesTheCase);
   MITK_TEST(ExplorationLayoutAppliesForTwoToSixTimepoints);
   MITK_TEST(DeclaredExplorationLayoutIsTheGeneratedOne);
   MITK_TEST(ExplorationJumpLeavesColumnsWithoutPointAlone);
   MITK_TEST(ThreeDCellsVolumeRenderTheirImage);
+  MITK_TEST(VolumeRenderingIsSwitchedOffWithoutTheArrangement);
   MITK_TEST(PromptClickOnTheBaselineAddsALesion);
   MITK_TEST(PromptClickReachesPointSetsCreatedBeforeTheDisplay);
   MITK_TEST(ClicksAddNothingOutsideTheirMode);
@@ -225,7 +237,7 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
 
   void Bind(std::size_t pair, const std::vector<mitk::DataNode*>& baselineExtras = {}, const std::vector<mitk::DataNode*>& followupExtras = {})
   {
-    auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, pair);
+    auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, pair, WithThreeD);
     columns[0].ExtraNodes = baselineExtras;
     columns[1].ExtraNodes = followupExtras;
     mitk::LongiTrack::BindColumns(m_Widget.get(), *m_Case, columns);
@@ -235,14 +247,14 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   void BindWithPoints(std::size_t pair, const mitk::LongiTrack::PointSetInteraction& points)
   {
     this->Bind(pair, points.GetNodes(Column::Baseline), points.GetNodes(Column::Followup));
-    for (const auto& column : mitk::LongiTrack::GetTrackingColumns(WidgetName, pair))
+    for (const auto& column : mitk::LongiTrack::GetTrackingColumns(WidgetName, pair, WithThreeD))
       mitk::LongiTrack::ReinitColumn(m_Widget.get(), column);
     Pump();
   }
 
   void CheckColumnShows(Column column, std::size_t timepoint)
   {
-    for (const auto role : { CellRole::Axial, CellRole::Sagittal, CellRole::ThreeD })
+    for (const auto role : { CellRole::Primary, CellRole::FirstSub, CellRole::SecondSub })
     {
       const auto id = mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, role);
       for (std::size_t tp = 0; tp < m_Case->GetNumberOfTimepoints(); ++tp)
@@ -264,7 +276,7 @@ public:
     m_ImageNodes = { AddImage(m_Storage, "TP A", 0.0), AddImage(m_Storage, "TP B", 100.0), AddImage(m_Storage, "TP C", 200.0) };
     m_OtherNode = AddImage(m_Storage, "unrelated", 0.0);
     m_Case = mitk::LongiTrack::Case::Create(m_Storage, { m_ImageNodes[0], m_ImageNodes[1], m_ImageNodes[2] }, "patient");
-    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString()));
+    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString(), WithThreeD));
   }
 
   void tearDown() override
@@ -282,8 +294,8 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::size_t(6), descriptors.size());
 
     const std::vector<std::pair<QString, QString>> expected = {
-      { "bl_axial", "Baseline axial" }, { "bl_sagittal", "Baseline sagittal" }, { "bl_3d", "Baseline 3D" },
-      { "fu_axial", "Follow-up axial" }, { "fu_sagittal", "Follow-up sagittal" }, { "fu_3d", "Follow-up 3D" }
+      { "bl_primary", "Baseline primary" }, { "bl_sub1", "Baseline lower left" }, { "bl_sub2", "Baseline lower right" },
+      { "fu_primary", "Follow-up primary" }, { "fu_sub1", "Follow-up lower left" }, { "fu_sub2", "Follow-up lower right" }
     };
 
     for (std::size_t i = 0; i < expected.size(); ++i)
@@ -292,10 +304,10 @@ public:
       CPPUNIT_ASSERT_EQUAL(expected[i].second.toStdString(), descriptors[i].displayName.toStdString());
     }
 
-    const auto blAxial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::Axial);
-    const auto blSagittal = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::Sagittal);
-    const auto bl3d = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::ThreeD);
-    const auto fuAxial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Followup, CellRole::Axial);
+    const auto blAxial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::Primary);
+    const auto blSagittal = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::FirstSub);
+    const auto bl3d = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::SecondSub);
+    const auto fuAxial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Followup, CellRole::Primary);
 
     CPPUNIT_ASSERT(QmitkMxNMultiWidget::RenderMode::ThreeD == m_Widget->GetRenderMode(bl3d));
     CPPUNIT_ASSERT_EQUAL(std::string("bl"), m_Widget->GetSyncLink(blAxial, QmitkMxNSyncDimension::Crosshair).value().group);
@@ -325,6 +337,72 @@ public:
     CPPUNIT_ASSERT_MESSAGE("The declared layout differs from the generated one:\n" + generated.dump(2), declared == generated);
   }
 
+  void TheDefaultArrangementHasNoThreeDCell()
+  {
+    const mitk::LongiTrack::TrackingArrangement arrangement;
+    for (const auto role : { CellRole::Primary, CellRole::FirstSub, CellRole::SecondSub })
+      CPPUNIT_ASSERT(CellView::ThreeD != arrangement.GetView(role));
+
+    CPPUNIT_ASSERT(CellView::Coronal == arrangement.SecondSub);
+    CPPUNIT_ASSERT(!arrangement.VolumeRendering);
+  }
+
+  void TheArrangementChoosesTheCells()
+  {
+    const mitk::LongiTrack::TrackingArrangement coronal = { CellView::Coronal, CellView::Axial, CellView::ThreeD, false };
+    CPPUNIT_ASSERT(mitk::LongiTrack::ShowsTrackingLayout(*m_Widget, WithThreeD));
+    CPPUNIT_ASSERT(!mitk::LongiTrack::ShowsTrackingLayout(*m_Widget, coronal));
+
+    m_Widget->ApplyLayout(mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString(), coronal));
+    Pump();
+    CPPUNIT_ASSERT(mitk::LongiTrack::ShowsTrackingLayout(*m_Widget, coronal));
+
+    const auto primary = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Followup, CellRole::Primary);
+    const auto descriptors = m_Widget->ListWindowDescriptors();
+    const auto descriptor = std::find_if(descriptors.begin(), descriptors.end(), [&](const auto& candidate) { return candidate.id == primary; });
+    CPPUNIT_ASSERT(descriptors.end() != descriptor);
+    CPPUNIT_ASSERT_EQUAL(std::string("coronal"), descriptor->viewDirection.toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("Follow-up primary"), descriptor->displayName.toStdString());
+
+    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0, coronal);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(3), columns[0].WindowIds.size());
+    CPPUNIT_ASSERT_MESSAGE("a jump centres the 2D cells only", 2 == columns[0].CentredWindowIds.size());
+    CPPUNIT_ASSERT(primary == columns[1].CrosshairWindowId);
+
+    const mitk::LongiTrack::TrackingArrangement threeDPrimary = { CellView::ThreeD, CellView::Axial, CellView::Sagittal, false };
+    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString(), threeDPrimary), mitk::LongiTrack::Exception);
+  }
+
+  void OtherPlanesFollowAxialSagittalCoronal()
+  {
+    using Planes = std::array<CellView, 2>;
+    CPPUNIT_ASSERT(Planes({ CellView::Sagittal, CellView::Coronal }) == mitk::LongiTrack::GetOtherPlanes(CellView::Axial));
+    CPPUNIT_ASSERT(Planes({ CellView::Axial, CellView::Coronal }) == mitk::LongiTrack::GetOtherPlanes(CellView::Sagittal));
+    CPPUNIT_ASSERT(Planes({ CellView::Axial, CellView::Sagittal }) == mitk::LongiTrack::GetOtherPlanes(CellView::Coronal));
+  }
+
+  void SliceViewIsThePlaneOfTheStoredSlices()
+  {
+    // Columns are the index axes in world coordinates; the third one stacks the slices.
+    const auto viewOf = [](const std::array<std::array<double, 3>, 3>& columns)
+      {
+        mitk::AffineTransform3D::MatrixType matrix;
+        for (unsigned int column = 0; column < 3; ++column)
+          for (unsigned int row = 0; row < 3; ++row)
+            matrix(row, column) = columns[column][row];
+
+        auto transform = mitk::AffineTransform3D::New();
+        transform->SetMatrix(matrix);
+        auto geometry = mitk::Geometry3D::New();
+        geometry->SetIndexToWorldTransform(transform);
+        return mitk::LongiTrack::GetSliceView(*geometry);
+      };
+
+    CPPUNIT_ASSERT(CellView::Axial == viewOf({ { { 0.8, 0, 0 }, { 0, 0.8, 0 }, { 0, 0, 0.4 } } }));
+    CPPUNIT_ASSERT(CellView::Coronal == viewOf({ { { 0.7, 0, 0 }, { 0, 0, -0.7 }, { 0, 3.0, 0 } } }));
+    CPPUNIT_ASSERT(CellView::Sagittal == viewOf({ { { 0, 0.7, 0 }, { 0, 0, -0.7 }, { 2.0, 0.1, 0 } } }));
+  }
+
   void BindingShowsEachColumnItsTimepoint()
   {
     this->Bind(0);
@@ -345,7 +423,7 @@ public:
     mitk::LongiTrack::PointSetInteraction points(m_Case.get());
     this->Bind(0, points.GetNodes(Column::Baseline), points.GetNodes(Column::Followup));
 
-    for (const auto role : { CellRole::Axial, CellRole::Sagittal })
+    for (const auto role : { CellRole::Primary, CellRole::FirstSub })
     {
       const auto bl = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, role);
       const auto fu = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Followup, role);
@@ -403,10 +481,10 @@ public:
   void BindingMustBeRepeatedAfterApplyLayout()
   {
     this->Bind(0);
-    m_Widget->ApplyLayout(mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString()));
+    m_Widget->ApplyLayout(mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString(), WithThreeD));
     Pump();
 
-    const auto blAxial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::Axial);
+    const auto blAxial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::Primary);
     CPPUNIT_ASSERT_MESSAGE("rebuilt cells forget the binding", !IsVisibleIn(m_Case->GetImageNode(0), blAxial));
 
     this->Bind(0);
@@ -418,7 +496,7 @@ public:
   {
     this->Bind(0);
     m_Widget.reset();
-    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString()));
+    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString(), WithThreeD));
 
     this->Bind(0);
     this->CheckColumnShows(Column::Baseline, 0);
@@ -428,7 +506,7 @@ public:
   void JumpSetsEachColumnToItsOwnPoint()
   {
     this->Bind(0);
-    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0);
+    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0, WithThreeD);
     for (const auto& column : columns)
       mitk::LongiTrack::ReinitColumn(m_Widget.get(), column);
     Pump();
@@ -459,18 +537,38 @@ public:
     }
   }
 
+  void ACrosshairOnlyJumpLeavesTheViewWhereItIs()
+  {
+    this->Bind(0);
+    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0, WithThreeD);
+    for (const auto& column : columns)
+      mitk::LongiTrack::ReinitColumn(m_Widget.get(), column);
+    Pump();
+
+    const auto& windowId = columns[0].CrosshairWindowId;
+    auto* renderer = mitk::BaseRenderer::GetByName(windowId.toStdString());
+    const auto cameraBefore = renderer->GetCameraController()->GetCameraPositionOnPlane();
+
+    const auto point = MakePoint(10.0, 20.0, 8.0);
+    mitk::LongiTrack::JumpColumn(m_Widget.get(), columns[0], point, mitk::LongiTrack::JumpMode::CrosshairOnly);
+    Pump();
+
+    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(windowId).EuclideanDistanceTo(point) < 1.01);
+    CPPUNIT_ASSERT_MESSAGE("the camera stays", cameraBefore.EuclideanDistanceTo(renderer->GetCameraController()->GetCameraPositionOnPlane()) < 1e-6);
+  }
+
   void JumpCentresEachThreeDCellOnItsOwnPoint()
   {
     this->Bind(0);
-    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0);
+    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0, WithThreeD);
     for (const auto& column : columns)
       mitk::LongiTrack::ReinitColumn(m_Widget.get(), column);
     Pump();
 
     const std::array<mitk::Point3D, 2> points = { MakePoint(10.0, 20.0, 8.0), MakePoint(14.0, 9.0, 118.0) };
     const std::array<vtkCamera*, 2> cameras = {
-      RendererOf(Column::Baseline, CellRole::ThreeD)->GetVtkRenderer()->GetActiveCamera(),
-      RendererOf(Column::Followup, CellRole::ThreeD)->GetVtkRenderer()->GetActiveCamera()
+      RendererOf(Column::Baseline, CellRole::SecondSub)->GetVtkRenderer()->GetActiveCamera(),
+      RendererOf(Column::Followup, CellRole::SecondSub)->GetVtkRenderer()->GetActiveCamera()
     };
 
     std::array<mitk::Vector3D, 2> directions;
@@ -582,11 +680,11 @@ public:
   void UnbindingHidesTheCase()
   {
     this->Bind(0);
-    mitk::LongiTrack::UnbindColumns(*m_Case, mitk::LongiTrack::GetTrackingColumns(WidgetName, 0));
+    mitk::LongiTrack::UnbindColumns(*m_Case, mitk::LongiTrack::GetTrackingColumns(WidgetName, 0, WithThreeD));
 
     for (const auto column : { Column::Baseline, Column::Followup })
     {
-      const auto id = mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, CellRole::Axial);
+      const auto id = mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, CellRole::Primary);
       for (std::size_t tp = 0; tp < m_Case->GetNumberOfTimepoints(); ++tp)
       {
         CPPUNIT_ASSERT(!IsVisibleIn(m_Case->GetImageNode(tp), id));
@@ -615,9 +713,9 @@ public:
 
       bool volume = false;
       CPPUNIT_ASSERT_MESSAGE(name + " in its 3D cell",
-        image->GetBoolProperty("volumerendering", volume, RendererOf(column, CellRole::ThreeD)) && volume);
+        image->GetBoolProperty("volumerendering", volume, RendererOf(column, CellRole::SecondSub)) && volume);
 
-      const auto axial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, CellRole::Axial).toStdString();
+      const auto axial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, CellRole::Primary).toStdString();
       CPPUNIT_ASSERT_MESSAGE(name + " only in 3D cells", !image->PropertyIsOwned("volumerendering", axial, false));
 
       volume = false;
@@ -633,13 +731,27 @@ public:
     CPPUNIT_ASSERT_MESSAGE("an image not shown in 3D gets none", nullptr == m_Case->GetImageNode(2)->GetProperty("TransferFunction"));
   }
 
+  void VolumeRenderingIsSwitchedOffWithoutTheArrangement()
+  {
+    this->Bind(0);
+
+    auto withoutVolume = WithThreeD;
+    withoutVolume.VolumeRendering = false;
+    auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0, withoutVolume);
+    mitk::LongiTrack::BindColumns(m_Widget.get(), *m_Case, columns);
+
+    bool volume = true;
+    CPPUNIT_ASSERT(m_Case->GetImageNode(0)->GetBoolProperty("volumerendering", volume, RendererOf(Column::Baseline, CellRole::SecondSub)));
+    CPPUNIT_ASSERT_MESSAGE("the 3D cell shows the image without volume rendering", !volume);
+  }
+
   void PromptClickOnTheBaselineAddsALesion()
   {
     mitk::LongiTrack::PointSetInteraction points(m_Case.get());
     this->BindWithPoints(0, points);
     points.SetMode(Mode::Prompt);
 
-    auto* renderer = RendererOf(Column::Baseline, CellRole::Axial);
+    auto* renderer = RendererOf(Column::Baseline, CellRole::Primary);
     const auto centre = CentreOf(renderer);
     CPPUNIT_ASSERT_MESSAGE("the point set interactor takes the click", Click(renderer, centre));
 
@@ -652,11 +764,11 @@ public:
   {
     m_Widget.reset();
     mitk::LongiTrack::PointSetInteraction points(m_Case.get());
-    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString()));
+    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString(), WithThreeD));
     this->BindWithPoints(0, points);
     points.SetMode(Mode::Prompt);
 
-    Click(RendererOf(Column::Baseline, CellRole::Axial), CentreOf(RendererOf(Column::Baseline, CellRole::Axial)));
+    Click(RendererOf(Column::Baseline, CellRole::Primary), CentreOf(RendererOf(Column::Baseline, CellRole::Primary)));
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Case->GetLesions().size());
   }
 
@@ -665,11 +777,11 @@ public:
     mitk::LongiTrack::PointSetInteraction points(m_Case.get());
     this->BindWithPoints(0, points);
 
-    auto* baseline = RendererOf(Column::Baseline, CellRole::Axial);
+    auto* baseline = RendererOf(Column::Baseline, CellRole::Primary);
     CPPUNIT_ASSERT_MESSAGE("without a mode the click is left to the crosshair", !Click(baseline, CentreOf(baseline)));
 
     points.SetMode(Mode::Prompt);
-    auto* followup = RendererOf(Column::Followup, CellRole::Axial);
+    auto* followup = RendererOf(Column::Followup, CellRole::Primary);
     CPPUNIT_ASSERT_MESSAGE("Prompt adds on the baseline only", !Click(followup, CentreOf(followup)));
 
     CPPUNIT_ASSERT(m_Case->GetLesions().empty());
@@ -680,7 +792,7 @@ public:
     mitk::LongiTrack::PointSetInteraction points(m_Case.get());
     this->BindWithPoints(0, points);
 
-    auto* renderer = RendererOf(Column::Baseline, CellRole::Axial);
+    auto* renderer = RendererOf(Column::Baseline, CellRole::Primary);
     auto from = CentreOf(renderer);
     const auto lesion = m_Case->Prompt(0, WorldAt(renderer, from));
     m_Case->Unlock(lesion, 0);
@@ -707,8 +819,8 @@ public:
 
     // Without a proposal there is no point to hit, so every click lands
     // beside one, whatever size the render window has.
-    auto* baseline = RendererOf(Column::Baseline, CellRole::Axial);
-    auto* followup = RendererOf(Column::Followup, CellRole::Axial);
+    auto* baseline = RendererOf(Column::Baseline, CellRole::Primary);
+    auto* followup = RendererOf(Column::Followup, CellRole::Primary);
     const auto lesion = m_Case->Prompt(0, WorldAt(baseline, CentreOf(baseline)));
     m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
     const auto target = CentreOf(followup);
@@ -778,9 +890,9 @@ public:
     m_Widget.reset();
     m_Case.reset();
     m_Case = mitk::LongiTrack::Case::Create(m_Storage, { AddImage(m_Storage, "frame A", 0.0), AddImage(m_Storage, "frame B", 0.0) }, "frame");
-    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString()));
+    m_Widget = this->MakeWidget(WidgetName, mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString(), WithThreeD));
     this->Bind(0);
-    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0);
+    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0, WithThreeD);
     for (const auto& column : columns)
       mitk::LongiTrack::ReinitColumn(m_Widget.get(), column);
     Pump();
@@ -798,7 +910,7 @@ public:
   void JumpLeavesAColumnWhoseScanMissesTheTarget()
   {
     this->Bind(0);
-    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0);
+    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 0, WithThreeD);
     for (const auto& column : columns)
       mitk::LongiTrack::ReinitColumn(m_Widget.get(), column);
     Pump();

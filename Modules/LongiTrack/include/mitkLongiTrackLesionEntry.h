@@ -59,6 +59,9 @@ namespace mitk::LongiTrack
 
     std::optional<MaskBasis> Basis;
 
+    /** The mask as the user accepted it. The acceptance holds only while the current mask is still this one. */
+    std::optional<MaskSnapshot> AcceptedMask;
+
     /** The label's opacity before its mask went stale, restored once the mask is current again. */
     std::optional<float> OpacityBeforeStale;
 

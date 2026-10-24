@@ -93,6 +93,8 @@ mitk::LongiTrack::Session::Session(std::unique_ptr<Case> aCase, QObject* parent)
 
   m_Case->GetDataStorage()->RemoveNodeEvent.AddListener(
     MessageDelegate1<Session, const DataNode*>(this, &Session::OnNodeRemoved));
+
+  connect(m_Case.get(), &Case::Invalidated, this, &Session::CloseOrDiscard);
 }
 
 mitk::LongiTrack::Session::~Session()
@@ -219,8 +221,8 @@ void mitk::LongiTrack::Session::StartPropagation(const std::vector<PropagationIn
   const auto pair = m_ActivePair;
   const DataNode* baselineNode = m_Case->GetImageNode(pair);
   const DataNode* followupNode = m_Case->GetImageNode(pair + 1);
-  Image::ConstPointer baselineImage = static_cast<const Image*>(baselineNode->GetData());
-  Image::ConstPointer followupImage = static_cast<const Image*>(followupNode->GetData());
+  Image::ConstPointer baselineImage = m_Case->GetImage(pair);
+  Image::ConstPointer followupImage = m_Case->GetImage(pair + 1);
   const auto refinementSteps = GetRefinementSteps(m_Quality);
 
   this->Start([this, backend = m_Backend, cache = m_ScanCache, progress = this->MakeProgressCallback(), pair, inputs,
@@ -288,8 +290,7 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
   {
     const DataNode* baselineNode = m_Case->GetImageNode(request.Pair);
     const DataNode* followupNode = m_Case->GetImageNode(request.Pair + 1);
-    scans.push_back({ baselineNode, followupNode, static_cast<const Image*>(baselineNode->GetData()),
-      static_cast<const Image*>(followupNode->GetData()) });
+    scans.push_back({ baselineNode, followupNode, m_Case->GetImage(request.Pair), m_Case->GetImage(request.Pair + 1) });
   }
 
   const bool testTimeAugmentation = UsesTestTimeAugmentation(m_Quality);
@@ -366,13 +367,19 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
 
             try
             {
-              m_Case->ApplySegmentation(item.Request, followup, baseline, provenance);
+              for (const auto timepoint : m_Case->ApplySegmentation(item.Request, followup, baseline, provenance))
+              {
+                errors << "\nL" << m_Case->GetLesionNumber(item.Request.Lesion) << " on " << m_Case->GetTimepointLabel(timepoint)
+                  << ": the mask was edited during the call and was kept. Segment again to overwrite it.";
+              }
             }
             catch (const Exception& e)
             {
               errors << "\n" << e.GetDescription();
             }
           }
+
+          emit Segmented();
 
           if (!errors.str().empty())
             emit Failed(QString::fromStdString("Not every mask could be transferred:" + errors.str()));
@@ -481,8 +488,14 @@ void mitk::LongiTrack::Session::OnNodeRemoved(const DataNode* node)
   if (std::find(nodes.begin(), nodes.end(), node) == nodes.end())
     return;
 
-  const auto reason = QString("The case was closed because \"%1\" was removed from the data storage.")
-    .arg(QString::fromStdString(node->GetName()));
+  this->CloseOrDiscard(QString("The case was closed because \"%1\" was removed from the data storage.")
+    .arg(QString::fromStdString(node->GetName())));
+}
+
+void mitk::LongiTrack::Session::CloseOrDiscard(const QString& reason)
+{
+  if (m_Closed)
+    return;
 
   if (m_Busy)
     m_DiscardReason = reason;

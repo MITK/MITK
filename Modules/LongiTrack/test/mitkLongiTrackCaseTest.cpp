@@ -144,6 +144,11 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   MITK_TEST(ADecisionClearsTheStalePoint);
   MITK_TEST(ADecisionUnderReviewIsKeptOrChanged);
   MITK_TEST(MovingAPointUnderReviewReopensTheDecision);
+  MITK_TEST(AcceptMaskTakesTheCurrentMask);
+  MITK_TEST(AcceptanceEndsWithEveryNewOrStaleMask);
+  MITK_TEST(AVoxelChangeUnacceptsTheMask);
+  MITK_TEST(PromptSkipsValuesInUse);
+  MITK_TEST(AForeignLabelBlocksTheLesionsValue);
   CPPUNIT_TEST_SUITE_END();
 
   std::string m_TempPath;
@@ -193,6 +198,29 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   PointState StateOf(const LesionUID& lesion, std::size_t timepoint) const
   {
     return m_Case->GetEntry(lesion, timepoint).value().State;
+  }
+
+  /** Paints one voxel of the lesion, as a Segmentation tool does. */
+  void PaintVoxel(std::size_t timepoint, const LesionUID& lesion, unsigned int x, unsigned int y, unsigned int z)
+  {
+    auto* groupImage = m_Case->GetSegmentation(timepoint)->GetGroupImage(0);
+    {
+      mitk::ImageWriteAccessor accessor(groupImage);
+      static_cast<mitk::Label::PixelType*>(accessor.GetData())[(z * SizeY + y) * SizeX + x] =
+        static_cast<mitk::Label::PixelType>(m_Case->GetLesionNumber(lesion));
+    }
+    groupImage->Modified();
+    m_Case->GetSegmentationNode(timepoint)->Modified();
+  }
+
+  std::string DescriptionOf(const LesionUID& lesion, std::size_t timepoint) const
+  {
+    for (const auto& label : m_Case->GetSegmentation(timepoint)->GetLabels())
+    {
+      if (label->GetTrackingUID() == lesion)
+        return label->GetDescription();
+    }
+    return {};
   }
 
   static bool Contains(const std::vector<mitk::LongiTrack::PropagationInput>& inputs, const LesionUID& lesion)
@@ -1068,6 +1096,97 @@ public:
 
     m_Case->Accept(absent, 1);
     CPPUNIT_ASSERT(PointState::Accepted == m_Case->GetEntry(absent, 1)->State);
+  }
+
+  void AcceptMaskTakesTheCurrentMask()
+  {
+    const auto lesion = this->PromptAndAccept();
+    CPPUNIT_ASSERT_THROW_MESSAGE("no mask yet", m_Case->AcceptMask(lesion, 1), mitk::LongiTrack::InvalidActionException);
+
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    CPPUNIT_ASSERT(!m_Case->IsMaskAccepted(lesion, 1));
+    CPPUNIT_ASSERT_EQUAL(std::string("LongiTrack: mask not reviewed"), this->DescriptionOf(lesion, 1));
+
+    m_Case->AcceptMask(lesion, 1);
+    CPPUNIT_ASSERT(m_Case->IsMaskAccepted(lesion, 1));
+    CPPUNIT_ASSERT_MESSAGE("each mask is accepted on its own", !m_Case->IsMaskAccepted(lesion, 0));
+    CPPUNIT_ASSERT_EQUAL(std::string("LongiTrack: mask accepted"), this->DescriptionOf(lesion, 1));
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 1)->AcceptedMask.has_value());
+  }
+
+  void AcceptanceEndsWithEveryNewOrStaleMask()
+  {
+    const auto lesion = this->PromptAndAccept();
+    const auto acceptBoth = [&]()
+      {
+        m_Case->AcceptMask(lesion, 0);
+        m_Case->AcceptMask(lesion, 1);
+      };
+
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    acceptBoth();
+    this->Segment(m_Case->GetResegmentationRequest(lesion, 0));
+    CPPUNIT_ASSERT_MESSAGE("a new mask needs review, also when it is the same",
+      !m_Case->IsMaskAccepted(lesion, 0) && !m_Case->IsMaskAccepted(lesion, 1));
+    CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 1)->AcceptedMask.has_value());
+
+    acceptBoth();
+    m_Case->Unlock(lesion, 1);
+    CPPUNIT_ASSERT(!m_Case->IsMaskAccepted(lesion, 1) && !m_Case->GetEntry(lesion, 1)->AcceptedMask.has_value());
+    CPPUNIT_ASSERT_MESSAGE("the start's mask was predicted with the follow-up", !m_Case->IsMaskAccepted(lesion, 0));
+    CPPUNIT_ASSERT_EQUAL(std::string("LongiTrack: mask not reviewed"), this->DescriptionOf(lesion, 1));
+
+    // Ending the chain clears the follow-up's mask; the start's mask, then
+    // computed alone, goes stale with Un-skip.
+    m_Case->MarkAbsent(lesion, 1);
+    CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 1)->AcceptedMask.has_value());
+    CPPUNIT_ASSERT_MESSAGE("no mask, nothing to describe", this->DescriptionOf(lesion, 1).empty());
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    m_Case->AcceptMask(lesion, 0);
+    m_Case->Unskip(lesion, 1);
+    CPPUNIT_ASSERT(!m_Case->IsMaskAccepted(lesion, 0) && !m_Case->GetEntry(lesion, 0)->AcceptedMask.has_value());
+
+    const auto other = this->PromptAndAccept();
+    this->Segment(*this->FindRequest(m_Case->GetSegmentationRequests(0), other), 6);
+    m_Case->AcceptMask(other, 1);
+    m_Case->Unlock(other, 1);
+    m_Case->MarkNotAssessable(other, 1);
+    CPPUNIT_ASSERT(!m_Case->GetEntry(other, 1)->AcceptedMask.has_value());
+  }
+
+  void AVoxelChangeUnacceptsTheMask()
+  {
+    const auto lesion = this->PromptAndAccept();
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    m_Case->AcceptMask(lesion, 1);
+
+    this->PaintVoxel(1, lesion, 9, 8, 6);
+    CPPUNIT_ASSERT_MESSAGE("no observer needed: the voxels are read", !m_Case->IsMaskAccepted(lesion, 1));
+    CPPUNIT_ASSERT(m_Case->IsMaskChangedSinceAcceptance(lesion, 1));
+    CPPUNIT_ASSERT_MESSAGE("an outside edit does not make the mask stale", !m_Case->GetEntry(lesion, 1)->MaskStale);
+
+    m_Case->AcceptMask(lesion, 1);
+    CPPUNIT_ASSERT(m_Case->IsMaskAccepted(lesion, 1));
+    CPPUNIT_ASSERT(!m_Case->IsMaskChangedSinceAcceptance(lesion, 1));
+  }
+
+  void PromptSkipsValuesInUse()
+  {
+    m_Case->GetSegmentation(1)->AddLabel(mitk::Label::New(1, "drawn by hand"), 0, false, false);
+
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    CPPUNIT_ASSERT_EQUAL(2u, m_Case->GetLesionNumber(lesion));
+    CPPUNIT_ASSERT_EQUAL(3u, m_Case->GetLesionNumber(m_Case->Prompt(0, MakePoint(4, 3, 3))));
+  }
+
+  void AForeignLabelBlocksTheLesionsValue()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    m_Case->GetSegmentation(1)->AddLabel(mitk::Label::New(1, "drawn by hand"), 0, false, false);
+
+    CPPUNIT_ASSERT_THROW(m_Case->ApplyPropagation(0, { { lesion, MakePoint(4, 4, 14) } }), mitk::LongiTrack::InvalidActionException);
+    CPPUNIT_ASSERT_EQUAL(std::string("drawn by hand"), m_Case->GetSegmentation(1)->GetLabel(1)->GetName());
+    CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 1).has_value());
   }
 };
 

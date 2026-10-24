@@ -1538,7 +1538,7 @@ void QmitkLongiTrackView::RefreshDecisionPlate()
   points->GetNodes(column).back()->GetFloatProperty("Pointset.2D.distance to plane", visibleDistance);
   decision.VisibleDistance = visibleDistance;
 
-  m_DecisionPlates->SetShiftOpacity(QmitkLongiTrackPreferences::GetPlateShiftOpacity());
+  m_DecisionPlates->SetGhostOpacity(QmitkLongiTrackPreferences::GetPlateShiftOpacity());
   m_DecisionPlates->SetDecision(decision);
 }
 

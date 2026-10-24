@@ -113,6 +113,9 @@ class QmitkLongiTrackDecisionPlatesTestSuite : public mitk::TestFixture
   MITK_TEST(ANewLayoutGetsANewPlate);
   MITK_TEST(KeysActExactlyWhileTheFocusIsInAScope);
   MITK_TEST(NoDecisionRemovesThePlate);
+  MITK_TEST(APointDragGhostsThePlateUntilTheRelease);
+  MITK_TEST(OtherDragsHideThePlate);
+  MITK_TEST(ALongNoteWrapsInsteadOfWideningThePlate);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::StandaloneDataStorage::Pointer m_Storage;
@@ -129,7 +132,7 @@ class QmitkLongiTrackDecisionPlatesTestSuite : public mitk::TestFixture
     decision.Lesion = lesion;
     decision.Color = Qt::red;
     decision.Title = lesion + " follow-up (TP2)";
-    decision.Options = { { LesionAction::Accept, "Accept", QKeySequence(Qt::Key_A) }, { LesionAction::Absent, "Absent", QKeySequence(Qt::Key_R) } };
+    decision.Options = { { LesionAction::Accept, "Accept", QKeySequence(Qt::Key_A) }, { LesionAction::Absent, "Absent", QKeySequence(Qt::Key_Q) } };
     decision.Note = "Shift+click the lesion to set its point";
     return decision;
   }
@@ -148,6 +151,20 @@ class QmitkLongiTrackDecisionPlatesTestSuite : public mitk::TestFixture
   {
     m_Widget->resize(width, height);
     Pump(200);
+  }
+
+  /** Presses in the window and moves with the button held, without releasing. */
+  void StartDrag(QWidget* window)
+  {
+    const QPoint start(window->width() / 2, window->height() / 2);
+    SendMouse(window, QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    SendMouse(window, QEvent::MouseMove, start + QPoint(10, 5), Qt::NoButton, Qt::LeftButton);
+  }
+
+  void EndDrag(QWidget* window)
+  {
+    SendMouse(window, QEvent::MouseButtonRelease, QPoint(window->width() / 2 + 10, window->height() / 2 + 5), Qt::LeftButton, Qt::NoButton);
+    Pump();
   }
 
 public:
@@ -195,7 +212,7 @@ public:
 
     auto* shown = m_Plates->GetShownPlate();
     CPPUNIT_ASSERT(nullptr != shown);
-    CPPUNIT_ASSERT(this->RenderWindow(Column::Followup, CellRole::Axial) == shown->parentWidget());
+    CPPUNIT_ASSERT(this->RenderWindow(Column::Followup, CellRole::Primary) == shown->parentWidget());
     CPPUNIT_ASSERT(Form::Panel == shown->GetForm());
     CPPUNIT_ASSERT(shown->isVisible());
     CPPUNIT_ASSERT_MESSAGE("the plate keeps clear of the window's edges", shown->x() > 0 && shown->y() > 0);
@@ -207,7 +224,7 @@ public:
     Pump(Armed);
 
     PressCounter counter;
-    auto* renderWindow = this->RenderWindow(Column::Followup, CellRole::Axial);
+    auto* renderWindow = this->RenderWindow(Column::Followup, CellRole::Primary);
     renderWindow->installEventFilter(&counter);
 
     auto* plate = m_Plates->GetShownPlate();
@@ -273,7 +290,7 @@ public:
     CPPUNIT_ASSERT(!plate->IsGhosted());
     CPPUNIT_ASSERT(!plate->testAttribute(Qt::WA_TransparentForMouseEvents));
 
-    m_Plates->SetShiftOpacity(0.0);
+    m_Plates->SetGhostOpacity(0.0);
     SendShift(m_Widget.get(), QEvent::KeyPress);
     CPPUNIT_ASSERT_MESSAGE("opacity 0 hides it", !plate->isVisible());
     SendShift(m_Widget.get(), QEvent::KeyRelease);
@@ -286,10 +303,17 @@ public:
     Pump(Armed);
     CPPUNIT_ASSERT(Form::Panel == m_Plates->GetShownPlate()->GetForm());
 
-    // Too narrow for the panel, wide enough for the row of keys and glyphs.
-    this->Resize(560, 600);
-    Pump(Armed);
-    auto* plate = m_Plates->GetShownPlate();
+    // Narrowed until the panel no longer fits; the row of keys and glyphs, which is narrower, still does.
+    QmitkLongiTrackDecisionPlate* plate = nullptr;
+    for (int width = 760; width >= 200; width -= 20)
+    {
+      this->Resize(width, 600);
+      Pump(100);
+      plate = m_Plates->GetShownPlate();
+      if (nullptr == plate || Form::Panel != plate->GetForm())
+        break;
+    }
+
     CPPUNIT_ASSERT(nullptr != plate);
     CPPUNIT_ASSERT(Form::Compact == plate->GetForm());
     CPPUNIT_ASSERT(plate->isVisible());
@@ -311,7 +335,7 @@ public:
     CPPUNIT_ASSERT(before.isNull());
     auto* shown = m_Plates->GetShownPlate();
     CPPUNIT_ASSERT(nullptr != shown);
-    CPPUNIT_ASSERT(this->RenderWindow(Column::Followup, CellRole::Axial) == shown->parentWidget());
+    CPPUNIT_ASSERT(this->RenderWindow(Column::Followup, CellRole::Primary) == shown->parentWidget());
     CPPUNIT_ASSERT(shown->isVisible());
   }
 
@@ -322,7 +346,7 @@ public:
     const auto shortcuts = [this]() { return m_Widget->findChildren<QShortcut*>(); };
 
     // The minimal platform gives the focus only within the active window, which is the one shown last.
-    auto* renderWindow = this->RenderWindow(Column::Followup, CellRole::Axial);
+    auto* renderWindow = this->RenderWindow(Column::Followup, CellRole::Primary);
     renderWindow->setFocus();
     Pump();
     CPPUNIT_ASSERT(renderWindow == QApplication::focusWidget());
@@ -347,7 +371,7 @@ public:
     CPPUNIT_ASSERT_MESSAGE("the option keys are off; the display's own shortcuts stay as they are",
       std::none_of(disabled.begin(), disabled.end(), [](const QShortcut* shortcut)
         {
-          return shortcut->isEnabled() && (QKeySequence(Qt::Key_A) == shortcut->key() || QKeySequence(Qt::Key_R) == shortcut->key());
+          return shortcut->isEnabled() && (QKeySequence(Qt::Key_A) == shortcut->key() || QKeySequence(Qt::Key_Q) == shortcut->key());
         }));
   }
 
@@ -364,6 +388,59 @@ public:
     CPPUNIT_ASSERT(nullptr == m_Plates->GetShownPlate());
     CPPUNIT_ASSERT(plate.isNull());
     CPPUNIT_ASSERT(!m_Plates->AreKeysActive());
+  }
+
+  void APointDragGhostsThePlateUntilTheRelease()
+  {
+    m_Plates->SetDecision(MakeDecision());
+    Pump(Armed);
+    auto* plate = m_Plates->GetShownPlate();
+    auto* window = this->RenderWindow(Column::Followup, CellRole::Primary);
+
+    this->StartDrag(window);
+    m_Plates->NotePointDrag();
+    CPPUNIT_ASSERT_MESSAGE("the decision stays at hand while the point moves", plate->isVisible());
+    CPPUNIT_ASSERT(plate->IsGhosted());
+    CPPUNIT_ASSERT(plate->testAttribute(Qt::WA_TransparentForMouseEvents));
+
+    this->EndDrag(window);
+    CPPUNIT_ASSERT(plate->isVisible());
+    CPPUNIT_ASSERT(!plate->IsGhosted());
+    CPPUNIT_ASSERT(!plate->testAttribute(Qt::WA_TransparentForMouseEvents));
+  }
+
+  void OtherDragsHideThePlate()
+  {
+    m_Plates->SetDecision(MakeDecision());
+    Pump(Armed);
+    auto* plate = m_Plates->GetShownPlate();
+    auto* window = this->RenderWindow(Column::Followup, CellRole::Primary);
+
+    this->StartDrag(window);
+    CPPUNIT_ASSERT_MESSAGE("panning, zooming or windowing", !plate->isVisible());
+
+    this->EndDrag(window);
+    CPPUNIT_ASSERT(plate->isVisible());
+
+    m_Plates->NotePointDrag();
+    CPPUNIT_ASSERT_MESSAGE("a point moved without a drag in this window changes nothing", !plate->IsGhosted());
+  }
+
+  void ALongNoteWrapsInsteadOfWideningThePlate()
+  {
+    auto decision = MakeDecision();
+    decision.Note = "Short";
+    m_Plates->SetDecision(decision);
+    Pump(Armed);
+    const auto shortNote = m_Plates->GetShownPlate()->size();
+
+    decision.Note = "Correct it in the Segmentation view and accept it once the mask is right\nEdited by hand";
+    m_Plates->SetDecision(decision);
+    Pump(Armed);
+    const auto longNote = m_Plates->GetShownPlate()->size();
+
+    CPPUNIT_ASSERT_EQUAL(shortNote.width(), longNote.width());
+    CPPUNIT_ASSERT(longNote.height() > shortNote.height());
   }
 };
 

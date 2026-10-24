@@ -170,10 +170,31 @@ void QmitkLongiTrackDecisionPlate::SetGhosted(bool ghosted, double opacity)
   m_GhostOpacity = std::clamp(opacity, 0.0, 1.0);
 
   // Shift announces a Shift+click that sets the point, wherever it lands.
-  this->setAttribute(Qt::WA_TransparentForMouseEvents, ghosted);
+  this->setAttribute(Qt::WA_TransparentForMouseEvents, this->IsGhosted());
   m_Hover = -1;
   m_Pressed = -1;
 
+  this->UpdateVisibility();
+  this->update();
+}
+
+void QmitkLongiTrackDecisionPlate::NotePointDrag()
+{
+  if (!m_Dragging || m_PointDragging)
+    return;
+
+  // The plate stays in view, so the decision is at hand once the point is
+  // where it belongs; as a ghost it shows what is beneath it.
+  m_PointDragging = true;
+  if (Form::Panel == m_Form && m_Point.has_value())
+  {
+    const auto anchor = mitk::LongiTrack::GetWindowAnchor(mitk::BaseRenderer::GetInstance(m_VtkRenderWindow), *m_Point,
+      m_RenderWindow->devicePixelRatioF());
+    if (anchor.has_value())
+      m_DragOnLeft = this->geometry().center().x() < anchor->Position.x();
+  }
+
+  this->setAttribute(Qt::WA_TransparentForMouseEvents, true);
   this->UpdateVisibility();
   this->update();
 }
@@ -201,7 +222,7 @@ bool QmitkLongiTrackDecisionPlate::AreKeysActive() const
 
 bool QmitkLongiTrackDecisionPlate::IsGhosted() const
 {
-  return m_Ghosted;
+  return m_Ghosted || m_PointDragging;
 }
 
 QRect QmitkLongiTrackDecisionPlate::GetOptionRect(std::size_t index) const
@@ -252,7 +273,9 @@ void QmitkLongiTrackDecisionPlate::UpdatePlacement()
   {
     if (!m_Point.has_value())
     {
-      // Nothing to stand beside: the corner, where it covers least of the search.
+      // Nothing to stand beside: the corner, where it covers least of the
+      // search for the lesion or of the painting around it, which the
+      // display centres.
       if (fits(this->PanelSize()))
       {
         form = Form::Panel;
@@ -272,13 +295,15 @@ void QmitkLongiTrackDecisionPlate::UpdatePlacement()
 
       if (onSlice && area.contains(anchor->Position.toPoint()))
       {
+        // During a point drag the plate stays on its side while that fits, rather than hop across the point.
         const int gap = std::max(MinimumGap, static_cast<int>(std::lround(GapMillimeters * anchor->PixelsPerMillimeter)));
-        rect = mitk::LongiTrack::PlaceBeside(area, anchor->Position, this->PanelSize(), gap);
+        const bool preferLeft = m_DragOnLeft.value_or(false);
+        rect = mitk::LongiTrack::PlaceBeside(area, anchor->Position, this->PanelSize(), gap, preferLeft);
         form = Form::Panel;
 
         if (!rect.has_value())
         {
-          rect = mitk::LongiTrack::PlaceBeside(area, anchor->Position, this->CompactSize(), gap);
+          rect = mitk::LongiTrack::PlaceBeside(area, anchor->Position, this->CompactSize(), gap, preferLeft);
           form = Form::Compact;
         }
       }
@@ -334,7 +359,7 @@ void QmitkLongiTrackDecisionPlate::UpdatePlacement()
 
 void QmitkLongiTrackDecisionPlate::UpdateVisibility()
 {
-  const bool visible = m_Shown && !m_Dragging && Form::Hidden != m_Form && !(m_Ghosted && m_GhostOpacity <= 0.0);
+  const bool visible = m_Shown && (!m_Dragging || m_PointDragging) && Form::Hidden != m_Form && !(this->IsGhosted() && m_GhostOpacity <= 0.0);
   if (visible == this->isHidden())
     this->setVisible(visible);
 }
@@ -366,7 +391,7 @@ int QmitkLongiTrackDecisionPlate::CompactNameWidth() const
   return this->fontMetrics().height() + Padding + this->fontMetrics().horizontalAdvance(m_Lesion) + Padding;
 }
 
-QSize QmitkLongiTrackDecisionPlate::PanelSize() const
+int QmitkLongiTrackDecisionPlate::ContentWidth() const
 {
   const auto metrics = this->fontMetrics();
   auto bold = this->font();
@@ -379,12 +404,54 @@ QSize QmitkLongiTrackDecisionPlate::PanelSize() const
     width = std::max(width, RowPadding + this->KeyWidth() + 2 + metrics.height() + Padding + metrics.horizontalAdvance(option.Label) + RowPadding);
   }
 
+  return width;
+}
+
+QStringList QmitkLongiTrackDecisionPlate::NoteLines() const
+{
+  if (m_Note.isEmpty())
+    return {};
+
+  const auto metrics = this->fontMetrics();
+  const int width = this->ContentWidth();
+  QStringList lines;
+
+  for (const auto& paragraph : m_Note.split('\n'))
+  {
+    QString line;
+    for (const auto& word : paragraph.split(' ', Qt::SkipEmptyParts))
+    {
+      const auto longer = line.isEmpty() ? word : line + ' ' + word;
+      if (!line.isEmpty() && metrics.horizontalAdvance(longer) > width)
+      {
+        lines << line;
+        line = word;
+      }
+      else
+      {
+        line = longer;
+      }
+    }
+
+    lines << line;
+  }
+
+  return lines;
+}
+
+QSize QmitkLongiTrackDecisionPlate::PanelSize() const
+{
+  const auto metrics = this->fontMetrics();
+  int width = this->ContentWidth();
   int height = Padding + this->TitleHeight() + Padding / 2 + static_cast<int>(m_Options.size()) * this->RowHeight();
 
-  if (!m_Note.isEmpty())
+  if (const auto lines = this->NoteLines(); !lines.isEmpty())
   {
-    width = std::max(width, metrics.horizontalAdvance(m_Note));
-    height += Padding / 2 + metrics.height();
+    // Only a single word longer than the content can widen the plate.
+    for (const auto& line : lines)
+      width = std::max(width, metrics.horizontalAdvance(line));
+
+    height += Padding / 2 + static_cast<int>(lines.size()) * metrics.height();
   }
 
   return QSize(width + 2 * Padding, height + Padding);
@@ -463,8 +530,12 @@ bool QmitkLongiTrackDecisionPlate::eventFilter(QObject* watched, QEvent* event)
         if (m_Dragging)
         {
           m_Dragging = false;
+          m_PointDragging = false;
+          m_DragOnLeft.reset();
+          this->setAttribute(Qt::WA_TransparentForMouseEvents, this->IsGhosted());
           this->UpdateVisibility();
           this->ScheduleUpdate();
+          this->update();
         }
       }
       break;
@@ -549,7 +620,7 @@ void QmitkLongiTrackDecisionPlate::paintEvent(QPaintEvent*)
   QPainter painter(this);
   painter.setRenderHint(QPainter::Antialiasing);
 
-  const qreal opacity = m_Ghosted ? m_GhostOpacity : 1.0;
+  const qreal opacity = this->IsGhosted() ? m_GhostOpacity : 1.0;
   painter.setOpacity(opacity);
 
   const auto& palette = this->palette();
@@ -618,8 +689,13 @@ void QmitkLongiTrackDecisionPlate::paintEvent(QPaintEvent*)
     auto dim = text;
     dim.setAlpha(170);
     painter.setPen(dim);
-    const int top = this->GetOptionRect(m_Options.size()).top() + Padding / 2;
-    painter.drawText(QRect(Padding, top, this->width() - 2 * Padding, metrics.height()), Qt::AlignLeft | Qt::AlignVCenter, m_Note);
+    int top = this->GetOptionRect(m_Options.size()).top() + Padding / 2;
+
+    for (const auto& line : this->NoteLines())
+    {
+      painter.drawText(QRect(Padding, top, this->width() - 2 * Padding, metrics.height()), Qt::AlignLeft | Qt::AlignVCenter, line);
+      top += metrics.height();
+    }
   }
 }
 

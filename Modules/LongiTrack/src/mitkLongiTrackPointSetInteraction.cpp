@@ -394,6 +394,8 @@ void mitk::LongiTrack::PointSetInteraction::OnPointMoved(Column column)
   for (auto iter = pointSet->Begin(); iter != pointSet->End(); ++iter)
     m_PendingMoves[{ column, static_cast<unsigned int>(iter->Index()) }] = iter->Value();
 
+  emit PointDragged();
+
   // A drag moves the point many times; the case takes the newest position once per event loop pass.
   if (!m_FlushScheduled)
   {

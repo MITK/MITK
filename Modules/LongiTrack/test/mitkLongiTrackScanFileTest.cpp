@@ -107,6 +107,7 @@ class mitkLongiTrackScanFileTestSuite : public mitk::TestFixture
   MITK_TEST(ShapeIsZYX);
   MITK_TEST(GridCheckAcceptsTheImageAndRejectsAShiftedGrid);
   MITK_TEST(GridCheckAcceptsTheFileRoundingOfALargeImage);
+  MITK_TEST(GridCheckAcceptsTheFileRoundingOfAFarOrigin);
   MITK_TEST(FileIsRemovedWithTheObject);
   MITK_TEST(RejectsImagesThatAreNot3DWithOneTimeStep);
   CPPUNIT_TEST_SUITE_END();
@@ -217,6 +218,41 @@ public:
 
     const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
     CPPUNIT_ASSERT_NO_THROW(scan.CheckGrid(*image->GetGeometry()));
+  }
+
+  /** An abdominal CT with thin slices far up the table: NIfTI keeps the
+   *  origin's 1513.003 mm as 1513.0030518 mm, 1.3e-4 of a 0.4 mm slice. */
+  void GridCheckAcceptsTheFileRoundingOfAFarOrigin()
+  {
+    auto image = mitk::Image::New();
+    unsigned int dim[3] = { 8u, 8u, 8u };
+    image->Initialize(mitk::MakeScalarPixelType<int>(), 3, dim);
+
+    {
+      mitk::ImageWriteAccessor accessor(image);
+      std::fill_n(static_cast<int*>(accessor.GetData()), 8 * 8 * 8, 0);
+    }
+
+    mitk::Vector3D spacing;
+    spacing[0] = 0.90074609375;
+    spacing[1] = 0.90074609375;
+    spacing[2] = 0.4;
+    image->GetGeometry()->SetSpacing(spacing);
+
+    mitk::Point3D origin;
+    origin[0] = -231.521627;
+    origin[1] = -391.140627;
+    origin[2] = 1513.003;
+    image->GetGeometry()->SetOrigin(origin);
+
+    const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
+    CPPUNIT_ASSERT_NO_THROW(scan.CheckGrid(*image->GetGeometry()));
+
+    auto otherExtent = image->GetGeometry()->Clone();
+    auto bounds = otherExtent->GetBounds();
+    bounds[5] += 1.0;
+    otherExtent->SetBounds(bounds);
+    CPPUNIT_ASSERT_THROW_MESSAGE("a grid with another extent is no match", scan.CheckGrid(*otherExtent), mitk::LongiTrack::GridMismatchException);
   }
 
   void FileIsRemovedWithTheObject()

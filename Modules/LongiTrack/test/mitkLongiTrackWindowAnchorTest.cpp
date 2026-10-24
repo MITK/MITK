@@ -48,6 +48,7 @@ class mitkLongiTrackWindowAnchorTestSuite : public mitk::TestFixture
   MITK_TEST(PlaceBesideFlipsLeftAtTheRightEdge);
   MITK_TEST(PlaceBesideStaysInsideVertically);
   MITK_TEST(PlaceBesideFailsWhereNeitherSideFits);
+  MITK_TEST(PlaceBesideKeepsAPreferredLeft);
   MITK_TEST(AnchorOfThePlaneCentreIsTheWindowCentre);
   MITK_TEST(AnchorFollowsWorldAxesAndZoom);
   MITK_TEST(AnchorCountsTheDistanceFromThePlane);
@@ -104,6 +105,13 @@ public:
     CPPUNIT_ASSERT(top.has_value() && bottom.has_value());
     CPPUNIT_ASSERT_EQUAL(20, top->top());
     CPPUNIT_ASSERT_EQUAL(area.bottom(), bottom->bottom());
+  }
+
+  void PlaceBesideKeepsAPreferredLeft()
+  {
+    // A plate that stood left at a drag's start stays there while it fits.
+    AssertRect(QRect(0, 110, 120, 80), mitk::LongiTrack::PlaceBeside(QRect(0, 0, 400, 300), QPointF(150, 150), QSize(120, 80), 30, true));
+    AssertRect(QRect(130, 110, 120, 80), mitk::LongiTrack::PlaceBeside(QRect(0, 0, 400, 300), QPointF(100, 150), QSize(120, 80), 30, true));
   }
 
   void PlaceBesideFailsWhereNeitherSideFits()

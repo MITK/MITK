@@ -109,6 +109,9 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   MITK_TEST(PairSwitchReleasesScansThatLeave);
   MITK_TEST(ProgressIsForwarded);
   MITK_TEST(CallsNeedABackend);
+  MITK_TEST(AMaskEditedDuringSegmentIsKept);
+  MITK_TEST(APointMovedDuringSegmentDiscardsTheResult);
+  MITK_TEST(DataOfAnotherKindClosesTheSession);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
@@ -421,6 +424,65 @@ public:
     CPPUNIT_ASSERT_THROW(m_Session->Propagate(), mitk::LongiTrack::Exception);
     CPPUNIT_ASSERT_NO_THROW(m_Session->SetActivePair(1));
     CPPUNIT_ASSERT(!m_Session->IsBusy());
+  }
+
+  void AMaskEditedDuringSegmentIsKept()
+  {
+    const auto lesion = this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    QString failure;
+    int segmented = 0;
+    QObject::connect(m_Session.get(), &Session::Failed, [&failure](const QString& message) { failure = message; });
+    QObject::connect(m_Session.get(), &Session::Segmented, [&segmented]() { ++segmented; });
+
+    m_Backend->AddDelay("Track", 500ms);
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
+
+    // The user paints the follow-up's lesion while the backend computes.
+    auto* groupImage = this->GetCase()->GetSegmentation(1)->GetGroupImage(0);
+    {
+      mitk::ImageWriteAccessor accessor(groupImage);
+      static_cast<mitk::Label::PixelType*>(accessor.GetData())[(6 * SizeY + 8) * SizeX + 9] = 1;
+    }
+    groupImage->Modified();
+
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    CPPUNIT_ASSERT_EQUAL(1, segmented);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("the edit stays", mitk::Label::PixelType(1), VoxelAt(this->GetCase()->GetSegmentation(1), 9, 8, 6));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("the result for it is dropped", mitk::Label::PixelType(0), VoxelAt(this->GetCase()->GetSegmentation(1), 3, 3, 3));
+    CPPUNIT_ASSERT(!this->GetCase()->GetEntry(lesion, 1)->Basis.has_value());
+    CPPUNIT_ASSERT_MESSAGE("the baseline's mask was not edited", this->GetCase()->GetEntry(lesion, 0)->Basis.has_value());
+    CPPUNIT_ASSERT_MESSAGE(failure.toStdString(), failure.contains("edited during the call"));
+  }
+
+  void APointMovedDuringSegmentDiscardsTheResult()
+  {
+    const auto lesion = this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    m_Backend->AddDelay("Track", 300ms);
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
+
+    // Busy cases refuse actions, but an outside edit of the record cannot
+    // be refused; it stands for any change of the points during the call.
+    auto entry = this->GetCase()->GetEntry(lesion, 1).value();
+    entry.Point = MakePoint(5, 5, 13);
+    for (const auto& label : this->GetCase()->GetSegmentation(1)->GetLabels())
+    {
+      if (label->GetTrackingUID() == lesion)
+        mitk::LongiTrack::WriteLesionEntry(entry, label);
+    }
+
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    CPPUNIT_ASSERT(!this->GetCase()->GetEntry(lesion, 1)->Basis.has_value());
+    CPPUNIT_ASSERT(!this->GetCase()->GetEntry(lesion, 0)->Basis.has_value());
+  }
+
+  void DataOfAnotherKindClosesTheSession()
+  {
+    QString reason;
+    QObject::connect(m_Session.get(), &Session::Closed, [&reason](const QString& why) { reason = why; });
+
+    this->GetCase()->GetSegmentationNode(1)->SetData(mitk::Image::New());
+    CPPUNIT_ASSERT(m_Session->IsClosed());
+    CPPUNIT_ASSERT_MESSAGE(reason.toStdString(), reason.contains("no segmentation"));
   }
 };
 

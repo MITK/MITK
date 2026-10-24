@@ -101,6 +101,7 @@ namespace
         auto cell = Plain(Kind::Volume);
         cell.Milliliters = computed.Milliliters;
         cell.Outdated = computed.Outdated;
+        cell.Unreviewed = !aCase.IsMaskAccepted(lesion, timepoint);
         return cell;
       }
 

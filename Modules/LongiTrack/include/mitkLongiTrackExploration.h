@@ -70,6 +70,9 @@ namespace mitk::LongiTrack
     /** A Volume computed before the segmentation last changed; see Volumes::Cell::Outdated. */
     bool Outdated = false;
 
+    /** For Volume: the mask waits for the user's review, so the value is provisional; see Case::IsMaskAccepted(). */
+    bool Unreviewed = false;
+
     /** For Volume: the change against the previous final value, if that is not 0. */
     std::optional<double> PercentFromPrevious;
 

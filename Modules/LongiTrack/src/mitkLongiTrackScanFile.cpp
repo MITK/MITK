@@ -15,7 +15,8 @@ found in the LICENSE file.
 #include <mitkLongiTrackExceptions.h>
 
 #include <mitkIOUtil.h>
-#include <mitkNodePredicateGeometry.h>
+
+#include <cmath>
 
 mitk::LongiTrack::ScanFile::ScanFile(const Image* image, const fs::path& directory)
 {
@@ -75,13 +76,37 @@ mitk::Point3D mitk::LongiTrack::ScanFile::IndexToWorld(const ScanIndex& index) c
 
 void mitk::LongiTrack::ScanFile::CheckGrid(const BaseGeometry& geometry) const
 {
-  // Not Equal(): it holds the axis vectors, which grow with the image, to the
-  // direction tolerance, so the file format's single precision fails it for
-  // real image sizes. Sub-geometries of each other share one voxel grid.
-  const auto coordinateEps = NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION;
-  const auto directionEps = NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION;
+  // Not MITK's geometry predicates: Equal() and IsSubGeometry() allow 1e-4
+  // of a voxel, finer than the single precision the file keeps the geometry
+  // in. A table position of 1500 mm is rounded by 5e-5 mm there, already
+  // 1.3e-4 of a 0.4 mm slice. Another scan or a resampled one is off by far
+  // more than the tolerances below.
+  constexpr double AxisTolerance = 1e-5;
+  constexpr double OriginTolerance = 0.01;
 
-  if (!IsSubGeometry(*m_Geometry, geometry, coordinateEps, directionEps) || !IsSubGeometry(geometry, *m_Geometry, coordinateEps, directionEps))
+  bool same = true;
+
+  for (unsigned int d = 0; d < 3; ++d)
+    same = same && std::lround(m_Geometry->GetExtent(d)) == std::lround(geometry.GetExtent(d));
+
+  // Each axis vector to single precision, relative to its length, the spacing.
+  const auto& fileMatrix = m_Geometry->GetIndexToWorldTransform()->GetMatrix();
+  const auto& matrix = geometry.GetIndexToWorldTransform()->GetMatrix();
+  const auto spacing = geometry.GetSpacing();
+
+  for (unsigned int row = 0; row < 3; ++row)
+  {
+    for (unsigned int column = 0; column < 3; ++column)
+      same = same && std::abs(fileMatrix(row, column) - matrix(row, column)) <= AxisTolerance * spacing[column];
+  }
+
+  Vector3D originOffset;
+  m_Geometry->WorldToIndex(geometry.GetOrigin() - m_Geometry->GetOrigin(), originOffset);
+
+  for (unsigned int d = 0; d < 3; ++d)
+    same = same && std::abs(originOffset[d]) <= OriginTolerance;
+
+  if (!same)
   {
     mitkThrowException(GridMismatchException) << "The voxel grid of the scan file " << m_Path.string()
       << " differs from the segmentation's, so its masks cannot be transferred.";

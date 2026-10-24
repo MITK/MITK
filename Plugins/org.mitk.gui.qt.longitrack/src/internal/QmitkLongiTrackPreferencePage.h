@@ -54,7 +54,7 @@ private:
   QComboBox* m_Quality = nullptr;
   QCheckBox* m_AutoConnect = nullptr;
   QPushButton* m_TestButton = nullptr;
-  QSpinBox* m_PlateShiftOpacity = nullptr;
+  QSpinBox* m_PlateGhostOpacity = nullptr;
   QFormLayout* m_WindowForm = nullptr;
   QComboBox* m_InitialWindow = nullptr;
   QDoubleSpinBox* m_WindowWidth = nullptr;

@@ -44,10 +44,11 @@
     </page>
     <page id="org.mitk.LongiTrackTrackingDisplayPreferencePage"
           name="Tracking Display"
-          category="org.mitk.LongiTrackPreferencePage">
-      <class class="QmitkMxNMultiWidgetEditorPreferencePage">
+          category="org.mitk.LongiTrackPreferencePage"
+          class="QmitkLongiTrackTrackingDisplayPreferencePage">
+      <viewerPage class="QmitkMxNMultiWidgetEditorPreferencePage">
         <parameter name="editorId" value="org.mitk.editors.longitrack"/>
-      </class>
+      </viewerPage>
       <keywordreference id="org.mitk.MxNMultiWidgetEditorPreferencePageKeywords"/>
     </page>
     <page id="org.mitk.LongiTrackExplorationDisplayPreferencePage"

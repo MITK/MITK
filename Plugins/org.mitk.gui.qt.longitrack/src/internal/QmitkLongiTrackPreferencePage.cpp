@@ -112,12 +112,12 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
 
   auto* plate = new QGroupBox(tr("Decision plate"), m_Control);
   auto* plateForm = new QFormLayout(plate);
-  m_PlateShiftOpacity = new QSpinBox(plate);
-  m_PlateShiftOpacity->setRange(0, 100);
-  m_PlateShiftOpacity->setSuffix(tr(" %"));
-  m_PlateShiftOpacity->setToolTip(tr("Shift announces a Shift+click that sets the point, so the plate beside the point "
-    "fades while Shift is held and lets the click through. 0 hides it."));
-  plateForm->addRow(tr("Opacity while Shift is held"), m_PlateShiftOpacity);
+  m_PlateGhostOpacity = new QSpinBox(plate);
+  m_PlateGhostOpacity->setRange(0, 100);
+  m_PlateGhostOpacity->setSuffix(tr(" %"));
+  m_PlateGhostOpacity->setToolTip(tr("Shift announces a Shift+click that sets the point, and a drag moves it, so the "
+    "plate beside the point fades meanwhile and lets clicks through. 0 hides it."));
+  plateForm->addRow(tr("Ghost opacity (Shift held, point dragged)"), m_PlateGhostOpacity);
   layout->addWidget(plate);
 
   layout->addStretch();
@@ -139,7 +139,7 @@ bool QmitkLongiTrackPreferencePage::PerformOk()
   preferences->Put(QmitkLongiTrackPreferences::ModelLocationKey, m_ModelLocation->text().trimmed().toStdString());
   preferences->Put(QmitkLongiTrackPreferences::QualityKey, m_Quality->currentText().toStdString());
   preferences->PutBool(QmitkLongiTrackPreferences::AutoConnectKey, m_AutoConnect->isChecked());
-  preferences->PutInt(QmitkLongiTrackPreferences::PlateShiftOpacityKey, m_PlateShiftOpacity->value());
+  preferences->PutInt(QmitkLongiTrackPreferences::PlateGhostOpacityKey, m_PlateGhostOpacity->value());
 
   const auto window = static_cast<QmitkLongiTrackPreferences::InitialWindow>(m_InitialWindow->currentData().toInt());
   preferences->Put(QmitkLongiTrackPreferences::InitialWindowKey, QmitkLongiTrackPreferences::ToString(window));
@@ -166,7 +166,7 @@ void QmitkLongiTrackPreferencePage::Update()
   m_ModelLocation->setText(QString::fromStdString(preferences->Get(QmitkLongiTrackPreferences::ModelLocationKey, "")));
   m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetQuality())));
   m_AutoConnect->setChecked(preferences->GetBool(QmitkLongiTrackPreferences::AutoConnectKey, true));
-  m_PlateShiftOpacity->setValue(static_cast<int>(std::lround(100.0 * QmitkLongiTrackPreferences::GetPlateShiftOpacity())));
+  m_PlateGhostOpacity->setValue(static_cast<int>(std::lround(100.0 * QmitkLongiTrackPreferences::GetPlateGhostOpacity())));
 
   m_InitialWindow->setCurrentIndex(m_InitialWindow->findData(static_cast<int>(QmitkLongiTrackPreferences::GetInitialWindow())));
   this->OnInitialWindowSelected();

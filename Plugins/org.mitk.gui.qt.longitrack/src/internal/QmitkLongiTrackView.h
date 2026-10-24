@@ -19,6 +19,7 @@ found in the LICENSE file.
 #include <berryIWorkbenchListener.h>
 
 #include <QmitkAbstractNodeSelectionWidget.h>
+#include <QmitkLongiTrackDecisionPlates.h>
 
 #include <mitkLongiTrackPairOverview.h>
 
@@ -34,7 +35,6 @@ class QMenu;
 class QmitkButtonOverlayWidget;
 class QmitkInfoCard;
 class QmitkLongiTrackActiveCase;
-class QmitkLongiTrackDecisionPlates;
 class QmitkSingleNodeSelectionWidget;
 class QProgressBar;
 class QPushButton;
@@ -148,18 +148,49 @@ private:
   void OnTableContextMenu(const QPoint& position);
 
   /** \brief Runs the action on the focused lesion, on the given timepoint or on one the user picks if it applies to
-   *  both. A verification action that succeeds moves the focus on to the next lesion to verify. */
+   *  both. A verification action that succeeds moves the focus on to the next lesion to verify, an accepted mask on
+   *  to the next mask to review. Accept accepts the mask once no point waits for it. */
   void OnAction(mitk::LongiTrack::LesionAction action, std::optional<std::size_t> timepoint = std::nullopt);
 
   /** \brief The timepoints the action applies to for the focused lesion; empty while the action is not possible. */
   std::vector<std::size_t> GetActionTimepoints(mitk::LongiTrack::LesionAction action) const;
   void FillActionMenu(QMenu* menu, const std::vector<mitk::LongiTrack::LesionAction>& actions);
 
-  /** \brief Focuses the first lesion with verification work, or the next one after the focused lesion. */
-  void FocusVerificationWork(bool next);
+  /** \brief Focuses the first lesion with the work, or the next one after the focused lesion. */
+  void FocusWork(bool next, bool (*hasWork)(const mitk::LongiTrack::LesionRow&));
   void LeavePromptMode();
 
+  /** \brief The plate's decision on the focused lesion's mask: the first one to review, or the one being corrected. */
+  std::optional<QmitkLongiTrackDecisionPlates::Decision> GetMaskDecision() const;
+
+  /** \brief "12.34 ml (+5.2% since TP1)", or the state of the computation. */
+  QString GetVolumeLine(const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint) const;
+
+  /** \brief Hands the mask to the Segmentation view and keeps the plate on it until it is accepted or segmented
+   *  again, or the focus or the pair changes. */
   void Correct(const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint);
+
+  /** \brief Selects the focused lesion's label in the Segmentation view while that works on one of the case's
+   *  segmentations. */
+  void SelectFocusInSegmentationView();
+
+  /** \brief Deactivates the Segmentation view's tool if it works on the segmentation of one of the timepoints. */
+  void DeactivateSegmentationTool(const std::vector<std::size_t>& timepoints);
+
+  /** Under a step's button: the lesions it would work on, the decisions waiting after it, and a check once both are
+   *  done. */
+  struct StepStatus
+  {
+    QWidget* Row = nullptr;
+    QLabel* Work = nullptr;
+    QLabel* DecisionGlyph = nullptr;
+    QLabel* Decisions = nullptr;
+    QLabel* Done = nullptr;
+  };
+
+  static StepStatus CreateStepStatus(QWidget* parent);
+  static void ShowStepStatus(const StepStatus& status, std::size_t work, std::size_t decisions, bool done,
+    const QString& workToolTip, const QString& decisionsToolTip, const QString& doneToolTip);
   void CloseTaskListView();
 
   /** \brief Runs a case action, telling the user if it was refused; true if it was done. */
@@ -183,6 +214,15 @@ private:
 
   /** The tracking display is open and not hidden behind another editor. */
   bool m_DisplayShown = false;
+
+  /** A mask the user corrects in the Segmentation view. */
+  struct Correction
+  {
+    mitk::LongiTrack::LesionUID Lesion;
+    std::size_t Timepoint = 0;
+  };
+
+  std::optional<Correction> m_Correction;
 
   QmitkSingleNodeSelectionWidget* m_CaseSelector = nullptr;
   QToolButton* m_NewCaseButton = nullptr;
@@ -216,8 +256,8 @@ private:
   QPushButton* m_PromptMode = nullptr;
   QPushButton* m_Propagate = nullptr;
   QPushButton* m_Segment = nullptr;
-  QLabel* m_PropagateStatus = nullptr;
-  QLabel* m_SegmentStatus = nullptr;
+  StepStatus m_PropagateStatus;
+  StepStatus m_SegmentStatus;
 
   QTableWidget* m_LesionTable = nullptr;
   std::map<mitk::LongiTrack::LesionAction, QPushButton*> m_ActionButtons;

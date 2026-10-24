@@ -17,7 +17,7 @@
       {
         "children": [
           {
-            "id": "org.mitk.editors.longitrack__bl_axial",
+            "id": "org.mitk.editors.longitrack__bl_primary",
             "links": {
               "crosshair": "bl",
               "lut": "all2d",
@@ -25,7 +25,7 @@
               "windowing": "all2d",
               "zoom": "all2d"
             },
-            "name": "Baseline axial",
+            "name": "Baseline primary",
             "size": 7,
             "type": "window",
             "view_direction": "axial"
@@ -33,7 +33,7 @@
           {
             "children": [
               {
-                "id": "org.mitk.editors.longitrack__bl_sagittal",
+                "id": "org.mitk.editors.longitrack__bl_sub1",
                 "links": {
                   "crosshair": "bl",
                   "lut": "all2d",
@@ -41,20 +41,22 @@
                   "windowing": "all2d",
                   "zoom": "all2d"
                 },
-                "name": "Baseline sagittal",
+                "name": "Baseline lower left",
                 "type": "window",
                 "view_direction": "sagittal"
               },
               {
-                "id": "org.mitk.editors.longitrack__bl_3d",
+                "id": "org.mitk.editors.longitrack__bl_sub2",
                 "links": {
+                  "crosshair": "bl",
+                  "lut": "all2d",
                   "selection": "bl",
-                  "zoom": "3d"
+                  "windowing": "all2d",
+                  "zoom": "all2d"
                 },
-                "name": "Baseline 3D",
-                "render_mode": "3d",
+                "name": "Baseline lower right",
                 "type": "window",
-                "view_direction": "free"
+                "view_direction": "coronal"
               }
             ],
             "orientation": "horizontal",
@@ -68,7 +70,7 @@
       {
         "children": [
           {
-            "id": "org.mitk.editors.longitrack__fu_axial",
+            "id": "org.mitk.editors.longitrack__fu_primary",
             "links": {
               "crosshair": "fu",
               "lut": "all2d",
@@ -76,7 +78,7 @@
               "windowing": "all2d",
               "zoom": "all2d"
             },
-            "name": "Follow-up axial",
+            "name": "Follow-up primary",
             "size": 7,
             "type": "window",
             "view_direction": "axial"
@@ -84,7 +86,7 @@
           {
             "children": [
               {
-                "id": "org.mitk.editors.longitrack__fu_sagittal",
+                "id": "org.mitk.editors.longitrack__fu_sub1",
                 "links": {
                   "crosshair": "fu",
                   "lut": "all2d",
@@ -92,20 +94,22 @@
                   "windowing": "all2d",
                   "zoom": "all2d"
                 },
-                "name": "Follow-up sagittal",
+                "name": "Follow-up lower left",
                 "type": "window",
                 "view_direction": "sagittal"
               },
               {
-                "id": "org.mitk.editors.longitrack__fu_3d",
+                "id": "org.mitk.editors.longitrack__fu_sub2",
                 "links": {
+                  "crosshair": "fu",
+                  "lut": "all2d",
                   "selection": "fu",
-                  "zoom": "3d"
+                  "windowing": "all2d",
+                  "zoom": "all2d"
                 },
-                "name": "Follow-up 3D",
-                "render_mode": "3d",
+                "name": "Follow-up lower right",
                 "type": "window",
-                "view_direction": "free"
+                "view_direction": "coronal"
               }
             ],
             "orientation": "horizontal",

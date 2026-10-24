@@ -15,6 +15,7 @@ found in the LICENSE file.
 #include "QmitkLongiTrackActiveCase.h"
 #include "QmitkLongiTrackExplorationView.h"
 #include "QmitkLongiTrackPreferencePage.h"
+#include "QmitkLongiTrackTrackingDisplayPreferencePage.h"
 #include "QmitkLongiTrackView.h"
 
 #include <usModuleInitialization.h>
@@ -39,6 +40,7 @@ namespace mitk
     BERRY_REGISTER_EXTENSION_CLASS(QmitkLongiTrackView, context)
     BERRY_REGISTER_EXTENSION_CLASS(QmitkLongiTrackExplorationView, context)
     BERRY_REGISTER_EXTENSION_CLASS(QmitkLongiTrackPreferencePage, context)
+    BERRY_REGISTER_EXTENSION_CLASS(QmitkLongiTrackTrackingDisplayPreferencePage, context)
 
     s_ActiveCase = std::make_unique<QmitkLongiTrackActiveCase>();
 

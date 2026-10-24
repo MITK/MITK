@@ -35,6 +35,7 @@ found in the LICENSE file.
 #include <qwt_scale_engine.h>
 #include <qwt_symbol.h>
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -88,14 +89,24 @@ namespace
           text += "\n" + QString::asprintf("%+.1f %%", *cell.PercentFromPrevious);
         item->setText(text);
 
+        QStringList notes;
         if (cell.Outdated)
         {
           auto font = item->font();
           font.setItalic(true);
           item->setFont(font);
-          item->setToolTip(QObject::tr("Outdated: the mask changed since this volume was computed. "
-            "It is updated with the next computation."));
+          notes << QObject::tr("Outdated: the mask changed since this volume was computed. "
+            "It is updated with the next computation.");
         }
+
+        // Dimmed rather than italic, which already means outdated.
+        if (cell.Unreviewed)
+        {
+          item->setForeground(QApplication::palette().color(QPalette::Disabled, QPalette::Text));
+          notes << QObject::tr("Mask not reviewed yet");
+        }
+
+        item->setToolTip(notes.join("\n"));
         break;
       }
       case Kind::Absent:

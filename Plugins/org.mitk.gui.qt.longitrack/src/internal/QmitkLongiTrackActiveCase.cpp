@@ -18,6 +18,8 @@ found in the LICENSE file.
 
 #include <mitkLog.h>
 
+#include <QScopeGuard>
+
 #include <algorithm>
 
 QmitkLongiTrackActiveCase::QmitkLongiTrackActiveCase() = default;
@@ -137,7 +139,8 @@ std::optional<mitk::LongiTrack::LesionUID> QmitkLongiTrackActiveCase::GetFocused
   return m_FocusedLesion;
 }
 
-void QmitkLongiTrackActiveCase::SetFocusedLesion(const std::optional<mitk::LongiTrack::LesionUID>& lesion)
+void QmitkLongiTrackActiveCase::SetFocusedLesion(const std::optional<mitk::LongiTrack::LesionUID>& lesion,
+  mitk::LongiTrack::JumpMode mode)
 {
   if (nullptr == m_Session || lesion == m_FocusedLesion)
     return;
@@ -148,7 +151,7 @@ void QmitkLongiTrackActiveCase::SetFocusedLesion(const std::optional<mitk::Longi
   if (lesion.has_value())
     mitk::LongiTrack::ActivateLesionLabels(*m_Session->GetCase(), *lesion);
 
-  this->JumpToFocusedLesion();
+  this->JumpToFocusedLesion(mode);
 
   emit FocusChanged();
 }
@@ -252,7 +255,8 @@ void QmitkLongiTrackActiveCase::RebindExploration()
 
 std::vector<mitk::LongiTrack::DisplayColumn> QmitkLongiTrackActiveCase::GetColumns() const
 {
-  auto columns = mitk::LongiTrack::GetTrackingColumns(m_Display->GetMultiWidgetName(), m_Pair);
+  auto columns = mitk::LongiTrack::GetTrackingColumns(m_Display->GetMultiWidgetName(), m_Pair,
+    QmitkLongiTrackPreferences::GetTrackingArrangement(m_Session->GetCase()));
   columns[0].ExtraNodes = m_PointSets->GetNodes(mitk::LongiTrack::Column::Baseline);
   columns[1].ExtraNodes = m_PointSets->GetNodes(mitk::LongiTrack::Column::Followup);
   return columns;
@@ -265,6 +269,20 @@ void QmitkLongiTrackActiveCase::Rebind()
 
   try
   {
+    // The arrangement follows the preferences and the case's first scan. The
+    // new layout's LayoutChanged comes back here, with the cells to bind.
+    const auto arrangement = QmitkLongiTrackPreferences::GetTrackingArrangement(m_Session->GetCase());
+    if (!mitk::LongiTrack::ShowsTrackingLayout(*m_Display, arrangement))
+    {
+      if (m_ApplyingLayout)
+        mitkThrowException(mitk::LongiTrack::Exception) << "The layout applied does not show the arrangement asked for.";
+
+      m_ApplyingLayout = true;
+      const auto reset = qScopeGuard([this]() { m_ApplyingLayout = false; });
+      m_Display->ApplyLayout(mitk::LongiTrack::CreateTrackingLayout(m_Display->GetMultiWidgetName().toStdString(), arrangement));
+      return;
+    }
+
     const auto columns = this->GetColumns();
     mitk::LongiTrack::BindColumns(m_Display, *m_Session->GetCase(), columns);
 
@@ -280,14 +298,14 @@ void QmitkLongiTrackActiveCase::Rebind()
   this->JumpToFocusedLesion();
 }
 
-void QmitkLongiTrackActiveCase::JumpToFocusedLesion()
+void QmitkLongiTrackActiveCase::JumpToFocusedLesion(mitk::LongiTrack::JumpMode mode)
 {
   if (nullptr == m_Session || !m_FocusedLesion.has_value())
     return;
 
   if (nullptr != m_Display)
-    mitk::LongiTrack::JumpToLesion(m_Display, *m_Session->GetCase(), this->GetColumns(), *m_FocusedLesion);
+    mitk::LongiTrack::JumpToLesion(m_Display, *m_Session->GetCase(), this->GetColumns(), *m_FocusedLesion, mode);
 
   if (nullptr != m_ExplorationDisplay)
-    mitk::LongiTrack::JumpToLesion(m_ExplorationDisplay, *m_Session->GetCase(), this->GetExplorationColumns(), *m_FocusedLesion);
+    mitk::LongiTrack::JumpToLesion(m_ExplorationDisplay, *m_Session->GetCase(), this->GetExplorationColumns(), *m_FocusedLesion, mode);
 }

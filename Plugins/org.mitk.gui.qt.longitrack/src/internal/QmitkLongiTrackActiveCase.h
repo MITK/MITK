@@ -61,7 +61,8 @@ public:
   std::optional<mitk::LongiTrack::LesionUID> GetFocusedLesion() const;
 
   /** \brief Focuses the lesion and jumps the tracking and exploration displays to it. */
-  void SetFocusedLesion(const std::optional<mitk::LongiTrack::LesionUID>& lesion);
+  void SetFocusedLesion(const std::optional<mitk::LongiTrack::LesionUID>& lesion,
+    mitk::LongiTrack::JumpMode mode = mitk::LongiTrack::JumpMode::Centre);
 
   /** \brief The backend every case's session uses; it outlives the cases.
    *  \throw mitk::LongiTrack::CaseBusyException while a backend call runs. */
@@ -79,6 +80,11 @@ public:
   void SetExplorationDisplay(QmitkMxNMultiWidget* display);
   QmitkMxNMultiWidget* GetExplorationDisplay() const;
 
+  /** \brief Shows the active pair in the tracking display again: gives it the cells the preferences ask for, binds it,
+   *  refits its cells, and jumps to the focused lesion. For after something else moved its cells, or the preferences
+   *  changed. */
+  void Rebind();
+
 signals:
   /** \brief Another case is active, or none. */
   void CaseChanged();
@@ -93,10 +99,9 @@ signals:
 
 private:
   std::vector<mitk::LongiTrack::DisplayColumn> GetColumns() const;
-  void Rebind();
   std::vector<mitk::LongiTrack::DisplayColumn> GetExplorationColumns() const;
   void RebindExploration();
-  void JumpToFocusedLesion();
+  void JumpToFocusedLesion(mitk::LongiTrack::JumpMode mode = mitk::LongiTrack::JumpMode::Centre);
 
   std::unique_ptr<mitk::LongiTrack::Session> m_Session;
   std::unique_ptr<mitk::LongiTrack::PointSetInteraction> m_PointSets;
@@ -105,6 +110,7 @@ private:
   std::size_t m_Pair = 0;
   std::optional<mitk::LongiTrack::LesionUID> m_FocusedLesion;
   QPointer<QmitkMxNMultiWidget> m_Display;
+  bool m_ApplyingLayout = false;
   QMetaObject::Connection m_LayoutConnection;
   QPointer<QmitkMxNMultiWidget> m_ExplorationDisplay;
   QMetaObject::Connection m_ExplorationLayoutConnection;

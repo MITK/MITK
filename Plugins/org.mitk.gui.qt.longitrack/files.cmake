@@ -9,6 +9,7 @@ set(INTERNAL_CPP_FILES
   QmitkLongiTrackMockBackend.cpp
   QmitkLongiTrackPreferencePage.cpp
   QmitkLongiTrackTimepointsDialog.cpp
+  QmitkLongiTrackTrackingDisplayPreferencePage.cpp
   QmitkLongiTrackView.cpp
 )
 
@@ -18,6 +19,7 @@ set(MOC_H_FILES
   src/internal/QmitkLongiTrackExplorationView.h
   src/internal/QmitkLongiTrackPreferencePage.h
   src/internal/QmitkLongiTrackTimepointsDialog.h
+  src/internal/QmitkLongiTrackTrackingDisplayPreferencePage.h
   src/internal/QmitkLongiTrackView.h
 )
 

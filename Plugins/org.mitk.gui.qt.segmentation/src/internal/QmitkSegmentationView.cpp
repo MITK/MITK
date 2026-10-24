@@ -563,6 +563,9 @@ void QmitkSegmentationView::OnCurrentLabelSelectionChanged(QmitkMultiLabelManage
     segmentation->SetActiveLabel(labelValue);
     mitk::RenderingManager::GetInstance()->RequestUpdateAll();
   }
+
+  // Mirrored, so that a later SetActiveWorkingLabel() with another label is a change the inspector follows.
+  m_ToolManager->SetActiveWorkingLabel(labelValue);
   m_Controls->slicesInterpolator->SetActiveLabelValue(labelValue);
 }
 

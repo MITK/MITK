@@ -28,7 +28,7 @@ namespace mitk
   const char* const RegistrationLegacyRelationUIDPrefix = "matchpoint.legacy.";
 
   /**
-   * \brief Names below MITK.Relations.<instanceID> of the properties in which
+   * \brief Names below MITK.Relations.\<instanceID\> of the properties in which
    *        RegistrationDataRelationRuleBase keeps the destination's Series Instance UID,
    *        Frame of Reference UID and Study Instance UID.
    */

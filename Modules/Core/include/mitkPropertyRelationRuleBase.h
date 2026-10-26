@@ -249,7 +249,7 @@ namespace mitk
      * \param[in] relationUID UID of the relation to query.
      * \param[in] layer Defines which layer to query:
      *            - RelationType::ID: returns all RII properties belonging to the relation, i.e.
-     *              every property below MITK.Relations.<instanceID>, also those a rule stores
+     *              every property below MITK.Relations.\<instanceID\>, also those a rule stores
      *              there for its data layer.
      *            - RelationType::Data: returns all data-layer properties (default).
      *            - RelationType::Complete or RelationType::None: returns all properties (ID + Data).
@@ -350,7 +350,7 @@ namespace mitk
 
     /**Is called by GetRelationPropertyPaths() to get the paths of the properties that define the passed
     relation on the data layer, the ones Connect_datalayer() sets and Disconnect_datalayer() removes.
-    Properties stored below MITK.Relations.<instanceID> may be omitted, GetRelationPropertyPaths() reports
+    Properties stored below MITK.Relations.\<instanceID\> may be omitted, GetRelationPropertyPaths() reports
     them with the ID layer.
     @remark GetRelationPropertyPaths() ensures that source is valid and that relationUID is a relation
     of the rule on source.

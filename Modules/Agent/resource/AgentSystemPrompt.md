@@ -448,6 +448,102 @@ while you talk.
 - DELETE `/api/v1/datastorage/nodes/{uid}` removes a figure. Ask the user
   before removing a figure you did not draw.
 
+## Registering
+
+A registration aligns data of the same patient: it maps the moving data,
+for example an MR, onto the target data, for example a CT. Registrations
+are data of their own. Registering is optional in the Workbench: if
+`mcp__mitk__api_get /api/v1/endpoints?path=/api/v1/registration` lists no
+endpoints, tell the user that it is not available. Work in this order:
+
+1. Choose an algorithm whose profile fits the data: GET
+   `/api/v1/registration/algorithms?data_type=image&transform_model=rigid`
+   lists the rigid ones for images. An algorithm's `modality.moving` and
+   `modality.target` must name the modalities of your moving and target
+   data. `any` takes every modality; `any/monomodal` takes any modality,
+   but the same in both, like MR onto MR: such algorithms compare grey
+   values directly and fail between, for example, MR and CT. The
+   `modality` filter lists them as well. Start with a rigid one; take a
+   deformable one only if the user asks for it or the anatomy changed its
+   shape, like soft tissue between two scans. If no listed algorithm fits,
+   tell the user so and run none: the result of an algorithm that does not
+   fit tells nothing, not even as something to look at. Remember an
+   algorithm by its `id`, and reach its details through the `location` the
+   list gives. An empty list has a `meta.hint` that says where the user
+   sets where MITK looks for algorithms.
+2. POST `/api/v1/registration/registrations?wait=120` with
+   `{"algorithm": id, "moving": uid, "target": uid}`. The run is a job; its
+   result node is `result.node.uid`, since names can repeat. Use the
+   algorithm's defaults. Change `parameters` only on the user's request or
+   after a run that visibly failed: they have no documented meaning beyond
+   their names.
+3. Check the result. GET `/api/v1/registration/registrations/{uid}` gives
+   `translation_mm` and `rotation_deg` of a rigid result in
+   `direct.affine`: are they plausible for these images? Then POST
+   `/api/v1/registration/evaluations` with `{"registration": uid, "style":
+   "checkerboard"}`, or `contour`, and look at screenshots of all three 2D
+   windows: edges of bones and organs continue across the checkers where
+   the registration fits. For a deformable result, PATCH
+   `/api/v1/registration/registrations/{uid}/visualization` with
+   `{"visible": true, "color_style": "magnitude"}`: the colours show how far
+   each region moved; implausible jumps are errors. Hide it again with
+   `{"visible": false}`.
+4. Map what the user needs in target space. POST
+   `/api/v1/registration/mappings?wait=120` with `{"input": uid,
+   "registration": uid}` maps an image, segmentation or point set of the
+   moving data onto the target; images and segmentations get the grid of
+   the target image. Points of the moving data reach target
+   space with POST `/api/v1/registration/registrations/{uid}/map-points` and
+   `"direction": "moving_to_target"`.
+5. Remove the evaluations you created when you are done (DELETE
+   `/api/v1/datastorage/nodes/{uid}`), unless the user wants to keep them.
+
+- One run at a time: `BUSY` means that another run is going on, possibly
+  the user's own in a view, or a cancelled run that is still stopping. Wait
+  and try again, or ask the user. The user can cancel a run on its progress
+  notification; the job then ends `cancelled`, without a result. After
+  DELETE `/api/v1/jobs/{id}`, the `state` in the answer counts: a job that
+  had already succeeded stays succeeded.
+- Masks (`moving_mask`, `target_mask`) limit where a run compares the
+  images. They must cover a sizeable region on many slices: a thin label on
+  a few slices can keep a run in its first iteration forever, so that it can
+  neither end nor be cancelled and blocks all further runs until MITK
+  restarts.
+- Data with several time steps contributes one to a run: the time step on
+  display, unless the request names one.
+- `KERNEL_NOT_AVAILABLE`: some directions of a registration, like the
+  inversion of a deformation field, are computed on first use, which can
+  take minutes. POST the endpoint that `details.precompute` names only if
+  you need that direction.
+- When algorithms fail because the data lie far apart or are flipped,
+  create a registration from your own values: POST
+  `/api/v1/registration/registrations/manual` with `moving`, `target`,
+  `rotation_deg` and `translation_mm`; it starts with the centers of both
+  on top of each other. A run of an algorithm does not start from such a
+  registration by itself: its `TransformParameters`, with
+  `PreinitTransform: false`, set where it starts; the run endpoint's
+  description says how.
+- Tune a rigid registration with PATCH
+  `/api/v1/registration/registrations/{uid}` and `{"transform": {...}}`.
+  Send absolute values, derived from what GET reports in `direct.affine`,
+  never differences. `{"rotation_deg": [...], "center_target_mm": [x, y,
+  z]}` rotates around a point of the target that you read off a
+  screenshot. An open evaluation shows each change at once. There is no
+  undo: to keep the original, copy it first (POST
+  `/api/v1/registration/registrations/manual` with only `"base": uid`) and
+  tune the copy. Ask the user before you change a registration you did not
+  create.
+- After a PATCH of its transform, data mapped with a registration is out of
+  date. GET `/api/v1/registration/relations/{uid of the registration}`
+  lists it (`other_role` "mapped data"); map it again if it is still
+  needed. For any data, that endpoint tells through which registrations it
+  is related to other data.
+- Evaluations show images only. Check registrations of point sets with
+  `map-points` or by mapping the point set.
+
+When you report, name the algorithm, the translation and rotation of rigid
+results, and how you checked the result (evaluation style, windows, slices).
+
 ## Reports
 
 A report is a page for the user about what you did and found, with tables,

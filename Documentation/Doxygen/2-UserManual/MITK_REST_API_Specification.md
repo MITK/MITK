@@ -1,7 +1,7 @@
 # MITK Workbench REST API Specification {#MITKRESTAPISpec}
 
-**Version:** 1.2.0
-**Date:** May 2, 2026
+**Version:** 1.3.0
+**Date:** October 23, 2026
 **Status:** Experimental, see [Versioning Strategy](#sec-3-base-url-and-versioning)
 
 ---
@@ -125,6 +125,65 @@ lists all endpoints with method, path and summary, and marks the plugin endpoint
 Plugin endpoints refuse requests that a web page could send (403 `ACCESS_DENIED`): requests that carry an `Origin` header, requests with a `Sec-Fetch-Site` header other than `none` and `same-origin`, and requests whose `Host` header names neither `localhost`, an IP address, the host the server is configured with, the host name of the machine nor, over HTTPS, a name that the server's certificate covers (a browser reaches an HTTPS server only under such a name). Over HTTP, address the machine by its IP address or host name, or configure the server with its domain name as host. Browsers send these headers, other clients do not, so web pages cannot use these endpoints through the user's browser. A request without a `Host` header is not refused.
 
 Long-running work of these endpoints, like running a model, is a job below `/api/v1/jobs`. Jobs are shared by all clients of the server: every client can list and cancel them. A canceled job ends at once, while its work may still finish the step it is in, a download for example; it starts no further step. Until then the tool answers 409 `BUSY`, and `/api/v1/workbench/tasks` shows the work.
+
+#### Jobs
+
+Experimental endpoints run work that takes longer than a request should, like computing a registration or running a segmentation model, as a job. The endpoints below `/api/v1/jobs` follow such jobs for all of them. They are experimental as well, and `GET /api/v1/endpoints` lists them so; they are described here because every endpoint that starts a job relies on them.
+
+An endpoint that starts a job answers with the job. It takes the query parameter `wait`, the seconds to wait for the job to end (a number, at most 120, default 0):
+
+| Status | Meaning |
+|--------|---------|
+| 200 | The job ended within `wait`; the body holds its outcome |
+| 202 | The job still runs; the `Location` header gives `/api/v1/jobs/{id}` |
+
+**Job:**
+
+```json
+{
+  "data": {
+    "id": "17",
+    "description": "Register 'MR' onto 'CT' as 'Reg #1'",
+    "state": "running",
+    "seconds": 4.2,
+    "progress": 0.35,
+    "message": "Level 1 of 3, iteration 70 of 200",
+    "cancellable": true
+  }
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `id` | The job's id. A job that runs as one progress task of the Workbench has the id of that task, written as decimal digits (`"17"`); `/api/v1/workbench/tasks` lists the task under the same number while it runs, and the user sees it as a progress notification. Other jobs have ids of the form `job_N`. Ids are not reused while the Workbench runs |
+| `description` | What the job does, as the endpoint that started it names it |
+| `state` | `running`, `succeeded`, `failed` or `cancelled` |
+| `seconds` | Time since the job started, until it ended; tenths of a second |
+| `progress` | Only while running: the part of the work that is done, from 0 to 1, or `null` if unknown |
+| `message` | Only while running, optional: what the job is doing |
+| `cancellable` | Only while running: whether `DELETE /api/v1/jobs/{id}` can cancel it |
+| `result` | Only once succeeded: what the endpoint that started the job describes |
+| `error` | Only once failed: the error message |
+
+**Endpoints:**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v1/jobs` | The jobs that run and the latest ended ones, newest first: `{data: [job]}` |
+| `GET` | `/api/v1/jobs/{id}` | One job, `{data: job}`, always with status 200. `wait` waits for it to end as above |
+| `DELETE` | `/api/v1/jobs/{id}` | Cancel a job; answers 200 with `{data: job}` |
+
+Cancelling ends the job as `cancelled` at once, while the work behind it may take a moment to stop; endpoints that run one piece of work at a time say how they treat work that is still stopping. If the work delivered its result while the cancel was on its way, the job stays `succeeded` and the answer holds the result: the `state` in the answer of the `DELETE` counts.
+
+The server keeps the 100 jobs that ended last; older ones are forgotten.
+
+**Error responses:**
+
+| Status | Code | Description |
+|--------|------|-------------|
+| 400 | `INVALID_REQUEST` | `wait` is not a number |
+| 404 | `JOB_NOT_FOUND` | No job has the id, or it ended long ago and was forgotten |
+| 409 | `JOB_NOT_CANCELLABLE` | `DELETE` of a job that cannot be cancelled or has ended |
 
 ---
 

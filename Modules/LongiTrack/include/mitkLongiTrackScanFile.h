@@ -34,18 +34,20 @@ namespace mitk::LongiTrack
 
   /** \brief The file format timepoints are handed to the backend in.
    *
-   * NIfTI is the format the backend is known to read. It stores the geometry
-   * in single precision; every conversion therefore goes through the geometry
-   * read back from the file, never through the image's own.
+   * NRRD keeps the geometry in double precision, so the file's voxel grid is
+   * the image's own and conversions can use the image's geometry.
    */
-  inline constexpr const char* ScanFileExtension = ".nii.gz";
+  inline constexpr const char* ScanFileExtension = ".nrrd";
 
   /** \brief A timepoint image written to a file for the backend.
    *
    * The backend addresses scans by file and reads them as voxel arrays, so a
    * point is a voxel index into the file, not into the image it came from.
-   * The conversions here use the geometry of the file as MITK reads it back,
-   * so rounding by the file format cannot shift points unnoticed.
+   * The conversions here use the image's geometry as it was written to the
+   * file.
+   *
+   * The file holds pixels and geometry only, without any metadata, so no
+   * DICOM tags leave the machine with it.
    *
    * The file is removed when the object is destroyed.
    */
@@ -54,7 +56,7 @@ namespace mitk::LongiTrack
   public:
     /** \brief Writes a 3D image with one time step into the directory.
      *  \throw mitk::LongiTrack::Exception if the image is not 3D with one time step.
-     *  \throw mitk::Exception if writing or reading back fails. */
+     *  \throw mitk::Exception if writing fails. */
     ScanFile(const Image* image, const fs::path& directory);
     ~ScanFile();
 
@@ -63,7 +65,7 @@ namespace mitk::LongiTrack
 
     const fs::path& GetPath() const;
 
-    /** \brief The geometry the file holds, as read back by MITK. */
+    /** \brief The geometry of the file's voxel grid. */
     const BaseGeometry* GetGeometry() const;
 
     ScanShape GetShape() const;
@@ -73,9 +75,8 @@ namespace mitk::LongiTrack
 
     /** \brief Ensures that voxel indices of this file address the same voxels in the given geometry.
      *
-     * Masks are copied in index space, so both must be the same voxel grid:
-     * the same extent, the same axes and spacing to the file's single
-     * precision, and origins within a hundredth of a voxel.
+     * Masks are copied in index space, so both must be the same voxel grid,
+     * equal within the tolerances of MITK's geometry node predicates.
      *
      * \throw mitk::LongiTrack::GridMismatchException if they do not.
      */

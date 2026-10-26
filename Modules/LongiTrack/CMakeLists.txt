@@ -7,6 +7,8 @@ mitk_create_module(
     MitkSceneSerialization
     MitkSegmentation
     MitkVolumeVisualization
+  PACKAGE_DEPENDS
+    PRIVATE ITK|IONRRD
 )
 
 if(BUILD_TESTING)

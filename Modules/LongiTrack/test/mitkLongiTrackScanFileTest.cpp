@@ -13,8 +13,10 @@ found in the LICENSE file.
 #include <mitkLongiTrackExceptions.h>
 #include <mitkLongiTrackScanFile.h>
 
+#include <mitkArbitraryTimeGeometry.h>
 #include <mitkIOUtil.h>
 #include <mitkImageWriteAccessor.h>
+#include <mitkLabelSetImage.h>
 
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
@@ -25,10 +27,52 @@ found in the LICENSE file.
 
 #include <vnl/vnl_math.h>
 
+#include <algorithm>
 #include <cmath>
+#include <fstream>
 
 namespace
 {
+  using ITKImage = itk::Image<short, 3>;
+
+  /** Rotation about z, then about x, or the identity. */
+  vnl_matrix_fixed<double, 3, 3> Direction(bool rotated)
+  {
+    const double alpha = rotated ? vnl_math::pi / 6 : 0.0;
+    const double beta = rotated ? vnl_math::pi / 18 : 0.0;
+
+    vnl_matrix_fixed<double, 3, 3> rz;
+    rz.set_identity();
+    rz(0, 0) = std::cos(alpha); rz(0, 1) = -std::sin(alpha);
+    rz(1, 0) = std::sin(alpha); rz(1, 1) = std::cos(alpha);
+
+    vnl_matrix_fixed<double, 3, 3> rx;
+    rx.set_identity();
+    rx(1, 1) = std::cos(beta); rx(1, 2) = -std::sin(beta);
+    rx(2, 1) = std::sin(beta); rx(2, 2) = std::cos(beta);
+
+    return rx * rz;
+  }
+
+  void SetGrid(mitk::Image* image, const mitk::Vector3D& spacing, const mitk::Point3D& origin, bool rotated)
+  {
+    const auto direction = Direction(rotated);
+
+    mitk::AffineTransform3D::MatrixType matrix;
+    for (unsigned int r = 0; r < 3; ++r)
+      for (unsigned int c = 0; c < 3; ++c)
+        matrix(r, c) = direction(r, c) * spacing[c];
+
+    mitk::AffineTransform3D::OutputVectorType offset;
+    for (unsigned int d = 0; d < 3; ++d)
+      offset[d] = origin[d];
+
+    auto transform = mitk::AffineTransform3D::New();
+    transform->SetMatrix(matrix);
+    transform->SetOffset(offset);
+    image->GetGeometry()->SetIndexToWorldTransform(transform);
+  }
+
   /** A 3D image whose voxels are not cubes and, if rotated, whose axes are not the world's. */
   mitk::Image::Pointer BuildImage(bool rotated)
   {
@@ -41,37 +85,76 @@ namespace
     for (unsigned int i = 0; i < 20 * 18 * 16; ++i)
       pixels[i] = static_cast<short>(i % 97);
 
-    const double spacing[3] = { 0.7, 0.9, 2.5 };
-    const double alpha = rotated ? vnl_math::pi / 6 : 0.0;
-    const double beta = rotated ? vnl_math::pi / 18 : 0.0;
+    mitk::Vector3D spacing;
+    spacing[0] = 0.7;
+    spacing[1] = 0.9;
+    spacing[2] = 2.5;
 
-    // Rotation about z, then about x.
-    vnl_matrix_fixed<double, 3, 3> rz;
-    rz.set_identity();
-    rz(0, 0) = std::cos(alpha); rz(0, 1) = -std::sin(alpha);
-    rz(1, 0) = std::sin(alpha); rz(1, 1) = std::cos(alpha);
+    mitk::Point3D origin;
+    origin[0] = -12.3;
+    origin[1] = 45.6;
+    origin[2] = -78.9;
 
-    vnl_matrix_fixed<double, 3, 3> rx;
-    rx.set_identity();
-    rx(1, 1) = std::cos(beta); rx(1, 2) = -std::sin(beta);
-    rx(2, 1) = std::sin(beta); rx(2, 2) = std::cos(beta);
+    SetGrid(image, spacing, origin, rotated);
+    return image;
+  }
 
-    const auto direction = rx * rz;
+  mitk::Image::Pointer BuildEmptyImage(const std::array<unsigned int, 3>& size, const mitk::Vector3D& spacing, const mitk::Point3D& origin, bool rotated)
+  {
+    auto image = mitk::Image::New();
+    unsigned int dim[3] = { size[0], size[1], size[2] };
+    image->Initialize(mitk::MakeScalarPixelType<int>(), 3, dim);
 
-    mitk::AffineTransform3D::MatrixType matrix;
-    for (unsigned int r = 0; r < 3; ++r)
-      for (unsigned int c = 0; c < 3; ++c)
-        matrix(r, c) = direction(r, c) * spacing[c];
+    {
+      mitk::ImageWriteAccessor accessor(image);
+      std::fill_n(static_cast<int*>(accessor.GetData()), size[0] * size[1] * size[2], 0);
+    }
 
-    mitk::AffineTransform3D::OutputVectorType offset;
-    offset[0] = -12.3;
-    offset[1] = 45.6;
-    offset[2] = -78.9;
+    SetGrid(image, spacing, origin, rotated);
+    return image;
+  }
 
-    auto transform = mitk::AffineTransform3D::New();
-    transform->SetMatrix(matrix);
-    transform->SetOffset(offset);
-    image->GetGeometry()->SetIndexToWorldTransform(transform);
+  /** A CT slice grid as dcmqi's ct-3slice series has it. Its spacing and
+   *  origin have no exact single-precision representation. */
+  mitk::Image::Pointer BuildLargeCTImage()
+  {
+    mitk::Vector3D spacing;
+    spacing[0] = 0.810547;
+    spacing[1] = 0.810547;
+    spacing[2] = 1.0;
+
+    mitk::Point3D origin;
+    origin[0] = -235.2;
+    origin[1] = -226.8;
+    origin[2] = -128.69;
+
+    return BuildEmptyImage({ 512u, 512u, 3u }, spacing, origin, false);
+  }
+
+  /** An abdominal CT with thin slices far up the table. */
+  mitk::Image::Pointer BuildFarOriginImage(bool rotated)
+  {
+    mitk::Vector3D spacing;
+    spacing[0] = 0.90074609375;
+    spacing[1] = 0.90074609375;
+    spacing[2] = 0.4;
+
+    mitk::Point3D origin;
+    origin[0] = -231.521627;
+    origin[1] = -391.140627;
+    origin[2] = 1513.003;
+
+    return BuildEmptyImage({ 8u, 8u, 8u }, spacing, origin, rotated);
+  }
+
+  /** A one-step image whose time geometry is arbitrary, as for an image read from a file that recorded its time points. */
+  mitk::Image::Pointer BuildArbitraryTimeImage()
+  {
+    auto image = BuildImage(false);
+
+    auto timeGeometry = mitk::ArbitraryTimeGeometry::New();
+    timeGeometry->AppendNewTimeStepClone(image->GetGeometry(), 0.0, 1.0);
+    image->SetTimeGeometry(timeGeometry);
 
     return image;
   }
@@ -94,6 +177,53 @@ namespace
 
     return points;
   }
+
+  /** The text lines of a NRRD header; the attached data starts after the first empty line. */
+  std::vector<std::string> ReadNRRDHeader(const fs::path& path)
+  {
+    std::ifstream file(path, std::ios::binary);
+    std::vector<std::string> lines;
+
+    for (std::string line; std::getline(file, line) && !line.empty();)
+      lines.push_back(line);
+
+    return lines;
+  }
+
+  ITKImage::Pointer ReadImageInformation(const fs::path& path, itk::MetaDataDictionary* dictionary = nullptr)
+  {
+    auto reader = itk::ImageFileReader<ITKImage>::New();
+    reader->SetFileName(path.string());
+    reader->UpdateOutputInformation();
+
+    if (nullptr != dictionary)
+      *dictionary = reader->GetImageIO()->GetMetaDataDictionary();
+
+    ITKImage::Pointer image = reader->GetOutput();
+    image->DisconnectPipeline();
+    return image;
+  }
+
+  void AssertGridEquals(const std::string& what, const mitk::BaseGeometry* expected, const ITKImage* actual)
+  {
+    constexpr double Tolerance = 1e-9;
+
+    const auto& matrix = expected->GetIndexToWorldTransform()->GetMatrix();
+    const auto spacing = expected->GetSpacing();
+    const auto origin = expected->GetOrigin();
+
+    for (unsigned int d = 0; d < 3; ++d)
+    {
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE(what + ": origin", origin[d], actual->GetOrigin()[d], Tolerance);
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE(what + ": spacing", spacing[d], actual->GetSpacing()[d], Tolerance);
+    }
+
+    for (unsigned int r = 0; r < 3; ++r)
+    {
+      for (unsigned int c = 0; c < 3; ++c)
+        CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE(what + ": direction", matrix(r, c) / spacing[c], actual->GetDirection()(r, c), Tolerance);
+    }
+  }
 }
 
 /** World coordinates reach the backend as (z,y,x) indices of the file it reads, and come back unchanged. */
@@ -105,9 +235,15 @@ class mitkLongiTrackScanFileTestSuite : public mitk::TestFixture
   MITK_TEST(IndicesMatchAPlainITKRead_IdentityDirection);
   MITK_TEST(IndicesMatchAPlainITKRead_RotatedDirection);
   MITK_TEST(ShapeIsZYX);
+  MITK_TEST(FileGridEqualsScanGeometry_Rotated);
+  MITK_TEST(FileGridEqualsScanGeometry_LargeCTGrid);
+  MITK_TEST(FileGridEqualsScanGeometry_FarOrigin);
   MITK_TEST(GridCheckAcceptsTheImageAndRejectsAShiftedGrid);
-  MITK_TEST(GridCheckAcceptsTheFileRoundingOfALargeImage);
-  MITK_TEST(GridCheckAcceptsTheFileRoundingOfAFarOrigin);
+  MITK_TEST(GridCheckRejectsAnotherExtent);
+  MITK_TEST(GridCheckRejectsASinglePrecisionGrid);
+  MITK_TEST(GridCheckAcceptsASegmentationReopenedFromNRRD);
+  MITK_TEST(FileCarriesNoMetadata);
+  MITK_TEST(FileIsGzipEncoded);
   MITK_TEST(FileIsRemovedWithTheObject);
   MITK_TEST(RejectsImagesThatAreNot3DWithOneTimeStep);
   CPPUNIT_TEST_SUITE_END();
@@ -131,7 +267,6 @@ class mitkLongiTrackScanFileTestSuite : public mitk::TestFixture
     const auto image = BuildImage(rotated);
     const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
 
-    using ITKImage = itk::Image<short, 3>;
     auto reader = itk::ImageFileReader<ITKImage>::New();
     reader->SetFileName(scan.GetPath().string());
     reader->Update();
@@ -149,6 +284,34 @@ class mitkLongiTrackScanFileTestSuite : public mitk::TestFixture
       // The backend's array is the ITK image's buffer seen as (z,y,x).
       for (unsigned int d = 0; d < 3; ++d)
         CPPUNIT_ASSERT_DOUBLES_EQUAL(expected[d], actual[2 - d], 1e-4);
+    }
+  }
+
+  /** The backend reads the file's grid, MITK converts with the scan's geometry, and masks land on the image's grid: all three must agree. */
+  void CheckFileGrid(const mitk::Image* image)
+  {
+    const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
+    const auto file = ReadImageInformation(scan.GetPath());
+
+    AssertGridEquals("file vs. image", image->GetGeometry(), file);
+    AssertGridEquals("file vs. scan geometry", scan.GetGeometry(), file);
+    CPPUNIT_ASSERT_NO_THROW(scan.CheckGrid(*image->GetGeometry()));
+  }
+
+  void CheckNoMetadata(const mitk::Image* image)
+  {
+    const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
+
+    for (const auto& line : ReadNRRDHeader(scan.GetPath()))
+      CPPUNIT_ASSERT_MESSAGE("no key/value line in the header: " + line, std::string::npos == line.find(":="));
+
+    itk::MetaDataDictionary dictionary;
+    ReadImageInformation(scan.GetPath(), &dictionary);
+
+    for (const auto& key : dictionary.GetKeys())
+    {
+      const bool readerKey = 0 == key.rfind("ITK_", 0) || 0 == key.rfind("NRRD_", 0);
+      CPPUNIT_ASSERT_MESSAGE("only the reader's own keys: " + key, readerKey);
     }
   }
 
@@ -176,6 +339,10 @@ public:
     CPPUNIT_ASSERT(expected == scan.GetShape());
   }
 
+  void FileGridEqualsScanGeometry_Rotated() { this->CheckFileGrid(BuildImage(true)); }
+  void FileGridEqualsScanGeometry_LargeCTGrid() { this->CheckFileGrid(BuildLargeCTImage()); }
+  void FileGridEqualsScanGeometry_FarOrigin() { this->CheckFileGrid(BuildFarOriginImage(false)); }
+
   void GridCheckAcceptsTheImageAndRejectsAShiftedGrid()
   {
     const auto image = BuildImage(true);
@@ -190,69 +357,73 @@ public:
     CPPUNIT_ASSERT_THROW(scan.CheckGrid(*shifted), mitk::LongiTrack::GridMismatchException);
   }
 
-  /** A CT slice grid as dcmqi's ct-3slice series has it: NIfTI keeps the
-   *  spacing in single precision, which shifts the far end of 512 voxels by
-   *  a few nanometres. */
-  void GridCheckAcceptsTheFileRoundingOfALargeImage()
+  void GridCheckRejectsAnotherExtent()
   {
-    auto image = mitk::Image::New();
-    unsigned int dim[3] = { 512u, 512u, 3u };
-    image->Initialize(mitk::MakeScalarPixelType<short>(), 3, dim);
-
-    {
-      mitk::ImageWriteAccessor accessor(image);
-      std::fill_n(static_cast<short*>(accessor.GetData()), 512 * 512 * 3, short(0));
-    }
-
-    mitk::Vector3D spacing;
-    spacing[0] = 0.810547;
-    spacing[1] = 0.810547;
-    spacing[2] = 1.0;
-    image->GetGeometry()->SetSpacing(spacing);
-
-    mitk::Point3D origin;
-    origin[0] = -235.2;
-    origin[1] = -226.8;
-    origin[2] = -128.69;
-    image->GetGeometry()->SetOrigin(origin);
-
+    const auto image = BuildFarOriginImage(false);
     const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
-    CPPUNIT_ASSERT_NO_THROW(scan.CheckGrid(*image->GetGeometry()));
-  }
-
-  /** An abdominal CT with thin slices far up the table: NIfTI keeps the
-   *  origin's 1513.003 mm as 1513.0030518 mm, 1.3e-4 of a 0.4 mm slice. */
-  void GridCheckAcceptsTheFileRoundingOfAFarOrigin()
-  {
-    auto image = mitk::Image::New();
-    unsigned int dim[3] = { 8u, 8u, 8u };
-    image->Initialize(mitk::MakeScalarPixelType<int>(), 3, dim);
-
-    {
-      mitk::ImageWriteAccessor accessor(image);
-      std::fill_n(static_cast<int*>(accessor.GetData()), 8 * 8 * 8, 0);
-    }
-
-    mitk::Vector3D spacing;
-    spacing[0] = 0.90074609375;
-    spacing[1] = 0.90074609375;
-    spacing[2] = 0.4;
-    image->GetGeometry()->SetSpacing(spacing);
-
-    mitk::Point3D origin;
-    origin[0] = -231.521627;
-    origin[1] = -391.140627;
-    origin[2] = 1513.003;
-    image->GetGeometry()->SetOrigin(origin);
-
-    const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
-    CPPUNIT_ASSERT_NO_THROW(scan.CheckGrid(*image->GetGeometry()));
 
     auto otherExtent = image->GetGeometry()->Clone();
     auto bounds = otherExtent->GetBounds();
     bounds[5] += 1.0;
     otherExtent->SetBounds(bounds);
-    CPPUNIT_ASSERT_THROW_MESSAGE("a grid with another extent is no match", scan.CheckGrid(*otherExtent), mitk::LongiTrack::GridMismatchException);
+    CPPUNIT_ASSERT_THROW(scan.CheckGrid(*otherExtent), mitk::LongiTrack::GridMismatchException);
+  }
+
+  /** The grid a single-precision format such as NIfTI keeps. Over 512
+   *  voxels, the rounded spacing moves the far end by 3e-6 mm. */
+  void GridCheckRejectsASinglePrecisionGrid()
+  {
+    const auto image = BuildLargeCTImage();
+    const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
+
+    auto rounded = image->GetGeometry()->Clone();
+
+    auto spacing = rounded->GetSpacing();
+    auto origin = rounded->GetOrigin();
+    for (unsigned int d = 0; d < 3; ++d)
+    {
+      spacing[d] = static_cast<float>(spacing[d]);
+      origin[d] = static_cast<float>(origin[d]);
+    }
+
+    rounded->SetSpacing(spacing);
+    rounded->SetOrigin(origin);
+    CPPUNIT_ASSERT_THROW(scan.CheckGrid(*rounded), mitk::LongiTrack::GridMismatchException);
+  }
+
+  /** A case reopens its timepoint images and their segmentations from files. */
+  void GridCheckAcceptsASegmentationReopenedFromNRRD()
+  {
+    const auto imagePath = m_TempPath + "/image.nrrd";
+    mitk::IOUtil::Save(BuildFarOriginImage(true), imagePath);
+    const auto image = mitk::IOUtil::Load<mitk::Image>(imagePath);
+
+    auto segmentation = mitk::MultiLabelSegmentation::New();
+    segmentation->Initialize(image);
+
+    const auto segmentationPath = m_TempPath + "/segmentation.nrrd";
+    mitk::IOUtil::Save(segmentation, segmentationPath);
+    const auto reopened = mitk::IOUtil::Load<mitk::MultiLabelSegmentation>(segmentationPath);
+
+    const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
+    CPPUNIT_ASSERT_NO_THROW(scan.CheckGrid(*reopened->GetGeometry()));
+  }
+
+  void FileCarriesNoMetadata()
+  {
+    this->CheckNoMetadata(BuildImage(true));
+
+    const auto image = BuildArbitraryTimeImage();
+    CPPUNIT_ASSERT_EQUAL(1u, image->GetTimeSteps());
+    CPPUNIT_ASSERT(nullptr != dynamic_cast<const mitk::ArbitraryTimeGeometry*>(image->GetTimeGeometry()));
+    this->CheckNoMetadata(image);
+  }
+
+  void FileIsGzipEncoded()
+  {
+    const mitk::LongiTrack::ScanFile scan(BuildImage(false), m_TempPath);
+    const auto header = ReadNRRDHeader(scan.GetPath());
+    CPPUNIT_ASSERT(std::find(header.begin(), header.end(), "encoding: gzip") != header.end());
   }
 
   void FileIsRemovedWithTheObject()
@@ -262,8 +433,7 @@ public:
       const mitk::LongiTrack::ScanFile scan(BuildImage(false), m_TempPath);
       path = scan.GetPath();
       CPPUNIT_ASSERT(fs::exists(path));
-      CPPUNIT_ASSERT_EQUAL(std::string(mitk::LongiTrack::ScanFileExtension),
-        path.filename().string().substr(path.filename().string().size() - 7));
+      CPPUNIT_ASSERT_EQUAL(std::string(mitk::LongiTrack::ScanFileExtension), path.extension().string());
     }
     CPPUNIT_ASSERT(!fs::exists(path));
   }

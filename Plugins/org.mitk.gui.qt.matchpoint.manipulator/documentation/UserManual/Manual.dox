@@ -49,7 +49,7 @@ switch to the visual inspection mode and will be fitted once to the field of vie
 (13) <b>New registration name</b>: You may choose to give the resulting registration a special name.\n\n
 
 (14) <b>Auto mapping/refinement</b>: Convenience options that are applied when the registration is confirmed:\n
-- <b>Generate + store mapped result</b>: maps the moving image with the confirmed registration and stores the resulting image in the data storage.
+- <b>Generate + store mapped result</b>: maps the moving image with the confirmed registration and stores the resulting image in the data storage. The mapping runs in the background; a progress notification shows it until the result is stored.
 - <b>Refine geometry + store result</b>: stores a copy of the moving image whose geometry is updated by the confirmed registration. The image data is not resampled, only the spatial geometry is composed with the transform. Only effective when the resulting registration is affine (always the case in this view, where the manipulator produces a rigid Euler transform); otherwise an error is reported on confirmation.\n\n
 
 (15) <b>Confirm registration</b>: You may confirm the determined registration and store it in the data storage with the given name. The manipulation session will be automatically closed.\n\n

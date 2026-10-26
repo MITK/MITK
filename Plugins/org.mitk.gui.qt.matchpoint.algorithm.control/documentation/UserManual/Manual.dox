@@ -32,7 +32,8 @@ At this point, it has no effect if you change the selection in the browser. The 
 In this tab you can specify a name for the registration job (this will determine the names of the result nodes in the Data Manager View and the data selection widgets).\n
 You can also choose to "store registration" (which is normally the goal of the whole process, because this is the very result of the algorithm ;).\n
 Additionally you can choose "Generate + store mapped result". This is a convenience feature which often saves you the time to use the mapper plugin afterwards. It will do the same like using the mapper plugin with the moving and target image, setting padding value "0" and using "linear interpolation". If you need other settings, skip the convenience generation and use the MatchPoint mapper plugin directly.\n
-"Start" will trigger the registration process. Some algorithms can be stopped while processing takes place. In those cases, there is a "Stop" button enabled, as soon as the registration process starts.
+"Start" will trigger the registration process. Some algorithms can be stopped while processing takes place. In those cases, there is a "Stop" button enabled, as soon as the registration process starts.\n
+While the registration runs, a progress notification shows it. For algorithms that can be stopped, the notification offers to cancel the run, which acts like "Stop": the run ends without a registration. If "Generate + store mapped result" is chosen, the mapping that follows shows a notification of its own; it cannot be cancelled.
 
 \subsection MAP_RUN_Usage_settings Settings tab
 \imageMacro{map_control_step3_settings.png, "Details of the settings tab.", 5}

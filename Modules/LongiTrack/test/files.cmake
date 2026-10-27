@@ -4,6 +4,7 @@ set(H_FILES
 )
 
 set(MODULE_TESTS
+  mitkLockFileTest.cpp
   mitkLongiTrackCaseTest.cpp
   mitkLongiTrackExplorationTest.cpp
   mitkLongiTrackLesionEntryTest.cpp

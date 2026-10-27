@@ -3,6 +3,7 @@ set(H_FILES
 )
 
 set(CPP_FILES
+  mitkLockFile.cpp
   mitkLongiTrackBackend.cpp
   mitkLongiTrackCase.cpp
   mitkLongiTrackDisplay.cpp

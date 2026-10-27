@@ -17,6 +17,8 @@ found in the LICENSE file.
 #include <mitkIOUtil.h>
 #include <mitkImageWriteAccessor.h>
 #include <mitkLabelSetImage.h>
+#include <mitkLocaleSwitch.h>
+#include <mitkLog.h>
 
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
@@ -28,8 +30,12 @@ found in the LICENSE file.
 #include <vnl/vnl_math.h>
 
 #include <algorithm>
+#include <clocale>
 #include <cmath>
 #include <fstream>
+#include <memory>
+#include <optional>
+#include <thread>
 
 namespace
 {
@@ -224,6 +230,18 @@ namespace
         CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE(what + ": direction", matrix(r, c) / spacing[c], actual->GetDirection()(r, c), Tolerance);
     }
   }
+
+  /** Makes a decimal-comma locale the process's, under any of its usual names; returns the name that worked. */
+  std::optional<std::string> SetCommaLocale()
+  {
+    for (const char* name : { "de_DE.UTF-8", "de_DE.utf8", "de_DE", "de-DE", "German" })
+    {
+      if (nullptr != std::setlocale(LC_ALL, name) && std::string(",") == std::localeconv()->decimal_point)
+        return name;
+    }
+
+    return std::nullopt;
+  }
 }
 
 /** World coordinates reach the backend as (z,y,x) indices of the file it reads, and come back unchanged. */
@@ -238,6 +256,7 @@ class mitkLongiTrackScanFileTestSuite : public mitk::TestFixture
   MITK_TEST(FileGridEqualsScanGeometry_Rotated);
   MITK_TEST(FileGridEqualsScanGeometry_LargeCTGrid);
   MITK_TEST(FileGridEqualsScanGeometry_FarOrigin);
+  MITK_TEST(HeaderNumbersIgnoreTheProcessLocale);
   MITK_TEST(GridCheckAcceptsTheImageAndRejectsAShiftedGrid);
   MITK_TEST(GridCheckRejectsAnotherExtent);
   MITK_TEST(GridCheckRejectsASinglePrecisionGrid);
@@ -249,6 +268,15 @@ class mitkLongiTrackScanFileTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE_END();
 
   std::string m_TempPath;
+  std::optional<std::string> m_SavedLocale;
+
+  void RestoreLocale()
+  {
+    if (m_SavedLocale.has_value())
+      std::setlocale(LC_ALL, m_SavedLocale->c_str());
+
+    m_SavedLocale.reset();
+  }
 
   void CheckRoundTrip(bool rotated)
   {
@@ -323,6 +351,8 @@ public:
 
   void tearDown() override
   {
+    this->RestoreLocale();
+
     if (!m_TempPath.empty())
       itksys::SystemTools::RemoveADirectory(m_TempPath);
   }
@@ -342,6 +372,50 @@ public:
   void FileGridEqualsScanGeometry_Rotated() { this->CheckFileGrid(BuildImage(true)); }
   void FileGridEqualsScanGeometry_LargeCTGrid() { this->CheckFileGrid(BuildLargeCTImage()); }
   void FileGridEqualsScanGeometry_FarOrigin() { this->CheckFileGrid(BuildFarOriginImage(false)); }
+
+  /** Scan files are written next to other threads' file IO, which may switch
+   *  the process locale at any moment; the file's numbers must not follow it. */
+  void HeaderNumbersIgnoreTheProcessLocale()
+  {
+    m_SavedLocale = std::setlocale(LC_ALL, nullptr);
+
+    const auto commaLocale = SetCommaLocale();
+    if (!commaLocale.has_value())
+    {
+#ifdef _WIN32
+      CPPUNIT_FAIL("No decimal-comma locale was found, although de-DE ships with Windows.");
+#else
+      MITK_INFO << "No decimal-comma locale was found, so the scan file was not checked against one.";
+      return;
+#endif
+    }
+
+    MITK_INFO << "Writing a scan file while the process locale is " << *commaLocale;
+
+    const auto image = BuildImage(true);
+    std::unique_ptr<mitk::LongiTrack::ScanFile> scan;
+    std::string error;
+
+    std::thread writer([&]()
+      {
+        try
+        {
+          scan = std::make_unique<mitk::LongiTrack::ScanFile>(image, m_TempPath);
+        }
+        catch (const std::exception& e)
+        {
+          error = e.what();
+        }
+      });
+    writer.join();
+
+    this->RestoreLocale();
+    CPPUNIT_ASSERT_MESSAGE(error, error.empty());
+
+    // ITK's reader parses with the process locale.
+    mitk::LocaleSwitch localeSwitch("C");
+    AssertGridEquals("file vs. image", image->GetGeometry(), ReadImageInformation(scan->GetPath()));
+  }
 
   void GridCheckAcceptsTheImageAndRejectsAShiftedGrid()
   {

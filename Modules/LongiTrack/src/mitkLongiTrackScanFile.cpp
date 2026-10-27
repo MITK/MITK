@@ -17,10 +17,76 @@ found in the LICENSE file.
 #include <mitkIOUtil.h>
 #include <mitkImageReadAccessor.h>
 #include <mitkItkImageIO.h>
-#include <mitkLocaleSwitch.h>
 #include <mitkNodePredicateGeometry.h>
 
 #include <itkNrrdImageIO.h>
+
+#include <clocale>
+#include <string>
+
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
+
+namespace
+{
+  // Not mitk::LocaleSwitch: that switches the whole process, and scan files
+  // are written next to threads that read and write other files under
+  // switches of their own. Two overlapping process-wide switches can
+  // restore the user's locale in the middle of the other's header.
+  class ThreadCLocale
+  {
+  public:
+    ThreadCLocale();
+    ~ThreadCLocale();
+
+    ThreadCLocale(const ThreadCLocale&) = delete;
+    ThreadCLocale& operator=(const ThreadCLocale&) = delete;
+
+  private:
+#ifdef _WIN32
+    int m_PreviousMode;
+    std::string m_PreviousLocale;
+#else
+    locale_t m_Locale;
+    locale_t m_Previous;
+#endif
+  };
+
+#ifdef _WIN32
+  ThreadCLocale::ThreadCLocale()
+    : m_PreviousMode(_configthreadlocale(_ENABLE_PER_THREAD_LOCALE))
+  {
+    if (-1 == m_PreviousMode)
+      mitkThrowException(mitk::Exception) << "The thread cannot get a locale of its own.";
+
+    // With per-thread locales on, setlocale() changes this thread only.
+    m_PreviousLocale = setlocale(LC_ALL, nullptr);
+    setlocale(LC_ALL, "C");
+  }
+
+  ThreadCLocale::~ThreadCLocale()
+  {
+    setlocale(LC_ALL, m_PreviousLocale.c_str());
+    _configthreadlocale(m_PreviousMode);
+  }
+#else
+  ThreadCLocale::ThreadCLocale()
+    : m_Locale(newlocale(LC_ALL_MASK, "C", static_cast<locale_t>(0)))
+  {
+    if (static_cast<locale_t>(0) == m_Locale)
+      mitkThrowException(mitk::Exception) << "The C locale cannot be created.";
+
+    m_Previous = uselocale(m_Locale);
+  }
+
+  ThreadCLocale::~ThreadCLocale()
+  {
+    uselocale(m_Previous);
+    freelocale(m_Locale);
+  }
+#endif
+}
 
 mitk::LongiTrack::ScanFile::ScanFile(const Image* image, const fs::path& directory)
 {
@@ -47,7 +113,7 @@ mitk::LongiTrack::ScanFile::ScanFile(const Image* image, const fs::path& directo
   try
   {
     ImageReadAccessor accessor(image);
-    LocaleSwitch localeSwitch("C");
+    ThreadCLocale cLocale;
     io->Write(accessor.GetData());
   }
   catch (const std::exception& e)

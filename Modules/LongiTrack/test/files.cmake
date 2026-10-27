@@ -14,6 +14,7 @@ set(MODULE_TESTS
   mitkLongiTrackPersistenceTest.cpp
   mitkLongiTrackQualityTest.cpp
   mitkLongiTrackScanFileTest.cpp
+  mitkLongiTrackScanFolderSweepTest.cpp
   mitkLongiTrackSessionTest.cpp
   mitkLongiTrackVolumesTest.cpp
 )

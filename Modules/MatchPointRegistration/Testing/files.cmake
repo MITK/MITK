@@ -18,3 +18,7 @@ SET(MODULE_TESTS
   mitkMAPRegistrationWrapperIOTest.cpp
   mitkRegistrationRelationsSceneTest.cpp
 )
+
+SET(MODULE_RENDERING_TESTS
+  mitkRegistrationWrapperMapper3DTest.cpp
+)

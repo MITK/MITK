@@ -38,9 +38,9 @@ namespace
   }
 
   template <typename TProperty>
-  typename TProperty::ValueType GetPropertyValueAs(const mitk::BaseProperty::Pointer &property)
+  typename TProperty::ValueType GetPropertyValueAs(const mitk::BaseProperty &property)
   {
-    return dynamic_cast<const TProperty &>(*property).GetValue();
+    return dynamic_cast<const TProperty &>(property).GetValue();
   }
 
   template <typename TProperty, typename TValue>
@@ -266,19 +266,19 @@ QVariant QmitkMAPAlgorithmModel::GetPropertyValue(const map::algorithm::MetaProp
   switch (*type)
   {
     case ParameterType::Bool:
-      return QVariant(GetPropertyValueAs<mitk::BoolProperty>(value));
+      return QVariant(GetPropertyValueAs<mitk::BoolProperty>(*value));
     case ParameterType::Int:
-      return QVariant(GetPropertyValueAs<mitk::IntProperty>(value));
+      return QVariant(GetPropertyValueAs<mitk::IntProperty>(*value));
     case ParameterType::UnsignedInt:
-      return QVariant(GetPropertyValueAs<mitk::UIntProperty>(value));
+      return QVariant(GetPropertyValueAs<mitk::UIntProperty>(*value));
     case ParameterType::Long:
-      return QVariant(qlonglong(GetPropertyValueAs<mitk::IntProperty>(value)));
+      return QVariant(qlonglong(GetPropertyValueAs<mitk::IntProperty>(*value)));
     case ParameterType::UnsignedLong:
-      return QVariant(qulonglong(GetPropertyValueAs<mitk::UIntProperty>(value)));
+      return QVariant(qulonglong(GetPropertyValueAs<mitk::UIntProperty>(*value)));
     case ParameterType::Float:
-      return QVariant(GetPropertyValueAs<mitk::FloatProperty>(value));
+      return QVariant(GetPropertyValueAs<mitk::FloatProperty>(*value));
     case ParameterType::Double:
-      return QVariant(GetPropertyValueAs<mitk::DoubleProperty>(value));
+      return QVariant(GetPropertyValueAs<mitk::DoubleProperty>(*value));
     case ParameterType::String:
       return QVariant(QString::fromStdString(value->GetValueAsString()));
     default:

@@ -1,0 +1,86 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#include <mitkMAPRegistrationWrapper.h>
+#include <mitkRegVisHelper.h>
+#include <mitkRegistrationWrapperMapper3D.h>
+#include <mitkRenderingTestHelper.h>
+#include <mitkRigidRegistrationHelper.h>
+#include <mitkTestFixture.h>
+#include <mitkTestingMacros.h>
+
+#include <vtkPolyData.h>
+
+#include <cmath>
+
+class mitkRegistrationWrapperMapper3DTestSuite : public mitk::TestFixture
+{
+  CPPUNIT_TEST_SUITE(mitkRegistrationWrapperMapper3DTestSuite);
+  MITK_TEST(InPlaceTransformChange_RegeneratesGrid);
+  CPPUNIT_TEST_SUITE_END();
+
+public:
+  void InPlaceTransformChange_RegeneratesGrid()
+  {
+    auto wrapper = mitk::MAPRegistrationWrapper::New(
+      mitk::RigidRegistrationHelper::GenerateRigidRegistration(mitk::RigidTransformParameters()));
+
+    auto node = mitk::DataNode::New();
+    node->SetData(wrapper);
+    mitk::InitializeRegVisProperties(node);
+
+    // As the visualizer view does: the registration's geometry is the drawn grid. Without
+    // it the registration has no time step, and no mapper draws it.
+    mitk::Geometry3D::Pointer grid;
+    unsigned int gridFrequency = 0;
+    mitk::GetGridGeometryFromNode(node, grid, gridFrequency);
+    wrapper->SetGeometry(grid);
+
+    mitk::RenderingTestHelper renderingHelper(300, 300);
+    renderingHelper.AddNodeToStorage(node);
+    renderingHelper.SetMapperIDToRender3D();
+
+    auto* mapper = dynamic_cast<mitk::MITKRegistrationWrapperMapper3D*>(node->GetMapper(mitk::BaseRenderer::Standard3D));
+    CPPUNIT_ASSERT(nullptr != mapper);
+
+    renderingHelper.Render();
+
+    auto* renderer = mitk::BaseRenderer::GetInstance(renderingHelper.GetVtkRenderWindow());
+    auto* storage = mapper->m_LSH.GetLocalStorage(renderer);
+    CPPUNIT_ASSERT(nullptr != storage->m_DeformedGridData);
+    CPPUNIT_ASSERT(storage->m_DeformedGridData->GetNumberOfPoints() > 0);
+
+    double before[3];
+    storage->m_DeformedGridData->GetPoint(0, before);
+
+    mitk::RigidTransformParameters moved;
+    mitk::FillVector3D(moved.m_Translation, 10.0, 0.0, 0.0);
+    mitk::RigidRegistrationHelper::ReplaceTransform(*wrapper, moved, "org.mitk::manual_registration");
+
+    renderingHelper.Render();
+
+    CPPUNIT_ASSERT(nullptr != storage->m_DeformedGridData);
+    CPPUNIT_ASSERT(storage->m_DeformedGridData->GetNumberOfPoints() > 0);
+
+    double after[3];
+    storage->m_DeformedGridData->GetPoint(0, after);
+
+    const double distance = std::sqrt(
+      (after[0] - before[0]) * (after[0] - before[0]) +
+      (after[1] - before[1]) * (after[1] - before[1]) +
+      (after[2] - before[2]) * (after[2] - before[2]));
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The grid shows the transform before the change", 10.0, distance, 1e-6);
+  }
+};
+
+MITK_TEST_SUITE_REGISTRATION(mitkRegistrationWrapperMapper3D)

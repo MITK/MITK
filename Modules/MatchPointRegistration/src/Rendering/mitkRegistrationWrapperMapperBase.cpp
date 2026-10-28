@@ -95,7 +95,9 @@ void mitk::MITKRegistrationWrapperMapperBase::GenerateDataForRenderer( mitk::Bas
         //////////////////////////////////////////////////////////////////////////
         //1. Check the FOV and presentation styles
         bool outdatedFOV = mitk::GridIsOutdated(node,localStorage->m_LastUpdateTime);
-        if (outdatedFOV ||isGridActiveOutdated || isGlyphActiveOutdated || isPointsActiveOutdated ||  outdatedRendererGeometry)
+        //an in-place change of the transform modifies only the registration, no property of the node
+        bool outdatedRegistration = localStorage->m_LastUpdateTime < regWrapper->GetMTime();
+        if (outdatedFOV ||isGridActiveOutdated || isGlyphActiveOutdated || isPointsActiveOutdated ||  outdatedRendererGeometry || outdatedRegistration)
           {  // we need to generate the grids/presentation again
             const map::core::RegistrationKernelBase<3,3>* regKernel= mitk::GetRelevantRegKernelOfNode(node);
 

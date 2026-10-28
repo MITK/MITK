@@ -971,8 +971,24 @@ namespace
       return;
     }
 
-    // The writer tags the registration with the algorithm UID only if the algorithm did not.
-    const auto algorithm = DescribeAlgorithm(GetAlgorithmUID(*run.m_Result).value_or(run.m_AlgorithmUID));
+    // The run can outlive the algorithm catalogue: the application stops the plugins before it waits for the thread pool.
+    nlohmann::json algorithm;
+    try
+    {
+      // The writer tags the registration with the algorithm UID only if the algorithm did not.
+      algorithm = DescribeAlgorithm(GetAlgorithmUID(*run.m_Result).value_or(run.m_AlgorithmUID));
+    }
+    catch (const mitk::Exception& e)
+    {
+      restJob.Fail(e.GetDescription());
+      return;
+    }
+    catch (const std::exception& e)
+    {
+      restJob.Fail(e.what());
+      return;
+    }
+
     const auto stopCondition = job.GetStopCondition();
     std::string error;
 
@@ -1194,7 +1210,8 @@ namespace
     }
     catch (const mitk::NoDataAtTimePointException& e)
     {
-      Throw("NO_DATA_AT_TIME_POINT", "Unprocessable Entity", e.GetDescription(), 422, path);
+      Throw("NO_DATA_AT_TIME_POINT", "Unprocessable Entity",
+        std::string(e.GetDescription()) + " Select its time step with moving_time_step or target_time_step, or give timepoint_ms.", 422, path);
     }
 
     // Registering data onto itself gives nothing, and the helpers cannot access one image twice at once.

@@ -32,6 +32,7 @@ class mitkRegistrationTimeSelectionTestSuite : public mitk::TestFixture
   MITK_TEST(TimePointWithBothSteps_Ambiguous);
   MITK_TEST(ExplicitStep_OutOfRange);
   MITK_TEST(NoDataAtTimePoint);
+  MITK_TEST(PointSet_NoDataAfterItsTimeStep);
   MITK_TEST(MaskStep_CoversStartOfImageStep);
   MITK_TEST(MaskStep_StaticImageUsesTimePoint);
   MITK_TEST(MaskStep_StaticMask);
@@ -150,6 +151,19 @@ public:
                          mitk::NoDataAtTimePointException);
     CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*m_Static, *m_Dynamic, std::nullopt, std::nullopt, std::nullopt, -1.0),
                          mitk::NoDataAtTimePointException);
+  }
+
+  void PointSet_NoDataAfterItsTimeStep()
+  {
+    // Point sets get time steps of 1 ms from 0 ms, as the views show them, so a point set with one time step has no
+    // data at later time points.
+    auto pointSet = mitk::PointSet::New();
+    pointSet->InsertPoint(0, MakePoint(1.0));
+
+    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*pointSet, *m_Static, std::nullopt, std::nullopt, std::nullopt, 150.0),
+                         mitk::NoDataAtTimePointException);
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0),
+                         mitk::SelectRegistrationTimeSteps(*pointSet, *m_Static, 0, std::nullopt, std::nullopt, 150.0).m_Moving);
   }
 
   void MaskStep_CoversStartOfImageStep()

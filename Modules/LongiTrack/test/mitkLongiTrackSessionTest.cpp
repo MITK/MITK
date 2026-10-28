@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "mitkLongiTrackLogCapture.h"
 #include "mitkLongiTrackStubBackend.h"
 
 #include <mitkLongiTrackSession.h>
@@ -112,9 +113,16 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   MITK_TEST(AMaskEditedDuringSegmentIsKept);
   MITK_TEST(APointMovedDuringSegmentDiscardsTheResult);
   MITK_TEST(DataOfAnotherKindClosesTheSession);
+  MITK_TEST(ChangedImageGetsANewScanFile);
+  MITK_TEST(WritingAheadNeverMakesTheSessionBusy);
+  MITK_TEST(SessionEndRemovesItsFolder);
+  MITK_TEST(WritesEveryTimepointAheadWithoutACall);
+  MITK_TEST(AnAppendedTimepointIsWrittenAheadAfterTheRest);
+  MITK_TEST(ACancelBeforeTheBackendEndsTheCall);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
+  std::unique_ptr<mitk::LongiTrack::Test::LogCapture> m_Log;
   mitk::StandaloneDataStorage::Pointer m_Storage;
   std::vector<mitk::DataNode::Pointer> m_ImageNodes;
   std::shared_ptr<StubBackend> m_Backend;
@@ -123,6 +131,31 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   Case* GetCase() const
   {
     return m_Session->GetCase();
+  }
+
+  /** Waits until as many files were written ahead. False, with a log line, if
+   *  the real temp drive lacks the room, so that writing ahead is off. */
+  bool WaitForFilesWrittenAhead(std::size_t count)
+  {
+    const auto contains = [](const std::vector<std::string>& lines, const std::string& text)
+      {
+        return static_cast<std::size_t>(std::count_if(lines.begin(), lines.end(),
+          [&text](const std::string& line) { return std::string::npos != line.find(text); }));
+      };
+
+    CPPUNIT_ASSERT(m_Log->WaitUntil([&](const std::vector<std::string>& lines)
+      {
+        return contains(lines, "(ahead)") >= count || contains(lines, "not writing ahead") > 0;
+      }));
+
+    const auto refusal = m_Log->Get("not writing ahead");
+    if (!refusal.empty())
+    {
+      MITK_INFO << "Writing ahead was not checked: " << refusal.front();
+      return false;
+    }
+
+    return true;
   }
 
   mitk::LongiTrack::LesionUID PromptProposeAccept(std::size_t pair, const mitk::Point3D& point)
@@ -140,6 +173,9 @@ public:
     int argc = 0;
     m_App = new QCoreApplication(argc, nullptr);
 
+    // Before the session, whose thread logs from its first job on.
+    m_Log = std::make_unique<mitk::LongiTrack::Test::LogCapture>();
+
     m_Storage = mitk::StandaloneDataStorage::New();
     m_ImageNodes = { AddImage(m_Storage, "TP A", 0.0), AddImage(m_Storage, "TP B", 10.0), AddImage(m_Storage, "TP C", 20.0) };
     m_Session = std::make_unique<Session>(Case::Create(m_Storage, { m_ImageNodes[0], m_ImageNodes[1], m_ImageNodes[2] }, "patient"));
@@ -150,6 +186,7 @@ public:
   void tearDown() override
   {
     m_Session.reset();
+    m_Log.reset();
     m_Backend.reset();
     m_ImageNodes.clear();
     m_Storage = nullptr;
@@ -393,13 +430,17 @@ public:
     const auto pair0Scans = m_Backend->GetCalls("PrepareScans").front().Scans;
 
     m_Session->SetActivePair(1);
-    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    CPPUNIT_ASSERT_MESSAGE("the release makes nothing busy", !m_Session->IsBusy());
+    CPPUNIT_ASSERT(m_Backend->WaitForCall("ReleaseScan"));
 
     const auto releases = m_Backend->GetCalls("ReleaseScan");
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), releases.size());
     CPPUNIT_ASSERT_MESSAGE("the first timepoint leaves the pair", pair0Scans[0] == releases.front().Scans.front());
 
+    // A call runs after any release the switch queued.
     m_Session->SetActivePair(1);
+    this->GetCase()->Prompt(1, MakePoint(4, 5, 13));
+    m_Session->Propagate();
     CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Backend->GetCalls("ReleaseScan").size());
   }
@@ -483,6 +524,97 @@ public:
     this->GetCase()->GetSegmentationNode(1)->SetData(mitk::Image::New());
     CPPUNIT_ASSERT(m_Session->IsClosed());
     CPPUNIT_ASSERT_MESSAGE(reason.toStdString(), reason.contains("no segmentation"));
+  }
+
+  void ChangedImageGetsANewScanFile()
+  {
+    const auto lesion = this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    const auto oldPath = m_Backend->GetCalls("PrepareScans").front().Scans.at(0);
+
+    m_ImageNodes[0]->GetData()->Modified();
+
+    this->GetCase()->Unlock(lesion, 0);
+    this->GetCase()->Accept(lesion, 0);
+    m_Session->Repropagate(lesion);
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    const auto releases = m_Backend->GetCalls("ReleaseScan");
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("the backend releases the outdated scan", std::size_t(1), releases.size());
+    CPPUNIT_ASSERT(oldPath == releases.front().Scans.front());
+
+    const auto prepares = m_Backend->GetCalls("PrepareScans");
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), prepares.size());
+    const auto newPath = prepares.back().Scans.at(0);
+    CPPUNIT_ASSERT(oldPath != newPath);
+    CPPUNIT_ASSERT(newPath == m_Backend->GetCalls("Propagate").back().Scans.at(0));
+  }
+
+  void WritingAheadNeverMakesTheSessionBusy()
+  {
+    CPPUNIT_ASSERT(!m_Session->IsBusy());
+    CPPUNIT_ASSERT(!this->GetCase()->IsBusy());
+    CPPUNIT_ASSERT_NO_THROW(m_Session->SetActivePair(1));
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+  }
+
+  void SessionEndRemovesItsFolder()
+  {
+    this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    const auto folder = m_Backend->GetCalls("PrepareScans").front().Scans.front().parent_path();
+    CPPUNIT_ASSERT(fs::is_directory(folder));
+
+    m_Session.reset();
+    CPPUNIT_ASSERT(!fs::exists(folder));
+  }
+
+  void WritesEveryTimepointAheadWithoutACall()
+  {
+    if (!this->WaitForFilesWrittenAhead(3))
+      return;
+
+    const auto lines = m_Log->Get("wrote ");
+    CPPUNIT_ASSERT_EQUAL(std::size_t(3), lines.size());
+
+    // Labelled by number, not by the nodes' names; the images carry no date.
+    const std::vector<std::string> labels = { "TP1", "TP2", "TP3" };
+    for (std::size_t i = 0; i < labels.size(); ++i)
+      CPPUNIT_ASSERT_MESSAGE(lines[i], std::string::npos != lines[i].find("wrote " + labels[i] + " (ahead)"));
+
+    CPPUNIT_ASSERT(m_Backend->GetCalls().empty());
+  }
+
+  void AnAppendedTimepointIsWrittenAheadAfterTheRest()
+  {
+    if (!this->WaitForFilesWrittenAhead(3))
+      return;
+
+    this->GetCase()->AppendTimepoint(AddImage(m_Storage, "TP D", 30.0));
+    CPPUNIT_ASSERT(m_Log->WaitFor("wrote TP4 (ahead)"));
+  }
+
+  void ACancelBeforeTheBackendEndsTheCall()
+  {
+    this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+    const auto prepared = m_Backend->GetCalls("PrepareScans").size();
+
+    // The pair switch's release holds the session thread, as a file being
+    // written ahead would.
+    m_Backend->AddDelay("ReleaseScan", 30000ms);
+    m_Session->SetActivePair(1);
+    CPPUNIT_ASSERT(m_Backend->WaitForCall("ReleaseScan"));
+
+    this->GetCase()->Prompt(1, MakePoint(4, 5, 13));
+    m_Session->Propagate();
+    m_Session->Cancel();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    CPPUNIT_ASSERT_EQUAL(prepared, m_Backend->GetCalls("PrepareScans").size());
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Backend->GetCalls("Propagate").size());
   }
 };
 

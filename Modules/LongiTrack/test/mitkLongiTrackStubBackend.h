@@ -70,6 +70,16 @@ namespace mitk::LongiTrack::Test
       return calls;
     }
 
+    /** \brief Waits until the method was called as often; false after 10 s. */
+    bool WaitForCall(const std::string& method, std::size_t count = 1) const
+    {
+      std::unique_lock<std::mutex> lock(m_Mutex);
+      return m_Condition.wait_for(lock, std::chrono::seconds(10), [&]()
+        {
+          return static_cast<std::size_t>(std::count_if(m_Calls.begin(), m_Calls.end(), [&](const Call& call) { return call.Method == method; })) >= count;
+        });
+    }
+
     /** \brief Delays the next calls of the method, one entry per call. */
     void AddDelay(const std::string& method, std::chrono::milliseconds delay)
     {
@@ -123,6 +133,7 @@ namespace mitk::LongiTrack::Test
     void ReleaseScan(const fs::path& scan) override
     {
       this->Record({ "ReleaseScan", { scan } });
+      this->Wait("ReleaseScan", {});
     }
 
     void Cancel() override
@@ -135,8 +146,12 @@ namespace mitk::LongiTrack::Test
   private:
     void Record(const Call& call)
     {
-      std::lock_guard<std::mutex> lock(m_Mutex);
-      m_Calls.push_back(call);
+      {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        m_Calls.push_back(call);
+      }
+
+      m_Condition.notify_all();
     }
 
     void Wait(const std::string& method, const ProgressCallback& progress)
@@ -186,7 +201,7 @@ namespace mitk::LongiTrack::Test
     }
 
     mutable std::mutex m_Mutex;
-    std::condition_variable m_Condition;
+    mutable std::condition_variable m_Condition;
     std::vector<Call> m_Calls;
     std::map<std::string, std::deque<std::chrono::milliseconds>> m_Delays;
     std::string m_ProgressMessage;

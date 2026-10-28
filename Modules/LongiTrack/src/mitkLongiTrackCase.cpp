@@ -449,6 +449,12 @@ std::string mitk::LongiTrack::Case::GetTimepointLabel(std::size_t timepoint) con
   return TaskName(timepoint) + " (" + this->GetDisplayName(timepoint) + ")";
 }
 
+std::string mitk::LongiTrack::Case::GetShortTimepointLabel(std::size_t timepoint) const
+{
+  const auto date = this->GetDate(timepoint);
+  return date.empty() ? TaskName(timepoint) : TaskName(timepoint) + " " + date;
+}
+
 std::vector<mitk::DataNode*> mitk::LongiTrack::Case::GetNodes() const
 {
   std::vector<DataNode*> nodes = { m_TaskListNode };

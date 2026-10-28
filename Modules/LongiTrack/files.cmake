@@ -14,6 +14,7 @@ set(CPP_FILES
   mitkLongiTrackPointSetInteraction.cpp
   mitkLongiTrackPointState.cpp
   mitkLongiTrackQuality.cpp
+  mitkLongiTrackScanCache.cpp
   mitkLongiTrackScanFile.cpp
   mitkLongiTrackScanFolder.cpp
   mitkLongiTrackSession.cpp

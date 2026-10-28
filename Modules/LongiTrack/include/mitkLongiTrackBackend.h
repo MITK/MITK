@@ -85,6 +85,9 @@ namespace mitk::LongiTrack
    * All calls except Cancel() block and come from one thread, which is never
    * the UI thread. Cancel() may come from any thread; the call that runs at
    * that moment then throws mitk::LongiTrack::CancelledException.
+   *
+   * A call must not run an event loop on its thread: the session queues
+   * other jobs there, which that loop would run in the middle of the call.
    */
   class MITKLONGITRACK_EXPORT Backend
   {

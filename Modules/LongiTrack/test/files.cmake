@@ -1,4 +1,5 @@
 set(H_FILES
+  mitkLongiTrackLogCapture.h
   mitkLongiTrackStubBackend.h
   QmitkTestQApplication.h
 )
@@ -13,6 +14,7 @@ set(MODULE_TESTS
   mitkLongiTrackPairOverviewTest.cpp
   mitkLongiTrackPersistenceTest.cpp
   mitkLongiTrackQualityTest.cpp
+  mitkLongiTrackScanCacheTest.cpp
   mitkLongiTrackScanFileTest.cpp
   mitkLongiTrackScanFolderSweepTest.cpp
   mitkLongiTrackSessionTest.cpp

@@ -106,6 +106,7 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   MITK_TEST(CreateRejectsInvalidImages);
   MITK_TEST(OrderByDateOnlyWhenEveryImageHasOne);
   MITK_TEST(DisplayNameIsDateOrNodeName);
+  MITK_TEST(ShortLabelIsNumberAndDate);
   MITK_TEST(DateFallsBackToTheOtherDicomDates);
   MITK_TEST(OpenFindsTheCaseAgain);
   MITK_TEST(ReorderOnlyUntilFirstPrompt);
@@ -324,6 +325,16 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(std::string("2024-03-12"), dateCase->GetDisplayName(0));
     CPPUNIT_ASSERT_EQUAL(std::string("undated"), dateCase->GetDisplayName(1));
+  }
+
+  void ShortLabelIsNumberAndDate()
+  {
+    auto dated = AddImage(m_Storage, "dated", 0.0, "20240312");
+    auto undated = AddImage(m_Storage, "undated", 0.0);
+    const auto dateCase = Case::Create(m_Storage, { dated, undated }, "dates");
+
+    CPPUNIT_ASSERT_EQUAL(std::string("TP1 2024-03-12"), dateCase->GetShortTimepointLabel(0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("no node name", std::string("TP2"), dateCase->GetShortTimepointLabel(1));
   }
 
   void DateFallsBackToTheOtherDicomDates()

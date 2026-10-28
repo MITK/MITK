@@ -12,10 +12,11 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackSession.h>
 
-#include <mitkIOUtil.h>
+#include <mitkLongiTrackScanCache.h>
+
+#include <mitkLog.h>
 
 #include <algorithm>
-#include <map>
 #include <set>
 #include <sstream>
 
@@ -28,55 +29,30 @@ namespace
 
     return QString::fromStdString(e.what());
   }
+
+  mitk::LongiTrack::ScanCache::Timepoint MakeTimepoint(const mitk::LongiTrack::Case& aCase, std::size_t timepoint)
+  {
+    auto* const node = aCase.GetImageNode(timepoint);
+    auto* const image = aCase.GetImage(timepoint);
+
+    // Rendering brings the time geometry up to date when it gets to it,
+    // which raises the MTime without any change to the image. Doing it now
+    // keeps that from making a scan file look outdated later.
+    image->GetUpdatedTimeGeometry();
+
+    return { node, image, image->GetMTime(), aCase.GetShortTimepointLabel(timepoint) };
+  }
+
+  std::vector<mitk::LongiTrack::ScanCache::Timepoint> GetWriteAheadTimepoints(const mitk::LongiTrack::Case& aCase, std::size_t activePair)
+  {
+    std::vector<mitk::LongiTrack::ScanCache::Timepoint> timepoints;
+
+    for (const auto timepoint : mitk::LongiTrack::GetWriteAheadOrder(aCase.GetNumberOfTimepoints(), activePair))
+      timepoints.push_back(MakeTimepoint(aCase, timepoint));
+
+    return timepoints;
+  }
 }
-
-/** Scan files and what the backend holds. Only the session thread touches it while the session lives. */
-struct mitk::LongiTrack::Session::ScanCache
-{
-  fs::path Directory;
-  std::map<const DataNode*, std::shared_ptr<const ScanFile>> Files;
-  std::set<const DataNode*> Prepared;
-
-  ~ScanCache()
-  {
-    Files.clear();
-
-    std::error_code error;
-    if (!Directory.empty())
-      fs::remove_all(Directory, error);
-  }
-
-  std::shared_ptr<const ScanFile> Get(const DataNode* node, const Image* image)
-  {
-    const auto iter = Files.find(node);
-    if (Files.end() != iter)
-      return iter->second;
-
-    if (Directory.empty())
-      Directory = IOUtil::CreateTemporaryDirectory("mitk-LongiTrack-XXXXXX");
-
-    auto file = std::make_shared<const ScanFile>(image, Directory);
-    Files.emplace(node, file);
-    return file;
-  }
-
-  /** The backend needs both scans of a pair before its first call on them. */
-  void Prepare(Backend& backend, const std::vector<std::pair<const DataNode*, const ScanFile*>>& scans, const ProgressCallback& progress)
-  {
-    const bool allPrepared = std::all_of(scans.begin(), scans.end(), [this](const auto& scan) { return Prepared.count(scan.first) > 0; });
-    if (allPrepared)
-      return;
-
-    std::vector<fs::path> paths;
-    for (const auto& [node, file] : scans)
-      paths.push_back(file->GetPath());
-
-    backend.PrepareScans(paths, progress);
-
-    for (const auto& [node, file] : scans)
-      Prepared.insert(node);
-  }
-};
 
 mitk::LongiTrack::Session::Session(std::unique_ptr<Case> aCase, QObject* parent)
   : QObject(parent),
@@ -87,9 +63,15 @@ mitk::LongiTrack::Session::Session(std::unique_ptr<Case> aCase, QObject* parent)
   if (nullptr == m_Case)
     mitkThrowException(Exception) << "A session needs a case.";
 
+  connect(m_Case.get(), &Case::TimepointsChanged, this, [this]() { this->ScheduleWritingAhead(false); });
+
   m_Worker->moveToThread(&m_Thread);
   connect(&m_Thread, &QThread::finished, m_Worker, &QObject::deleteLater);
   m_Thread.start();
+
+  // Scan folders that ended sessions left behind go before this session
+  // writes any.
+  this->Post([cache = m_ScanCache]() { cache->SweepAbandonedFolders(); });
 
   m_Case->GetDataStorage()->RemoveNodeEvent.AddListener(
     MessageDelegate1<Session, const DataNode*>(this, &Session::OnNodeRemoved));
@@ -99,8 +81,14 @@ mitk::LongiTrack::Session::Session(std::unique_ptr<Case> aCase, QObject* parent)
 
 mitk::LongiTrack::Session::~Session()
 {
+  m_CancelRequested = true;
+
   if (m_Busy && nullptr != m_Backend)
     m_Backend->Cancel();
+
+  // A call would otherwise write every file it still needs before the join
+  // returns, and a queued write ahead would start another file.
+  m_ScanCache->Stop();
 
   m_Thread.quit();
   m_Thread.wait();
@@ -122,9 +110,10 @@ void mitk::LongiTrack::Session::SetBackend(std::shared_ptr<Backend> backend)
     mitkThrowException(CaseBusyException) << "The backend cannot change while a call runs.";
 
   m_Backend = backend;
+  this->Post([cache = m_ScanCache]() { cache->ForgetPrepared(); });
 
-  // A different backend holds none of the scans the previous one prepared.
-  m_ScanCache->Prepared.clear();
+  if (nullptr != m_Backend)
+    this->ScheduleWritingAhead(true);
 }
 
 bool mitk::LongiTrack::Session::HasBackend() const
@@ -173,6 +162,7 @@ void mitk::LongiTrack::Session::SetActivePair(std::size_t pair)
     mitkThrowException(Exception) << "The case has no pair " << pair << ".";
 
   m_ActivePair = pair;
+  this->ScheduleWritingAhead(false);
 
   if (nullptr == m_Backend)
     return;
@@ -180,23 +170,10 @@ void mitk::LongiTrack::Session::SetActivePair(std::size_t pair)
   const std::set<const DataNode*> pairScans = { m_Case->GetImageNode(pair), m_Case->GetImageNode(pair + 1) };
 
   // Releasing what leaves the pair is normal backend use, and it keeps a
-  // single user well below the backend's scan cache limit.
-  this->Start([backend = m_Backend, cache = m_ScanCache, pairScans]() -> Finisher
-    {
-      for (auto iter = cache->Prepared.begin(); iter != cache->Prepared.end();)
-      {
-        if (pairScans.count(*iter) > 0)
-        {
-          ++iter;
-          continue;
-        }
-
-        backend->ReleaseScan(cache->Files.at(*iter)->GetPath());
-        iter = cache->Prepared.erase(iter);
-      }
-
-      return {};
-    });
+  // single user well below the backend's scan cache limit. Not a call: it
+  // touches no case data, and behind a file being written ahead a call
+  // would keep the case busy until that file is done.
+  this->Post([backend = m_Backend, cache = m_ScanCache, pairScans]() { cache->ReleaseExcept(*backend, pairScans); });
 }
 
 void mitk::LongiTrack::Session::Propagate()
@@ -219,23 +196,24 @@ void mitk::LongiTrack::Session::Repropagate(const LesionUID& lesion)
 void mitk::LongiTrack::Session::StartPropagation(const std::vector<PropagationInput>& inputs, bool announce)
 {
   const auto pair = m_ActivePair;
-  const DataNode* baselineNode = m_Case->GetImageNode(pair);
-  const DataNode* followupNode = m_Case->GetImageNode(pair + 1);
-  Image::ConstPointer baselineImage = m_Case->GetImage(pair);
-  Image::ConstPointer followupImage = m_Case->GetImage(pair + 1);
+  const auto baselineTimepoint = MakeTimepoint(*m_Case, pair);
+  const auto followupTimepoint = MakeTimepoint(*m_Case, pair + 1);
   const auto refinementSteps = GetRefinementSteps(m_Quality);
 
   this->Start([this, backend = m_Backend, cache = m_ScanCache, progress = this->MakeProgressCallback(), pair, inputs,
-                baselineNode, followupNode, baselineImage, followupImage, refinementSteps, announce]() -> Finisher
+                baselineTimepoint, followupTimepoint, refinementSteps, announce]() -> Finisher
     {
-      const auto baseline = cache->Get(baselineNode, baselineImage);
-      const auto followup = cache->Get(followupNode, followupImage);
-      cache->Prepare(*backend, { { baselineNode, baseline.get() }, { followupNode, followup.get() } }, progress);
+      const auto baseline = cache->Get(baselineTimepoint, progress);
+      this->ThrowIfCancelled();
+      const auto followup = cache->Get(followupTimepoint, progress);
+      this->ThrowIfCancelled();
+      cache->Prepare(*backend, { { baselineTimepoint.Node, baseline.get() }, { followupTimepoint.Node, followup.get() } }, progress);
 
       std::vector<ScanIndex> points;
       for (const auto& input : inputs)
         points.push_back(baseline->WorldToIndex(input.BaselinePoint));
 
+      this->ThrowIfCancelled();
       const auto proposals = backend->Propagate(baseline->GetPath(), followup->GetPath(), points, followup->GetShape(),
         refinementSteps, progress);
 
@@ -279,19 +257,13 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
 
   struct Scans
   {
-    const DataNode* BaselineNode;
-    const DataNode* FollowupNode;
-    Image::ConstPointer BaselineImage;
-    Image::ConstPointer FollowupImage;
+    ScanCache::Timepoint Baseline;
+    ScanCache::Timepoint Followup;
   };
 
   std::vector<Scans> scans;
   for (const auto& request : requests)
-  {
-    const DataNode* baselineNode = m_Case->GetImageNode(request.Pair);
-    const DataNode* followupNode = m_Case->GetImageNode(request.Pair + 1);
-    scans.push_back({ baselineNode, followupNode, m_Case->GetImage(request.Pair), m_Case->GetImage(request.Pair + 1) });
-  }
+    scans.push_back({ MakeTimepoint(*m_Case, request.Pair), MakeTimepoint(*m_Case, request.Pair + 1) });
 
   const bool testTimeAugmentation = UsesTestTimeAugmentation(m_Quality);
   const auto provenance = MakeMaskProvenance(m_ModelLocation, testTimeAugmentation);
@@ -314,24 +286,29 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
         for (std::size_t i = 0; i < requests.size(); ++i)
         {
           const auto& request = requests[i];
-          const auto baseline = cache->Get(scans[i].BaselineNode, scans[i].BaselineImage);
+          this->ThrowIfCancelled();
+          const auto baseline = cache->Get(scans[i].Baseline, progress);
+          this->ThrowIfCancelled();
 
           if (!request.FollowupPoint.has_value())
           {
-            cache->Prepare(*backend, { { scans[i].BaselineNode, baseline.get() } }, progress);
+            cache->Prepare(*backend, { { scans[i].Baseline.Node, baseline.get() } }, progress);
 
             // The backend's engine segments a single timepoint by pairing the
             // scan with itself (TrackingEngine.segment_baseline); its protocol
             // reaches that computation only through track.
             const auto point = baseline->WorldToIndex(request.BaselinePoint);
+            this->ThrowIfCancelled();
             auto result = backend->Track(baseline->GetPath(), point, baseline->GetPath(), point, false, !testTimeAugmentation, progress);
 
             computed.push_back({ request, std::move(result), baseline, nullptr });
             continue;
           }
 
-          const auto followup = cache->Get(scans[i].FollowupNode, scans[i].FollowupImage);
-          cache->Prepare(*backend, { { scans[i].BaselineNode, baseline.get() }, { scans[i].FollowupNode, followup.get() } }, progress);
+          const auto followup = cache->Get(scans[i].Followup, progress);
+          this->ThrowIfCancelled();
+          cache->Prepare(*backend, { { scans[i].Baseline.Node, baseline.get() }, { scans[i].Followup.Node, followup.get() } }, progress);
+          this->ThrowIfCancelled();
 
           auto result = backend->Track(baseline->GetPath(), baseline->WorldToIndex(request.BaselinePoint), followup->GetPath(),
             followup->WorldToIndex(*request.FollowupPoint), request.SegmentBaseline, !testTimeAugmentation, progress);
@@ -389,7 +366,12 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
 
 void mitk::LongiTrack::Session::Cancel()
 {
-  if (m_Busy && nullptr != m_Backend)
+  if (!m_Busy)
+    return;
+
+  m_CancelRequested = true;
+
+  if (nullptr != m_Backend)
     m_Backend->Cancel();
 }
 
@@ -412,6 +394,7 @@ void mitk::LongiTrack::Session::Start(Job job)
 
   m_Busy = true;
   m_Case->SetBusy(true);
+  m_CancelRequested = false;
   emit BusyChanged(true);
 
   QMetaObject::invokeMethod(m_Worker, [this, job]()
@@ -421,6 +404,8 @@ void mitk::LongiTrack::Session::Start(Job job)
 
       try
       {
+        // Cancelled while it waited behind a file being written ahead.
+        this->ThrowIfCancelled();
         finisher = job();
       }
       catch (...)
@@ -431,6 +416,66 @@ void mitk::LongiTrack::Session::Start(Job job)
       // The destructor waits for this thread, so the session is still alive here.
       QMetaObject::invokeMethod(this, [this, finisher, error]() { this->Finish(finisher, error); }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
+}
+
+void mitk::LongiTrack::Session::Post(std::function<void()> job)
+{
+  QMetaObject::invokeMethod(m_Worker, [job = std::move(job)]()
+    {
+      // An exception leaving a queued job would end the process.
+      try
+      {
+        job();
+      }
+      catch (const CancelledException&)
+      {
+      }
+      catch (const std::exception& e)
+      {
+        MITK_WARN << "A background job of the LongiTrack session failed: " << ToMessage(e).toStdString();
+      }
+      catch (...)
+      {
+        MITK_WARN << "A background job of the LongiTrack session failed.";
+      }
+    }, Qt::QueuedConnection);
+}
+
+void mitk::LongiTrack::Session::ScheduleWritingAhead(bool start)
+{
+  this->Post([this, order = GetWriteAheadTimepoints(*m_Case, m_ActivePair), start]()
+    {
+      m_ScanCache->UpdateWritingAhead(order);
+
+      if (start)
+        m_ScanCache->StartWritingAhead();
+
+      this->ContinueWritingAhead();
+    });
+}
+
+void mitk::LongiTrack::Session::ContinueWritingAhead()
+{
+  if (m_WriteAheadQueued)
+    return;
+
+  m_WriteAheadQueued = true;
+
+  // One file per job, and the next job is queued only once the file is
+  // written: a call queued meanwhile waits for one file at most.
+  this->Post([this]()
+    {
+      m_WriteAheadQueued = false;
+
+      if (m_ScanCache->WriteNextAhead())
+        this->ContinueWritingAhead();
+    });
+}
+
+void mitk::LongiTrack::Session::ThrowIfCancelled() const
+{
+  if (m_CancelRequested)
+    mitkThrowException(CancelledException) << "Cancelled.";
 }
 
 void mitk::LongiTrack::Session::Finish(const Finisher& finisher, std::exception_ptr error)
@@ -476,6 +521,7 @@ void mitk::LongiTrack::Session::Close(const QString& reason)
   // The storage listener stays until destruction: removing it here could
   // delete the delegate that is calling this.
   m_Closed = true;
+  m_ScanCache->Stop();
   emit Closed(reason);
 }
 

@@ -203,6 +203,9 @@ namespace mitk::LongiTrack
     /** \brief "TP<k> (<display name>)", with k counted from 1. */
     std::string GetTimepointLabel(std::size_t timepoint) const;
 
+    /** \brief "TP<k>", followed by the date if there is one, with k counted from 1; never a node name. */
+    std::string GetShortTimepointLabel(std::size_t timepoint) const;
+
     /** \brief The task list, the timepoint images and their segmentations. */
     std::vector<DataNode*> GetNodes() const;
 

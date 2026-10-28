@@ -20,17 +20,22 @@ found in the LICENSE file.
 #include <QObject>
 #include <QThread>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 
 namespace mitk::LongiTrack
 {
+  class ScanCache;
+
   /** \brief Works on a case with a backend, without blocking the UI.
    *
-   * Backend calls run one at a time on a thread the session owns. Writing a
-   * timepoint's scan file and converting points through it happen there,
-   * too. Results are applied to the case on the UI thread when the call
-   * returns.
+   * Backend calls run one at a time on a thread the session owns.
+   * Scan files are written there, too, and points are converted through
+   * them: once a backend is set, all files are written ahead, one per job
+   * between calls, if the temp drive has room, active pair first;
+   * otherwise a call writes the files it needs. Results are applied to
+   * the case on the UI thread when the call returns.
    *
    * While a call runs, the session is busy, and so is its case: every action
    * that would change the case throws mitk::LongiTrack::CaseBusyException,
@@ -87,7 +92,11 @@ namespace mitk::LongiTrack
      */
     void Segment(const std::vector<SegmentationRequest>& requests);
 
-    /** \brief Stops waiting for the running call. */
+    /** \brief Cancels the running call.
+     *
+     * A backend method running now ends, and the call starts no further one.
+     * A scan file being written is finished first.
+     */
     void Cancel();
 
   signals:
@@ -112,11 +121,21 @@ namespace mitk::LongiTrack
     /** Runs on the session thread and returns what to do on the UI thread. */
     using Job = std::function<Finisher()>;
 
-    struct ScanCache;
-
     void EnsureUsable() const;
     void EnsureBackend() const;
     void Start(Job job);
+
+    /** Runs a job on the session thread that is not a call: it makes nothing busy and has no finisher. */
+    void Post(std::function<void()> job);
+
+    void ScheduleWritingAhead(bool start);
+
+    /** On the session thread: queues the next write-ahead job unless one is queued. */
+    void ContinueWritingAhead();
+
+    /** On the session thread: throws CancelledException once the running call was cancelled. */
+    void ThrowIfCancelled() const;
+
     void Finish(const Finisher& finisher, std::exception_ptr error);
     void Close(const QString& reason);
     void OnNodeRemoved(const DataNode* node);
@@ -133,6 +152,15 @@ namespace mitk::LongiTrack
     bool m_Busy = false;
     bool m_Closed = false;
     QString m_DiscardReason;
+
+    // Touched on the session thread only.
+    bool m_WriteAheadQueued = false;
+
+    // The backend sees a cancel only during one of its methods; this keeps
+    // it for the rest of the call, e.g. while the call waits behind a file
+    // being written ahead.
+    std::atomic<bool> m_CancelRequested{ false };
+
     QThread m_Thread;
     QObject* m_Worker;
   };

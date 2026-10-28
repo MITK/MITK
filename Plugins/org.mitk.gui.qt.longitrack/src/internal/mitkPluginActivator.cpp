@@ -18,10 +18,16 @@ found in the LICENSE file.
 #include "QmitkLongiTrackTrackingDisplayPreferencePage.h"
 #include "QmitkLongiTrackView.h"
 
+#include <mitkLongiTrackScanFolder.h>
+
+#include <mitkIOUtil.h>
+#include <mitkLog.h>
+
 #include <usModuleInitialization.h>
 
 #include <QCoreApplication>
 
+#include <future>
 #include <memory>
 
 US_INITIALIZE_MODULE
@@ -29,6 +35,13 @@ US_INITIALIZE_MODULE
 namespace
 {
   std::unique_ptr<QmitkLongiTrackActiveCase> s_ActiveCase;
+  std::future<void> s_Sweep;
+
+  void WaitForSweep()
+  {
+    if (s_Sweep.valid())
+      s_Sweep.wait();
+  }
 }
 
 namespace mitk
@@ -42,18 +55,37 @@ namespace mitk
     BERRY_REGISTER_EXTENSION_CLASS(QmitkLongiTrackPreferencePage, context)
     BERRY_REGISTER_EXTENSION_CLASS(QmitkLongiTrackTrackingDisplayPreferencePage, context)
 
+    // Removes scan folders left by a crash or a kill. Not detached: the
+    // plugin library unloads at shutdown, so quitting waits for it.
+    s_Sweep = std::async(std::launch::async, []()
+      {
+        try
+        {
+          LongiTrack::SweepAbandonedScanFolders(IOUtil::GetTempPath());
+        }
+        catch (const Exception& e)
+        {
+          MITK_WARN << "LongiTrack scan files: abandoned scan folders were not removed: " << e.GetDescription();
+        }
+      });
+
     s_ActiveCase = std::make_unique<QmitkLongiTrackActiveCase>();
 
     // The framework stops plugins on a worker thread, but the case holds GUI
     // thread objects and removes its nodes from the data storage, whose
     // listeners are widgets. Direct, because this activator need not live on
     // the GUI thread.
-    connect(qApp, &QCoreApplication::aboutToQuit, this, []() { s_ActiveCase.reset(); }, Qt::DirectConnection);
+    connect(qApp, &QCoreApplication::aboutToQuit, this, []()
+      {
+        s_ActiveCase.reset();
+        WaitForSweep();
+      }, Qt::DirectConnection);
   }
 
   void PluginActivator::stop(ctkPluginContext*)
   {
     s_ActiveCase.reset();
+    WaitForSweep();
   }
 
   QmitkLongiTrackActiveCase* PluginActivator::GetActiveCase()

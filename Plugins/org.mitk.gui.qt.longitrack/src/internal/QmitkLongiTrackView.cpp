@@ -333,13 +333,8 @@ namespace
    *  track. */
   QString PairLabel(const mitk::LongiTrack::Case& aCase, std::size_t pair, std::size_t open, const mitk::LongiTrack::PairProgress& progress)
   {
-    const auto side = [&aCase](std::size_t timepoint)
-      {
-        const auto date = QString::fromStdString(aCase.GetDate(timepoint));
-        return date.isEmpty() ? QString("TP%1").arg(timepoint + 1) : QString("TP%1 %2").arg(timepoint + 1).arg(date);
-      };
-
-    const auto label = QString("%1 -> %2").arg(side(pair), side(pair + 1));
+    const auto label = QString("%1 -> %2").arg(QString::fromStdString(aCase.GetShortTimepointLabel(pair)),
+      QString::fromStdString(aCase.GetShortTimepointLabel(pair + 1)));
 
     if (open > 0)
       return QObject::tr("%1: %2 open").arg(label).arg(open);

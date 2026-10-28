@@ -52,6 +52,7 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(ChangeRigidTransform_TargetCenterStaysPut);
   MITK_TEST(ChangeRigidTransform_CurrentValuesChangeNothing);
   MITK_TEST(ChangeRigidTransform_Idempotent);
+  MITK_TEST(ChangeRigidTransform_TargetCenterWithTranslationRefused);
   MITK_TEST(MatrixRegistration_Rigid);
   MITK_TEST(MatrixRegistration_NearlyRigidReproducedByItsParameters);
   MITK_TEST(MatrixRegistration_Affine);
@@ -519,6 +520,18 @@ public:
     const auto twice = mitk::RigidRegistrationHelper::ChangeRigidTransform(once, change);
 
     AssertParametersEqual(once, twice);
+  }
+
+  void ChangeRigidTransform_TargetCenterWithTranslationRefused()
+  {
+    mitk::RigidTransformChange change;
+    change.m_Translation = MakeVector(5.0, 0.0, 0.0);
+    change.m_Center = ToMitkPoint(MakePoint(10.0, 0.0, 0.0));
+    change.m_CenterSpace = mitk::RigidTransformCenterSpace::Target;
+
+    // The center is derived from the transform the translation replaces, so applying
+    // the same change twice would move it.
+    CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::ChangeRigidTransform(CurrentParameters(), change), mitk::Exception);
   }
 
   void MatrixRegistration_Rigid()

@@ -3232,7 +3232,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "are left out keep their values: a new center (center_mm in moving space, or center_target_mm, a point in target "
     "space moved into moving space by the registration as it is) keeps the mapping, the translation follows it; then "
     "rotation_deg and translation_mm replace the current values. So writing back what GET reports changes nothing, and "
-    "{rotation_deg, center_target_mm} rotates around that target point, which stays where it is. matrix is [[3 rows "
+    "{rotation_deg, center_target_mm} rotates around that target point, which stays where it is. center_target_mm "
+    "does not come with translation_mm: PATCH the center first, then the translation. matrix is [[3 rows "
     "of 3 numbers]] with offset_mm, the transform p -> matrix p + offset_mm, as direct.affine reports them, and may be "
     "affine; the registration keeps its center of rotation. Only registrations whose direct kernel is a matrix (rigid "
     "or affine) and whose inverse kernel is no deformation field take a transform, and an affine one only as matrix. "
@@ -3242,7 +3243,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "is no undo: to keep the original, copy it first with POST /api/v1/registration/registrations/manual and only "
     "base, and PATCH the copy. Returns {data: registration as GET gives it}. Errors: 400 INVALID_REQUEST (malformed "
     "body; with validation_errors [{field, message}] for invalid values, matrix combined with the other transform "
-    "fields, algorithm without transform); 404 NODE_NOT_FOUND, REGISTRATION_NOT_FOUND (the node holds no "
+    "fields, center_target_mm with translation_mm, algorithm without transform); 404 NODE_NOT_FOUND, "
+    "REGISTRATION_NOT_FOUND (the node holds no "
     "registration); 409 REGISTRATION_IN_USE (a mapping or precompute job reads the registration, started through REST "
     "or in a view; PATCH once it has ended); 422 UNSUPPORTED_DATA (details.reason not_matrix; not_rigid for "
     "rotation_deg, translation_mm or a center on an affine registration, which takes matrix; wrong_dimension for a "
@@ -3269,7 +3271,13 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       else if (std::none_of(RigidTransformKeys.begin(), RigidTransformKeys.end(), isGiven) && !isGiven("matrix") && !isGiven("offset_mm"))
         AddValidationError(errors, "transform", "Must hold rotation_deg, translation_mm, center_mm or center_target_mm, or matrix with offset_mm.");
       else
+      {
         transform = GetTransformRequest(fields, "transform.", errors);
+
+        // The translation this request replaces would move the center.
+        if (isGiven("center_target_mm") && isGiven("translation_mm"))
+          AddValidationError(errors, "transform.translation_mm", "Cannot be combined with center_target_mm; PATCH the center first, then the translation.");
+      }
     }
 
     auto algorithm = ManualRegistrationAlgorithmUID;

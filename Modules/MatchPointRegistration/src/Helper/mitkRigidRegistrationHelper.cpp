@@ -251,6 +251,13 @@ std::optional<mitk::MatrixKernelDecomposition> mitk::RigidRegistrationHelper::De
 mitk::RigidTransformParameters mitk::RigidRegistrationHelper::ChangeRigidTransform(
   const RigidTransformParameters& current, const RigidTransformChange& change)
 {
+  if (change.m_Center.has_value() && RigidTransformCenterSpace::Target == change.m_CenterSpace &&
+      change.m_Translation.has_value())
+  {
+    mitkThrow() << "A center in target space cannot come with a translation: the current transform, whose "
+                   "translation the change replaces, moves it into moving space.";
+  }
+
   auto result = current;
 
   if (change.m_Center.has_value())

@@ -162,6 +162,9 @@ namespace mitk
      * \param[in] change What changes. A center in target space is moved into moving space by
      *            the current transform.
      * \return The changed transform.
+     * \throw mitk::Exception if a center in target space comes with a translation: the center is
+     *        moved into moving space by the translation the change replaces, so that applying the
+     *        change again would move it.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT RigidTransformParameters ChangeRigidTransform(
       const RigidTransformParameters& current, const RigidTransformChange& change);

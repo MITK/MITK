@@ -528,11 +528,12 @@ endpoints, tell the user that it is not available. Work in this order:
   Send absolute values, derived from what GET reports in `direct.affine`,
   never differences. `{"rotation_deg": [...], "center_target_mm": [x, y,
   z]}` rotates around a point of the target that you read off a
-  screenshot. An open evaluation shows each change at once. There is no
-  undo: to keep the original, copy it first (POST
-  `/api/v1/registration/registrations/manual` with only `"base": uid`) and
-  tune the copy. Ask the user before you change a registration you did not
-  create.
+  screenshot. `center_target_mm` takes no `translation_mm` in the same
+  PATCH; send the translation in a second PATCH. An open evaluation shows
+  each change at once. There is no undo: to keep the original, copy it
+  first (POST `/api/v1/registration/registrations/manual` with only
+  `"base": uid`) and tune the copy. Ask the user before you change a
+  registration you did not create.
 - After a PATCH of its transform, data mapped with a registration is out of
   date. GET `/api/v1/registration/relations/{uid of the registration}`
   lists it (`other_role` "mapped data"); map it again if it is still

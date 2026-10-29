@@ -19,6 +19,7 @@ set(MODULE_TESTS
   mitkLongiTrackScanFolderSweepTest.cpp
   mitkLongiTrackSessionTest.cpp
   mitkLongiTrackVolumesTest.cpp
+  mitkLongiTrackWorkerBackendTest.cpp
 )
 
 set(MODULE_RENDERING_TESTS

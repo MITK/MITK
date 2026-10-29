@@ -104,7 +104,8 @@ std::vector<PointProposal> QmitkLongiTrackMockBackend::Propagate(const fs::path&
   return proposals;
 }
 
-TrackResult QmitkLongiTrackMockBackend::Track(const fs::path& baseline, const ScanIndex& baselinePoint, const fs::path& followup,
+TrackResult QmitkLongiTrackMockBackend::Track(const fs::path& baseline, [[maybe_unused]] const ScanShape& baselineShape,
+  const ScanIndex& baselinePoint, const fs::path& followup, [[maybe_unused]] const ScanShape& followupShape,
   const ScanIndex& followupPoint, bool segmentBaseline, [[maybe_unused]] bool disableTestTimeAugmentation,
   const ProgressCallback& progress)
 {

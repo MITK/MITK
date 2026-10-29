@@ -3,6 +3,9 @@ mitk_create_module(
   DEPENDS
     MitkImageStatisticsUI
     MitkMultilabel
+    MitkPythonHelper
+    MitkPythonInstaller
+    MitkPythonWorker
     MitkQtWidgets
     MitkSceneSerialization
     MitkSegmentation
@@ -11,6 +14,8 @@ mitk_create_module(
     PRIVATE ITK|IONRRD
 )
 
-if(BUILD_TESTING)
-  add_subdirectory(test)
+if(TARGET ${MODULE_TARGET})
+  if(BUILD_TESTING)
+    add_subdirectory(test)
+  endif()
 endif()

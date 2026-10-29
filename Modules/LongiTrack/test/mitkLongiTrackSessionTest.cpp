@@ -119,6 +119,9 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   MITK_TEST(WritesEveryTimepointAheadWithoutACall);
   MITK_TEST(AnAppendedTimepointIsWrittenAheadAfterTheRest);
   MITK_TEST(ACancelBeforeTheBackendEndsTheCall);
+  MITK_TEST(MaskStorageIsReleasedOnTheSessionThread);
+  MITK_TEST(SegmentPassesTheScanShapes);
+  MITK_TEST(SessionEndCancelsARunningRelease);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
@@ -615,6 +618,55 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(prepared, m_Backend->GetCalls("PrepareScans").size());
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Backend->GetCalls("Propagate").size());
+  }
+
+  void MaskStorageIsReleasedOnTheSessionThread()
+  {
+    m_Backend->SetStorageWithMasks(true);
+    this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    // The release is queued behind the call's end.
+    QElapsedTimer timer;
+    timer.start();
+    while (m_Backend->GetStorageReleaseThreads().size() < 2 && timer.elapsed() < 10000)
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+
+    const auto threads = m_Backend->GetStorageReleaseThreads();
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), threads.size());
+    for (const auto& thread : threads)
+      CPPUNIT_ASSERT_MESSAGE("not on the UI thread", thread != std::this_thread::get_id());
+  }
+
+  void SegmentPassesTheScanShapes()
+  {
+    this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    const auto track = m_Backend->GetCalls("Track").back();
+    const mitk::LongiTrack::ScanShape expected = { SizeZ, SizeY, SizeX };
+    CPPUNIT_ASSERT(expected == track.BaselineShape);
+    CPPUNIT_ASSERT(expected == track.Shape);
+  }
+
+  void SessionEndCancelsARunningRelease()
+  {
+    this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    // A release runs between calls, so the session is not busy meanwhile.
+    m_Backend->AddDelay("ReleaseScan", 30000ms);
+    m_Session->SetActivePair(1);
+    CPPUNIT_ASSERT(m_Backend->WaitForCall("ReleaseScan"));
+    CPPUNIT_ASSERT(!m_Session->IsBusy());
+
+    QElapsedTimer timer;
+    timer.start();
+    m_Session.reset();
+    CPPUNIT_ASSERT_MESSAGE("the release ended with the session", timer.elapsed() < 5000);
   }
 };
 

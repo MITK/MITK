@@ -83,8 +83,16 @@ mitk::LongiTrack::Session::~Session()
 {
   m_CancelRequested = true;
 
-  if (m_Busy && nullptr != m_Backend)
-    m_Backend->Cancel();
+  // Between calls the backend may still run a release, which the join would
+  // otherwise wait out. A call runs only while the application shuts down:
+  // every action that closes the case is disabled meanwhile.
+  if (nullptr != m_Backend)
+  {
+    if (m_Busy)
+      m_Backend->Abort();
+    else
+      m_Backend->Cancel();
+  }
 
   // A call would otherwise write every file it still needs before the join
   // returns, and a queued write ahead would start another file.
@@ -299,7 +307,8 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
             // reaches that computation only through track.
             const auto point = baseline->WorldToIndex(request.BaselinePoint);
             this->ThrowIfCancelled();
-            auto result = backend->Track(baseline->GetPath(), point, baseline->GetPath(), point, false, !testTimeAugmentation, progress);
+            auto result = backend->Track(baseline->GetPath(), baseline->GetShape(), point, baseline->GetPath(), baseline->GetShape(), point,
+              false, !testTimeAugmentation, progress);
 
             computed.push_back({ request, std::move(result), baseline, nullptr });
             continue;
@@ -310,8 +319,9 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
           cache->Prepare(*backend, { { scans[i].Baseline.Node, baseline.get() }, { scans[i].Followup.Node, followup.get() } }, progress);
           this->ThrowIfCancelled();
 
-          auto result = backend->Track(baseline->GetPath(), baseline->WorldToIndex(request.BaselinePoint), followup->GetPath(),
-            followup->WorldToIndex(*request.FollowupPoint), request.SegmentBaseline, !testTimeAugmentation, progress);
+          auto result = backend->Track(baseline->GetPath(), baseline->GetShape(), baseline->WorldToIndex(request.BaselinePoint),
+            followup->GetPath(), followup->GetShape(), followup->WorldToIndex(*request.FollowupPoint), request.SegmentBaseline,
+            !testTimeAugmentation, progress);
 
           computed.push_back({ request, std::move(result), baseline, followup });
         }
@@ -321,11 +331,11 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
         // The masks computed so far are still valid.
       }
 
-      return [this, computed, provenance]()
+      return [this, computed = std::move(computed), provenance]() mutable
         {
           std::ostringstream errors;
 
-          for (const auto& item : computed)
+          for (auto& item : computed)
           {
             std::optional<TimepointMask> followup;
             std::optional<TimepointMask> baseline;
@@ -355,6 +365,27 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
               errors << "\n" << e.GetDescription();
             }
           }
+
+          // Whoever drops the last reference to a mask's memory pays its
+          // release, about as long as the transfer. The images go here, so
+          // that the storages are the last references and go on the
+          // session thread.
+          std::vector<std::shared_ptr<void>> storages;
+          for (auto& item : computed)
+          {
+            for (auto* mask : { &item.Result.Followup, item.Result.Baseline.has_value() ? &*item.Result.Baseline : nullptr })
+            {
+              if (nullptr == mask)
+                continue;
+
+              mask->Mask = nullptr;
+              if (nullptr != mask->Storage)
+                storages.push_back(std::move(mask->Storage));
+            }
+          }
+
+          if (!storages.empty())
+            this->Post([storages = std::move(storages)]() mutable { storages.clear(); });
 
           emit Segmented();
 
@@ -414,7 +445,7 @@ void mitk::LongiTrack::Session::Start(Job job)
       }
 
       // The destructor waits for this thread, so the session is still alive here.
-      QMetaObject::invokeMethod(this, [this, finisher, error]() { this->Finish(finisher, error); }, Qt::QueuedConnection);
+      QMetaObject::invokeMethod(this, [this, finisher = std::move(finisher), error]() { this->Finish(finisher, error); }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }
 

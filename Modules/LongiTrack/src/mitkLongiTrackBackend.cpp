@@ -13,3 +13,8 @@ found in the LICENSE file.
 #include <mitkLongiTrackBackend.h>
 
 mitk::LongiTrack::Backend::~Backend() = default;
+
+void mitk::LongiTrack::Backend::Abort()
+{
+  this->Cancel();
+}

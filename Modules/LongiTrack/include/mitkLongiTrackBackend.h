@@ -17,6 +17,7 @@ found in the LICENSE file.
 #include <mitkLongiTrackScanFile.h>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -35,6 +36,27 @@ namespace mitk::LongiTrack
   {
   public:
     mitkExceptionClassMacro(BackendRequestException, Exception);
+  };
+
+  /** \brief The backend could not be reached, or did not accept the key. */
+  class MITKLONGITRACK_EXPORT ConnectionException : public Exception
+  {
+  public:
+    mitkExceptionClassMacro(ConnectionException, Exception);
+  };
+
+  /** \brief The server is no LongiTrack backend, or speaks another protocol version. */
+  class MITKLONGITRACK_EXPORT IncompatibleBackendException : public Exception
+  {
+  public:
+    mitkExceptionClassMacro(IncompatibleBackendException, Exception);
+  };
+
+  /** \brief The process that runs the backend client ended; the next call starts a new one. */
+  class MITKLONGITRACK_EXPORT WorkerExitedException : public Exception
+  {
+  public:
+    mitkExceptionClassMacro(WorkerExitedException, Exception);
   };
 
   /** \brief The backend's proposal for one propagated point. */
@@ -63,6 +85,11 @@ namespace mitk::LongiTrack
     unsigned long long Voxels = 0;
 
     std::string Notes;
+
+    /** What holds the mask's memory besides the image, if anything.
+     *  Releasing it can take as long as the transfer, so the session destroys
+     *  it on its own thread, after the image is gone. */
+    std::shared_ptr<void> Storage;
   };
 
   /** \brief The masks of one lesion in one pair. */
@@ -82,9 +109,10 @@ namespace mitk::LongiTrack
    * Scans are addressed by the paths of their scan files. Before the first
    * call that uses a scan, PrepareScans() makes it available to the backend.
    *
-   * All calls except Cancel() block and come from one thread, which is never
-   * the UI thread. Cancel() may come from any thread; the call that runs at
-   * that moment then throws mitk::LongiTrack::CancelledException.
+   * All calls except Cancel() and Abort() block and come from one thread at a
+   * time, which is never the UI thread. Cancel() and Abort() may come from any
+   * thread; the call that runs at that moment then throws
+   * mitk::LongiTrack::CancelledException.
    *
    * A call must not run an event loop on its thread: the session queues
    * other jobs there, which that loop would run in the middle of the call.
@@ -102,12 +130,20 @@ namespace mitk::LongiTrack
       const ProgressCallback& progress) = 0;
 
     /** \brief Segments one lesion of a pair from its verified points. */
-    virtual TrackResult Track(const fs::path& baseline, const ScanIndex& baselinePoint, const fs::path& followup,
-      const ScanIndex& followupPoint, bool segmentBaseline, bool disableTestTimeAugmentation, const ProgressCallback& progress) = 0;
+    virtual TrackResult Track(const fs::path& baseline, const ScanShape& baselineShape, const ScanIndex& baselinePoint,
+      const fs::path& followup, const ScanShape& followupShape, const ScanIndex& followupPoint, bool segmentBaseline,
+      bool disableTestTimeAugmentation, const ProgressCallback& progress) = 0;
 
     virtual void ReleaseScan(const fs::path& scan) = 0;
 
     virtual void Cancel() = 0;
+
+    /** \brief Ends the running call at once, for application shutdown.
+     *
+     * Unlike Cancel(), it may sacrifice state the backend would otherwise
+     * keep for later calls. The default cancels.
+     */
+    virtual void Abort();
   };
 }
 

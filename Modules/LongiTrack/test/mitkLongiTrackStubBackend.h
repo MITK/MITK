@@ -26,6 +26,7 @@ found in the LICENSE file.
 #include <deque>
 #include <map>
 #include <mutex>
+#include <thread>
 
 namespace mitk::LongiTrack::Test
 {
@@ -44,10 +45,12 @@ namespace mitk::LongiTrack::Test
       std::string Method;
       std::vector<fs::path> Scans;
       std::vector<ScanIndex> Points;
+      /** The follow-up's shape. */
       ScanShape Shape = { 0, 0, 0 };
       std::optional<unsigned int> RefinementSteps;
       bool SegmentBaseline = false;
       bool DisableTestTimeAugmentation = false;
+      ScanShape BaselineShape = { 0, 0, 0 };
     };
 
     std::function<std::optional<ScanIndex>(const ScanIndex&)> ProposalFor = [](const ScanIndex& index) { return index; };
@@ -113,21 +116,37 @@ namespace mitk::LongiTrack::Test
       return proposals;
     }
 
-    TrackResult Track(const fs::path& baseline, const ScanIndex& baselinePoint, const fs::path& followup, const ScanIndex& followupPoint,
-      bool segmentBaseline, bool disableTestTimeAugmentation, const ProgressCallback& progress) override
+    TrackResult Track(const fs::path& baseline, const ScanShape& baselineShape, const ScanIndex& baselinePoint,
+      const fs::path& followup, const ScanShape& followupShape, const ScanIndex& followupPoint, bool segmentBaseline,
+      bool disableTestTimeAugmentation, const ProgressCallback& progress) override
     {
-      Call call{ "Track", { baseline, followup }, { baselinePoint, followupPoint } };
+      Call call{ "Track", { baseline, followup }, { baselinePoint, followupPoint }, followupShape };
+      call.BaselineShape = baselineShape;
       call.SegmentBaseline = segmentBaseline;
       call.DisableTestTimeAugmentation = disableTestTimeAugmentation;
       this->Record(call);
       this->Wait("Track", progress);
 
       TrackResult result;
-      result.Followup = BoxAround(followup, followupPoint);
+      result.Followup = this->BoxAround(followup, followupPoint);
       if (segmentBaseline)
-        result.Baseline = BoxAround(baseline, baselinePoint);
+        result.Baseline = this->BoxAround(baseline, baselinePoint);
 
       return result;
+    }
+
+    /** \brief Gives every mask a storage, whose release is recorded. */
+    void SetStorageWithMasks(bool storage)
+    {
+      std::lock_guard<std::mutex> lock(m_Mutex);
+      m_StorageWithMasks = storage;
+    }
+
+    /** \brief The threads on which mask storages were released, in order. */
+    std::vector<std::thread::id> GetStorageReleaseThreads() const
+    {
+      std::lock_guard<std::mutex> lock(m_StorageReleases->Mutex);
+      return m_StorageReleases->Threads;
     }
 
     void ReleaseScan(const fs::path& scan) override
@@ -175,7 +194,13 @@ namespace mitk::LongiTrack::Test
       }
     }
 
-    static MaskResult BoxAround(const fs::path& scan, const ScanIndex& point)
+    struct StorageReleases
+    {
+      std::mutex Mutex;
+      std::vector<std::thread::id> Threads;
+    };
+
+    MaskResult BoxAround(const fs::path& scan, const ScanIndex& point)
     {
       const auto image = IOUtil::Load<Image>(scan.string());
       const std::array<long long, 3> shape = { image->GetDimension(2), image->GetDimension(1), image->GetDimension(0) };
@@ -195,8 +220,22 @@ namespace mitk::LongiTrack::Test
       result.Mask->Initialize(MakeScalarPixelType<Label::PixelType>(), 3, dim);
       result.Voxels = static_cast<unsigned long long>(dim[0]) * dim[1] * dim[2];
 
-      ImageWriteAccessor accessor(result.Mask);
-      std::fill_n(static_cast<Label::PixelType*>(accessor.GetData()), result.Voxels, Label::PixelType(1));
+      {
+        ImageWriteAccessor accessor(result.Mask);
+        std::fill_n(static_cast<Label::PixelType*>(accessor.GetData()), result.Voxels, Label::PixelType(1));
+      }
+
+      std::lock_guard<std::mutex> lock(m_Mutex);
+      if (m_StorageWithMasks)
+      {
+        result.Storage = std::shared_ptr<void>(new int(0), [releases = m_StorageReleases](void* storage)
+          {
+            delete static_cast<int*>(storage);
+            std::lock_guard<std::mutex> releasesLock(releases->Mutex);
+            releases->Threads.push_back(std::this_thread::get_id());
+          });
+      }
+
       return result;
     }
 
@@ -206,6 +245,10 @@ namespace mitk::LongiTrack::Test
     std::map<std::string, std::deque<std::chrono::milliseconds>> m_Delays;
     std::string m_ProgressMessage;
     bool m_Cancelled = false;
+    bool m_StorageWithMasks = false;
+
+    // Shared with the storages, which can outlive the stub.
+    std::shared_ptr<StorageReleases> m_StorageReleases = std::make_shared<StorageReleases>();
   };
 }
 

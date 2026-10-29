@@ -6,6 +6,7 @@ set(CPP_FILES
   mitkLockFile.cpp
   mitkLongiTrackBackend.cpp
   mitkLongiTrackCase.cpp
+  mitkLongiTrackClient.cpp
   mitkLongiTrackDisplay.cpp
   mitkLongiTrackExploration.cpp
   mitkLongiTrackLesionEntry.cpp
@@ -19,6 +20,7 @@ set(CPP_FILES
   mitkLongiTrackScanFolder.cpp
   mitkLongiTrackSession.cpp
   mitkLongiTrackVolumes.cpp
+  mitkLongiTrackWorkerBackend.cpp
   QmitkLongiTrackDecisionPlate.cpp
   QmitkLongiTrackDecisionPlates.cpp
   QmitkLongiTrackGlyphs.cpp
@@ -29,4 +31,5 @@ set(RESOURCE_FILES
   Interactions/LongiTrackPointSetAdd.xml
   Interactions/LongiTrackPointSetCorrect.xml
   Interactions/LongiTrackPointSetMove.xml
+  Python/longitrack_worker.py
 )

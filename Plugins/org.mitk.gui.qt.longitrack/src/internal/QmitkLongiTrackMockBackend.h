@@ -41,9 +41,10 @@ public:
     const std::vector<mitk::LongiTrack::ScanIndex>& points, const mitk::LongiTrack::ScanShape& followupShape,
     std::optional<unsigned int> refinementSteps, const mitk::LongiTrack::ProgressCallback& progress) override;
 
-  mitk::LongiTrack::TrackResult Track(const fs::path& baseline, const mitk::LongiTrack::ScanIndex& baselinePoint,
-    const fs::path& followup, const mitk::LongiTrack::ScanIndex& followupPoint, bool segmentBaseline,
-    bool disableTestTimeAugmentation, const mitk::LongiTrack::ProgressCallback& progress) override;
+  mitk::LongiTrack::TrackResult Track(const fs::path& baseline, const mitk::LongiTrack::ScanShape& baselineShape,
+    const mitk::LongiTrack::ScanIndex& baselinePoint, const fs::path& followup, const mitk::LongiTrack::ScanShape& followupShape,
+    const mitk::LongiTrack::ScanIndex& followupPoint, bool segmentBaseline, bool disableTestTimeAugmentation,
+    const mitk::LongiTrack::ProgressCallback& progress) override;
 
   void ReleaseScan(const fs::path& scan) override;
 

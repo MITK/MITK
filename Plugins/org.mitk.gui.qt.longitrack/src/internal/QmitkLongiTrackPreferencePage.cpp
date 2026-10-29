@@ -19,6 +19,7 @@ found in the LICENSE file.
 #include <mitkLongiTrackWorkerBackend.h>
 #include <mitkPythonHelper.h>
 
+#include <QmitkInfoCard.h>
 #include <QmitkRun.h>
 
 #include <QCheckBox>
@@ -98,10 +99,10 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
   m_TestResult->setVisible(false);
   backendLayout->addWidget(m_TestResult);
 
-  auto* note = new QLabel(tr("The connection to the backend is authenticated but not encrypted. "
-    "Use an SSH tunnel or a trusted network."), backend);
-  note->setWordWrap(true);
-  backendLayout->addWidget(note);
+  auto* unencrypted = new QmitkInfoCard(backend);
+  unencrypted->SetMessage(tr("The connection to the backend is authenticated but not encrypted. "
+    "Use an SSH tunnel or a trusted network."), QmitkInfoCard::Severity::Warning);
+  backendLayout->addWidget(unencrypted);
 
   layout->addWidget(backend);
 

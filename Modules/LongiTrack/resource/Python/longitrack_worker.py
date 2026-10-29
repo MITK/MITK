@@ -292,6 +292,9 @@ def _connect():
         _run(client, lambda progress: client.connect_tcp(host, port, key))
     except Cancelled:
         raise
+    except ConnectionRefusedError as error:
+        raise ConnectionFailed(
+            f'Nothing accepts connections at {host}:{port}. Is the backend running, and is the port right?') from error
     except Exception as error:
         if _INCOMPATIBLE in str(error):
             raise IncompatibleBackend(f'{host}:{port} is not a compatible LongiTrack backend.') from error

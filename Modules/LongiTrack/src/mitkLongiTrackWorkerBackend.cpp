@@ -51,6 +51,14 @@ namespace
       std::vector<std::size_t>{ shape[0], shape[1], shape[2] });
   }
 
+  /** The message of the worker module's exception, for the user: without the Python type in front. */
+  std::string GetUserMessage(const mitk::PythonWorkerError& e)
+  {
+    const std::string description = e.GetDescription();
+    const auto prefix = e.GetPythonType() + ": ";
+    return 0 == description.rfind(prefix, 0) ? description.substr(prefix.size()) : description;
+  }
+
   mitk::LongiTrack::MaskResult ToMaskResult(const nlohmann::json& entry, std::shared_ptr<mitk::SharedBuffer> buffer,
     const mitk::LongiTrack::ScanShape& shape)
   {
@@ -154,16 +162,16 @@ struct mitk::LongiTrack::WorkerBackend::Impl
         mitkThrowException(CancelledException) << "Cancelled.";
 
       if ("ConnectionFailed" == type)
-        mitkThrowException(ConnectionException) << e.GetDescription();
+        mitkThrowException(ConnectionException) << GetUserMessage(e);
 
       if ("IncompatibleBackend" == type)
-        mitkThrowException(IncompatibleBackendException) << e.GetDescription();
+        mitkThrowException(IncompatibleBackendException) << GetUserMessage(e);
 
       if ("RequestRejected" == type)
-        mitkThrowException(BackendRequestException) << "The LongiTrack backend rejected the request: " << e.GetDescription();
+        mitkThrowException(BackendRequestException) << "The LongiTrack backend rejected the request: " << GetUserMessage(e);
 
       MITK_WARN << "The LongiTrack client failed:\n" << e.GetTraceback();
-      mitkThrowException(Exception) << "The LongiTrack client failed: " << type << ": " << e.GetDescription();
+      mitkThrowException(Exception) << "The LongiTrack client failed: " << e.GetDescription();
     }
     catch (const PythonWorkerExitedException& e)
     {

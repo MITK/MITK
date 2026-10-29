@@ -372,7 +372,17 @@ public:
   void ErrorsMapToTheirExceptions()
   {
     this->SetOption("connect_error", "refused");
-    CPPUNIT_ASSERT_THROW(m_Backend->Connect({}), mitk::LongiTrack::ConnectionException);
+
+    try
+    {
+      m_Backend->Connect({});
+      CPPUNIT_FAIL("A refused connection must throw.");
+    }
+    catch (const mitk::LongiTrack::ConnectionException& e)
+    {
+      CPPUNIT_ASSERT_EQUAL(std::string("Nothing accepts connections at 127.0.0.1:8765. Is the backend running, and is the port right?"),
+        std::string(e.GetDescription()));
+    }
 
     this->SetOption("connect_error", "authentication");
     CPPUNIT_ASSERT_THROW(m_Backend->Connect({}), mitk::LongiTrack::ConnectionException);
@@ -391,7 +401,8 @@ public:
     }
     catch (const mitk::LongiTrack::BackendRequestException& e)
     {
-      CPPUNIT_ASSERT(std::string::npos != std::string(e.GetDescription()).find("The point lies outside the scan."));
+      CPPUNIT_ASSERT_EQUAL(std::string("The LongiTrack backend rejected the request: The point lies outside the scan."),
+        std::string(e.GetDescription()));
     }
   }
 

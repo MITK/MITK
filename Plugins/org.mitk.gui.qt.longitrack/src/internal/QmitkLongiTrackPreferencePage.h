@@ -46,6 +46,17 @@ private:
   void OnBrowseKeyFile();
   void OnInitialWindowSelected();
 
+  /** \brief Connects with the settings on the page, without saving them, and ends the session again. */
+  void OnTestConnection();
+
+  /** \brief Compares the installed client with the versions this build uses, and offers an update. */
+  void OnCheckForUpdates();
+
+  void OnUninstall();
+
+  /** \brief Enables what needs the client, and says whether it is installed. */
+  void RefreshState();
+
   QWidget* m_Control = nullptr;
   QLineEdit* m_Host = nullptr;
   QSpinBox* m_Port = nullptr;
@@ -54,6 +65,10 @@ private:
   QComboBox* m_Quality = nullptr;
   QCheckBox* m_AutoConnect = nullptr;
   QPushButton* m_TestButton = nullptr;
+  QLabel* m_TestResult = nullptr;
+  QPushButton* m_CheckForUpdatesButton = nullptr;
+  QPushButton* m_UninstallButton = nullptr;
+  QLabel* m_StatusLabel = nullptr;
   QSpinBox* m_PlateGhostOpacity = nullptr;
   QFormLayout* m_WindowForm = nullptr;
   QComboBox* m_InitialWindow = nullptr;

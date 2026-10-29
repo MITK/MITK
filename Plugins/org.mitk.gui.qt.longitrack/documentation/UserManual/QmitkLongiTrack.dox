@@ -15,7 +15,8 @@ A lesion keeps its identity on every timepoint: its labels share the name and
 DICOM Tracking ID "Lesion <n>", one DICOM Tracking UID and one colour.
 
 The backend runs on a Linux server with a GPU. LongiTrack connects to it over
-the network; see \ref org_mitk_views_longitrack_Settings.
+the network through the LongiTrack client, which MITK installs for it; see
+\ref org_mitk_views_longitrack_Client and \ref org_mitk_views_longitrack_Settings.
 
 \section org_mitk_views_longitrack_Case Creating a case
 
@@ -403,12 +404,34 @@ While the Segmentation Task List view is shown, neither view's shortcuts work,
 so LongiTrack asks you to close that view. In a background tab it does not
 interfere.
 
+\section org_mitk_views_longitrack_Client Installing the client
+
+LongiTrack talks to its backend through the LongiTrack client, Python packages
+that MITK installs into an environment of its own. While the client is not
+installed, the backend box of the LongiTrack view says so: click
+<i>Install LongiTrack client...</i>. The installation downloads the packages
+from GitHub and the Python Package Index and needs about 220 MB of disk space.
+
+If the installed client does not match this version of MITK, for example
+after an update of MITK, or cannot be loaded, the box offers
+<i>Update LongiTrack client...</i>. It removes the client's environment and
+installs it anew.
+
 \section org_mitk_views_longitrack_Settings Settings
 
-The <i>LongiTrack</i> preference page holds the backend's host and port
-(default 8765), the private key file the backend knows this workstation by,
-the model location (a Hugging Face Hub repository or a folder on the backend,
-optionally with \@version; empty means the backend's default), and the quality.
+Under <i>Backend</i>, the <i>LongiTrack</i> preference page holds the backend's
+host and port (default 8765), the private key file the backend knows this
+workstation by, the model location (a Hugging Face Hub repository or a folder
+on the backend, optionally with \@version; empty means the backend's default),
+and the quality.
+
+For a server in WSL on the same machine, enter <tt>127.0.0.1</tt> as host, not
+<tt>localhost</tt>: with <tt>localhost</tt>, every request to the backend takes
+about 2 s longer.
+
+<i>Test connection</i> connects with the settings on the page, also before
+they are saved. It checks that the server is a LongiTrack backend and accepts
+the key, and shows the outcome below the button. It does not load the model.
 
 The quality trades speed for accuracy, with the levels of the LongiTrack
 napari plugin. The quality box in the view edits the same setting; a change
@@ -435,6 +458,11 @@ Opening a saved case keeps the windows it was saved with.
 Under <i>Decision plate</i>, <i>Ghost opacity (Shift held, point dragged)</i>
 sets how far the plate in the display fades while Shift is held or the point
 is dragged, 20 % by default; 0 hides it.
+
+Under <i>Maintenance</i>, <i>Check for updates</i> checks whether the installed
+LongiTrack client is the one this version of MITK uses, and offers to update
+it if not. <i>Uninstall LongiTrack client</i> removes the client's environment.
+The line at the bottom of the page says whether the client is installed.
 
 The <i>LongiTrack > Tracking Display</i> page sets, under <i>Cells</i>, what
 the windows of each column show:

@@ -4,6 +4,7 @@ set(SRC_CPP_FILES
 set(INTERNAL_CPP_FILES
   mitkPluginActivator.cpp
   QmitkLongiTrackActiveCase.cpp
+  QmitkLongiTrackClientInstall.cpp
   QmitkLongiTrackDisplays.cpp
   QmitkLongiTrackExplorationView.cpp
   QmitkLongiTrackMockBackend.cpp

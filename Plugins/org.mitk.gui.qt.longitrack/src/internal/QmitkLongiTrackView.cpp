@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include "QmitkLongiTrackView.h"
 
 #include "QmitkLongiTrackActiveCase.h"
+#include "QmitkLongiTrackClientInstall.h"
 #include "QmitkLongiTrackDisplays.h"
 #include "QmitkLongiTrackExplorationView.h"
 #include "QmitkLongiTrackMockBackend.h"
@@ -58,6 +59,7 @@ found in the LICENSE file.
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
+#include <QThread>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -544,6 +546,7 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
   this->ShowTaskListOverlay(taskList.IsNotNull() && page->IsPartVisible(taskList));
 
   this->OnCaseChanged();
+  this->CheckClient();
 
   // The backend outlives this view, so a reopened view finds it connected.
   const auto* preferences = QmitkLongiTrackPreferences::Get();
@@ -654,6 +657,15 @@ QWidget* QmitkLongiTrackView::CreateBackendGroup()
     QmitkInfoCard::Severity::Warning);
   m_MockPlate->setVisible(false);
   layout->addWidget(m_MockPlate);
+
+  m_ClientPlate = new QmitkInfoCard(group);
+  m_ClientPlate->setVisible(false);
+  layout->addWidget(m_ClientPlate);
+
+  m_ClientButton = new QPushButton(group);
+  m_ClientButton->setVisible(false);
+  connect(m_ClientButton, &QPushButton::clicked, this, &QmitkLongiTrackView::OnClientButtonClicked);
+  layout->addWidget(m_ClientButton, 0, Qt::AlignLeft);
 
   auto* qualityRow = new QHBoxLayout;
   qualityRow->addWidget(new QLabel(tr("Quality"), group));
@@ -1072,6 +1084,20 @@ void QmitkLongiTrackView::RefreshBackend()
   m_ConnectButton->setVisible(!connected);
   m_ConnectButton->setEnabled(nullptr == session || !session->IsBusy());
   m_MockPlate->setVisible(connected);
+
+  const auto clientMessage = m_ClientStatus.has_value() ? QmitkLongiTrackClientInstall::DescribeStatus(*m_ClientStatus) : QString();
+  m_ClientPlate->setVisible(!clientMessage.isEmpty());
+  m_ClientButton->setVisible(!clientMessage.isEmpty());
+
+  if (!clientMessage.isEmpty())
+  {
+    const bool notInstalled = mitk::LongiTrack::ClientState::NotInstalled == m_ClientStatus->State;
+    const bool unusable = mitk::LongiTrack::ClientState::Unusable == m_ClientStatus->State;
+    m_ClientPlate->SetMessage(clientMessage.toHtmlEscaped(), unusable ? QmitkInfoCard::Severity::Error : QmitkInfoCard::Severity::Warning);
+    m_ClientPlate->setToolTip(QString::fromStdString(m_ClientStatus->Details));
+    m_ClientButton->setText(notInstalled ? tr("Install LongiTrack client...") : tr("Update LongiTrack client..."));
+    m_ClientButton->setEnabled(!m_CheckingClient);
+  }
 
   m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetQuality())));
 
@@ -2121,6 +2147,51 @@ void QmitkLongiTrackView::Connect(bool quietly)
   this->Run([this]() { m_ActiveCase->SetBackend(std::make_shared<QmitkLongiTrackMockBackend>()); });
 }
 
+void QmitkLongiTrackView::CheckClient()
+{
+  // The running check may predate the change that asks for this one.
+  if (m_CheckingClient)
+  {
+    m_ClientRecheck = true;
+    return;
+  }
+
+  m_CheckingClient = true;
+  this->RefreshBackend();
+  auto status = std::make_shared<mitk::LongiTrack::ClientStatus>();
+
+  // The check runs the client's interpreter, which takes about a second.
+  // The thread outlives a closed view; the view as context drops the result then.
+  auto* thread = QThread::create([status]() { *status = mitk::LongiTrack::CheckClient(); });
+  connect(thread, &QThread::finished, this, [this, status]()
+    {
+      m_CheckingClient = false;
+      m_ClientStatus = *status;
+      this->RefreshBackend();
+
+      if (m_ClientRecheck)
+      {
+        m_ClientRecheck = false;
+        this->CheckClient();
+      }
+    });
+  connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+  thread->start();
+}
+
+void QmitkLongiTrackView::OnClientButtonClicked()
+{
+  if (!m_ClientStatus.has_value())
+    return;
+
+  const bool changed = mitk::LongiTrack::ClientState::NotInstalled == m_ClientStatus->State
+    ? QmitkLongiTrackClientInstall::Install(m_Parent)
+    : QmitkLongiTrackClientInstall::Update(m_Parent, *m_ClientStatus);
+
+  if (changed)
+    this->CheckClient();
+}
+
 void QmitkLongiTrackView::OnQualitySelected(int index)
 {
   const auto quality = mitk::LongiTrack::GetQualities().at(index);
@@ -2142,6 +2213,8 @@ void QmitkLongiTrackView::OnOpenSettings()
     session->SetModelLocation(QmitkLongiTrackPreferences::Get()->Get(QmitkLongiTrackPreferences::ModelLocationKey, ""));
   }
 
+  // The page can update or remove the client.
+  this->CheckClient();
   this->Refresh();
 }
 

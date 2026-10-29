@@ -12,7 +12,14 @@ found in the LICENSE file.
 
 #include "QmitkLongiTrackPreferencePage.h"
 
+#include "QmitkLongiTrackClientInstall.h"
 #include "QmitkLongiTrackPreferences.h"
+
+#include <mitkLongiTrackClient.h>
+#include <mitkLongiTrackWorkerBackend.h>
+#include <mitkPythonHelper.h>
+
+#include <QmitkRun.h>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -23,6 +30,7 @@ found in the LICENSE file.
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QVBoxLayout>
@@ -41,49 +49,61 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
 {
   m_Control = new QWidget(parent);
   auto* layout = new QVBoxLayout(m_Control);
-  auto* form = new QFormLayout;
-  layout->addLayout(form);
 
-  m_Host = new QLineEdit(m_Control);
-  m_Host->setPlaceholderText(tr("e.g. gpu-server.example.org"));
+  auto* backend = new QGroupBox(tr("Backend"), m_Control);
+  auto* backendLayout = new QVBoxLayout(backend);
+  auto* form = new QFormLayout;
+  backendLayout->addLayout(form);
+
+  m_Host = new QLineEdit(backend);
+  // From Windows, "localhost" tries IPv6 first, which the IPv4-only backend
+  // refuses only after about 2 s, and the client connects anew per request.
+  m_Host->setPlaceholderText(tr("e.g. 127.0.0.1 for a server in WSL"));
   form->addRow(tr("Host"), m_Host);
 
-  m_Port = new QSpinBox(m_Control);
+  m_Port = new QSpinBox(backend);
   m_Port->setRange(1, 65535);
   form->addRow(tr("Port"), m_Port);
 
   auto* keyRow = new QHBoxLayout;
-  m_KeyFile = new QLineEdit(m_Control);
+  m_KeyFile = new QLineEdit(backend);
   m_KeyFile->setToolTip(tr("The Ed25519 private key file the backend knows this workstation by"));
-  auto* browse = new QPushButton(tr("Browse..."), m_Control);
+  auto* browse = new QPushButton(tr("Browse..."), backend);
   connect(browse, &QPushButton::clicked, this, &QmitkLongiTrackPreferencePage::OnBrowseKeyFile);
   keyRow->addWidget(m_KeyFile);
   keyRow->addWidget(browse);
   form->addRow(tr("Private key file"), keyRow);
 
-  m_ModelLocation = new QLineEdit(m_Control);
+  m_ModelLocation = new QLineEdit(backend);
   m_ModelLocation->setPlaceholderText(tr("backend default"));
   m_ModelLocation->setToolTip(tr("A Hugging Face Hub repository (owner/name) or a folder on the backend, optionally with @version"));
   form->addRow(tr("Model location"), m_ModelLocation);
 
-  m_Quality = new QComboBox(m_Control);
+  m_Quality = new QComboBox(backend);
   for (const auto quality : mitk::LongiTrack::GetQualities())
     m_Quality->addItem(QString::fromStdString(mitk::LongiTrack::ToString(quality)));
   form->addRow(tr("Quality"), m_Quality);
 
-  m_AutoConnect = new QCheckBox(tr("Connect when LongiTrack opens"), m_Control);
+  m_AutoConnect = new QCheckBox(tr("Connect when LongiTrack opens"), backend);
   m_AutoConnect->setToolTip(tr("Connects when the LongiTrack view opens, if a host is set. A failure shows in the view's backend status only."));
   form->addRow(QString(), m_AutoConnect);
 
-  m_TestButton = new QPushButton(tr("Test connection"), m_Control);
-  m_TestButton->setEnabled(false);
-  m_TestButton->setToolTip(tr("Not available yet: this build has no backend client"));
-  layout->addWidget(m_TestButton, 0, Qt::AlignLeft);
+  m_TestButton = new QPushButton(tr("Test connection"), backend);
+  connect(m_TestButton, &QPushButton::clicked, this, &QmitkLongiTrackPreferencePage::OnTestConnection);
+  backendLayout->addWidget(m_TestButton, 0, Qt::AlignLeft);
+
+  m_TestResult = new QLabel(backend);
+  m_TestResult->setWordWrap(true);
+  m_TestResult->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  m_TestResult->setVisible(false);
+  backendLayout->addWidget(m_TestResult);
 
   auto* note = new QLabel(tr("The connection to the backend is authenticated but not encrypted. "
-    "Use an SSH tunnel or a trusted network."), m_Control);
+    "Use an SSH tunnel or a trusted network."), backend);
   note->setWordWrap(true);
-  layout->addWidget(note);
+  backendLayout->addWidget(note);
+
+  layout->addWidget(backend);
 
   auto* timepoints = new QGroupBox(tr("New timepoints"), m_Control);
   m_WindowForm = new QFormLayout(timepoints);
@@ -120,7 +140,28 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
   plateForm->addRow(tr("Ghost opacity (Shift held, point dragged)"), m_PlateGhostOpacity);
   layout->addWidget(plate);
 
+  auto* maintenance = new QGroupBox(tr("Maintenance"), m_Control);
+  auto* maintenanceLayout = new QHBoxLayout(maintenance);
+
+  m_CheckForUpdatesButton = new QPushButton(tr("Check for updates"), maintenance);
+  m_CheckForUpdatesButton->setToolTip(tr("Checks whether the installed LongiTrack client is the one this version of MITK "
+    "uses, and updates it if not."));
+  connect(m_CheckForUpdatesButton, &QPushButton::clicked, this, &QmitkLongiTrackPreferencePage::OnCheckForUpdates);
+  maintenanceLayout->addWidget(m_CheckForUpdatesButton);
+
+  m_UninstallButton = new QPushButton(tr("Uninstall LongiTrack client"), maintenance);
+  m_UninstallButton->setToolTip(tr("Removes the environment of the LongiTrack client."));
+  connect(m_UninstallButton, &QPushButton::clicked, this, &QmitkLongiTrackPreferencePage::OnUninstall);
+  maintenanceLayout->addWidget(m_UninstallButton);
+  maintenanceLayout->addStretch();
+
+  layout->addWidget(maintenance);
+
   layout->addStretch();
+
+  m_StatusLabel = new QLabel(m_Control);
+  m_StatusLabel->setWordWrap(true);
+  layout->addWidget(m_StatusLabel);
 
   this->Update();
 }
@@ -170,6 +211,88 @@ void QmitkLongiTrackPreferencePage::Update()
 
   m_InitialWindow->setCurrentIndex(m_InitialWindow->findData(static_cast<int>(QmitkLongiTrackPreferences::GetInitialWindow())));
   this->OnInitialWindowSelected();
+  this->RefreshState();
+}
+
+void QmitkLongiTrackPreferencePage::RefreshState()
+{
+  const bool installed = mitk::PythonHelper::VirtualEnvExists(mitk::LongiTrack::CLIENT_VENV_NAME);
+
+  m_TestButton->setEnabled(installed);
+  m_TestButton->setToolTip(installed
+    ? tr("Connects with the settings above, without saving them: checks that the backend is a LongiTrack backend and "
+         "accepts the key. Does not load the model.")
+    : tr("Needs the LongiTrack client"));
+  m_CheckForUpdatesButton->setEnabled(installed);
+  m_UninstallButton->setEnabled(installed);
+
+  m_StatusLabel->setText(installed
+    ? tr("The LongiTrack client is installed.")
+    : tr("The LongiTrack client is not installed. Install it from the LongiTrack view."));
+}
+
+void QmitkLongiTrackPreferencePage::OnTestConnection()
+{
+  const auto host = m_Host->text().trimmed();
+  const auto port = m_Port->value();
+
+  QString result;
+
+  if (host.isEmpty())
+  {
+    result = tr("Enter the backend's host first.");
+  }
+  else
+  {
+    const mitk::LongiTrack::ConnectionSettings settings{ host.toStdString(), port,
+      fs::path(m_KeyFile->text().trimmed().toStdU16String()) };
+
+    result = QmitkRunAsyncBlocking<QString>(m_Control, tr("Test connection"), tr("Connecting to the LongiTrack backend..."),
+      [settings, host, port]()
+      {
+        try
+        {
+          mitk::LongiTrack::WorkerBackend backend(mitk::LongiTrack::GetClientPython(), mitk::LongiTrack::GetClientCacheFolder(), settings);
+          backend.Connect({});
+          backend.Close();
+          return QString("Connected to %1:%2: a LongiTrack backend that accepted the key.").arg(host).arg(port);
+        }
+        catch (const mitk::Exception& e)
+        {
+          return QString::fromStdString(e.GetDescription());
+        }
+      });
+  }
+
+  m_TestResult->setText(result);
+  m_TestResult->setVisible(true);
+}
+
+void QmitkLongiTrackPreferencePage::OnCheckForUpdates()
+{
+  const auto status = QmitkRunAsyncBlocking<mitk::LongiTrack::ClientStatus>(m_Control, tr("LongiTrack client"),
+    tr("Checking the LongiTrack client..."), []() { return mitk::LongiTrack::CheckClient(); });
+
+  switch (status.State)
+  {
+    case mitk::LongiTrack::ClientState::Installed:
+      QMessageBox::information(m_Control, tr("LongiTrack client"), tr("The LongiTrack client is the one this version of MITK uses."));
+      break;
+    case mitk::LongiTrack::ClientState::NotInstalled:
+      QMessageBox::information(m_Control, tr("LongiTrack client"), tr("The LongiTrack client is not installed. Install it from the LongiTrack view."));
+      break;
+    default:
+      QmitkLongiTrackClientInstall::Update(m_Control, status);
+      break;
+  }
+
+  this->RefreshState();
+}
+
+void QmitkLongiTrackPreferencePage::OnUninstall()
+{
+  QmitkLongiTrackClientInstall::Uninstall(m_Control);
+  this->RefreshState();
 }
 
 void QmitkLongiTrackPreferencePage::OnInitialWindowSelected()

@@ -21,6 +21,7 @@ found in the LICENSE file.
 #include <QmitkAbstractNodeSelectionWidget.h>
 #include <QmitkLongiTrackDecisionPlates.h>
 
+#include <mitkLongiTrackClient.h>
 #include <mitkLongiTrackPairOverview.h>
 
 #include <QColor>
@@ -137,6 +138,11 @@ private:
 
   /** \brief Connects the backend. Quietly, a failure shows in the backend's status line only. */
   void Connect(bool quietly);
+
+  /** \brief Checks the client's environment off the UI thread; the plate shows the outcome. */
+  void CheckClient();
+  void OnClientButtonClicked();
+
   void OnQualitySelected(int index);
   void OnOpenSettings();
   void OnPairSelected(int index);
@@ -237,7 +243,14 @@ private:
   QLabel* m_BackendStatus = nullptr;
   QPushButton* m_ConnectButton = nullptr;
   QmitkInfoCard* m_MockPlate = nullptr;
+  QmitkInfoCard* m_ClientPlate = nullptr;
+  QPushButton* m_ClientButton = nullptr;
   QString m_ConnectError;
+
+  /** The outcome of the latest check of the client's environment; none before it ends. */
+  std::optional<mitk::LongiTrack::ClientStatus> m_ClientStatus;
+  bool m_CheckingClient = false;
+  bool m_ClientRecheck = false;
   QComboBox* m_Quality = nullptr;
   QWidget* m_ActivityRow = nullptr;
   QLabel* m_ProgressMessage = nullptr;

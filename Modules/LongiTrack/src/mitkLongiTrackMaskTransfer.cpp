@@ -16,7 +16,9 @@ found in the LICENSE file.
 
 #include <mitkImageReadAccessor.h>
 
+#include <algorithm>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 
 namespace
@@ -124,7 +126,7 @@ void mitk::LongiTrack::TransferMask(Image* mask, const ScanBounds& bounds, const
     { { 1, lesionValue } }, MultiLabelSegmentation::MergeStyle::Replace, MultiLabelSegmentation::OverwriteStyle::RegardLocks);
 }
 
-std::map<mitk::Label::PixelType, mitk::LongiTrack::MaskSnapshot> mitk::LongiTrack::ComputeMaskSnapshots(
+std::map<mitk::Label::PixelType, mitk::LongiTrack::MaskScan> mitk::LongiTrack::ScanMasks(
   const MultiLabelSegmentation* segmentation, MultiLabelSegmentation::GroupIndexType group)
 {
   const auto* groupImage = segmentation->GetGroupImage(group);
@@ -135,22 +137,69 @@ std::map<mitk::Label::PixelType, mitk::LongiTrack::MaskSnapshot> mitk::LongiTrac
   for (unsigned int d = 0; d < groupImage->GetDimension(); ++d)
     voxelCount *= groupImage->GetDimension(d);
 
-  std::map<Label::PixelType, std::pair<unsigned long long, PositionHash>> accumulated;
+  const std::uint64_t sizeX = groupImage->GetDimension(0);
+  const std::uint64_t sizeY = groupImage->GetDimension(1);
+  const auto unlabeled = MultiLabelSegmentation::UNLABELED_VALUE;
 
-  for (std::uint64_t position = 0; position < voxelCount; ++position)
+  struct Accumulated
   {
-    const auto value = voxels[position];
-    if (MultiLabelSegmentation::UNLABELED_VALUE == value)
+    unsigned long long Count = 0;
+    PositionHash Hash;
+    std::array<itk::IndexValueType, 3> Min = { std::numeric_limits<itk::IndexValueType>::max(),
+      std::numeric_limits<itk::IndexValueType>::max(), std::numeric_limits<itk::IndexValueType>::max() };
+    std::array<itk::IndexValueType, 3> Max = { -1, -1, -1 };
+  };
+
+  std::map<Label::PixelType, Accumulated> accumulated;
+
+  // Row by row in the order of the linear index, so the hash stays the one
+  // saved cases hold. Most rows hold no label at all; a branch-free pass
+  // over a row tells so at the cost of reading it.
+  for (std::uint64_t row = 0; row < voxelCount / sizeX; ++row)
+  {
+    const auto* rowVoxels = voxels + row * sizeX;
+
+    unsigned int labelled = 0;
+    for (std::uint64_t x = 0; x < sizeX; ++x)
+      labelled |= rowVoxels[x] ^ unlabeled;
+
+    if (0 == labelled)
       continue;
 
-    auto& [count, hash] = accumulated[value];
-    ++count;
-    hash.Add(position);
+    const auto y = static_cast<itk::IndexValueType>(row % sizeY);
+    const auto z = static_cast<itk::IndexValueType>(row / sizeY);
+
+    for (std::uint64_t x = 0; x < sizeX; ++x)
+    {
+      const auto value = rowVoxels[x];
+      if (unlabeled == value)
+        continue;
+
+      auto& entry = accumulated[value];
+      ++entry.Count;
+      entry.Hash.Add(row * sizeX + x);
+
+      const std::array<itk::IndexValueType, 3> index = { static_cast<itk::IndexValueType>(x), y, z };
+      for (unsigned int d = 0; d < 3; ++d)
+      {
+        entry.Min[d] = std::min(entry.Min[d], index[d]);
+        entry.Max[d] = std::max(entry.Max[d], index[d]);
+      }
+    }
   }
 
-  std::map<Label::PixelType, MaskSnapshot> snapshots;
+  std::map<Label::PixelType, MaskScan> scans;
   for (const auto& [value, entry] : accumulated)
-    snapshots[value] = { entry.first, entry.second.ToString() };
+  {
+    itk::ImageRegion<3> box;
+    for (unsigned int d = 0; d < 3; ++d)
+    {
+      box.SetIndex(d, entry.Min[d]);
+      box.SetSize(d, static_cast<itk::SizeValueType>(entry.Max[d] - entry.Min[d] + 1));
+    }
 
-  return snapshots;
+    scans[value] = { { entry.Count, entry.Hash.ToString() }, box };
+  }
+
+  return scans;
 }

@@ -148,6 +148,8 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   MITK_TEST(AcceptMaskTakesTheCurrentMask);
   MITK_TEST(AcceptanceEndsWithEveryNewOrStaleMask);
   MITK_TEST(AVoxelChangeUnacceptsTheMask);
+  MITK_TEST(MaskRegionFollowsTheVoxels);
+  MITK_TEST(PointWorkKeepsTheMaskScans);
   MITK_TEST(PromptSkipsValuesInUse);
   MITK_TEST(AForeignLabelBlocksTheLesionsValue);
   CPPUNIT_TEST_SUITE_END();
@@ -1179,6 +1181,50 @@ public:
     m_Case->AcceptMask(lesion, 1);
     CPPUNIT_ASSERT(m_Case->IsMaskAccepted(lesion, 1));
     CPPUNIT_ASSERT(!m_Case->IsMaskChangedSinceAcceptance(lesion, 1));
+  }
+
+  void MaskRegionFollowsTheVoxels()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    CPPUNIT_ASSERT(!m_Case->GetMaskRegion(lesion, 0).has_value());
+
+    this->PaintVoxel(0, lesion, 2, 3, 4);
+    CPPUNIT_ASSERT_EQUAL(itk::SizeValueType(1), m_Case->GetMaskRegion(lesion, 0).value().GetNumberOfPixels());
+
+    this->PaintVoxel(0, lesion, 6, 5, 4);
+    const auto region = m_Case->GetMaskRegion(lesion, 0);
+    CPPUNIT_ASSERT(region.has_value());
+    CPPUNIT_ASSERT_EQUAL(itk::IndexValueType(2), region->GetIndex(0));
+    CPPUNIT_ASSERT_EQUAL(itk::IndexValueType(3), region->GetIndex(1));
+    CPPUNIT_ASSERT_EQUAL(itk::IndexValueType(4), region->GetIndex(2));
+    CPPUNIT_ASSERT_EQUAL(itk::SizeValueType(5), region->GetSize(0));
+    CPPUNIT_ASSERT_EQUAL(itk::SizeValueType(3), region->GetSize(1));
+    CPPUNIT_ASSERT_EQUAL(itk::SizeValueType(1), region->GetSize(2));
+
+    this->PaintVoxel(1, lesion, 2, 3, 4);
+    CPPUNIT_ASSERT_MESSAGE("voxels of the lesion's value where it has no label are not its mask",
+      !m_Case->GetMaskRegion(lesion, 1).has_value());
+  }
+
+  void PointWorkKeepsTheMaskScans()
+  {
+    // The scans are cached by the group images' MTime; work on points alone must not cost a scan.
+    const auto groupImageTimes = [this]()
+      {
+        std::vector<itk::ModifiedTimeType> times;
+        for (std::size_t tp = 0; tp < m_Case->GetNumberOfTimepoints(); ++tp)
+          times.push_back(m_Case->GetSegmentation(tp)->GetGroupImage(0)->GetMTime());
+        return times;
+      };
+    const auto before = groupImageTimes();
+
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(4, 4, 4) } });
+    m_Case->MovePoint(lesion, 1, MakePoint(5, 4, 4));
+    m_Case->Accept(lesion, 1);
+    m_Case->GetSegmentation(1)->SetActiveLabel(static_cast<mitk::Label::PixelType>(m_Case->GetLesionNumber(lesion)));
+
+    CPPUNIT_ASSERT(before == groupImageTimes());
   }
 
   void PromptSkipsValuesInUse()

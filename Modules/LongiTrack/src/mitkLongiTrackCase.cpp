@@ -881,20 +881,38 @@ void mitk::LongiTrack::Case::AcceptMask(const LesionUID& lesion, std::size_t tim
   this->NotifyChanged();
 }
 
+std::optional<itk::ImageRegion<3>> mitk::LongiTrack::Case::GetMaskRegion(const LesionUID& lesion, std::size_t timepoint) const
+{
+  this->EnsureTimepoint(timepoint);
+
+  // Without the lesion's label, a label from outside may hold its value there.
+  if (nullptr == this->FindLabel(lesion, timepoint))
+    return std::nullopt;
+
+  const auto* scan = this->FindCurrentScan(lesion, timepoint);
+  return nullptr != scan ? std::optional<itk::ImageRegion<3>>(scan->Box) : std::nullopt;
+}
+
 mitk::LongiTrack::MaskSnapshot mitk::LongiTrack::Case::GetCurrentSnapshot(const LesionUID& lesion, std::size_t timepoint) const
+{
+  const auto* scan = this->FindCurrentScan(lesion, timepoint);
+  return nullptr != scan ? scan->Snapshot : MaskSnapshot{};
+}
+
+const mitk::LongiTrack::MaskScan* mitk::LongiTrack::Case::FindCurrentScan(const LesionUID& lesion, std::size_t timepoint) const
 {
   const auto* segmentation = this->GetSegmentation(timepoint);
   const auto groupImageTime = segmentation->GetGroupImage(LesionGroup)->GetMTime();
 
-  auto& cached = m_SnapshotCache[segmentation];
+  auto& cached = m_ScanCache[segmentation];
   if (cached.GroupImageTime != groupImageTime)
   {
-    cached.Snapshots = ComputeMaskSnapshots(segmentation, LesionGroup);
+    cached.Scans = ScanMasks(segmentation, LesionGroup);
     cached.GroupImageTime = groupImageTime;
   }
 
-  const auto iter = cached.Snapshots.find(static_cast<Label::PixelType>(this->GetLesionNumber(lesion)));
-  return cached.Snapshots.end() != iter ? iter->second : MaskSnapshot{};
+  const auto iter = cached.Scans.find(static_cast<Label::PixelType>(this->GetLesionNumber(lesion)));
+  return cached.Scans.end() != iter ? &iter->second : nullptr;
 }
 
 mitk::LongiTrack::LesionUID mitk::LongiTrack::Case::Prompt(std::size_t pair, const Point3D& point)
@@ -1760,7 +1778,7 @@ void mitk::LongiTrack::Case::AdoptSegmentation(std::size_t timepoint)
   segmentation->SetProperty(CaseUIDKey, StringProperty::New(this->GetUID()));
   segmentation->SetProperty(TaskIndexKey, IntProperty::New(static_cast<int>(timepoint)));
 
-  m_SnapshotCache.erase(m_Segmentations[timepoint]);
+  m_ScanCache.erase(m_Segmentations[timepoint]);
   m_Segmentations[timepoint] = segmentation;
 }
 

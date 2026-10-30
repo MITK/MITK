@@ -84,6 +84,15 @@ namespace
     mitk::ImageWriteAccessor accessor(segmentation->GetGroupImage(0));
     static_cast<mitk::Label::PixelType*>(accessor.GetData())[(z * SizeY + y) * SizeX + x] = value;
   }
+
+  void CheckBox(const itk::ImageRegion<3>& box, std::array<itk::IndexValueType, 3> index, std::array<itk::SizeValueType, 3> size)
+  {
+    for (unsigned int d = 0; d < 3; ++d)
+    {
+      CPPUNIT_ASSERT_EQUAL(index[d], box.GetIndex(d));
+      CPPUNIT_ASSERT_EQUAL(size[d], box.GetSize(d));
+    }
+  }
 }
 
 /** A backend mask lands in exactly the voxels it covers and never in another lesion's. */
@@ -98,6 +107,8 @@ class mitkLongiTrackMaskTransferTestSuite : public mitk::TestFixture
   MITK_TEST(GridMismatchThrows);
   MITK_TEST(MaskOfWrongSizeThrows);
   MITK_TEST(SnapshotsCountAndHashPositions);
+  MITK_TEST(SnapshotHashesArePinned);
+  MITK_TEST(ScanBoxesHoldEveryVoxel);
   CPPUNIT_TEST_SUITE_END();
 
   std::string m_TempPath;
@@ -230,20 +241,58 @@ public:
   {
     SetVoxel(m_Segmentation, 1, 1, 1, 2);
     SetVoxel(m_Segmentation, 2, 1, 1, 2);
-    const auto before = mitk::LongiTrack::ComputeMaskSnapshots(m_Segmentation, 0);
+    const auto before = mitk::LongiTrack::ScanMasks(m_Segmentation, 0);
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), before.size());
-    CPPUNIT_ASSERT_EQUAL(2ull, before.at(2).Voxels);
+    CPPUNIT_ASSERT_EQUAL(2ull, before.at(2).Snapshot.Voxels);
 
     // Erase one voxel and paint another: the count stays, the hash does not.
     SetVoxel(m_Segmentation, 2, 1, 1, 0);
     SetVoxel(m_Segmentation, 3, 1, 1, 2);
-    const auto after = mitk::LongiTrack::ComputeMaskSnapshots(m_Segmentation, 0);
-    CPPUNIT_ASSERT_EQUAL(2ull, after.at(2).Voxels);
-    CPPUNIT_ASSERT(before.at(2).Hash != after.at(2).Hash);
+    const auto after = mitk::LongiTrack::ScanMasks(m_Segmentation, 0);
+    CPPUNIT_ASSERT_EQUAL(2ull, after.at(2).Snapshot.Voxels);
+    CPPUNIT_ASSERT(before.at(2).Snapshot.Hash != after.at(2).Snapshot.Hash);
 
     SetVoxel(m_Segmentation, 3, 1, 1, 0);
     SetVoxel(m_Segmentation, 2, 1, 1, 2);
-    CPPUNIT_ASSERT(before.at(2) == mitk::LongiTrack::ComputeMaskSnapshots(m_Segmentation, 0).at(2));
+    CPPUNIT_ASSERT(before.at(2).Snapshot == mitk::LongiTrack::ScanMasks(m_Segmentation, 0).at(2).Snapshot);
+  }
+
+  void SnapshotHashesArePinned()
+  {
+    // Saved cases hold these strings: any other value reads as an edit from outside.
+    SetVoxel(m_Segmentation, 0, 0, 0, 1);
+    SetVoxel(m_Segmentation, SizeX - 1, 0, 0, 1);
+    SetVoxel(m_Segmentation, 3, 2, 0, 2);
+    SetVoxel(m_Segmentation, 4, 2, 0, 1);
+    SetVoxel(m_Segmentation, 5, 7, 3, 2);
+    SetVoxel(m_Segmentation, SizeX - 1, SizeY - 1, SizeZ - 1, 3);
+
+    const auto scans = mitk::LongiTrack::ScanMasks(m_Segmentation, 0);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(3), scans.size());
+    CPPUNIT_ASSERT_EQUAL(3ull, scans.at(1).Snapshot.Voxels);
+    CPPUNIT_ASSERT_EQUAL(std::string("c4ac2003d7b725d2"), scans.at(1).Snapshot.Hash);
+    CPPUNIT_ASSERT_EQUAL(2ull, scans.at(2).Snapshot.Voxels);
+    CPPUNIT_ASSERT_EQUAL(std::string("5c8344f9c3b2a144"), scans.at(2).Snapshot.Hash);
+    CPPUNIT_ASSERT_EQUAL(1ull, scans.at(3).Snapshot.Voxels);
+    CPPUNIT_ASSERT_EQUAL(std::string("0c1273c9d5a347ff"), scans.at(3).Snapshot.Hash);
+  }
+
+  void ScanBoxesHoldEveryVoxel()
+  {
+    SetVoxel(m_Segmentation, 2, 3, 1, 1);
+    SetVoxel(m_Segmentation, SizeX - 1, SizeY - 1, SizeZ - 1, 1);
+    SetVoxel(m_Segmentation, 5, 0, 4, 2);
+    SetVoxel(m_Segmentation, 7, 0, 4, 3);
+    SetVoxel(m_Segmentation, 9, 0, 4, 3);
+
+    const auto scans = mitk::LongiTrack::ScanMasks(m_Segmentation, 0);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(3), scans.size());
+    CheckBox(scans.at(1).Box, { 2, 3, 1 }, { SizeX - 2, SizeY - 3, SizeZ - 1 });
+    CheckBox(scans.at(2).Box, { 5, 0, 4 }, { 1, 1, 1 });
+    CheckBox(scans.at(3).Box, { 7, 0, 4 }, { 3, 1, 1 });
+
+    SetVoxel(m_Segmentation, 5, 0, 4, 0);
+    CPPUNIT_ASSERT_MESSAGE("a label without voxels has no box", 0 == mitk::LongiTrack::ScanMasks(m_Segmentation, 0).count(2));
   }
 };
 

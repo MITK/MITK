@@ -289,6 +289,14 @@ namespace mitk::LongiTrack
     /** \brief Whether the lesion's current mask on the timepoint has no voxels. */
     bool IsMaskEmpty(const LesionUID& lesion, std::size_t timepoint) const;
 
+    /** \brief The smallest region of the timepoint's segmentation, in its index space, that holds every voxel of the
+     *  lesion's label; none if the lesion has no voxels there.
+     *
+     * Any voxels count, current or stale. They are read with the masks'
+     * snapshots, see IsEditedByHand().
+     */
+    std::optional<itk::ImageRegion<3>> GetMaskRegion(const LesionUID& lesion, std::size_t timepoint) const;
+
     /** \brief Accepts the lesion's current mask on the timepoint as its result.
      *
      * The acceptance also goes into the label's description, which DICOM SEG
@@ -458,6 +466,10 @@ namespace mitk::LongiTrack
 
     Label* FindLabel(const LesionUID& lesion, std::size_t timepoint) const;
     MaskSnapshot GetCurrentSnapshot(const LesionUID& lesion, std::size_t timepoint) const;
+
+    /** The scan of the lesion's label value, null without voxels; scans the group image once per modification. */
+    const MaskScan* FindCurrentScan(const LesionUID& lesion, std::size_t timepoint) const;
+
     LesionEntry GetExistingEntry(const LesionUID& lesion, std::size_t timepoint) const;
     void SetEntry(const LesionUID& lesion, std::size_t timepoint, const LesionEntry& entry);
     Label* AddLesionLabel(const LesionUID& lesion, std::size_t timepoint, const LesionEntry& entry);
@@ -501,13 +513,13 @@ namespace mitk::LongiTrack
     /** Each timepoint's segmentation node and modification stamp when the case was last saved or opened, in chain order. */
     std::vector<std::pair<const DataNode*, itk::ModifiedTimeType>> m_SavedState;
 
-    struct SnapshotCacheEntry
+    struct ScanCacheEntry
     {
       itk::ModifiedTimeType GroupImageTime = 0;
-      std::map<Label::PixelType, MaskSnapshot> Snapshots;
+      std::map<Label::PixelType, MaskScan> Scans;
     };
 
-    mutable std::map<const MultiLabelSegmentation*, SnapshotCacheEntry> m_SnapshotCache;
+    mutable std::map<const MultiLabelSegmentation*, ScanCacheEntry> m_ScanCache;
   };
 }
 

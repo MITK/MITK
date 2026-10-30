@@ -461,7 +461,7 @@ public:
     segmentation->Initialize(m_FollowupImage);
     segmentation->AddLabel(mitk::Label::New(1, "Lesion 1"), 0, false, false);
     mitk::LongiTrack::TransferMask(result.Followup.Mask, result.Followup.Bounds, *m_Followup, segmentation, 1);
-    CPPUNIT_ASSERT_EQUAL(result.Followup.Voxels, mitk::LongiTrack::ComputeMaskSnapshots(segmentation, 0).at(1).Voxels);
+    CPPUNIT_ASSERT_EQUAL(result.Followup.Voxels, mitk::LongiTrack::ScanMasks(segmentation, 0).at(1).Snapshot.Voxels);
 
     m_Backend->ReleaseScan(m_Baseline->GetPath());
 

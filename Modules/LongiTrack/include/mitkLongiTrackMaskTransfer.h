@@ -17,6 +17,8 @@ found in the LICENSE file.
 
 #include <mitkLabelSetImage.h>
 
+#include <itkImageRegion.h>
+
 #include <map>
 #include <string>
 
@@ -50,11 +52,20 @@ namespace mitk::LongiTrack
     bool operator==(const MaskSnapshot&) const = default;
   };
 
-  /** \brief Snapshots of every label in a group, computed in one pass.
+  /** \brief A label's snapshot, and where its voxels are. */
+  struct MaskScan
+  {
+    MaskSnapshot Snapshot;
+
+    /** The smallest region of the group image's index space that holds every voxel of the label. */
+    itk::ImageRegion<3> Box;
+  };
+
+  /** \brief Scans every label in a group, in one pass.
    *
    * Labels without voxels get no entry.
    */
-  MITKLONGITRACK_EXPORT std::map<Label::PixelType, MaskSnapshot> ComputeMaskSnapshots(
+  MITKLONGITRACK_EXPORT std::map<Label::PixelType, MaskScan> ScanMasks(
     const MultiLabelSegmentation* segmentation, MultiLabelSegmentation::GroupIndexType group);
 }
 

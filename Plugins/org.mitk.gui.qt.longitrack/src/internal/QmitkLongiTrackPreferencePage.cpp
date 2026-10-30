@@ -37,6 +37,7 @@ found in the LICENSE file.
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <memory>
 
 QmitkLongiTrackPreferencePage::QmitkLongiTrackPreferencePage() = default;
 
@@ -248,21 +249,25 @@ void QmitkLongiTrackPreferencePage::OnTestConnection()
     const mitk::LongiTrack::ConnectionSettings settings{ host.toStdString(), port,
       fs::path(m_KeyFile->text().trimmed().toStdU16String()) };
 
+    // Cancel is the only way out when the endpoint accepts the connection but never answers.
+    const auto backend = std::make_shared<mitk::LongiTrack::WorkerBackend>(mitk::LongiTrack::GetClientPython(),
+      mitk::LongiTrack::GetClientCacheFolder(), settings);
+
     result = QmitkRunAsyncBlocking<QString>(m_Control, tr("Test connection"), tr("Connecting to the LongiTrack backend..."),
-      [settings, host, port]()
+      [backend, host, port]()
       {
         try
         {
-          mitk::LongiTrack::WorkerBackend backend(mitk::LongiTrack::GetClientPython(), mitk::LongiTrack::GetClientCacheFolder(), settings);
-          backend.Connect({});
-          backend.Close();
+          backend->Connect({});
+          backend->Close();
           return QString("Connected to %1:%2: a LongiTrack backend that accepted the key.").arg(host).arg(port);
         }
         catch (const mitk::Exception& e)
         {
           return QString::fromStdString(e.GetDescription());
         }
-      });
+      },
+      [backend]() { backend->Cancel(); });
   }
 
   m_TestResult->setText(result);

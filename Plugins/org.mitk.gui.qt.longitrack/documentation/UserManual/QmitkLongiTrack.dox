@@ -432,6 +432,8 @@ about 2 s longer.
 <i>Test connection</i> connects with the settings on the page, also before
 they are saved. It checks that the server is a LongiTrack backend and accepts
 the key, and shows the outcome below the button. It does not load the model.
+If the test does not end, another program may be using the port without
+answering: <i>Cancel</i> ends the test.
 
 The quality trades speed for accuracy, with the levels of the LongiTrack
 napari plugin. The quality box in the view edits the same setting; a change

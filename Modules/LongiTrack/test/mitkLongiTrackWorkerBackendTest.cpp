@@ -92,6 +92,7 @@ class mitkLongiTrackWorkerBackendTestSuite : public mitk::TestFixture
   MITK_TEST(TrackWritesFullSizeMasks);
   MITK_TEST(TrackOfOneTimepointHasNoBaseline);
   MITK_TEST(CancelEndsTheCallAndKeepsTheModel);
+  MITK_TEST(CancelEndsAConnectWithoutAnswer);
   MITK_TEST(ACancelledInitializeCountsAsDone);
   MITK_TEST(AnExpiredSessionIsReplayedWithoutInitialize);
   MITK_TEST(AServerRestartIsReplayedWithInitialize);
@@ -318,6 +319,22 @@ public:
     CPPUNIT_ASSERT_NO_THROW(this->PropagateAB());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("no initialize after a cancel", std::size_t(1), this->GetCalls("initialize").size());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("the session survived", std::size_t(1), this->GetCalls("connect_tcp").size());
+  }
+
+  void CancelEndsAConnectWithoutAnswer()
+  {
+    this->SetOption("delays", { { "connect_tcp", 30 } });
+
+    auto connect = std::async(std::launch::async, [this]() { m_Backend->Connect({}); });
+    std::this_thread::sleep_for(500ms);
+
+    const auto start = Clock::now();
+    m_Backend->Cancel();
+    CPPUNIT_ASSERT_THROW(connect.get(), mitk::LongiTrack::CancelledException);
+    CPPUNIT_ASSERT_MESSAGE("the connect ends at once", SecondsSince(start) < 1.0);
+
+    this->SetOption("delays", nlohmann::json::object());
+    CPPUNIT_ASSERT_NO_THROW(m_Backend->Connect({}));
   }
 
   void ACancelledInitializeCountsAsDone()

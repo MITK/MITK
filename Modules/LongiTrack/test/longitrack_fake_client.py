@@ -29,6 +29,7 @@ import json
 import os
 import sys
 import threading
+import time
 import types
 import uuid
 
@@ -67,6 +68,9 @@ class BackendClient:
         self._cancel = threading.Event()
 
     def connect_tcp(self, host, port, private_key=None):
+        # Like the real client's handshake, which cancel_active does not reach.
+        time.sleep(_options().get('delays', {}).get('connect_tcp', 0))
+
         state = _load()
         error = state['options'].get('connect_error')
         state['calls'].append({'name': 'connect_tcp', 'host': host, 'port': port, 'key': private_key})

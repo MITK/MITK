@@ -12,6 +12,9 @@ found in the LICENSE file.
 
 #include "QmitkLongiTrackClientInstall.h"
 
+#include "QmitkLongiTrackActiveCase.h"
+#include "mitkPluginActivator.h"
+
 #include <mitkPythonHelper.h>
 #include <mitkVirtualEnvUse.h>
 
@@ -43,6 +46,27 @@ namespace
     return false;
   }
 
+  /** Ends LongiTrack's connection, whose client runs from the environment; false while a backend call runs. */
+  bool Disconnect(QWidget* parent, const QString& action)
+  {
+    auto* activeCase = mitk::PluginActivator::GetActiveCase();
+
+    if (nullptr == activeCase)
+      return true;
+
+    try
+    {
+      activeCase->Disconnect();
+      return true;
+    }
+    catch (const mitk::LongiTrack::CaseBusyException&)
+    {
+      QMessageBox::information(parent, Title,
+        QString("<p>The LongiTrack client cannot be %1 while a backend call runs.</p><p>Try again once it has ended.</p>").arg(action));
+      return false;
+    }
+  }
+
   bool RemoveEnvironment(QWidget* parent)
   {
     const bool removed = QmitkRunAsyncBlocking<bool>(parent, Title, "Removing the environment of the LongiTrack client...",
@@ -66,9 +90,6 @@ bool QmitkLongiTrackClientInstall::Install(QWidget* parent)
 
 bool QmitkLongiTrackClientInstall::Update(QWidget* parent, const mitk::LongiTrack::ClientStatus& status)
 {
-  if (!EnsureNotInUse(parent, "updated"))
-    return false;
-
   QMessageBox question(QMessageBox::Question, Title,
     "<p>The LongiTrack client is installed anew, from the versions this version of MITK uses. "
     "Its environment is removed first.</p><p>Update it now?</p>",
@@ -77,6 +98,9 @@ bool QmitkLongiTrackClientInstall::Update(QWidget* parent, const mitk::LongiTrac
   question.setDetailedText(QString::fromStdString(status.Details));
 
   if (QMessageBox::Yes != question.exec())
+    return false;
+
+  if (!Disconnect(parent, "updated") || !EnsureNotInUse(parent, "updated"))
     return false;
 
   // pip keeps a package of the same version, and both packages carry the
@@ -89,9 +113,6 @@ bool QmitkLongiTrackClientInstall::Update(QWidget* parent, const mitk::LongiTrac
 
 bool QmitkLongiTrackClientInstall::Uninstall(QWidget* parent)
 {
-  if (!EnsureNotInUse(parent, "uninstalled"))
-    return false;
-
   const auto answer = QMessageBox::warning(parent, "Uninstall LongiTrack client",
     "Are you sure you want to remove the environment of the LongiTrack client? Without it, LongiTrack cannot connect "
     "to its backend.", QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
@@ -99,7 +120,7 @@ bool QmitkLongiTrackClientInstall::Uninstall(QWidget* parent)
   if (QMessageBox::Yes != answer)
     return false;
 
-  if (!RemoveEnvironment(parent))
+  if (!Disconnect(parent, "uninstalled") || !EnsureNotInUse(parent, "uninstalled") || !RemoveEnvironment(parent))
     return false;
 
   QMessageBox::information(parent, Title, "The LongiTrack client was uninstalled.");

@@ -20,6 +20,9 @@ found in the LICENSE file.
 #include <mitkLongiTrackCase.h>
 #include <mitkLongiTrackDisplay.h>
 #include <mitkLongiTrackQuality.h>
+#include <mitkLongiTrackWorkerBackend.h>
+
+#include <QString>
 
 #include <algorithm>
 #include <optional>
@@ -50,6 +53,27 @@ namespace QmitkLongiTrackPreferences
   inline mitk::IPreferences* Get()
   {
     return mitk::CoreServices::GetPreferencesService()->GetSystemPreferences()->Node("org.mitk.views.longitrack");
+  }
+
+  inline mitk::LongiTrack::ConnectionSettings GetConnectionSettings()
+  {
+    const auto* preferences = Get();
+
+    // Stored as UTF-8.
+    const auto keyFile = QString::fromStdString(preferences->Get(PrivateKeyFileKey, ""));
+    return { preferences->Get(HostKey, ""), preferences->GetInt(PortKey, DefaultPort), fs::path(keyFile.toStdU16String()) };
+  }
+
+  /** \brief Empty means the backend's default. */
+  inline std::string GetModelLocation()
+  {
+    return Get()->Get(ModelLocationKey, "");
+  }
+
+  /** \brief LongiTrack connects on its own, when the view opens and after the backend settings changed. */
+  inline bool ConnectsOnItsOwn()
+  {
+    return Get()->GetBool(AutoConnectKey, true) && !Get()->Get(HostKey, "").empty();
   }
 
   inline mitk::LongiTrack::Quality GetQuality()

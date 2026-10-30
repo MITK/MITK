@@ -76,6 +76,9 @@ public:
   void ShowTrackingDisplay();
 
 private:
+  /** \brief Applies the quality and the backend settings, once for all keys a preference page writes. */
+  void OnPreferencesChanged(const mitk::IPreferences* preferences) override;
+
   QWidget* CreateCaseGroup();
   QWidget* CreateBackendGroup();
   QWidget* CreatePairGroup();
@@ -136,7 +139,7 @@ private:
   void OnMoveTimepoint(std::size_t timepoint, int delta);
   void OnAppendTimepoint(QWidget* dialogParent);
 
-  /** \brief Connects the backend. Quietly, a failure shows in the backend's status line only. */
+  /** \brief Connects the backend in the background. Quietly, a failure shows in the backend's status line only. */
   void Connect(bool quietly);
 
   /** \brief Checks the client's environment off the UI thread; the plate shows the outcome. */
@@ -246,6 +249,11 @@ private:
   QmitkInfoCard* m_ClientPlate = nullptr;
   QPushButton* m_ClientButton = nullptr;
   QString m_ConnectError;
+
+  /** The running connect is the user's, who learns of a failure in a message box. */
+  bool m_ConnectRequested = false;
+
+  bool m_PreferencesQueued = false;
 
   /** The outcome of the latest check of the client's environment; none before it ends. */
   std::optional<mitk::LongiTrack::ClientStatus> m_ClientStatus;

@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include "QmitkLongiTrackMockBackend.h"
 
+#include <mitkEnvironment.h>
 #include <mitkIOUtil.h>
 #include <mitkImage.h>
 #include <mitkImageWriteAccessor.h>
@@ -44,6 +45,11 @@ namespace
     mitkIndex[2] = index[0];
     return mitkIndex;
   }
+}
+
+bool QmitkLongiTrackMockBackend::IsRequested()
+{
+  return "1" == mitk::GetEnv("MITK_LONGITRACK_MOCK_BACKEND").value_or("");
 }
 
 void QmitkLongiTrackMockBackend::PrepareScans(const std::vector<fs::path>& scans, const ProgressCallback& progress)

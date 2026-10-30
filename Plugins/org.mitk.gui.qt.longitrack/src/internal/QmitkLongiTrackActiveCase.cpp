@@ -12,13 +12,16 @@ found in the LICENSE file.
 
 #include "QmitkLongiTrackActiveCase.h"
 
+#include "QmitkLongiTrackMockBackend.h"
 #include "QmitkLongiTrackPreferences.h"
 
 #include <QmitkMxNMultiWidget.h>
 
 #include <mitkLog.h>
+#include <mitkLongiTrackClient.h>
 
 #include <QScopeGuard>
+#include <QThread>
 
 #include <algorithm>
 
@@ -26,6 +29,7 @@ QmitkLongiTrackActiveCase::QmitkLongiTrackActiveCase() = default;
 
 QmitkLongiTrackActiveCase::~QmitkLongiTrackActiveCase()
 {
+  this->StopConnecting();
   this->SetTrackingDisplay(nullptr);
   this->SetExplorationDisplay(nullptr);
   this->Close();
@@ -37,9 +41,17 @@ void QmitkLongiTrackActiveCase::Open(std::unique_ptr<mitk::LongiTrack::Case> aCa
 
   m_Session = std::make_unique<mitk::LongiTrack::Session>(std::move(aCase));
   m_Session->SetQuality(QmitkLongiTrackPreferences::GetQuality());
-  m_Session->SetModelLocation(QmitkLongiTrackPreferences::Get()->Get(QmitkLongiTrackPreferences::ModelLocationKey, ""));
+  m_Session->SetModelLocation(QmitkLongiTrackPreferences::GetModelLocation());
   if (nullptr != m_Backend)
     m_Session->SetBackend(m_Backend);
+
+  // Queued: the session reports the end of a call from within its own call
+  // stack, where its backend must not change.
+  connect(m_Session.get(), &mitk::LongiTrack::Session::BusyChanged, this, [this](bool busy)
+    {
+      if (!busy && m_PreferencesPending)
+        this->ApplyBackendPreferences();
+    }, Qt::QueuedConnection);
   m_PointSets = std::make_unique<mitk::LongiTrack::PointSetInteraction>(m_Session->GetCase());
   m_Volumes = std::make_unique<mitk::LongiTrack::Volumes>(m_Session->GetCase());
   m_Pair = 0;
@@ -158,7 +170,8 @@ void QmitkLongiTrackActiveCase::SetFocusedLesion(const std::optional<mitk::Longi
 
 void QmitkLongiTrackActiveCase::SetBackend(std::shared_ptr<mitk::LongiTrack::Backend> backend)
 {
-  if (nullptr != m_Session)
+  // A closed session is about to be dropped; the backend stays for the next case.
+  if (nullptr != m_Session && !m_Session->IsClosed())
     m_Session->SetBackend(backend);
 
   m_Backend = backend;
@@ -167,6 +180,167 @@ void QmitkLongiTrackActiveCase::SetBackend(std::shared_ptr<mitk::LongiTrack::Bac
 std::shared_ptr<mitk::LongiTrack::Backend> QmitkLongiTrackActiveCase::GetBackend() const
 {
   return m_Backend;
+}
+
+void QmitkLongiTrackActiveCase::Connect()
+{
+  if (nullptr != m_Backend || this->IsConnecting())
+    return;
+
+  if (QmitkLongiTrackMockBackend::IsRequested())
+  {
+    this->SetBackend(std::make_shared<QmitkLongiTrackMockBackend>());
+    emit ConnectionChanged();
+    return;
+  }
+
+  const auto python = mitk::LongiTrack::GetClientPython();
+
+  if (python.empty())
+  {
+    emit ConnectFailed(tr("The LongiTrack client is not installed."));
+    emit ConnectionChanged();
+    return;
+  }
+
+  auto backend = std::make_shared<mitk::LongiTrack::WorkerBackend>(python, mitk::LongiTrack::GetClientCacheFolder(),
+    QmitkLongiTrackPreferences::GetConnectionSettings());
+  backend->SetModelLocation(QmitkLongiTrackPreferences::GetModelLocation());
+
+  struct Outcome
+  {
+    bool Connected = false;
+
+    /** Empty for a cancelled connect. */
+    QString Error;
+  };
+
+  // Written on the thread, read once it has finished.
+  auto outcome = std::make_shared<Outcome>();
+
+  m_Connecting = backend;
+  m_ConnectThread = QThread::create([backend, outcome]()
+    {
+      try
+      {
+        backend->Connect({});
+        outcome->Connected = true;
+      }
+      catch (const mitk::LongiTrack::CancelledException&)
+      {
+      }
+      catch (const mitk::Exception& e)
+      {
+        outcome->Error = QString::fromStdString(e.GetDescription());
+      }
+      catch (const std::exception& e)
+      {
+        outcome->Error = QString::fromStdString(e.what());
+      }
+    });
+
+  connect(m_ConnectThread, &QThread::finished, this, [this, backend, outcome]()
+    {
+      // StopConnecting() has dropped this connect already.
+      if (backend != m_Connecting)
+        return;
+
+      m_ConnectThread->deleteLater();
+      m_ConnectThread = nullptr;
+      m_Connecting.reset();
+
+      if (outcome->Connected)
+        this->SetBackend(backend);
+      else if (!outcome->Error.isEmpty())
+        emit ConnectFailed(outcome->Error);
+
+      emit ConnectionChanged();
+
+      if (m_PreferencesPending)
+        this->ApplyBackendPreferences();
+    });
+
+  m_ConnectThread->start();
+  emit ConnectionChanged();
+}
+
+void QmitkLongiTrackActiveCase::CancelConnect()
+{
+  if (nullptr != m_Connecting)
+    m_Connecting->Cancel();
+}
+
+bool QmitkLongiTrackActiveCase::IsConnecting() const
+{
+  return nullptr != m_Connecting;
+}
+
+std::optional<mitk::LongiTrack::ConnectionSettings> QmitkLongiTrackActiveCase::GetConnectingTo() const
+{
+  if (nullptr == m_Connecting)
+    return std::nullopt;
+
+  return m_Connecting->GetSettings();
+}
+
+void QmitkLongiTrackActiveCase::Disconnect()
+{
+  if (nullptr != m_Session && m_Session->IsBusy())
+    mitkThrowException(mitk::LongiTrack::CaseBusyException) << "The backend cannot change while a call runs.";
+
+  if (nullptr == m_Backend && !this->IsConnecting())
+    return;
+
+  this->StopConnecting();
+  this->SetBackend(nullptr);
+  emit ConnectionChanged();
+}
+
+void QmitkLongiTrackActiveCase::StopConnecting()
+{
+  if (nullptr == m_ConnectThread)
+    return;
+
+  // The connect forgets an abort that comes before it starts, so the abort
+  // repeats until the thread has ended.
+  do
+    m_Connecting->Abort();
+  while (!m_ConnectThread->wait(100));
+
+  delete m_ConnectThread;
+  m_ConnectThread = nullptr;
+  m_Connecting.reset();
+}
+
+void QmitkLongiTrackActiveCase::ApplyBackendPreferences()
+{
+  if (this->IsConnecting() || (nullptr != m_Session && m_Session->IsBusy()))
+  {
+    m_PreferencesPending = true;
+    return;
+  }
+
+  m_PreferencesPending = false;
+  const auto modelLocation = QmitkLongiTrackPreferences::GetModelLocation();
+
+  if (nullptr != m_Session)
+    m_Session->SetModelLocation(modelLocation);
+
+  const auto worker = std::dynamic_pointer_cast<mitk::LongiTrack::WorkerBackend>(m_Backend);
+
+  if (nullptr == worker)
+    return;
+
+  worker->SetModelLocation(modelLocation);
+
+  if (worker->GetSettings() == QmitkLongiTrackPreferences::GetConnectionSettings())
+    return;
+
+  this->SetBackend(nullptr);
+  emit ConnectionChanged();
+
+  if (QmitkLongiTrackPreferences::ConnectsOnItsOwn())
+    this->Connect();
 }
 
 void QmitkLongiTrackActiveCase::SetTrackingDisplay(QmitkMxNMultiWidget* display)

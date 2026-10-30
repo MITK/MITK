@@ -20,7 +20,7 @@ found in the LICENSE file.
 #include <mutex>
 #include <random>
 
-/** \brief A stand-in for the LongiTrack backend that runs no model, so the workflow can be tried before the real client exists.
+/** \brief A stand-in for the LongiTrack backend that runs no model, so the workflow can be tried without a backend.
  *
  * Its results are random but plausible:
  * - Propagation carries each point through the world coordinates of the two
@@ -35,6 +35,9 @@ found in the LICENSE file.
 class QmitkLongiTrackMockBackend : public mitk::LongiTrack::Backend
 {
 public:
+  /** \brief Whether Connect is to use the mock: the Workbench was started with MITK_LONGITRACK_MOCK_BACKEND=1. */
+  static bool IsRequested();
+
   void PrepareScans(const std::vector<fs::path>& scans, const mitk::LongiTrack::ProgressCallback& progress) override;
 
   std::vector<mitk::LongiTrack::PointProposal> Propagate(const fs::path& baseline, const fs::path& followup,

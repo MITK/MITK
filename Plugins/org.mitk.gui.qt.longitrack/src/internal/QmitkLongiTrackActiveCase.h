@@ -17,12 +17,15 @@ found in the LICENSE file.
 #include <mitkLongiTrackPointSetInteraction.h>
 #include <mitkLongiTrackSession.h>
 #include <mitkLongiTrackVolumes.h>
+#include <mitkLongiTrackWorkerBackend.h>
 
 #include <QObject>
 #include <QPointer>
 
 #include <memory>
 #include <optional>
+
+class QThread;
 
 class QmitkMxNMultiWidget;
 
@@ -69,6 +72,31 @@ public:
   void SetBackend(std::shared_ptr<mitk::LongiTrack::Backend> backend);
   std::shared_ptr<mitk::LongiTrack::Backend> GetBackend() const;
 
+  /** \brief Connects to the backend the preferences name, in the background, unless there is a backend or a connect
+   *  runs. ConnectionChanged() tells when it starts and ends, ConnectFailed() why it failed. */
+  void Connect();
+
+  /** \brief Ends a connect that runs; there is no backend afterwards. */
+  void CancelConnect();
+
+  bool IsConnecting() const;
+
+  /** \brief The backend a running connect connects to. */
+  std::optional<mitk::LongiTrack::ConnectionSettings> GetConnectingTo() const;
+
+  /** \brief Drops the backend, which ends its client, and ends a connect that runs.
+   *  \throw mitk::LongiTrack::CaseBusyException while a backend call runs. */
+  void Disconnect();
+
+  /** \brief Brings the backend in line with changed preferences.
+   *
+   * A new model location applies to later calls; the backend loads the
+   * model anew with the next one. A new host, port or key drops the
+   * connection and, if LongiTrack connects on its own, connects anew. Both
+   * wait while a backend call or a connect runs, and apply after its end.
+   */
+  void ApplyBackendPreferences();
+
   /** \brief The tracking editor's display while it is open, otherwise null. */
   void SetTrackingDisplay(QmitkMxNMultiWidget* display);
   QmitkMxNMultiWidget* GetTrackingDisplay() const;
@@ -97,7 +125,16 @@ signals:
   void TrackingDisplayChanged();
   void ExplorationDisplayChanged();
 
+  /** \brief A connect started or ended, or the backend changed. */
+  void ConnectionChanged();
+
+  /** \brief Sent before ConnectionChanged() when a connect failed; the message is for the user. */
+  void ConnectFailed(const QString& message);
+
 private:
+  /** Aborts a running connect and waits for its end; its outcome is dropped. */
+  void StopConnecting();
+
   std::vector<mitk::LongiTrack::DisplayColumn> GetColumns() const;
   std::vector<mitk::LongiTrack::DisplayColumn> GetExplorationColumns() const;
   void RebindExploration();
@@ -107,6 +144,14 @@ private:
   std::unique_ptr<mitk::LongiTrack::PointSetInteraction> m_PointSets;
   std::unique_ptr<mitk::LongiTrack::Volumes> m_Volumes;
   std::shared_ptr<mitk::LongiTrack::Backend> m_Backend;
+
+  /** The backend of a running connect, and the thread it connects on; both null otherwise. */
+  std::shared_ptr<mitk::LongiTrack::WorkerBackend> m_Connecting;
+  QThread* m_ConnectThread = nullptr;
+
+  /** Preferences changed while a call or a connect ran. */
+  bool m_PreferencesPending = false;
+
   std::size_t m_Pair = 0;
   std::optional<mitk::LongiTrack::LesionUID> m_FocusedLesion;
   QPointer<QmitkMxNMultiWidget> m_Display;

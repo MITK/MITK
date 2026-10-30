@@ -415,7 +415,18 @@ from GitHub and the Python Package Index and needs about 220 MB of disk space.
 If the installed client does not match this version of MITK, for example
 after an update of MITK, or cannot be loaded, the box offers
 <i>Update LongiTrack client...</i>. It removes the client's environment and
-installs it anew.
+installs it anew. Updating or uninstalling the client disconnects LongiTrack
+from its backend first; neither works while a backend call runs.
+
+\section org_mitk_views_longitrack_Connecting Connecting to the backend
+
+<i>Connect</i> in the backend box connects to the backend the settings name.
+It runs in the background, with a busy indicator in the backend box, while
+you go on working. If it does not end, another program may be using the port
+without answering: <i>Cancel</i> ends it. Connected, the box shows the
+backend's host and port, and, once the first call has loaded the model,
+which model runs and on which device. The first call that needs the model
+waits until the backend has loaded it, which can take minutes.
 
 \section org_mitk_views_longitrack_Settings Settings
 
@@ -431,6 +442,11 @@ is a folder on the backend's machine, not on this one, or a Hugging Face Hub
 repository (<tt>owner/name</tt>). Add \@version to pick a version, e.g.
 <tt>\@1.1</tt>, for example to keep results comparable. A change loads the
 model anew with the next backend call.
+
+A change of host, port or key file ends the connection; with <i>Connect
+when LongiTrack opens</i>, LongiTrack connects anew right away. While a
+backend call runs, a change of these settings or of the model location
+applies once the call has ended.
 
 <i>Test connection</i> connects with the settings on the page, also before
 they are saved. It checks that the server is a LongiTrack backend and accepts

@@ -27,11 +27,13 @@ namespace QmitkLongiTrackClientInstall
 
   /** \brief Replaces the environment with a fresh install of the packages this build pins, after asking.
    *
-   * Refuses while the environment is in use. True if the client was installed anew.
+   * Disconnects LongiTrack first. Refuses while a backend call runs, or while the environment is in use otherwise.
+   * True if the client was installed anew.
    */
   bool Update(QWidget* parent, const mitk::LongiTrack::ClientStatus& status);
 
-  /** \brief Removes the environment, after asking; refuses while it is in use. True if it was removed. */
+  /** \brief Removes the environment, after asking, and disconnects LongiTrack first. Refuses while a backend call runs,
+   *  or while the environment is in use otherwise. True if it was removed. */
   bool Uninstall(QWidget* parent);
 
   /** \brief What a plate says about the client; empty if it is installed. */

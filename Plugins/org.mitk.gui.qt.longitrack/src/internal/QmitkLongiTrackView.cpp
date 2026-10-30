@@ -16,7 +16,6 @@ found in the LICENSE file.
 #include "QmitkLongiTrackClientInstall.h"
 #include "QmitkLongiTrackDisplays.h"
 #include "QmitkLongiTrackExplorationView.h"
-#include "QmitkLongiTrackMockBackend.h"
 #include "QmitkLongiTrackPreferences.h"
 #include "QmitkLongiTrackTimepointsDialog.h"
 #include "mitkPluginActivator.h"
@@ -443,6 +442,21 @@ namespace
 
     return nodes;
   }
+
+  /** "host:port, connected", and the model and where it runs once the backend has loaded it. */
+  QString DescribeConnection(const mitk::LongiTrack::WorkerBackend& backend)
+  {
+    const auto& settings = backend.GetSettings();
+    auto text = QObject::tr("%1:%2, connected").arg(QString::fromStdString(settings.Host)).arg(settings.Port);
+
+    if (const auto model = backend.GetModelInfo(); model.has_value())
+    {
+      const auto& name = model->Name.empty() ? model->Folder : model->Name;
+      text += QObject::tr(", %1 on %2").arg(QString::fromStdString(name), QString::fromStdString(model->Device));
+    }
+
+    return text;
+  }
 }
 
 QmitkLongiTrackView::QmitkLongiTrackView()
@@ -528,6 +542,29 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
     });
   connect(m_ActiveCase, &QmitkLongiTrackActiveCase::TrackingDisplayChanged, this, &QmitkLongiTrackView::RefreshDisplayOverlay);
   connect(m_ActiveCase, &QmitkLongiTrackActiveCase::TrackingDisplayChanged, this, &QmitkLongiTrackView::OnTrackingDisplayChanged);
+  connect(m_ActiveCase, &QmitkLongiTrackActiveCase::ConnectFailed, this, [this](const QString& message)
+    {
+      m_ConnectError = message;
+
+      // Queued: a message box runs an event loop, which must not run inside the end of the connect.
+      if (m_ConnectRequested)
+      {
+        QMetaObject::invokeMethod(this, [this, message]()
+          {
+            QMessageBox::warning(m_Parent, tr("LongiTrack"), message);
+          }, Qt::QueuedConnection);
+      }
+    });
+  connect(m_ActiveCase, &QmitkLongiTrackActiveCase::ConnectionChanged, this, [this]()
+    {
+      if (!m_ActiveCase->IsConnecting())
+        m_ConnectRequested = false;
+
+      if (m_ActiveCase->IsConnecting() || nullptr != m_ActiveCase->GetBackend())
+        m_ConnectError.clear();
+
+      this->Refresh();
+    });
 
   // The glyph icons are painted in the theme's text colour.
   connect(QmitkIconTheme::GetInstance(), &QmitkIconTheme::Changed, this, &QmitkLongiTrackView::Refresh, Qt::QueuedConnection);
@@ -549,15 +586,33 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
   this->CheckClient();
 
   // The backend outlives this view, so a reopened view finds it connected.
-  const auto* preferences = QmitkLongiTrackPreferences::Get();
-  if (nullptr == m_ActiveCase->GetBackend() && preferences->GetBool(QmitkLongiTrackPreferences::AutoConnectKey, true) &&
-      !preferences->Get(QmitkLongiTrackPreferences::HostKey, "").empty())
+  if (nullptr == m_ActiveCase->GetBackend() && QmitkLongiTrackPreferences::ConnectsOnItsOwn())
     this->Connect(true);
 }
 
 void QmitkLongiTrackView::SetFocus()
 {
   m_CaseSelector->setFocus();
+}
+
+void QmitkLongiTrackView::OnPreferencesChanged(const mitk::IPreferences*)
+{
+  // Each key a page writes reports a change of its own. Applied key by key,
+  // a new host would connect with the old port.
+  if (m_PreferencesQueued)
+    return;
+
+  m_PreferencesQueued = true;
+  QMetaObject::invokeMethod(this, [this]()
+    {
+      m_PreferencesQueued = false;
+
+      if (auto* session = m_ActiveCase->GetSession(); nullptr != session)
+        session->SetQuality(QmitkLongiTrackPreferences::GetQuality());
+
+      m_ActiveCase->ApplyBackendPreferences();
+      this->Refresh();
+    }, Qt::QueuedConnection);
 }
 
 QWidget* QmitkLongiTrackView::CreateCaseGroup()
@@ -641,9 +696,8 @@ QWidget* QmitkLongiTrackView::CreateBackendGroup()
   auto* statusRow = new QHBoxLayout;
   m_BackendStatus = new QLabel(group);
   m_BackendStatus->setWordWrap(true);
-  // Until this build has a backend client, Connect connects to a mock.
   m_ConnectButton = new QPushButton(tr("Connect"), group);
-  m_ConnectButton->setToolTip(tr("Connects to a mock backend with random results: this build has no backend client yet"));
+  m_ConnectButton->setToolTip(tr("Connects to the backend that the LongiTrack preferences name"));
   connect(m_ConnectButton, &QPushButton::clicked, this, [this]() { this->Connect(false); });
   auto* settings = new QPushButton(tr("Settings..."), group);
   connect(settings, &QPushButton::clicked, this, &QmitkLongiTrackView::OnOpenSettings);
@@ -693,7 +747,9 @@ QWidget* QmitkLongiTrackView::CreateBackendGroup()
 
   connect(m_CancelButton, &QPushButton::clicked, this, [this]()
     {
-      if (auto* session = m_ActiveCase->GetSession(); nullptr != session)
+      if (m_ActiveCase->IsConnecting())
+        m_ActiveCase->CancelConnect();
+      else if (auto* session = m_ActiveCase->GetSession(); nullptr != session)
         session->Cancel();
     });
 
@@ -1075,15 +1131,22 @@ void QmitkLongiTrackView::RefreshCaseProfile()
 void QmitkLongiTrackView::RefreshBackend()
 {
   const auto* session = m_ActiveCase->GetSession();
-  const bool connected = nullptr != m_ActiveCase->GetBackend();
-  if (connected)
+  const auto backend = m_ActiveCase->GetBackend();
+  const auto worker = std::dynamic_pointer_cast<mitk::LongiTrack::WorkerBackend>(backend);
+  const auto connectingTo = m_ActiveCase->GetConnectingTo();
+
+  if (nullptr != worker)
+    m_BackendStatus->setText(DescribeConnection(*worker));
+  else if (nullptr != backend)
     m_BackendStatus->setText(tr("mock backend"));
+  else if (connectingTo.has_value())
+    m_BackendStatus->setText(tr("%1:%2, connecting").arg(QString::fromStdString(connectingTo->Host)).arg(connectingTo->Port));
   else
     m_BackendStatus->setText(m_ConnectError.isEmpty() ? tr("not connected") : tr("not connected: %1").arg(m_ConnectError));
 
-  m_ConnectButton->setVisible(!connected);
+  m_ConnectButton->setVisible(nullptr == backend && !connectingTo.has_value());
   m_ConnectButton->setEnabled(nullptr == session || !session->IsBusy());
-  m_MockPlate->setVisible(connected);
+  m_MockPlate->setVisible(nullptr != backend && nullptr == worker);
 
   const auto clientMessage = m_ClientStatus.has_value() ? QmitkLongiTrackClientInstall::DescribeStatus(*m_ClientStatus) : QString();
   m_ClientPlate->setVisible(!clientMessage.isEmpty());
@@ -1101,12 +1164,15 @@ void QmitkLongiTrackView::RefreshBackend()
 
   m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetQuality())));
 
-  const bool busy = nullptr != session && session->IsBusy();
+  const bool busy = (nullptr != session && session->IsBusy()) || connectingTo.has_value();
   if (busy != m_ActivityRow->isVisible())
   {
     m_ProgressMessage->clear();
     m_ActivityRow->setVisible(busy);
   }
+
+  if (connectingTo.has_value())
+    m_ProgressMessage->setText(tr("Connecting to the backend..."));
 }
 
 void QmitkLongiTrackView::RefreshPair()
@@ -2128,23 +2194,9 @@ void QmitkLongiTrackView::OnAppendTimepoint(QWidget* dialogParent)
 void QmitkLongiTrackView::Connect(bool quietly)
 {
   m_ConnectError.clear();
-
-  if (quietly)
-  {
-    try
-    {
-      m_ActiveCase->SetBackend(std::make_shared<QmitkLongiTrackMockBackend>());
-    }
-    catch (const mitk::Exception& e)
-    {
-      m_ConnectError = QString::fromStdString(e.GetDescription());
-    }
-
-    this->Refresh();
-    return;
-  }
-
-  this->Run([this]() { m_ActiveCase->SetBackend(std::make_shared<QmitkLongiTrackMockBackend>()); });
+  m_ConnectRequested = !quietly;
+  m_ActiveCase->Connect();
+  this->Refresh();
 }
 
 void QmitkLongiTrackView::CheckClient()
@@ -2206,12 +2258,6 @@ void QmitkLongiTrackView::OnOpenSettings()
   QmitkPreferencesDialog dialog(m_Parent);
   dialog.SetSelectedPage("org.mitk.LongiTrackPreferencePage");
   dialog.exec();
-
-  if (auto* session = m_ActiveCase->GetSession(); nullptr != session)
-  {
-    session->SetQuality(QmitkLongiTrackPreferences::GetQuality());
-    session->SetModelLocation(QmitkLongiTrackPreferences::Get()->Get(QmitkLongiTrackPreferences::ModelLocationKey, ""));
-  }
 
   // The page can update or remove the client.
   this->CheckClient();

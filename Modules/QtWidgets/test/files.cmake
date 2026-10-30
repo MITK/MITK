@@ -33,4 +33,5 @@ set(MODULE_CUSTOM_TESTS
   QmitkRenderWindowProximityTest.cpp
   QmitkSynchronizedWidgetConnectorTest.cpp
   QmitkRunInputBlockingTest.cpp
+  QmitkRunAsyncBlockingTest.cpp
 )

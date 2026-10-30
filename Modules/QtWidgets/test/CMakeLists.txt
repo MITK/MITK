@@ -103,6 +103,10 @@ mitkAddCustomModuleTest(QmitkRunInputBlockingTest QmitkRunInputBlockingTest
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkRunAsyncBlockingTest QmitkRunAsyncBlockingTest
+  -platform minimal
+)
+
 # The v3 layout documents shipped outside this module's resources - the
 # schema's own examples and the REST API's example - must load.
 target_compile_definitions(MitkQtWidgetsTestDriver PRIVATE

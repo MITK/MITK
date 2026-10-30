@@ -92,6 +92,7 @@ class mitkLongiTrackMaskTransferTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(mitkLongiTrackMaskTransferTestSuite);
   MITK_TEST(PatchLandsAtItsBounds);
   MITK_TEST(FullSizeMaskLandsInPlace);
+  MITK_TEST(AMaskWithoutImageGeometryLandsInPlace);
   MITK_TEST(OtherLesionsStayUnchangedWhileUnlocked);
   MITK_TEST(ReplaceClearsThePreviousMask);
   MITK_TEST(GridMismatchThrows);
@@ -156,6 +157,19 @@ public:
   {
     const ScanBounds bounds = { { { 0, 1 }, { 0, 1 }, { 0, 1 } } };
     auto mask = BuildMask({ SizeX, SizeY, SizeZ }, { 11, 9, 7 }, { 12, 10, 8 });
+
+    mitk::LongiTrack::TransferMask(mask, bounds, *m_Scan, m_Segmentation, 1);
+
+    CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(1), VoxelAt(m_Segmentation, 11, 9, 7));
+    CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(0), VoxelAt(m_Segmentation, 0, 0, 0));
+  }
+
+  void AMaskWithoutImageGeometryLandsInPlace()
+  {
+    // As images on a plain grid from SharedBuffer::AsImage(), e.g. the worker backend's masks.
+    const ScanBounds bounds = { { { 0, 1 }, { 0, 1 }, { 0, 1 } } };
+    auto mask = BuildMask({ SizeX, SizeY, SizeZ }, { 11, 9, 7 }, { 12, 10, 8 });
+    mask->GetGeometry()->SetImageGeometry(false);
 
     mitk::LongiTrack::TransferMask(mask, bounds, *m_Scan, m_Segmentation, 1);
 

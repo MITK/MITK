@@ -61,6 +61,9 @@ namespace
     transform->SetMatrix(segmentationGeometry->GetIndexToWorldTransform()->GetMatrix());
     transform->SetOffset(origin.GetVectorFromOrigin());
     mask->GetGeometry()->SetIndexToWorldTransform(transform);
+
+    // Part of the grid: a mask on a plain grid, as SharedBuffer::AsImage() gives, may lack it.
+    mask->GetGeometry()->SetImageGeometry(segmentationGeometry->GetImageGeometry());
   }
 
   /** FNV-1a over the voxel's linear index; order-dependent, so the same set of positions visited in the same order gives the same value. */

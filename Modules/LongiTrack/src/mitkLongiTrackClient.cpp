@@ -51,6 +51,15 @@ std::string mitk::LongiTrack::ToUtf8(const fs::path& path)
 
 std::vector<mitk::LongiTrack::ClientPackage> mitk::LongiTrack::GetClientPackages()
 {
+  // When the backend's revision changes, check by hand that its server still
+  // reads MITK's scan files as SimpleITK does, since MITK's points are voxel
+  // indices into them. In the server's environment,
+  // longitrack_backend.scan_io.read_scan(file) must give the array of
+  // SimpleITK's GetArrayFromImage(ReadImage(file)) as (1, z, y, x), and its
+  // "sitk_stuff" property the image's origin, spacing and direction. Any
+  // .nrrd in a "mitk-LongiTrack-" folder of the temp directory serves while a
+  // case is open. The backend does not pin LongiSeg, whose reader it uses, so
+  // a newly installed server can change this, too.
   return {
     { "longitrack-backend", "https://github.com/MIC-DKFZ/LongiTrack-backend/archive/4b385a7.zip", false },
     { "longitrack-napari", "https://github.com/MIC-DKFZ/LongiTrack-napari/archive/0ee1042.zip", true }

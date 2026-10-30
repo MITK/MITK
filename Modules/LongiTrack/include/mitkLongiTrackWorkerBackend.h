@@ -32,6 +32,8 @@ namespace mitk::LongiTrack
 
     /** \brief The Ed25519 private key file in PEM format. */
     fs::path PrivateKeyFile;
+
+    bool operator==(const ConnectionSettings&) const = default;
   };
 
   /** \brief The model the backend was initialized with. */

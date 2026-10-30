@@ -8,6 +8,7 @@ set(MODULE_TESTS
   mitkLockFileTest.cpp
   mitkLongiTrackCaseTest.cpp
   mitkLongiTrackExplorationTest.cpp
+  mitkLongiTrackFakeBackendTest.cpp
   mitkLongiTrackLesionEntryTest.cpp
   mitkLongiTrackMaskTransferTest.cpp
   mitkLongiTrackOutsideChangesTest.cpp

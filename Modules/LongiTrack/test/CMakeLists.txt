@@ -1,10 +1,12 @@
 MITK_CREATE_MODULE_TESTS()
 
-# The worker-backed backend runs against a stand-in for the client, read from
-# the source tree.
+# The worker-backed backend runs against a stand-in for the client, and the
+# real client against the fake-compute backend, both read from the source
+# tree.
 if(TARGET ${TESTDRIVER})
   target_compile_definitions(${TESTDRIVER} PRIVATE
-    MITK_LONGITRACK_FAKE_CLIENT="${CMAKE_CURRENT_SOURCE_DIR}/longitrack_fake_client.py")
+    MITK_LONGITRACK_FAKE_CLIENT="${CMAKE_CURRENT_SOURCE_DIR}/longitrack_fake_client.py"
+    MITK_LONGITRACK_FAKE_BACKEND="${CMAKE_CURRENT_SOURCE_DIR}/longitrack_fake_backend.py")
 endif()
 
 # The tracking editor's declared layout is read from the plugin's source

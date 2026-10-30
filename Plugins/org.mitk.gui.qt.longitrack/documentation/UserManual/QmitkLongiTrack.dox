@@ -420,14 +420,17 @@ installs it anew.
 \section org_mitk_views_longitrack_Settings Settings
 
 Under <i>Backend</i>, the <i>LongiTrack</i> preference page holds the backend's
-host and port (default 8765), the private key file the backend knows this
-workstation by, the model location (a Hugging Face Hub repository or a folder
-on the backend, optionally with \@version; empty means the backend's default),
-and the quality.
+host (its IP address or host name) and port (default 8765), the private key
+file the backend knows this workstation by, the model location and the
+quality. For a backend on this computer, see
+\ref org_mitk_views_longitrack_LocalBackend.
 
-For a server in WSL on the same machine, enter <tt>127.0.0.1</tt> as host, not
-<tt>localhost</tt>: with <tt>localhost</tt>, every request to the backend takes
-about 2 s longer.
+The model location says which model the backend loads. Leave it empty for the
+newest LongiTrack model, or the model the server is set up with. Otherwise it
+is a folder on the backend's machine, not on this one, or a Hugging Face Hub
+repository (<tt>owner/name</tt>). Add \@version to pick a version, e.g.
+<tt>\@1.1</tt>, for example to keep results comparable. A change loads the
+model anew with the next backend call.
 
 <i>Test connection</i> connects with the settings on the page, also before
 they are saved. It checks that the server is a LongiTrack backend and accepts
@@ -486,6 +489,14 @@ the windows of each column show:
 A change applies to the open case at once. Below <i>Cells</i>, the page holds
 the viewer settings of the tracking display, as the MxN editor's page has
 them.
+
+\section org_mitk_views_longitrack_LocalBackend A backend on your own Windows computer
+
+The backend needs Linux and a GPU. On a Windows computer with a suitable GPU,
+it can run in the Windows Subsystem for Linux (WSL): install it there as on a
+Linux server, following the backend's own instructions. Then enter
+<tt>127.0.0.1</tt> as host, not <tt>localhost</tt>: with <tt>localhost</tt>,
+every request to the backend takes about 2 s longer.
 
 \section org_mitk_views_longitrack_Limitations Limitations
 

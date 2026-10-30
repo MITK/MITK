@@ -58,9 +58,7 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
   backendLayout->addLayout(form);
 
   m_Host = new QLineEdit(backend);
-  // From Windows, "localhost" tries IPv6 first, which the IPv4-only backend
-  // refuses only after about 2 s, and the client connects anew per request.
-  m_Host->setPlaceholderText(tr("e.g. 127.0.0.1 for a server in WSL"));
+  m_Host->setPlaceholderText(tr("IP address or host name of the backend"));
   form->addRow(tr("Host"), m_Host);
 
   m_Port = new QSpinBox(backend);
@@ -77,8 +75,10 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
   form->addRow(tr("Private key file"), keyRow);
 
   m_ModelLocation = new QLineEdit(backend);
-  m_ModelLocation->setPlaceholderText(tr("backend default"));
-  m_ModelLocation->setToolTip(tr("A Hugging Face Hub repository (owner/name) or a folder on the backend, optionally with @version"));
+  m_ModelLocation->setPlaceholderText(tr("newest LongiTrack model"));
+  m_ModelLocation->setToolTip(tr("Which model the backend loads. Empty: the newest LongiTrack model, or the one the server "
+    "is set up with. Otherwise a folder on the backend's machine or a Hugging Face Hub repository (owner/name); add "
+    "@version to pick a version, e.g. @1.1."));
   form->addRow(tr("Model location"), m_ModelLocation);
 
   m_Quality = new QComboBox(backend);

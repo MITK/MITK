@@ -247,7 +247,14 @@ void mitk::LongiTrack::Session::StartPropagation(const std::vector<PropagationIn
           m_Case->ApplyPropagation(pair, outcomes);
 
           if (announce)
+          {
             emit Propagated();
+          }
+          else
+          {
+            for (const auto& outcome : outcomes)
+              emit Repropagated(QString::fromStdString(outcome.Lesion));
+          }
 
           if (!errors.empty())
             emit Failed(QString::fromStdString("The backend could not propagate every lesion:" + errors));

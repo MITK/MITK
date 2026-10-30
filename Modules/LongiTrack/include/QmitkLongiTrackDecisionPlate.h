@@ -92,8 +92,9 @@ public:
   void SetDecision(const QString& lesion, const QColor& color, const QString& title, const std::vector<Option>& options,
     const QString& note);
 
-  /** \brief The point the plate stays beside, and the distance from the plane within which it is drawn, in mm. */
-  void SetAnchor(const std::optional<mitk::Point3D>& point, double visibleDistance);
+  /** \brief The point the plate stays beside, the distance from the plane within which it is drawn, in mm, and the
+   *  corners of the lesion's mask, whose edges the plate keeps clear of; see mitk::LongiTrack::GetPlateGap(). */
+  void SetAnchor(const std::optional<mitk::Point3D>& point, double visibleDistance, const std::vector<mitk::Point3D>& boxCorners);
 
   /** \brief Clicks do nothing before the deadline. */
   void SetDisarmedUntil(const QDeadlineTimer& deadline);
@@ -183,6 +184,7 @@ private:
 
   std::optional<mitk::Point3D> m_Point;
   double m_VisibleDistance = 0.0;
+  std::vector<mitk::Point3D> m_BoxCorners;
   bool m_NavigatorExpanded = false;
 
   Form m_Form = Form::Hidden;

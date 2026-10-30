@@ -23,6 +23,7 @@ found in the LICENSE file.
 #include <mitkImage.h>
 #include <mitkInteractionEvent.h>
 #include <mitkInteractionEventHandler.h>
+#include <mitkPlaneGeometry.h>
 #include <mitkRenderingManager.h>
 #include <mitkTransferFunctionPresets.h>
 #include <mitkTransferFunctionProperty.h>
@@ -33,6 +34,7 @@ found in the LICENSE file.
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 
 namespace
@@ -42,6 +44,21 @@ namespace
   using mitk::LongiTrack::Column;
 
   constexpr std::array<CellRole, 3> Roles = { CellRole::Primary, CellRole::FirstSub, CellRole::SecondSub };
+
+  // Start values for the Workbench: the margin around a lesion's mask, and
+  // the field of view below which a fit does not zoom in.
+  constexpr double FitMargin = 30.0;
+  constexpr double FitFloor = 80.0;
+
+  // Far enough from the point that the image around a lesion stays visible:
+  // in mm, so that zooming in moves the plate away with the lesion's edge,
+  // and at least clear of the point's label, which the point mapper draws
+  // above and right of the point.
+  constexpr double PlateGapMillimeters = 12.0;
+  constexpr int MinimumPlateGap = 48;
+
+  // Beyond the mask's edge, so that its outline stays visible beside the plate.
+  constexpr double PlateBoxClearanceMillimeters = 4.0;
 
   std::string GroupOf(Column column)
   {
@@ -441,9 +458,110 @@ std::optional<mitk::Point3D> mitk::LongiTrack::GetJumpTarget(const Case& aCase, 
   return target;
 }
 
+std::array<mitk::Point3D, 8> mitk::LongiTrack::GetRegionCorners(const BaseGeometry& geometry, const itk::ImageRegion<3>& region)
+{
+  // An image geometry puts the voxel centres on whole indices.
+  const ScalarType edge = geometry.GetImageGeometry() ? 0.5 : 0.0;
+  std::array<Point3D, 8> corners;
+
+  for (unsigned int corner = 0; corner < corners.size(); ++corner)
+  {
+    Point3D index;
+    for (unsigned int d = 0; d < 3; ++d)
+    {
+      const bool upper = 0 != (corner & (1u << d));
+      index[d] = static_cast<ScalarType>(region.GetIndex(d)) - edge + (upper ? static_cast<ScalarType>(region.GetSize(d)) : 0.0);
+    }
+
+    geometry.IndexToWorld(index, corners[corner]);
+  }
+
+  return corners;
+}
+
+std::vector<mitk::Point3D> mitk::LongiTrack::GetMaskCorners(const Case& aCase, const LesionUID& lesion, std::size_t timepoint)
+{
+  const auto region = aCase.GetMaskRegion(lesion, timepoint);
+  if (!region.has_value())
+    return {};
+
+  const auto corners = GetRegionCorners(*aCase.GetSegmentation(timepoint)->GetGeometry(), *region);
+  return { corners.begin(), corners.end() };
+}
+
+double mitk::LongiTrack::GetFitHalfHeight(const PlaneGeometry& plane, const Point3D& target, const std::vector<Point3D>& corners,
+  double width, double height)
+{
+  Point2D centre;
+  plane.Map(target, centre);
+
+  double reachX = 0.0;
+  double reachY = 0.0;
+
+  for (const auto& corner : corners)
+  {
+    Point2D mapped;
+    plane.Map(corner, mapped);
+    reachX = std::max(reachX, std::abs(mapped[0] - centre[0]));
+    reachY = std::max(reachY, std::abs(mapped[1] - centre[1]));
+  }
+
+  const double halfWidth = std::max(reachX + FitMargin, FitFloor / 2.0);
+  const double halfHeight = std::max(reachY + FitMargin, FitFloor / 2.0);
+
+  // The camera's parallel scale is the half-height; the width follows from the cell's aspect.
+  return std::max(halfHeight, halfWidth * height / width);
+}
+
+void mitk::LongiTrack::ZoomToLesion(const Case& aCase, const std::vector<DisplayColumn>& columns, const LesionUID& lesion)
+{
+  std::vector<BaseRenderer*> cells;
+  std::optional<double> halfHeight;
+  auto cap = std::numeric_limits<double>::max();
+
+  for (const auto& column : columns)
+  {
+    const auto target = GetJumpTarget(aCase, lesion, column.Timepoint);
+    const auto corners = target.has_value() ? GetMaskCorners(aCase, lesion, column.Timepoint) : std::vector<Point3D>();
+
+    for (const auto& windowId : column.CentredWindowIds)
+    {
+      auto* renderer = RendererOf(windowId);
+      const auto* plane = nullptr != renderer ? renderer->GetCurrentWorldPlaneGeometry() : nullptr;
+      if (nullptr == plane || renderer->GetViewportSize()[0] <= 0 || renderer->GetViewportSize()[1] <= 0)
+        continue;
+
+      const double width = renderer->GetViewportSize()[0];
+      const double height = renderer->GetViewportSize()[1];
+      cells.push_back(renderer);
+
+      // The whole plane fitted as CameraController::Fit() does.
+      cap = std::min(cap, 0.5 * std::max(plane->GetExtentInMM(1), plane->GetExtentInMM(0) * height / width));
+
+      if (target.has_value())
+        halfHeight = std::max(halfHeight.value_or(0.0), GetFitHalfHeight(*plane, *target, corners, width, height));
+    }
+  }
+
+  if (!halfHeight.has_value())
+    return;
+
+  const auto shown = std::min(*halfHeight, cap);
+
+  // The scale is set from the renderer's own viewport height, which the controller multiplies back.
+  for (auto* renderer : cells)
+  {
+    renderer->GetCameraController()->SetScaleFactorInMMPerDisplayUnit(2.0 * shown / renderer->GetViewportSize()[1]);
+    RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
+  }
+}
+
 void mitk::LongiTrack::JumpToLesion(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns,
   const LesionUID& lesion, JumpMode mode)
 {
+  if (JumpMode::Centre == mode)
+    ZoomToLesion(aCase, columns, lesion);
+
   for (const auto& column : columns)
   {
     const auto target = GetJumpTarget(aCase, lesion, column.Timepoint);
@@ -498,6 +616,32 @@ std::optional<QRect> mitk::LongiTrack::PlaceBeside(const QRect& area, const QPoi
   }
 
   return std::nullopt;
+}
+
+int mitk::LongiTrack::GetPlateGap(const BaseRenderer* renderer, const WindowAnchor& anchor, const std::vector<Point3D>& boxCorners,
+  double devicePixelRatio)
+{
+  const auto gap = std::max(MinimumPlateGap, static_cast<int>(std::lround(PlateGapMillimeters * anchor.PixelsPerMillimeter)));
+
+  const auto* plane = renderer->GetCurrentWorldPlaneGeometry();
+  if (nullptr == plane || boxCorners.empty())
+    return gap;
+
+  // One gap for both sides keeps PlaceBeside() as it is.
+  double reach = 0.0;
+  for (const auto& corner : boxCorners)
+  {
+    Point3D projected;
+    if (!plane->Project(corner, projected))
+      continue;
+
+    Point2D display;
+    renderer->WorldToDisplay(projected, display);
+    reach = std::max(reach, std::abs(display[0] / devicePixelRatio - anchor.Position.x()));
+  }
+
+  const auto clear = static_cast<int>(std::lround(reach + PlateBoxClearanceMillimeters * anchor.PixelsPerMillimeter));
+  return std::max(gap, clear);
 }
 
 void mitk::LongiTrack::ActivateLesionLabels(const Case& aCase, const LesionUID& lesion)

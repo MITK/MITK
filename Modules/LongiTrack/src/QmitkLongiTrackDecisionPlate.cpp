@@ -46,12 +46,6 @@ namespace
   constexpr int InsetRight = 52;
   constexpr int InsetLeft = 8;
 
-  // Far enough from the point that the image around a lesion stays visible:
-  // in mm, so that zooming in moves the plate away with the lesion's edge,
-  // and at least clear of the point's label, which the point mapper draws
-  // above and right of the point.
-  constexpr double GapMillimeters = 12.0;
-  constexpr int MinimumGap = 48;
   constexpr int ChipGap = 4;
 
   constexpr int Padding = 6;
@@ -109,10 +103,12 @@ void QmitkLongiTrackDecisionPlate::SetDecision(const QString& lesion, const QCol
   this->update();
 }
 
-void QmitkLongiTrackDecisionPlate::SetAnchor(const std::optional<mitk::Point3D>& point, double visibleDistance)
+void QmitkLongiTrackDecisionPlate::SetAnchor(const std::optional<mitk::Point3D>& point, double visibleDistance,
+  const std::vector<mitk::Point3D>& boxCorners)
 {
   m_Point = point;
   m_VisibleDistance = visibleDistance;
+  m_BoxCorners = boxCorners;
   this->ScheduleUpdate();
 }
 
@@ -268,6 +264,7 @@ void QmitkLongiTrackDecisionPlate::UpdatePlacement()
   std::optional<QRect> rect;
 
   const auto fits = [&area](const QSize& size) { return size.width() <= area.width() && size.height() <= area.height(); };
+  const auto* renderer = mitk::BaseRenderer::GetInstance(m_VtkRenderWindow);
 
   if (!m_Options.empty())
   {
@@ -287,8 +284,7 @@ void QmitkLongiTrackDecisionPlate::UpdatePlacement()
         rect = QRect(area.topLeft(), this->CompactSize());
       }
     }
-    else if (const auto anchor = mitk::LongiTrack::GetWindowAnchor(mitk::BaseRenderer::GetInstance(m_VtkRenderWindow),
-               *m_Point, m_RenderWindow->devicePixelRatioF());
+    else if (const auto anchor = mitk::LongiTrack::GetWindowAnchor(renderer, *m_Point, m_RenderWindow->devicePixelRatioF());
              anchor.has_value())
     {
       const bool onSlice = anchor->PlaneDistance < m_VisibleDistance;
@@ -296,15 +292,24 @@ void QmitkLongiTrackDecisionPlate::UpdatePlacement()
       if (onSlice && area.contains(anchor->Position.toPoint()))
       {
         // During a point drag the plate stays on its side while that fits, rather than hop across the point.
-        const int gap = std::max(MinimumGap, static_cast<int>(std::lround(GapMillimeters * anchor->PixelsPerMillimeter)));
         const bool preferLeft = m_DragOnLeft.value_or(false);
-        rect = mitk::LongiTrack::PlaceBeside(area, anchor->Position, this->PanelSize(), gap, preferLeft);
-        form = Form::Panel;
+        const auto devicePixelRatio = m_RenderWindow->devicePixelRatioF();
 
-        if (!rect.has_value())
+        // Clear of the mask where there is room; otherwise over its edge rather than not at all.
+        for (const int gap : { mitk::LongiTrack::GetPlateGap(renderer, *anchor, m_BoxCorners, devicePixelRatio),
+                               mitk::LongiTrack::GetPlateGap(renderer, *anchor, {}, devicePixelRatio) })
         {
-          rect = mitk::LongiTrack::PlaceBeside(area, anchor->Position, this->CompactSize(), gap, preferLeft);
-          form = Form::Compact;
+          rect = mitk::LongiTrack::PlaceBeside(area, anchor->Position, this->PanelSize(), gap, preferLeft);
+          form = Form::Panel;
+
+          if (!rect.has_value())
+          {
+            rect = mitk::LongiTrack::PlaceBeside(area, anchor->Position, this->CompactSize(), gap, preferLeft);
+            form = Form::Compact;
+          }
+
+          if (rect.has_value())
+            break;
         }
       }
       else

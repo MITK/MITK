@@ -24,6 +24,7 @@ found in the LICENSE file.
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QStringList>
 #include <QTimer>
 
 namespace
@@ -98,7 +99,7 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(mitkLongiTrackSessionTestSuite);
   MITK_TEST(PropagateConvertsThroughTheScanFiles);
   MITK_TEST(PropagateKeepsAClippedProposal);
-  MITK_TEST(OnlyPropagateAnnouncesItsOutcomes);
+  MITK_TEST(PropagateAndRepropagateAnnounceApart);
   MITK_TEST(QualityMapsToBackendParameters);
   MITK_TEST(SegmentSendsSegmentBaselineAndTransfersMasks);
   MITK_TEST(ChainEndingOnTheFollowupSegmentsTheStartFromItself);
@@ -236,19 +237,23 @@ public:
     CPPUNIT_ASSERT(this->GetCase()->GetEntry(lesion, 1)->ProposalOutOfBounds);
   }
 
-  void OnlyPropagateAnnouncesItsOutcomes()
+  void PropagateAndRepropagateAnnounceApart()
   {
     int announced = 0;
+    QStringList repropagated;
     QObject::connect(m_Session.get(), &Session::Propagated, [&announced]() { ++announced; });
+    QObject::connect(m_Session.get(), &Session::Repropagated, [&repropagated](const QString& lesion) { repropagated << lesion; });
 
     const auto lesion = this->PromptProposeAccept(0, MakePoint(4, 5, 3));
     CPPUNIT_ASSERT_EQUAL(1, announced);
+    CPPUNIT_ASSERT(repropagated.isEmpty());
 
     this->GetCase()->Unlock(lesion, 0);
     this->GetCase()->Accept(lesion, 0);
     m_Session->Repropagate(lesion);
     CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
     CPPUNIT_ASSERT_MESSAGE("Re-propagate concerns the focused lesion only", 1 == announced);
+    CPPUNIT_ASSERT_MESSAGE("its outcome is announced for its lesion", QStringList{ QString::fromStdString(lesion) } == repropagated);
   }
 
   void QualityMapsToBackendParameters()

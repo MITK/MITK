@@ -36,6 +36,21 @@ namespace
     CPPUNIT_ASSERT_EQUAL(expected.width(), actual->width());
     CPPUNIT_ASSERT_EQUAL(expected.height(), actual->height());
   }
+
+  /** The corners of a box reaching the given distance in mm from the point along both of the axial plane's axes. */
+  std::vector<mitk::Point3D> BoxAround(const mitk::Point3D& point, double reach)
+  {
+    std::vector<mitk::Point3D> corners;
+    for (unsigned int corner = 0; corner < 8; ++corner)
+    {
+      auto cornerPoint = point;
+      cornerPoint[0] += 0 != (corner & 1u) ? reach : -reach;
+      cornerPoint[1] += 0 != (corner & 2u) ? reach : -reach;
+      cornerPoint[2] += 0 != (corner & 4u) ? 1.0 : -1.0;
+      corners.push_back(cornerPoint);
+    }
+    return corners;
+  }
 }
 
 /** The plate's placement in a 2D cell. The display test's MxN cells have
@@ -54,6 +69,9 @@ class mitkLongiTrackWindowAnchorTestSuite : public mitk::TestFixture
   MITK_TEST(AnchorCountsTheDistanceFromThePlane);
   MITK_TEST(AnchorIsInLogicalPixels);
   MITK_TEST(ThreeDRendererHasNoAnchor);
+  MITK_TEST(PlateGapIsTwelveMillimetresWithoutAMask);
+  MITK_TEST(PlateGapKeepsTwelveMillimetresBesideASmallMask);
+  MITK_TEST(PlateGapKeepsClearOfALargeMask);
   CPPUNIT_TEST_SUITE_END();
 
   std::unique_ptr<mitk::RenderingTestHelper> m_Helper;
@@ -193,6 +211,40 @@ public:
 
     CPPUNIT_ASSERT(!mitk::LongiTrack::GetWindowAnchor(m_Renderer, centre, 1.0).has_value());
     CPPUNIT_ASSERT(!mitk::LongiTrack::GetWindowAnchor(nullptr, centre, 1.0).has_value());
+  }
+
+  void PlateGapIsTwelveMillimetresWithoutAMask()
+  {
+    const auto anchor = mitk::LongiTrack::GetWindowAnchor(m_Renderer, this->PlaneCentre(), 1.0);
+    CPPUNIT_ASSERT(anchor.has_value());
+
+    // About 6 px per mm here, so the 12 mm lie above the 48 px minimum.
+    CPPUNIT_ASSERT_EQUAL(static_cast<int>(std::lround(12.0 * anchor->PixelsPerMillimeter)),
+      mitk::LongiTrack::GetPlateGap(m_Renderer, *anchor, {}, 1.0));
+  }
+
+  void PlateGapKeepsTwelveMillimetresBesideASmallMask()
+  {
+    const auto centre = this->PlaneCentre();
+    const auto anchor = mitk::LongiTrack::GetWindowAnchor(m_Renderer, centre, 1.0);
+    CPPUNIT_ASSERT(anchor.has_value());
+
+    CPPUNIT_ASSERT_EQUAL(static_cast<int>(std::lround(12.0 * anchor->PixelsPerMillimeter)),
+      mitk::LongiTrack::GetPlateGap(m_Renderer, *anchor, BoxAround(centre, 2.0), 1.0));
+  }
+
+  void PlateGapKeepsClearOfALargeMask()
+  {
+    const auto centre = this->PlaneCentre();
+    const auto anchor = mitk::LongiTrack::GetWindowAnchor(m_Renderer, centre, 1.0);
+    CPPUNIT_ASSERT(anchor.has_value());
+
+    const int gap = mitk::LongiTrack::GetPlateGap(m_Renderer, *anchor, BoxAround(centre, 20.0), 1.0);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL((20.0 + 4.0) * anchor->PixelsPerMillimeter, gap, 1.0);
+
+    const auto plate = mitk::LongiTrack::PlaceBeside(QRect(0, 0, Width, Height), anchor->Position, QSize(40, 40), gap);
+    CPPUNIT_ASSERT(plate.has_value());
+    CPPUNIT_ASSERT_MESSAGE("the plate stands clear of the mask's edge", plate->left() > anchor->Position.x() + 20.0 * anchor->PixelsPerMillimeter);
   }
 };
 

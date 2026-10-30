@@ -97,9 +97,13 @@ change it there.
   are on the <i>LongiTrack > Tracking Display</i> page.
 - Selecting a lesion in the table puts each column's crosshair on that
   lesion's point on its timepoint and centres the column's 2D windows on
-  it. Zoom and the 3D orientation are kept. The lesion's masks are outlined:
-  its label becomes the active label of every timepoint's segmentation,
-  which the Segmentation view follows, too.
+  it. The four 2D windows are zoomed so that the lesion's masks on both
+  timepoints fit with about 3 cm around them: at least 8 cm across, at most
+  the whole image. Both columns show the same height in millimetres, so a
+  change in size stays visible. The 3D orientation is kept. Placing a point
+  and returning to the decision's point keep the zoom. The lesion's masks
+  are outlined: its label becomes the active label of every timepoint's
+  segmentation, which the Segmentation view follows, too.
 - Where the lesion has no point on a timepoint (no proposal, Absent, Not
   assessable), the column goes to the lesion's last earlier point, at the
   same position, if that timepoint's scan contains it. This finds the lesion
@@ -144,7 +148,8 @@ their tooltip says why.
    confirmed on that timepoint in the previous pair are already there.
    Escape, Propagate and Segment leave the mode.
 2. <b>Propagate.</b> The backend proposes each lesion's point on the
-   follow-up. The view then selects the first lesion to verify.
+   follow-up. The view then selects the first lesion to verify, and the
+   displays go to its proposal.
 3. <b>Verify</b> each lesion. The hint line counts them, "Verify 2 of 5".
    - <i>Accept</i> the proposal. If it is off, Shift+click the lesion on the
      follow-up first, or drag the cyan point; a plain click still moves the
@@ -162,7 +167,9 @@ their tooltip says why.
 4. <b>Segment</b> computes the masks of the accepted lesions. A lesion
    prompted on the pair's baseline and Absent or Not assessable on its
    follow-up gets its baseline mask, too, computed from the baseline alone.
-   The view then selects the first mask to review.
+   The view then selects the first mask to review, or keeps the selected
+   lesion if one of its masks waits for review, and fits the displays to
+   that lesion's new masks.
 5. <b>Review</b> each mask the pair computed. The hint line counts them,
    "Review mask 2 of 5", and the plate in the display offers the decisions,
    see \ref org_mitk_views_longitrack_Plate.
@@ -245,6 +252,8 @@ cover the point, changed after it was accepted, or was edited by hand.
   stands in the window's top-left corner and stays there on every slice
   while you search. It offers Absent and Not assessable. Once you Shift+click
   the lesion, the plate moves beside the point and offers Accept, too.
+- Beside its point, the plate keeps clear of the lesion's mask on that
+  timepoint, as far as there is room beside it.
 - When the point is on another slice or outside the view, a small note says
   how far away it is; a click on it returns.
 - While you drag the lesion's point, the plate fades, follows the point and
@@ -273,7 +282,8 @@ lesion on later timepoints. Nothing is recomputed by itself.
   again.
 - <i>Re-propagate</i> asks the backend for a new proposal of a decided later
   point whose start moved; <i>Re-segment</i> computes the pair's masks of the
-  lesion again.
+  lesion again. While the lesion stays selected, the displays then go to the
+  new proposal, or fit its new masks.
 - Ending a chain with Absent or Not assessable removes the lesion's entries on
   later timepoints, after asking. <i>Un-skip</i> reverts the decision. A
   baseline mask computed from the baseline alone becomes stale then: once the
@@ -380,7 +390,8 @@ the display or brings it to the front.
 - Selecting a lesion in the table, or clicking a point of its curve, focuses
   it in both views and puts every window of both displays on that lesion's
   point on its timepoint. Where the lesion has no point, a window goes to its
-  last earlier point, as in the tracking display.
+  last earlier point, as in the tracking display. As there, the windows are
+  zoomed so that the lesion's masks on all timepoints fit.
 
 \section org_mitk_views_longitrack_Shortcuts Keyboard shortcuts
 

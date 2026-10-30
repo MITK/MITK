@@ -108,6 +108,9 @@ namespace mitk::LongiTrack
     /** \brief Propagate's outcomes are in the case; Re-propagate does not send it. */
     void Propagated();
 
+    /** \brief Re-propagate's outcome for the lesion is in the case. */
+    void Repropagated(const QString& lesion);
+
     /** \brief The masks of a Segment call are in the case, as far as they could be transferred. */
     void Segmented();
 

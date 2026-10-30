@@ -24,6 +24,7 @@ set(MODULE_TESTS
 )
 
 set(MODULE_RENDERING_TESTS
+  mitkLongiTrackFitTest.cpp
   mitkLongiTrackWindowAnchorTest.cpp
 )
 

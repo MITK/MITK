@@ -67,6 +67,10 @@ public:
   void SetFocusedLesion(const std::optional<mitk::LongiTrack::LesionUID>& lesion,
     mitk::LongiTrack::JumpMode mode = mitk::LongiTrack::JumpMode::Centre);
 
+  /** \brief Jumps the displays to the focused lesion again, for its changed points or masks; SetFocusedLesion() does
+   *  not jump for the lesion that has the focus already. */
+  void JumpToFocusedLesion(mitk::LongiTrack::JumpMode mode = mitk::LongiTrack::JumpMode::Centre);
+
   /** \brief The backend every case's session uses; it outlives the cases.
    *  \throw mitk::LongiTrack::CaseBusyException while a backend call runs. */
   void SetBackend(std::shared_ptr<mitk::LongiTrack::Backend> backend);
@@ -138,7 +142,6 @@ private:
   std::vector<mitk::LongiTrack::DisplayColumn> GetColumns() const;
   std::vector<mitk::LongiTrack::DisplayColumn> GetExplorationColumns() const;
   void RebindExploration();
-  void JumpToFocusedLesion(mitk::LongiTrack::JumpMode mode = mitk::LongiTrack::JumpMode::Centre);
 
   std::unique_ptr<mitk::LongiTrack::Session> m_Session;
   std::unique_ptr<mitk::LongiTrack::PointSetInteraction> m_PointSets;

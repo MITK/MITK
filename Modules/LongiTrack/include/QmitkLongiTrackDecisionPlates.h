@@ -57,6 +57,10 @@ public:
     /** The point the plate stands beside; without one, it docks in the window's corner. */
     std::optional<mitk::Point3D> Anchor;
 
+    /** The corners of the lesion's mask on the timepoint, see mitk::LongiTrack::GetMaskCorners(); a plate beside the
+     *  point keeps clear of them. */
+    std::vector<mitk::Point3D> MaskCorners;
+
     /** The distance from the plane within which the point is drawn, in mm. */
     double VisibleDistance = 4.0;
   };

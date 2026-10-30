@@ -1007,9 +1007,21 @@ void QmitkLongiTrackView::OnCaseChanged()
   {
     m_CaseConnections.push_back(connect(session->GetCase(), &mitk::LongiTrack::Case::Changed, this, &QmitkLongiTrackView::Refresh));
     m_CaseConnections.push_back(connect(session, &mitk::LongiTrack::Session::BusyChanged, this, &QmitkLongiTrackView::Refresh));
+    // The results move the lesions' points and masks: the displays go to the
+    // focused lesion again, also when the focus stays where it is.
     m_CaseConnections.push_back(connect(session, &mitk::LongiTrack::Session::Propagated, this, [this]()
       {
+        const auto focused = m_ActiveCase->GetFocusedLesion();
         this->FocusWork(false, &mitk::LongiTrack::HasVerificationWork);
+
+        if (m_ActiveCase->GetFocusedLesion() == focused)
+          m_ActiveCase->JumpToFocusedLesion();
+      }));
+    m_CaseConnections.push_back(connect(session, &mitk::LongiTrack::Session::Repropagated, this, [this](const QString& lesion)
+      {
+        // Only while the lesion has the focus: if it moved on during the call, the user looks elsewhere.
+        if (m_ActiveCase->GetFocusedLesion() == lesion.toStdString())
+          m_ActiveCase->JumpToFocusedLesion();
       }));
     m_CaseConnections.push_back(connect(session, &mitk::LongiTrack::Session::Segmented, this, [this]()
       {
@@ -1020,6 +1032,9 @@ void QmitkLongiTrackView::OnCaseChanged()
         const auto row = std::find_if(rows.begin(), rows.end(), [&](const auto& candidate) { return candidate.Lesion == focused; });
         if (rows.end() == row || !mitk::LongiTrack::HasReviewWork(*row))
           this->FocusWork(false, &mitk::LongiTrack::HasReviewWork);
+
+        if (m_ActiveCase->GetFocusedLesion() == focused)
+          m_ActiveCase->JumpToFocusedLesion();
       }));
     m_CaseConnections.push_back(connect(session->GetCase(), &mitk::LongiTrack::Case::Notice, this, [this](const QString& message)
       {
@@ -1679,7 +1694,10 @@ void QmitkLongiTrackView::RefreshDecisionPlate()
   // without one is a guess, and the plate docks instead, on every slice the
   // user searches.
   if (entry->Point.has_value())
+  {
     decision.Anchor = mitk::LongiTrack::GetJumpTarget(*aCase, lesion, *timepoint);
+    decision.MaskCorners = mitk::LongiTrack::GetMaskCorners(*aCase, lesion, *timepoint);
+  }
 
   // Shown exactly where the point mapper draws the point.
   float visibleDistance = 4.0f;

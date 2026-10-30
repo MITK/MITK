@@ -31,6 +31,7 @@ namespace mitk
 {
   class BaseGeometry;
   class BaseRenderer;
+  class PlaneGeometry;
 }
 
 namespace mitk::LongiTrack
@@ -114,7 +115,7 @@ namespace mitk::LongiTrack
     /** The cell whose crosshair link the column's crosshair follows. */
     QString CrosshairWindowId;
 
-    /** The 2D cells a jump centres on its point. */
+    /** The 2D cells a jump centres on its point and zooms, see ZoomToLesion(). */
     std::vector<QString> CentredWindowIds;
 
     /** The column's selection group, which carries the timepoint's display name. */
@@ -202,8 +203,51 @@ namespace mitk::LongiTrack
    */
   MITKLONGITRACK_EXPORT std::optional<Point3D> GetJumpTarget(const Case& aCase, const LesionUID& lesion, std::size_t timepoint);
 
+  /** \brief The corners of a region of the geometry's index space, at the outer edges of its voxels, in world
+   *  coordinates. */
+  MITKLONGITRACK_EXPORT std::array<Point3D, 8> GetRegionCorners(const BaseGeometry& geometry, const itk::ImageRegion<3>& region);
+
+  /** \brief The corners of the lesion's mask on the timepoint, see Case::GetMaskRegion() and GetRegionCorners(); none
+   *  without voxels. */
+  MITKLONGITRACK_EXPORT std::vector<Point3D> GetMaskCorners(const Case& aCase, const LesionUID& lesion, std::size_t timepoint);
+
+  /** \brief The visible half-height, in mm, at which a 2D cell centred on the target shows the box with 30 mm around
+   *  it, and at least 80 mm in either direction.
+   *
+   * The box reaches from the target to its farthest corner along each of
+   * the plane's axes. Without corners, the 80 mm alone count.
+   *
+   * \param plane The cell's plane.
+   * \param target The point the cell is centred on.
+   * \param corners The box's corners in world coordinates.
+   * \param width The cell's width; positive.
+   * \param height The cell's height, in the unit of the width; positive.
+   */
+  MITKLONGITRACK_EXPORT double GetFitHalfHeight(const PlaneGeometry& plane, const Point3D& target, const std::vector<Point3D>& corners,
+    double width, double height);
+
+  /** \brief Zooms the 2D cells of all columns to the one visible height that shows the lesion's mask in each of them.
+   *
+   * The height is the largest GetFitHalfHeight() of the cells of the columns
+   * that have a jump target (see GetJumpTarget()), each with its column's
+   * mask (see GetMaskCorners()). It is at most the smallest height at which
+   * a cell fits its whole plane, as a reinit does: a cell's centring clamps
+   * its zoom to that, which would leave the cells at different heights. The
+   * height keeps the timepoints comparable, and MxN's zoom link relates the
+   * cells by it.
+   *
+   * Every 2D cell gets the height, a column's without jump target, too.
+   * Cells without a size neither count nor change. Without any jump target
+   * nothing changes. The cameras keep their position.
+   */
+  MITKLONGITRACK_EXPORT void ZoomToLesion(const Case& aCase, const std::vector<DisplayColumn>& columns, const LesionUID& lesion);
+
   /** \brief Jumps each column to the lesion's jump target on its timepoint, see GetJumpTarget(); a column without one
-   *  stays where it is. */
+   *  stays where it is.
+   *
+   * With JumpMode::Centre the cells are zoomed by ZoomToLesion() first, so
+   * that the centring is clamped at the new zoom, not the old.
+   */
   MITKLONGITRACK_EXPORT void JumpToLesion(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns,
     const LesionUID& lesion, JumpMode mode = JumpMode::Centre);
 
@@ -239,6 +283,20 @@ namespace mitk::LongiTrack
    */
   MITKLONGITRACK_EXPORT std::optional<QRect> PlaceBeside(const QRect& area, const QPointF& anchor, const QSize& size, int gap,
     bool preferLeft = false);
+
+  /** \brief How far a plate beside the anchor stays from it, in logical pixels, see PlaceBeside().
+   *
+   * 12 mm and at least 48 px: the image around the point stays visible, and
+   * the point's label free. With a box, also 4 mm beyond the farther of its
+   * left and right edges, as the window shows them.
+   *
+   * \param renderer The 2D renderer the anchor is from, see GetWindowAnchor().
+   * \param anchor The anchor.
+   * \param boxCorners The corners of the lesion's mask, see GetMaskCorners(); none without one.
+   * \param devicePixelRatio The device pixel ratio of the renderer's widget.
+   */
+  MITKLONGITRACK_EXPORT int GetPlateGap(const BaseRenderer* renderer, const WindowAnchor& anchor, const std::vector<Point3D>& boxCorners,
+    double devicePixelRatio);
 
   /** \brief Makes the lesion's label the active label of every timepoint's segmentation that has it.
    *

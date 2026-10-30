@@ -173,7 +173,7 @@ void QmitkLongiTrackDecisionPlates::ApplyDecision()
     return;
 
   m_Plate->SetDecision(m_Decision->Lesion, m_Decision->Color, m_Decision->Title, m_Decision->Options, m_Decision->Note);
-  m_Plate->SetAnchor(m_Decision->Anchor, m_Decision->VisibleDistance);
+  m_Plate->SetAnchor(m_Decision->Anchor, m_Decision->VisibleDistance, m_Decision->MaskCorners);
   m_Plate->SetDisarmedUntil(m_DisarmedUntil);
 }
 

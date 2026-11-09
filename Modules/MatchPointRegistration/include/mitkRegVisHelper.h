@@ -20,10 +20,10 @@ found in the LICENSE file.
 
 //MITK
 #include <mitkColorProperty.h>
-#include <mitkDataMappingHelper.h>
 #include <mitkDataNode.h>
 #include <mitkExceptionMacro.h>
 #include <mitkGeometry3D.h>
+#include <mitkMappingDirection.h>
 
 //MatchPoint
 #include <mapRegistrationKernelBase.h>

@@ -17,6 +17,7 @@ found in the LICENSE file.
 #include <mitkDataStorage.h>
 #include <mitkExceptionMacro.h>
 #include <mitkImageMappingHelper.h>
+#include <mitkMappingDirection.h>
 
 #include <mapRegistrationBase.h>
 
@@ -57,13 +58,6 @@ namespace mitk
 
     /** \brief Interpolation when resampling images; segmentations and point sets use none. */
     ImageMappingInterpolator::Type m_Interpolator = ImageMappingInterpolator::Linear;
-  };
-
-  /** \brief A direction in which a registration maps. */
-  enum class MappingDirection
-  {
-    Direct, /**< \brief Moving to target space, by the direct kernel. */
-    Inverse /**< \brief Target to moving space, by the inverse kernel. */
   };
 
   /** \brief What DataMappingHelper::Map() reads and uses when it maps an input. */

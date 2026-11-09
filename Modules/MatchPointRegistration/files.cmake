@@ -1,5 +1,6 @@
 set(H_FILES
   itkStitchImageFilter.h
+  mitkMappingDirection.h
   mitkMatchPointPropertyTags.h
 )
 

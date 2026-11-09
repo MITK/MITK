@@ -234,7 +234,7 @@ namespace mitk
     via the argument "layer". Default is the complete disconnection.
     All RII-properties or properties that define the connection on the data layer in the source
     for the passed destination will be removed.
-    If the relationUID is not part of the source. Nothing will be changed.
+    If the relationUID is not a relation of this rule on the source (see GetExistingRelations()), nothing will be changed.
     @pre source must be a valid instance.
     @param source
     @param relationUID
@@ -345,11 +345,14 @@ namespace mitk
     @remark This method should remove all properties that are set for a specific relation by Connect_datalayer(...).
     If the relationUID is not part of the source, nothing will be changed. Disconnect() ensures that source is a valid
     pointer if called.
-    @remark Disconnect() ensures that source is valid and only invokes if instance exists.*/
+    @remark Disconnect() ensures that source is valid and only invokes if relationUID is a relation of the rule on
+    source.*/
     virtual void Disconnect_datalayer(IPropertyOwner *source, const RelationUIDType & relationUID) const = 0;
 
-    /**Is called by GetRelationPropertyPaths() to get the paths of the properties that define the passed
-    relation on the data layer, the ones Connect_datalayer() sets and Disconnect_datalayer() removes.
+    /**Is called by GetRelationPropertyPaths() to get the paths of the properties on source that define the passed
+    relation on the data layer. These are the properties Connect_datalayer() sets. For a relation that
+    GetRelationUIDs_DataLayer() detects through other properties (e.g. a legacy property Connect_datalayer() no
+    longer writes), they are those properties.
     Properties stored below MITK.Relations.\<instanceID\> may be omitted, GetRelationPropertyPaths() reports
     them with the ID layer.
     @remark GetRelationPropertyPaths() ensures that source is valid and that relationUID is a relation

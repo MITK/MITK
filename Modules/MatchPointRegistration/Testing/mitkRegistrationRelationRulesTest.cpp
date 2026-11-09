@@ -40,6 +40,7 @@ class mitkRegistrationRelationRulesTestSuite : public mitk::TestFixture
   MITK_TEST(Connect_DICOMLayer_SequenceItemAndExtras);
   MITK_TEST(Connect_MovingAndTargetShareSequenceByPurpose);
   MITK_TEST(Disconnect_RemovesExtras);
+  MITK_TEST(Disconnect_UnknownUIDKeepsLegacyProperty);
   MITK_TEST(Legacy_Detected);
   MITK_TEST(Legacy_NextToIDLayer_CountsOnce);
   MITK_TEST(Legacy_Disconnected);
@@ -296,6 +297,32 @@ public:
       CPPUNIT_ASSERT_MESSAGE(key, !key.starts_with("MITK.Relations."));
       CPPUNIT_ASSERT_MESSAGE(key, !key.starts_with("DICOM.0008.2112."));
     }
+  }
+
+  void Disconnect_UnknownUIDKeepsLegacyProperty()
+  {
+    auto legacyMapped = CreateImage();
+    legacyMapped->SetProperty(mitk::Prop_MappingInputData, mitk::StringProperty::New("legacy-input"));
+    m_InputRule->Disconnect(legacyMapped, "unknown");
+    CPPUNIT_ASSERT_MESSAGE("The legacy mapping input property was removed for an unknown relation UID.",
+                           legacyMapped->GetConstProperty(mitk::Prop_MappingInputData).IsNotNull());
+
+    // A registration carries its own UID under the key of the mapping registration rule's legacy layer.
+    m_Registration->SetProperty(mitk::Prop_RegUID, mitk::StringProperty::New(m_Registration->GetUID()));
+    m_RegistrationRule->Disconnect(m_Registration, "unknown", RelationType::Data);
+    CPPUNIT_ASSERT_MESSAGE("The registration's own UID property was removed for an unknown relation UID.",
+                           m_Registration->GetConstProperty(mitk::Prop_RegUID).IsNotNull());
+
+    auto moving = CreateImage();
+    SetDICOMIdentity(moving, "1.2.3");
+    auto target = CreateImage();
+    SetDICOMIdentity(target, "4.5.6");
+    m_MovingRule->Connect(m_Registration, moving);
+    const auto targetRelation = m_TargetRule->Connect(m_Registration, target);
+
+    m_MovingRule->Disconnect(m_Registration, targetRelation);
+    CPPUNIT_ASSERT_MESSAGE("Disconnecting by a relation UID of another rule removed that relation.",
+                           m_TargetRule->HasRelation(m_Registration, target, RelationType::Complete));
   }
 
   void Legacy_Detected()

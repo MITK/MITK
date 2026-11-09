@@ -577,6 +577,13 @@ void mitk::PropertyRelationRuleBase::Disconnect(IPropertyOwner *source, Relation
     mitkThrow() << "Error. Source is invalid. Cannot disconnect.";
   }
 
+  // The data-layer hook and the instance lookup do not check that the UID is a relation of this rule.
+  const auto relationUIDs = this->GetExistingRelations(source);
+  if (relationUIDs.end() == std::find(relationUIDs.begin(), relationUIDs.end(), relationUID))
+  {
+    return;
+  }
+
   if (layer == RelationType::Data || layer == RelationType::Complete)
   {
     this->Disconnect_datalayer(source, relationUID);

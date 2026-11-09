@@ -193,6 +193,7 @@ class mitkPropertyRelationRuleBaseTestSuite : public mitk::TestFixture
   MITK_TEST(Disconnect_partial_ID);
   MITK_TEST(Disconnect_partial_Data);
   MITK_TEST(Disconnect_keepsInstancesSharingThePrefix);
+  MITK_TEST(Disconnect_UnknownUIDChangesNothing);
   MITK_TEST(Connect_abstract);
   MITK_TEST(Disconnect_abstract);
   MITK_TEST(GetRIIPropertyKeyPath);
@@ -1167,6 +1168,18 @@ public:
     CPPUNIT_ASSERT(!rule->HasRelation(source, dest_1));
     CPPUNIT_ASSERT(rule->HasRelation(source, dest_2, mitk::PropertyRelationRuleBase::RelationType::ID));
     CPPUNIT_ASSERT(this->hasRelationProperties(source, "10"));
+  }
+
+  void Disconnect_UnknownUIDChangesNothing()
+  {
+    rule->Disconnect(source_1, "unknownRelationUID");
+    CPPUNIT_ASSERT_MESSAGE("Data property was removed for a relation the source does not have.",
+                           source_1->GetProperty("referencedName"));
+
+    // uid9 is a relation of another rule type; the concrete rule must not treat it as its own.
+    rule->Disconnect(source_otherTypeRule, "uid9");
+    CPPUNIT_ASSERT_MESSAGE("Relation of another rule type was removed.",
+                           this->hasRelationProperties(source_otherTypeRule, "1"));
   }
 
   static std::vector<std::string> SortedNames(const std::vector<mitk::PropertyKeyPath>& paths)

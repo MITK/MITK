@@ -152,7 +152,10 @@ mitk::RegistrationDataRelationRuleBase::GetRelationUIDs_DataLayer(const IPropert
 {
   auto result = Superclass::GetRelationUIDs_DataLayer(source, destination, instances_IDLayer);
 
-  if (result.empty())
+  // Next to a DICOM-layer relation of the rule to any destination, the legacy property describes
+  // that relation, so it must not appear as another one for a destination the DICOM layer misses.
+  if (result.empty() && nullptr != source && source->GetConstProperty(m_LegacyPropertyKey).IsNotNull()
+      && (nullptr == destination || Superclass::GetRelationUIDs_DataLayer(source, nullptr, instances_IDLayer).empty()))
   {
     result = DetectLegacyRelation(*this, source, m_LegacyPropertyKey, destination, GetDataUID(destination));
   }

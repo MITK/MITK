@@ -43,6 +43,7 @@ class mitkRegistrationRelationRulesTestSuite : public mitk::TestFixture
   MITK_TEST(Disconnect_UnknownUIDKeepsLegacyProperty);
   MITK_TEST(Legacy_Detected);
   MITK_TEST(Legacy_NextToIDLayer_CountsOnce);
+  MITK_TEST(Legacy_NextToDICOMLayer_Hidden);
   MITK_TEST(Legacy_Disconnected);
   MITK_TEST(MappingRegistration_IDAndLegacy);
   MITK_TEST(MappingRegistration_RegistrationIsNoSource);
@@ -359,6 +360,29 @@ public:
     const auto types = m_MovingRule->GetRelationTypes(m_Registration, image);
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), types.size());
     CPPUNIT_ASSERT(RelationType::ID == types.front());
+  }
+
+  void Legacy_NextToDICOMLayer_Hidden()
+  {
+    auto image = CreateImage();
+    SetDICOMIdentity(image, "1.2.3");
+    image->SetProperty(mitk::Prop_UID, mitk::StringProperty::New("legacy-moving"));
+    m_MovingRule->Connect(m_Registration, image);
+    m_Registration->SetProperty(mitk::Prop_RegAlgMovingData, mitk::StringProperty::New("legacy-moving"));
+    m_MovingRule->Disconnect(m_Registration, image, RelationType::ID);
+
+    // The DICOM item and the legacy property describe the same link, so data that shares only the
+    // legacy data UID is no destination of it.
+    auto other = CreateImage();
+    other->SetProperty(mitk::Prop_UID, mitk::StringProperty::New("legacy-moving"));
+
+    CPPUNIT_ASSERT(m_MovingRule->HasRelation(m_Registration, image, RelationType::Data));
+    CPPUNIT_ASSERT(!m_MovingRule->HasRelation(m_Registration, other));
+    CPPUNIT_ASSERT(m_MovingRule->GetRelationUIDs(m_Registration, other).empty());
+
+    const auto relations = m_MovingRule->GetExistingRelations(m_Registration);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), relations.size());
+    CPPUNIT_ASSERT(!relations.front().starts_with(mitk::RegistrationLegacyRelationUIDPrefix));
   }
 
   void Legacy_Disconnected()

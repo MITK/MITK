@@ -50,10 +50,10 @@ namespace mitk
    *   reference its data. Destinations without these tags connect on the ID layer only.
    * - A legacy layer: a deprecated MatchPoint property on the source that holds the
    *   destination's data.UID (see mitkMatchPointPropertyTags.h). Connect does not write it. It
-   *   counts only while the source has no ID-layer relation of the rule, so a relation kept on
-   *   both layers counts once. Relations found there are reported under relation UIDs that start
-   *   with RegistrationLegacyRelationUIDPrefix. Disconnecting a relation on the data layer removes
-   *   the property, since a source has one relation per rule.
+   *   counts only while the source has no ID-layer or DICOM-layer relation of the rule, so a
+   *   relation kept on several layers counts once. Relations found there are reported under
+   *   relation UIDs that start with RegistrationLegacyRelationUIDPrefix. Disconnecting a relation
+   *   on the data layer removes the property, since a source has one relation per rule.
    *
    * Images, segmentations and point sets qualify as destinations.
    */

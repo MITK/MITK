@@ -13,9 +13,12 @@ found in the LICENSE file.
 #include <mitkResultNodeGenerationHelper.h>
 
 #include <mitkDataMappingHelper.h>
+#include <mitkMAPAlgorithmHelper.h>
 #include <mitkProperties.h>
 #include <mitkMatchPointPropertyTags.h>
 #include <mitkImage.h>
+#include <mitkRegEvaluationMapper2D.h>
+#include <mitkRegEvaluationObject.h>
 #include <mitkPropertyNameHelper.h>
 #include <mitkRegistrationRelationRules.h>
 #include <mitkUIDHelper.h>
@@ -150,3 +153,25 @@ mitk::DataNode::Pointer
 
   return mappedDataNode;
 };
+
+mitk::DataNode::Pointer mitk::generateRegEvaluationNode(const std::string& nodeName,
+  mitk::MAPRegistrationWrapper* registration, const mitk::DataNode* movingNode, const mitk::DataNode* targetNode)
+{
+  if (nullptr == movingNode || nullptr == dynamic_cast<const mitk::Image*>(movingNode->GetData()))
+    mitkThrow() << "Cannot generate the evaluation node. The moving node holds no image.";
+
+  if (nullptr == targetNode || nullptr == dynamic_cast<const mitk::Image*>(targetNode->GetData()))
+    mitkThrow() << "Cannot generate the evaluation node. The target node holds no image.";
+
+  auto evaluation = mitk::RegEvaluationObject::New();
+  evaluation->SetRegistration(nullptr != registration ? registration : mitk::GenerateIdentityRegistration3D().GetPointer());
+  evaluation->SetTargetNode(targetNode);
+  evaluation->SetMovingNode(movingNode);
+
+  auto node = mitk::DataNode::New();
+  node->SetData(evaluation);
+  node->SetName(nodeName);
+  mitk::RegEvaluationMapper2D::SetDefaultProperties(node);
+
+  return node;
+}

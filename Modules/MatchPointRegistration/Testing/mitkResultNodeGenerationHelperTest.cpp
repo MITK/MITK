@@ -17,6 +17,8 @@ found in the LICENSE file.
 #include <mitkMatchPointPropertyTags.h>
 #include <mitkPointSet.h>
 #include <mitkPropertyNameHelper.h>
+#include <mitkRegEvaluationObject.h>
+#include <mitkRegVisPropertyTags.h>
 #include <mitkRegistrationRelationRules.h>
 #include <mitkResultNodeGenerationHelper.h>
 #include <mitkRigidRegistrationHelper.h>
@@ -39,6 +41,8 @@ class mitkResultNodeGenerationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(MappedNode_IdentityHasNoRegistrationRelation);
   MITK_TEST(MappedNode_MappedClone_OneRelationEach);
   MITK_TEST(MappedNode_InvalidInputThrows);
+  MITK_TEST(EvaluationNode_HoldsInputsAndDefaults);
+  MITK_TEST(EvaluationNode_InvalidInputThrows);
   CPPUNIT_TEST_SUITE_END();
 
   using RelationType = mitk::PropertyRelationRuleBase::RelationType;
@@ -222,6 +226,45 @@ public:
     CPPUNIT_ASSERT_THROW(mitk::generateMappedResultNode("Mapped", nullptr, nullptr, image, false, mitk::ImageMappingInterpolator::Linear), mitk::Exception);
     CPPUNIT_ASSERT_THROW(mitk::generateMappedResultNode("Mapped", CreateImage().GetPointer(), nullptr, nullptr, false,
       mitk::ImageMappingInterpolator::Linear), mitk::Exception);
+  }
+
+  void EvaluationNode_HoldsInputsAndDefaults()
+  {
+    auto movingNode = mitk::DataNode::New();
+    movingNode->SetData(CreateImage());
+    auto targetNode = mitk::DataNode::New();
+    targetNode->SetData(CreateImage());
+    auto registration = mitk::GenerateIdentityRegistration3D();
+
+    auto node = mitk::generateRegEvaluationNode("Eval", registration, movingNode, targetNode);
+
+    const auto* evaluation = dynamic_cast<const mitk::RegEvaluationObject*>(node->GetData());
+    CPPUNIT_ASSERT(nullptr != evaluation);
+    CPPUNIT_ASSERT(evaluation->GetRegistration() == registration.GetPointer());
+    CPPUNIT_ASSERT(evaluation->GetMovingNode() == movingNode.GetPointer());
+    CPPUNIT_ASSERT(evaluation->GetTargetNode() == targetNode.GetPointer());
+    CPPUNIT_ASSERT_EQUAL(std::string("Eval"), node->GetName());
+    CPPUNIT_ASSERT(nullptr != node->GetProperty(mitk::nodeProp_RegEvalStyle));
+    CPPUNIT_ASSERT_MESSAGE("Callers decide whether the node is a helper object", nullptr == node->GetProperty("helper object"));
+
+    auto withoutRegistration = mitk::generateRegEvaluationNode("Eval", nullptr, movingNode, targetNode);
+    const auto* identityEvaluation = dynamic_cast<const mitk::RegEvaluationObject*>(withoutRegistration->GetData());
+    CPPUNIT_ASSERT(nullptr != identityEvaluation);
+    CPPUNIT_ASSERT_MESSAGE("Without registration the data is compared through an identity",
+      nullptr != identityEvaluation->GetRegistration() && nullptr != identityEvaluation->GetRegistration()->GetRegistration());
+  }
+
+  void EvaluationNode_InvalidInputThrows()
+  {
+    auto imageNode = mitk::DataNode::New();
+    imageNode->SetData(CreateImage());
+    auto pointSetNode = mitk::DataNode::New();
+    pointSetNode->SetData(mitk::PointSet::New());
+
+    CPPUNIT_ASSERT_THROW(mitk::generateRegEvaluationNode("Eval", nullptr, nullptr, imageNode), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::generateRegEvaluationNode("Eval", nullptr, imageNode, nullptr), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::generateRegEvaluationNode("Eval", nullptr, pointSetNode, imageNode), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::generateRegEvaluationNode("Eval", nullptr, imageNode, pointSetNode), mitk::Exception);
   }
 };
 

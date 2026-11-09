@@ -21,10 +21,8 @@ found in the LICENSE file.
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkRegVisPropertyTags.h>
 #include <mitkRegistrationRelationRules.h>
-#include <mitkRegEvaluationObject.h>
 #include <mitkRegistrationHelper.h>
-#include <mitkRegEvaluationMapper2D.h>
-#include <mitkMAPAlgorithmHelper.h>
+#include <mitkResultNodeGenerationHelper.h>
 #include <mitkProperties.h>
 
 // Qmitk
@@ -245,34 +243,19 @@ void QmitkMatchPointRegistrationEvaluator::OnEvalBtnPushed()
   //reinit view
   mitk::RenderingManager::GetInstance()->InitializeViews(m_spSelectedTargetNode->GetData()->GetTimeGeometry());
 
-  mitk::RegEvaluationObject::Pointer regEval = mitk::RegEvaluationObject::New();
-
-  mitk::MAPRegistrationWrapper::Pointer reg;
-
-  if (m_spSelectedRegNode.IsNotNull())
-  {
-    reg = dynamic_cast<mitk::MAPRegistrationWrapper*>(this->m_spSelectedRegNode->GetData());
-  }
-  else
-  {
-    //generate a dymme reg to use
-    reg = mitk::GenerateIdentityRegistration3D();
-  }
-
-  regEval->SetRegistration(reg);
-  regEval->SetTargetNode(this->m_spSelectedTargetNode);
-  regEval->SetMovingNode(this->m_spSelectedMovingNode);
+  // Without a selected registration, the data is compared without registration. The selection
+  // predicate admits only registration nodes, so the cast does not turn a selection into that.
+  auto* reg = m_spSelectedRegNode.IsNotNull()
+    ? dynamic_cast<mitk::MAPRegistrationWrapper*>(this->m_spSelectedRegNode->GetData())
+    : nullptr;
 
   if (this->m_selectedEvalNode.IsNotNull())
   {
     this->GetDataStorage()->Remove(this->m_selectedEvalNode);
   }
 
-  this->m_selectedEvalNode = mitk::DataNode::New();
-  this->m_selectedEvalNode->SetData(regEval);
-
-  mitk::RegEvaluationMapper2D::SetDefaultProperties(this->m_selectedEvalNode);
-  this->m_selectedEvalNode->SetName(HelperNodeName);
+  this->m_selectedEvalNode =
+    mitk::generateRegEvaluationNode(HelperNodeName, reg, this->m_spSelectedMovingNode, this->m_spSelectedTargetNode);
   this->m_selectedEvalNode->SetBoolProperty("helper object", true);
   this->GetDataStorage()->Add(this->m_selectedEvalNode);
 

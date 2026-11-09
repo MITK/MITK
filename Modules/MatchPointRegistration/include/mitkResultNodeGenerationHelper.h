@@ -73,6 +73,24 @@ namespace mitk
       const mitk::IPropertyProvider* inputData, const bool refinedGeometry,
       ImageMappingInterpolator::Type interpolator);
 
+    /**
+     * \brief Generate a data node holding a registration evaluation of moving onto target data,
+     *        with the default properties of mitk::RegEvaluationMapper2D.
+     *
+     * The node is not marked as helper object; callers that want it hidden set "helper object"
+     * themselves.
+     *
+     * \param[in] nodeName Name of the evaluation node.
+     * \param[in] registration The registration to evaluate, or nullptr to compare the data without
+     *            registration (an identity registration).
+     * \param[in] movingNode The node of the moving image.
+     * \param[in] targetNode The node of the target image.
+     * \return Pointer to a data node holding a mitk::RegEvaluationObject.
+     * \throw mitk::Exception if movingNode or targetNode is nullptr or holds no image.
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT mitk::DataNode::Pointer generateRegEvaluationNode(const std::string& nodeName,
+      mitk::MAPRegistrationWrapper* registration, const mitk::DataNode* movingNode, const mitk::DataNode* targetNode);
+
 }
 
 #endif

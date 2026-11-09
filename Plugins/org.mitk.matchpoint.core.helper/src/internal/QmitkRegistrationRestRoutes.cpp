@@ -40,7 +40,6 @@ found in the LICENSE file.
 #include <mitkProperties.h>
 #include <mitkRegEvalStyleProperty.h>
 #include <mitkRegEvalWipeStyleProperty.h>
-#include <mitkRegEvaluationMapper2D.h>
 #include <mitkRegEvaluationObject.h>
 #include <mitkRegVisHelper.h>
 #include <mitkRegVisPropertyTags.h>
@@ -2446,30 +2445,20 @@ namespace
     RequireImage(targetNode, "target", server, path);
 
     if (registration.IsNotNull())
-    {
       RequireKernel(server.GetNodeUid(request.m_RegistrationNode), *registration, mitk::MappingDirection::Inverse, path);
-    }
-    else
-    {
-      // As the Registration Evaluator view compares data without registration.
-      registration = mitk::GenerateIdentityRegistration3D();
-    }
 
-    auto evaluation = mitk::RegEvaluationObject::New();
-    evaluation->SetRegistration(registration);
-    evaluation->SetTargetNode(targetNode);
-    evaluation->SetMovingNode(movingNode);
-
-    auto node = mitk::DataNode::New();
-    node->SetData(evaluation);
-    mitk::RegEvaluationMapper2D::SetDefaultProperties(node);
+    std::string name;
 
     if (request.m_Name.has_value())
-      node->SetName(*request.m_Name);
+      name = *request.m_Name;
     else if (request.m_RegistrationNode.IsNotNull())
-      node->SetName("Evaluation of " + request.m_RegistrationNode->GetName());
+      name = "Evaluation of " + request.m_RegistrationNode->GetName();
     else
-      node->SetName("Evaluation of " + movingNode->GetName() + " on " + targetNode->GetName());
+      name = "Evaluation of " + movingNode->GetName() + " on " + targetNode->GetName();
+
+    // Without registration, the data is compared as the Registration Evaluator view does.
+    auto node = mitk::generateRegEvaluationNode(name, registration, movingNode, targetNode);
+    auto* evaluation = static_cast<mitk::RegEvaluationObject*>(node->GetData());
 
     if (request.m_Helper)
       node->SetBoolProperty("helper object", true);

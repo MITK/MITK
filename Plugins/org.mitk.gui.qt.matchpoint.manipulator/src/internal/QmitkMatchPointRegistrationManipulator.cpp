@@ -20,10 +20,7 @@ found in the LICENSE file.
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkRegVisPropertyTags.h>
 #include <mitkRegistrationRelationRules.h>
-#include <mitkRegEvaluationObject.h>
 #include <mitkRegistrationHelper.h>
-#include <mitkRegEvaluationMapper2D.h>
-#include <mitkMAPAlgorithmHelper.h>
 #include <mitkDataMappingHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
 #include <mitkUIDHelper.h>
@@ -325,16 +322,8 @@ void QmitkMatchPointRegistrationManipulator::InitSession()
 
   //generate evaluation node
 
-  mitk::RegEvaluationObject::Pointer regEval = mitk::RegEvaluationObject::New();
-  regEval->SetRegistration(this->m_CurrentRegistrationWrapper);
-  regEval->SetTargetNode(this->m_SelectedTargetNode);
-  regEval->SetMovingNode(this->m_SelectedMovingNode);
-
-  this->m_EvalNode = mitk::DataNode::New();
-  this->m_EvalNode->SetData(regEval);
-
-  mitk::RegEvaluationMapper2D::SetDefaultProperties(this->m_EvalNode);
-  this->m_EvalNode->SetName(HelperNodeName);
+  this->m_EvalNode = mitk::generateRegEvaluationNode(HelperNodeName, this->m_CurrentRegistrationWrapper,
+    this->m_SelectedMovingNode, this->m_SelectedTargetNode);
   this->m_EvalNode->SetBoolProperty("helper object", true);
   this->GetDataStorage()->Add(this->m_EvalNode);
 

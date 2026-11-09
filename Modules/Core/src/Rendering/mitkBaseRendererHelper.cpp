@@ -13,7 +13,7 @@ found in the LICENSE file.
 #include <mitkBaseRendererHelper.h>
 
 #include <mitkNodePredicateGeometry.h>
-#include <mitkSlicedGeometry3D.h>
+#include <mitkRenderingManager.h>
 
 bool mitk::BaseRendererHelper::IsRendererGeometryAlignedWithGeometry(BaseRenderer* renderer, const TimeGeometry* timeGeometry)
 {
@@ -22,8 +22,8 @@ bool mitk::BaseRendererHelper::IsRendererGeometryAlignedWithGeometry(BaseRendere
     return false;
   }
 
-  const BaseGeometry* renderWindowGeometry = renderer->GetCurrentWorldGeometry();
-  if (nullptr == renderWindowGeometry)
+  const auto* inputTimeGeometry = renderer->GetSliceNavigationController()->GetInputWorldTimeGeometry();
+  if (nullptr == inputTimeGeometry || 0 == inputTimeGeometry->CountTimeSteps())
   {
     return false;
   }
@@ -34,32 +34,12 @@ bool mitk::BaseRendererHelper::IsRendererGeometryAlignedWithGeometry(BaseRendere
     return true;
   }
 
-  const auto viewDirection = renderer->GetSliceNavigationController()->GetViewDirection();
-
-  bool top = false;
-  bool frontside = false;
-  bool rotated = false;
-  switch (viewDirection)
-  {
-  case mitk::AnatomicalPlane::Original:
-    return false;
-  case mitk::AnatomicalPlane::Axial:
-    rotated = true;
-    break;
-  case mitk::AnatomicalPlane::Coronal:
-    frontside = true;
-    break;
-  case mitk::AnatomicalPlane::Sagittal:
-    top = true;
-    frontside = true;
-    break;
-  }
+  const auto selectedTimePoint = RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
+  const auto renderWindowGeometry =
+    inputTimeGeometry->GetGeometryForTimeStep(inputTimeGeometry->TimePointToClampedTimeStep(selectedTimePoint));
 
   const auto referenceGeometry =
     timeGeometry->GetGeometryForTimeStep(timeGeometry->TimePointToClampedTimeStep(renderer->GetTime()));
 
-  auto orientedGeometry = SlicedGeometry3D::New();
-  orientedGeometry->InitializePlanes(referenceGeometry, viewDirection, top, frontside, rotated);
-
-  return IsSameVoxelGrid(*orientedGeometry, *renderWindowGeometry, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION);
+  return IsSameVoxelGrid(*referenceGeometry, *renderWindowGeometry, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION);
 }

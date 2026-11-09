@@ -57,8 +57,10 @@ found in the LICENSE file.
  * The job shows itself as a mitk::ProgressTask from construction to destruction, with the
  * levels times the maximum iterations as steps when the algorithm tells them. The task is
  * cancelable if the algorithm is stoppable; a cancel request stops the algorithm as the Stop
- * of the views does, and MatchPoint then ends the run without registration. A cancel request
- * before run() skips the run.
+ * of the views does, at the algorithm's next iteration or level event. A run whose cancel was
+ * requested before the algorithm delivered its registration delivers none, also if the
+ * algorithm completed it because no such event followed the request. A cancel request before
+ * run() skips the run.
  *
  * Every live instance counts as a registration run (GetLiveRunCount()), from construction
  * until it is deleted, so a run counts while it is queued and while a cancelled algorithm is
@@ -154,7 +156,10 @@ public:
    * mitk::MAPAlgorithmHelper, reads the values of the algorithm's parameters,
    * runs the registration, and wraps the result in a mitk::MAPRegistrationWrapper
    * that stores the parameter values. Emits RegResultIsAvailable on success
-   * or Error on failure. Always emits Finished.
+   * or Error on failure, also when a cancel stopped the algorithm. A registration
+   * the algorithm completed although the cancel came before the result
+   * (IsCanceledBeforeResult()) is discarded: AlgorithmInfo instead of
+   * RegResultIsAvailable. Always emits Finished.
    */
   void run() override;
 
@@ -169,7 +174,7 @@ signals:
   void Error(QString err);
 
   /**
-   * \brief Emitted when the registration result is available.
+   * \brief Emitted when the registration result is available; not after a cancel before the result.
    * \param[in] spResultRegistration The computed registration wrapped in a MAPRegistrationWrapper.
    * \param[in] pJob Pointer to this job instance for context.
    */

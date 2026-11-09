@@ -18,6 +18,7 @@ found in the LICENSE file.
 #include <QmitkRegistrationJob.h>
 
 #include <mitkCoreServices.h>
+#include <mitkFastSymmetricForcesDemonsMultiResDefaultRegistrationAlgorithm.h>
 #include <mitkIProgressListener.h>
 #include <mitkIProgressService.h>
 #include <mitkImagePixelWriteAccessor.h>
@@ -41,6 +42,7 @@ found in the LICENSE file.
 #include <chrono>
 #include <cmath>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -80,6 +82,8 @@ namespace
     mitk::MultiModalTranslationDefaultRegistrationAlgorithm<::map::core::discrete::Elements<3>::InternalImageType>;
   using RigidAlgorithmType =
     mitk::MultiModalRigidDefaultRegistrationAlgorithm<::map::core::discrete::Elements<3>::InternalImageType>;
+  using DemonsAlgorithmType =
+    mitk::FastSymmetricForcesDemonsMultiResDefaultRegistrationAlgorithm<::map::core::discrete::Elements<3>::InternalImageType>;
 
   mitk::PointSet::Pointer CreatePointSet(double shift)
   {
@@ -151,8 +155,10 @@ class QmitkRegistrationJobTestSuite : public mitk::TestFixture
   MITK_TEST(RegistrationJob_DeletedWithoutRun);
   MITK_TEST(RegistrationJob_CancelStopsTheAlgorithm);
   MITK_TEST(RegistrationJob_CancelBeforeRunSkipsTheRun);
+  MITK_TEST(RegistrationJob_CancelAfterLastIterationDeliversNothing);
   MITK_TEST(RegistrationJob_StoresTheParametersTheRunStartedWith);
   MITK_TEST(RegistrationJob_ReportsProgressAndStopCondition);
+  MITK_TEST(RegistrationJob_ProgressNeverFallsBack);
   MITK_TEST(FramesRegistrationJob_CountsAsRunAndShowsTask);
   MITK_TEST(MappingJob_TaskIsIndeterminateAndNotCancelable);
   MITK_TEST(MappingJob_WaitsForExclusiveUseLock);
@@ -186,6 +192,48 @@ class QmitkRegistrationJobTestSuite : public mitk::TestFixture
     job->m_spMovingData = CreateBlobImage(13.0);
     job->m_spTargetData = CreateBlobImage(16.0);
     return job;
+  }
+
+  /** Runs a short registration and checks the run progress at each of its iteration and level notifications. */
+  template <typename TAlgorithm>
+  static void CheckProgressNeverFallsBack(const std::string& algorithmName)
+  {
+    auto algorithm = TAlgorithm::New();
+    auto* job = CreateShortImageJob(algorithm.GetPointer());
+
+    std::vector<double> fractions;
+    bool iterated = false;
+    bool levelChangedAfterIteration = false;
+
+    const auto snapshot = [&fractions, job]() {
+      const auto fraction = job->GetRunProgress().m_Fraction;
+
+      if (fraction.has_value())
+        fractions.push_back(fraction.value());
+
+      return fraction.has_value();
+    };
+
+    QObject::connect(job, &QmitkRegistrationJob::AlgorithmIterated,
+                     [&snapshot, &iterated](QString, bool, unsigned long) { iterated = snapshot() || iterated; });
+    QObject::connect(job, &QmitkRegistrationJob::LevelChanged,
+                     [&snapshot, &iterated, &levelChangedAfterIteration](QString, bool, unsigned long)
+                     {
+                       if (snapshot() && iterated)
+                         levelChangedAfterIteration = true;
+                     });
+
+    job->run();
+    delete job;
+
+    CPPUNIT_ASSERT_MESSAGE(algorithmName + ": a level change was reported after iterations", levelChangedAfterIteration);
+
+    for (std::size_t i = 1; i < fractions.size(); ++i)
+    {
+      CPPUNIT_ASSERT_MESSAGE(algorithmName + ": the progress falls back from " + std::to_string(fractions[i - 1]) +
+                               " to " + std::to_string(fractions[i]),
+                             fractions[i] >= fractions[i - 1]);
+    }
   }
 
   static QmitkMappingJob* CreatePointSetMappingJob(const std::string& taskName)
@@ -345,6 +393,37 @@ public:
     delete job;
   }
 
+  void RegistrationJob_CancelAfterLastIterationDeliversNothing()
+  {
+    auto algorithm = ImageAlgorithmType::New();
+    auto* job = CreateShortImageJob(algorithm.GetPointer());
+    const auto id = job->GetTaskId();
+    CPPUNIT_ASSERT_MESSAGE("A cancel request reaches the task", this->GetFirstSnapshot(id).Cancelable);
+
+    // No iteration or level event follows the finalization, so the algorithm never hears of this cancel.
+    bool finalizing = false;
+    const auto observerId = algorithm->AddObserver(::map::events::FinalizingAlgorithmEvent(),
+                                                   [this, id, &finalizing](const itk::EventObject&)
+                                                   {
+                                                     finalizing = true;
+                                                     this->m_Service->RequestCancel(id);
+                                                   });
+
+    bool delivered = false;
+    QObject::connect(job, &QmitkRegistrationJob::RegResultIsAvailable,
+                     [&delivered](mitk::MAPRegistrationWrapper::Pointer, const QmitkRegistrationJob*) { delivered = true; });
+
+    job->run();
+    algorithm->RemoveObserver(observerId);
+
+    const bool canceledBeforeResult = job->IsCanceledBeforeResult();
+    delete job;
+
+    CPPUNIT_ASSERT_MESSAGE("The run went through all iterations into finalization", finalizing);
+    CPPUNIT_ASSERT_MESSAGE("The cancel counts as before the result", canceledBeforeResult);
+    CPPUNIT_ASSERT_MESSAGE("A canceled run delivers no registration, even one the algorithm completed", !delivered);
+  }
+
   void RegistrationJob_StoresTheParametersTheRunStartedWith()
   {
     namespace ParameterHelper = mitk::MAPAlgorithmParameterHelper;
@@ -405,6 +484,14 @@ public:
     CPPUNIT_ASSERT_MESSAGE("The optimizer tells why it stopped", !job->GetStopCondition().empty());
 
     delete job;
+  }
+
+  void RegistrationJob_ProgressNeverFallsBack()
+  {
+    // The multi-resolution PDE algorithms report a level change after each level, the image
+    // registration algorithms before it.
+    CheckProgressNeverFallsBack<ImageAlgorithmType>("Translation");
+    CheckProgressNeverFallsBack<DemonsAlgorithmType>("Demons");
   }
 
   void FramesRegistrationJob_CountsAsRunAndShowsTask()

@@ -319,10 +319,15 @@ void QmitkRegistrationJob::run()
     m_spResultRegistration = helper.GetRegistration();
     m_CanceledBeforeResult = m_Task->IsCancelRequested();
 
-    // wrap the registration in a data node
     if (m_spResultRegistration.IsNull())
     {
       emit Error(QString("Error. No registration was determined. No results to store."));
+    }
+    else if (m_CanceledBeforeResult)
+    {
+      // The algorithm hears of a cancel only at its next iteration or level event, so a cancel after
+      // the last one still leaves a registration. The cancel discards it all the same.
+      emit AlgorithmInfo(QString("The run was canceled; its registration is discarded."));
     }
     else
     {

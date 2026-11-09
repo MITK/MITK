@@ -970,8 +970,8 @@ namespace
     if (restJob.HasEnded())
       return;
 
-    // A cancel from the task card stops the algorithm as the Stop of the views does, which looks like a
-    // failure to the job; it has to end as cancelled.
+    // A cancel from the task card: the registration job delivers no registration then, also not one the
+    // algorithm completed, and the REST job ends as cancelled.
     if (job.IsCanceledBeforeResult())
     {
       restJob.Cancel();

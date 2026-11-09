@@ -37,15 +37,13 @@ bool mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(const I
   // bounding box starting at the center of the first slice.
   const auto* inputTimeGeometry = renderWindow->GetSliceNavigationController()->GetInputWorldTimeGeometry();
 
-  if (nullptr == inputTimeGeometry)
+  if (nullptr == inputTimeGeometry || 0 == inputTimeGeometry->CountTimeSteps())
     return true;
 
-  const auto timeStep = RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimeStep();
-
-  if (!inputTimeGeometry->IsValidTimeStep(timeStep))
-    return true;
-
-  const auto renderWindowGeometry = inputTimeGeometry->GetGeometryForTimeStep(timeStep);
+  // Same time step the slice navigation controller builds the displayed world geometry from.
+  const auto selectedTimePoint = RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
+  const auto renderWindowGeometry =
+    inputTimeGeometry->GetGeometryForTimeStep(inputTimeGeometry->TimePointToClampedTimeStep(selectedTimePoint));
 
   return IsSameVoxelGrid(*geometry, *renderWindowGeometry, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION);
 }

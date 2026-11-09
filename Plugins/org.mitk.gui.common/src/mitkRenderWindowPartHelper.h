@@ -35,7 +35,7 @@ namespace mitk
      * The function returns true whenever there is nothing to check: no part, no geometry,
      * a part with decoupled render windows (each renderer tracks its own alignment, see
      * BaseRenderer::GetReferenceGeometryAligned), no 3D render window, or no world
-     * geometry for the selected time step.
+     * geometry yet.
      *
      * \note The test is anchored to the world geometry the render windows slice, not to the
      *       orientation of the individual planes. Rotating the planes with the crosshair or

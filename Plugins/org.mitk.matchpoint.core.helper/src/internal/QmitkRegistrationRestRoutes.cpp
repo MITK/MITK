@@ -3803,7 +3803,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "KERNEL_NOT_AVAILABLE, whose details.precompute names the endpoint that generates it; hiding is always possible. "
     "The drawing follows changes of the registration, like a PATCH of its transform, at once. Returns {data: "
     "visualization}. " + visualizationDescription + " Errors: 400 INVALID_REQUEST (malformed body; with "
-    "validation_errors [{field, message}] for invalid values, like a degenerate fov); 404 NODE_NOT_FOUND, NO_DATA, "
+    "validation_errors [{field, message}] for invalid values, like a degenerate fov or one of more than 1000000 grid "
+    "points, ceil(size_mm / spacing_mm) + 1 per axis, as fov.spacing_mm); 404 NODE_NOT_FOUND, NO_DATA, "
     "REGISTRATION_NOT_FOUND (the node holds no registration); 409 KERNEL_NOT_AVAILABLE, RELATION_UNRESOLVED (the data "
     "giving the default fov is not loaded, ambiguous or not recorded: give fov; details is its NodeRef); 422 "
     "UNSUPPORTED_DATA (wrong_dimension) for a registration that is not 3D; 503 DATASTORAGE_NOT_AVAILABLE.";

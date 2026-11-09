@@ -70,9 +70,10 @@ void MITKMATCHPOINTREGISTRATION_EXPORT InitializeRegVisProperties(mitk::DataNode
 /**
  * \brief Derive a field of view that covers a reference geometry.
  *
- * Origin, size and orientation are those of the reference. The spacing is the reference's,
- * coarsened so that no axis has more than 20 grid cells, which keeps the visualization
- * readable and fast to render.
+ * The origin lies at the world position of the reference's bounds minimum, which is the
+ * reference's origin for images; size and orientation are those of the reference. The spacing is
+ * the reference's, coarsened so that no axis has more than 20 grid cells, which keeps the
+ * visualization readable and fast to render.
  *
  * \param[in] reference The geometry to cover.
  * \return The field of view.
@@ -166,7 +167,8 @@ bool MITKMATCHPOINTREGISTRATION_EXPORT HasRegVisProperties(const mitk::DataNode*
  * \brief The visualization settings of a registration node.
  *
  * \param[in] regNode The data node of the registration.
- * \throw mitk::Exception if HasRegVisProperties() is false for the node.
+ * \throw mitk::Exception if a visualization property it reads is missing or has another type. It
+ *        does not throw for a node for which HasRegVisProperties() is true.
  */
 RegVisSettings MITKMATCHPOINTREGISTRATION_EXPORT GetRegVisSettings(const mitk::DataNode* regNode);
 
@@ -175,7 +177,9 @@ RegVisSettings MITKMATCHPOINTREGISTRATION_EXPORT GetRegVisSettings(const mitk::D
  *
  * Refused are: no style; a grid frequency below 1; colors with components outside [0, 1];
  * magnitude bands whose first does not start at 0 mm or that do not ascend strictly; a field of
- * view with a size or spacing that is not positive.
+ * view with a size or spacing that is not positive, or with more than 1000000 grid points
+ * (ceil(size / spacing) + 1 per axis), reported as RegVisSetting::FieldOfViewSpacing: the 3D
+ * mapper maps every grid point through the registration.
  */
 std::vector<RegVisSettingsViolation> MITKMATCHPOINTREGISTRATION_EXPORT CheckRegVisSettings(const RegVisSettings& settings);
 

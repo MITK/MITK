@@ -15,6 +15,7 @@ found in the LICENSE file.
 
 #include <mitkColorProperty.h>
 #include <mitkGeometry3D.h>
+#include <mitkPointSet.h>
 #include <mitkProperties.h>
 #include <mitkRegVisColorStyleProperty.h>
 #include <mitkRegVisDirectionProperty.h>
@@ -30,14 +31,17 @@ class mitkRegVisHelperTestSuite : public mitk::TestFixture
   MITK_TEST(InitializeRegVisProperties_KeepsExistingValues);
   MITK_TEST(DeriveRegVisFieldOfView_CoversReference);
   MITK_TEST(DeriveRegVisFieldOfView_CapsGridCells);
+  MITK_TEST(DeriveRegVisFieldOfView_CoversBoundsNotAtZero);
   MITK_TEST(HasRegVisProperties_OnlyAfterInitialization);
   MITK_TEST(HasRegVisProperties_FalseWithoutPointStyle);
+  MITK_TEST(HasRegVisProperties_FalseWithoutGlyphStyle);
   MITK_TEST(GetRegVisSettings_ReadsDefaults);
   MITK_TEST(GetRegVisSettings_ThrowsWithoutProperties);
   MITK_TEST(GetRegVisSettings_StyleFromGridAndGlyph);
   MITK_TEST(SetRegVisSettings_RoundTrip);
   MITK_TEST(SetRegVisSettings_RefusesAndLeavesNodeUnchanged);
   MITK_TEST(CheckRegVisSettings_AcceptsDefaults);
+  MITK_TEST(CheckRegVisSettings_AcceptsFlatAndFineFields);
   MITK_TEST(CheckRegVisSettings_RefusesEachRule);
   CPPUNIT_TEST_SUITE_END();
 
@@ -209,6 +213,29 @@ public:
     CPPUNIT_ASSERT(mitk::Equal(expectedSize, fov.m_Size));
   }
 
+  void DeriveRegVisFieldOfView_CoversBoundsNotAtZero()
+  {
+    // Unlike the bounds of an image, those of a point set start at its points, not at index 0.
+    mitk::Point3D points[2];
+    mitk::FillVector3D(points[0], 100.0, -50.0, 10.0);
+    mitk::FillVector3D(points[1], 200.0, -30.0, 20.0);
+
+    auto pointSet = mitk::PointSet::New();
+    pointSet->InsertPoint(points[0]);
+    pointSet->InsertPoint(points[1]);
+
+    const auto fov = mitk::DeriveRegVisFieldOfView(pointSet->GetUpdatedGeometry());
+
+    for (const auto& point : points)
+    {
+      for (unsigned int i = 0; i < 3; ++i)
+      {
+        CPPUNIT_ASSERT(point[i] >= fov.m_Origin[i] - mitk::eps);
+        CPPUNIT_ASSERT(point[i] <= fov.m_Origin[i] + fov.m_Size[i] + mitk::eps);
+      }
+    }
+  }
+
   void HasRegVisProperties_OnlyAfterInitialization()
   {
     auto node = mitk::DataNode::New();
@@ -225,6 +252,18 @@ public:
     node->GetPropertyList()->DeleteProperty(mitk::nodeProp_RegVisPoints);
 
     CPPUNIT_ASSERT(!mitk::HasRegVisProperties(node));
+    // The settings leave out the point style, so they can still be read.
+    CPPUNIT_ASSERT_NO_THROW(mitk::GetRegVisSettings(node));
+  }
+
+  void HasRegVisProperties_FalseWithoutGlyphStyle()
+  {
+    // With the grid on, the glyph property does not decide the style, but the mappers read it.
+    auto node = CreateInitializedNode();
+    node->GetPropertyList()->DeleteProperty(mitk::nodeProp_RegVisGlyph);
+
+    CPPUNIT_ASSERT(!mitk::HasRegVisProperties(node));
+    CPPUNIT_ASSERT_THROW(mitk::GetRegVisSettings(node), mitk::Exception);
   }
 
   void GetRegVisSettings_ReadsDefaults()
@@ -369,6 +408,24 @@ public:
     CPPUNIT_ASSERT(mitk::CheckRegVisSettings(mitk::GetRegVisSettings(CreateInitializedNode())).empty());
   }
 
+  void CheckRegVisSettings_AcceptsFlatAndFineFields()
+  {
+    const auto valid = mitk::GetRegVisSettings(CreateInitializedNode());
+
+    // 100 grid points along each axis, 1'000'000 in total: the most the mappers are allowed to compute.
+    auto settings = valid;
+    settings.m_FieldOfView.m_Size = mitk::Vector3D(49.5);
+    settings.m_FieldOfView.m_Spacing = mitk::Vector3D(0.5);
+    CPPUNIT_ASSERT(mitk::CheckRegVisSettings(settings).empty());
+
+    // The limit is on the total, not per axis: 1000 x 499 x 2 points, as an axis thinner than
+    // its spacing still has a grid plane on either side.
+    settings = valid;
+    mitk::FillVector3D(settings.m_FieldOfView.m_Size, 999.0, 498.0, 0.5);
+    settings.m_FieldOfView.m_Spacing = mitk::Vector3D(1.0);
+    CPPUNIT_ASSERT(mitk::CheckRegVisSettings(settings).empty());
+  }
+
   void CheckRegVisSettings_RefusesEachRule()
   {
     const auto valid = mitk::GetRegVisSettings(CreateInitializedNode());
@@ -411,6 +468,11 @@ public:
 
     settings = valid;
     settings.m_FieldOfView.m_Spacing[2] = -1.0;
+    CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::FieldOfViewSpacing));
+
+    settings = valid;
+    settings.m_FieldOfView.m_Size = mitk::Vector3D(500.0);
+    settings.m_FieldOfView.m_Spacing = mitk::Vector3D(0.5);
     CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::FieldOfViewSpacing));
   }
 };

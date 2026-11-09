@@ -139,8 +139,14 @@ namespace mitk
     const auto spacing = reference->GetSpacing();
     const auto bounds = reference->GetBounds();
 
+    // Point sets and surfaces have their bounds where their data is; only images start at 0.
+    mitk::Point3D boundsMinimum;
+
+    for (unsigned int i = 0; i < 3; ++i)
+      boundsMinimum[i] = bounds[2 * i];
+
     RegVisFieldOfView fov;
-    fov.m_Origin = reference->GetOrigin();
+    fov.m_Origin = reference->GetIndexToWorldTransform()->TransformPoint(boundsMinimum);
     fov.m_Orientation = reference->GetIndexToWorldTransform()->GetMatrix();
 
     for (unsigned int i = 0; i < 3; ++i)
@@ -177,9 +183,13 @@ namespace mitk
 
     RegVisSettings settings;
 
-    if (GetRequiredProperty<mitk::BoolProperty>(regNode, mitk::nodeProp_RegVisGrid).GetValue())
+    // Both are read: the mappers read both properties, whichever style is on.
+    const bool grid = GetRequiredProperty<mitk::BoolProperty>(regNode, mitk::nodeProp_RegVisGrid).GetValue();
+    const bool glyph = GetRequiredProperty<mitk::BoolProperty>(regNode, mitk::nodeProp_RegVisGlyph).GetValue();
+
+    if (grid)
       settings.m_Style = RegVisStyle::Grid;
-    else if (GetRequiredProperty<mitk::BoolProperty>(regNode, mitk::nodeProp_RegVisGlyph).GetValue())
+    else if (glyph)
       settings.m_Style = RegVisStyle::Glyph;
 
     settings.m_Direction = 0 == GetRequiredProperty<mitk::RegVisDirectionProperty>(regNode, mitk::nodeProp_RegVisDirection).GetValueAsId()
@@ -264,7 +274,24 @@ namespace mitk
       violations.push_back({ RegVisSetting::FieldOfViewSize, "Must be positive along every axis." });
 
     if (!IsPositive(settings.m_FieldOfView.m_Spacing))
+    {
       violations.push_back({ RegVisSetting::FieldOfViewSpacing, "Must be positive along every axis." });
+    }
+    else if (IsPositive(settings.m_FieldOfView.m_Size))
+    {
+      // The 3D mapper maps every point of the grid through the kernel, ceil(size / spacing) + 1 per axis.
+      constexpr double MaxGridPoints = 1'000'000;
+      double gridPoints = 1.0;
+
+      for (unsigned int i = 0; i < 3; ++i)
+        gridPoints *= std::ceil(settings.m_FieldOfView.m_Size[i] / settings.m_FieldOfView.m_Spacing[i]) + 1.0;
+
+      if (!(gridPoints <= MaxGridPoints))
+      {
+        violations.push_back({ RegVisSetting::FieldOfViewSpacing,
+          "Gives more than 1000000 grid points; a coarser spacing or a smaller size is needed." });
+      }
+    }
 
     return violations;
   }

@@ -35,7 +35,7 @@ found in the LICENSE file.
 
 /**
  * \struct QmitkMappingJobSettings
- * \brief Settings structure controlling the behavior of a mapping (image/point set transformation) job.
+ * \brief Settings structure controlling the behavior of a mapping (image, segmentation or point set transformation) job.
  *
  * Collects all parameters that influence how data is mapped using a registration:
  * interpolation type, handling of undefined and unregistered pixels, padding/error
@@ -49,7 +49,7 @@ public:
   /** \brief Display name for the mapped result. */
   std::string m_MappedName;
 
-  /** \brief If true, the mapper refines the image geometry instead of performing a full pixel-wise mapping. */
+  /** \brief If true, the mapper refines the geometry of the image or segmentation instead of performing a full pixel-wise mapping. */
   bool m_doGeometryRefinement;
 
   /** \brief If true, undefined pixels (outside the field of view) are allowed and filled with m_paddingValue.
@@ -89,7 +89,7 @@ public:
  * QmitkMappingJobSettings.
  *
  * When m_doGeometryRefinement is true, the job performs geometry refinement instead of
- * full pixel-wise mapping (only applicable to images).
+ * full pixel-wise mapping (only applicable to images and segmentations; point sets are refused).
  *
  * The job emits MapResultIsAvailable with the transformed data upon success, or Error
  * with a description string upon failure.
@@ -133,8 +133,9 @@ public:
   /**
    * \brief Executes the mapping or geometry refinement operation.
    *
-   * Depending on m_doGeometryRefinement, either refines the image geometry or maps the
-   * input data (image, point set, or multi-label segmentation) using the stored registration.
+   * Depending on m_doGeometryRefinement, either refines the geometry of the input image or
+   * segmentation, or maps the input data (image, point set, or multi-label segmentation) using
+   * the stored registration.
    * Emits MapResultIsAvailable on success or Error on failure.
    */
   void run() override;
@@ -166,7 +167,7 @@ public:
   /** \brief The input data to be mapped (image, point set, or multi-label segmentation). */
   mitk::BaseData::ConstPointer m_spInputData;
 
-  /** \brief Optional reference geometry for image mapping. If null, the registration determines the output geometry. */
+  /** \brief Optional reference geometry for image and segmentation mapping. If null, the result has the grid of the input. */
   mitk::BaseGeometry::Pointer m_spRefGeometry;
 
   /**

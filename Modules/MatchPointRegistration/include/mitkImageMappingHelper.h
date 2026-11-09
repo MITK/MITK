@@ -66,7 +66,8 @@ namespace mitk
      * \brief Creates a TimeGeometry for the mapping result based on the input data and optional result geometry.
      *
      * \param[in] input The input data whose time geometry serves as the template.
-     * \param[in] resultGeometry Optional pointer to the spatial geometry for the result. If nullptr, the input geometry is used.
+     * \param[in] resultGeometry Optional pointer to the spatial geometry for the result. If nullptr, the input
+     *            geometry is used, of each time step its own.
      * \return A smart pointer to the created TimeGeometry.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT TimeGeometry::Pointer CreateResultTimeGeometry(const mitk::BaseData* input,

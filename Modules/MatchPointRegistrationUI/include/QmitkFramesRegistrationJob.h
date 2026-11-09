@@ -89,7 +89,7 @@ public:
   mitk::ProgressTaskId GetTaskId() const;
 
   /**
-   * \brief Destructor. Removes the algorithm event observer.
+   * \brief Destructor. Removes the algorithm event observer and ends the progress task.
    */
   ~QmitkFramesRegistrationJob() override;
 

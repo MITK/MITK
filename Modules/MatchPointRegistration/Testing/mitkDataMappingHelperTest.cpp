@@ -44,11 +44,15 @@ class mitkDataMappingHelperTestSuite : public mitk::TestFixture
   MITK_TEST(Map_UnsupportedData);
   MITK_TEST(Map_RefineGeometryOfPointSet);
   MITK_TEST(Map_RefineGeometryOfSegmentation);
+  MITK_TEST(Map_UndefinedPixels_Image);
+  MITK_TEST(Map_UndefinedPixels_Segmentation);
+  MITK_TEST(Map_DisallowUndefinedPixels_Throws);
   MITK_TEST(GetDataMappingUse_ResampleImage);
   MITK_TEST(GetDataMappingUse_ResampleSegmentation);
   MITK_TEST(GetDataMappingUse_RefineReadsTheDirectKernelOnly);
   MITK_TEST(GetDataMappingUse_PointSet);
   MITK_TEST(GetDataMappingUse_UnmappableData);
+  MITK_TEST(Map_SegmentationWithoutReference);
   CPPUNIT_TEST_SUITE_END();
 
   static mitk::Image::Pointer CreateImage()
@@ -83,6 +87,15 @@ class mitkDataMappingHelperTestSuite : public mitk::TestFixture
     auto segmentation = mitk::MultiLabelSegmentation::New();
     segmentation->InitializeByLabeledImage(labelImage);
     return segmentation;
+  }
+
+  /** An 8x8x8 grid with the origin and spacing of CreateImage(), so it extends beyond CreateImage()'s 4x4x4 grid. */
+  static mitk::BaseGeometry::Pointer CreateEnclosingGeometry()
+  {
+    auto image = mitk::Image::New();
+    unsigned int dimensions[3] = { 8, 8, 8 };
+    image->Initialize(mitk::MakeScalarPixelType<unsigned char>(), 3, dimensions);
+    return image->GetGeometry()->Clone();
   }
 
   static mitk::DataNode::Pointer CreateNode(const std::string& name, mitk::BaseData* data)
@@ -329,6 +342,92 @@ public:
     mitk::ImagePixelReadAccessor<LabelValueType, 3> accessor(refined->GetGroupImage(0));
     CPPUNIT_ASSERT_EQUAL(static_cast<LabelValueType>(3), accessor.GetPixelByIndex({ { 1, 2, 3 } }));
     CPPUNIT_ASSERT_EQUAL(static_cast<LabelValueType>(0), accessor.GetPixelByIndex({ { 0, 0, 0 } }));
+  }
+
+  void Map_UndefinedPixels_Image()
+  {
+    const auto image = CreateImage();
+    const auto reference = CreateEnclosingGeometry();
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+
+    mitk::DataMappingSettings settings;
+    settings.m_PaddingValue = 42.0;
+
+    const auto result = mitk::DataMappingHelper::Map(image, registration->GetRegistration(), reference, settings);
+
+    const auto* resultImage = dynamic_cast<const mitk::Image*>(result.GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("Mapping an image gives an image", nullptr != resultImage);
+    CPPUNIT_ASSERT(mitk::Equal(*reference, *resultImage->GetGeometry(), mitk::eps, mitk::eps, true));
+
+    mitk::ImagePixelReadAccessor<unsigned char, 3> accessor(resultImage);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Pixels inside the input are mapped",
+      7, static_cast<int>(accessor.GetPixelByIndex({ { 1, 1, 1 } })));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Pixels outside the input get the padding value",
+      42, static_cast<int>(accessor.GetPixelByIndex({ { 7, 7, 7 } })));
+  }
+
+  void Map_UndefinedPixels_Segmentation()
+  {
+    using LabelValueType = mitk::MultiLabelSegmentation::LabelValueType;
+
+    const auto segmentation = CreateSegmentation();
+    const auto reference = CreateEnclosingGeometry();
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+
+    // A padding value that is an existing label would mark the outside pixels with that label if it were used.
+    auto settings = mitk::DataMappingHelper::GetDefaultSettings(segmentation);
+    settings.m_PaddingValue = 3.0;
+
+    const auto result = mitk::DataMappingHelper::Map(segmentation, registration->GetRegistration(), reference, settings);
+
+    const auto* resultSegmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(result.GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("Mapping a segmentation gives a segmentation", nullptr != resultSegmentation);
+    CPPUNIT_ASSERT(mitk::Equal(*reference, *resultSegmentation->GetGeometry(), mitk::eps, mitk::eps, true));
+
+    mitk::ImagePixelReadAccessor<LabelValueType, 3> accessor(resultSegmentation->GetGroupImage(0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Labels inside the input are mapped",
+      static_cast<LabelValueType>(3), accessor.GetPixelByIndex({ { 1, 2, 3 } }));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Pixels outside the input are unlabeled, whatever the padding value",
+      mitk::Label::UNLABELED_VALUE, accessor.GetPixelByIndex({ { 7, 7, 7 } }));
+  }
+
+  void Map_DisallowUndefinedPixels_Throws()
+  {
+    const auto image = CreateImage();
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+
+    mitk::DataMappingSettings settings;
+    CPPUNIT_ASSERT_NO_THROW(mitk::DataMappingHelper::Map(image, registration->GetRegistration(), image->GetGeometry(), settings));
+
+    // MatchPoint cannot detect pixels outside the input, so it refuses the request even though the input covers the whole grid.
+    settings.m_AllowUndefinedPixels = false;
+    CPPUNIT_ASSERT_THROW(mitk::DataMappingHelper::Map(image, registration->GetRegistration(), image->GetGeometry(), settings),
+                         itk::ExceptionObject);
+  }
+
+  void Map_SegmentationWithoutReference()
+  {
+    using LabelValueType = mitk::MultiLabelSegmentation::LabelValueType;
+
+    const auto segmentation = CreateSegmentation();
+
+    mitk::RigidTransformParameters parameters;
+    mitk::FillVector3D(parameters.m_Translation, 1.0, 0.0, 0.0);
+    const auto registration = mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters);
+
+    const auto result = mitk::DataMappingHelper::Map(segmentation, registration.GetPointer(), nullptr,
+                                                     mitk::DataMappingHelper::GetDefaultSettings(segmentation));
+
+    const auto* resultSegmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(result.GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("Mapping a segmentation gives a segmentation", nullptr != resultSegmentation);
+    CPPUNIT_ASSERT_EQUAL(segmentation->GetTimeSteps(), resultSegmentation->GetTimeSteps());
+    CPPUNIT_ASSERT_MESSAGE("Without a reference geometry the result has the grid of the input",
+      mitk::Equal(*segmentation->GetGeometry(), *resultSegmentation->GetGeometry(), mitk::eps, mitk::eps, true));
+
+    mitk::ImagePixelReadAccessor<LabelValueType, 3> accessor(resultSegmentation->GetGroupImage(0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The label moves with the translation",
+      static_cast<LabelValueType>(3), accessor.GetPixelByIndex({ { 2, 2, 3 } }));
+    CPPUNIT_ASSERT_EQUAL(mitk::Label::UNLABELED_VALUE, accessor.GetPixelByIndex({ { 1, 2, 3 } }));
   }
 
   void GetDataMappingUse_ResampleImage()

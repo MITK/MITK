@@ -91,7 +91,7 @@ void QmitkMappingJob::run()
   settings.m_ErrorValue = m_errorValue;
   settings.m_Interpolator = m_InterpolatorType;
 
-  const QString errorContext = m_doGeometryRefinement ? QString("refining image geometry") : QString("mapping data");
+  const QString errorContext = m_doGeometryRefinement ? QString("refining the geometry") : QString("mapping data");
 
   const auto* wrapper = dynamic_cast<const mitk::MAPRegistrationWrapper *>(m_spRegNode->GetData());
 

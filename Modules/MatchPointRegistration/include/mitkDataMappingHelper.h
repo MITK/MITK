@@ -39,7 +39,11 @@ namespace mitk
     /** \brief Only refine the geometry of the input instead of resampling it (images and segmentations). */
     bool m_RefineGeometry = false;
 
-    /** \brief Fill result pixels outside the input with m_PaddingValue; otherwise mapping fails there. */
+    /**
+     * \brief Fill result pixels outside the input: with m_PaddingValue for images, unlabeled (0) for
+     *        segmentations. MatchPoint has no out-of-input check, so with false Map() always throws a
+     *        map::core::ServiceException (an itk::ExceptionObject), also if the input covers the result.
+     */
     bool m_AllowUndefinedPixels = true;
 
     /** \brief Value of result pixels outside the input. */
@@ -112,6 +116,8 @@ namespace mitk
      * \return The mapped data.
      * \throw UnmappableDataException, UnrefinableDataException as GetDataMappingUse() does.
      * \throw mitk::Exception if a pointer is nullptr or the mapping fails.
+     * \throw itk::ExceptionObject if MatchPoint refuses the mapping, e.g. for
+     *        DataMappingSettings::m_AllowUndefinedPixels false.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT BaseData::Pointer Map(const BaseData* input,
                                                             const ::map::core::RegistrationBase* registration,

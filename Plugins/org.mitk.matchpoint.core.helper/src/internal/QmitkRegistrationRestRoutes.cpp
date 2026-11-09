@@ -508,7 +508,10 @@ namespace
     mitkThrow() << "Unknown mapping direction " << static_cast<int>(direction) << ".";
   }
 
-  /** Call in the GUI thread, where the kernels change. */
+  /**
+   * Call in the GUI thread, where the kernels are replaced. A mapping or precompute job may generate a lazy kernel
+   * meanwhile, so that a lazy status can be outdated.
+   */
   KernelStatus GetKernelStatus(const MAPRegistrationWrapper& registration, mitk::MappingDirection direction)
   {
     return mitk::MappingDirection::Direct == direction ? registration.GetDirectKernelStatus() : registration.GetInverseKernelStatus();
@@ -804,7 +807,8 @@ namespace
   };
 
   /**
-   * Call in the GUI thread, where the kernels change. Never generates a kernel.
+   * Call in the GUI thread, where the kernels are replaced; a mapping or precompute job may generate a lazy kernel
+   * meanwhile, so that a lazy status can be outdated. Never generates a kernel.
    *
    * \param complete Whether to describe everything, or only what the list of registrations shows.
    */

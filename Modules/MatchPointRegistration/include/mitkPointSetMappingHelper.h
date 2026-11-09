@@ -45,7 +45,24 @@ namespace mitk
     MITKMATCHPOINTREGISTRATION_EXPORT ::map::core::continuous::Elements<3>::InternalPointSetType::Pointer ConvertPointSetMITKtoMAP(const mitk::PointSet::DataType* mitkSet);
 
     /**
+     * \brief Converts one time step of an MITK point set to the MatchPoint internal point set type, in
+     *        world coordinates.
+     *
+     * The ITK point set of a PointSet stores its points in index coordinates of the time step's
+     * geometry; registrations map world coordinates. The points keep their ids.
+     *
+     * \param[in] pointSet The point set to convert.
+     * \param[in] timeStep The time step to convert.
+     * \return Smart pointer to the converted MatchPoint internal point set.
+     * \throw map::core::ExceptionObject if \p pointSet is null or has no time step \p timeStep.
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT ::map::core::continuous::Elements<3>::InternalPointSetType::Pointer ConvertPointSetMITKtoMAP(const mitk::PointSet* pointSet, TimeStepType timeStep);
+
+    /**
      * \brief Maps a given input point set using a MatchPoint registration.
+     *
+     * The points are mapped in world coordinates, each time step's points through that step's
+     * geometry, and keep their ids.
      *
      * \param[in] input Point set that should be mapped.
      * \param[in] registration Pointer to the MatchPoint registration to use.

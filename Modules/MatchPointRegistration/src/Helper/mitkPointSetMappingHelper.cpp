@@ -44,6 +44,35 @@ found in the LICENSE file.
   return mapSet;
 }
 
+::map::core::continuous::Elements<3>::InternalPointSetType::Pointer mitk::PointSetMappingHelper::ConvertPointSetMITKtoMAP(const mitk::PointSet* pointSet, TimeStepType timeStep)
+{
+  if (!pointSet) mapDefaultExceptionStaticMacro(<< "Error, cannot convert point set. Passed mitk point set is null.");
+  if (timeStep >= pointSet->GetTimeSteps()) mapDefaultExceptionStaticMacro(<< "Error, cannot convert point set. It has no time step " << timeStep << ".");
+
+  using MAPPointSetType = ::map::core::continuous::Elements<3>::InternalPointSetType;
+  auto mapSet = MAPPointSetType::New();
+  mapSet->SetPoints(MAPPointSetType::PointsContainer::New());
+  mapSet->SetPointData(MAPPointSetType::PointDataContainer::New());
+
+  const auto mitkSet = pointSet->GetPointSet(timeStep);
+  const auto* points = mitkSet->GetPoints();
+
+  // Ids need not be contiguous: removing a point leaves a gap.
+  for (auto pos = points->Begin(); pos != points->End(); ++pos)
+  {
+    const auto pointId = pos->Index();
+    mapSet->SetPoint(pointId, pointSet->GetPoint(pointId, timeStep));
+
+    mitk::PointSet::PointDataType data;
+    if (mitkSet->GetPointData(pointId, &data))
+    {
+      mapSet->SetPointData(pointId, data.id);
+    }
+  }
+
+  return mapSet;
+}
+
 ::mitk::PointSet::Pointer
   mitk::PointSetMappingHelper::map(const ::mitk::PointSet* input, const mitk::PointSetMappingHelper::RegistrationType* registration,
   ::mitk::TimeStepType timeStep, bool throwOnMappingError, const ::mitk::PointSet::PointDataType& errorPointValue)
@@ -88,16 +117,17 @@ found in the LICENSE file.
 
   while (timePos<timeEndPos)
   {
-    MAPPointSetType::Pointer inputTempSet = ConvertPointSetMITKtoMAP(input->GetPointSet(timePos));
+    MAPPointSetType::Pointer inputTempSet = ConvertPointSetMITKtoMAP(input, timePos);
     spTask->setInputPointSet(inputTempSet);
     spTask->execute();
 
     MAPPointSetType::Pointer mappedSet = spTask->getResultPointSet();
 
-    unsigned int pointCount = input->GetSize(timePos);
+    const auto* inputPoints = input->GetPointSet(timePos)->GetPoints();
 
-    for (unsigned int pointId = 0; pointId < pointCount; ++pointId)
+    for (auto pos = inputPoints->Begin(); pos != inputPoints->End(); ++pos)
     {
+      const auto pointId = pos->Index();
       result->SetPoint(pointId, mappedSet->GetPoint(pointId), timePos);
       bool invalid = true;
       MAPPointSetType::PixelType mappedData;

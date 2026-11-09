@@ -159,6 +159,7 @@ class QmitkRegistrationJobTestSuite : public mitk::TestFixture
   MITK_TEST(RegistrationJob_StoresTheParametersTheRunStartedWith);
   MITK_TEST(RegistrationJob_ReportsProgressAndStopCondition);
   MITK_TEST(RegistrationJob_ProgressNeverFallsBack);
+  MITK_TEST(RegistrationJob_RegistersPointSetsInWorldCoordinates);
   MITK_TEST(FramesRegistrationJob_CountsAsRunAndShowsTask);
   MITK_TEST(MappingJob_TaskIsIndeterminateAndNotCancelable);
   MITK_TEST(MappingJob_WaitsForExclusiveUseLock);
@@ -492,6 +493,55 @@ public:
     // registration algorithms before it.
     CheckProgressNeverFallsBack<ImageAlgorithmType>("Translation");
     CheckProgressNeverFallsBack<DemonsAlgorithmType>("Demons");
+  }
+
+  void RegistrationJob_RegistersPointSetsInWorldCoordinates()
+  {
+    auto target = CreatePointSet(0.0);
+    auto moving = CreatePointSet(0.0);
+
+    // Translated after the points are inserted, so that the stored values stay those of the
+    // target while the world points move.
+    mitk::Vector3D offset;
+    mitk::FillVector3D(offset, 5.0, 0.0, 0.0);
+    moving->GetGeometry()->Translate(offset);
+
+    for (mitk::PointSet::PointIdentifier id = 0; id < 4; ++id)
+    {
+      mitk::PointSet::PointType movingStored, targetStored;
+      CPPUNIT_ASSERT(moving->GetPointSet()->GetPoint(id, &movingStored));
+      CPPUNIT_ASSERT(target->GetPointSet()->GetPoint(id, &targetStored));
+      CPPUNIT_ASSERT_MESSAGE("The moving set stores the values of the target", movingStored.EuclideanDistanceTo(targetStored) < 1e-9);
+
+      const mitk::Point3D targetWorld = target->GetPoint(id);
+      const mitk::Point3D movingWorld = moving->GetPoint(id);
+      CPPUNIT_ASSERT_MESSAGE("The moving set lies 5 mm along x from the target in world coordinates",
+                             std::abs(movingWorld[0] - targetWorld[0] - 5.0) < 1e-9 &&
+                               std::abs(movingWorld[1] - targetWorld[1]) < 1e-9 &&
+                               std::abs(movingWorld[2] - targetWorld[2]) < 1e-9);
+    }
+
+    auto* job = new QmitkRegistrationJob(PointSetAlgorithmType::New(), "world");
+    job->m_spMovingData = moving;
+    job->m_spTargetData = target;
+
+    mitk::MAPRegistrationWrapper::Pointer result;
+    QObject::connect(job, &QmitkRegistrationJob::RegResultIsAvailable,
+                     [&result](mitk::MAPRegistrationWrapper::Pointer registration, const QmitkRegistrationJob*) { result = registration; });
+
+    job->run();
+    delete job;
+
+    CPPUNIT_ASSERT(result.IsNotNull());
+
+    for (mitk::PointSet::PointIdentifier id = 0; id < 4; ++id)
+    {
+      const mitk::Point3D movingWorld = moving->GetPoint(id);
+      mitk::Point3D mapped;
+      CPPUNIT_ASSERT((result->MapPoint<3, 3>(movingWorld, mapped)));
+      CPPUNIT_ASSERT_MESSAGE("A moving point maps onto its target point in world coordinates",
+                             mapped.EuclideanDistanceTo(target->GetPoint(id)) < 1e-3);
+    }
   }
 
   void FramesRegistrationJob_CountsAsRunAndShowsTask()

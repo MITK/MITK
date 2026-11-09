@@ -39,6 +39,8 @@ class mitkDataMappingHelperTestSuite : public mitk::TestFixture
   MITK_TEST(GenerateManualRegistrationName_WithAndWithoutBase);
   MITK_TEST(Map_Image);
   MITK_TEST(Map_PointSet);
+  MITK_TEST(Map_PointSetWithTranslatedGeometry);
+  MITK_TEST(Map_PointSetWithIdGap);
   MITK_TEST(Map_UnsupportedData);
   MITK_TEST(Map_RefineGeometryOfPointSet);
   MITK_TEST(Map_RefineGeometryOfSegmentation);
@@ -214,6 +216,62 @@ public:
     CPPUNIT_ASSERT_MESSAGE("Mapping a point set gives a point set", nullptr != resultPointSet);
     CPPUNIT_ASSERT_EQUAL(1, resultPointSet->GetSize());
     CPPUNIT_ASSERT(mitk::Equal(point, resultPointSet->GetPoint(0)));
+  }
+
+  void Map_PointSetWithTranslatedGeometry()
+  {
+    auto pointSet = mitk::PointSet::New();
+    mitk::Vector3D translation;
+    mitk::FillVector3D(translation, 10.0, -5.0, 2.5);
+    pointSet->GetGeometry()->Translate(translation);
+
+    mitk::Point3D point;
+    mitk::FillVector3D(point, 1.0, 2.0, 3.0);
+    pointSet->InsertPoint(0, point);
+
+    CPPUNIT_ASSERT_MESSAGE("The point set stores the point in index coordinates that differ from its world coordinates",
+      !mitk::Equal(point, pointSet->GetPointSet()->GetPoint(0)));
+
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+    const auto result = mitk::DataMappingHelper::Map(pointSet, registration->GetRegistration(), nullptr,
+                                                     mitk::DataMappingSettings());
+
+    const auto* resultPointSet = dynamic_cast<const mitk::PointSet*>(result.GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("Mapping a point set gives a point set", nullptr != resultPointSet);
+    CPPUNIT_ASSERT_EQUAL(1, resultPointSet->GetSize());
+    CPPUNIT_ASSERT_MESSAGE("The identity keeps the point at its world coordinates",
+      mitk::Equal(point, resultPointSet->GetPoint(0)));
+  }
+
+  void Map_PointSetWithIdGap()
+  {
+    mitk::Point3D first;
+    mitk::FillVector3D(first, 1.0, 2.0, 3.0);
+    mitk::Point3D removed;
+    mitk::FillVector3D(removed, 4.0, 5.0, 6.0);
+    mitk::Point3D last;
+    mitk::FillVector3D(last, 7.0, 8.0, 9.0);
+
+    auto pointSet = mitk::PointSet::New();
+    pointSet->InsertPoint(0, first);
+    pointSet->InsertPoint(1, removed);
+    pointSet->InsertPoint(2, last);
+    pointSet->RemovePointIfExists(1);
+
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+    const auto result = mitk::DataMappingHelper::Map(pointSet, registration->GetRegistration(), nullptr,
+                                                     mitk::DataMappingSettings());
+
+    const auto* resultPointSet = dynamic_cast<const mitk::PointSet*>(result.GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("Mapping a point set gives a point set", nullptr != resultPointSet);
+    CPPUNIT_ASSERT_EQUAL(2, resultPointSet->GetSize());
+
+    mitk::Point3D mapped;
+    CPPUNIT_ASSERT_MESSAGE("The removed id stays free", !resultPointSet->GetPointIfExists(1, &mapped));
+    CPPUNIT_ASSERT_MESSAGE("The point before the gap keeps its id", resultPointSet->GetPointIfExists(0, &mapped));
+    CPPUNIT_ASSERT(mitk::Equal(first, mapped));
+    CPPUNIT_ASSERT_MESSAGE("The point after the gap keeps its id", resultPointSet->GetPointIfExists(2, &mapped));
+    CPPUNIT_ASSERT(mitk::Equal(last, mapped));
   }
 
   void Map_UnsupportedData()

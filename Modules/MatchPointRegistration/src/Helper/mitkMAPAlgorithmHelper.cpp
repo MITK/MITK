@@ -257,9 +257,9 @@ namespace mitk
           (m_AlgorithmBase.GetPointer());
 
       pPointSetInterface->setMovingPointSet(mitk::PointSetMappingHelper::ConvertPointSetMITKtoMAP(
-                                              GetDataAsPointSet(moving)->GetPointSet()));
+                                              GetDataAsPointSet(moving), 0));
       pPointSetInterface->setTargetPointSet(mitk::PointSetMappingHelper::ConvertPointSetMITKtoMAP(
-                                              GetDataAsPointSet(target)->GetPointSet()));
+                                              GetDataAsPointSet(target), 0));
     }
     else if (GetDataAsImage(moving) && GetDataAsImage(target))
     {

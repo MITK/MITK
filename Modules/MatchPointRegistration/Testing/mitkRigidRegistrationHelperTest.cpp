@@ -40,9 +40,12 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(StartOffset_Translates);
   MITK_TEST(EulerConvention_RzRxRy);
   MITK_TEST(EulerAnglesCenterAndTranslation_MapKnownPoint);
+  MITK_TEST(InverseKernel_InverseAtGimbalMinus90);
   MITK_TEST(CenterInTargetSpace_MovedByStartOffset);
   MITK_TEST(BaseRegistration_CombinedIntoMatrixKernels);
   MITK_TEST(Decomposition_RoundTrip);
+  MITK_TEST(Decomposition_RoundTripAtGimbalMinus90);
+  MITK_TEST(Decomposition_CombinedEighthTurnsMapAsQuarterTurn);
   MITK_TEST(Decomposition_Affine);
   MITK_TEST(Decomposition_NoMatrixKernel);
   MITK_TEST(BaseRegistration_CopyOfAffineMapsAsBase);
@@ -50,11 +53,14 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(ChangeRigidTransform_RotationKeepsCenterAndTranslation);
   MITK_TEST(ChangeRigidTransform_CenterKeepsMapping);
   MITK_TEST(ChangeRigidTransform_TargetCenterStaysPut);
+  MITK_TEST(ChangeRigidTransform_TargetCenterStaysPutAtGimbalMinus90);
   MITK_TEST(ChangeRigidTransform_CurrentValuesChangeNothing);
   MITK_TEST(ChangeRigidTransform_Idempotent);
   MITK_TEST(ChangeRigidTransform_TargetCenterWithTranslationRefused);
   MITK_TEST(MatrixRegistration_Rigid);
   MITK_TEST(MatrixRegistration_NearlyRigidReproducedByItsParameters);
+  MITK_TEST(MatrixRegistration_PermutationAtGimbalMinus90);
+  MITK_TEST(MatrixRegistration_SineJustAboveOneStaysFinite);
   MITK_TEST(MatrixRegistration_Affine);
   MITK_TEST(MatrixRegistration_SingularRefused);
   MITK_TEST(ReplaceableTransform_MatrixRegistration);
@@ -173,6 +179,15 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
       CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("rotation " + std::to_string(i), expected.m_RotationDeg[i], actual.m_RotationDeg[i], 1e-9);
       CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("translation " + std::to_string(i), expected.m_Translation[i], actual.m_Translation[i], 1e-9);
       CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("center " + std::to_string(i), expected.m_Center[i], actual.m_Center[i], 1e-9);
+    }
+  }
+
+  static void AssertFinite(const mitk::RigidTransformParameters& parameters)
+  {
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      CPPUNIT_ASSERT_MESSAGE("rotation " + std::to_string(i), std::isfinite(parameters.m_RotationDeg[i]));
+      CPPUNIT_ASSERT_MESSAGE("translation " + std::to_string(i), std::isfinite(parameters.m_Translation[i]));
     }
   }
 
@@ -318,6 +333,17 @@ public:
     AssertPointsEqual(point, MapInverse(registration, expected));
   }
 
+  void InverseKernel_InverseAtGimbalMinus90()
+  {
+    // The inverse rotation has X = -90 deg, where only Y - Z is determined.
+    mitk::RigidTransformParameters parameters;
+    parameters.m_RotationDeg = MakeVector(0.0, 90.0, -90.0);
+    const auto registration = mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters);
+
+    for (const auto& point : { MakePoint(1.0, 0.0, 0.0), MakePoint(30.0, 7.0, -12.0) })
+      AssertPointsEqual(point, MapInverse(registration, MapDirect(registration, point)));
+  }
+
   void CenterInTargetSpace_MovedByStartOffset()
   {
     mitk::RigidTransformParameters parameters;
@@ -384,6 +410,37 @@ public:
     const auto regenerated = mitk::RigidRegistrationHelper::GenerateRigidRegistration(rigid);
     const auto point = MakePoint(-7.0, 3.0, 11.0);
     AssertPointsEqual(MapDirect(registration, point), MapDirect(regenerated, point));
+  }
+
+  void Decomposition_RoundTripAtGimbalMinus90()
+  {
+    // At X = -90 deg only Y - Z is determined, so the reported angles may split it differently,
+    // but they must give the same transform.
+    const auto parameters = MakeParameters(MakeVector(-90.0, 30.0, 20.0), MakeVector(1.0, 2.0, 3.0), MakePoint(4.0, 5.0, 6.0));
+    const auto registration = mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters);
+
+    const auto decomposition = DecomposeDirect(registration);
+    CPPUNIT_ASSERT(decomposition.m_Rigid.has_value());
+    AssertMapsAlike(registration, mitk::RigidRegistrationHelper::GenerateRigidRegistration(*decomposition.m_Rigid));
+  }
+
+  void Decomposition_CombinedEighthTurnsMapAsQuarterTurn()
+  {
+    // The combined matrix is a product of rounded matrices, at the gimbal X = 90 deg.
+    mitk::RigidTransformParameters eighthTurn;
+    eighthTurn.m_RotationDeg = MakeVector(45.0, 0.0, 0.0);
+    const auto base = mitk::RigidRegistrationHelper::GenerateRigidRegistration(eighthTurn);
+    const auto combined = mitk::RigidRegistrationHelper::GenerateRigidRegistration(eighthTurn, MakeVector(0.0, 0.0, 0.0),
+      mitk::RigidTransformCenterSpace::Moving, base);
+
+    const auto decomposition = DecomposeDirect(combined);
+    CPPUNIT_ASSERT(decomposition.m_Rigid.has_value());
+    AssertFinite(*decomposition.m_Rigid);
+
+    const auto regenerated = mitk::RigidRegistrationHelper::GenerateRigidRegistration(*decomposition.m_Rigid);
+
+    for (const auto& point : { MakePoint(0.0, 1.0, 0.0), MakePoint(30.0, 7.0, -12.0) })
+      AssertPointsEqual(RotateZXY(MakeVector(90.0, 0.0, 0.0), point), MapDirect(regenerated, point));
   }
 
   void Decomposition_Affine()
@@ -498,6 +555,21 @@ public:
       CPPUNIT_ASSERT_DOUBLES_EQUAL((*change.m_RotationDeg)[i], changed.m_RotationDeg[i], 1e-12);
   }
 
+  void ChangeRigidTransform_TargetCenterStaysPutAtGimbalMinus90()
+  {
+    // The center is moved into moving space by the inverse rotation, which has X = -90 deg.
+    const auto current = MakeParameters(MakeVector(0.0, 90.0, -90.0), MakeVector(1.0, 2.0, -3.0), MakePoint(12.5, -40.0, 88.0));
+    const auto pivot = MakePoint(30.0, 7.0, -12.0);
+
+    mitk::RigidTransformChange change;
+    change.m_Center = ToMitkPoint(pivot);
+    change.m_CenterSpace = mitk::RigidTransformCenterSpace::Target;
+
+    const auto changed = mitk::RigidRegistrationHelper::ChangeRigidTransform(current, change);
+
+    AssertPointsEqual(pivot, MapDirect(mitk::RigidRegistrationHelper::GenerateRigidRegistration(current), ToPoint(changed.m_Center)));
+  }
+
   void ChangeRigidTransform_CurrentValuesChangeNothing()
   {
     const auto current = CurrentParameters();
@@ -568,6 +640,49 @@ public:
     const auto decomposition = DecomposeDirect(registration);
     CPPUNIT_ASSERT(decomposition.m_Rigid.has_value());
     AssertDecompositionsEqual(decomposition,
+      DecomposeDirect(mitk::RigidRegistrationHelper::GenerateRigidRegistration(*decomposition.m_Rigid)));
+  }
+
+  void MatrixRegistration_PermutationAtGimbalMinus90()
+  {
+    // A rotation with X = -90 deg, Y = -90 deg and Z = 0; at X = -90 deg only Y - Z is determined.
+    MatrixType matrix;
+    matrix.Fill(0.0);
+    matrix[0][2] = -1.0;
+    matrix[1][0] = 1.0;
+    matrix[2][1] = -1.0;
+    CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::IsRigid(matrix));
+
+    const auto registration = mitk::RigidRegistrationHelper::GenerateMatrixRegistration(matrix, MakeVector(0.0, 0.0, 0.0),
+      ToMitkPoint(MakePoint(0.0, 0.0, 0.0)));
+
+    AssertPointsEqual(MakePoint(0.0, 1.0, 0.0), MapDirect(registration, MakePoint(1.0, 0.0, 0.0)));
+    AssertPointsEqual(MakePoint(1.0, 0.0, 0.0), MapInverse(registration, MakePoint(0.0, 1.0, 0.0)));
+  }
+
+  void MatrixRegistration_SineJustAboveOneStaysFinite()
+  {
+    // A quarter turn around x whose sine is rounded just above 1: still a rotation within the
+    // tolerance, so it is taken by its Euler angles.
+    auto matrix = RotationMatrix(MakeVector(90.0, 0.0, 0.0));
+    matrix[2][1] = std::nextafter(1.0, 2.0);
+    CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::IsRigid(matrix));
+
+    const auto offset = MakeVector(0.0, 0.0, 0.0);
+    const auto registration = mitk::RigidRegistrationHelper::GenerateMatrixRegistration(matrix, offset,
+      ToMitkPoint(MakePoint(0.0, 0.0, 0.0)));
+
+    AssertPointsEqual(MakePoint(0.0, 0.0, 1.0), MapDirect(registration, MakePoint(0.0, 1.0, 0.0)));
+    AssertPointsEqual(MakePoint(0.0, 1.0, 0.0), MapInverse(registration, MakePoint(0.0, 0.0, 1.0)));
+
+    const auto decomposition = DecomposeDirect(registration);
+    CPPUNIT_ASSERT(decomposition.m_Rigid.has_value());
+    AssertFinite(*decomposition.m_Rigid);
+
+    mitk::MatrixKernelDecomposition expected;
+    expected.m_Matrix = matrix;
+    expected.m_Offset = offset;
+    AssertDecompositionsEqual(expected,
       DecomposeDirect(mitk::RigidRegistrationHelper::GenerateRigidRegistration(*decomposition.m_Rigid)));
   }
 

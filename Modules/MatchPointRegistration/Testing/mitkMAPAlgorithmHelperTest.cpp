@@ -22,6 +22,8 @@ found in the LICENSE file.
 #include <mapContinuousElements.h>
 #include <mapDiscreteElements.h>
 
+#include <itkRGBPixel.h>
+
 class mitkMAPAlgorithmHelperTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkMAPAlgorithmHelperTestSuite);
@@ -29,6 +31,9 @@ class mitkMAPAlgorithmHelperTestSuite : public mitk::TestFixture
   MITK_TEST(CheckData_PointSetsForImageAlgorithm);
   MITK_TEST(CheckData_ImagesForImageAlgorithm);
   MITK_TEST(CheckData_ImagesForPointSetAlgorithm);
+  MITK_TEST(CheckData_2DImagesFor3DImageAlgorithm);
+  MITK_TEST(CheckData_2DMovingFor3DImageAlgorithm);
+  MITK_TEST(CheckData_RGBImagesForImageAlgorithm);
   CPPUNIT_TEST_SUITE_END();
 
   using PointSetAlgorithmType =
@@ -50,11 +55,12 @@ class mitkMAPAlgorithmHelperTestSuite : public mitk::TestFixture
     return pointSet;
   }
 
-  static mitk::Image::Pointer CreateImage()
+  static mitk::Image::Pointer CreateImage(unsigned int dimension = 3,
+                                          const mitk::PixelType& pixelType = mitk::MakeScalarPixelType<float>())
   {
     auto image = mitk::Image::New();
     unsigned int dimensions[3] = { 4, 4, 4 };
-    image->Initialize(mitk::MakeScalarPixelType<float>(), 3, dimensions);
+    image->Initialize(pixelType, dimension, dimensions);
     return image;
   }
 
@@ -96,6 +102,43 @@ public:
     auto error = mitk::MAPAlgorithmHelper::CheckError::none;
 
     CPPUNIT_ASSERT(!Check(PointSetAlgorithmType::New(), CreateImage(), CreateImage(), error));
+    CPPUNIT_ASSERT_EQUAL(mitk::MAPAlgorithmHelper::CheckError::unsupportedDataType, error);
+  }
+
+  void CheckData_2DImagesFor3DImageAlgorithm()
+  {
+    const auto moving = CreateImage(2);
+    const auto target = CreateImage(2);
+    auto error = mitk::MAPAlgorithmHelper::CheckError::none;
+    bool result = true;
+
+    CPPUNIT_ASSERT_NO_THROW(result = Check(ImageAlgorithmType::New(), moving, target, error));
+    CPPUNIT_ASSERT(!result);
+    CPPUNIT_ASSERT_EQUAL(mitk::MAPAlgorithmHelper::CheckError::wrongDimension, error);
+  }
+
+  void CheckData_2DMovingFor3DImageAlgorithm()
+  {
+    const auto moving = CreateImage(2);
+    const auto target = CreateImage(3);
+    auto error = mitk::MAPAlgorithmHelper::CheckError::none;
+    bool result = true;
+
+    CPPUNIT_ASSERT_NO_THROW(result = Check(ImageAlgorithmType::New(), moving, target, error));
+    CPPUNIT_ASSERT(!result);
+    CPPUNIT_ASSERT_EQUAL(mitk::MAPAlgorithmHelper::CheckError::wrongDimension, error);
+  }
+
+  void CheckData_RGBImagesForImageAlgorithm()
+  {
+    const auto rgbPixelType = mitk::MakePixelType<itk::RGBPixel<unsigned char>, 3>(3);
+    const auto moving = CreateImage(3, rgbPixelType);
+    const auto target = CreateImage(3, rgbPixelType);
+    auto error = mitk::MAPAlgorithmHelper::CheckError::none;
+    bool result = true;
+
+    CPPUNIT_ASSERT_NO_THROW(result = Check(ImageAlgorithmType::New(), moving, target, error));
+    CPPUNIT_ASSERT(!result);
     CPPUNIT_ASSERT_EQUAL(mitk::MAPAlgorithmHelper::CheckError::unsupportedDataType, error);
   }
 };

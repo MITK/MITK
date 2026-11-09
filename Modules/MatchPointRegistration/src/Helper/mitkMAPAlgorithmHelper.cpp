@@ -172,19 +172,31 @@ namespace mitk
       }
       else if (GetDataAsImage(moving) && GetDataAsImage(target))
       {
-        if (movingDim == 2)
+        if (GetDataAsImage(moving)->GetDimension() != movingDim || GetDataAsImage(target)->GetDimension() != targetDim
+            || (movingDim != 2 && movingDim != 3))
         {
-          AccessTwoImagesFixedDimensionByItk(GetDataAsImage(moving), GetDataAsImage(target), DoCheckImages,
-                                             2);
-        }
-        else if (movingDim == 3)
-        {
-          AccessTwoImagesFixedDimensionByItk(GetDataAsImage(moving), GetDataAsImage(target), DoCheckImages,
-                                             3);
+          m_Error = CheckError::wrongDimension;
         }
         else
         {
-          m_Error = CheckError::wrongDimension;
+          // With the dimensions checked, the access fails only for a pixel type it does not cover.
+          try
+          {
+            if (movingDim == 2)
+            {
+              AccessTwoImagesFixedDimensionByItk(GetDataAsImage(moving), GetDataAsImage(target), DoCheckImages,
+                                                 2);
+            }
+            else
+            {
+              AccessTwoImagesFixedDimensionByItk(GetDataAsImage(moving), GetDataAsImage(target), DoCheckImages,
+                                                 3);
+            }
+          }
+          catch (const mitk::AccessByItkException&)
+          {
+            m_Error = CheckError::unsupportedDataType;
+          }
         }
 
         if (m_Error == CheckError::none || (m_AllowImageCasting && m_Error == CheckError::onlyByCasting))

@@ -62,8 +62,9 @@ public:
     ~QmitkMatchPointBrowser() override;
 
     /**
-    * \brief Called by the framework to indicate that the preferences have changed.
-    * \param prefs not used, as we call RetrievePreferenceValues().
+    * \brief Rescans the algorithm catalogue and shows its algorithms; the framework also calls
+    *        this once when the view is created, which fills the list.
+    * \param prefs not used; MAPAlgorithmCatalog::Scan() reads the preferences itself.
     */
     void OnPreferencesChanged(const mitk::IPreferences* prefs) override;
 
@@ -74,7 +75,7 @@ public:
     */
     virtual void CreateConnections();
 
-    /// \brief Called when the user clicks the GUI button
+    /** \brief Called when the user clicks the GUI button. */
 
     void OnSearchFolderButtonPushed();
 
@@ -95,8 +96,6 @@ protected:
 
 private:
     void SetSelectionProvider() override;
-
-    void Error(QString msg);
 
     QWidget* m_Parent;
 

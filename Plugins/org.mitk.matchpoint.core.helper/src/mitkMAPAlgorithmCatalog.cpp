@@ -44,11 +44,6 @@ mitk::MAPAlgorithmCatalog& mitk::MAPAlgorithmCatalog::GetInstance()
   return *catalog;
 }
 
-std::string mitk::MAPAlgorithmCatalog::GetAlgorithmId(const ::map::algorithm::UID& uid)
-{
-  return MAPAlgorithmProfile::GetId(uid);
-}
-
 mitk::MAPAlgorithmCatalog::MAPAlgorithmCatalog()
   : m_Preferences(CoreServices::GetPreferencesService()->GetSystemPreferences()->Node(MatchPointBrowserConstants::VIEW_ID)),
     m_ScanCount(0)
@@ -109,23 +104,35 @@ void mitk::MAPAlgorithmCatalog::OnPreferencesChanged(const IPreferences* prefere
 {
   auto locations = ReadSearchLocations(preferences);
 
-  std::lock_guard<std::mutex> lock(m_Mutex);
+  std::lock_guard<std::mutex> lock(m_LocationsMutex);
   m_SearchLocations = std::move(locations);
 }
 
 void mitk::MAPAlgorithmCatalog::Scan()
 {
-  auto locations = ReadSearchLocations(m_Preferences);
+  const auto locations = ReadSearchLocations(m_Preferences);
 
   std::lock_guard<std::mutex> lock(m_Mutex);
-  m_SearchLocations = std::move(locations);
-  this->ScanLocked(m_SearchLocations);
+
+  {
+    std::lock_guard<std::mutex> locationsLock(m_LocationsMutex);
+    m_SearchLocations = locations;
+  }
+
+  this->ScanLocked(locations);
 }
 
 void mitk::MAPAlgorithmCatalog::ScanIfNeeded()
 {
-  if (!m_ScannedLocations.has_value() || *m_ScannedLocations != m_SearchLocations)
-    this->ScanLocked(m_SearchLocations);
+  SearchLocationsType locations;
+
+  {
+    std::lock_guard<std::mutex> locationsLock(m_LocationsMutex);
+    locations = m_SearchLocations;
+  }
+
+  if (!m_ScannedLocations.has_value() || *m_ScannedLocations != locations)
+    this->ScanLocked(locations);
 }
 
 void mitk::MAPAlgorithmCatalog::ScanLocked(const SearchLocationsType& locations)
@@ -137,7 +144,7 @@ void mitk::MAPAlgorithmCatalog::ScanLocked(const SearchLocationsType& locations)
 
   if (locations.empty())
   {
-    m_ScanErrors.push_back(
+    this->AddScanError(
       "No search folder selected for MatchPoint algorithm browser! Please set search paths in the MatchPoint preference page.");
     return;
   }
@@ -159,15 +166,20 @@ void mitk::MAPAlgorithmCatalog::ScanLocked(const SearchLocationsType& locations)
   m_DLLInfos = browser->getLibraryInfos();
 }
 
+void mitk::MAPAlgorithmCatalog::AddScanError(const std::string& error)
+{
+  // Scans run whenever the catalogue is used, e.g. by REST requests, so a log is the one place that
+  // always shows what they found.
+  MITK_ERROR << error;
+  m_ScanErrors.push_back(error);
+}
+
 void mitk::MAPAlgorithmCatalog::OnInvalidDLL(const itk::Object*, const itk::EventObject& event)
 {
   const auto* deployEvent = dynamic_cast<const ::map::events::InvalidDLLEvent*>(&event);
 
   if (nullptr != deployEvent)
-  {
-    m_ScanErrors.push_back("Error when try to inspect deployed registration algorithm. Details: " +
-                           deployEvent->getComment());
-  }
+    this->AddScanError("Error when try to inspect deployed registration algorithm. Details: " + deployEvent->getComment());
 }
 
 void mitk::MAPAlgorithmCatalog::OnValidDLL(const itk::Object*, const itk::EventObject& event)
@@ -198,7 +210,7 @@ std::vector<mitk::MAPAlgorithmCatalog::Entry> mitk::MAPAlgorithmCatalog::GetEntr
 
   for (const auto& info : m_DLLInfos)
   {
-    const auto id = GetAlgorithmId(info->getAlgorithmUID());
+    const auto id = MAPAlgorithmProfile::GetId(info->getAlgorithmUID());
     auto pos = std::find_if(entries.begin(), entries.end(), [&id](const Entry& entry) { return entry.m_Id == id; });
 
     if (pos == entries.end())
@@ -232,11 +244,22 @@ mitk::MAPAlgorithmCatalog::AlgorithmType::Pointer mitk::MAPAlgorithmCatalog::Cre
 
   const auto& path = entry.m_Builds.front()->getLibraryFilePath();
   ::map::deployment::DLLHandle::Pointer handle;
+
+  {
+    std::lock_guard<std::mutex> lock(m_Mutex);
+
+    if (const auto pos = m_LoadedDLLs.find(path); pos != m_LoadedDLLs.end())
+      handle = pos->second;
+  }
+
   AlgorithmType::Pointer algorithm;
 
   try
   {
-    handle = ::map::deployment::openDeploymentDLL(path);
+    // Outside the lock: opening a DLL runs its static initializers.
+    if (handle.IsNull())
+      handle = ::map::deployment::openDeploymentDLL(path);
+
     algorithm = ::map::deployment::getRegistrationAlgorithm(handle);
   }
   catch (const std::exception& e)
@@ -248,18 +271,18 @@ mitk::MAPAlgorithmCatalog::AlgorithmType::Pointer mitk::MAPAlgorithmCatalog::Cre
     mitkThrow() << "Cannot load algorithm " << entry.m_Id << " from " << path << ". The DLL gives no algorithm.";
 
   std::lock_guard<std::mutex> lock(m_Mutex);
-  m_LoadedDLLs.push_back(handle);
+  m_LoadedDLLs.try_emplace(path, handle);
 
   return algorithm;
 }
 
-std::vector<std::string> mitk::MAPAlgorithmCatalog::GetScanErrors()
+std::vector<std::string> mitk::MAPAlgorithmCatalog::GetScanErrors() const
 {
   std::lock_guard<std::mutex> lock(m_Mutex);
   return m_ScanErrors;
 }
 
-unsigned long mitk::MAPAlgorithmCatalog::GetScanCount()
+unsigned long mitk::MAPAlgorithmCatalog::GetScanCount() const
 {
   std::lock_guard<std::mutex> lock(m_Mutex);
   return m_ScanCount;

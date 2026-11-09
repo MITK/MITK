@@ -4,11 +4,10 @@ set(MODULE_DEPENDS
   MitkQtWidgets
   MitkQtWidgetsExt
   MitkMatchPointRegistration
-  MitkMatchPointRegistrationUI
 )
 
 if(TARGET MitkRESTAPI)
-  list(APPEND MODULE_DEPENDS MitkRESTAPI)
+  list(APPEND MODULE_DEPENDS MitkRESTAPI MitkMatchPointRegistrationUI)
   set(MITK_HAS_RESTAPI 1)
 else()
   set(MITK_HAS_RESTAPI 0)

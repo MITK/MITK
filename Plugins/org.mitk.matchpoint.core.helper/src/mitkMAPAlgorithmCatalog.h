@@ -21,6 +21,7 @@ found in the LICENSE file.
 
 #include <itkEventObject.h>
 
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -40,8 +41,8 @@ namespace mitk
    * and when Scan() is called. Scanning loads and unloads every DLL in the search locations to
    * read its info, which runs the DLL's static initializers.
    *
-   * Algorithms are identified by their id "namespace::name::version", their UID without the
-   * build tag, which changes with every build. If several DLLs provide the same id, the first
+   * Algorithms are identified by their id "namespace::name::version" (MAPAlgorithmProfile::GetId()),
+   * their UID without the build tag, which changes with every build. If several DLLs provide the same id, the first
    * in search order is the one in use.
    *
    * All functions are thread-safe. The preferences are read only on the GUI thread: at
@@ -57,7 +58,7 @@ namespace mitk
     /** \brief An algorithm id and the DLLs that provide it, in search order. */
     struct MITK_MATCHPOINT_CORE_HELPER_EXPORT Entry
     {
-      /** \brief "namespace::name::version". */
+      /** \brief "namespace::name::version", as MAPAlgorithmProfile::GetId() gives it. */
       std::string m_Id;
 
       /** \brief The DLLs that provide the id, in search order; never empty. The first is in use. */
@@ -69,9 +70,6 @@ namespace mitk
      * \throw mitk::Exception if the MatchPoint core helper plugin is not started.
      */
     static MAPAlgorithmCatalog& GetInstance();
-
-    /** \brief The id of an algorithm UID: "namespace::name::version". */
-    static std::string GetAlgorithmId(const ::map::algorithm::UID& uid);
 
     /** \brief Reads the search locations from the preferences. Call from the GUI thread. */
     MAPAlgorithmCatalog();
@@ -108,11 +106,14 @@ namespace mitk
      */
     AlgorithmType::Pointer CreateAlgorithm(const Entry& entry);
 
-    /** \brief Why the last scan found no search location or could not inspect DLLs; empty if it could. */
-    std::vector<std::string> GetScanErrors();
+    /**
+     * \brief Why the last scan found no search location or could not inspect DLLs; empty if it could.
+     *        Each error is also logged when the scan finds it.
+     */
+    std::vector<std::string> GetScanErrors() const;
 
     /** \brief Counts the scans; changes whenever the content of the catalogue may have changed. */
-    unsigned long GetScanCount();
+    unsigned long GetScanCount() const;
 
   private:
     using SearchLocationsType = std::vector<std::string>;
@@ -122,17 +123,22 @@ namespace mitk
     void OnPreferencesChanged(const IPreferences* preferences);
     void ScanIfNeeded();
     void ScanLocked(const SearchLocationsType& locations);
+    void AddScanError(const std::string& error);
     void OnInvalidDLL(const itk::Object* caller, const itk::EventObject& event);
     void OnValidDLL(const itk::Object* caller, const itk::EventObject& event);
 
-    std::mutex m_Mutex;
+    /** Guards everything but m_SearchLocations. Held during a scan; taken before m_LocationsMutex. */
+    mutable std::mutex m_Mutex;
+    /** Guards m_SearchLocations only, so that a change of the preferences does not wait for a scan. */
+    std::mutex m_LocationsMutex;
     IPreferences* m_Preferences;
     SearchLocationsType m_SearchLocations;
     std::optional<SearchLocationsType> m_ScannedLocations;
     DLLInfoListType m_DLLInfos;
     std::vector<std::string> m_ScanErrors;
     unsigned long m_ScanCount;
-    std::vector<::map::deployment::DLLHandle::Pointer> m_LoadedDLLs;
+    /** By library path; algorithms of a DLL a later scan no longer finds may still exist. */
+    std::map<std::string, ::map::deployment::DLLHandle::Pointer> m_LoadedDLLs;
   };
 }
 

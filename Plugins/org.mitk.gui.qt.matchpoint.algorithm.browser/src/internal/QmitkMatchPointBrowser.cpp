@@ -70,9 +70,10 @@ void QmitkMatchPointBrowser::OnSearchFolderButtonPushed()
     auto& catalog = mitk::MAPAlgorithmCatalog::GetInstance();
     catalog.Scan();
 
+    // The catalogue logs the errors itself.
     for (const auto& error : catalog.GetScanErrors())
     {
-        this->Error(QString::fromStdString(error));
+        mitk::StatusBar::GetInstance()->DisplayErrorText(error.c_str());
     }
 
     m_DLLInfoList = catalog.GetDLLInfos();
@@ -150,10 +151,4 @@ void QmitkMatchPointBrowser::SetSelectionProvider()
 
 void QmitkMatchPointBrowser::SetFocus()
 {
-}
-
-void QmitkMatchPointBrowser::Error(QString msg)
-{
-    mitk::StatusBar::GetInstance()->DisplayErrorText(msg.toLatin1());
-    MITK_ERROR << msg.toStdString().c_str();
 }

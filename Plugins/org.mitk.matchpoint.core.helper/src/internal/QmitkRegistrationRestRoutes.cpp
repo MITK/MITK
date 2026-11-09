@@ -1175,7 +1175,8 @@ namespace
 
     try
     {
-      const auto maskTimeStep = mitk::SelectMaskTimeStep(*image, timeStep, *segmentation, timePoint);
+      const auto maskTimeStep =
+        mitk::SelectMaskTimeStep(*image->GetTimeGeometry(), timeStep, *segmentation->GetTimeGeometry(), timePoint);
       return mitk::SelectImageByTimeStep(mitk::CreateLabelMask(segmentation, request->m_Label), maskTimeStep).GetPointer();
     }
     catch (const mitk::NoDataAtTimePointException& e)
@@ -1208,8 +1209,8 @@ namespace
 
     try
     {
-      run->m_TimeSteps = mitk::SelectRegistrationTimeSteps(*movingData, *targetData, request.m_MovingTimeStep,
-        request.m_TargetTimeStep, request.m_TimePoint, selectedTimePoint);
+      run->m_TimeSteps = mitk::SelectRegistrationTimeSteps(*movingData->GetTimeGeometry(), *targetData->GetTimeGeometry(),
+        request.m_MovingTimeStep, request.m_TargetTimeStep, request.m_TimePoint, selectedTimePoint);
     }
     catch (const mitk::AmbiguousTimeSelectionException& e)
     {

@@ -40,6 +40,7 @@ class mitkRegistrationTimeSelectionTestSuite : public mitk::TestFixture
   MITK_TEST(MaskStep_ImageStepOutOfRange);
   MITK_TEST(StepData_StaticImageAsItIs);
   MITK_TEST(StepData_VolumeOfImageStep);
+  MITK_TEST(StepData_SingleStep4DImageAsVolume);
   MITK_TEST(StepData_StaticPointSetAsItIs);
   MITK_TEST(StepData_PointsOfPointSetStep);
   MITK_TEST(StepData_StepOutOfRange);
@@ -93,7 +94,8 @@ public:
 
   void StaticData_StepZeroAtAnyTimePoint()
   {
-    const auto steps = mitk::SelectRegistrationTimeSteps(*m_Static, *m_Static, std::nullopt, std::nullopt, 12345.0, -50.0);
+    const auto steps = mitk::SelectRegistrationTimeSteps(*m_Static->GetTimeGeometry(), *m_Static->GetTimeGeometry(),
+      std::nullopt, std::nullopt, 12345.0, -50.0);
 
     CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), steps.m_Moving);
     CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), steps.m_Target);
@@ -101,7 +103,8 @@ public:
 
   void TimePoint_SelectsCoveringStep()
   {
-    const auto steps = mitk::SelectRegistrationTimeSteps(*m_Dynamic, *m_Static, std::nullopt, std::nullopt, 150.0, 0.0);
+    const auto steps = mitk::SelectRegistrationTimeSteps(*m_Dynamic->GetTimeGeometry(), *m_Static->GetTimeGeometry(),
+      std::nullopt, std::nullopt, 150.0, 0.0);
 
     CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(1), steps.m_Moving);
     CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), steps.m_Target);
@@ -109,7 +112,8 @@ public:
 
   void SelectedTimePoint_UsedWithoutTimePoint()
   {
-    const auto steps = mitk::SelectRegistrationTimeSteps(*m_Static, *m_Dynamic, std::nullopt, std::nullopt, std::nullopt, 250.0);
+    const auto steps = mitk::SelectRegistrationTimeSteps(*m_Static->GetTimeGeometry(), *m_Dynamic->GetTimeGeometry(),
+      std::nullopt, std::nullopt, std::nullopt, 250.0);
 
     CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), steps.m_Moving);
     CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(2), steps.m_Target);
@@ -117,7 +121,8 @@ public:
 
   void ExplicitStep_WinsOverTimePoint()
   {
-    const auto steps = mitk::SelectRegistrationTimeSteps(*m_Dynamic, *m_Dynamic, 2, std::nullopt, 50.0, 250.0);
+    const auto steps = mitk::SelectRegistrationTimeSteps(*m_Dynamic->GetTimeGeometry(), *m_Dynamic->GetTimeGeometry(),
+      2, std::nullopt, 50.0, 250.0);
 
     CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(2), steps.m_Moving);
     CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), steps.m_Target);
@@ -125,7 +130,8 @@ public:
 
   void ExplicitSteps_BothWithoutTimePoint()
   {
-    const auto steps = mitk::SelectRegistrationTimeSteps(*m_Dynamic, *m_Dynamic, 2, 1, std::nullopt, 0.0);
+    const auto steps = mitk::SelectRegistrationTimeSteps(*m_Dynamic->GetTimeGeometry(), *m_Dynamic->GetTimeGeometry(),
+      2, 1, std::nullopt, 0.0);
 
     CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(2), steps.m_Moving);
     CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(1), steps.m_Target);
@@ -133,23 +139,28 @@ public:
 
   void TimePointWithBothSteps_Ambiguous()
   {
-    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*m_Dynamic, *m_Dynamic, 2, 1, 50.0, 0.0),
+    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*m_Dynamic->GetTimeGeometry(), *m_Dynamic->GetTimeGeometry(),
+                           2, 1, 50.0, 0.0),
                          mitk::AmbiguousTimeSelectionException);
   }
 
   void ExplicitStep_OutOfRange()
   {
-    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*m_Dynamic, *m_Static, 3, std::nullopt, std::nullopt, 0.0),
+    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*m_Dynamic->GetTimeGeometry(), *m_Static->GetTimeGeometry(),
+                           3, std::nullopt, std::nullopt, 0.0),
                          mitk::InvalidTimeStepException);
-    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*m_Dynamic, *m_Static, std::nullopt, 1, std::nullopt, 0.0),
+    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*m_Dynamic->GetTimeGeometry(), *m_Static->GetTimeGeometry(),
+                           std::nullopt, 1, std::nullopt, 0.0),
                          mitk::InvalidTimeStepException);
   }
 
   void NoDataAtTimePoint()
   {
-    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*m_Dynamic, *m_Static, std::nullopt, std::nullopt, 300.0, 0.0),
+    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*m_Dynamic->GetTimeGeometry(), *m_Static->GetTimeGeometry(),
+                           std::nullopt, std::nullopt, 300.0, 0.0),
                          mitk::NoDataAtTimePointException);
-    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*m_Static, *m_Dynamic, std::nullopt, std::nullopt, std::nullopt, -1.0),
+    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*m_Static->GetTimeGeometry(), *m_Dynamic->GetTimeGeometry(),
+                           std::nullopt, std::nullopt, std::nullopt, -1.0),
                          mitk::NoDataAtTimePointException);
   }
 
@@ -160,41 +171,52 @@ public:
     auto pointSet = mitk::PointSet::New();
     pointSet->InsertPoint(0, MakePoint(1.0));
 
-    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*pointSet, *m_Static, std::nullopt, std::nullopt, std::nullopt, 150.0),
+    CPPUNIT_ASSERT_THROW(mitk::SelectRegistrationTimeSteps(*pointSet->GetTimeGeometry(), *m_Static->GetTimeGeometry(),
+                           std::nullopt, std::nullopt, std::nullopt, 150.0),
                          mitk::NoDataAtTimePointException);
     CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0),
-                         mitk::SelectRegistrationTimeSteps(*pointSet, *m_Static, 0, std::nullopt, std::nullopt, 150.0).m_Moving);
+                         mitk::SelectRegistrationTimeSteps(*pointSet->GetTimeGeometry(), *m_Static->GetTimeGeometry(),
+                           0, std::nullopt, std::nullopt, 150.0).m_Moving);
   }
 
   void MaskStep_CoversStartOfImageStep()
   {
+    const auto& image = *m_Dynamic->GetTimeGeometry();
+    const auto& mask = *m_Mask->GetTimeGeometry();
+
     // Image steps start at 0, 100 and 200 ms; mask steps cover [0, 150) and [150, 300).
-    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), mitk::SelectMaskTimeStep(*m_Dynamic, 0, *m_Mask, 280.0));
-    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), mitk::SelectMaskTimeStep(*m_Dynamic, 1, *m_Mask, 180.0));
-    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(1), mitk::SelectMaskTimeStep(*m_Dynamic, 2, *m_Mask, 0.0));
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), mitk::SelectMaskTimeStep(image, 0, mask, 280.0));
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), mitk::SelectMaskTimeStep(image, 1, mask, 180.0));
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(1), mitk::SelectMaskTimeStep(image, 2, mask, 0.0));
   }
 
   void MaskStep_StaticImageUsesTimePoint()
   {
-    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), mitk::SelectMaskTimeStep(*m_Static, 0, *m_Mask, 100.0));
-    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(1), mitk::SelectMaskTimeStep(*m_Static, 0, *m_Mask, 200.0));
+    const auto& image = *m_Static->GetTimeGeometry();
+    const auto& mask = *m_Mask->GetTimeGeometry();
+
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), mitk::SelectMaskTimeStep(image, 0, mask, 100.0));
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(1), mitk::SelectMaskTimeStep(image, 0, mask, 200.0));
   }
 
   void MaskStep_StaticMask()
   {
-    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0), mitk::SelectMaskTimeStep(*m_Dynamic, 2, *m_Static, 0.0));
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(0),
+                         mitk::SelectMaskTimeStep(*m_Dynamic->GetTimeGeometry(), 2, *m_Static->GetTimeGeometry(), 0.0));
   }
 
   void MaskStep_NoDataAtStartOfImageStep()
   {
     const auto shortMask = CreateImage(1, 0.0, 100.0);
 
-    CPPUNIT_ASSERT_THROW(mitk::SelectMaskTimeStep(*m_Dynamic, 2, *shortMask, 50.0), mitk::NoDataAtTimePointException);
+    CPPUNIT_ASSERT_THROW(mitk::SelectMaskTimeStep(*m_Dynamic->GetTimeGeometry(), 2, *shortMask->GetTimeGeometry(), 50.0),
+                         mitk::NoDataAtTimePointException);
   }
 
   void MaskStep_ImageStepOutOfRange()
   {
-    CPPUNIT_ASSERT_THROW(mitk::SelectMaskTimeStep(*m_Dynamic, 3, *m_Mask, 0.0), mitk::InvalidTimeStepException);
+    CPPUNIT_ASSERT_THROW(mitk::SelectMaskTimeStep(*m_Dynamic->GetTimeGeometry(), 3, *m_Mask->GetTimeGeometry(), 0.0),
+                         mitk::InvalidTimeStepException);
   }
 
   void StepData_StaticImageAsItIs()
@@ -221,6 +243,29 @@ public:
 
     mitk::ImagePixelReadAccessor<unsigned char, 3> accessor(volume);
     CPPUNIT_ASSERT_EQUAL(static_cast<unsigned char>(11), accessor.GetPixelByIndex({ { 1, 0, 0 } }));
+  }
+
+  void StepData_SingleStep4DImageAsVolume()
+  {
+    // A 4D image with one time step keeps dimension 4, which the registration algorithms do not take.
+    auto image = mitk::Image::New();
+    unsigned int dimensions[4] = { 2, 2, 2, 1 };
+    image->Initialize(mitk::MakeScalarPixelType<unsigned char>(), 4, dimensions);
+
+    {
+      mitk::ImagePixelWriteAccessor<unsigned char, 3> accessor(image, image->GetVolumeData(0));
+      accessor.SetPixelByIndex({ { 1, 0, 0 } }, static_cast<unsigned char>(17));
+    }
+
+    const auto data = mitk::SelectRegistrationTimeStepData(*image, 0);
+    const auto* volume = dynamic_cast<const mitk::Image*>(data.GetPointer());
+
+    CPPUNIT_ASSERT(nullptr != volume);
+    CPPUNIT_ASSERT_EQUAL(3u, volume->GetDimension());
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(1), volume->GetTimeSteps());
+
+    mitk::ImagePixelReadAccessor<unsigned char, 3> accessor(volume);
+    CPPUNIT_ASSERT_EQUAL(static_cast<unsigned char>(17), accessor.GetPixelByIndex({ { 1, 0, 0 } }));
   }
 
   void StepData_StaticPointSetAsItIs()

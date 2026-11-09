@@ -61,8 +61,8 @@ namespace mitk
    * its explicit time step if given, else the step covering timePoint if given, else the step
    * covering selectedTimePoint.
    *
-   * \param[in] moving The moving data.
-   * \param[in] target The target data.
+   * \param[in] moving The time geometry of the moving data.
+   * \param[in] target The time geometry of the target data.
    * \param[in] movingTimeStep Explicit time step of the moving data.
    * \param[in] targetTimeStep Explicit time step of the target data.
    * \param[in] timePoint Time point for the data without an explicit time step.
@@ -73,8 +73,8 @@ namespace mitk
    * \throw NoDataAtTimePointException if data has no time step at the time point that selects it.
    */
   MITKMATCHPOINTREGISTRATION_EXPORT RegistrationTimeSteps SelectRegistrationTimeSteps(
-    const BaseData& moving,
-    const BaseData& target,
+    const TimeGeometry& moving,
+    const TimeGeometry& target,
     std::optional<TimeStepType> movingTimeStep,
     std::optional<TimeStepType> targetTimeStep,
     std::optional<TimePointType> timePoint,
@@ -87,24 +87,25 @@ namespace mitk
    * A step without start, as the single step of static data has, covers every time point;
    * the mask then uses its step covering timePoint.
    *
-   * \param[in] image The image the mask belongs to.
+   * \param[in] image The time geometry of the image the mask belongs to.
    * \param[in] imageTimeStep The selected time step of the image.
-   * \param[in] mask The mask.
+   * \param[in] mask The time geometry of the mask.
    * \param[in] timePoint The time point of the run, as SelectRegistrationTimeSteps() uses it.
    * \throw InvalidTimeStepException if imageTimeStep does not exist in the image.
    * \throw NoDataAtTimePointException if the mask has no time step at the time point.
    */
-  MITKMATCHPOINTREGISTRATION_EXPORT TimeStepType SelectMaskTimeStep(const BaseData& image,
+  MITKMATCHPOINTREGISTRATION_EXPORT TimeStepType SelectMaskTimeStep(const TimeGeometry& image,
                                                                     TimeStepType imageTimeStep,
-                                                                    const BaseData& mask,
+                                                                    const TimeGeometry& mask,
                                                                     TimePointType timePoint);
 
   /**
    * \brief The data of one time step of registration input, as a registration algorithm takes it.
    *
-   * Data with a single time step is returned as it is. Of other images, the volume of the time
-   * step; of other point sets, a point set with the points of the time step as its only step,
-   * in world coordinates.
+   * Images without a fourth dimension are returned as they are; of other images, the volume of
+   * the time step, also if it is their only one. Point sets with a single time step are returned
+   * as they are; of other point sets, a point set with the points of the time step as its only
+   * step, in world coordinates with an identity geometry.
    *
    * \param[in] data An image or a point set.
    * \param[in] timeStep The time step to select.

@@ -95,7 +95,8 @@ namespace mitk
     /**
      * \brief The current value of a parameter as MITK property.
      * \throw MAPAlgorithmParameterException if the parameter is not readable or of an unsupported
-     *        type, or if its value lies outside the range of the MITK property.
+     *        type, if its value lies outside the range of the MITK property, or if the algorithm
+     *        cannot give its value.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT BaseProperty::Pointer GetParameterValue(const AlgorithmType& algorithm,
                                                                              const ParameterInfoType& info);
@@ -127,8 +128,8 @@ namespace mitk
     /**
      * \brief The current values of all parameters that can be read, by name.
      *
-     * Leaves out parameters of unsupported types and values outside the range of their MITK
-     * property, with a warning for the latter.
+     * Leaves out parameters of unsupported types, values outside the range of their MITK
+     * property and values the algorithm cannot give, with a warning for the latter two.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT std::map<std::string, BaseProperty::Pointer> GetParameterValues(
       const AlgorithmType& algorithm);

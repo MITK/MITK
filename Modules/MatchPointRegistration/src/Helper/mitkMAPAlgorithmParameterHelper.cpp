@@ -273,7 +273,17 @@ mitk::BaseProperty::Pointer mitk::MAPAlgorithmParameterHelper::GetParameterValue
     mitkThrowException(MAPAlgorithmParameterException) << "Parameter \"" << info.getName() << "\" is not readable.";
   }
 
-  const auto metaProperty = algorithm.getProperty(&info);
+  AlgorithmType::MetaPropertyPointer metaProperty;
+
+  try
+  {
+    metaProperty = algorithm.getProperty(&info);
+  }
+  catch (const std::exception& e)
+  {
+    mitkThrowException(MAPAlgorithmParameterException)
+      << "The algorithm cannot give the value of parameter \"" << info.getName() << "\": " << e.what();
+  }
 
   if (metaProperty.IsNull())
   {

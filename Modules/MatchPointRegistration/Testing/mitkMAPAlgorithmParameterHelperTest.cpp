@@ -50,6 +50,9 @@ namespace
     DoubleArrayType m_Scales = DoubleArrayType(3);
     int m_ReadOnly = 42;
 
+    /** Makes the algorithm give "Count" as double although it declares int, as a broken algorithm would. */
+    bool m_CountGetterBreaksType = false;
+
     TestParameterAlgorithm()
     {
       m_Scales.Fill(1.0);
@@ -78,6 +81,8 @@ namespace
     {
       if (name == "Flag")
         return ::map::core::MetaProperty<bool>::New(m_Flag).GetPointer();
+      if (name == "Count" && m_CountGetterBreaksType)
+        return ::map::core::MetaProperty<double>::New(m_Count).GetPointer();
       if (name == "Count")
         return ::map::core::MetaProperty<int>::New(m_Count).GetPointer();
       if (name == "Level")
@@ -123,6 +128,7 @@ class mitkMAPAlgorithmParameterHelperTestSuite : public mitk::TestFixture
   MITK_TEST(SetParameterValue_ReachesTheAlgorithm);
   MITK_TEST(GetParameterValue_LongOutOfIntRange);
   MITK_TEST(GetParameterValue_UnsignedLongOutOfUIntRange);
+  MITK_TEST(GetParameterValue_GetterBreaksDeclaredType);
   MITK_TEST(UnsupportedType_Refused);
   MITK_TEST(UnknownParameter_Refused);
   MITK_TEST(ReadOnlyParameter_Refused);
@@ -135,6 +141,7 @@ class mitkMAPAlgorithmParameterHelperTestSuite : public mitk::TestFixture
   MITK_TEST(TransformParameters_ReadAndSet);
   MITK_TEST(GetParameterValues_ReadableSupportedParameters);
   MITK_TEST(GetParameterValues_LeavesOutValuesOutOfRange);
+  MITK_TEST(GetParameterValues_LeavesOutValuesTheAlgorithmCannotGive);
   MITK_TEST(StoredParameterValues_RoundTrip);
   MITK_TEST(SetStoredParameterValues_ReplacesTheStoredValues);
   CPPUNIT_TEST_SUITE_END();
@@ -260,6 +267,13 @@ public:
     m_Algorithm.m_Iterations = std::numeric_limits<unsigned int>::max();
     CPPUNIT_ASSERT_EQUAL(std::numeric_limits<unsigned int>::max(),
                          As<mitk::UIntProperty>(this->Get("Iterations"))->GetValue());
+  }
+
+  void GetParameterValue_GetterBreaksDeclaredType()
+  {
+    m_Algorithm.m_CountGetterBreaksType = true;
+
+    CPPUNIT_ASSERT_THROW(this->Get("Count"), mitk::MAPAlgorithmParameterException);
   }
 
   void UnsupportedType_Refused()
@@ -389,6 +403,16 @@ public:
       CPPUNIT_ASSERT(values.end() == values.find("Offset"));
       CPPUNIT_ASSERT(values.end() != values.find("Count"));
     }
+  }
+
+  void GetParameterValues_LeavesOutValuesTheAlgorithmCannotGive()
+  {
+    m_Algorithm.m_CountGetterBreaksType = true;
+    std::map<std::string, mitk::BaseProperty::Pointer> values;
+
+    CPPUNIT_ASSERT_NO_THROW(values = mitk::MAPAlgorithmParameterHelper::GetParameterValues(m_Algorithm));
+    CPPUNIT_ASSERT(values.end() == values.find("Count"));
+    CPPUNIT_ASSERT(values.end() != values.find("Flag"));
   }
 
   void StoredParameterValues_RoundTrip()

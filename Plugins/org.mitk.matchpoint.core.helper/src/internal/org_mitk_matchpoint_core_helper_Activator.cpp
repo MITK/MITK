@@ -23,6 +23,8 @@ found in the LICENSE file.
 
 #include <usModuleInitialization.h>
 
+#include <QCoreApplication>
+
 #if MITK_HAS_RESTAPI
 #include "QmitkRegistrationRestRoutes.h"
 
@@ -65,7 +67,7 @@ void org_mitk_matchpoint_core_helper_Activator::start(ctkPluginContext* context)
 
     manager->AddDescriptor(desc);
 
-    m_AlgorithmCatalog = std::make_unique<mitk::MAPAlgorithmCatalog>();
+    m_AlgorithmCatalog = std::make_shared<mitk::MAPAlgorithmCatalog>();
 
 #if MITK_HAS_RESTAPI
     // The REST server loads with the application's modules, before any plugin.
@@ -78,8 +80,18 @@ void org_mitk_matchpoint_core_helper_Activator::start(ctkPluginContext* context)
       try
       {
         m_EvaluationCleanup = std::make_shared<QmitkRegistrationEvaluationCleanup>();
+        m_RouteState = std::make_shared<QmitkRegistrationRouteState>();
+        m_RouteState->m_Catalog = m_AlgorithmCatalog;
 
-        for (const auto& route : CreateRegistrationRoutes(m_RestServer, m_EvaluationCleanup))
+        // After the event loop the GUI thread only waits: CTK stops the plugins on a worker thread, and stop()
+        // comes late. Work that ends in between must not hand its result to the GUI thread any more.
+        if (auto* application = QCoreApplication::instance(); nullptr != application)
+        {
+          QObject::connect(application, &QCoreApplication::aboutToQuit, this,
+            [state = m_RouteState]() { state->m_Stopped = true; }, Qt::DirectConnection);
+        }
+
+        for (const auto& route : CreateRegistrationRoutes(m_RestServer, m_EvaluationCleanup, m_RouteState))
           m_RestRoutes.push_back(m_RestServer->AddRoute(route));
       }
       catch (const mitk::Exception& e)
@@ -95,7 +107,9 @@ void org_mitk_matchpoint_core_helper_Activator::stop(ctkPluginContext* context)
     Q_UNUSED(context)
 
 #if MITK_HAS_RESTAPI
-    // The routes use the catalogue, so they go first.
+    if (m_RouteState != nullptr)
+      m_RouteState->m_Stopped = true;
+
     if (m_RestServer != nullptr)
     {
       for (const auto id : m_RestRoutes)
@@ -105,8 +119,10 @@ void org_mitk_matchpoint_core_helper_Activator::stop(ctkPluginContext* context)
     m_RestRoutes.clear();
     m_RestServer = nullptr;
 
-    // Detaches from the data storage here, unless a request that still runs holds the routes' share.
+    // Detaches from the data storage here, unless a request that still runs holds the routes' share. Requests
+    // and runs still in flight keep the catalogue alive through their share of the state.
     m_EvaluationCleanup.reset();
+    m_RouteState.reset();
 #endif
 
     m_AlgorithmCatalog.reset();

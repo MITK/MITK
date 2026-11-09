@@ -26,6 +26,7 @@ namespace mitk
 }
 
 class QmitkRegistrationEvaluationCleanup;
+struct QmitkRegistrationRouteState;
 
 class org_mitk_matchpoint_core_helper_Activator :
     public berry::AbstractUICTKPlugin
@@ -51,12 +52,13 @@ public:
 
 private:
 
-    std::unique_ptr<mitk::MAPAlgorithmCatalog> m_AlgorithmCatalog;
+    std::shared_ptr<mitk::MAPAlgorithmCatalog> m_AlgorithmCatalog;
 
     /** \brief The server that offers the plugin's REST endpoints, if there is one. */
     mitk::IRestServerService* m_RestServer = nullptr;
     std::vector<std::uint64_t> m_RestRoutes;
     std::shared_ptr<QmitkRegistrationEvaluationCleanup> m_EvaluationCleanup;
+    std::shared_ptr<QmitkRegistrationRouteState> m_RouteState;
 
     static ctkPluginContext* m_Context;
     static org_mitk_matchpoint_core_helper_Activator* m_Instance;

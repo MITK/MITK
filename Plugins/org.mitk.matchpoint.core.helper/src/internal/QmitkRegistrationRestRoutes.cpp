@@ -93,6 +93,8 @@ using mitk::RestRoute;
 
 namespace
 {
+  const std::string ClosingMessage = "The application is closing; the result is discarded.";
+
   const std::string AlgorithmsPath = "/registration/algorithms";
   const std::string RegistrationsPath = "/registration/registrations";
   const std::string MappingsPath = "/registration/mappings";
@@ -329,9 +331,8 @@ namespace
   class AlgorithmDetails
   {
   public:
-    nlohmann::json Get(const std::string& id, const std::string& path)
+    nlohmann::json Get(MAPAlgorithmCatalog& catalog, const std::string& id, const std::string& path)
     {
-      auto& catalog = MAPAlgorithmCatalog::GetInstance();
       const auto scanCount = catalog.GetScanCount();
       const auto entry = catalog.FindEntry(id);
 
@@ -775,13 +776,13 @@ namespace
   }
 
   /** Looks the algorithm up in the catalogue, which may scan the search locations first; hence not in the GUI thread. */
-  nlohmann::json DescribeAlgorithm(const std::optional<std::string>& uid)
+  nlohmann::json DescribeAlgorithm(MAPAlgorithmCatalog& catalog, const std::optional<std::string>& uid)
   {
     if (!uid.has_value())
       return nullptr;
 
     const auto text = mitk::MAPAlgorithmUIDText::Parse(*uid);
-    const auto entry = MAPAlgorithmCatalog::GetInstance().FindEntry(text.m_Id);
+    const auto entry = catalog.FindEntry(text.m_Id);
 
     return {
       { "id", text.m_Id },
@@ -797,10 +798,10 @@ namespace
     nlohmann::json m_Json;
     std::optional<std::string> m_AlgorithmUID;
 
-    nlohmann::json Complete() const
+    nlohmann::json Complete(MAPAlgorithmCatalog& catalog) const
     {
       auto json = m_Json;
-      json["algorithm"] = DescribeAlgorithm(m_AlgorithmUID);
+      json["algorithm"] = DescribeAlgorithm(catalog, m_AlgorithmUID);
       return json;
     }
   };
@@ -926,6 +927,7 @@ namespace
   struct RegistrationRun
   {
     mitk::IRestServerService* m_Server = nullptr;
+    std::shared_ptr<QmitkRegistrationRouteState> m_State;
     std::shared_ptr<RestJob> m_Job;
     mitk::DataStorage::Pointer m_Storage;
     /** \brief The data of the request, whose time step the job registers; the result is related to them. */
@@ -983,12 +985,19 @@ namespace
       return;
     }
 
-    // The run can outlive the algorithm catalogue: the application stops the plugins before it waits for the thread pool.
+    // The closing application waits for the thread pool without processing events, so the result cannot be
+    // handed to the GUI thread any more.
+    if (run.m_State->m_Stopped)
+    {
+      restJob.Fail(ClosingMessage);
+      return;
+    }
+
     nlohmann::json algorithm;
     try
     {
       // The writer tags the registration with the algorithm UID only if the algorithm did not.
-      algorithm = DescribeAlgorithm(GetAlgorithmUID(*run.m_Result).value_or(run.m_AlgorithmUID));
+      algorithm = DescribeAlgorithm(*run.m_State->m_Catalog, GetAlgorithmUID(*run.m_Result).value_or(run.m_AlgorithmUID));
     }
     catch (const mitk::Exception& e)
     {
@@ -1432,6 +1441,7 @@ namespace
   struct MappingRun
   {
     mitk::IRestServerService* m_Server = nullptr;
+    std::shared_ptr<QmitkRegistrationRouteState> m_State;
     std::shared_ptr<RestJob> m_Job;
     mitk::DataStorage::Pointer m_Storage;
     mitk::BaseData::Pointer m_InputData;
@@ -1449,6 +1459,14 @@ namespace
   void FinishMapping(const MappingRun& mapping, mitk::BaseData::Pointer mappedData)
   {
     auto& restJob = *mapping.m_Job;
+
+    // As for runs: the closing application cannot take the result in the GUI thread any more.
+    if (mapping.m_State->m_Stopped)
+    {
+      restJob.Fail(ClosingMessage);
+      return;
+    }
+
     std::string error;
 
     mapping.m_Server->Dispatch([&]() {
@@ -2879,7 +2897,7 @@ void QmitkRegistrationEvaluationCleanup::OnNodeRemoved(const mitk::DataNode* nod
 }
 
 std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server,
-  std::shared_ptr<QmitkRegistrationEvaluationCleanup> evaluationCleanup)
+  std::shared_ptr<QmitkRegistrationEvaluationCleanup> evaluationCleanup, std::shared_ptr<QmitkRegistrationRouteState> state)
 {
   std::vector<RestRoute> routes;
 
@@ -2902,10 +2920,10 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "builds of an algorithm: remember algorithms by it and reach them through location, which is null for ids with a "
     "slash. build_tag is the one of the build in use. If no algorithm is found, meta.hint says where the user sets the "
     "search locations. Errors: 400 INVALID_REQUEST for an invalid query parameter.";
-  listAlgorithms.Handler = [](const RestRequest& request) {
+  listAlgorithms.Handler = [state](const RestRequest& request) {
     const auto filter = GetFilter(request);
     const auto page = mitk::RestPage::FromRequest(request);
-    auto& catalog = MAPAlgorithmCatalog::GetInstance();
+    auto& catalog = *state->m_Catalog;
     const auto entries = catalog.GetEntries();
 
     std::vector<nlohmann::json> matches;
@@ -2963,8 +2981,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "names. TransformParameters are raw ITK values (Euler3D: the rotations around x, y and z in radians, then the "
     "translation in mm). Algorithms built sealed expose no parameters. Errors: 404 ALGORITHM_NOT_FOUND, the catalogue "
     "has no algorithm with the id; 422 REGISTRATION_FAILED, the DLL cannot be loaded or gives no algorithm.";
-  getAlgorithm.Handler = [details](const RestRequest& request) {
-    return RestResponse::FromData(details->Get(request.PathParams.at("id"), request.Path));
+  getAlgorithm.Handler = [details, state](const RestRequest& request) {
+    return RestResponse::FromData(details->Get(*state->m_Catalog, request.PathParams.at("id"), request.Path));
   };
   routes.push_back(getAlgorithm);
 
@@ -3026,7 +3044,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "twice); 404 NODE_NOT_FOUND, NO_DATA, ALGORITHM_NOT_FOUND; 409 BUSY; 422 UNSUPPORTED_DATA (details.reason wrong_dimension or unsupported_type; also masks for an algorithm without masks), "
     "NO_DATA_AT_TIME_POINT, REGISTRATION_FAILED (the algorithm cannot be loaded); 503 DATASTORAGE_NOT_AVAILABLE. A "
     "failing algorithm ends the job as failed, with its message.";
-  runRegistration.Handler = [server](const RestRequest& request) {
+  runRegistration.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
 
     // A malformed wait is refused before any work starts; Respond() reads it again.
@@ -3059,9 +3077,10 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
 
     auto run = std::make_shared<RegistrationRun>();
     run->m_Server = server;
+    run->m_State = state;
     run->m_Storage = GetDataStorage(*server, path);
 
-    auto& catalog = MAPAlgorithmCatalog::GetInstance();
+    auto& catalog = *state->m_Catalog;
     const auto entry = catalog.FindEntry(body["algorithm"].get<std::string>());
 
     if (!entry.has_value())
@@ -3106,7 +3125,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "{total_count, returned_count, limit, offset, links}}, the fields as GET /api/v1/registration/registrations/{uid} "
     "gives them. " + nodeRefDescription + " Never generates a kernel. Errors: 400 INVALID_REQUEST; 404 NODE_NOT_FOUND for "
     "an unknown filter node; 503 DATASTORAGE_NOT_AVAILABLE.";
-  listRegistrations.Handler = [server](const RestRequest& request) {
+  listRegistrations.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
     const auto findFilterNode = [&](const std::string& name) {
       const auto uid = GetText(request, name);
@@ -3148,7 +3167,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     auto data = nlohmann::json::array();
 
     for (const auto& description : descriptions)
-      data.push_back(description.Complete());
+      data.push_back(description.Complete(*state->m_Catalog));
 
     return RestResponse::FromDataWithMeta(data, page.MakeMeta(request, totalCount));
   };
@@ -3169,7 +3188,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "property JSON of node properties, null if the registration stores none (made before MITK stored them, not computed "
     "by an algorithm, or its transform was PATCHed). tags: MatchPoint's registration tags. Errors: 404 NODE_NOT_FOUND, "
     "REGISTRATION_NOT_FOUND (the node holds no registration); 503 DATASTORAGE_NOT_AVAILABLE.";
-  getRegistration.Handler = [server](const RestRequest& request) {
+  getRegistration.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
     const auto& uid = request.PathParams.at("uid");
     const auto node = FindNode(*server, uid, path);
@@ -3180,7 +3199,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       return DescribeRegistration(node, *registration, ResolveRegistrationRelations(*registration, *storage), *server, true);
     });
 
-    return RestResponse::FromData(description.Complete());
+    return RestResponse::FromData(description.Complete(*state->m_Catalog));
   };
   routes.push_back(getRegistration);
 
@@ -3220,7 +3239,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "ambiguous or not recorded; details is its NodeRef); 422 NOT_A_REGISTRATION (base), UNSUPPORTED_DATA "
     "(details.reason not_rigid for a matrix that is no rotation, wrong_dimension for data or a base that is not 3D, "
     "unsupported_type); 503 DATASTORAGE_NOT_AVAILABLE.";
-  createManual.Handler = [server](const RestRequest& request) {
+  createManual.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
     const auto manualRequest = GetManualRequest(*server, request.GetJsonBody(), path);
     const auto storage = GetDataStorage(*server, path);
@@ -3230,7 +3249,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     });
 
     const auto location = "/api/v1" + RegistrationsPath + "/" + description.m_Json.at("uid").get<std::string>();
-    return RestResponse::FromDataWithMeta(description.Complete(), { { "location", location } }, 201);
+    return RestResponse::FromDataWithMeta(description.Complete(*state->m_Catalog), { { "location", location } }, 201);
   };
   routes.push_back(createManual);
 
@@ -3266,7 +3285,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "or in a view; PATCH once it has ended); 422 UNSUPPORTED_DATA (details.reason not_matrix; not_rigid for "
     "rotation_deg, translation_mm or a center on an affine registration, which takes matrix; wrong_dimension for a "
     "registration that is not 3D); 503 DATASTORAGE_NOT_AVAILABLE.";
-  patchRegistration.Handler = [server](const RestRequest& request) {
+  patchRegistration.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
     const auto& uid = request.PathParams.at("uid");
     const auto body = request.GetJsonBody();
@@ -3330,7 +3349,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       return DescribeRegistration(node, *registration, ResolveRegistrationRelations(*registration, *storage), *server, true);
     });
 
-    return RestResponse::FromData(description.Complete());
+    return RestResponse::FromData(description.Complete(*state->m_Catalog));
   };
   routes.push_back(patchRegistration);
 
@@ -3349,7 +3368,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "REGISTRATION_NOT_FOUND; 409 KERNEL_NOT_AVAILABLE if the direction is missing, so that there is nothing to "
     "generate it from; 422 UNSUPPORTED_DATA (wrong_dimension) for a registration that is not 3D; 503 "
     "DATASTORAGE_NOT_AVAILABLE.";
-  precompute.Handler = [server](const RestRequest& request) {
+  precompute.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
 
     // A malformed wait is refused before any work starts; Respond() reads it again.
@@ -3372,6 +3391,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     {
       MAPRegistrationWrapper::Pointer m_Registration;
       std::optional<RegistrationDescription> m_Available;
+      std::string m_Description;
     };
 
     const auto target = mitk::CallInGuiThread(*server, [&]() {
@@ -3386,7 +3406,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       if (KernelStatus::Missing == status)
         ThrowKernelNotAvailable(uid, mappingDirection, status, path);
 
-      Target result{ registration, std::nullopt };
+      Target result{ registration, std::nullopt, "Precompute the " + direction + " mapping of '" + node->GetName() + "'" };
 
       if (KernelStatus::Available == status)
         result.m_Available = DescribeRegistration(node, *registration, ResolveRegistrationRelations(*registration, *storage), *server, true);
@@ -3394,19 +3414,19 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       return result;
     });
 
-    const auto description = "Precompute the " + direction + " mapping of '" + node->GetName() + "'";
+    const auto& description = target.m_Description;
 
     if (target.m_Available.has_value())
     {
       auto job = server->CreateJob(description);
-      job->Succeed({ { "registration", target.m_Available->Complete() } });
+      job->Succeed({ { "registration", target.m_Available->Complete(*state->m_Catalog) } });
       return RestJob::Respond(request, job);
     }
 
     auto task = std::make_shared<mitk::ProgressTask>(description);
     auto job = server->CreateJob(description, task->GetId());
 
-    QThreadPool::globalInstance()->start([server, job, task = std::move(task), registration = target.m_Registration, node, storage, direct]() {
+    QThreadPool::globalInstance()->start([server, state, job, task = std::move(task), registration = target.m_Registration, node, storage, direct]() {
       try
       {
         {
@@ -3421,11 +3441,18 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
 
         task->Finish();
 
+        // As for runs: the closing application cannot take the description in the GUI thread any more.
+        if (state->m_Stopped)
+        {
+          job->Fail(ClosingMessage);
+          return;
+        }
+
         const auto generated = mitk::CallInGuiThread(*server, [&]() {
           return DescribeRegistration(node, *registration, ResolveRegistrationRelations(*registration, *storage), *server, true);
         });
 
-        job->Succeed({ { "registration", generated.Complete() } });
+        job->Succeed({ { "registration", generated.Complete(*state->m_Catalog) } });
       }
       catch (const mitk::Exception& e)
       {
@@ -3536,7 +3563,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "NOT_A_REGISTRATION, UNSUPPORTED_DATA (details.reason unsupported_type, wrong_dimension for data or registrations "
     "that are not 3D, not_matrix for refining with a deformation field); 503 DATASTORAGE_NOT_AVAILABLE. A failing "
     "mapping ends the job as failed, with its message.";
-  mapData.Handler = [server](const RestRequest& request) {
+  mapData.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
 
     // A malformed wait is refused before any work starts; Respond() reads it again.
@@ -3545,6 +3572,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
 
     auto run = std::make_shared<MappingRun>();
     run->m_Server = server;
+    run->m_State = state;
     run->m_Storage = GetDataStorage(*server, path);
 
     return RestJob::Respond(request, mitk::CallInGuiThread(*server, [&]() { return PrepareMapping(mappingRequest, run, path); }));

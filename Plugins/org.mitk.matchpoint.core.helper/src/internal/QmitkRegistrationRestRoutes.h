@@ -17,14 +17,30 @@ found in the LICENSE file.
 #include <mitkRestRoute.h>
 #include <mitkWeakPointer.h>
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <vector>
 
 namespace mitk
 {
+  class MAPAlgorithmCatalog;
   struct IRestServerService;
 }
+
+/**
+ * \brief What the registration routes share with the plugin that offers them: the algorithm catalogue,
+ *        and whether the application is closing.
+ *
+ * Requests and runs still in flight hold a share, so the catalogue lives as long as they need it. Once
+ * m_Stopped is set, work that ends no longer hands its result to the GUI thread, which processes no events
+ * any more while the application closes; its job fails instead.
+ */
+struct QmitkRegistrationRouteState
+{
+  std::shared_ptr<mitk::MAPAlgorithmCatalog> m_Catalog;
+  std::atomic<bool> m_Stopped = false;
+};
 
 /**
  * \brief Removes the registration evaluations of a data storage whose registration, moving or target data is
@@ -60,8 +76,9 @@ private:
  *
  * \param server The server the routes are added to.
  * \param evaluationCleanup Watches the data storage the evaluation endpoints add evaluations to.
+ * \param state The catalogue the routes use and the flag that the application is closing.
  */
 std::vector<mitk::RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server,
-  std::shared_ptr<QmitkRegistrationEvaluationCleanup> evaluationCleanup);
+  std::shared_ptr<QmitkRegistrationEvaluationCleanup> evaluationCleanup, std::shared_ptr<QmitkRegistrationRouteState> state);
 
 #endif

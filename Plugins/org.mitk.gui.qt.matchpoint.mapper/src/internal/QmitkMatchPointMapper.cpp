@@ -492,9 +492,14 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
     pJob->m_InterpolatorType = mitk::DataMappingHelper::GetSelectableInterpolators().at(
       static_cast<std::size_t>(m_Controls->m_comboInterpolator->currentIndex()));
 
+    // Decided now: a registration node removed while the job runs still did the mapping.
+    const bool relateRegistration = m_spSelectedRegNode.IsNotNull();
+
     connect(pJob, SIGNAL(Error(QString)), this, SLOT(OnMapJobError(QString)));
-    connect(pJob, SIGNAL(MapResultIsAvailable(mitk::BaseData::Pointer, const QmitkMappingJob*)), this,
-        SLOT(OnMapResultIsAvailable(mitk::BaseData::Pointer, const QmitkMappingJob*)),
+    connect(pJob, &QmitkMappingJob::MapResultIsAvailable, this,
+        [this, relateRegistration](mitk::BaseData::Pointer spMappedData, const QmitkMappingJob* job) {
+          this->OnMapResultIsAvailable(spMappedData, job, relateRegistration);
+        },
         Qt::BlockingQueuedConnection);
     connect(pJob, SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnMappingInfo(QString)));
 
@@ -513,14 +518,14 @@ void QmitkMatchPointMapper::OnMapJobError(QString err)
 }
 
 void QmitkMatchPointMapper::OnMapResultIsAvailable(mitk::BaseData::Pointer spMappedData,
-    const QmitkMappingJob* job)
+    const QmitkMappingJob* job, bool relateRegistration)
 {
     m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Mapped entity stored. Name: ") +
         QString::fromStdString(job->m_MappedName) + QStringLiteral("</font></b>"));
 
-    // Without a selected registration the job maps with an identity that is not in the data
-    // storage; the result then has no registration to relate to.
-    const auto* registration = this->GetDataStorage()->Exists(job->m_spRegNode)
+    // Without a selected registration the job maps with an identity; the result then has no
+    // registration to relate to.
+    const auto* registration = relateRegistration
       ? dynamic_cast<const mitk::MAPRegistrationWrapper*>(job->m_spRegNode->GetData())
       : nullptr;
 

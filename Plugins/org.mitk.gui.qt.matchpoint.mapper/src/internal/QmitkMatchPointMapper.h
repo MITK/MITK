@@ -69,7 +69,8 @@ protected slots:
     void OnRefineBtnPushed();
 
     void OnMapJobError(QString err);
-    void OnMapResultIsAvailable(mitk::BaseData::Pointer spMappedData, const QmitkMappingJob* job);
+    /** \param relateRegistration Whether the job mapped with a selected registration, not an identity. */
+    void OnMapResultIsAvailable(mitk::BaseData::Pointer spMappedData, const QmitkMappingJob* job, bool relateRegistration);
     void OnMappingInfo(QString info);
 
     void OnRegNodeSelectionChanged(QList<mitk::DataNode::Pointer> nodes);

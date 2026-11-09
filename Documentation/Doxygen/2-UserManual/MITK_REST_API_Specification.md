@@ -155,7 +155,7 @@ An endpoint that starts a job answers with the job. It takes the query parameter
 
 | Field | Description |
 |-------|-------------|
-| `id` | The job's id. A job that runs as one progress task of the Workbench has the id of that task, written as decimal digits (`"17"`); `/api/v1/workbench/tasks` lists the task under the same number while it runs, and the user sees it as a progress notification. Other jobs have ids of the form `job_N`. Ids are not reused while the Workbench runs |
+| `id` | The job's id. Endpoints that say so in their description give their job the id of its progress task, written as decimal digits (`"17"`); `/api/v1/workbench/tasks` lists the task under the same number while it runs, and the user sees it as a progress notification. Other jobs have ids of the form `job_N`; take a job's id from the answer that started it. Ids are not reused while the Workbench runs |
 | `description` | What the job does, as the endpoint that started it names it |
 | `state` | `running`, `succeeded`, `failed` or `cancelled` |
 | `seconds` | Time since the job started, until it ended; tenths of a second |
@@ -169,13 +169,13 @@ An endpoint that starts a job answers with the job. It takes the query parameter
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api/v1/jobs` | The jobs that run and the latest ended ones, newest first: `{data: [job]}` |
+| `GET` | `/api/v1/jobs` | The running jobs and the ended ones still kept, most recently started first: `{data: [job]}` |
 | `GET` | `/api/v1/jobs/{id}` | One job, `{data: job}`, always with status 200. `wait` waits for it to end as above |
 | `DELETE` | `/api/v1/jobs/{id}` | Cancel a job; answers 200 with `{data: job}` |
 
 Cancelling ends the job as `cancelled` at once, while the work behind it may take a moment to stop; endpoints that run one piece of work at a time say how they treat work that is still stopping. If the work delivered its result while the cancel was on its way, the job stays `succeeded` and the answer holds the result: the `state` in the answer of the `DELETE` counts.
 
-The server keeps the 100 jobs that ended last; older ones are forgotten.
+Running jobs are always kept. Whenever a job is started and more than 100 jobs have ended, the server forgets the ended jobs that were started earliest, until 100 are left.
 
 **Error responses:**
 

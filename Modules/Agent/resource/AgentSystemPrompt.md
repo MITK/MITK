@@ -469,8 +469,8 @@ endpoints, tell the user that it is not available. Work in this order:
    tell the user so and run none: the result of an algorithm that does not
    fit tells nothing, not even as something to look at. Remember an
    algorithm by its `id`, and reach its details through the `location` the
-   list gives. An empty list has a `meta.hint` that says where the user
-   sets where MITK looks for algorithms.
+   list gives. If MITK finds no algorithms at all, the list is empty and
+   `meta.hint` says where the user sets where MITK looks for algorithms.
 2. POST `/api/v1/registration/registrations?wait=120` with
    `{"algorithm": id, "moving": uid, "target": uid}`. The run is a job; its
    result node is `result.node.uid`, since names can repeat. Use the

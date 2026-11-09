@@ -25,6 +25,7 @@ found in the LICENSE file.
 #include <mitkImageTimeSelector.h>
 #include <mitkLabelSetImage.h>
 #include <mitkLabelSetImageConverter.h>
+#include <mitkLexicalCast.h>
 #include <mitkLog.h>
 #include <mitkMAPAlgorithmCatalog.h>
 #include <mitkMAPAlgorithmHelper.h>
@@ -71,7 +72,6 @@ found in the LICENSE file.
 #include <charconv>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <iomanip>
 #include <limits>
 #include <map>
@@ -2198,7 +2198,7 @@ namespace
     const auto shortest = [](float component) {
       std::array<char, 32> text;
       const auto end = std::to_chars(text.data(), text.data() + text.size(), component).ptr;
-      return std::strtod(std::string(text.data(), end).c_str(), nullptr);
+      return mitk::LexicalCast<double>(std::string(text.data(), end));
     };
 
     return { shortest(color[0]), shortest(color[1]), shortest(color[2]) };
@@ -2740,6 +2740,20 @@ namespace
     if (nullptr == Get3DRegistration(*registration))
       ThrowUnsupportedData("Only 3D registrations can be visualized.", "wrong_dimension", path);
 
+    const bool onlyHides = request.m_Visible.has_value() && !*request.m_Visible && !request.m_Style.has_value() &&
+      !request.m_Direction.has_value() && !request.m_GridFrequency.has_value() && !request.m_ShowStartGrid.has_value() &&
+      !request.m_StartGridColor.has_value() && !request.m_ColorStyle.has_value() && !request.m_UniformColor.has_value() &&
+      !request.m_MagnitudeColors.has_value() && !request.m_InterpolateColors.has_value() &&
+      !request.m_FieldOfViewReference.has_value() && !request.m_FieldOfView.has_value();
+
+    // Hiding needs no settings: a node without them is not drawn either, having no grid geometry yet.
+    if (onlyHides)
+    {
+      node->SetVisibility(false);
+      mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+      return DescribeVisualization(node);
+    }
+
     const bool initialize = !mitk::HasRegVisProperties(node);
     mitk::RegVisSettings settings;
 
@@ -2918,8 +2932,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "computation_style, keywords}. The profile fields are lists of what the profile states, null if it states "
     "nothing; deterministic is true or null (not stated). id is namespace::name::version and stays the same across "
     "builds of an algorithm: remember algorithms by it and reach them through location, which is null for ids with a "
-    "slash. build_tag is the one of the build in use. If no algorithm is found, meta.hint says where the user sets the "
-    "search locations. Errors: 400 INVALID_REQUEST for an invalid query parameter.";
+    "slash. build_tag is the one of the build in use. If MITK finds no algorithm at all, whatever the filter, meta.hint "
+    "says where the user sets the search locations. Errors: 400 INVALID_REQUEST for an invalid query parameter.";
   listAlgorithms.Handler = [state](const RestRequest& request) {
     const auto filter = GetFilter(request);
     const auto page = mitk::RestPage::FromRequest(request);
@@ -3031,7 +3045,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "initialize center and translation by the image geometries, keeping the rotation, unless PreinitTransform is "
     "false; with false, the run starts exactly from TransformParameters, rotating around the world origin. One run at "
     "a time: 409 BUSY while a run is in progress, also one the user started in a view "
-    "or a cancelled one that is still stopping; wait, or ask the user. The job's id is the id of the run's progress task, which GET "
+    "or a cancelled one that is still stopping; wait, or ask the user. Right after a run ended, BUSY can still come for "
+    "a moment; retry then. The job's id is the id of the run's progress task, which GET "
     "/api/v1/workbench/tasks lists and the user sees as a card. progress is the share of resolution levels times "
     "iterations done, null if the algorithm tells no maximum; message names level and iteration. A run of a stoppable "
     "algorithm is cancellable, with DELETE /api/v1/jobs/{id} or by the user on the card; a cancelled run stores nothing. "
@@ -3049,6 +3064,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
 
     // A malformed wait is refused before any work starts; Respond() reads it again.
     RestJob::GetWait(request);
+    const auto storage = GetDataStorage(*server, path);
     const auto body = request.GetJsonBody();
 
     if (!body.is_object())
@@ -3078,7 +3094,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     auto run = std::make_shared<RegistrationRun>();
     run->m_Server = server;
     run->m_State = state;
-    run->m_Storage = GetDataStorage(*server, path);
+    run->m_Storage = storage;
 
     auto& catalog = *state->m_Catalog;
     const auto entry = catalog.FindEntry(body["algorithm"].get<std::string>());
@@ -3127,6 +3143,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "an unknown filter node; 503 DATASTORAGE_NOT_AVAILABLE.";
   listRegistrations.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
+    const auto storage = GetDataStorage(*server, path);
     const auto findFilterNode = [&](const std::string& name) {
       const auto uid = GetText(request, name);
       return uid.has_value() ? FindNode(*server, *uid, path) : mitk::DataNode::Pointer();
@@ -3136,7 +3153,6 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     const auto target = findFilterNode("target");
     const auto involving = findFilterNode("involving");
     const auto page = mitk::RestPage::FromRequest(request);
-    const auto storage = GetDataStorage(*server, path);
 
     std::size_t totalCount = 0;
     const auto descriptions = mitk::CallInGuiThread(*server, [&]() {
@@ -3190,9 +3206,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "REGISTRATION_NOT_FOUND (the node holds no registration); 503 DATASTORAGE_NOT_AVAILABLE.";
   getRegistration.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
+    const auto storage = GetDataStorage(*server, path);
     const auto& uid = request.PathParams.at("uid");
     const auto node = FindNode(*server, uid, path);
-    const auto storage = GetDataStorage(*server, path);
 
     const auto description = mitk::CallInGuiThread(*server, [&]() {
       const auto* registration = GetRegistration(node, uid, path);
@@ -3241,8 +3257,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "unsupported_type); 503 DATASTORAGE_NOT_AVAILABLE.";
   createManual.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
-    const auto manualRequest = GetManualRequest(*server, request.GetJsonBody(), path);
     const auto storage = GetDataStorage(*server, path);
+    const auto manualRequest = GetManualRequest(*server, request.GetJsonBody(), path);
 
     const auto description = mitk::CallInGuiThread(*server, [&]() {
       return CreateManualRegistration(manualRequest, *server, *storage, path);
@@ -3287,6 +3303,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "registration that is not 3D); 503 DATASTORAGE_NOT_AVAILABLE.";
   patchRegistration.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
+    const auto storage = GetDataStorage(*server, path);
     const auto& uid = request.PathParams.at("uid");
     const auto body = request.GetJsonBody();
 
@@ -3332,7 +3349,6 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       ThrowValidationErrors(errors, path);
 
     const auto node = FindNode(*server, uid, path);
-    const auto storage = GetDataStorage(*server, path);
 
     const auto description = mitk::CallInGuiThread(*server, [&]() {
       auto* registration = GetRegistration(node, uid, path);
@@ -3373,6 +3389,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
 
     // A malformed wait is refused before any work starts; Respond() reads it again.
     RestJob::GetWait(request);
+    const auto storage = GetDataStorage(*server, path);
     const auto& uid = request.PathParams.at("uid");
     const auto body = request.GetJsonBody();
 
@@ -3385,7 +3402,6 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
 
     const bool direct = "direct" == direction;
     const auto node = FindNode(*server, uid, path);
-    const auto storage = GetDataStorage(*server, path);
 
     struct Target
     {
@@ -3484,8 +3500,10 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "like outside a limited deformation field. PUT /api/v1/rendering/selected-position shows a mapped point. Never "
     "generates a kernel: a lazy direction answers 409 KERNEL_NOT_AVAILABLE with details {direction, status, precompute}, "
     "precompute being the endpoint that generates the direction (null if the direction is missing). Errors: 400 "
-    "INVALID_REQUEST; 404 NODE_NOT_FOUND, REGISTRATION_NOT_FOUND (the node holds no registration); 409 "
-    "KERNEL_NOT_AVAILABLE; 422 UNSUPPORTED_DATA (wrong_dimension) for a registration that is not 3D.";
+    "INVALID_REQUEST; 404 NODE_NOT_FOUND, REGISTRATION_NOT_FOUND (the node holds no registration), "
+    "RENDER_WINDOW_NOT_FOUND (pixels of an unknown window); 409 KERNEL_NOT_AVAILABLE; 422 UNSUPPORTED_DATA "
+    "(wrong_dimension) for a registration that is not 3D; 503 RENDER_WINDOW_NOT_AVAILABLE (pixels while the window "
+    "does not exist).";
   mapPoints.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
     const auto& uid = request.PathParams.at("uid");
@@ -3568,12 +3586,13 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
 
     // A malformed wait is refused before any work starts; Respond() reads it again.
     RestJob::GetWait(request);
+    const auto storage = GetDataStorage(*server, path);
     const auto mappingRequest = GetMappingRequest(*server, request.GetJsonBody(), path);
 
     auto run = std::make_shared<MappingRun>();
     run->m_Server = server;
     run->m_State = state;
-    run->m_Storage = GetDataStorage(*server, path);
+    run->m_Storage = storage;
 
     return RestJob::Respond(request, mitk::CallInGuiThread(*server, [&]() { return PrepareMapping(mappingRequest, run, path); }));
   };
@@ -3599,8 +3618,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "DATASTORAGE_NOT_AVAILABLE.";
   getRelations.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
-    const auto node = FindNode(*server, request.PathParams.at("uid"), path);
     const auto storage = GetDataStorage(*server, path);
+    const auto node = FindNode(*server, request.PathParams.at("uid"), path);
 
     const auto data = mitk::CallInGuiThread(*server, [&]() {
       return nlohmann::json{ { "node", DescribeNode(node, *server) }, { "relations", DescribeRelations(node, *storage, *server) } };
@@ -3647,8 +3666,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "wrong_dimension for a registration that is not 3D); 503 DATASTORAGE_NOT_AVAILABLE.";
   createEvaluation.Handler = [server, evaluationCleanup](const RestRequest& request) {
     const auto& path = request.Path;
-    const auto evaluationRequest = GetEvaluationRequest(*server, request.GetJsonBody(), path);
     const auto storage = GetDataStorage(*server, path);
+    const auto evaluationRequest = GetEvaluationRequest(*server, request.GetJsonBody(), path);
 
     const auto selectedPosition = evaluationRequest.m_Settings.m_WipePosition.has_value()
       ? std::optional<mitk::Point3D>()
@@ -3675,10 +3694,10 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "DATASTORAGE_NOT_AVAILABLE.";
   listEvaluations.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
+    const auto storage = GetDataStorage(*server, path);
     const auto registrationUid = GetText(request, "registration");
     const auto registrationNode = registrationUid.has_value() ? FindNode(*server, *registrationUid, path) : mitk::DataNode::Pointer();
     const auto page = mitk::RestPage::FromRequest(request);
-    const auto storage = GetDataStorage(*server, path);
 
     std::size_t totalCount = 0;
     const auto data = mitk::CallInGuiThread(*server, [&]() {
@@ -3717,9 +3736,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "404 NODE_NOT_FOUND, EVALUATION_NOT_FOUND (the node holds no evaluation); 503 DATASTORAGE_NOT_AVAILABLE.";
   getEvaluation.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
+    const auto storage = GetDataStorage(*server, path);
     const auto& uid = request.PathParams.at("uid");
     const auto node = FindNode(*server, uid, path);
-    const auto storage = GetDataStorage(*server, path);
 
     const auto data = mitk::CallInGuiThread(*server, [&]() {
       return DescribeEvaluation(node, *GetEvaluation(node, uid, path), *storage, *server);
@@ -3741,6 +3760,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "EVALUATION_NOT_FOUND (the node holds no evaluation); 503 DATASTORAGE_NOT_AVAILABLE.";
   patchEvaluation.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
+    const auto storage = GetDataStorage(*server, path);
     const auto& uid = request.PathParams.at("uid");
     const auto body = request.GetJsonBody();
 
@@ -3761,7 +3781,6 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       ThrowValidationErrors(errors, path);
 
     const auto node = FindNode(*server, uid, path);
-    const auto storage = GetDataStorage(*server, path);
 
     const auto data = mitk::CallInGuiThread(*server, [&]() {
       const auto* evaluation = GetEvaluation(node, uid, path);
@@ -3797,7 +3816,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   getVisualization.Description =
     "Path parameter: the uid of a registration node. Has no side effects. Returns {data: visualization}. " +
     visualizationDescription + " Errors: 404 NODE_NOT_FOUND, REGISTRATION_NOT_FOUND (the node holds no "
-    "registration); 503 DATASTORAGE_NOT_AVAILABLE.";
+    "registration).";
   getVisualization.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
     const auto& uid = request.PathParams.at("uid");
@@ -3827,6 +3846,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "changes. Magnitude colours make deformable registrations plausible at a glance. Drawing reads the registration's "
     "direct or inverse direction: while the node is visible after the PATCH, a lazy one answers 409 "
     "KERNEL_NOT_AVAILABLE, whose details.precompute names the endpoint that generates it; hiding is always possible. "
+    "A PATCH that only hides, {visible: false}, changes no settings, also before the first initialization. "
     "The drawing follows changes of the registration, like a PATCH of its transform, at once. Returns {data: "
     "visualization}. " + visualizationDescription + " Errors: 400 INVALID_REQUEST (malformed body; with "
     "validation_errors [{field, message}] for invalid values, like a degenerate fov or one of more than 1000000 grid "
@@ -3836,13 +3856,13 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "UNSUPPORTED_DATA (wrong_dimension) for a registration that is not 3D; 503 DATASTORAGE_NOT_AVAILABLE.";
   patchVisualization.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
+    const auto storage = GetDataStorage(*server, path);
     const auto& uid = request.PathParams.at("uid");
     const auto visualizationRequest = GetVisualizationRequest(request.GetJsonBody(), path);
     const auto node = FindNode(*server, uid, path);
     const auto fovReference = visualizationRequest.m_FieldOfViewReference.has_value()
       ? FindNode(*server, *visualizationRequest.m_FieldOfViewReference, path)
       : mitk::DataNode::Pointer();
-    const auto storage = GetDataStorage(*server, path);
 
     const auto data = mitk::CallInGuiThread(*server, [&]() {
       return PatchVisualization(node, uid, visualizationRequest, fovReference, *storage, *server, path);

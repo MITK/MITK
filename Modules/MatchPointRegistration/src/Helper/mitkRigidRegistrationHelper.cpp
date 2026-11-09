@@ -74,7 +74,30 @@ namespace
     return kernel;
   }
 
-  /** Sets concrete kernels of the transform and of its inverse; throws before changing anything if the transform cannot be inverted. */
+  bool IsFinite(const MatrixOffsetTransformType& transform)
+  {
+    const auto& matrix = transform.GetMatrix();
+    const auto& offset = transform.GetOffset();
+
+    for (unsigned int row = 0; row < 3; ++row)
+    {
+      if (!std::isfinite(offset[row]))
+        return false;
+
+      for (unsigned int column = 0; column < 3; ++column)
+      {
+        if (!std::isfinite(matrix[row][column]))
+          return false;
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * Sets concrete kernels of the transform and of its inverse; throws before changing anything if
+   * the transform cannot be inverted or it or its inverse is not finite.
+   */
   template <typename TTransform>
   void SetKernels(RegistrationType& registration, TTransform* directTransform)
   {
@@ -82,6 +105,13 @@ namespace
 
     if (!directTransform->GetInverse(inverseTransform))
       mitkThrow() << "The transform cannot be inverted: its matrix is singular.";
+
+    // A matrix with a determinant close to 0 inverts, but its inverse can exceed the range of double.
+    if (!IsFinite(*directTransform) || !IsFinite(*inverseTransform))
+    {
+      mitkThrowException(mitk::NonFiniteTransformException)
+        << "The transform or its inverse has a value that is not finite.";
+    }
 
     ::map::core::RegistrationManipulator<RegistrationType> manipulator(&registration);
     manipulator.setDirectMapping(CreateKernel(directTransform));

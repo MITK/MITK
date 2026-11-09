@@ -63,6 +63,7 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(MatrixRegistration_SineJustAboveOneStaysFinite);
   MITK_TEST(MatrixRegistration_Affine);
   MITK_TEST(MatrixRegistration_SingularRefused);
+  MITK_TEST(GenerateMatrixRegistration_NonFiniteInverse_Throws);
   MITK_TEST(ReplaceableTransform_MatrixRegistration);
   MITK_TEST(ReplaceableTransform_NotForFields);
   MITK_TEST(ReplaceTransform_KeepsIdentityChangesAlgorithm);
@@ -706,6 +707,27 @@ public:
 
     CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::GenerateMatrixRegistration(matrix, MakeVector(0.0, 0.0, 0.0),
       ToMitkPoint(MakePoint(0.0, 0.0, 0.0))), mitk::Exception);
+  }
+
+  void GenerateMatrixRegistration_NonFiniteInverse_Throws()
+  {
+    // The determinant is not zero, but the inverse overflows: 1 / 1e-310 exceeds the double range.
+    MatrixType matrix;
+    matrix.SetIdentity();
+    matrix[0][0] = 1e-310;
+    const auto offset = MakeVector(1.0, -2.0, 3.0);
+    const auto center = ToMitkPoint(MakePoint(4.0, 5.0, 6.0));
+
+    CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::GenerateMatrixRegistration(matrix, offset, center),
+      mitk::NonFiniteTransformException);
+
+    const auto before = CurrentParameters();
+    auto wrapper = mitk::MAPRegistrationWrapper::New(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before));
+
+    CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::ReplaceTransform(*wrapper, matrix, offset, center, "an external tool"),
+      mitk::NonFiniteTransformException);
+    AssertMapsAlike(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before), Get3DRegistration(wrapper));
+    CPPUNIT_ASSERT(wrapper->GetConstProperty(mitk::Prop_RegAlgUsed).IsNull());
   }
 
   void ReplaceableTransform_MatrixRegistration()

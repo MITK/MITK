@@ -101,6 +101,16 @@ namespace mitk
   };
 
   /**
+   * \brief Thrown for a transform whose matrix or offset, or whose inverse's matrix or offset, has a
+   *        value that is not finite, so that it cannot be stored as registration kernels.
+   */
+  class MITKMATCHPOINTREGISTRATION_EXPORT NonFiniteTransformException : public Exception
+  {
+  public:
+    mitkExceptionClassMacro(NonFiniteTransformException, Exception);
+  };
+
+  /**
    * \brief Creates rigid and matrix registrations from parameters, decomposes matrix kernels into
    *        them, and replaces the transform of a registration in place.
    */
@@ -110,7 +120,7 @@ namespace mitk
     using KernelBaseType = ::map::core::RegistrationKernelBase<3, 3>;
     using MatrixType = MatrixKernelDecomposition::MatrixType;
 
-    /** \brief Tolerance of the rigidity check of a matrix, element-wise on R^T R - I and on det(R) - 1. */
+    /** \brief Tolerance of the rigidity check of a matrix M, element-wise on M M^T - I and on det(M) - 1. */
     constexpr double RigidityTolerance = 1e-6;
 
     /** \brief Whether the matrix is a rotation: orthonormal with determinant +1, within RigidityTolerance. */
@@ -184,6 +194,8 @@ namespace mitk
      * \param[in] baseRegistration Optional registration the result builds on: the result is the base
      *            followed by the transform, so the transform acts in the base's target space.
      * \return The registration.
+     * \throw NonFiniteTransformException if the transform or its inverse has a value that is not
+     *        finite, e.g. the inverse of a matrix with a determinant close to 0.
      * \throw mitk::Exception if the matrix cannot be inverted.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT RegistrationType::Pointer GenerateMatrixRegistration(
@@ -231,6 +243,7 @@ namespace mitk
      * offset and center.
      *
      * \throw RegistrationInUseException if running work reads the kernels: the use lock is held.
+     * \throw NonFiniteTransformException as GenerateMatrixRegistration(); the registration is not changed then.
      * \throw mitk::Exception if the wrapper holds no 3D registration, or the matrix cannot be inverted.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT void ReplaceTransform(MAPRegistrationWrapper& registration,

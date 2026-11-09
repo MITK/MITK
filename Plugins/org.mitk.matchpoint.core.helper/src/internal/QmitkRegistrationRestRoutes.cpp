@@ -416,6 +416,15 @@ namespace
     errors.push_back({ { "field", field }, { "message", message } });
   }
 
+  /** \param field How the request names the matrix or transform, for the validation error. */
+  [[noreturn]] void ThrowNonFiniteTransform(const std::string& field, const std::string& path)
+  {
+    nlohmann::json errors = nlohmann::json::array();
+    AddValidationError(errors, field, "Gives a transform or an inverse with values that are not finite; "
+      "the determinant of the matrix is too close to 0.");
+    ThrowValidationErrors(errors, path);
+  }
+
   /** \param reason details.reason, if the error has one. */
   [[noreturn]] void ThrowUnsupportedData(const std::string& detail, const std::string& reason, const std::string& path)
   {
@@ -1968,7 +1977,14 @@ namespace
 
     if (transform.m_Matrix.has_value())
     {
-      generated = mitk::RigidRegistrationHelper::GenerateMatrixRegistration(*transform.m_Matrix, transform.m_Offset, center, base);
+      try
+      {
+        generated = mitk::RigidRegistrationHelper::GenerateMatrixRegistration(*transform.m_Matrix, transform.m_Offset, center, base);
+      }
+      catch (const mitk::NonFiniteTransformException&)
+      {
+        ThrowNonFiniteTransform("matrix", path);
+      }
     }
     else
     {
@@ -2047,6 +2063,10 @@ namespace
     {
       Throw("REGISTRATION_IN_USE", "Conflict", "A mapping or precompute job reads the registration \"" + name + "\", started "
         "through REST or in a view. PATCH its transform once the job has ended.", 409, path);
+    }
+    catch (const mitk::NonFiniteTransformException&)
+    {
+      ThrowNonFiniteTransform(transform.m_Matrix.has_value() ? "transform.matrix" : "transform", path);
     }
   }
 

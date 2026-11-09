@@ -1187,3 +1187,48 @@ bool mitk::IsSubGeometry(const mitk::BaseGeometry& testGeo,
 {
   return IsSubGeometry(testGeo, referenceGeo, eps, eps, verbose);
 }
+
+namespace
+{
+  bool HasStepVectorsAndCornerPointsOf(const mitk::BaseGeometry& geometry,
+    const mitk::BaseGeometry& reference,
+    mitk::ScalarType eps)
+  {
+    for (unsigned int axis = 0; axis < 3; ++axis)
+    {
+      const auto step = reference.GetMatrixColumn(axis);
+      bool found = false;
+
+      for (unsigned int candidateAxis = 0; candidateAxis < 3 && !found; ++candidateAxis)
+      {
+        const auto candidate = geometry.GetMatrixColumn(candidateAxis);
+        found = mitk::Equal(step, candidate, eps) || mitk::Equal(step, -candidate, eps);
+      }
+
+      if (!found)
+        return false;
+    }
+
+    for (int corner = 0; corner < 8; ++corner)
+    {
+      const auto point = reference.GetCornerPoint(corner);
+      bool found = false;
+
+      for (int candidateCorner = 0; candidateCorner < 8 && !found; ++candidateCorner)
+        found = mitk::Equal(point, geometry.GetCornerPoint(candidateCorner), eps);
+
+      if (!found)
+        return false;
+    }
+
+    return true;
+  }
+}
+
+bool mitk::IsSameVoxelGrid(const mitk::BaseGeometry& leftHandSide,
+  const mitk::BaseGeometry& rightHandSide,
+  ScalarType eps)
+{
+  return HasStepVectorsAndCornerPointsOf(leftHandSide, rightHandSide, eps)
+    && HasStepVectorsAndCornerPointsOf(rightHandSide, leftHandSide, eps);
+}

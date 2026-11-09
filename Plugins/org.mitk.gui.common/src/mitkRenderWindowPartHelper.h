@@ -28,19 +28,14 @@ namespace mitk
     /**
      * \brief Test if the render windows of the given part are aligned with the given geometry.
      *
-     * The test applies to parts with coupled render windows only, which share a single
-     * world geometry. That world geometry counts as aligned if its bounding box equals
-     * the bounding box of the given geometry (within a small epsilon).
+     * The test applies to parts with coupled render windows only, which share the world
+     * geometry they were initialized with. That world geometry counts as aligned if it is
+     * on the voxel grid of the given geometry (see IsSameVoxelGrid).
      *
      * The function returns true whenever there is nothing to check: no part, no geometry,
      * a part with decoupled render windows (each renderer tracks its own alignment, see
      * BaseRenderer::GetReferenceGeometryAligned), no 3D render window, or no world
-     * geometry yet.
-     *
-     * \note The bounding boxes are compared in index coordinates, so geometries with the
-     *       same extents in voxels but a different origin, spacing, or orientation still
-     *       count as aligned. A stricter comparison of the index-to-world transforms
-     *       is not done yet.
+     * geometry for the selected time step.
      *
      * \note The test is anchored to the world geometry the render windows slice, not to the
      *       orientation of the individual planes. Rotating the planes with the crosshair or

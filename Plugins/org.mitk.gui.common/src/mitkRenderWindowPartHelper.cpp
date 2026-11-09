@@ -15,6 +15,8 @@ found in the LICENSE file.
 #include "mitkIRenderWindowPart.h"
 
 #include <mitkBaseGeometry.h>
+#include <mitkNodePredicateGeometry.h>
+#include <mitkRenderingManager.h>
 #include <mitkSliceNavigationController.h>
 
 #include <QmitkRenderWindow.h>
@@ -24,17 +26,26 @@ bool mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(const I
   if (nullptr == renderWindowPart || nullptr == geometry || !renderWindowPart->HasCoupledRenderWindows())
     return true;
 
-  // Coupled render windows share one world geometry. The 3D window exposes it
-  // without the axis permutation the 2D windows apply for their view direction.
   auto* renderWindow = renderWindowPart->GetQmitkRenderWindow("3d");
 
   if (nullptr == renderWindow)
     return true;
 
-  const BaseGeometry* renderWindowGeometry = renderWindow->GetSliceNavigationController()->GetCurrentGeometry3D();
+  // Coupled render windows share the geometry they were initialized with. The world
+  // geometry the 3D window creates from it is not comparable: unless that input is
+  // already a SlicedGeometry3D, SlicedGeometry3D::InitializePlanes rebuilds it with its
+  // bounding box starting at the center of the first slice.
+  const auto* inputTimeGeometry = renderWindow->GetSliceNavigationController()->GetInputWorldTimeGeometry();
 
-  if (nullptr == renderWindowGeometry)
+  if (nullptr == inputTimeGeometry)
     return true;
 
-  return Equal(*geometry->GetBoundingBox(), *renderWindowGeometry->GetBoundingBox(), eps, false);
+  const auto timeStep = RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimeStep();
+
+  if (!inputTimeGeometry->IsValidTimeStep(timeStep))
+    return true;
+
+  const auto renderWindowGeometry = inputTimeGeometry->GetGeometryForTimeStep(timeStep);
+
+  return IsSameVoxelGrid(*geometry, *renderWindowGeometry, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION);
 }

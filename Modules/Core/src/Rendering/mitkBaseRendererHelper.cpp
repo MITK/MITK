@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include <mitkBaseRendererHelper.h>
 
+#include <mitkNodePredicateGeometry.h>
 #include <mitkSlicedGeometry3D.h>
 
 bool mitk::BaseRendererHelper::IsRendererGeometryAlignedWithGeometry(BaseRenderer* renderer, const TimeGeometry* timeGeometry)
@@ -60,5 +61,5 @@ bool mitk::BaseRendererHelper::IsRendererGeometryAlignedWithGeometry(BaseRendere
   auto orientedGeometry = SlicedGeometry3D::New();
   orientedGeometry->InitializePlanes(referenceGeometry, viewDirection, top, frontside, rotated);
 
-  return Equal(*orientedGeometry->GetBoundingBox(), *renderWindowGeometry->GetBoundingBox(), eps, true);
+  return IsSameVoxelGrid(*orientedGeometry, *renderWindowGeometry, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION);
 }

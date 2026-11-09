@@ -19,6 +19,8 @@ found in the LICENSE file.
 #include <mitkCommon.h>
 #include <mitkOperationActor.h>
 
+#include <array>
+
 #include <itkBoundingBox.h>
 #include <itkIndex.h>
 #include <itkQuaternionRigidTransform.h>
@@ -140,6 +142,14 @@ class mitkBaseGeometryTestSuite : public mitk::TestFixture
   MITK_TEST(IsSubGeometry_Bounds_Oblique_NoneImage);
   MITK_TEST(IsSubGeometry_Grid_Oblique_Image);
   MITK_TEST(IsSubGeometry_Grid_Oblique_NoneImage);
+  // test IsSameVoxelGrid
+  MITK_TEST(IsSameVoxelGrid_CloneAndOriginal_ReturnsTrue);
+  MITK_TEST(IsSameVoxelGrid_ImageAndNoneImage_ReturnsTrue);
+  MITK_TEST(IsSameVoxelGrid_FlippedAxes_ReturnsTrue);
+  MITK_TEST(IsSameVoxelGrid_PermutedAxes_ReturnsTrue);
+  MITK_TEST(IsSameVoxelGrid_DifferentOrigin_ReturnsFalse);
+  MITK_TEST(IsSameVoxelGrid_DifferentSpacing_ReturnsFalse);
+  MITK_TEST(IsSameVoxelGrid_PermutedAxesWithOtherSpacing_ReturnsFalse);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -1681,6 +1691,161 @@ public:
 
       CPPUNIT_ASSERT(!mitk::IsSubGeometry(*wrongGeometry, *aDummyGeometryOblique, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION, true));
     }
+  }
+
+  /** Geometry whose index axis i advances by column i of steps and spans extents[i] voxels. */
+  static DummyTestClass::Pointer CreateGridGeometry(const mitk::Matrix3D& steps,
+    const mitk::Point3D& origin,
+    const std::array<mitk::ScalarType, 3>& extents,
+    bool isImage)
+  {
+    auto transform = mitk::AffineTransform3D::New();
+    transform->SetMatrix(steps);
+    transform->SetOffset(origin.GetVectorFromOrigin());
+
+    mitk::BaseGeometry::BoundsArrayType bounds;
+    bounds.Fill(0);
+    bounds[1] = extents[0];
+    bounds[3] = extents[1];
+    bounds[5] = extents[2];
+
+    auto geometry = DummyTestClass::New();
+    geometry->Initialize();
+    geometry->SetIndexToWorldTransform(transform);
+    geometry->SetBounds(bounds);
+    geometry->SetImageGeometry(isImage);
+    return geometry;
+  }
+
+  static mitk::Matrix3D CreateStepMatrix(const mitk::Vector3D& axis0, const mitk::Vector3D& axis1, const mitk::Vector3D& axis2)
+  {
+    mitk::Matrix3D steps;
+    for (unsigned int row = 0; row < 3; ++row)
+    {
+      steps[row][0] = axis0[row];
+      steps[row][1] = axis1[row];
+      steps[row][2] = axis2[row];
+    }
+    return steps;
+  }
+
+  static mitk::Matrix3D CreateDiagonalStepMatrix(mitk::ScalarType x, mitk::ScalarType y, mitk::ScalarType z)
+  {
+    mitk::Matrix3D steps;
+    steps.Fill(0);
+    steps[0][0] = x;
+    steps[1][1] = y;
+    steps[2][2] = z;
+    return steps;
+  }
+
+  static constexpr std::array<mitk::ScalarType, 3> GridExtents = { 10, 20, 5 };
+
+  /** Image geometry with spacing (1, 0.5, 3) and the center of its first voxel at (10, 20, 30). */
+  static DummyTestClass::Pointer CreateImageGeometry()
+  {
+    mitk::Point3D origin;
+    mitk::FillVector3D(origin, 10, 20, 30);
+    return CreateGridGeometry(CreateDiagonalStepMatrix(1, 0.5, 3), origin, GridExtents, true);
+  }
+
+  void IsSameVoxelGrid_CloneAndOriginal_ReturnsTrue()
+  {
+    auto geometry = CreateImageGeometry();
+    CPPUNIT_ASSERT(mitk::IsSameVoxelGrid(*geometry, *geometry->Clone(), mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+  }
+
+  void IsSameVoxelGrid_ImageAndNoneImage_ReturnsTrue()
+  {
+    auto imageGeometry = CreateImageGeometry();
+
+    // Corner-based origin, half a voxel before the center of the first voxel.
+    mitk::Point3D origin;
+    mitk::FillVector3D(origin, 9.5, 19.75, 28.5);
+    auto noneImageGeometry = CreateGridGeometry(CreateDiagonalStepMatrix(1, 0.5, 3), origin, GridExtents, false);
+
+    CPPUNIT_ASSERT(mitk::IsSameVoxelGrid(*imageGeometry, *noneImageGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+
+    noneImageGeometry->SetImageGeometry(true);
+    CPPUNIT_ASSERT(!mitk::IsSameVoxelGrid(*imageGeometry, *noneImageGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+  }
+
+  void IsSameVoxelGrid_FlippedAxes_ReturnsTrue()
+  {
+    auto imageGeometry = CreateImageGeometry();
+
+    // Same voxels, x and y index axes reversed: the first voxel is the one at the far x and y end.
+    mitk::Point3D origin;
+    mitk::FillVector3D(origin, 19, 29.5, 30);
+    auto flippedGeometry = CreateGridGeometry(CreateDiagonalStepMatrix(-1, -0.5, 3), origin, GridExtents, true);
+
+    CPPUNIT_ASSERT(mitk::IsSameVoxelGrid(*imageGeometry, *flippedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+  }
+
+  void IsSameVoxelGrid_PermutedAxes_ReturnsTrue()
+  {
+    auto imageGeometry = CreateImageGeometry();
+
+    mitk::Vector3D xStep, yStep, zStep;
+    mitk::FillVector3D(xStep, 1, 0, 0);
+    mitk::FillVector3D(yStep, 0, 0.5, 0);
+    mitk::FillVector3D(zStep, 0, 0, 3);
+
+    auto permutedGeometry = CreateGridGeometry(CreateStepMatrix(yStep, xStep, zStep),
+      imageGeometry->GetOrigin(), { GridExtents[1], GridExtents[0], GridExtents[2] }, true);
+
+    CPPUNIT_ASSERT(mitk::IsSameVoxelGrid(*imageGeometry, *permutedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+  }
+
+  void IsSameVoxelGrid_DifferentOrigin_ReturnsFalse()
+  {
+    auto imageGeometry = CreateImageGeometry();
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      auto origin = imageGeometry->GetOrigin();
+      origin[i] += 0.5 * mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION;
+      auto toleratedGeometry = imageGeometry->Clone();
+      toleratedGeometry->SetOrigin(origin);
+
+      CPPUNIT_ASSERT(mitk::IsSameVoxelGrid(*imageGeometry, *toleratedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+
+      origin = imageGeometry->GetOrigin();
+      origin[i] += 2 * mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION;
+      auto shiftedGeometry = imageGeometry->Clone();
+      shiftedGeometry->SetOrigin(origin);
+
+      CPPUNIT_ASSERT(!mitk::IsSameVoxelGrid(*imageGeometry, *shiftedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+    }
+  }
+
+  void IsSameVoxelGrid_DifferentSpacing_ReturnsFalse()
+  {
+    auto imageGeometry = CreateImageGeometry();
+
+    // Same voxel counts, only the z spacing differs.
+    auto otherGeometry = CreateGridGeometry(CreateDiagonalStepMatrix(1, 0.5, 2.75), imageGeometry->GetOrigin(), GridExtents, true);
+
+    CPPUNIT_ASSERT(!mitk::IsSameVoxelGrid(*imageGeometry, *otherGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+  }
+
+  void IsSameVoxelGrid_PermutedAxesWithOtherSpacing_ReturnsFalse()
+  {
+    // Both geometries span 100 x 100 x 20 mm with 100 x 50 x 20 voxels and share all corner
+    // points, but one has 100 voxels along x and the other 100 voxels along y.
+    mitk::Point3D origin;
+    mitk::FillVector3D(origin, 0, 0, 0);
+    const std::array<mitk::ScalarType, 3> extents = { 100, 50, 20 };
+
+    auto geometry = CreateGridGeometry(CreateDiagonalStepMatrix(1, 2, 1), origin, extents, false);
+
+    mitk::Vector3D xStep, yStep, zStep;
+    mitk::FillVector3D(xStep, 2, 0, 0);
+    mitk::FillVector3D(yStep, 0, 1, 0);
+    mitk::FillVector3D(zStep, 0, 0, 1);
+    auto permutedGeometry = CreateGridGeometry(CreateStepMatrix(yStep, xStep, zStep), origin, extents, false);
+
+    CPPUNIT_ASSERT(!mitk::IsSameVoxelGrid(*geometry, *permutedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
   }
 
 }; // end class mitkBaseGeometryTestSuite

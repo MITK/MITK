@@ -30,8 +30,8 @@ namespace mitk
      * To compare the two geometries, the 3D geometry of the given time geometry at
      * the renderer's time point (its time step clamped to the valid time steps) is
      * oriented according to the current view direction of the base renderer. If the
-     * bounding boxes of these two geometries are equal (within a small epsilon), the
-     * function returns true; otherwise false.
+     * two geometries are on the same voxel grid (see IsSameVoxelGrid), the function
+     * returns true; otherwise false.
      *
      * If the given time geometry is nullptr, the function returns true, since nullptr
      * implies that no requirements on the geometry exist.

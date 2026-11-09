@@ -3028,6 +3028,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "failing algorithm ends the job as failed, with its message.";
   runRegistration.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
+
+    // A malformed wait is refused before any work starts; Respond() reads it again.
+    RestJob::GetWait(request);
     const auto body = request.GetJsonBody();
 
     if (!body.is_object())
@@ -3348,6 +3351,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "DATASTORAGE_NOT_AVAILABLE.";
   precompute.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
+
+    // A malformed wait is refused before any work starts; Respond() reads it again.
+    RestJob::GetWait(request);
     const auto& uid = request.PathParams.at("uid");
     const auto body = request.GetJsonBody();
 
@@ -3532,6 +3538,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "mapping ends the job as failed, with its message.";
   mapData.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
+
+    // A malformed wait is refused before any work starts; Respond() reads it again.
+    RestJob::GetWait(request);
     const auto mappingRequest = GetMappingRequest(*server, request.GetJsonBody(), path);
 
     auto run = std::make_shared<MappingRun>();

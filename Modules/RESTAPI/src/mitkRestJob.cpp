@@ -258,7 +258,7 @@ void mitk::RestJob::SetMaxConcurrentWaits(int count)
   MaxConcurrentWaits = std::max(1, count);
 }
 
-mitk::RestResponse mitk::RestJob::Respond(const RestRequest& request, const std::shared_ptr<RestJob>& job)
+std::chrono::milliseconds mitk::RestJob::GetWait(const RestRequest& request)
 {
   double wait = 0.0;
 
@@ -272,14 +272,20 @@ mitk::RestResponse mitk::RestJob::Respond(const RestRequest& request, const std:
     wait = std::clamp(*seconds, 0.0, MaxWaitSeconds);
   }
 
+  return std::chrono::milliseconds(static_cast<long long>(wait * 1000.0));
+}
+
+mitk::RestResponse mitk::RestJob::Respond(const RestRequest& request, const std::shared_ptr<RestJob>& job)
+{
+  const auto wait = GetWait(request);
   bool ended = job->HasEnded();
 
-  if (!ended && wait > 0.0)
+  if (!ended && wait > std::chrono::milliseconds(0))
   {
     const WaitPlace place;
 
     if (place.IsTaken())
-      ended = job->WaitUntilEnded(std::chrono::milliseconds(static_cast<long long>(wait * 1000.0)), request.WaitInterruption.get());
+      ended = job->WaitUntilEnded(wait, request.WaitInterruption.get());
   }
 
   auto response = RestResponse::FromData(job->ToJson(), ended ? 200 : 202);

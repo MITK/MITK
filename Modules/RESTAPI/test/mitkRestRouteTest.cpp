@@ -266,6 +266,7 @@ class mitkRestRouteTestSuite : public mitk::TestFixture
   MITK_TEST(TokenWithoutFileAccessCannotLoadFiles);
   MITK_TEST(EndpointsListsBuiltInAndAddedRoutes);
   MITK_TEST(JobsCanBeAwaited);
+  MITK_TEST(WaitIsReadFromTheRequest);
   MITK_TEST(EndedJobsAreForgottenBeyondTheLimit);
   MITK_TEST(TokenSurvivesRestartOfTheServer);
   MITK_TEST(SecondStartKeepsTheRunningConfiguration);
@@ -713,6 +714,14 @@ public:
       // References are resolved, so each operation reads on its own.
       CPPUNIT_ASSERT(endpoint["description"].dump().find("$ref") == std::string::npos);
     }
+  }
+
+  void WaitIsReadFromTheRequest()
+  {
+    CPPUNIT_ASSERT(std::chrono::milliseconds(0) == mitk::RestJob::GetWait(MakeRequest("POST", "/work")));
+    CPPUNIT_ASSERT(std::chrono::milliseconds(5000) == mitk::RestJob::GetWait(MakeRequest("POST", "/work?wait=5")));
+    CPPUNIT_ASSERT(std::chrono::milliseconds(120000) == mitk::RestJob::GetWait(MakeRequest("POST", "/work?wait=500")));
+    CPPUNIT_ASSERT_THROW(mitk::RestJob::GetWait(MakeRequest("POST", "/work?wait=abc")), mitk::RestException);
   }
 
   void JobsCanBeAwaited()

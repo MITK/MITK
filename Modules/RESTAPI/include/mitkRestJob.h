@@ -151,16 +151,29 @@ namespace mitk
     nlohmann::json ToJson() const;
 
     /**
+     * \brief How long the query parameter "wait" of a request asks to wait for
+     *        a job: its seconds, at most 120; 0 without it.
+     *
+     * Endpoints that start a job call it before they start any work, so that
+     * a malformed value is refused before the job exists.
+     *
+     * \throw RestException with status 400 if wait is not a number.
+     */
+    static std::chrono::milliseconds GetWait(const RestRequest& request);
+
+    /**
      * \brief The answer of an endpoint that started a job.
      *
      * Waits up to the seconds that the query parameter "wait" of the request
-     * gives, at most 120. Then answers with the job: status 200 if it has
+     * gives (GetWait()). Then answers with the job: status 200 if it has
      * ended, 202 and its location if it still runs.
      *
      * Only so many requests wait at the same time (see
      * SetMaxConcurrentWaits()), as each one occupies a thread of the server.
      * A further request does not wait and answers as if its wait had run out,
      * as does one whose RestRequest::WaitInterruption is interrupted.
+     *
+     * \throw RestException with status 400 if wait is not a number.
      */
     static RestResponse Respond(const RestRequest& request, const std::shared_ptr<RestJob>& job);
 

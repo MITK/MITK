@@ -144,10 +144,10 @@ class mitkBaseGeometryTestSuite : public mitk::TestFixture
   MITK_TEST(IsSubGeometry_Grid_Oblique_NoneImage);
   // test IsSameVoxelGrid
   MITK_TEST(IsSameVoxelGrid_CloneAndOriginal_ReturnsTrue);
-  MITK_TEST(IsSameVoxelGrid_ImageAndNoneImage_ReturnsTrue);
+  MITK_TEST(IsSameVoxelGrid_ImageAndNoneImage_RespectsHalfVoxelOffset);
   MITK_TEST(IsSameVoxelGrid_FlippedAxes_ReturnsTrue);
   MITK_TEST(IsSameVoxelGrid_PermutedAxes_ReturnsTrue);
-  MITK_TEST(IsSameVoxelGrid_DifferentOrigin_ReturnsFalse);
+  MITK_TEST(IsSameVoxelGrid_OriginShift_RespectsTolerance);
   MITK_TEST(IsSameVoxelGrid_DifferentSpacing_ReturnsFalse);
   MITK_TEST(IsSameVoxelGrid_PermutedAxesWithOtherSpacing_ReturnsFalse);
 
@@ -1755,7 +1755,7 @@ public:
     CPPUNIT_ASSERT(mitk::IsSameVoxelGrid(*geometry, *geometry->Clone(), mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
   }
 
-  void IsSameVoxelGrid_ImageAndNoneImage_ReturnsTrue()
+  void IsSameVoxelGrid_ImageAndNoneImage_RespectsHalfVoxelOffset()
   {
     auto imageGeometry = CreateImageGeometry();
 
@@ -1797,7 +1797,7 @@ public:
     CPPUNIT_ASSERT(mitk::IsSameVoxelGrid(*imageGeometry, *permutedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
   }
 
-  void IsSameVoxelGrid_DifferentOrigin_ReturnsFalse()
+  void IsSameVoxelGrid_OriginShift_RespectsTolerance()
   {
     auto imageGeometry = CreateImageGeometry();
 

@@ -21,6 +21,7 @@ class mitkRestPaginationTestSuite : public mitk::TestFixture
   MITK_TEST(Defaults);
   MITK_TEST(LimitIsClamped);
   MITK_TEST(InvalidValuesAreRefused);
+  MITK_TEST(LeadingZerosAreIgnored);
   MITK_TEST(CountOfThePage);
   MITK_TEST(MetaWithLinks);
   MITK_TEST(MetaWithoutLinks);
@@ -55,8 +56,8 @@ public:
 
   void InvalidValuesAreRefused()
   {
-    for (const auto* target : { "/api/v1/things?limit=ten", "/api/v1/things?limit=", "/api/v1/things?offset=-1",
-                                "/api/v1/things?offset=1.5" })
+    for (const auto* target : { "/api/v1/things?limit=ten", "/api/v1/things?limit=", "/api/v1/things?limit=-5",
+                                "/api/v1/things?offset=-1", "/api/v1/things?offset=1.5" })
     {
       try
       {
@@ -68,6 +69,13 @@ public:
         CPPUNIT_ASSERT_EQUAL_MESSAGE(target, 400, e.GetError()["error"]["status"].get<int>());
       }
     }
+  }
+
+  void LeadingZerosAreIgnored()
+  {
+    CPPUNIT_ASSERT_EQUAL(std::size_t(5), mitk::RestPage::FromRequest(MakeRequest("/api/v1/things?limit=0000000005")).Limit);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(5), mitk::RestPage::FromRequest(MakeRequest("/api/v1/things?offset=0000000005")).Offset);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(999999999), mitk::RestPage::FromRequest(MakeRequest("/api/v1/things?offset=99999999999999999999")).Offset);
   }
 
   void CountOfThePage()

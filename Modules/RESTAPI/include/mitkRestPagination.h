@@ -41,9 +41,12 @@ namespace mitk
     /**
      * \brief The page a request asks for.
      *
-     * A limit outside 1 to MaxLimit is clamped, as the API's own collection endpoints do.
+     * A limit of 0 is raised to 1, and a limit above MaxLimit, however large, is lowered to
+     * MaxLimit. Unlike the API's own collection endpoints, which clamp negative values and
+     * ignore values they cannot parse, other values are refused.
      *
-     * \throw RestException with status 400 if limit or offset is no whole number, or offset is negative.
+     * \throw RestException with status 400 if limit or offset is not a whole number written in
+     *        digits only (so also if it is negative or empty).
      */
     static RestPage FromRequest(const RestRequest& request);
 
@@ -53,8 +56,10 @@ namespace mitk
     /**
      * \brief The meta object of a collection answer.
      *
-     * Holds total_count, returned_count, limit, offset and, if there are items before or after
-     * the page, links with prev and next: the request's path and query with another offset.
+     * Holds total_count, returned_count, limit, offset and links with prev and next, if any:
+     * the request's path and query with another offset. next is there if there are items after
+     * the page; prev is there if offset is above 0 and points to offset - limit, at least 0, as
+     * in the API's own collection endpoints.
      */
     nlohmann::json MakeMeta(const RestRequest& request, std::size_t totalCount) const;
   };

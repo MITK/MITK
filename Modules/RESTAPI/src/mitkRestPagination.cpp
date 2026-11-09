@@ -21,6 +21,7 @@ found in the LICENSE file.
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 
 namespace
 {
@@ -37,9 +38,11 @@ namespace
         name + " must be a whole number that is not negative, not \"" + *text + "\".", request.Path));
     }
 
-    // Saturates instead of overflowing; no collection comes near this size.
+    // Saturates instead of overflowing, below what a JSON number holds exactly; no collection comes near this size.
     constexpr std::size_t Saturated = 999999999;
-    return text->size() > 9 ? Saturated : static_cast<std::size_t>(std::stoul(*text));
+    std::size_t value = 0;
+    const auto result = std::from_chars(text->data(), text->data() + text->size(), value);
+    return std::errc::result_out_of_range == result.ec ? Saturated : std::min(value, Saturated);
   }
 
   std::string EncodePath(const std::string& path)

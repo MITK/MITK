@@ -69,7 +69,6 @@ found in the LICENSE file.
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <iomanip>
@@ -2196,9 +2195,7 @@ namespace
   nlohmann::json ToJson(const mitk::Color& color)
   {
     const auto shortest = [](float component) {
-      std::array<char, 32> text;
-      const auto end = std::to_chars(text.data(), text.data() + text.size(), component).ptr;
-      return mitk::LexicalCast<double>(std::string(text.data(), end));
+      return mitk::LexicalCast<double>(mitk::ToShortestString(component));
     };
 
     return { shortest(color[0]), shortest(color[1]), shortest(color[2]) };

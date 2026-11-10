@@ -25,13 +25,9 @@ found in the LICENSE file.
 
 #include <algorithm>
 #include <cctype>
-#include <iomanip>
 #include <iterator>
-#include <limits>
-#include <locale>
 #include <optional>
 #include <regex>
-#include <sstream>
 
 namespace
 {
@@ -183,26 +179,6 @@ namespace
     return *seriesFiles;
   }
 
-  std::string ToShortestString(mitk::TimePointType value)
-  {
-    using Limits = std::numeric_limits<mitk::TimePointType>;
-
-    std::string result;
-
-    for (auto precision = Limits::digits10; precision <= Limits::max_digits10; ++precision)
-    {
-      std::ostringstream stream;
-      stream.imbue(std::locale::classic());
-      stream << std::setprecision(precision) << value;
-      result = stream.str();
-
-      if (mitk::LexicalCast<mitk::TimePointType>(result) == value)
-        break;
-    }
-
-    return result;
-  }
-
   std::string GetTimeStepFileName(const std::string &location, const mitk::TimeBounds &bounds, mitk::TimeStepType timeStep)
   {
     using mitk::Utf8Util::Local8BitToUtf8;
@@ -211,7 +187,7 @@ namespace
     const auto extension = Utf8ToLocal8Bit(itksys::SystemTools::GetFilenameLastExtension(Local8BitToUtf8(location)));
     const auto stem = location.substr(0, location.size() - extension.size());
 
-    return stem + "_S" + ToShortestString(bounds[0]) + "_E" + ToShortestString(bounds[1]) + "_T" +
+    return stem + "_S" + mitk::ToShortestString(bounds[0]) + "_E" + mitk::ToShortestString(bounds[1]) + "_T" +
            std::to_string(timeStep) + extension;
   }
 

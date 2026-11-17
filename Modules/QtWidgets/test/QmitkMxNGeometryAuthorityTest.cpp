@@ -59,6 +59,7 @@ class QmitkMxNGeometryAuthorityTestSuite : public mitk::TestFixture
   MITK_TEST(Orientation_UnlinkedCellDoesNotPropagate);
   MITK_TEST(Orientation_MixedGroup_TurnsThreeDCameraInPlace);
   MITK_TEST(GeometryComponent_ThreeDSliceLinkConnectsNothing);
+  MITK_TEST(GeometryComponent_GlobalSliceLinkConnectsNothing);
   MITK_TEST(OrientationLink_AlignsJoiningCellToSeedPlane);
   MITK_TEST(OrientationLink_JoinFromEarlierCell_AdoptsGroupPlane);
   MITK_TEST(OrientationLink_JoinOnSamePlane_KeepsSliceOffset);
@@ -273,6 +274,22 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE("The 3D cell keeps its geometry", threeDGeometry == Snc(1)->GetInputWorldTimeGeometry());
     CPPUNIT_ASSERT_MESSAGE("The 2D cell keeps its geometry", twoDGeometry == Snc(0)->GetInputWorldTimeGeometry());
+  }
+
+  void GeometryComponent_GlobalSliceLinkConnectsNothing()
+  {
+    // A geometry of its own, so an alignment to the other cell would show.
+    const auto other = mitk::ImageGenerator::GenerateGradientImage<short>(10, 10, 10, 2.0f, 2.0f, 2.0f);
+    mitk::RenderingManager::GetInstance()->InitializeView(Renderer(1)->GetRenderWindow(), other->GetTimeGeometry());
+    const mitk::TimeGeometry* firstGeometry = Snc(0)->GetInputWorldTimeGeometry();
+    const mitk::TimeGeometry* secondGeometry = Snc(1)->GetInputWorldTimeGeometry();
+
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId);
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId);
+
+    CPPUNIT_ASSERT_MESSAGE("The global group shares a point, not a grid: the first cell keeps its geometry",
+                           firstGeometry == Snc(0)->GetInputWorldTimeGeometry());
+    CPPUNIT_ASSERT_MESSAGE("...and so does the second", secondGeometry == Snc(1)->GetInputWorldTimeGeometry());
   }
 
   void OrientationLink_AlignsJoiningCellToSeedPlane()

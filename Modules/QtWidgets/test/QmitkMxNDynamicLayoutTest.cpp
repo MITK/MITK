@@ -256,6 +256,28 @@ public:
     return groups;
   }
 
+  /** The windows 'indices' each fit, alone rather than as a component, to one geometry they all share. */
+  static void AssertFitToOneSharedGeometry(const QmitkMxNDynamicLayout& layout, const std::vector<nlohmann::json>& windows,
+                                           const std::vector<std::size_t>& indices, const std::string& message)
+  {
+    const mitk::TimeGeometry* shared = nullptr;
+    for (const auto index : indices)
+    {
+      const auto id = QString::fromStdString(windows[index].at("id").get<std::string>());
+      const auto fit = std::find_if(layout.fits.begin(), layout.fits.end(),
+                                    [&id](const auto& candidate) { return candidate.windowId == id; });
+      const auto where = message + " (window " + std::to_string(index) + ")";
+      CPPUNIT_ASSERT_MESSAGE(where + ": fitted", fit != layout.fits.end());
+      CPPUNIT_ASSERT_MESSAGE(where + ": alone", !fit->wholeComponent);
+      CPPUNIT_ASSERT_MESSAGE(where + ": to a geometry", fit->geometry.IsNotNull());
+      if (nullptr == shared)
+      {
+        shared = fit->geometry;
+      }
+      CPPUNIT_ASSERT_MESSAGE(where + ": the shared one", shared == fit->geometry.GetPointer());
+    }
+  }
+
   static std::string Link(const nlohmann::json& window, const char* key)
   {
     const auto& links = window.at("links");
@@ -668,15 +690,8 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[4], "slice"));
     CPPUNIT_ASSERT_EQUAL(std::string("ax"), Link(windows[4], "zoom"));
     CPPUNIT_ASSERT_MESSAGE("No group carries only the crosshair any more", 0 == DeclaredGroups(layout.document).count("nav"));
-    std::size_t componentFits = 0;
-    for (const auto& fit : layout.fits)
-    {
-      componentFits += fit.wholeComponent ? 1 : 0;
-    }
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Aligned: one fit for the component the slice links make", std::size_t(1),
-                                 componentFits);
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("It is the first window's", windows[0].at("id").get<std::string>(),
-                                 layout.fits.front().windowId.toStdString());
+    // 'global' ties no grids, so the windows that zoom and pan together share one by their fits.
+    AssertFitToOneSharedGeometry(layout, windows, { 0, 1, 2, 4, 5, 6 }, "Aligned: every 2D window fits the shared world");
 
     layout = this->Generate(datasets, QmitkMxNDatasetsByPlanesOptions{ false, false, true });
     windows = Windows(layout.document);
@@ -718,7 +733,8 @@ public:
       }
       CPPUNIT_ASSERT_MESSAGE("No look shared across datasets", Link(window, "windowing").empty() && Link(window, "lut").empty());
     }
-    CPPUNIT_ASSERT_MESSAGE("One component fit", 1 == layout.fits.size() && layout.fits.front().wholeComponent);
+    AssertFitToOneSharedGeometry(layout, Windows(layout.document), { 0, 1, 2 },
+                                 "Aligned: every window fits the shared world");
 
     layout = this->Generate(datasets, QmitkMxNOneViewPerDatasetOptions{ false, QmitkMxNDatasetView::ThreeD,
                                                                         QmitkMxNDatasetOrder::Selection });
@@ -771,9 +787,10 @@ public:
                            (std::vector<mitk::DataNode::Pointer>{ base, second }) == layout.groupNodes.at("seg1"));
     CPPUNIT_ASSERT_MESSAGE("The all-segmentations group shows them all",
                            (std::vector<mitk::DataNode::Pointer>{ base, first, second }) == layout.groupNodes.at("all"));
-    CPPUNIT_ASSERT_MESSAGE("Fitted from the all-segmentations window and the first 3D window",
-                           2 == layout.fits.size() && windows[2].at("id").get<std::string>() == layout.fits[0].windowId.toStdString()
-                             && windows[3].at("id").get<std::string>() == layout.fits[1].windowId.toStdString());
+    AssertFitToOneSharedGeometry(layout, windows, { 0, 1, 2 }, "The 2D row fits one world");
+    CPPUNIT_ASSERT_MESSAGE("The 3D row is fitted as its component, from its first window",
+                           4 == layout.fits.size() && layout.fits[3].wholeComponent
+                             && windows[3].at("id").get<std::string>() == layout.fits[3].windowId.toStdString());
   }
 
   void FusionPair_Design()
@@ -804,14 +821,7 @@ public:
                            Link(windows[6], "slice").empty() && Link(windows[6], "crosshair").empty()
                              && Link(windows[6], "zoom").empty());
     CPPUNIT_ASSERT_MESSAGE("No group carries only the crosshair any more", 0 == DeclaredGroups(layout.document).count("nav"));
-    std::size_t componentFits = 0;
-    for (const auto& fit : layout.fits)
-    {
-      componentFits += fit.wholeComponent ? 1 : 0;
-    }
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("One fit for the component both rows make, from the axial fusion window",
-                                 std::size_t(1), componentFits);
-    CPPUNIT_ASSERT_EQUAL(windows[2].at("id").get<std::string>(), layout.fits.front().windowId.toStdString());
+    AssertFitToOneSharedGeometry(layout, windows, { 0, 1, 2, 3, 4, 5 }, "Both rows fit the world both images span");
     CPPUNIT_ASSERT_EQUAL(std::string("fusedlook"), Link(windows[1], "lut"));
     CPPUNIT_ASSERT_EQUAL(std::string("fusionlook"), Link(windows[5], "lut"));
     CPPUNIT_ASSERT_MESSAGE("The MIP window", IsThreeD(windows[6]) && "fused" == Link(windows[6], "selection"));

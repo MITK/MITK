@@ -30,11 +30,11 @@ found in the LICENSE file.
  * every window follows the application's time, so `time` names the reserved
  * group 'global' and the engine keeps no link for it.
  *
- * Geometry is not a dimension either. A slice step or a plane name only means
- * the same physical location within one reference geometry, so which cells
- * share a geometry follows from their slice and orientation links (see
- * QmitkMxNMultiWidget::ReinitSyncGroupGeometry); linking it independently
- * would allow slice-linked cells whose steps mean different places.
+ * Geometry is not a dimension either. Which cells share a geometry follows
+ * from their slice and orientation links to named groups (see
+ * QmitkMxNMultiWidget::ReinitSyncGroupGeometry). The reserved group 'global'
+ * ties no geometries: it is a world point that every window following the
+ * application's position shows on its own geometry.
  */
 enum class QmitkMxNSyncDimension
 {

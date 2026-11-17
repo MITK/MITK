@@ -29,7 +29,6 @@ found in the LICENSE file.
 #include <limits>
 #include <optional>
 #include <set>
-#include <string_view>
 
 namespace
 {
@@ -145,10 +144,10 @@ namespace
     });
   }
 
-  /** The geometry the windows of aligned datasets are fitted to: the first
-   *  one's when all have identical geometry, so an oblique acquisition keeps
-   *  its planes; else the joint extent of all, along the world axes - the
-   *  only frame that holds datasets of different extents. */
+  /** The geometry windows that zoom and pan together are fitted to, so they
+   *  share a grid: the first image's when all have identical geometry, so an
+   *  oblique acquisition keeps its planes; else the joint extent of all, along
+   *  the world axes - the only frame that holds images of different extents. */
   mitk::TimeGeometry::ConstPointer SharedGeometry(const NodeList& images, const mitk::DataStorage& dataStorage)
   {
     if (HaveIdenticalGeometry(images))
@@ -370,15 +369,12 @@ namespace
           links[LinkKey(Axis::Zoom)] = plane;
           links[LinkKey(Axis::Pan)] = plane;
         }
-        // Aligned: the slice links make every 2D window one component, which
-        // one fit from the first window covers. Otherwise each window fits
-        // its image, so an oblique acquisition shows its own planes.
-        if (!options.aligned || (0 == i && std::string_view(planes[0].first) == direction))
-        {
-          layout.fits.push_back({ builder.NextId(), options.aligned,
-                                  options.aligned ? shared
-                                                  : mitk::TimeGeometry::ConstPointer(datasets[i]->GetData()->GetTimeGeometry()) });
-        }
+        // Aligned: every window fits the shared world, so that the windows of a
+        // zoom and pan group share a grid. Otherwise each window fits its image,
+        // so an oblique acquisition shows its own planes.
+        layout.fits.push_back({ builder.NextId(), false,
+                                options.aligned ? shared
+                                                : mitk::TimeGeometry::ConstPointer(datasets[i]->GetData()->GetTimeGeometry()) });
         windows.push_back(builder.Window(direction, std::move(links)));
       }
       if (options.threeDColumn)
@@ -486,15 +482,17 @@ namespace
           links[LinkKey(Axis::Slice)] = QmitkMxNGlobalGroupId;
           links[LinkKey(Axis::Crosshair)] = QmitkMxNGlobalGroupId;
         }
-        // Aligned datasets share one world: one fit from the first window.
-        // Fitting a component to the first one's bounds would send the other
-        // subjects of unaligned datasets out of view, so each fits itself: a
-        // 2D view its image, a 3D view all it shows.
+        // Aligned datasets share one world. The 3D views form one component
+        // through their orientation group, which one fit from the first window
+        // covers; each 2D view fits the shared world itself. Fitting to the
+        // first one's bounds would send the other subjects of unaligned
+        // datasets out of view, so each fits itself: a 2D view its image, a 3D
+        // view all it shows.
         if (options.aligned)
         {
-          if (0 == index)
+          if (!threeD || 0 == index)
           {
-            layout.fits.push_back({ builder.NextId(), true, shared });
+            layout.fits.push_back({ builder.NextId(), threeD, shared });
           }
         }
         else
@@ -514,10 +512,15 @@ namespace
 
   QmitkMxNDynamicLayout SharedBase(const QmitkMxNSlotBindings& bindings,
                                    const QmitkMxNSharedBaseOptions& options,
-                                   const QString& widgetName)
+                                   const QString& widgetName,
+                                   const mitk::DataStorage& dataStorage)
   {
     const auto& base = SlotNodes(bindings, QmitkMxNSlot::BaseImage).front();
     const auto& segmentations = SlotNodes(bindings, QmitkMxNSlot::Segmentations);
+    NodeList shownData{ base };
+    shownData.insert(shownData.end(), segmentations.begin(), segmentations.end());
+    // The 2D windows zoom and pan together, so they fit one world: the base with all segmentations.
+    const auto shared = SharedGeometry(shownData, dataStorage);
     const QString allSegmentationsName = QStringLiteral("All segmentations");
 
     QmitkMxNDynamicLayout layout;
@@ -551,10 +554,7 @@ namespace
     for (const auto& [group, name] : columns)
     {
       // Every window shows the same base image, which the look group acts on.
-      if (options.allSegmentationsWindow ? "all" == group : twoD.empty())
-      {
-        layout.fits.push_back({ builder.NextId(), true });
-      }
+      layout.fits.push_back({ builder.NextId(), false, shared });
       twoD.push_back(builder.Window("axial",
                                     { { LinkKey(Axis::Selection), group },
                                       { LinkKey(Axis::Crosshair), QmitkMxNGlobalGroupId },
@@ -628,10 +628,12 @@ namespace
 
   QmitkMxNDynamicLayout FusionPair(const QmitkMxNSlotBindings& bindings,
                                    const QmitkMxNFusionPairOptions& options,
-                                   const QString& widgetName)
+                                   const QString& widgetName,
+                                   const mitk::DataStorage& dataStorage)
   {
     const auto& anatomy = SlotNodes(bindings, QmitkMxNSlot::Anatomy).front();
     const auto& fused = SlotNodes(bindings, QmitkMxNSlot::FusedImage).front();
+    const auto shared = SharedGeometry({ anatomy, fused }, dataStorage);
     // The fused column shows the PET in gray beside its colored fusion; any
     // other colormap is left to the fused image's own colormap there.
     const bool grayFusedColumn = QmitkMxNFusionColormap::PetColour == options.colormap;
@@ -669,7 +671,10 @@ namespace
                      { LinkKey(Axis::Slice), QmitkMxNGlobalGroupId }, { LinkKey(Axis::Zoom), plane },
                      { LinkKey(Axis::Pan), plane } };
       };
+      // A row zooms and pans together, so its windows fit one world: the one both images span.
+      const auto fitShared = [&layout, &builder, &shared]() { layout.fits.push_back({ builder.NextId(), false, shared }); };
       Json windows = Json::array();
+      fitShared();
       windows.push_back(builder.Window(direction, navigation("anat"), QStringLiteral("Anatomy")));
 
       auto fusedLinks = navigation("fused");
@@ -681,6 +686,7 @@ namespace
           layout.lookupTables.push_back({ builder.NextId(), fused, mitk::LookupTable::INVERSE_GRAYSCALE });
         }
       }
+      fitShared();
       windows.push_back(builder.Window(direction, std::move(fusedLinks), QStringLiteral("Fused image")));
 
       auto fusionLinks = navigation("fusion");
@@ -689,11 +695,9 @@ namespace
       if (assignsLookupTables)
       {
         layout.lookupTables.push_back({ fusionId, fused, LookupTableTypeOf(options.colormap) });
-        // Only the fusion window sees both images, so it fits; the slice links make both rows
-        // one component, which this one fit covers.
-        layout.fits.push_back({ fusionId, true });
       }
       layout.opacities.push_back({ fusionId, fused, OpacityOf(options.opacity) });
+      fitShared();
       windows.push_back(builder.Window(direction, std::move(fusionLinks), QStringLiteral("Fusion")));
 
       rows.push_back(DocumentBuilder::Split("horizontal", std::move(windows)));
@@ -1013,9 +1017,9 @@ QmitkMxNDynamicLayout QmitkMxNDynamicLayouts::Generate(const QmitkMxNSlotBinding
       return OneViewPerDataset(bindings, std::get<QmitkMxNOneViewPerDatasetOptions>(options), widgetName,
                                editorAspectRatio, dataStorage);
     case QmitkMxNDynamicTemplate::SharedBase:
-      return SharedBase(bindings, std::get<QmitkMxNSharedBaseOptions>(options), widgetName);
+      return SharedBase(bindings, std::get<QmitkMxNSharedBaseOptions>(options), widgetName, dataStorage);
     case QmitkMxNDynamicTemplate::FusionPair:
     default:
-      return FusionPair(bindings, std::get<QmitkMxNFusionPairOptions>(options), widgetName);
+      return FusionPair(bindings, std::get<QmitkMxNFusionPairOptions>(options), widgetName, dataStorage);
   }
 }

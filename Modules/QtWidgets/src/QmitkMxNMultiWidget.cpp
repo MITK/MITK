@@ -5838,7 +5838,10 @@ std::vector<QString> QmitkMxNMultiWidget::ComputeGeometryComponent(const QString
       }
       const auto linkA = this->GetSyncLink(a, dimension);
       const auto linkB = this->GetSyncLink(b, dimension);
-      if (linkA.has_value() && linkB.has_value() && linkA->group == linkB->group)
+      // The reserved group shares a world point, which every member shows on its own geometry,
+      // as every other window following the application's position does; it ties no grids.
+      if (linkA.has_value() && linkB.has_value() && linkA->group == linkB->group
+          && QmitkMxNGlobalGroupId != linkA->group)
       {
         return true;
       }

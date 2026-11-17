@@ -482,26 +482,34 @@ public:
   * \brief Link a cell to a named synchronization group for one dimension.
   *
   *   Cells linked to the same group for the same dimension are synchronized
-  *   on that dimension only. Every member's offset is relative to one group
-  *   reference, which any member's live state minus its own offset recovers.
-  *   A call moves only 'windowId': on joining, or on an offset change, the
-  *   cell is converged to the group's reference (taken before the call from
-  *   the member a re-converge would anchor on, see ReconvergeSyncGroup)
-  *   combined with the given offset; the other members stay put, except as a
-  *   `Slice` or `Orientation` link aligns them (below). Convergence
-  *   is skipped while the involved render windows have no world geometry
-  *   yet; use 'ReconvergeSyncGroup' once they do. `Crosshair` links carry no
-  *   convergence bookkeeping (propagation is absolute: the crosshair is one
-  *   world point that every member resolves into its own slice, so an offset
-  *   has nothing to be relative to). An `Orientation` join adopts the group's
-  *   plane unless the cell already shows it; a 3D cell joining a group whose
-  *   direction is 'Free' turns 'Free' and takes the group's camera direction.
-  *   A `Slice` or `Orientation` link
-  *   also aligns the cell's geometry-authority component to one reference
-  *   geometry: members whose geometry differs are re-initialized to it,
-  *   keeping their slice position, zoom and pan, and their slice, zoom and pan
-  *   groups are re-converged. `Windowing` / `Lut` joins do not converge: the
-  *   cell keeps its own value until the group's next change propagates.
+  *   on that dimension only.
+  *
+  *   A `Slice` group holds a cut point, a `Crosshair` group a cursor, both
+  *   world points; every member shows the cut point on the slice nearest to
+  *   it plus its offset (parked at its edge slice when that lies outside its
+  *   stack), and the cursor as its crosshair point. A cell joining such a
+  *   group takes the group's value; a group it creates starts from what the
+  *   cell showed, and a named slice group takes the joiner's position along
+  *   the directions no other member's slices constrain. Joining 'global'
+  *   never moves the application's position. A cell that leaves keeps what
+  *   it showed.
+  *
+  *   `Zoom` and `Pan` offsets are relative to one group reference, which any
+  *   member's live state minus its own offset recovers. On joining, or on an
+  *   offset change, the cell is converged to the group's reference combined
+  *   with the given offset; the other members stay put. Convergence is
+  *   skipped while the involved render windows have no world geometry yet;
+  *   use 'ReconvergeSyncGroup' once they do.
+  *
+  *   An `Orientation` join adopts the group's plane unless the cell already
+  *   shows it; a 3D cell joining a group whose direction is 'Free' turns
+  *   'Free' and takes the group's camera direction. A `Slice` or
+  *   `Orientation` link to a named group also aligns the cell's
+  *   geometry-authority component to one reference geometry: members whose
+  *   geometry differs are re-initialized to it, keeping their values. The
+  *   reserved group 'global' shares a world point, not a grid, and aligns no
+  *   geometry. `Windowing` / `Lut` joins do not converge: the cell keeps its
+  *   own value until the group's next change propagates.
   *
   * \param windowId   Canonical window id of the cell. Must name an existing cell.
   * \param dimension  The synchronization dimension to link.
@@ -2162,8 +2170,8 @@ private:
 
   /**
   * \brief Cells reachable from 'windowId' over shared `Slice` or
-  *        `Orientation` groups (the geometry-authority component, always
-  *        including 'windowId' itself), in pre-order.
+  *        `Orientation` groups other than 'global' (the geometry-authority
+  *        component, always including 'windowId' itself), in pre-order.
   */
   std::vector<QString> ComputeGeometryComponent(const QString& windowId) const;
 

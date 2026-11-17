@@ -2178,7 +2178,7 @@
       "get": {
         "tags": ["Rendering"],
         "summary": "Get crosshair position and scene bounds",
-        "description": "Returns the current crosshair position in world coordinates via IRenderWindowPart::GetSelectedPosition() on the StdMultiWidgetEditor, and the world-space AABB of the geometry the views are currently fitted to (TimeNavigationController input world time geometry). If no input geometry is available, bounds.min_position and bounds.max_position are null. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise) and the StdMultiWidgetEditor to be open (503 EDITOR_NOT_ACTIVE otherwise).",
+        "description": "Returns the application's global cursor (the point the user picked) in world coordinates, and the world-space AABB of the geometry the views are currently fitted to (TimeNavigationController input world time geometry). The global position is shared by the StdMultiWidget and every MxN window linked to the reserved group global; no editor needs to be open. If no input geometry is available, bounds.min_position and bounds.max_position are null. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
         "operationId": "getRenderingSelectedPosition",
         "responses": {
           "200": {
@@ -2242,7 +2242,7 @@
       "put": {
         "tags": ["Rendering"],
         "summary": "Set crosshair position",
-        "description": "Moves the crosshair to the given 3D world position via IRenderWindowPart::SetSelectedPosition() on the StdMultiWidgetEditor. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise) and the StdMultiWidgetEditor to be open (503 EDITOR_NOT_ACTIVE otherwise).",
+        "description": "Moves the application's global position (the cursor and the slice position) to the given 3D world position, as a click there would. The StdMultiWidget and every MxN window linked to the reserved group global, in every editor, follow; no editor needs to be open. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
         "operationId": "putRenderingSelectedPosition",
         "requestBody": {
           "required": true,

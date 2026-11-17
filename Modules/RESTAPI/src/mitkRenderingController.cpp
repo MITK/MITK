@@ -335,12 +335,6 @@ void RenderingController::HandleGET_selectedPosition(const httplib::Request& req
   {
     posInfo = m_RenderWindowBridge->GetSelectedPosition();
   }
-  catch (const RenderWindowBridgeNoEditorException& e)
-  {
-    const auto error = ErrorResponse::EditorNotActive(e.what(), req.path);
-    this->SendErrorResponse(res, 503, error);
-    return;
-  }
   catch (const std::exception& e)
   {
     const auto error = ErrorResponse::InternalError(
@@ -393,11 +387,6 @@ void RenderingController::HandlePUT_selectedPosition(const httplib::Request& req
   {
     m_RenderWindowBridge->SetSelectedPosition(newPos);
     res.status = 204;
-  }
-  catch (const RenderWindowBridgeNoEditorException& e)
-  {
-    const auto error = ErrorResponse::EditorNotActive(e.what(), req.path);
-    this->SendErrorResponse(res, 503, error);
   }
   catch (const std::exception& e)
   {

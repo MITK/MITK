@@ -1636,9 +1636,9 @@ Content-Type: application/json
 
 #### GET /api/v1/rendering/selected-position
 
-Returns the current crosshair position via `IRenderWindowPart::GetSelectedPosition()` on the StdMultiWidgetEditor, and the world-space axis-aligned bounding box (AABB) of the geometry the views are currently fitted to (TimeNavigationController input world time geometry).
+Returns the application's global cursor, the point the user picked, and the world-space axis-aligned bounding box (AABB) of the geometry the views are currently fitted to (TimeNavigationController input world time geometry). The global position is shared by the StdMultiWidget and every MxN window linked to the reserved group `global`; no editor needs to be open.
 
-Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise) and the StdMultiWidgetEditor to be open (503 `EDITOR_NOT_ACTIVE` otherwise). If no input geometry is available, `bounds.min_position` and `bounds.max_position` are `null`.
+Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise). If no input geometry is available, `bounds.min_position` and `bounds.max_position` are `null`.
 
 **Response 200 (`application/json`):**
 
@@ -1657,16 +1657,15 @@ Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE
 | Status | Code | Description |
 |--------|------|-------------|
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No callback registered (headless mode or Qt workbench plugin not loaded) |
-| 503 | `EDITOR_NOT_ACTIVE` | StdMultiWidgetEditor is not currently open in the workbench |
-| 500 | `INTERNAL_ERROR` | Unexpected error reading crosshair or geometry state |
+| 500 | `INTERNAL_ERROR` | Unexpected error reading the position or geometry state |
 
 ---
 
 #### PUT /api/v1/rendering/selected-position
 
-Moves the crosshair to the given 3D world position via `IRenderWindowPart::SetSelectedPosition()` on the StdMultiWidgetEditor, which updates all synchronized views.
+Moves the application's global position to the given 3D world position, as a click there would: the cursor and the slice position. Every window that follows the global position moves: the StdMultiWidget and every MxN window linked to the reserved group `global`, in every editor. No editor needs to be open.
 
-Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise) and the StdMultiWidgetEditor to be open (503 `EDITOR_NOT_ACTIVE` otherwise).
+Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise).
 
 **Request body (required, `application/json`):**
 
@@ -1690,8 +1689,7 @@ Content-Type: application/json
 |--------|------|-------------|
 | 400 | `INVALID_REQUEST` | Body missing, not valid JSON, `position` field absent, or not an array of exactly 3 numbers |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No callback registered (headless mode or Qt workbench plugin not loaded) |
-| 503 | `EDITOR_NOT_ACTIVE` | StdMultiWidgetEditor is not currently open in the workbench |
-| 500 | `INTERNAL_ERROR` | Unexpected error setting crosshair position |
+| 500 | `INTERNAL_ERROR` | Unexpected error setting the position |
 
 ---
 

@@ -468,8 +468,8 @@ namespace mitk
     /**
      * \brief Set or clear the position getter callback.
      *
-     * Should read the global crosshair position from the StdMultiWidgetEditor
-     * via IRenderWindowPart::GetSelectedPosition().
+     * Reads the application's global position; ConnectGlobalPosition()
+     * (mitkGlobalPositionBinding.h) sets it up.
      *
      * \param getter Callback to read current crosshair position, or empty to clear.
      */
@@ -478,8 +478,8 @@ namespace mitk
     /**
      * \brief Set or clear the position setter callback.
      *
-     * Should update the global crosshair position via
-     * IRenderWindowPart::SetSelectedPosition() on the StdMultiWidgetEditor.
+     * Moves the application's global position; ConnectGlobalPosition()
+     * (mitkGlobalPositionBinding.h) sets it up.
      *
      * \param setter Callback to move crosshair to a position, or empty to clear.
      */
@@ -613,7 +613,7 @@ namespace mitk
       ScreenshotFormat format) const;
 
     /**
-     * \brief Read the current global crosshair position and scene bounds atomically.
+     * \brief Read the application's global cursor and the scene bounds atomically.
      *
      * Dispatches to the UI thread if a dispatcher is set.
      *
@@ -624,7 +624,8 @@ namespace mitk
     SelectedPositionInfo GetSelectedPosition() const;
 
     /**
-     * \brief Move the crosshair to the given world position.
+     * \brief Move the application's global position (cursor and cut point) to the given world
+     *        position.
      *
      * Dispatches to the UI thread if a dispatcher is set.
      *

@@ -53,10 +53,8 @@ class mitkRenderingControllerTestSuite : public mitk::TestFixture
   // GET /rendering/selected-position tests
   MITK_TEST(GetSelectedPositionWithoutBridgeReturns503);
   MITK_TEST(GetSelectedPositionWithGetterReturns200);
-  MITK_TEST(GetSelectedPositionEditorNotOpenReturns503EditorNotActive);
   MITK_TEST(PutSelectedPositionWithoutBridgeReturns503);
   MITK_TEST(PutSelectedPositionWithSetterReturns204);
-  MITK_TEST(PutSelectedPositionEditorNotOpenReturns503EditorNotActive);
   MITK_TEST(PutSelectedPositionMissingPositionFieldReturns400);
   MITK_TEST(PutSelectedPositionWrongArrayLengthReturns400);
   MITK_TEST(PutSelectedPositionInvalidJsonReturns400);
@@ -540,26 +538,6 @@ public:
     CPPUNIT_ASSERT(json["bounds"].contains("max_position"));
   }
 
-  void GetSelectedPositionEditorNotOpenReturns503EditorNotActive()
-  {
-    m_RenderWindowBridge->SetPositionGetter(
-      []() -> mitk::SelectedPositionInfo
-      {
-        throw mitk::RenderWindowBridgeNoEditorException(
-          "StdMultiWidgetEditor is not open -- cannot read crosshair position");
-      });
-
-    const auto req = this->MakeRequest("/api/v1/rendering/selected-position");
-    httplib::Response res;
-
-    m_Controller->HandleGET_selectedPosition(req, res);
-
-    CPPUNIT_ASSERT_EQUAL(503, res.status);
-    const auto json = nlohmann::json::parse(res.body);
-    CPPUNIT_ASSERT_EQUAL(std::string("EDITOR_NOT_ACTIVE"),
-                         json["error"]["code"].get<std::string>());
-  }
-
   void PutSelectedPositionWithoutBridgeReturns503()
   {
     m_Controller->SetRenderWindowBridge(nullptr);
@@ -593,27 +571,6 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(1.0, capturedPos[0], 1e-6);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(2.0, capturedPos[1], 1e-6);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(3.0, capturedPos[2], 1e-6);
-  }
-
-  void PutSelectedPositionEditorNotOpenReturns503EditorNotActive()
-  {
-    m_RenderWindowBridge->SetPositionSetter(
-      [](const mitk::Point3D&)
-      {
-        throw mitk::RenderWindowBridgeNoEditorException(
-          "StdMultiWidgetEditor is not open -- cannot set crosshair position");
-      });
-
-    const auto req = this->MakeRequest("/api/v1/rendering/selected-position",
-                                       R"({"position": [1.0, 2.0, 3.0]})");
-    httplib::Response res;
-
-    m_Controller->HandlePUT_selectedPosition(req, res);
-
-    CPPUNIT_ASSERT_EQUAL(503, res.status);
-    const auto json = nlohmann::json::parse(res.body);
-    CPPUNIT_ASSERT_EQUAL(std::string("EDITOR_NOT_ACTIVE"),
-                         json["error"]["code"].get<std::string>());
   }
 
   void PutSelectedPositionMissingPositionFieldReturns400()

@@ -310,16 +310,40 @@ namespace
     return false;
   }
 
-  [[noreturn]] void ThrowReservedLinkTarget(const std::string& windowId, const std::string& key)
+  [[noreturn]] void ThrowReservedLinkTarget(const std::string& windowId, QmitkMxNSyncAxis axis)
   {
     std::string acceptingKeys;
-    for (const auto acceptingKey : QmitkMxNLinkKeysAcceptingGlobal)
+    for (const auto acceptingAxis : QmitkMxNAllSyncAxes)
     {
-      acceptingKeys += (acceptingKeys.empty() ? "'links." : ", 'links.") + std::string(acceptingKey) + "'";
+      if (QmitkMxNSyncAxisAcceptsGlobal(acceptingAxis))
+      {
+        acceptingKeys += (acceptingKeys.empty() ? "'links." : ", 'links.")
+                         + std::string(QmitkMxNSyncAxisToLinkKey(acceptingAxis)) + "'";
+      }
     }
-    mitkThrow() << "Layout window '" << windowId << "': 'links." << key << "' targets the reserved group '"
-                << QmitkMxNGlobalGroupId << "'. '" << QmitkMxNGlobalGroupId
+    mitkThrow() << "Layout window '" << windowId << "': 'links." << QmitkMxNSyncAxisToLinkKey(axis)
+                << "' targets the reserved group '" << QmitkMxNGlobalGroupId << "'. '" << QmitkMxNGlobalGroupId
                 << "' is accepted only on: " << acceptingKeys << ".";
+  }
+
+  /**
+   * The link target to store for 'group' on 'axis': the reserved group's canonical id for any
+   * spelling of it, 'group' unchanged otherwise. Empty when 'group' names the reserved group and
+   * 'axis' does not accept it; the caller throws with its own context. Every path that stores a
+   * link (the loader, SetSyncLink, SetCellSelectionGroup) goes through it, so the reserved group is
+   * stored under one spelling that the exact comparisons with QmitkMxNGlobalGroupId find.
+   */
+  std::optional<std::string> ResolveLinkTarget(QmitkMxNSyncAxis axis, const std::string& group)
+  {
+    if (!QmitkMxNMultiWidget::NamesReservedGroup(group))
+    {
+      return group;
+    }
+    if (!QmitkMxNSyncAxisAcceptsGlobal(axis))
+    {
+      return std::nullopt;
+    }
+    return std::string(QmitkMxNGlobalGroupId);
   }
 
   std::size_t DimensionIndex(QmitkMxNSyncDimension dimension)
@@ -642,7 +666,8 @@ namespace
         mitkThrow() << "Layout window '" << id << "' is missing the 'links' object.";
       }
       const auto& links = node["links"];
-      if (!links.contains("selection"))
+      const std::string selectionKey = QmitkMxNSyncAxisToLinkKey(QmitkMxNSyncAxis::Selection);
+      if (!links.contains(selectionKey))
       {
         mitkThrow() << "Layout window '" << id
                     << "' is missing the required 'links.selection' string.";
@@ -651,20 +676,22 @@ namespace
       std::string selectionGroup;
       if (isV3)
       {
-        selectionGroup = ParseV3LinkValue(id, "selection", std::nullopt, links["selection"]).first;
-        if (QmitkMxNMultiWidget::NamesReservedGroup(selectionGroup) && !QmitkMxNLinkKeyAcceptsGlobal("selection"))
+        const auto resolved = ResolveLinkTarget(
+          QmitkMxNSyncAxis::Selection, ParseV3LinkValue(id, selectionKey, std::nullopt, links[selectionKey]).first);
+        if (!resolved.has_value())
         {
-          ThrowReservedLinkTarget(id, "selection");
+          ThrowReservedLinkTarget(id, QmitkMxNSyncAxis::Selection);
         }
+        selectionGroup = *resolved;
       }
       else
       {
-        if (!links["selection"].is_string())
+        if (!links[selectionKey].is_string())
         {
           mitkThrow() << "Layout window '" << id
                       << "' is missing the required 'links.selection' string.";
         }
-        selectionGroup = links["selection"].get<std::string>();
+        selectionGroup = links[selectionKey].get<std::string>();
         ValidateGroupNamePattern(id, selectionGroup);
         // Loading it as an ordinary group now would change the file's meaning
         // once 'global' follows the application's selection.
@@ -682,7 +709,8 @@ namespace
       bool hasTimeLink = false;
       for (auto it = links.begin(); it != links.end(); ++it)
       {
-        if (it.key() == "selection")
+        const auto axis = QmitkMxNSyncAxisFromLinkKey(it.key());
+        if (QmitkMxNSyncAxis::Selection == axis)
         {
           continue;
         }
@@ -692,10 +720,10 @@ namespace
         }
         // Every window follows the application's time, so 'global' is the only
         // time target, and nothing is stored for it.
-        if (it.key() == "time")
+        if (QmitkMxNSyncAxis::Time == axis)
         {
           const auto group = ParseV3LinkValue(id, it.key(), std::nullopt, it.value()).first;
-          if (group != QmitkMxNGlobalGroupId)
+          if (ResolveLinkTarget(*axis, group) != QmitkMxNGlobalGroupId)
           {
             mitkThrow() << "Layout window '" << id << "': 'links.time' targets group '" << group
                         << "', but time supports only the reserved group '" << QmitkMxNGlobalGroupId << "'.";
@@ -703,17 +731,19 @@ namespace
           hasTimeLink = true;
           continue;
         }
-        const auto dimension = QmitkMxNSyncDimensionFromLinkKey(it.key());
+        const auto dimension = axis.has_value() ? QmitkMxNSyncAxisDimension(*axis) : std::nullopt;
         if (!dimension.has_value())
         {
           mitkThrow() << "Layout window '" << id << "' has unknown link key 'links."
                       << it.key() << "'.";
         }
-        auto [group, offset] = ParseV3LinkValue(id, it.key(), dimension, it.value());
-        if (QmitkMxNMultiWidget::NamesReservedGroup(group) && !QmitkMxNLinkKeyAcceptsGlobal(it.key()))
+        auto [parsedGroup, offset] = ParseV3LinkValue(id, it.key(), dimension, it.value());
+        const auto resolved = ResolveLinkTarget(*axis, parsedGroup);
+        if (!resolved.has_value())
         {
-          ThrowReservedLinkTarget(id, it.key());
+          ThrowReservedLinkTarget(id, *axis);
         }
+        auto group = *resolved;
         result.navGroups.insert(group);
         if (QmitkMxNSyncDimension::Orientation == *dimension)
         {
@@ -2695,7 +2725,7 @@ nlohmann::json QmitkMxNMultiWidget::SerializeLayout() const
   {
     for (const auto& navGroup : this->GetSyncGroupNames(dimension))
     {
-      if (!groupsJson.contains(navGroup))
+      if (QmitkMxNGlobalGroupId != navGroup && !groupsJson.contains(navGroup))
       {
         groupsJson[navGroup] = nlohmann::json::object();
       }
@@ -2793,8 +2823,9 @@ nlohmann::json QmitkMxNMultiWidget::SerializeSplitter(
         childJson["render_mode"] = RenderModeToString(descriptor.renderMode);
       }
 
-      nlohmann::json linksJson{ { "selection", descriptor.selectionGroup.toStdString() },
-                                { "time", QmitkMxNGlobalGroupId } };
+      nlohmann::json linksJson{
+        { QmitkMxNSyncAxisToLinkKey(QmitkMxNSyncAxis::Selection), descriptor.selectionGroup.toStdString() },
+        { QmitkMxNSyncAxisToLinkKey(QmitkMxNSyncAxis::Time), QmitkMxNGlobalGroupId } };
       const auto linksIt = m_CellSyncLinks.find(descriptor.id);
       if (linksIt != m_CellSyncLinks.end())
       {
@@ -2966,7 +2997,7 @@ QSplitter* QmitkMxNMultiWidget::BuildSplitterFromJson(
         const auto renderMode = child.contains("render_mode")
                                   ? ParseRenderMode(child["render_mode"].get<std::string>())
                                   : RenderMode::TwoD;
-        const auto groupName = LinkTarget(child["links"]["selection"]);
+        const auto groupName = LinkTarget(child["links"][QmitkMxNSyncAxisToLinkKey(QmitkMxNSyncAxis::Selection)]);
         const auto targetIdx = nameToInt.at(groupName);
 
         auto window = this->CreateRenderWindowWidget(
@@ -3772,7 +3803,7 @@ void QmitkMxNMultiWidget::LoadLayoutDocument(const nlohmann::json& doc)
       }
       for (const auto& g : prewalk.navGroups)
       {
-        if (!groupsDict.contains(g))
+        if (QmitkMxNGlobalGroupId != g && !groupsDict.contains(g))
         {
           mitkThrow() << "Layout references group '" << g
                       << "' which is not declared in the 'groups' dict.";
@@ -4300,7 +4331,7 @@ void QmitkMxNMultiWidget::ReclaimSelectionGroupIfEmpty(GroupSyncIndexType index)
 
 void QmitkMxNMultiWidget::SetCellSelectionGroup(const QString& windowId, const std::string& group)
 {
-  if (NamesReservedGroup(group) && !QmitkMxNLinkKeyAcceptsGlobal("selection"))
+  if (!ResolveLinkTarget(QmitkMxNSyncAxis::Selection, group).has_value())
   {
     mitkThrowException(QmitkMxNReservedGroupException)
       << "SetCellSelectionGroup: group id '" << group << "' is reserved; '" << QmitkMxNGlobalGroupId
@@ -4368,7 +4399,7 @@ std::string QmitkMxNMultiWidget::GetCellSelectionGroup(const QString& windowId) 
 
 void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
                                       QmitkMxNSyncDimension dimension,
-                                      const std::string& group,
+                                      const std::string& requestedGroup,
                                       const SyncOffset& offset)
 {
   ViewDirectionNotifier notifier(this);
@@ -4376,18 +4407,20 @@ void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
   {
     mitkThrow() << "SetSyncLink: unknown render window '" << windowId.toStdString() << "'.";
   }
-  if (!GROUP_NAME_PATTERN.match(QString::fromStdString(group)).hasMatch())
+  if (!GROUP_NAME_PATTERN.match(QString::fromStdString(requestedGroup)).hasMatch())
   {
-    mitkThrow() << "SetSyncLink: group name '" << group
+    mitkThrow() << "SetSyncLink: group name '" << requestedGroup
                 << "' does not match the required pattern '"
                 << GROUP_NAME_PATTERN.pattern().toStdString() << "' (URL-segment-safe).";
   }
-  if (NamesReservedGroup(group) && !QmitkMxNLinkKeyAcceptsGlobal(QmitkMxNSyncDimensionToLinkKey(dimension)))
+  const auto resolvedGroup = ResolveLinkTarget(QmitkMxNSyncAxisOf(dimension), requestedGroup);
+  if (!resolvedGroup.has_value())
   {
     mitkThrowException(QmitkMxNReservedGroupException)
-      << "SetSyncLink: group id '" << group << "' is reserved; '" << QmitkMxNGlobalGroupId
+      << "SetSyncLink: group id '" << requestedGroup << "' is reserved; '" << QmitkMxNGlobalGroupId
       << "' is not accepted on 'links." << QmitkMxNSyncDimensionToLinkKey(dimension) << "'.";
   }
+  const auto& group = *resolvedGroup;
 
   if (QmitkMxNSyncDimension::Orientation == dimension && !this->IsOrientationLinkAllowed(windowId, group))
   {
@@ -6872,8 +6905,10 @@ QmitkMxNMultiWidget::ResolveCellGroupIdentity(const QString& windowId) const
     {
       continue;
     }
+    // The reserved group follows the application, not a group of windows, so it says nothing about
+    // which group a cell belongs to.
     const auto link = this->GetSyncLink(windowId, dimension);
-    if (!link.has_value())
+    if (!link.has_value() || QmitkMxNGlobalGroupId == link->group)
     {
       continue;
     }
@@ -7119,6 +7154,10 @@ void QmitkMxNMultiWidget::SetSyncGroupColor(const std::string& id, const QColor&
 
 void QmitkMxNMultiWidget::RegisterGroupForHue(const std::string& group)
 {
+  if (QmitkMxNGlobalGroupId == group)
+  {
+    return;
+  }
   if (std::find(m_GroupHueOrder.begin(), m_GroupHueOrder.end(), group) == m_GroupHueOrder.end())
   {
     m_GroupHueOrder.push_back(group);

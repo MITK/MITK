@@ -71,6 +71,7 @@ class QmitkMxNCellOverlayTestSuite : public mitk::TestFixture
   MITK_TEST(FrameIdentity_MonoWhenSingleGroup);
   MITK_TEST(FrameIdentity_ComplexAcrossGroups);
   MITK_TEST(FrameIdentity_SelectionParticipates);
+  MITK_TEST(FrameIdentity_ReservedGroupDoesNotCount);
   MITK_TEST(PaintPath_DoesNotCrash);
   MITK_TEST(GroupState_ShownOnEveryCellAfterGridGrows);
   MITK_TEST(GroupState_ShownOnEveryCellAfterAddGridRow);
@@ -543,6 +544,18 @@ public:
     CPPUNIT_ASSERT_MESSAGE("A cell spanning more than one group is complex, not a single hue",
       QmitkMxNMultiWidget::CellGroupIdentityKind::Complex
         == m_Editor->ResolveCellGroupIdentity(CellId(0)).kind);
+  }
+
+  void FrameIdentity_ReservedGroupDoesNotCount()
+  {
+    // A fresh cell is Mono "main"; following the application's position adds no group of windows.
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId);
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Crosshair, QmitkMxNGlobalGroupId);
+
+    const auto identity = m_Editor->ResolveCellGroupIdentity(CellId(0));
+    CPPUNIT_ASSERT_MESSAGE("Links to the reserved group leave the frame Mono",
+      QmitkMxNMultiWidget::CellGroupIdentityKind::Mono == identity.kind);
+    CPPUNIT_ASSERT(identity.hue == m_Editor->GetSyncGroupColor("main"));
   }
 
   void FrameIdentity_SelectionParticipates()

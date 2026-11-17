@@ -73,12 +73,13 @@ class QmitkMxNSyncGroupApiTestSuite : public mitk::TestFixture
   MITK_TEST(Set_MovesWidgetBetweenGroups);
   MITK_TEST(Set_IsIdempotentOnSameGroup);
   MITK_TEST(NextFreeSyncGroupIndex_PicksLowestUnused);
+  MITK_TEST(SetSyncLink_ReservedGroup_StoredCanonicallyOnPositionAxes);
   MITK_TEST(SelectedPosition_UnknownWindowThrows);
   MITK_TEST(SelectedPosition_ScopeAndNameMismatchThrows);
   MITK_TEST(SelectedPosition_AllWindowsHasNoSinglePoint);
   MITK_TEST(SelectedPosition_GlobalReadsAndWritesTheGlobalPosition);
   MITK_TEST(Reserved_AddSynchronizationGroup_Throws);
-  MITK_TEST(Reserved_SetSyncLink_ThrowsOnEveryDimension);
+  MITK_TEST(Reserved_SetSyncLink_ThrowsOnRefusingDimensions);
   MITK_TEST(Reserved_SetCellSelectionGroup_Throws);
   MITK_TEST(Reserved_RemoveSynchronizationGroup_Throws);
   MITK_TEST(Reserved_SetSyncGroupDisplayNameOfGlobal_Throws);
@@ -391,6 +392,29 @@ public:
     CPPUNIT_ASSERT_EQUAL(4, widget.NextFreeSyncGroupIndex());
   }
 
+  void SetSyncLink_ReservedGroup_StoredCanonicallyOnPositionAxes()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto cell = widget.GetRenderWindowWidgets().begin()->first;
+
+    widget.SetSyncLink(cell, QmitkMxNSyncDimension::Slice, "Global", 2);
+    widget.SetSyncLink(cell, QmitkMxNSyncDimension::Crosshair, "global");
+
+    const auto slice = widget.GetSyncLink(cell, QmitkMxNSyncDimension::Slice);
+    CPPUNIT_ASSERT(slice.has_value());
+    CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId), slice->group);
+    CPPUNIT_ASSERT_EQUAL(2, std::get<int>(slice->offset));
+    CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId),
+                         widget.GetSyncLink(cell, QmitkMxNSyncDimension::Crosshair)->group);
+
+    for (const auto& info : widget.GetSyncGroupInfos())
+    {
+      CPPUNIT_ASSERT_MESSAGE("The reserved group takes no palette entry", QmitkMxNGlobalGroupId != info.id);
+    }
+  }
+
   void SelectedPosition_UnknownWindowThrows()
   {
     QmitkMxNMultiWidget widget;
@@ -490,7 +514,7 @@ public:
     CPPUNIT_ASSERT_EQUAL(0, rec.count);
   }
 
-  void Reserved_SetSyncLink_ThrowsOnEveryDimension()
+  void Reserved_SetSyncLink_ThrowsOnRefusingDimensions()
   {
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
@@ -499,6 +523,11 @@ public:
 
     for (const auto dimension : QmitkMxNAllSyncDimensions)
     {
+      // Slice and crosshair take the reserved group, see SetSyncLink_ReservedGroup_StoredCanonicallyOnPositionAxes.
+      if (QmitkMxNSyncAxisAcceptsGlobal(QmitkMxNSyncAxisOf(dimension)))
+      {
+        continue;
+      }
       const auto before = widget.GetSyncLink(windowId, dimension);
       for (const auto& id : GlobalSpellings())
       {

@@ -101,7 +101,21 @@ def test_v3_strict_mode_needs_no_groups_entry_for_global(v3_schema_path):
     assert validator.is_valid(document)
 
 
-_OTHER_LINK_KEYS = ["selection", "pan", "zoom", "slice", "crosshair", "orientation", "windowing", "lut"]
+# Links on the application's position may target `global`; the others may not.
+_LINK_KEYS_ACCEPTING_GLOBAL = ["slice", "crosshair"]
+_LINK_KEYS_REFUSING_GLOBAL = ["selection", "pan", "zoom", "orientation", "windowing", "lut"]
+
+
+@pytest.mark.parametrize(
+    "key, target",
+    [(key, target) for key in _LINK_KEYS_ACCEPTING_GLOBAL for target in ["global", {"target": "global"}]]
+    + [("slice", {"target": "global", "offset": -2})],
+)
+def test_v3_accepts_global_on_position_links(v3_schema_path, key, target):
+    validator = _validator(v3_schema_path)
+    # Strict mode, and `global` takes no entry in `groups`.
+    document = _with_groups(_window_doc("3.0", **{"time": "global", key: target}), {"main": {"select_all": True}})
+    assert validator.is_valid(document)
 
 
 def _with_groups(document, groups):
@@ -116,13 +130,24 @@ def _v3_refused():
     for target in ["main", {"target": "nav"}, "Global"]:
         cases.append((f"time targets {target!r}", _window_doc("3.0", time=target), repaired))
     cases.append(("time with an offset", _window_doc("3.0", time={"target": "global", "offset": 1}), repaired))
-    for key in _OTHER_LINK_KEYS:
+    for key in _LINK_KEYS_REFUSING_GLOBAL:
         for target in ["global", {"target": "global"}, "Global"]:
             cases.append(
                 (
                     f"{key} targets {target!r}",
                     _window_doc("3.0", **{"time": "global", key: target}),
                     _window_doc("3.0", **{"time": "global", key: "main"}),
+                )
+            )
+    # The schema takes the reserved group only in its canonical spelling; the loader stores any
+    # spelling as `global`.
+    for key in _LINK_KEYS_ACCEPTING_GLOBAL:
+        for target in ["Global", {"target": "GLOBAL"}]:
+            cases.append(
+                (
+                    f"{key} targets {target!r}",
+                    _window_doc("3.0", **{"time": "global", key: target}),
+                    _window_doc("3.0", **{"time": "global", key: "global"}),
                 )
             )
     for group in ["global", "GLOBAL"]:

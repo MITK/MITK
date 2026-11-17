@@ -1752,7 +1752,7 @@ QmitkMxNLayoutEditorWidget::BuildGroupBarcodeSlots(const std::string& group) con
   for (const auto axis : QmitkMxNAllSyncAxes)
   {
     const auto slotIndex = static_cast<std::size_t>(QmitkMxNSyncAxisToSlot(axis));
-    if (reserved && !QmitkMxNLinkKeyAcceptsGlobal(QmitkMxNSyncAxisToLinkKey(axis)))
+    if (reserved && !QmitkMxNSyncAxisAcceptsGlobal(axis))
     {
       QmitkMxNSyncBarcodeWidget::AxisSlot slot;
       slot.axis = axis;

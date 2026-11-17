@@ -279,8 +279,8 @@ public:
    *
    *   Time is struck through on a user group's card: only the reserved group
    *   'global' holds windows on it. That group's card has Time lit for every
-   *   window and strikes through every axis not in
-   *   QmitkMxNLinkKeysAcceptingGlobal.
+   *   window and strikes through every axis QmitkMxNSyncAxisAcceptsGlobal
+   *   refuses.
    */
   QList<QmitkMxNSyncBarcodeWidget::AxisSlot> BuildGroupBarcodeSlots(const std::string& group) const;
 

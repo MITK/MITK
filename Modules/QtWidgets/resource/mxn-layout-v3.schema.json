@@ -62,7 +62,15 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_.-]+$",
       "not": { "pattern": "^[Gg][Ll][Oo][Bb][Aa][Ll]$" },
-      "description": "URL-segment-safe group label; one namespace shared across all dimensions. The reserved group `global` is no group name in any spelling; only `link_time` targets it."
+      "description": "URL-segment-safe group label; one namespace shared across all dimensions. The reserved group `global` is no group name in any spelling; `link_time`, `link_slice` and `link_crosshair` target it as `position_target`."
+    },
+
+    "position_target": {
+      "description": "Target of a link on the application's position (slice, crosshair): a group name, or the reserved group `global`, whose members follow the application's global position, shared with the StdMultiWidget and other editors. `global` takes no entry in `groups`.",
+      "oneOf": [
+        { "$ref": "#/$defs/group_name" },
+        { "const": "global" }
+      ]
     },
 
     "link_time": {
@@ -81,7 +89,7 @@
     },
 
     "link_plain": {
-      "description": "Link value for dimensions without modifiers (`selection`, `crosshair`, `orientation`, `windowing`, `lut`): a bare group name, or an object with only `target` (reserved for future modifiers).",
+      "description": "Link value for dimensions without modifiers (`selection`, `orientation`, `windowing`, `lut`): a bare group name, or an object with only `target` (reserved for future modifiers).",
       "oneOf": [
         { "$ref": "#/$defs/group_name" },
         {
@@ -95,16 +103,31 @@
       ]
     },
 
-    "link_slice": {
-      "description": "Slice link: group name shorthand, or object with an integer `offset` in displayed slices - the index the navigator shows, which follows the slice axis of the window's reference (slice navigation input) geometry and can run opposite to the slice stepper. The offset view is established at converge (signed arithmetic, clamped to the member's valid slice range) and preserved while the group scrolls within bounds - the movie-frame use case (-1 / 0 / +1).",
+    "link_crosshair": {
+      "description": "Crosshair link: a group name or `global` (see `position_target`), or an object with only `target` (reserved for future modifiers).",
       "oneOf": [
-        { "$ref": "#/$defs/group_name" },
+        { "$ref": "#/$defs/position_target" },
         {
           "type": "object",
           "additionalProperties": false,
           "required": ["target"],
           "properties": {
-            "target": { "$ref": "#/$defs/group_name" },
+            "target": { "$ref": "#/$defs/position_target" }
+          }
+        }
+      ]
+    },
+
+    "link_slice": {
+      "description": "Slice link: group name shorthand, or object with an integer `offset` in displayed slices - the index the navigator shows, which follows the slice axis of the window's reference (slice navigation input) geometry and can run opposite to the slice stepper. The offset view is established at converge (signed arithmetic, clamped to the member's valid slice range) and preserved while the group scrolls within bounds - the movie-frame use case (-1 / 0 / +1).",
+      "oneOf": [
+        { "$ref": "#/$defs/position_target" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["target"],
+          "properties": {
+            "target": { "$ref": "#/$defs/position_target" },
             "offset": { "type": "integer", "default": 0 }
           }
         }
@@ -231,7 +254,7 @@
 
     "links": {
       "type": "object",
-      "description": "Per-dimension synchronization links. Cells with the same group for the same dimension are mutually linked on exactly that dimension. The same group name MAY be referenced across multiple dimensions (one namespace). `time` accepts only the reserved group `global`. Closed: unknown keys are rejected for \"3.0\" documents.",
+      "description": "Per-dimension synchronization links. Cells with the same group for the same dimension are mutually linked on exactly that dimension. The same group name MAY be referenced across multiple dimensions (one namespace). `time` accepts only the reserved group `global`; `slice` and `crosshair` accept it besides group names. Closed: unknown keys are rejected for \"3.0\" documents.",
       "required": ["selection", "time"],
       "additionalProperties": false,
       "properties": {
@@ -240,7 +263,7 @@
         "pan":         { "$ref": "#/$defs/link_pan" },
         "zoom":        { "$ref": "#/$defs/link_zoom" },
         "slice":       { "$ref": "#/$defs/link_slice" },
-        "crosshair":   { "$ref": "#/$defs/link_plain" },
+        "crosshair":   { "$ref": "#/$defs/link_crosshair" },
         "orientation": { "$ref": "#/$defs/link_plain" },
         "windowing":   { "$ref": "#/$defs/link_plain" },
         "lut":         { "$ref": "#/$defs/link_plain" }

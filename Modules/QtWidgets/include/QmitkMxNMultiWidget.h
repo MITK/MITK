@@ -381,8 +381,8 @@ public:
   *   document or the default seed, which persist. No-op for an unknown cell.
   *
   * \throws QmitkMxNReservedGroupException when 'group' is the reserved id
-  *         QmitkMxNGlobalGroupId in any spelling and selection is not among
-  *         QmitkMxNLinkKeysAcceptingGlobal.
+  *         QmitkMxNGlobalGroupId in any spelling, which data selection does
+  *         not accept (QmitkMxNSyncAxisAcceptsGlobal).
   */
   void SetCellSelectionGroup(const QString& windowId, const std::string& group);
 
@@ -463,8 +463,9 @@ public:
   * \throws mitk::Exception on an unknown window, a malformed group name, or
   *         an offset that the dimension does not accept.
   * \throws QmitkMxNReservedGroupException when 'group' is the reserved id
-  *         QmitkMxNGlobalGroupId in any spelling and the dimension's link key
-  *         is not among QmitkMxNLinkKeysAcceptingGlobal.
+  *         QmitkMxNGlobalGroupId in any spelling and the dimension's axis does
+  *         not accept it (QmitkMxNSyncAxisAcceptsGlobal). Where it is
+  *         accepted, the link stores the canonical id whatever the spelling.
   * \throws QmitkMxNOrientationConflictException when a 2D cell would join an
   *         `Orientation` group whose direction is 'Free'.
   */
@@ -903,7 +904,9 @@ public:
   *
   *   Resolves over the axes that apply to the cell's render mode - the
   *   'QmitkMxNSyncDimension' links plus the cell's data-selection group; a 3D
-  *   cell's kept but inactive links do not count. 'Mono' when they all name
+  *   cell's kept but inactive links do not count, nor do links to the
+  *   reserved group QmitkMxNGlobalGroupId, which follow the application, not
+  *   a group of windows. 'Mono' when they all name
   *   one group (the hue is that group's color); 'Complex' (gray) when they
   *   span more than one;
   *   'None' only when the cell has no group at all (not reachable in normal
@@ -1307,8 +1310,9 @@ public:
   *   `"time": "global"`.
   *
   *   The reserved group QmitkMxNGlobalGroupId always exists and takes no
-  *   `groups` entry; a link may target it only under a key of
-  *   QmitkMxNLinkKeysAcceptingGlobal. A group colour or display name that the
+  *   `groups` entry, also in strict mode; a link may target it only on an
+  *   axis QmitkMxNSyncAxisAcceptsGlobal accepts (time, slice, crosshair) and
+  *   is stored under the canonical id in any spelling. A group colour or display name that the
   *   reserved group keeps to itself is ignored with a warning, like a
   *   malformed one.
   *

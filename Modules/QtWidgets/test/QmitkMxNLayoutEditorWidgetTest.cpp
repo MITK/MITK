@@ -209,6 +209,7 @@ class QmitkMxNLayoutEditorWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(UserCard_TimeSlotIsInert);
   MITK_TEST(EmptyUserCard_TimeTakesNoIntent);
   MITK_TEST(GlobalCard_IsFirstAndReserved);
+  MITK_TEST(GlobalCard_ShowsWindowsLinkedOnSliceAndCrosshair);
   MITK_TEST(GlobalCard_IsNoDragSourceOrDropTarget);
   MITK_TEST(GlobalCard_RefusesAssign);
   MITK_TEST(GlobalCard_RefusesSelectionToggle);
@@ -3063,6 +3064,11 @@ public:
         CPPUNIT_ASSERT_MESSAGE("Time is lit for every window", slot.applicable && !slot.partial);
         CPPUNIT_ASSERT(m_Editor->GetSyncGroupColor("global") == slot.color);
       }
+      else if (QmitkMxNSyncAxis::Slice == axis || QmitkMxNSyncAxis::Crosshair == axis)
+      {
+        CPPUNIT_ASSERT_MESSAGE("Slice and crosshair are open to it, unlit while no window links it",
+                               slot.applicable && !slot.color.isValid());
+      }
       else
       {
         CPPUNIT_ASSERT_MESSAGE("Every other axis is struck through", !slot.applicable);
@@ -3082,6 +3088,24 @@ public:
     for (std::size_t cell = 0; cell < 3; ++cell)
     {
       CPPUNIT_ASSERT_EQUAL(selectionBefore[cell], m_Editor->GetCellSelectionGroup(CellId(cell)));
+    }
+  }
+
+  void GlobalCard_ShowsWindowsLinkedOnSliceAndCrosshair()
+  {
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "global");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Crosshair, "Global");
+    Pump();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("One card for the reserved group", 1,
+                                 static_cast<int>(CardOrder().count(QStringLiteral("global"))));
+
+    const auto axisSlots = m_Widget->BuildGroupBarcodeSlots("global");
+    for (const auto axis : { QmitkMxNSyncAxis::Slice, QmitkMxNSyncAxis::Crosshair })
+    {
+      const auto& slot = axisSlots[QmitkMxNSyncAxisToSlot(axis)];
+      CPPUNIT_ASSERT_MESSAGE("A window linked to it lights the axis", slot.applicable && slot.color.isValid());
+      CPPUNIT_ASSERT_MESSAGE("for one of the three windows", slot.partial);
     }
   }
 

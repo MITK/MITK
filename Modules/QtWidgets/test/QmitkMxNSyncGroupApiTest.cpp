@@ -18,6 +18,8 @@ found in the LICENSE file.
 #include <QmitkSynchronizedWidgetConnector.h>
 
 #include <mitkException.h>
+#include <mitkGlobalPosition.h>
+#include <mitkRenderingManager.h>
 #include <mitkStandaloneDataStorage.h>
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
@@ -71,7 +73,10 @@ class QmitkMxNSyncGroupApiTestSuite : public mitk::TestFixture
   MITK_TEST(Set_MovesWidgetBetweenGroups);
   MITK_TEST(Set_IsIdempotentOnSameGroup);
   MITK_TEST(NextFreeSyncGroupIndex_PicksLowestUnused);
-  MITK_TEST(SetSelectedPosition_UnknownWindowIsIgnored);
+  MITK_TEST(SelectedPosition_UnknownWindowThrows);
+  MITK_TEST(SelectedPosition_ScopeAndNameMismatchThrows);
+  MITK_TEST(SelectedPosition_AllWindowsHasNoSinglePoint);
+  MITK_TEST(SelectedPosition_GlobalReadsAndWritesTheGlobalPosition);
   MITK_TEST(Reserved_AddSynchronizationGroup_Throws);
   MITK_TEST(Reserved_SetSyncLink_ThrowsOnEveryDimension);
   MITK_TEST(Reserved_SetCellSelectionGroup_Throws);
@@ -386,7 +391,7 @@ public:
     CPPUNIT_ASSERT_EQUAL(4, widget.NextFreeSyncGroupIndex());
   }
 
-  void SetSelectedPosition_UnknownWindowIsIgnored()
+  void SelectedPosition_UnknownWindowThrows()
   {
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
@@ -394,8 +399,65 @@ public:
 
     mitk::Point3D position;
     position.Fill(0.0);
-    CPPUNIT_ASSERT_NO_THROW(widget.SetSelectedPosition(position, QStringLiteral("mxn__nosuchwindow")));
+    const auto unknown = QStringLiteral("mxn__nosuchwindow");
+    CPPUNIT_ASSERT_THROW(widget.SetSelectedPosition(position, mitk::SelectedPositionScope::Window, unknown),
+                         mitk::UnknownRenderWindowException);
+    CPPUNIT_ASSERT_THROW(widget.GetSelectedPosition(mitk::SelectedPositionScope::Window, unknown),
+                         mitk::UnknownRenderWindowException);
     CPPUNIT_ASSERT_EQUAL(1u, widget.GetNumberOfRenderWindowWidgets());
+  }
+
+  void SelectedPosition_ScopeAndNameMismatchThrows()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto cell = widget.GetRenderWindowWidgets().begin()->first;
+
+    mitk::Point3D position;
+    position.Fill(0.0);
+    CPPUNIT_ASSERT_THROW(widget.SetSelectedPosition(position, mitk::SelectedPositionScope::Window), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(widget.GetSelectedPosition(mitk::SelectedPositionScope::Window), mitk::Exception);
+    for (const auto scope : { mitk::SelectedPositionScope::ActiveWindow,
+                              mitk::SelectedPositionScope::Global,
+                              mitk::SelectedPositionScope::AllWindows })
+    {
+      CPPUNIT_ASSERT_THROW(widget.SetSelectedPosition(position, scope, cell), mitk::Exception);
+      CPPUNIT_ASSERT_THROW(widget.GetSelectedPosition(scope, cell), mitk::Exception);
+    }
+  }
+
+  void SelectedPosition_AllWindowsHasNoSinglePoint()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+
+    CPPUNIT_ASSERT_THROW(widget.GetSelectedPosition(mitk::SelectedPositionScope::AllWindows), mitk::Exception);
+  }
+
+  void SelectedPosition_GlobalReadsAndWritesTheGlobalPosition()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+
+    mitk::Point3D position;
+    position[0] = 1.5;
+    position[1] = -2.0;
+    position[2] = 3.25;
+    widget.SetSelectedPosition(position, mitk::SelectedPositionScope::Global);
+
+    CPPUNIT_ASSERT(position == globalPosition->GetCutPoint());
+    CPPUNIT_ASSERT(position == globalPosition->GetCursor());
+
+    mitk::Point3D cursor;
+    cursor[0] = 7.0;
+    cursor[1] = 8.0;
+    cursor[2] = 9.0;
+    globalPosition->Set(position, cursor);
+    CPPUNIT_ASSERT(cursor == widget.GetSelectedPosition(mitk::SelectedPositionScope::Global));
   }
 
   // ---------- The reserved group 'global' ----------

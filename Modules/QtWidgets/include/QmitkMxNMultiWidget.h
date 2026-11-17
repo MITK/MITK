@@ -258,14 +258,23 @@ public:
   */
   bool HasCoupledRenderWindows() const override;
 
-  void SetSelectedPosition(const mitk::Point3D& newPosition, const QString& widgetName) override;
   /**
-   * \brief The selected position of the named cell; for an empty name, of
-   *        the active cell, or of the first 2D cell in layout order while
-   *        the active cell is 3D, since a 3D cell's crosshair does not
-   *        follow navigation.
+   * \brief Moves the cells of 'scope' to 'newPosition'.
+   *
+   * Window moves the named cell; ActiveWindow the active cell, or the first 2D cell in layout
+   * order while the active cell is 3D. Global and AllWindows set the application's global
+   * position and move every cell.
    */
-  const mitk::Point3D GetSelectedPosition(const QString& widgetName) const override;
+  void SetSelectedPosition(const mitk::Point3D& newPosition,
+                           mitk::SelectedPositionScope scope,
+                           const QString& widgetName = QString()) override;
+  /**
+   * \brief The cursor of 'scope': of the named cell (Window); of the active cell, or of the first
+   *        2D cell in layout order while the active cell is 3D, since a 3D cell's crosshair does
+   *        not follow navigation (ActiveWindow); the application's global cursor (Global).
+   */
+  mitk::Point3D GetSelectedPosition(mitk::SelectedPositionScope scope,
+                                    const QString& widgetName = QString()) const override;
 
   void SetCrosshairVisibility(bool visible) override;
   bool GetCrosshairVisibility() const override;
@@ -1928,6 +1937,13 @@ private:
   *        cell is active.
   */
   QmitkRenderWindow* RenderWindowForMode(RenderMode mode) const;
+
+  /** The cell a selected position in the ActiveWindow scope reads and moves (see
+   * RenderWindowForMode(RenderMode::TwoD)), else the active cell.
+   * \throws mitk::Exception if the editor has no cell. */
+  RenderWindowWidgetPointer SelectedPositionCell() const;
+
+  void SelectSliceByPointInAllCells(const mitk::Point3D& position);
 
   /** \brief IsAxisApplicable for a live cell id; false for an unknown one. */
   bool IsDimensionApplicable(const QString& windowId, QmitkMxNSyncDimension dimension) const;

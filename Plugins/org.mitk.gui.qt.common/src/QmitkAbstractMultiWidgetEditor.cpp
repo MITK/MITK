@@ -20,6 +20,7 @@ found in the LICENSE file.
 #include "QmitkMultiWidgetDecorationManager.h"
 
 #include <mitkCoreServices.h>
+#include <mitkExceptionMacro.h>
 #include <mitkIPreferencesService.h>
 #include <mitkIPreferences.h>
 
@@ -185,24 +186,29 @@ bool QmitkAbstractMultiWidgetEditor::HasCoupledRenderWindows() const
   return multiWidget->HasCoupledRenderWindows();
 }
 
-mitk::Point3D QmitkAbstractMultiWidgetEditor::GetSelectedPosition(const QString& id/* = QString()*/) const
+mitk::Point3D QmitkAbstractMultiWidgetEditor::GetSelectedPosition(mitk::SelectedPositionScope scope,
+                                                                 const QString& id) const
 {
   const auto& multiWidget = GetMultiWidget();
   if (nullptr == multiWidget)
   {
-    return mitk::Point3D();
+    mitkThrow() << "The editor has no multi widget to read a selected position from.";
   }
 
-  return multiWidget->GetSelectedPosition(id);
+  return multiWidget->GetSelectedPosition(scope, id);
 }
 
-void QmitkAbstractMultiWidgetEditor::SetSelectedPosition(const mitk::Point3D& pos, const QString& id/* = QString()*/)
+void QmitkAbstractMultiWidgetEditor::SetSelectedPosition(const mitk::Point3D& pos,
+                                                         mitk::SelectedPositionScope scope,
+                                                         const QString& id)
 {
   const auto& multiWidget = GetMultiWidget();
-  if (nullptr != multiWidget)
+  if (nullptr == multiWidget)
   {
-    return multiWidget->SetSelectedPosition(pos, id);
+    mitkThrow() << "The editor has no multi widget to set a selected position in.";
   }
+
+  multiWidget->SetSelectedPosition(pos, scope, id);
 }
 
 void QmitkAbstractMultiWidgetEditor::EnableDecorations(bool enable, const QStringList& decorations)

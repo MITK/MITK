@@ -396,7 +396,7 @@ public:
   {
     // x and y only: they lie in the axial plane, while the stored z follows
     // the window's slice.
-    const auto crosshair = m_Editor->GetSelectedPosition(CellId(index));
+    const auto crosshair = m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(index));
     const std::string where = " in window " + std::to_string(index);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The crosshair follows in x" + where, target[0], crosshair[0], 1e-3);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The crosshair follows in y" + where, target[1], crosshair[1], 1e-3);

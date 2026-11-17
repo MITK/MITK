@@ -18,6 +18,8 @@ found in the LICENSE file.
 #include <mitkDisplayActionEventFunctions.h>
 #include <mitkDisplayActionEventHandlerSynchronized.h>
 #include <mitkDisplayActionEvents.h>
+#include <mitkExceptionMacro.h>
+#include <mitkGlobalPosition.h>
 #include <mitkImageVtkMapper2D.h>
 #include <mitkLevelWindow.h>
 #include <mitkLevelWindowProperty.h>
@@ -1516,7 +1518,7 @@ void QmitkMxNMultiWidget::InitializeViews(const mitk::TimeGeometry* geometry, bo
   if (!resetCamera)
   {
     // store the current position to set it again later, if the camera should not be reset
-    currentPosition = this->GetSelectedPosition("");
+    currentPosition = this->SelectedPositionCell()->GetCrosshairPosition();
 
     // store the current time step to set it again later, if the camera should not be reset
     const mitk::TimePointType currentTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
@@ -1543,7 +1545,7 @@ void QmitkMxNMultiWidget::InitializeViews(const mitk::TimeGeometry* geometry, bo
 
   if (!resetCamera)
   {
-    this->SetSelectedPosition(currentPosition, "");
+    this->SelectSliceByPointInAllCells(currentPosition);
     renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(static_cast<unsigned int>(imageTimeStep));
   }
 }
@@ -1564,65 +1566,72 @@ bool QmitkMxNMultiWidget::HasCoupledRenderWindows() const
   return false;
 }
 
-void QmitkMxNMultiWidget::SetSelectedPosition(const mitk::Point3D& newPosition, const QString& widgetName)
+void QmitkMxNMultiWidget::SetSelectedPosition(const mitk::Point3D& newPosition,
+                                              mitk::SelectedPositionScope scope,
+                                              const QString& widgetName)
 {
-  QSet< RenderWindowWidgetPointer > renderWindowWidgets;
-  if (widgetName.isNull() || widgetName.isEmpty())
-  {
-    for (const auto& [windowName, renderWindowWidget] : this->GetRenderWindowWidgets())
-    {
-      renderWindowWidgets.insert(renderWindowWidget);
-    }
-  }
-  else
-  {
-    auto renderWindowWidget = this->GetRenderWindowWidget(widgetName);
-    if (nullptr == renderWindowWidget)
-    {
-      MITK_ERROR << "Position can not be set for the unknown render window '"
-                 << widgetName.toStdString() << "'.";
-      return;
-    }
-    renderWindowWidgets.insert(renderWindowWidget);
-  }
+  this->CheckSelectedPositionArguments(scope, widgetName);
 
-  if (renderWindowWidgets.isEmpty())
+  switch (scope)
   {
-    MITK_ERROR << "Position can not be set: the editor has no render windows.";
-    return;
-  }
-
-  for (auto renderWindowWidget : renderWindowWidgets)
-  {
-    renderWindowWidget->GetSliceNavigationController()->SelectSliceByPoint(newPosition);
+    case mitk::SelectedPositionScope::Global:
+    case mitk::SelectedPositionScope::AllWindows:
+      mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(newPosition, newPosition);
+      this->SelectSliceByPointInAllCells(newPosition);
+      break;
+    case mitk::SelectedPositionScope::ActiveWindow:
+      this->SelectedPositionCell()->GetSliceNavigationController()->SelectSliceByPoint(newPosition);
+      break;
+    case mitk::SelectedPositionScope::Window:
+      this->GetRenderWindowWidget(widgetName)->GetSliceNavigationController()->SelectSliceByPoint(newPosition);
+      break;
   }
 }
 
-const mitk::Point3D QmitkMxNMultiWidget::GetSelectedPosition(const QString& widgetName) const
+mitk::Point3D QmitkMxNMultiWidget::GetSelectedPosition(mitk::SelectedPositionScope scope,
+                                                      const QString& widgetName) const
 {
-  RenderWindowWidgetPointer renderWindowWidget;
-  if (widgetName.isNull() || widgetName.isEmpty())
+  this->CheckSelectedPositionArguments(scope, widgetName);
+
+  switch (scope)
   {
-    // A 3D cell's crosshair does not follow navigation, so a 2D cell answers
-    // for it.
-    auto* positionSource = this->RenderWindowForMode(RenderMode::TwoD);
-    if (nullptr != positionSource)
-    {
-      renderWindowWidget = this->GetRenderWindowWidget(QString::fromUtf8(positionSource->GetRenderer()->GetName()));
-    }
-  }
-  else
-  {
-    renderWindowWidget = GetRenderWindowWidget(widgetName);
+    case mitk::SelectedPositionScope::Global:
+      return mitk::RenderingManager::GetInstance()->GetGlobalPosition()->GetCursor();
+    case mitk::SelectedPositionScope::ActiveWindow:
+      return this->SelectedPositionCell()->GetCrosshairPosition();
+    case mitk::SelectedPositionScope::Window:
+      return this->GetRenderWindowWidget(widgetName)->GetCrosshairPosition();
+    case mitk::SelectedPositionScope::AllWindows:
+      break;
   }
 
-  if (nullptr != renderWindowWidget)
+  mitkThrow() << "The selected position of all windows is not a single point.";
+}
+
+QmitkMxNMultiWidget::RenderWindowWidgetPointer QmitkMxNMultiWidget::SelectedPositionCell() const
+{
+  // A 3D cell's crosshair does not follow navigation, so a 2D cell stands in for it.
+  auto* const twoDWindow = this->RenderWindowForMode(RenderMode::TwoD);
+  if (nullptr != twoDWindow)
   {
-    return renderWindowWidget->GetCrosshairPosition();
+    return this->GetRenderWindowWidget(QString::fromUtf8(twoDWindow->GetRenderer()->GetName()));
   }
 
-  MITK_ERROR << "Crosshair position can not be retrieved.";
-  return mitk::Point3D(0.0);
+  auto activeWidget = this->GetActiveRenderWindowWidget();
+  if (nullptr == activeWidget)
+  {
+    mitkThrow() << "The editor has no render window for a selected position.";
+  }
+
+  return activeWidget;
+}
+
+void QmitkMxNMultiWidget::SelectSliceByPointInAllCells(const mitk::Point3D& position)
+{
+  for (const auto& [windowName, renderWindowWidget] : this->GetRenderWindowWidgets())
+  {
+    renderWindowWidget->GetSliceNavigationController()->SelectSliceByPoint(position);
+  }
 }
 
 void QmitkMxNMultiWidget::SetCrosshairVisibility(bool visible)

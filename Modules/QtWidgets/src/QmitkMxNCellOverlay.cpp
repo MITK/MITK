@@ -1067,9 +1067,7 @@ bool QmitkMxNCellOverlay::IsNavigatorExpanded() const
 
 mitk::Point3D QmitkMxNCellOverlay::CrosshairWorld() const
 {
-  // GetSelectedPosition logs and returns the origin for an unknown window
-  // rather than throwing, which is a harmless fallback here.
-  return m_Editor->GetSelectedPosition(m_Cell->GetWidgetName());
+  return m_Cell->GetCrosshairPosition();
 }
 
 QString QmitkMxNCellOverlay::NavigatorDepthLabel() const

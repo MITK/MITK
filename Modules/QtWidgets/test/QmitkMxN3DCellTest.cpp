@@ -1077,7 +1077,7 @@ public:
     position[0] = 2.0;
     position[1] = 2.0;
     position[2] = 2.0;
-    m_Editor->SetSelectedPosition(position, CellId(1));
+    m_Editor->SetSelectedPosition(position, mitk::SelectedPositionScope::Window, CellId(1));
     CPPUNIT_ASSERT_MESSAGE("precondition: the cells start on different slices",
                            Snc(1)->GetStepper()->GetPos() != Snc(2)->GetStepper()->GetPos());
 
@@ -1150,18 +1150,19 @@ public:
     position[0] = 2.0;
     position[1] = 2.0;
     position[2] = 2.0;
-    m_Editor->SetSelectedPosition(position, CellId(1));
-    const auto twoDPosition = m_Editor->GetSelectedPosition(CellId(1));
+    m_Editor->SetSelectedPosition(position, mitk::SelectedPositionScope::Window, CellId(1));
+    const auto twoDPosition = m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(1));
     CPPUNIT_ASSERT_MESSAGE("precondition: the 3D cell's position is stale",
-                           !mitk::Equal(twoDPosition, m_Editor->GetSelectedPosition(CellId(0))));
+                           !mitk::Equal(twoDPosition,
+                                        m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(0))));
 
     this->Activate(0);
-    CPPUNIT_ASSERT_MESSAGE("An empty name asks the first 2D cell while a 3D cell is active",
-                           mitk::Equal(twoDPosition, m_Editor->GetSelectedPosition("")));
+    CPPUNIT_ASSERT_MESSAGE("The active window is the first 2D cell while a 3D cell is active",
+                           mitk::Equal(twoDPosition, m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow)));
 
     this->Activate(1);
-    CPPUNIT_ASSERT_MESSAGE("An empty name asks the active cell when it is 2D",
-                           mitk::Equal(twoDPosition, m_Editor->GetSelectedPosition("")));
+    CPPUNIT_ASSERT_MESSAGE("The active window is the active cell when it is 2D",
+                           mitk::Equal(twoDPosition, m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow)));
   }
 
   static QmitkMxNSyncBarcodeWidget::AxisSlot SlotOf(const QList<QmitkMxNSyncBarcodeWidget::AxisSlot>& axisSlots,

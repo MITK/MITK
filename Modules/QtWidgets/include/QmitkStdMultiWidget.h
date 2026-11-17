@@ -63,8 +63,11 @@ public:
   */
   bool HasCoupledRenderWindows() const override;
 
-  virtual void SetSelectedPosition(const mitk::Point3D& newPosition, const QString& widgetName) override;
-  virtual const mitk::Point3D GetSelectedPosition(const QString& widgetName) const override;
+  void SetSelectedPosition(const mitk::Point3D& newPosition,
+                           mitk::SelectedPositionScope scope,
+                           const QString& widgetName = QString()) override;
+  mitk::Point3D GetSelectedPosition(mitk::SelectedPositionScope scope,
+                                    const QString& widgetName = QString()) const override;
 
   virtual void SetCrosshairVisibility(bool) override;
   virtual bool GetCrosshairVisibility() const override;

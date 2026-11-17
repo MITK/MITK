@@ -51,7 +51,7 @@ namespace ResetGeometryAction
     mitk::TimeStepType imageTimeStep = 0;
 
     // store the current position to set it again later, if the camera should not be reset
-    mitk::Point3D currentPosition = renderWindowPart->GetSelectedPosition();
+    mitk::Point3D currentPosition = renderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
 
     // store the current time step to set it again later, if the camera should not be reset
     auto* renderingManager = mitk::RenderingManager::GetInstance();
@@ -70,7 +70,7 @@ namespace ResetGeometryAction
       renderingManager->InitializeView(baseRenderer->GetRenderWindow(), referenceGeometry, false);
     }
 
-    renderWindowPart->SetSelectedPosition(currentPosition);
+    renderWindowPart->SetSelectedPosition(currentPosition, mitk::SelectedPositionScope::AllWindows);
     renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(static_cast<unsigned int>(imageTimeStep));
   }
 } // namespace ResetGeometryAction

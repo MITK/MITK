@@ -15,6 +15,8 @@ found in the LICENSE file.
 #include <QmitkRenderWindow.h>
 
 #include "org_mitk_example_gui_customviewer_views_Activator.h"
+#include <mitkExceptionMacro.h>
+#include <mitkGlobalPosition.h>
 #include <mitkIRenderingManager.h>
 #include <mitkInteractionConst.h>
 #include <mitkSliceNavigationController.h>
@@ -160,8 +162,42 @@ mitk::TimeNavigationController *SimpleRenderWindowView::GetTimeNavigationControl
   return nullptr;
 }
 
-mitk::Point3D SimpleRenderWindowView::GetSelectedPosition(const QString& /*id*/) const
+namespace
 {
+  /** The view has one window; a selected position may name it, and only in the Window scope. */
+  void CheckSelectedPositionArguments(mitk::SelectedPositionScope scope, const QString& id)
+  {
+    if (mitk::SelectedPositionScope::Window != scope)
+    {
+      if (!id.isEmpty())
+      {
+        mitkThrow() << "A selected position names a window for a scope other than Window.";
+      }
+      return;
+    }
+
+    if (id != "axial")
+    {
+      mitkThrowException(mitk::UnknownRenderWindowException)
+        << "The selected position names the unknown render window '" << id.toStdString() << "'.";
+    }
+  }
+}
+
+mitk::Point3D SimpleRenderWindowView::GetSelectedPosition(mitk::SelectedPositionScope scope, const QString& id) const
+{
+  CheckSelectedPositionArguments(scope, id);
+
+  if (mitk::SelectedPositionScope::Global == scope)
+  {
+    return mitk::RenderingManager::GetInstance()->GetGlobalPosition()->GetCursor();
+  }
+
+  if (mitk::SelectedPositionScope::AllWindows == scope)
+  {
+    mitkThrow() << "The selected position of all windows is not a single point.";
+  }
+
   const mitk::PlaneGeometry* pg = m_RenderWindow->GetSliceNavigationController()->GetCurrentPlaneGeometry();
   if (pg)
   {
@@ -173,8 +209,19 @@ mitk::Point3D SimpleRenderWindowView::GetSelectedPosition(const QString& /*id*/)
   }
 }
 
-void SimpleRenderWindowView::SetSelectedPosition(const mitk::Point3D&, const QString&)
+void SimpleRenderWindowView::SetSelectedPosition(const mitk::Point3D& pos,
+                                                 mitk::SelectedPositionScope scope,
+                                                 const QString& id)
 {
+  CheckSelectedPositionArguments(scope, id);
+
+  if (mitk::SelectedPositionScope::Global == scope)
+  {
+    mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(pos, pos);
+    return;
+  }
+
+  m_RenderWindow->GetSliceNavigationController()->SelectSliceByPoint(pos);
 }
 
 mitk::TimePointType SimpleRenderWindowView::GetSelectedTimePoint(const QString& /*id*/) const

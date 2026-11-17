@@ -439,7 +439,7 @@ namespace mitk
             "StdMultiWidgetEditor is not open -- cannot read crosshair position");
 
         mitk::SelectedPositionInfo info;
-        info.position = rwp->GetSelectedPosition();
+        info.position = rwp->GetSelectedPosition(mitk::SelectedPositionScope::Global);
         info.bounds = ReadSceneBoundsFromTnc();
         return info;
       });
@@ -451,7 +451,7 @@ namespace mitk
         if (rwp == nullptr)
           throw mitk::RenderWindowBridgeNoEditorException(
             "StdMultiWidgetEditor is not open -- cannot set crosshair position");
-        rwp->SetSelectedPosition(pos);
+        rwp->SetSelectedPosition(pos, mitk::SelectedPositionScope::Global);
       });
 
     rwb->SetStdMultiEditorScreenshotProvider(
@@ -768,7 +768,7 @@ namespace mitk
         const auto snap = ResolveMxNRenderWindow(id);
 
         mitk::SelectedPositionInfo info;
-        info.position = snap.multiWidget->GetSelectedPosition(snap.id);
+        info.position = snap.multiWidget->GetSelectedPosition(mitk::SelectedPositionScope::Window, snap.id);
         info.bounds = ReadSceneBoundsFromTnc();
         return info;
       });
@@ -777,7 +777,7 @@ namespace mitk
       [](const std::string& id, const mitk::Point3D& position)
       {
         const auto snap = ResolveMxNRenderWindow(id);
-        snap.multiWidget->SetSelectedPosition(position, snap.id);
+        snap.multiWidget->SetSelectedPosition(position, mitk::SelectedPositionScope::Window, snap.id);
       });
 
     rwb->SetMxNEditorScreenshotProvider(

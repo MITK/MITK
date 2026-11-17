@@ -17,6 +17,7 @@ found in the LICENSE file.
 
 // mitk core
 #include <mitkCameraController.h>
+#include <mitkExceptionMacro.h>
 #include <mitkImage.h>
 #include <mitkImagePixelReadAccessor.h>
 #include <mitkInteractionConst.h>
@@ -134,7 +135,7 @@ void QmitkStdMultiWidget::InitializeViews(const mitk::TimeGeometry* geometry, bo
   if (!resetCamera)
   {
     // store the current position to set it again later, if the camera should not be reset
-    currentPosition = this->GetSelectedPosition("");
+    currentPosition = this->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
 
     // store the current time step to set it again later, if the camera should not be reset
     const mitk::TimePointType currentTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
@@ -149,7 +150,7 @@ void QmitkStdMultiWidget::InitializeViews(const mitk::TimeGeometry* geometry, bo
 
   if (!resetCamera)
   {
-    this->SetSelectedPosition(currentPosition, "");
+    this->SetSelectedPosition(currentPosition, mitk::SelectedPositionScope::ActiveWindow);
     renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(static_cast<unsigned int>(imageTimeStep));
   }
 }
@@ -164,8 +165,13 @@ bool QmitkStdMultiWidget::HasCoupledRenderWindows() const
   return true;
 }
 
-void QmitkStdMultiWidget::SetSelectedPosition(const mitk::Point3D& newPosition, const QString& /*widgetName*/)
+void QmitkStdMultiWidget::SetSelectedPosition(const mitk::Point3D& newPosition,
+                                              mitk::SelectedPositionScope scope,
+                                              const QString& widgetName)
 {
+  this->CheckSelectedPositionArguments(scope, widgetName);
+
+  // The three planes always cut in one point, so every scope moves all of them.
   GetRenderWindow1()->GetSliceNavigationController()->SelectSliceByPoint(newPosition);
   GetRenderWindow2()->GetSliceNavigationController()->SelectSliceByPoint(newPosition);
   GetRenderWindow3()->GetSliceNavigationController()->SelectSliceByPoint(newPosition);
@@ -173,8 +179,16 @@ void QmitkStdMultiWidget::SetSelectedPosition(const mitk::Point3D& newPosition, 
   RequestUpdateAll();
 }
 
-const mitk::Point3D QmitkStdMultiWidget::GetSelectedPosition(const QString& /*widgetName*/) const
+mitk::Point3D QmitkStdMultiWidget::GetSelectedPosition(mitk::SelectedPositionScope scope,
+                                                      const QString& widgetName) const
 {
+  this->CheckSelectedPositionArguments(scope, widgetName);
+
+  if (mitk::SelectedPositionScope::AllWindows == scope)
+  {
+    mitkThrow() << "The selected position of all windows is not a single point.";
+  }
+
   const mitk::PlaneGeometry* plane1 = GetRenderWindow1()->GetSliceNavigationController()->GetCurrentPlaneGeometry();
   const mitk::PlaneGeometry* plane2 = GetRenderWindow2()->GetSliceNavigationController()->GetCurrentPlaneGeometry();
   const mitk::PlaneGeometry* plane3 = GetRenderWindow3()->GetSliceNavigationController()->GetCurrentPlaneGeometry();

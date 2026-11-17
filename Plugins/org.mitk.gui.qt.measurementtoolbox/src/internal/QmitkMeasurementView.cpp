@@ -1490,7 +1490,7 @@ void QmitkMeasurementView::ShowFigure(const mitk::DataNode* node)
   mitk::Point3D center;
   plane->Map(planeCenter, center);
 
-  d->m_RenderWindowPart->SetSelectedPosition(center);
+  d->m_RenderWindowPart->SetSelectedPosition(center, mitk::SelectedPositionScope::ActiveWindow);
 
   // A figure drawn on a rotated slice lies in no plane of views that are aligned to the image again.
   auto normal = plane->GetNormal();

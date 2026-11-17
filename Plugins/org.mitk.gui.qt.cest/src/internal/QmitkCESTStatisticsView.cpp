@@ -757,7 +757,7 @@ void QmitkCESTStatisticsView::Clear()
 void QmitkCESTStatisticsView::OnSliceChanged()
 {
   auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
-  auto currentSelectedPosition = renderWindowPart->GetSelectedPosition(nullptr);
+  auto currentSelectedPosition = renderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
   auto currentSelectedTimePoint = renderWindowPart->GetSelectedTimePoint();
 
   if (m_currentSelectedPosition != currentSelectedPosition || m_currentSelectedTimePoint != currentSelectedTimePoint)

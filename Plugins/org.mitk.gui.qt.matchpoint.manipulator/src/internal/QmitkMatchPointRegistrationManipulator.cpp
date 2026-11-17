@@ -416,7 +416,7 @@ void QmitkMatchPointRegistrationManipulator::OnRegistrationChanged()
 void QmitkMatchPointRegistrationManipulator::OnSliceChanged()
 {
   auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
-  auto currentSelectedPosition = renderWindowPart->GetSelectedPosition(nullptr);
+  auto currentSelectedPosition = renderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
   auto currentTimePoint = renderWindowPart->GetSelectedTimePoint();
 
   if (m_currentSelectedPosition != currentSelectedPosition
@@ -832,7 +832,7 @@ void QmitkMatchPointRegistrationManipulator::OnInteractorSelectPosition()
   auto* rwPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
   if (rwPart != nullptr)
   {
-    rwPart->SetSelectedPosition(m_Interactor->GetSelectPosition(), nullptr);
+    rwPart->SetSelectedPosition(m_Interactor->GetSelectPosition(), mitk::SelectedPositionScope::ActiveWindow);
   }
 }
 

@@ -224,7 +224,7 @@ void QmitkMatchPointRegistrationEvaluator::ConfigureControls()
 void QmitkMatchPointRegistrationEvaluator::OnSliceChanged()
 {
   auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
-  auto currentSelectedPosition = renderWindowPart->GetSelectedPosition(nullptr);
+  auto currentSelectedPosition = renderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
   auto currentTimePoint = renderWindowPart->GetSelectedTimePoint();
 
   if (m_currentSelectedPosition != currentSelectedPosition

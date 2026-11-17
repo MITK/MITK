@@ -75,11 +75,13 @@ public:
   /**
   * @brief Overridden from QmitkAbstractRenderEditor : IRenderWindowPart
   */
-  mitk::Point3D GetSelectedPosition(const QString& id = QString()) const override;
+  mitk::Point3D GetSelectedPosition(mitk::SelectedPositionScope scope, const QString& id = QString()) const override;
   /**
   * @brief Overridden from QmitkAbstractRenderEditor : IRenderWindowPart
   */
-  void SetSelectedPosition(const mitk::Point3D& pos, const QString& id = QString()) override;
+  void SetSelectedPosition(const mitk::Point3D& pos,
+                           mitk::SelectedPositionScope scope,
+                           const QString& id = QString()) override;
   /**
   * @brief Overridden from QmitkAbstractRenderEditor : IRenderWindowPart
   */

@@ -570,7 +570,7 @@ void QmitkSegmentationView::OnGoToLabel(mitk::MultiLabelSegmentation::LabelValue
 {
   if (m_RenderWindowPart)
   {
-    m_RenderWindowPart->SetSelectedPosition(pos);
+    m_RenderWindowPart->SetSelectedPosition(pos, mitk::SelectedPositionScope::ActiveWindow);
   }
 }
 

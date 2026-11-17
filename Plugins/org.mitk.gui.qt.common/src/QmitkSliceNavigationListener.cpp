@@ -53,7 +53,7 @@ void QmitkSliceNavigationListener::OnSliceChangedDelayed()
 
   if (nullptr != m_renderWindowPart)
   {
-    const auto newSelectedPosition = m_renderWindowPart->GetSelectedPosition();
+    const auto newSelectedPosition = m_renderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
 
     if (newSelectedPosition != m_CurrentSelectedPosition)
     {
@@ -130,7 +130,7 @@ void QmitkSliceNavigationListener::RenderWindowPartActivated(mitk::IRenderWindow
       QMessageBox::information(nullptr, "Error", "Unable to set up the event observers.");
     }
 
-    m_CurrentSelectedPosition = m_renderWindowPart->GetSelectedPosition();
+    m_CurrentSelectedPosition = m_renderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
     m_CurrentSelectedTimePoint = timeNavigationController->GetSelectedTimePoint();
   }
 }
@@ -150,7 +150,7 @@ void QmitkSliceNavigationListener::RenderWindowPartInputChanged(mitk::IRenderWin
       QMessageBox::information(nullptr, "Error", "Unable to set up the event observers.");
     }
 
-    m_CurrentSelectedPosition = m_renderWindowPart->GetSelectedPosition();
+    m_CurrentSelectedPosition = m_renderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
 
     const auto* timeNavigationController = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
     m_CurrentSelectedTimePoint = timeNavigationController->GetSelectedTimePoint();

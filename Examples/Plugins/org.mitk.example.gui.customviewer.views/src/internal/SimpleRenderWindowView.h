@@ -115,12 +115,14 @@ public:
   /**
    * \see mitk::IRenderWindowPart::GetSelectionPosition()
    */
-  mitk::Point3D GetSelectedPosition(const QString& id = QString()) const override;
+  mitk::Point3D GetSelectedPosition(mitk::SelectedPositionScope scope, const QString& id = QString()) const override;
 
   /**
    * \see mitk::IRenderWindowPart::SetSelectedPosition()
    */
-  void SetSelectedPosition(const mitk::Point3D& pos, const QString& id = QString()) override;
+  void SetSelectedPosition(const mitk::Point3D& pos,
+                           mitk::SelectedPositionScope scope,
+                           const QString& id = QString()) override;
 
   /**
   * \see mitk::IRenderWindowPart::GetSelectedTimePoint()

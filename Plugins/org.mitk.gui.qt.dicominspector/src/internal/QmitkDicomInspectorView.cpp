@@ -152,7 +152,7 @@ void QmitkDicomInspectorView::OnCurrentSelectionChanged(QList<mitk::DataNode::Po
 
 void QmitkDicomInspectorView::ValidateAndSetCurrentPosition()
 {
-  const auto currentSelectedPosition = m_RenderWindowPart->GetSelectedPosition();
+  const auto currentSelectedPosition = m_RenderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
   const auto* timeNavigationController = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
   const mitk::TimePointType currentSelectedTimePoint = timeNavigationController->GetSelectedTimePoint();
 

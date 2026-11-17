@@ -21,6 +21,7 @@ found in the LICENSE file.
 #include <mitkBaseRenderer.h>
 #include <mitkNumericTypes.h>
 #include <mitkRenderingManager.h>
+#include <mitkSelectedPositionScope.h>
 
 #include <org_mitk_gui_common_Export.h>
 
@@ -157,22 +158,32 @@ struct MITK_GUI_COMMON_PLUGIN IRenderWindowPart {
   virtual mitk::TimeNavigationController* GetTimeNavigationController() const = 0;
 
   /**
-   * Get the selected position in the render window with id <code>id</code>
-   * or in the active render window if <code>id</code> is an empty string.
+   * \brief The selected position (the point the user picked, the cursor) of 'scope'.
    *
-   * \param id The render window id.
-   * \return The currently selected position in world coordinates.
+   * The caller states what it means: the active window, a named window, or the application's
+   * global position (see mitk::SelectedPositionScope).
+   *
+   * \param scope    Whose cursor to read. AllWindows has no single point.
+   * \param windowId Names the window for SelectedPositionScope::Window; must be empty otherwise.
+   * \return The cursor in world coordinates.
+   *
+   * \throws mitk::UnknownRenderWindowException for an unknown window id.
+   * \throws mitk::Exception for SelectedPositionScope::AllWindows and for a scope/id mismatch.
    */
-  virtual mitk::Point3D GetSelectedPosition(const QString& id = QString()) const = 0;
+  virtual mitk::Point3D GetSelectedPosition(SelectedPositionScope scope, const QString& windowId = QString()) const = 0;
 
   /**
-   * Set the selected position in the render window with id <code>id</code>
-   * or in the active render window if <code>id</code> is nullptr.
+   * \brief Moves 'scope' to 'pos' as a click at 'pos' would: the cursor and the slice position.
    *
-   * \param pos The position in world coordinates which should be selected.
-   * \param id The render window id in which the selection should take place.
+   * \param pos      The position in world coordinates.
+   * \param scope    Which windows move (see mitk::SelectedPositionScope).
+   * \param windowId Names the window for SelectedPositionScope::Window; must be empty otherwise.
+   *
+   * \throws mitk::UnknownRenderWindowException for an unknown window id.
+   * \throws mitk::Exception for a scope/id mismatch.
    */
-  virtual void SetSelectedPosition(const mitk::Point3D& pos, const QString& id = QString()) = 0;
+  virtual void SetSelectedPosition(const mitk::Point3D& pos, SelectedPositionScope scope,
+                                   const QString& windowId = QString()) = 0;
 
   /**
    * Get the time point selected in the render window with id <code>id</code>

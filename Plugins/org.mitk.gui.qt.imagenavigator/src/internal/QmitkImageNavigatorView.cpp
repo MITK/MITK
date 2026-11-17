@@ -221,7 +221,7 @@ void QmitkImageNavigatorView::OnCoordValueChanged()
       for (size_t i = 0; i < 3; ++i)
         positionInWorldCoordinates[i] = m_AxisUi[i].SpinBox->value();
 
-      m_RenderWindowPart->SetSelectedPosition(positionInWorldCoordinates);
+      m_RenderWindowPart->SetSelectedPosition(positionInWorldCoordinates, mitk::SelectedPositionScope::AllWindows);
     }
   }
 }
@@ -286,7 +286,7 @@ void QmitkImageNavigatorView::OnRefetch()
     geometry->IndexToWorld(indexCornerPts.first, worldCornerPts.first);
     geometry->IndexToWorld(indexCornerPts.second, worldCornerPts.second);
 
-    auto worldCrossPos = m_RenderWindowPart->GetSelectedPosition();
+    auto worldCrossPos = m_RenderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
 
     for (size_t i = 0; i < 3; ++i)
     {

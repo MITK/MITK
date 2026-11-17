@@ -57,6 +57,7 @@ set(H_FILES
   mitkReferenceCountWatcher.h
   mitkRenderingManagerFactory.h
   mitkScopedProgressTask.h
+  mitkSelectedPositionScope.h
   mitkServiceInterface.h
   mitkStatusBarImplementation.h
   mitkStdFunctionCommand.h

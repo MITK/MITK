@@ -145,7 +145,7 @@ public:
 
   mitk::Point3D Crosshair(std::size_t index) const
   {
-    return m_Editor->GetSelectedPosition(CellId(index));
+    return m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(index));
   }
 
   QmitkMxNCellOverlay* Overlay(std::size_t index) const

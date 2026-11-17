@@ -22,6 +22,7 @@ found in the LICENSE file.
 #include <mitkDisplayActionEventHandler.h>
 #include <mitkInteractionSchemeSwitcher.h>
 #include <mitkPoint.h>
+#include <mitkSelectedPositionScope.h>
 
 // qt
 #include <QWidget>
@@ -305,17 +306,26 @@ public:
   virtual bool HasCoupledRenderWindows() const = 0;
 
   /**
-   * \brief Sets the selected position in the specified render window.
-   * \param[in] newPosition The new 3D position.
-   * \param[in] widgetName  The name of the target render window widget.
+   * \brief Moves 'scope' to 'newPosition' as a click there would: the cursor and the slice position.
+   * \param[in] newPosition The position in world coordinates.
+   * \param[in] scope       Which windows move (see mitk::SelectedPositionScope).
+   * \param[in] widgetName  Names the window for SelectedPositionScope::Window; must be empty otherwise.
+   * \throws mitk::UnknownRenderWindowException for an unknown window name.
+   * \throws mitk::Exception for a scope/name mismatch.
    */
-  virtual void SetSelectedPosition(const mitk::Point3D& newPosition, const QString& widgetName) = 0;
+  virtual void SetSelectedPosition(const mitk::Point3D& newPosition,
+                                   mitk::SelectedPositionScope scope,
+                                   const QString& widgetName = QString()) = 0;
   /**
-   * \brief Returns the selected position in the specified render window.
-   * \param[in] widgetName The name of the render window widget.
-   * \return The currently selected 3D position.
+   * \brief The cursor of 'scope'.
+   * \param[in] scope      Whose cursor to read (see mitk::SelectedPositionScope); AllWindows has no
+   *                       single point.
+   * \param[in] widgetName Names the window for SelectedPositionScope::Window; must be empty otherwise.
+   * \throws mitk::UnknownRenderWindowException for an unknown window name.
+   * \throws mitk::Exception for SelectedPositionScope::AllWindows and for a scope/name mismatch.
    */
-  virtual const mitk::Point3D GetSelectedPosition(const QString& widgetName) const = 0;
+  virtual mitk::Point3D GetSelectedPosition(mitk::SelectedPositionScope scope,
+                                            const QString& widgetName = QString()) const = 0;
 
   /**
    * \brief Sets the crosshair visibility.
@@ -423,6 +433,15 @@ protected:
    *        0/0 marks "not a regular grid", like the reset paths.
    */
   void SetGridDimensions(int rows, int columns);
+
+  /**
+   * \brief Throws for selected-position arguments no implementation can serve: a window name
+   *        that is missing for SelectedPositionScope::Window or given for another scope, and a
+   *        window this multi widget doesn't have.
+   * \throws mitk::UnknownRenderWindowException for an unknown window name.
+   * \throws mitk::Exception for a scope/name mismatch.
+   */
+  void CheckSelectedPositionArguments(mitk::SelectedPositionScope scope, const QString& widgetName) const;
 
 private:
 

@@ -190,6 +190,9 @@ void QmitkPointListView::OnListViewSelectionChanged(const QItemSelection &select
 
   emit SignalPointSelectionChanged();
 
+  if (indexToSelect > -1)
+    emit SignalPointSelectedInList(pointSet->GetPoint(indexToSelect, m_PointListModel->GetTimeStep()));
+
   mitk::RenderingManager::GetInstance()->RequestUpdateAll();
 }
 

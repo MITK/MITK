@@ -141,6 +141,13 @@ signals:
   /** \brief Emitted when the point selection changes in the point set. */
   void PointSelectionChanged();
 
+  /**
+   * \brief Emitted when a point is selected in the list itself, not when the list follows a
+   *        selection made elsewhere, e.g. in a render window.
+   * \param[in] point The selected point in world coordinates.
+   */
+  void PointSelectedInList(const mitk::Point3D& point);
+
   /** \brief Emitted when points are loaded, cleared, added, or removed. */
   void PointListChanged();
 

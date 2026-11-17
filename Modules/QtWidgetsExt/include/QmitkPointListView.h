@@ -98,6 +98,13 @@ signals:
   void SignalPointSelectionChanged();
 
   /**
+   * \brief Emitted when a point is selected in the list itself, not when the list follows a
+   *        selection made elsewhere, e.g. in a render window.
+   * \param[in] point The selected point in world coordinates.
+   */
+  void SignalPointSelectedInList(const mitk::Point3D& point);
+
+  /**
    * \brief Emitted when the time step changes via mouse wheel.
    * \param[in] timeStep The new time step index.
    */

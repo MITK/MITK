@@ -635,6 +635,10 @@ void mitk::DisplayActionEventBroadcast::Rotate(StateMachineAction* /*stateMachin
   // create RotationOperation and apply to all SNCs that should be rotated
   RotationOperation rotationOperation(OpROTATE, m_CenterOfRotation, axisOfRotation, angle);
 
+  // The rotation moves the steppers in mid-operation (the sliced geometry selects the slice
+  // through the centre); the scope marks that as a geometry change, not a slice gesture.
+  ViewGeometryChangeScope viewGeometryChange;
+
   // iterate the OTHER slice navigation controllers
   for (auto iter = m_SNCsToBeRotated.begin(); iter != m_SNCsToBeRotated.end(); ++iter)
   {
@@ -647,6 +651,12 @@ void mitk::DisplayActionEventBroadcast::Rotate(StateMachineAction* /*stateMachin
     timeGeometry->ExecuteOperation(&rotationOperation);
 
     (*iter)->SendCreatedWorldGeometryUpdate();
+
+    const auto* renderer = (*iter)->GetRenderer();
+    if (nullptr != renderer)
+    {
+      viewGeometryChange.AddWindow(renderer->GetRenderWindow(), false);
+    }
   }
 
   RenderingManager::GetInstance()->RequestUpdateAll();

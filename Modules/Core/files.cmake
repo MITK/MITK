@@ -109,6 +109,7 @@ set(CPP_FILES
   Controllers/mitkCameraController.cpp
   Controllers/mitkCameraRotationController.cpp
   Controllers/mitkCrosshairManager.cpp
+  Controllers/mitkGlobalPosition.cpp
   Controllers/mitkIProgressListener.cpp
   Controllers/mitkIProgressService.cpp
   Controllers/mitkLimitedLinearUndo.cpp

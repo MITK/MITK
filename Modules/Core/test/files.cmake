@@ -92,6 +92,7 @@ set(MODULE_TESTS
   mitkRenderingManagerTest.cpp
   mitkRenderingManagerSuspendTest.cpp
   mitkRenderingManagerAnimationTest.cpp
+  mitkSliceNavigationHelperTest.cpp
   mitkCompositePixelValueToStringTest.cpp
   vtkMitkThickSlicesFilterTest.cpp
   vtkMitkLevelWindowFilterTest.cpp

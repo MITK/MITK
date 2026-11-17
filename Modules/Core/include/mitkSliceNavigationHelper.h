@@ -18,6 +18,8 @@ found in the LICENSE file.
 #include <mitkPlaneGeometry.h>
 #include <mitkTimeGeometry.h>
 
+#include <vector>
+
 namespace mitk
 {
   class BaseRenderer;
@@ -147,6 +149,49 @@ namespace mitk
     * \throws mitk::Exception if renderer is a nullptr.
     */
     MITKCORE_EXPORT bool IsDisplayedSliceInverted(BaseRenderer* renderer);
+
+    /**
+    * \brief Tells whether a point lies in the slice a plane shows.
+    *
+    * The point is in the slice if its distance to the plane is at most half the plane's slice
+    * thickness, i.e. its spacing along its own normal. This holds for planes of any orientation.
+    * A click point lies up to half a slice off the plane it was picked on, so this is the
+    * tolerance that still counts it as picked there.
+    *
+    * \throws mitk::Exception if plane is a nullptr.
+    */
+    MITKCORE_EXPORT bool IsInSlice(const PlaneGeometry* plane, const Point3D& point);
+
+    /**
+    * \brief The cursor after a slice step moved the cut point from 'oldCutPoint' to 'newCutPoint'.
+    *
+    * The cursor moves by the same displacement if, before the move, it lies in the slice (see
+    * IsInSlice) of any of 'planes', the planes the moved windows showed before the move.
+    * Otherwise it stays. So a cursor on the scrolled slice stays on it, and a cursor that only
+    * marks a point elsewhere is left alone.
+    *
+    * \throws mitk::Exception if 'planes' contains a nullptr.
+    */
+    MITKCORE_EXPORT Point3D DragCursor(const Point3D& cursor,
+                                       const Point3D& oldCutPoint,
+                                       const Point3D& newCutPoint,
+                                       const std::vector<const PlaneGeometry*>& planes);
+
+    /**
+    * \brief 'point' with each coordinate that lies outside 'geometry' (along the geometry's own
+    *        axes) moved to the geometry's middle; coordinates inside stay.
+    *
+    * Inside and middle follow BaseGeometry::IsInside and BaseGeometry::GetCenter, so for an image
+    * geometry a coordinate is inside within half a voxel of the outer voxel centres. A point
+    * that is inside on all axes is returned unchanged.
+    *
+    * Meant for a position a new view geometry no longer contains, e.g. after the data under it
+    * was removed: moving the outside coordinates to the middle keeps the views on the data,
+    * where clamping would leave them on an outer, often empty slice.
+    *
+    * \throws mitk::Exception if geometry is a nullptr.
+    */
+    MITKCORE_EXPORT Point3D MoveOutsideCoordinatesToMiddle(const BaseGeometry* geometry, const Point3D& point);
   } // namespace SliceNavigationHelper
 } // namespace mitk
 

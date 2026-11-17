@@ -214,3 +214,83 @@ bool mitk::SliceNavigationHelper::IsDisplayedSliceInverted(BaseRenderer* rendere
 
   return IsSliceIndexInverted(referenceGeometry, rendererGeometry, viewDirection);
 }
+
+bool mitk::SliceNavigationHelper::IsInSlice(const PlaneGeometry* plane, const Point3D& point)
+{
+  if (nullptr == plane)
+  {
+    mitkThrow() << "Cannot tell whether a point lies in the slice of a nullptr plane.";
+  }
+
+  return plane->DistanceFromPlane(point) <= 0.5 * plane->GetSpacing()[2];
+}
+
+mitk::Point3D mitk::SliceNavigationHelper::DragCursor(const Point3D& cursor,
+                                                      const Point3D& oldCutPoint,
+                                                      const Point3D& newCutPoint,
+                                                      const std::vector<const PlaneGeometry*>& planes)
+{
+  bool inAnySlice = false;
+  for (const auto* plane : planes)
+  {
+    if (nullptr == plane)
+    {
+      mitkThrow() << "Cannot drag the cursor along a nullptr plane.";
+    }
+
+    inAnySlice = inAnySlice || IsInSlice(plane, cursor);
+  }
+
+  if (!inAnySlice)
+  {
+    return cursor;
+  }
+
+  return cursor + (newCutPoint - oldCutPoint);
+}
+
+mitk::Point3D mitk::SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(const BaseGeometry* geometry,
+                                                                          const Point3D& point)
+{
+  if (nullptr == geometry)
+  {
+    mitkThrow() << "Cannot move a point into a nullptr geometry.";
+  }
+
+  Point3D index;
+  geometry->WorldToIndex(point, index);
+
+  // An image geometry's bounds run from voxel corners, its voxel centres sit at whole indices:
+  // the same half-voxel shift BaseGeometry::IsIndexInside and GetCenter apply.
+  const bool imageGeometry = geometry->GetImageGeometry();
+  const ScalarType shift = imageGeometry ? 0.5 : 0.0;
+  const auto& bounds = geometry->GetBounds();
+
+  Vector3D indexShift;
+  indexShift.Fill(0.0);
+  bool outside = false;
+
+  for (int axis = 0; axis < 3; ++axis)
+  {
+    const ScalarType lower = bounds[2 * axis] - shift;
+    const ScalarType upper = bounds[2 * axis + 1] - shift;
+    const bool inside = imageGeometry ? (lower <= index[axis] && index[axis] < upper)
+                                      : (lower <= index[axis] && index[axis] <= upper);
+
+    if (!inside)
+    {
+      indexShift[axis] = 0.5 * (lower + upper) - index[axis];
+      outside = true;
+    }
+  }
+
+  if (!outside)
+  {
+    return point;
+  }
+
+  // Shift in world along the outside axes only, so the inside coordinates keep their values.
+  Vector3D worldShift;
+  geometry->IndexToWorld(indexShift, worldShift);
+  return point + worldShift;
+}

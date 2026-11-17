@@ -23,6 +23,8 @@ set(MODULE_CUSTOM_TESTS
   QmitkMxNLayoutV3Test.cpp
   QmitkMxNLayoutLockTest.cpp
   QmitkMxNGridOpsTest.cpp
+  QmitkMxNGroupStateTest.cpp
+  QmitkMxNSliceAxisTest.cpp
   QmitkMxNNavLinksTest.cpp
   QmitkMxNLayoutEditorWidgetTest.cpp
   QmitkMxNArrangeModeTest.cpp

@@ -31,8 +31,9 @@ namespace mitk
    * and a click in the slice already shown moves only the cursor.
    *
    * Editors follow it and write it; the Image Navigator and REST read and
-   * write it directly, so it works with any editor or none. Before the first
-   * view initialization both points are the origin.
+   * write it directly, so it works with any editor or none. Until it is first
+   * set both points are the origin; the first initialization of all 2D windows
+   * then sets the cursor to the cut point, later ones keep it.
    *
    * Observers get itk::ModifiedEvent, sent only when a value changes.
    *
@@ -49,6 +50,12 @@ namespace mitk
     Point3D GetCursor() const;
 
     /**
+     * \brief Whether the position was ever set. Until then both points are the origin, which is
+     *        no position anybody chose.
+     */
+    bool IsSet() const;
+
+    /**
      * \brief Sets both points with one notification; a click passes the same point twice.
      *
      * Sends itk::ModifiedEvent only if at least one point differs from the stored one.
@@ -62,6 +69,7 @@ namespace mitk
   private:
     Point3D m_CutPoint;
     Point3D m_Cursor;
+    bool m_IsSet = false;
   };
 }
 

@@ -288,11 +288,13 @@ public:
    * \brief Whether the current sync configuration is more than the trivial
    *        default. False only in the fresh-window state: the default group
    *        is the only group, and every window links windowing and LUT to it,
-   *        rests its data selection on it, and links nothing else. True once a
-   *        second group exists (an empty one included), any window links a
-   *        navigation axis (pan, zoom, slice, crosshair, orientation; also on
-   *        the default group, and with any offset), or a window is detached
-   *        from the default group's windowing or LUT. A loaded document that
+   *        rests its data selection on it, links slice and crosshair to the
+   *        reserved group 'global' without an offset, and links nothing else.
+   *        True once a second group exists (an empty one included), any window
+   *        links pan, zoom or orientation (also on the default group), links
+   *        slice or crosshair elsewhere, unlinks them or gives 'global' a slice
+   *        offset, or a window is detached from the default group's windowing
+   *        or LUT. A loaded document that
    *        declares no windowing or LUT links therefore counts as non-trivial.
    *        The window arrangement itself is not considered. The hosting view
    *        uses this to warn before a layout replace discards a configuration

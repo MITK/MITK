@@ -28,8 +28,15 @@ mitk::Point3D mitk::GlobalPosition::GetCursor() const
   return m_Cursor;
 }
 
+bool mitk::GlobalPosition::IsSet() const
+{
+  return m_IsSet;
+}
+
 void mitk::GlobalPosition::Set(const Point3D& cutPoint, const Point3D& cursor)
 {
+  m_IsSet = true;
+
   // Exact comparison: readers compare positions bit-exactly, and an epsilon
   // would swallow small but real moves.
   if (cutPoint == m_CutPoint && cursor == m_Cursor)

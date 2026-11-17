@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxNMultiWidget.h>
@@ -47,7 +48,8 @@ found in the LICENSE file.
  * scoping through the editor's group map, converge-on-link and offset
  * changes that move only the written cell (offsets relative to one group
  * reference, whichever member joined first), the slice / zoom / pan
- * init-offsets, re-converge after drift, and the Synchronize macro semantics.
+ * init-offsets, and the Synchronize macro semantics. The cells start as
+ * groups of one.
  *
  * Events are driven synthetically through the editor's display-action
  * broadcast, exactly as in QmitkMxNSynchronizeScopeTest.
@@ -57,13 +59,12 @@ class QmitkMxNNavLinksTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(QmitkMxNNavLinksTestSuite);
 
   MITK_TEST(SliceLink_PropagatesToGroupOnly);
-  MITK_TEST(Scroll_CrossPlaneSliceGroup_KeepsDisplayedRelation);
-  MITK_TEST(Crosshair_MovedPeer_ConvergesItsSliceGroup);
+  MITK_TEST(Scroll_CrossPlaneSliceGroup_MovesOnlyAlongTheSendersNormal);
   MITK_TEST(Crosshair_MovedSender_AnchorsItsSliceGroup);
   MITK_TEST(Crosshair_SliceGroupOnTheCrosshair_KeepsItsOffsets);
   MITK_TEST(Crosshair_ClickInALightboxWindow_KeepsTheSheet);
   MITK_TEST(Crosshair_EveryLinkedWindowShowsIt);
-  MITK_TEST(Crosshair_ClickInTheShownPlane_ConvergesNothing);
+  MITK_TEST(Crosshair_ClickInTheShownPlane_MovesNoSlice);
   MITK_TEST(Converge_Slice_MovieFrameOffsets);
   MITK_TEST(Converge_Slice_SeedAtZero_SignedClamp);
   MITK_TEST(Converge_Zoom_FactorOffset);
@@ -74,12 +75,10 @@ class QmitkMxNNavLinksTestSuite : public mitk::TestFixture
   MITK_TEST(Converge_Zoom_OffsetOnSeed_ShiftsSeed);
   MITK_TEST(Converge_SeedLeaves_KeepsMemberRelation);
   MITK_TEST(Converge_SaveLoadRoundTrip_KeepsMemberRelations);
-  MITK_TEST(Reconverge_RestoresOffsetAfterBoundaryClamp);
-  MITK_TEST(Reconverge_ClampedAnchor_KeepsGroupReference);
   MITK_TEST(Join_ClampedFirstMember_ConvergesJoinerToGroupReference);
   MITK_TEST(PanOffset_DriftsUnderZoom_ReconvergeRestores);
-  MITK_TEST(Macro_LinksAllCellsWithoutConverge);
-  MITK_TEST(Macro_Off_RestoresIndependence);
+  MITK_TEST(Macro_JoinsAllCellsToTheFirstCellsSlice);
+  MITK_TEST(Macro_Off_ReturnsToTheGlobalPosition);
   MITK_TEST(Macro_NewCellAutoJoins);
   MITK_TEST(SetSyncLink_ContractViolations_Throw);
   MITK_TEST(Windowing_GroupedGesture_WritesPerRendererToMembers);
@@ -127,6 +126,9 @@ public:
     m_Editor->SetDataStorage(m_DataStorage);
     m_Editor->InitializeMultiWidget();
     m_Editor->SetLayout(1, 3); // cells: mxn__widget0 .. mxn__widget2
+    // The links under test start from cells that move on their own; new cells
+    // would show the application's global position together.
+    QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
 
     RealiseViews();
     for (std::size_t i = 0; i < 3; ++i)
@@ -154,20 +156,18 @@ public:
 
   static QString CellId(std::size_t index)
   {
-    return QStringLiteral("mxn__widget") + QString::number(index);
+    return QmitkMxNTest::CellId(index);
   }
 
   mitk::BaseRenderer* Renderer(std::size_t index) const
   {
-    const auto cell = m_Editor->GetRenderWindowWidget(CellId(index));
-    CPPUNIT_ASSERT(nullptr != cell);
-    return mitk::BaseRenderer::GetInstance(cell->GetRenderWindow()->GetVtkRenderWindow());
+    return QmitkMxNTest::Renderer(*m_Editor, index);
   }
 
   mitk::Stepper* SliceStepper(std::size_t index) const
   {
-    auto* stepper = Renderer(index)->GetSliceNavigationController()->GetStepper();
-    CPPUNIT_ASSERT(nullptr != stepper && stepper->GetSteps() > 4);
+    auto* stepper = QmitkMxNTest::SliceStepper(*m_Editor, index);
+    CPPUNIT_ASSERT(stepper->GetSteps() > 4);
     return stepper;
   }
 
@@ -215,9 +215,7 @@ public:
   template <typename TDisplayEvent, typename... TArgs>
   void Fire(std::size_t senderIndex, TArgs&&... args)
   {
-    auto interactionEvent = mitk::InteractionEvent::New(Renderer(senderIndex));
-    m_Editor->GetInteractionEventHandler()->InvokeEvent(
-      TDisplayEvent(interactionEvent, std::forward<TArgs>(args)...));
+    QmitkMxNTest::Fire<TDisplayEvent>(*m_Editor, Renderer(senderIndex), std::forward<TArgs>(args)...);
   }
 
   void FireScroll(std::size_t senderIndex, int delta)
@@ -315,11 +313,11 @@ public:
       cell1Scale, Camera(1)->GetParallelScale(), 1e-6);
   }
 
-  void Scroll_CrossPlaneSliceGroup_KeepsDisplayedRelation()
+  void Scroll_CrossPlaneSliceGroup_MovesOnlyAlongTheSendersNormal()
   {
-    // A slice group across planes whose slice index runs opposite to the
-    // stepper in one cell only: joining and scrolling must agree on the
-    // displayed slices.
+    // A slice group across planes is plain MPR: the cells share a cut point,
+    // and each shows the plane of its own orientation through it. Scrolling one
+    // moves the cut point along its normal, which the other plane contains.
     m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Axial);
     m_Editor->SetViewDirection(CellId(1), mitk::AnatomicalPlane::Sagittal);
     SetSlicePos(0, 4);
@@ -329,12 +327,17 @@ public:
 
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Joining converges the displayed slice", ShownSlice(0), ShownSlice(1));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The group does not move for a joiner", 4u, SlicePos(0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A joiner keeps its slice along a direction no member constrains", 6u,
+                                 SlicePos(1));
 
     FireScroll(0, 1);
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("A scroll keeps the displayed slices together", ShownSlice(0), ShownSlice(1));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The sender moves", 5u, SlicePos(0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The other plane contains the sender's normal and stays", 6u, SlicePos(1));
     FireScroll(1, -1);
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("A scroll from the other cell keeps them together", ShownSlice(0), ShownSlice(1));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A scroll from the other cell moves that cell", 5u, SlicePos(1));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("and leaves the first", 5u, SlicePos(0));
+    QmitkMxNTest::AssertGroupInvariant(*m_Editor);
   }
 
   // --- A crosshair move keeps slice groups together ----------------------------
@@ -352,26 +355,6 @@ public:
   void FireCrosshair(std::size_t senderIndex, const mitk::Point3D& position)
   {
     Fire<mitk::DisplaySetCrosshairEvent>(senderIndex, position);
-  }
-
-  void Crosshair_MovedPeer_ConvergesItsSliceGroup()
-  {
-    // "Slice context": a click in a context window moves the working slice
-    // over the crosshair link; its neighbour on the slice group must follow.
-    m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Axial);
-    m_Editor->SetViewDirection(CellId(1), mitk::AnatomicalPlane::Axial);
-    SetShownSlice(1, 4);
-    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "ctx");
-    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "ctx", -1);
-    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Crosshair, "main");
-    m_Editor->SetSyncLink(CellId(2), QmitkMxNSyncDimension::Crosshair, "main");
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the neighbour shows the previous slice", 3u, ShownSlice(0));
-
-    FireCrosshair(2, PointOnAxialSlice(6.0));
-
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the crosshair moved the working slice", 6u, ShownSlice(1));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The neighbour follows to the slice before the working slice",
-                                 5u, ShownSlice(0));
   }
 
   void Crosshair_MovedSender_AnchorsItsSliceGroup()
@@ -407,11 +390,14 @@ public:
     // "Slice context" with every window on the crosshair: a click in a
     // context window puts the working slice (offset 0) on the crosshair's
     // slice and its neighbour on the slice before, and both show the point.
+    // A click moves only the clicked window's slice group, so the context
+    // window shares it, as in the preset.
     m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Axial);
     m_Editor->SetViewDirection(CellId(1), mitk::AnatomicalPlane::Axial);
     SetShownSlice(1, 4);
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "ctx");
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "ctx", -1);
+    m_Editor->SetSyncLink(CellId(2), QmitkMxNSyncDimension::Slice, "ctx");
     for (std::size_t i = 0; i < 3; ++i)
     {
       m_Editor->SetSyncLink(CellId(i), QmitkMxNSyncDimension::Crosshair, "main");
@@ -460,12 +446,13 @@ public:
 
   void Crosshair_EveryLinkedWindowShowsIt()
   {
-    // "Datasets x planes", aligned: the axial windows of two datasets share
-    // a slice group and, with a third window, the crosshair. Every member of
-    // the slice group shows the crosshair where it was set.
+    // "Datasets x planes", aligned: the axial windows of two datasets and a
+    // third window share a slice group and the crosshair, as every 2D window
+    // of the preset does. Every member of the slice group shows the crosshair
+    // where it was set.
     m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Axial);
     m_Editor->SetViewDirection(CellId(1), mitk::AnatomicalPlane::Axial);
-    for (std::size_t i = 0; i < 2; ++i)
+    for (std::size_t i = 0; i < 3; ++i)
     {
       m_Editor->SetSyncLink(CellId(i), QmitkMxNSyncDimension::Slice, "ax");
     }
@@ -484,21 +471,25 @@ public:
     }
   }
 
-  void Crosshair_ClickInTheShownPlane_ConvergesNothing()
+  void Crosshair_ClickInTheShownPlane_MovesNoSlice()
   {
-    // A click in a window's own plane moves no slice. Its slice group stays as
-    // the user left it, even where it has drifted from its offsets.
+    // A click in a window's own plane moves no slice: the group keeps its
+    // offsets and only the cursor moves.
     m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Axial);
     m_Editor->SetViewDirection(CellId(1), mitk::AnatomicalPlane::Axial);
     SetShownSlice(0, 4);
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "film");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "film", 1);
     SetShownSlice(1, 7);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: moving a member moves its group", 6u, ShownSlice(0));
 
-    FireCrosshair(0, PointOnAxialSlice(4.0));
+    const auto target = PointOnAxialSlice(6.0);
+    FireCrosshair(0, target);
 
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The clicked window stays on its slice", 4u, ShownSlice(0));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("A drifted member is left where it is", 7u, ShownSlice(1));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The clicked window stays on its slice", 6u, ShownSlice(0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The member keeps its offset", 7u, ShownSlice(1));
+    CPPUNIT_ASSERT_MESSAGE("The cursor is where the click was",
+                           target == m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(0)));
   }
 
   void Converge_Slice_MovieFrameOffsets()
@@ -710,66 +701,6 @@ public:
     }
   }
 
-  void Reconverge_RestoresOffsetAfterBoundaryClamp()
-  {
-    // Park the seed one step below the last slice so the member's +1 offset
-    // puts it exactly on the boundary (independent of the cells' default
-    // view direction, which determines the step count).
-    const unsigned int last = SliceStepper(0)->GetSteps() - 1;
-    SetShownSlice(0, last - 1);
-    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
-    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav", 1);
-    CPPUNIT_ASSERT_EQUAL(last, ShownSlice(1));
-
-    // Scrolling toward the last shown slice clamps the member there; scrolling
-    // back moves both, so the offset is now lost. A scroll counts stepper
-    // steps, which can run opposite to the shown index.
-    const int forward = SliceInverted(0) ? -1 : 1;
-    FireScroll(0, forward);
-    FireScroll(0, -forward);
-    CPPUNIT_ASSERT_EQUAL(last - 1, ShownSlice(0));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Boundary clamping destroys the offset", last - 1, ShownSlice(1));
-
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "nav");
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Re-converge restores seed + offset", last, ShownSlice(1));
-  }
-
-  void Reconverge_ClampedAnchor_KeepsGroupReference()
-  {
-    // The group's first window carries -1 and is pushed against slice 0 by a
-    // group scroll; its live slice no longer tells the group reference.
-    SetShownSlice(0, 2);
-    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav", -1);
-    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav", 0);
-    m_Editor->SetSyncLink(CellId(2), QmitkMxNSyncDimension::Slice, "nav", 1);
-    CPPUNIT_ASSERT_EQUAL(3u, ShownSlice(1));
-
-    // A scroll counts stepper steps, which can run opposite to the shown index.
-    const int up = SliceInverted(1) ? -1 : 1;
-    for (int i = 0; i < 3; ++i)
-    {
-      FireScroll(1, -up);
-    }
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the first window is clamped at slice 0", 0u, ShownSlice(0));
-    CPPUNIT_ASSERT_EQUAL(0u, ShownSlice(1));
-    CPPUNIT_ASSERT_EQUAL(1u, ShownSlice(2));
-
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "nav");
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The clamped window stays clamped", 0u, ShownSlice(0));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The group does not shift to the clamped window", 0u, ShownSlice(1));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The group does not shift to the clamped window", 1u, ShownSlice(2));
-
-    // Scrolling back carries the clamped window off the boundary by the same
-    // delta, one slice from where its offset puts it; re-converge restores it
-    // from the windows that agree on the reference.
-    FireScroll(1, up);
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the clamped window lost its offset", 1u, ShownSlice(0));
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "nav");
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The window returns to reference + offset", 0u, ShownSlice(0));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The windows that kept their offset stay put", 1u, ShownSlice(1));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The windows that kept their offset stay put", 2u, ShownSlice(2));
-  }
-
   void Join_ClampedFirstMember_ConvergesJoinerToGroupReference()
   {
     // The group's first window (-1) is clamped at slice 0 while the second
@@ -817,7 +748,7 @@ public:
       10.0, PlanePosition(1)[0] - PlanePosition(0)[0], 1e-3);
   }
 
-  void Macro_LinksAllCellsWithoutConverge()
+  void Macro_JoinsAllCellsToTheFirstCellsSlice()
   {
     SetSlicePos(0, 2);
     SetSlicePos(1, 5);
@@ -825,30 +756,39 @@ public:
 
     m_Editor->Synchronize(true);
 
-    // The macro couples in place - no convergence.
+    // The slice group holds one cut point, the first cell's in layout order;
+    // every cell joins it.
     CPPUNIT_ASSERT_EQUAL(2u, SlicePos(0));
-    CPPUNIT_ASSERT_EQUAL(5u, SlicePos(1));
-    CPPUNIT_ASSERT_EQUAL(6u, SlicePos(2));
+    CPPUNIT_ASSERT_EQUAL(2u, SlicePos(1));
+    CPPUNIT_ASSERT_EQUAL(2u, SlicePos(2));
 
     const auto link = m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice);
     CPPUNIT_ASSERT(link.has_value());
 
     FireScroll(0, 1);
     CPPUNIT_ASSERT_EQUAL(3u, SlicePos(0));
-    CPPUNIT_ASSERT_EQUAL(6u, SlicePos(1));
-    CPPUNIT_ASSERT_EQUAL(7u, SlicePos(2));
+    CPPUNIT_ASSERT_EQUAL(3u, SlicePos(1));
+    CPPUNIT_ASSERT_EQUAL(3u, SlicePos(2));
   }
 
-  void Macro_Off_RestoresIndependence()
+  void Macro_Off_ReturnsToTheGlobalPosition()
   {
     m_Editor->Synchronize(true);
     m_Editor->Synchronize(false);
 
-    CPPUNIT_ASSERT(!m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice).has_value());
-
-    FireScroll(0, 1);
-    CPPUNIT_ASSERT_EQUAL(5u, SlicePos(0));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Unlinking restores independence", 4u, SlicePos(1));
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      const auto slice = m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Slice);
+      const auto crosshair = m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Crosshair);
+      CPPUNIT_ASSERT_MESSAGE("Slice rests on the global group, where a new cell rests",
+                             slice.has_value() && QmitkMxNGlobalGroupId == slice->group);
+      CPPUNIT_ASSERT_MESSAGE("Crosshair rests on the global group, where a new cell rests",
+                             crosshair.has_value() && QmitkMxNGlobalGroupId == crosshair->group);
+      CPPUNIT_ASSERT_MESSAGE("Pan is unlinked again",
+                             !m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Pan).has_value());
+      CPPUNIT_ASSERT_MESSAGE("Zoom is unlinked again",
+                             !m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Zoom).has_value());
+    }
   }
 
   void Macro_NewCellAutoJoins()

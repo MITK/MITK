@@ -417,7 +417,8 @@ namespace mitk
      * Initializations of all 2D windows set its cut point (see InitializeViews()): a fit moves it
      * to the point the centred windows show, a re-initialization without fit moves only the
      * coordinates the new geometry no longer contains to the geometry's middle
-     * (SliceNavigationHelper::MoveOutsideCoordinatesToMiddle). The cursor is never changed here.
+     * (SliceNavigationHelper::MoveOutsideCoordinatesToMiddle). The cursor is kept, except while
+     * the position was never set (GlobalPosition::IsSet()): it then starts at the cut point.
      * The position is set once, when the outermost view geometry change ends, just before
      * ViewGeometryChangedEvent is sent.
      */

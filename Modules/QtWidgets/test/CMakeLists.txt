@@ -97,6 +97,14 @@ mitkAddCustomModuleTest(QmitkMxNNavigatorTest QmitkMxNNavigatorTest
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkMxNGroupStateTest QmitkMxNGroupStateTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(QmitkMxNSliceAxisTest QmitkMxNSliceAxisTest
+  -platform minimal
+)
+
 mitkAddCustomModuleTest(QmitkMxNPresetsTest QmitkMxNPresetsTest
   -platform minimal
 )

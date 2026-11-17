@@ -22,6 +22,7 @@ class mitkGlobalPositionTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkGlobalPositionTestSuite);
   MITK_TEST(New_BothPointsAtOrigin);
+  MITK_TEST(Set_OriginValues_SetWithoutNotification);
   MITK_TEST(Set_NewValues_StoredAndNotifiedOnce);
   MITK_TEST(Set_EqualValues_NotNotified);
   MITK_TEST(Set_OnlyCursorChanged_Notified);
@@ -68,6 +69,17 @@ public:
 
     CPPUNIT_ASSERT(origin == m_Position->GetCutPoint());
     CPPUNIT_ASSERT(origin == m_Position->GetCursor());
+    CPPUNIT_ASSERT_MESSAGE("Nobody has set it yet", !m_Position->IsSet());
+  }
+
+  void Set_OriginValues_SetWithoutNotification()
+  {
+    const auto origin = MakePoint(0.0, 0.0, 0.0);
+
+    m_Position->Set(origin, origin);
+
+    CPPUNIT_ASSERT_MESSAGE("Set, although the values did not change", m_Position->IsSet());
+    CPPUNIT_ASSERT_EQUAL(0u, m_Notifications);
   }
 
   void Set_NewValues_StoredAndNotifiedOnce()

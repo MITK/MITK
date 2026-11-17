@@ -768,7 +768,9 @@ namespace mitk
 
     if (pendingGlobalCutPoint.has_value())
     {
-      m_GlobalPosition->Set(*pendingGlobalCutPoint, m_GlobalPosition->GetCursor());
+      // A cursor nobody has chosen yet (the origin) starts where the views cut.
+      const auto cursor = m_GlobalPosition->IsSet() ? m_GlobalPosition->GetCursor() : *pendingGlobalCutPoint;
+      m_GlobalPosition->Set(*pendingGlobalCutPoint, cursor);
     }
 
     this->InvokeEvent(ViewGeometryChangedEvent(std::move(changes)));

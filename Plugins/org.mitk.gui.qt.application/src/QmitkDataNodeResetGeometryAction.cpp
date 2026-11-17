@@ -16,44 +16,21 @@ found in the LICENSE file.
 #include <mitkImage.h>
 #include <mitkRenderingManager.h>
 
-// mitk gui common plugin
-#include <mitkWorkbenchUtil.h>
-
 #include <QWidget>
 
 // namespace that contains the concrete action
 namespace ResetGeometryAction
 {
-  void Run(berry::IWorkbenchPartSite::Pointer workbenchPartSite, const mitk::TimeGeometry* referenceGeometry, mitk::BaseRenderer* baseRenderer)
+  /** A re-initialization without camera fit: the editors keep their slice position and show it
+   *  on the new geometry. It resets the global time navigation, so the time step is kept here. */
+  void Run(const mitk::TimeGeometry* referenceGeometry, mitk::BaseRenderer* baseRenderer)
   {
-
-    if (workbenchPartSite.IsNull())
-    {
-      return;
-    }
-
-    auto* renderWindowPart = mitk::WorkbenchUtil::GetRenderWindowPart(workbenchPartSite->GetPage(), mitk::WorkbenchUtil::NONE);
-    if (nullptr == renderWindowPart)
-    {
-      renderWindowPart = mitk::WorkbenchUtil::OpenRenderWindowPart(workbenchPartSite->GetPage(), false);
-      if (nullptr == renderWindowPart)
-      {
-        // no render window available
-        return;
-      }
-    }
-
     if (nullptr == referenceGeometry)
     {
       return;
     }
 
     mitk::TimeStepType imageTimeStep = 0;
-
-    // store the current position to set it again later, if the camera should not be reset
-    mitk::Point3D currentPosition = renderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
-
-    // store the current time step to set it again later, if the camera should not be reset
     auto* renderingManager = mitk::RenderingManager::GetInstance();
     const mitk::TimePointType currentTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
     if (referenceGeometry->IsValidTimePoint(currentTimePoint))
@@ -70,7 +47,6 @@ namespace ResetGeometryAction
       renderingManager->InitializeView(baseRenderer->GetRenderWindow(), referenceGeometry, false);
     }
 
-    renderWindowPart->SetSelectedPosition(currentPosition, mitk::SelectedPositionScope::AllWindows);
     renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(static_cast<unsigned int>(imageTimeStep));
   }
 } // namespace ResetGeometryAction
@@ -111,5 +87,5 @@ void QmitkDataNodeResetGeometryAction::OnActionTriggered(bool /*checked*/)
     return;
   }
 
-  ResetGeometryAction::Run(workbenchPartSite, selectedImage->GetTimeGeometry(), baseRenderer);
+  ResetGeometryAction::Run(selectedImage->GetTimeGeometry(), baseRenderer);
 }

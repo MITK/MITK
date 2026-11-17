@@ -81,6 +81,7 @@ set(CPP_FILES
   QmitkMxNLayoutEditorWidget.cpp
   QmitkMxNMultiWidget.cpp
   QmitkMxNPresets.cpp
+  QmitkMxNSliceAxis.cpp
   QmitkMxNSyncBarcodeWidget.cpp
   QmitkDataStorageComboBoxWithSelectNone.cpp
   QmitkDataStorageFilterProxyModel.cpp

@@ -653,22 +653,30 @@ public:
       CPPUNIT_ASSERT_EQUAL(std::string("ds00"), Link(window, "selection"));
       CPPUNIT_ASSERT_EQUAL(std::string("ds00"), Link(window, "windowing"));
       CPPUNIT_ASSERT_EQUAL(std::string("ds00"), Link(window, "lut"));
-      CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(window, "crosshair"));
-      CPPUNIT_ASSERT_EQUAL(std::string(planes[i]), Link(window, "slice"));
-      CPPUNIT_ASSERT_EQUAL(std::string(planes[i]), Link(window, "zoom"));
-      CPPUNIT_ASSERT_EQUAL(std::string(planes[i]), Link(window, "pan"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Aligned: the global cursor", std::string("global"), Link(window, "crosshair"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Aligned: the global cut point", std::string("global"), Link(window, "slice"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Zoom per plane", std::string(planes[i]), Link(window, "zoom"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Pan per plane", std::string(planes[i]), Link(window, "pan"));
       CPPUNIT_ASSERT_EQUAL_MESSAGE("Dataset windows are unnamed", std::string(), Name(window));
     }
     CPPUNIT_ASSERT_MESSAGE("The 3D column", IsThreeD(windows[3]) && "ds00" == Link(windows[3], "selection")
-                                              && Link(windows[3], "zoom").empty());
+                                              && Link(windows[3], "zoom").empty()
+                                              && Link(windows[3], "slice").empty()
+                                              && Link(windows[3], "crosshair").empty());
     CPPUNIT_ASSERT_EQUAL(std::string("ds01"), Link(windows[4], "selection"));
-    CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[4], "crosshair"));
+    CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[4], "crosshair"));
+    CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[4], "slice"));
+    CPPUNIT_ASSERT_EQUAL(std::string("ax"), Link(windows[4], "zoom"));
+    CPPUNIT_ASSERT_MESSAGE("No group carries only the crosshair any more", 0 == DeclaredGroups(layout.document).count("nav"));
     std::size_t componentFits = 0;
     for (const auto& fit : layout.fits)
     {
       componentFits += fit.wholeComponent ? 1 : 0;
     }
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Aligned: one fit per plane group", std::size_t(3), componentFits);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Aligned: one fit for the component the slice links make", std::size_t(1),
+                                 componentFits);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("It is the first window's", windows[0].at("id").get<std::string>(),
+                                 layout.fits.front().windowId.toStdString());
 
     layout = this->Generate(datasets, QmitkMxNDatasetsByPlanesOptions{ false, false, true });
     windows = Windows(layout.document);
@@ -676,7 +684,9 @@ public:
                                  layout.document.at("root").at("orientation").get<std::string>());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Not aligned: the crosshair stays in the dataset", std::string("ds01"),
                                  Link(windows[3], "crosshair"));
-    CPPUNIT_ASSERT_MESSAGE("...and nothing else is shared", Link(windows[3], "slice").empty());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("...and so does the cut point", std::string("ds01"), Link(windows[3], "slice"));
+    CPPUNIT_ASSERT_MESSAGE("...and the camera is not shared",
+                           Link(windows[3], "zoom").empty() && Link(windows[3], "pan").empty());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Every window fits itself", windows.size(), layout.fits.size());
   }
 
@@ -696,9 +706,14 @@ public:
     for (const auto& window : Windows(layout.document))
     {
       CPPUNIT_ASSERT_EQUAL(std::string("coronal"), window.at("view_direction").get<std::string>());
-      for (const auto* key : { "pan", "zoom", "slice", "crosshair" })
+      for (const auto* key : { "pan", "zoom" })
       {
         CPPUNIT_ASSERT_EQUAL_MESSAGE(std::string("Aligned: ") + key + " on one group", std::string("nav"),
+                                     Link(window, key));
+      }
+      for (const auto* key : { "slice", "crosshair" })
+      {
+        CPPUNIT_ASSERT_EQUAL_MESSAGE(std::string("Aligned: the global position on ") + key, std::string("global"),
                                      Link(window, key));
       }
       CPPUNIT_ASSERT_MESSAGE("No look shared across datasets", Link(window, "windowing").empty() && Link(window, "lut").empty());
@@ -713,6 +728,8 @@ public:
       CPPUNIT_ASSERT_EQUAL(std::string("spin"), Link(window, "orientation"));
       CPPUNIT_ASSERT_EQUAL(std::string("spin"), Link(window, "zoom"));
       CPPUNIT_ASSERT_MESSAGE("Not aligned: no pan link", Link(window, "pan").empty());
+      CPPUNIT_ASSERT_MESSAGE("3D: no slice or crosshair link",
+                             Link(window, "slice").empty() && Link(window, "crosshair").empty());
     }
     CPPUNIT_ASSERT_MESSAGE("Not aligned: every window fits itself",
                            3 == layout.fits.size()
@@ -733,12 +750,19 @@ public:
     for (std::size_t i = 0; i < 3; ++i)
     {
       CPPUNIT_ASSERT_EQUAL(std::string(groups[i]), Link(windows[i], "selection"));
-      CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[i], "crosshair"));
+      CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[i], "crosshair"));
+      CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[i], "slice"));
+      CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[i], "zoom"));
+      CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[i], "pan"));
       CPPUNIT_ASSERT_EQUAL(std::string("look"), Link(windows[i], "windowing"));
       CPPUNIT_ASSERT_EQUAL(std::string("look"), Link(windows[i], "lut"));
       CPPUNIT_ASSERT_EQUAL_MESSAGE("The 3D row in the same columns", std::string(groups[i]),
                                    Link(windows[i + 3], "selection"));
       CPPUNIT_ASSERT_EQUAL(std::string("spin"), Link(windows[i + 3], "orientation"));
+      CPPUNIT_ASSERT_EQUAL(std::string("spin"), Link(windows[i + 3], "zoom"));
+      CPPUNIT_ASSERT_EQUAL(std::string("spin"), Link(windows[i + 3], "pan"));
+      CPPUNIT_ASSERT_MESSAGE("The 3D row links no slice or crosshair",
+                             Link(windows[i + 3], "slice").empty() && Link(windows[i + 3], "crosshair").empty());
     }
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The all-segmentations window comes last", std::string("All segmentations"), Name(windows[2]));
     CPPUNIT_ASSERT_EQUAL(std::string("All segmentations"), Name(windows[5]));
@@ -767,8 +791,27 @@ public:
       CPPUNIT_ASSERT_EQUAL(std::string(names[i]), Name(windows[i]));
       CPPUNIT_ASSERT_MESSAGE("No windowing link anywhere", Link(windows[i], "windowing").empty());
     }
-    CPPUNIT_ASSERT_EQUAL(std::string("ax"), Link(windows[0], "slice"));
-    CPPUNIT_ASSERT_EQUAL(std::string("cor"), Link(windows[3], "slice"));
+    for (std::size_t i = 0; i < 6; ++i)
+    {
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Both rows show the global cut point", std::string("global"),
+                                   Link(windows[i], "slice"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("and the global cursor", std::string("global"), Link(windows[i], "crosshair"));
+      const std::string row = i < 3 ? "ax" : "cor";
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Each row zooms on its own", row, Link(windows[i], "zoom"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("and pans on its own", row, Link(windows[i], "pan"));
+    }
+    CPPUNIT_ASSERT_MESSAGE("The MIP window links no navigation",
+                           Link(windows[6], "slice").empty() && Link(windows[6], "crosshair").empty()
+                             && Link(windows[6], "zoom").empty());
+    CPPUNIT_ASSERT_MESSAGE("No group carries only the crosshair any more", 0 == DeclaredGroups(layout.document).count("nav"));
+    std::size_t componentFits = 0;
+    for (const auto& fit : layout.fits)
+    {
+      componentFits += fit.wholeComponent ? 1 : 0;
+    }
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("One fit for the component both rows make, from the axial fusion window",
+                                 std::size_t(1), componentFits);
+    CPPUNIT_ASSERT_EQUAL(windows[2].at("id").get<std::string>(), layout.fits.front().windowId.toStdString());
     CPPUNIT_ASSERT_EQUAL(std::string("fusedlook"), Link(windows[1], "lut"));
     CPPUNIT_ASSERT_EQUAL(std::string("fusionlook"), Link(windows[5], "lut"));
     CPPUNIT_ASSERT_MESSAGE("The MIP window", IsThreeD(windows[6]) && "fused" == Link(windows[6], "selection"));

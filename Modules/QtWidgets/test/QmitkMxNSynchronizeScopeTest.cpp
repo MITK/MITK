@@ -62,7 +62,7 @@ class QmitkMxNSynchronizeScopeTestSuite : public mitk::TestFixture
   MITK_TEST(Zoom_Synchronized_CouplesEditorCells_NotForeign);
   MITK_TEST(Crosshair_Synchronized_CouplesEditorCells_NotForeign);
   MITK_TEST(LevelWindow_ForeignSender_DoesNotChangeTheImage);
-  MITK_TEST(Desynchronized_ScrollMovesOnlySender);
+  MITK_TEST(Desynchronized_CellsFollowTheGlobalPositionOnly);
   MITK_TEST(TwoWidgets_Slice_DoesNotCrossOver);
   MITK_TEST(TwoWidgets_Pan_DoesNotCrossOver);
   MITK_TEST(TwoWidgets_Zoom_DoesNotCrossOver);
@@ -341,16 +341,22 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(50.0, levelWindow.GetWindow(), 1e-6);
   }
 
-  void Desynchronized_ScrollMovesOnlySender()
+  void Desynchronized_CellsFollowTheGlobalPositionOnly()
   {
+    m_Editor->Synchronize(true);
     m_Editor->Synchronize(false);
 
     this->Fire<mitk::DisplayScrollEvent>(this->CellRenderer(0), 1, false);
 
     CPPUNIT_ASSERT_EQUAL(3u, this->SlicePos(this->CellRenderer(0)));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Desynchronized cells must not follow a sibling's scroll",
-                                 2u, this->SlicePos(this->CellRenderer(1)));
-    CPPUNIT_ASSERT_EQUAL(2u, this->SlicePos(m_ForeignRenderer));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Desynchronized cells rest on the application's position, as new cells do",
+                                 3u, this->SlicePos(this->CellRenderer(1)));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A window no editor owns does not follow", 2u, this->SlicePos(m_ForeignRenderer));
+
+    m_Editor->ClearSyncLink(QStringLiteral("mxn__widget1"), QmitkMxNSyncDimension::Slice);
+    this->Fire<mitk::DisplayScrollEvent>(this->CellRenderer(0), 1, false);
+    CPPUNIT_ASSERT_EQUAL(4u, this->SlicePos(this->CellRenderer(0)));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A cell taken off the global group stays", 3u, this->SlicePos(this->CellRenderer(1)));
   }
 
   void TwoWidgets_Slice_DoesNotCrossOver()

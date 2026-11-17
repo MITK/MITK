@@ -297,14 +297,11 @@ namespace mitk
       m_ReceiverToObserverTagsMap.erase(i);
     }
 
-    /** \brief Signal emitted when the crosshair position changes. The parameter is the new position in world coordinates. */
-    Message1<const Point3D&> SetCrosshairEvent;
-
     /**
      * \brief Select the slice closest to the given 3D point.
      *
-     * Updates the stepper position, sends a geometry update event, and
-     * fires the SetCrosshairEvent.
+     * Updates the stepper position and sends a geometry update event. No crosshair moves: the
+     * editor that shows a crosshair sets its point itself.
      *
      * \param[in] point The 3D world coordinate to select the closest slice for.
      */

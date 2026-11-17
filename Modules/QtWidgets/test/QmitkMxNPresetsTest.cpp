@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxNDynamicLayoutDialog.h>
@@ -117,6 +118,9 @@ public:
     imageNode->SetData(mitk::ImageGenerator::GenerateGradientImage<short>(32, 32, 32, 1.0f, 1.0f, 1.0f));
     imageNode->SetIntProperty("layer", 0);
     m_DataStorage->Add(imageNode);
+    // The presets' windows show the global position; at the image's centre the
+    // lightbox's slices around it stay clear of both ends of the stack.
+    QmitkMxNTest::SetGlobalPositionInto(imageNode->GetData()->GetGeometry());
 
     m_Editor = this->MakeEditor(QStringLiteral("mxn"));
     m_LayoutEditor = std::make_unique<QmitkMxNLayoutEditorWidget>();
@@ -193,13 +197,17 @@ public:
 
   static std::vector<Preset> Specification()
   {
-    const auto mpr = [](const char* name, ViewDirection direction) {
+    // Every 2D window shows the application's position, so that the Image
+    // Navigator, REST and jumps from other views reach it.
+    const std::string global = QmitkMxNGlobalGroupId;
+    const auto mpr = [global](const char* name, ViewDirection direction) {
       return Window{ name, direction, false, "main",
-                     { { Dimension::Crosshair, "main" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } };
+                     { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Windowing, "main" },
+                       { Dimension::Lut, "main" } } };
     };
-    const auto look = [](const char* name, ViewDirection direction, const char* selection, const char* column) {
+    const auto look = [global](const char* name, ViewDirection direction, const char* selection, const char* column) {
       return Window{ name, direction, false, selection,
-                     { { Dimension::Crosshair, "nav" }, { Dimension::Slice, column }, { Dimension::Zoom, column },
+                     { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, column },
                        { Dimension::Pan, column }, { Dimension::Windowing, selection }, { Dimension::Lut, selection } } };
     };
     const auto side = [](const char* name, ViewDirection direction) {
@@ -211,7 +219,7 @@ public:
     for (int i = 0; i < 9; ++i)
     {
       lightbox.push_back({ QString(), ViewDirection::Axial, false, "main",
-                           { { Dimension::Crosshair, "main" }, { Dimension::Slice, "main", i - 4 },
+                           { { Dimension::Crosshair, global }, { Dimension::Slice, global, i - 4 },
                              { Dimension::Zoom, "main" },
                              { Dimension::Pan, "main" }, { Dimension::Windowing, "main" },
                              { Dimension::Lut, "main" } } });
@@ -225,8 +233,8 @@ public:
         mainOnly },
       { "Focus + context",
         { { "Working plane", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Zoom, "main" }, { Dimension::Windowing, "main" },
-              { Dimension::Lut, "main" } } },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "main" },
+              { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           mpr("Context 1", ViewDirection::Sagittal), mpr("Context 2", ViewDirection::Coronal),
           { "3D check", ViewDirection::Coronal, true, "main", { { Dimension::Zoom, "main" } } } },
         mainOnly },
@@ -235,24 +243,25 @@ public:
           look("Look A", ViewDirection::Coronal, "main", "cor"), look("Look B", ViewDirection::Axial, "lookB", "ax"),
           look("Look B", ViewDirection::Sagittal, "lookB", "sag"),
           look("Look B", ViewDirection::Coronal, "lookB", "cor") },
-        { { "main", "Look A" }, { "lookB", "Look B" }, { "nav", "Crosshair" }, { "ax", "Axial column" },
+        { { "main", "Look A" }, { "lookB", "Look B" }, { "ax", "Axial column" },
           { "sag", "Sagittal column" }, { "cor", "Coronal column" } } },
       { "Lightbox 3x3", lightbox, mainOnly },
       { "Slice context",
         { { "Previous slice", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Slice, "ctx", -1 }, { Dimension::Zoom, "ctx" }, { Dimension::Pan, "ctx" },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global, -1 }, { Dimension::Zoom, "ctx" }, { Dimension::Pan, "ctx" },
               { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           { "Working slice", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Slice, "ctx" }, { Dimension::Zoom, "ctx" },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "ctx" },
               { Dimension::Pan, "ctx" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           { "Next slice", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Slice, "ctx", 1 }, { Dimension::Zoom, "ctx" }, { Dimension::Pan, "ctx" },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global, 1 }, { Dimension::Zoom, "ctx" }, { Dimension::Pan, "ctx" },
               { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           mpr("Context 1", ViewDirection::Sagittal), mpr("Context 2", ViewDirection::Coronal) },
         { { "main", "main" }, { "ctx", "Slice context" } } },
       { "2D | 3D",
         { { "Edit", ViewDirection::Axial, false, "main",
-            { { Dimension::Zoom, "main" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "main" },
+              { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           { "3D check", ViewDirection::Coronal, true, "main", { { Dimension::Zoom, "main" } } } },
         mainOnly },
       { "3D from three sides",
@@ -261,10 +270,10 @@ public:
         mainOnly },
       { "Overview + detail",
         { { "Overview", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Slice, "main" }, { Dimension::Zoom, "main" },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "main" },
               { Dimension::Pan, "main" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           { "Detail", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Slice, "main" }, { Dimension::Zoom, "main", 0, 4.0 },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "main", 0, 4.0 },
               { Dimension::Pan, "main" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } } },
         mainOnly },
     };

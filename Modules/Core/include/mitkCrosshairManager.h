@@ -49,20 +49,6 @@ namespace mitk
     */
     void SetCrosshairPosition(const Point3D& selectedPoint);
     /**
-    * \brief Update the position of the managed crosshair to the current slice
-    *        position of the given slice navigation controller, depending on the view
-    *        direction of the slice navigation controller.
-    *
-    * \pre    The crosshair data of this manager needs to be not null in order to
-    *         update the crosshair position.
-    * \throw  mitk::Exception, if the crosshair data of this manager is null.
-    *
-    * \param sliceNavigationController  The slice navigation controller whose current position
-    *                                   will be used for updating the corresponding 3D coordinate
-    *                                   of the crosshair data's position.
-    */
-    void UpdateCrosshairPosition(const SliceNavigationController* sliceNavigationController);
-    /**
     * \brief Get the position of the managed crosshair.
     *
     * \pre    The crosshair data of this manager needs to be not null in order to

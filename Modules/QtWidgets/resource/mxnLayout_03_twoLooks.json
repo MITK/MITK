@@ -10,9 +10,6 @@
       "select_all": true,
       "name": "Look B"
     },
-    "nav": {
-      "name": "Crosshair"
-    },
     "ax": {
       "name": "Axial column"
     },
@@ -39,8 +36,8 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "ax",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "ax",
               "pan": "ax",
               "windowing": "main",
@@ -55,8 +52,8 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "sag",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "sag",
               "pan": "sag",
               "windowing": "main",
@@ -71,8 +68,8 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "cor",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "cor",
               "pan": "cor",
               "windowing": "main",
@@ -93,8 +90,8 @@
             "links": {
               "selection": "lookB",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "ax",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "ax",
               "pan": "ax",
               "windowing": "lookB",
@@ -109,8 +106,8 @@
             "links": {
               "selection": "lookB",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "sag",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "sag",
               "pan": "sag",
               "windowing": "lookB",
@@ -125,8 +122,8 @@
             "links": {
               "selection": "lookB",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "cor",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "cor",
               "pan": "cor",
               "windowing": "lookB",

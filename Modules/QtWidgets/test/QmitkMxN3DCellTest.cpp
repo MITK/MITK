@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxN3DCamera.h>
@@ -90,7 +91,7 @@ class QmitkMxN3DCellTestSuite : public mitk::TestFixture
   MITK_TEST(Switch_TwoDThreeDTwoD_KeepsUnlinkedView);
   MITK_TEST(Switch_BackToTwoD_LinkedSliceFollowsGroup);
   MITK_TEST(Switch_DirectionChangedInThreeD_FitsTheNewPlane);
-  MITK_TEST(Switch_GeometryChangedInThreeD_FitsTheNewGeometry);
+  MITK_TEST(Switch_GeometryChangedInThreeD_ShowsTheGroupsCutPoint);
   MITK_TEST(Switch_FreeToTwoD_TakesNearestPlane);
   MITK_TEST(Switch_KeepsTimeStep);
   MITK_TEST(Switch_EmitsSyncLinksChanged);
@@ -119,7 +120,7 @@ class QmitkMxN3DCellTestSuite : public mitk::TestFixture
   MITK_TEST(Routing_ThreeD_PrefersActiveThenFirst);
   MITK_TEST(Routing_Axial_PrefersTwoD);
   MITK_TEST(Routing_NoThreeDCell_ReturnsActive);
-  MITK_TEST(InitializeViews_ThreeDActive_BroadcastsTwoDPosition);
+  MITK_TEST(InitializeViews_ThreeDActive_KeepsEveryCellsSlice);
   MITK_TEST(InitializeViews_ThreeDActive_InitializesFirstTwoDCell);
   MITK_TEST(InitializeViews_ThreeDActive_ThreeDCellTakesGeometryAcrossRoundTrip);
   MITK_TEST(InitializeViews_AllThreeD_InitializesActive);
@@ -175,6 +176,7 @@ public:
     m_ImageNode->SetData(m_Image);
     m_ImageNode->SetIntProperty("layer", 0);
     m_DataStorage->Add(m_ImageNode);
+    QmitkMxNTest::SetGlobalPositionInto(m_Image->GetGeometry());
 
     m_Editor = this->MakeEditor("mxn");
     m_Editor->SetLayout(1, 3); // cells: mxn__widget0 .. mxn__widget2
@@ -659,7 +661,7 @@ public:
                                  stepper->GetSteps() / 2, stepper->GetPos());
   }
 
-  void Switch_GeometryChangedInThreeD_FitsTheNewGeometry()
+  void Switch_GeometryChangedInThreeD_ShowsTheGroupsCutPoint()
   {
     Snc(1)->GetStepper()->SetPos(1);
     CPPUNIT_ASSERT_MESSAGE("precondition: off the middle slice", 1u != Snc(1)->GetStepper()->GetSteps() / 2);
@@ -669,8 +671,10 @@ public:
 
     m_Editor->SetRenderMode(CellId(1), RenderMode::TwoD);
 
-    auto* stepper = Snc(1)->GetStepper();
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("A slice of other data means nothing here", stepper->GetSteps() / 2, stepper->GetPos());
+    // A slice index of other data means nothing here; the cell's slice group holds the position.
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The cell shows its slice group's cut point on the new geometry",
+                                 QmitkMxNTest::DisplayedSliceThrough(Renderer(1), m_Editor->GetCutPoint(CellId(1))),
+                                 QmitkMxNTest::ShownSlice(Renderer(1)));
   }
 
   void Switch_FreeToTwoD_TakesNearestPlane()
@@ -1067,25 +1071,28 @@ public:
     CPPUNIT_ASSERT_EQUAL(Window(1), m_Editor->GetRenderWindow("axial"));
   }
 
-  void InitializeViews_ThreeDActive_BroadcastsTwoDPosition()
+  void InitializeViews_ThreeDActive_KeepsEveryCellsSlice()
   {
-    // Cells 1 and 2 show the same plane, so the broadcast position selects the
-    // same slice in both; a position off the volume's center tells the first
-    // 2D cell's position from the 3D cell's.
+    // Cell 2 alone in its slice group, so the two 2D cells show different
+    // slices; a position off the volume's center tells them apart.
     m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
+    m_Editor->ClearSyncLink(CellId(2), QmitkMxNSyncDimension::Slice);
     mitk::Point3D position;
     position[0] = 2.0;
     position[1] = 2.0;
     position[2] = 2.0;
     m_Editor->SetSelectedPosition(position, mitk::SelectedPositionScope::Window, CellId(1));
-    CPPUNIT_ASSERT_MESSAGE("precondition: the cells start on different slices",
-                           Snc(1)->GetStepper()->GetPos() != Snc(2)->GetStepper()->GetPos());
+    const auto slice1 = Snc(1)->GetStepper()->GetPos();
+    const auto slice2 = Snc(2)->GetStepper()->GetPos();
+    CPPUNIT_ASSERT_MESSAGE("precondition: the cells show different slices", slice1 != slice2);
 
     this->Activate(0);
     m_Editor->InitializeViews(m_Image->GetTimeGeometry(), false);
 
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The other 2D cell is moved to the first 2D cell's position",
-                                 Snc(1)->GetStepper()->GetPos(), Snc(2)->GetStepper()->GetPos());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A re-initialization without fit keeps the first 2D cell's slice", slice1,
+                                 Snc(1)->GetStepper()->GetPos());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("No position is broadcast to the other cells", slice2,
+                                 Snc(2)->GetStepper()->GetPos());
   }
 
   /** A volume whose extents differ from the fixture image's. */
@@ -1145,6 +1152,8 @@ public:
 
   void SelectedPosition_EmptyNameFollowsTwoDCellWhileThreeDIsActive()
   {
+    // The 3D cell alone in its crosshair group, so its cursor can differ from the 2D cell's.
+    m_Editor->ClearSyncLink(CellId(0), QmitkMxNSyncDimension::Crosshair);
     m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
     mitk::Point3D position;
     position[0] = 2.0;

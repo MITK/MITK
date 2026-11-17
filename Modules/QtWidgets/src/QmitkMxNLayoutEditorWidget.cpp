@@ -97,10 +97,18 @@ namespace
     QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair
   };
 
+  /** Slice and crosshair rest on the reserved group, as a new window does. */
+  bool RestsOnGlobal(QmitkMxNSyncDimension dimension)
+  {
+    return QmitkMxNSyncDimension::Slice == dimension || QmitkMxNSyncDimension::Crosshair == dimension;
+  }
+
   // Strip a cell's ties to every group 'drop' accepts: each such dimension link
-  // is unlinked, and a selection on such a group reverts to the default group
-  // (there is no unlinked state for selection). A Replace join drops every
-  // group but the target; leaving a group drops only that one.
+  // falls back to where a new window rests - slice and crosshair to the
+  // reserved group, the other axes to unlinked - and a selection on such a
+  // group reverts to the default group (there is no unlinked state for
+  // selection). A Replace join drops every group but the target; leaving a
+  // group drops only that one.
   template <typename GroupPredicate>
   void ClearGroupTies(QmitkMxNMultiWidget* multiWidget, const QString& windowId,
                       const GroupPredicate& drop)
@@ -108,9 +116,17 @@ namespace
     for (const auto dimension : QmitkMxNAllSyncDimensions)
     {
       const auto link = multiWidget->GetSyncLink(windowId, dimension);
-      if (link.has_value() && drop(link->group))
+      if (!link.has_value() || !drop(link->group))
+      {
+        continue;
+      }
+      if (!RestsOnGlobal(dimension))
       {
         multiWidget->ClearSyncLink(windowId, dimension);
+      }
+      else if (QmitkMxNGlobalGroupId != link->group)
+      {
+        multiWidget->SetSyncLink(windowId, dimension, QmitkMxNGlobalGroupId);
       }
     }
     if (drop(multiWidget->GetCellSelectionGroup(windowId)))
@@ -3549,7 +3565,12 @@ bool QmitkMxNLayoutEditorWidget::HasNonTrivialSyncConfig() const
       const auto link = m_MultiWidget->GetSyncLink(descriptor.id, dimension);
       const bool appearance = QmitkMxNSyncDimension::Windowing == dimension
                               || QmitkMxNSyncDimension::Lut == dimension;
-      if (appearance ? (!link.has_value() || link->group != defaultGroup) : link.has_value())
+      const bool fresh = appearance               ? link.has_value() && link->group == defaultGroup
+                         : RestsOnGlobal(dimension) ? link.has_value() && link->group == QmitkMxNGlobalGroupId
+                                                        && (!std::holds_alternative<int>(link->offset)
+                                                            || 0 == std::get<int>(link->offset))
+                                                    : !link.has_value();
+      if (!fresh)
       {
         return true;
       }

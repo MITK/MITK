@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxNMultiWidget.h>
@@ -39,8 +40,9 @@ found in the LICENSE file.
  *     unlinked cells alone.
  *   - Joining an orientation group aligns the joining cell's plane to the
  *     group's, wherever the joining cell sits in the layout.
- *   - A plane change re-converges the cell's slice / zoom / pan offsets even
- *     without an orientation link, and the changed cell adapts to its group.
+ *   - After a plane change, even without an orientation link, the changed
+ *     cell shows its slice group's cut point in its new plane, and the
+ *     group does not move.
  *   - Aligning a cell's geometry keeps its camera and slice position.
  *   - The MxN group reinit re-initializes the connected component of the
  *     slice/orientation link graph (the A-slice-B, B-orientation-C chain
@@ -60,8 +62,8 @@ class QmitkMxNGeometryAuthorityTestSuite : public mitk::TestFixture
   MITK_TEST(OrientationLink_AlignsJoiningCellToSeedPlane);
   MITK_TEST(OrientationLink_JoinFromEarlierCell_AdoptsGroupPlane);
   MITK_TEST(OrientationLink_JoinOnSamePlane_KeepsSliceOffset);
-  MITK_TEST(OrientationLink_JoinAdoptingPlane_ReconvergesSliceOffset);
-  MITK_TEST(PlaneChange_UnlinkedOrientation_ReconvergesSliceOffset);
+  MITK_TEST(OrientationLink_JoinAdoptingPlane_ShowsTheCutPointWithItsOffset);
+  MITK_TEST(PlaneChange_UnlinkedOrientation_ShowsTheCutPointWithItsOffset);
   MITK_TEST(PlaneChange_UnlinkedOrientationOnSeed_KeepsGroup);
   MITK_TEST(SliceLink_GeometryAlignment_KeepsMemberZoom);
   MITK_TEST(SliceLink_GeometryAlignment_KeepsTimeStep);
@@ -105,6 +107,9 @@ public:
     m_Editor->SetDataStorage(m_DataStorage);
     m_Editor->InitializeMultiWidget();
     m_Editor->SetLayout(1, 4); // cells: mxn__widget0 .. mxn__widget3
+    // Components come from the links under test only: new cells would share
+    // the global slice group, and with it one geometry component.
+    QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
 
     for (const auto& [name, cell] : m_Editor->GetRenderWindowWidgets())
     {
@@ -314,7 +319,7 @@ public:
                                  ShownSlice(0) + 1, ShownSlice(1));
   }
 
-  void OrientationLink_JoinAdoptingPlane_ReconvergesSliceOffset()
+  void OrientationLink_JoinAdoptingPlane_ShowsTheCutPointWithItsOffset()
   {
     InitializeCellsByBoundingObjects();
     // Off the middle slice, so a reset is told apart.
@@ -325,30 +330,34 @@ public:
     m_Editor->SetViewDirection(CellId(2), target); // unlinked: local only
     m_Editor->SetSyncLink(CellId(2), QmitkMxNSyncDimension::Orientation, "o");
     const unsigned int anchorPos = Snc(0)->GetStepper()->GetPos();
+    const auto cutPoint = m_Editor->GetCutPoint(CellId(0));
 
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Orientation, "o");
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the joiner adopted the group's plane", target, Plane(1));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The slice group does not move for a member's orientation join",
                                  anchorPos, Snc(0)->GetStepper()->GetPos());
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The joiner is re-converged to its offset after adopting the plane",
-                                 ShownSlice(0) + 1, ShownSlice(1));
+    CPPUNIT_ASSERT_MESSAGE("The group's cut point stays", cutPoint == m_Editor->GetCutPoint(CellId(0)));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The joiner shows the cut point in its new plane, with its offset",
+                                 QmitkMxNTest::DisplayedSliceThrough(Renderer(1), cutPoint) + 1, ShownSlice(1));
   }
 
-  void PlaneChange_UnlinkedOrientation_ReconvergesSliceOffset()
+  void PlaneChange_UnlinkedOrientation_ShowsTheCutPointWithItsOffset()
   {
     // Off the middle slice, so a plane change's reset is told apart.
     Snc(0)->GetStepper()->SetPos(5);
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "s");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "s", 1);
     const unsigned int anchorPos = Snc(0)->GetStepper()->GetPos();
+    const auto cutPoint = m_Editor->GetCutPoint(CellId(0));
 
     m_Editor->SetViewDirection(CellId(1), OtherPlane());
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The group does not move for a member's plane change",
                                  anchorPos, Snc(0)->GetStepper()->GetPos());
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The member is re-converged to its offset after the plane change",
-                                 ShownSlice(0) + 1, ShownSlice(1));
+    CPPUNIT_ASSERT_MESSAGE("The group's cut point stays", cutPoint == m_Editor->GetCutPoint(CellId(0)));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The member shows the cut point in its new plane, with its offset",
+                                 QmitkMxNTest::DisplayedSliceThrough(Renderer(1), cutPoint) + 1, ShownSlice(1));
   }
 
   void PlaneChange_UnlinkedOrientationOnSeed_KeepsGroup()
@@ -358,13 +367,14 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "s");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "s", 1);
     const unsigned int memberPos = Snc(1)->GetStepper()->GetPos();
+    const auto cutPoint = m_Editor->GetCutPoint(CellId(0));
 
     m_Editor->SetViewDirection(CellId(0), OtherPlane());
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The group is not pulled to the first window's reset state",
                                  memberPos, Snc(1)->GetStepper()->GetPos());
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The first window adapts to the group after its plane change",
-                                 ShownSlice(1) - 1, ShownSlice(0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The first window shows the group's cut point in its new plane",
+                                 QmitkMxNTest::DisplayedSliceThrough(Renderer(0), cutPoint), ShownSlice(0));
   }
 
   void SliceLink_GeometryAlignment_KeepsMemberZoom()

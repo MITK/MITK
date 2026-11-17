@@ -91,6 +91,7 @@ class mitkRenderingManagerViewGeometryChangeTestSuite : public mitk::TestFixture
   MITK_TEST(GlobalPosition_GlobalFitOddSlices_CutPointOnTheCentredSlices);
   MITK_TEST(GlobalPosition_GlobalFitEvenSlices_CutPointOnTheCentredSlices);
   MITK_TEST(GlobalPosition_GlobalFit_KeepsCursorAndNotifiesOnce);
+  MITK_TEST(GlobalPosition_FirstFit_UnsetCursorStartsAtCutPoint);
   MITK_TEST(GlobalPosition_GlobalFitWithoutWindows_SameAsWithDefaultWindows);
   MITK_TEST(GlobalPosition_SetBeforeTheEvent);
   MITK_TEST(GlobalPosition_ReinitWithoutFit_OutsideCoordinatesToMiddle);
@@ -583,6 +584,21 @@ public:
 
     CPPUNIT_ASSERT(cursor == globalPosition->GetCursor());
     CPPUNIT_ASSERT_EQUAL(1u, m_GlobalPositionNotifications);
+  }
+
+  void GlobalPosition_FirstFit_UnsetCursorStartsAtCutPoint()
+  {
+    // A manager of its own, whose global position nobody has set yet.
+    auto renderingManager = mitk::RenderingManager::New();
+    CPPUNIT_ASSERT(renderingManager.IsNotNull());
+    auto* globalPosition = renderingManager->GetGlobalPosition();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: unset", !globalPosition->IsSet());
+
+    renderingManager->InitializeViews(MakeImageGeometry(9, 11, 7), mitk::RenderingManager::REQUEST_UPDATE_ALL, true);
+
+    CPPUNIT_ASSERT(globalPosition->IsSet());
+    CPPUNIT_ASSERT_MESSAGE(ToString(globalPosition->GetCursor()) + " vs " + ToString(globalPosition->GetCutPoint()),
+                           globalPosition->GetCursor() == globalPosition->GetCutPoint());
   }
 
   void GlobalPosition_GlobalFitWithoutWindows_SameAsWithDefaultWindows()

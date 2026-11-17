@@ -1254,37 +1254,19 @@ void QmitkMxNCellOverlay::NavigatorSetSlice(int position)
     return;
   }
   auto* stepper = renderer->GetSliceNavigationController()->GetStepper();
-  if (nullptr == stepper)
+  if (nullptr == stepper || position < 0 || position >= static_cast<int>(stepper->GetSteps()))
   {
     return;
   }
-  const int steps = static_cast<int>(stepper->GetSteps());
-  const int stepperPosition =
-    mitk::SliceNavigationHelper::IsDisplayedSliceInverted(renderer) ? steps - 1 - position : position;
-  const int delta = stepperPosition - static_cast<int>(stepper->GetPos());
-  if (0 == delta)
-  {
-    return;
-  }
-  // Go through the display-action broadcast so a slice-linked cell's group
-  // follows; an unlinked cell is a singleton group and moves alone.
-  auto interactionEvent = mitk::InteractionEvent::New(renderer);
-  m_Editor->GetInteractionEventHandler()->InvokeEvent(
-    mitk::DisplayScrollEvent(interactionEvent, delta, false));
+  // Absolute: the cell's slice group moves so that the cell shows the slice, also when it was
+  // parked at that edge slice.
+  m_Editor->SetShownSlice(m_Cell->GetWidgetName(), static_cast<unsigned int>(position));
 }
 
 void QmitkMxNCellOverlay::NavigatorSetCrosshair(const mitk::Point3D& worldPosition)
 {
-  auto* renderer = mitk::BaseRenderer::GetInstance(m_VtkRenderWindow);
-  if (nullptr == renderer)
-  {
-    return;
-  }
-  // Same broadcast path: a crosshair-linked cell follows, an unlinked cell
-  // moves alone.
-  auto interactionEvent = mitk::InteractionEvent::New(renderer);
-  m_Editor->GetInteractionEventHandler()->InvokeEvent(
-    mitk::DisplaySetCrosshairEvent(interactionEvent, worldPosition));
+  // As a click in the cell: its crosshair and slice groups follow, offsets kept.
+  m_Editor->SetSelectedPosition(worldPosition, mitk::SelectedPositionScope::Window, m_Cell->GetWidgetName());
 }
 
 void QmitkMxNCellOverlay::NavigatorSetVoxelIndex(const mitk::Point3D& voxelIndex)
@@ -1311,12 +1293,20 @@ void QmitkMxNCellOverlay::NavigatorMoveInPlane(double rightMm, double upMm)
   {
     return;
   }
-  mitk::Point3D world = this->CrosshairWorld();
+  // The cursor moves within the shown slice, starting from where it projects onto it: a cursor
+  // off the slice would otherwise take the slice to its depth. No slice moves.
+  auto* renderer = mitk::BaseRenderer::GetInstance(m_VtkRenderWindow);
+  const auto* plane = nullptr != renderer ? renderer->GetCurrentWorldPlaneGeometry() : nullptr;
+  if (nullptr == plane)
+  {
+    return;
+  }
+  mitk::Point3D world = plane->ProjectPointOntoPlane(this->CrosshairWorld());
   for (int axis = 0; axis < 3; ++axis)
   {
     world[axis] += rightMm * rightUnit[axis] + upMm * upUnit[axis];
   }
-  this->NavigatorSetCrosshair(world);
+  m_Editor->SetCursor(m_Cell->GetWidgetName(), world);
 }
 
 void QmitkMxNCellOverlay::ApplyNavigatorRow(const NavRow& row, double normalized)

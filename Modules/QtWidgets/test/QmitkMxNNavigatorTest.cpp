@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestPopupProbe.h"
 #include "QmitkTestQApplication.h"
 
@@ -52,10 +53,10 @@ found in the LICENSE file.
 
 /**
  * Engine-facing tests for the per-cell navigator's synchronization contract:
- * the navigator drives the slice stepper (Slice dimension) and the world
- * crosshair (Crosshair dimension) by firing the same display-action events an
- * interaction would, so a linked cell follows its group and an unlinked cell
- * moves alone. Presentation and gesture are manual acceptance.
+ * the navigator sets the cell's slice group (Slice dimension) and crosshair
+ * group (Crosshair dimension) through the editor, as a scroll or a click would,
+ * so a linked cell follows its group and an unlinked cell moves alone.
+ * Presentation and gesture are manual acceptance.
  */
 class QmitkMxNNavigatorTestSuite : public mitk::TestFixture
 {
@@ -126,21 +127,17 @@ public:
 
   static QString CellId(std::size_t index)
   {
-    return QStringLiteral("mxn__widget") + QString::number(index);
+    return QmitkMxNTest::CellId(index);
   }
 
   mitk::BaseRenderer* Renderer(std::size_t index) const
   {
-    const auto cell = m_Editor->GetRenderWindowWidget(CellId(index));
-    CPPUNIT_ASSERT(nullptr != cell);
-    return mitk::BaseRenderer::GetInstance(cell->GetRenderWindow()->GetVtkRenderWindow());
+    return QmitkMxNTest::Renderer(*m_Editor, index);
   }
 
   mitk::Stepper* SliceStepper(std::size_t index) const
   {
-    auto* stepper = Renderer(index)->GetSliceNavigationController()->GetStepper();
-    CPPUNIT_ASSERT(nullptr != stepper);
-    return stepper;
+    return QmitkMxNTest::SliceStepper(*m_Editor, index);
   }
 
   mitk::Point3D Crosshair(std::size_t index) const
@@ -160,9 +157,7 @@ public:
   template <typename TDisplayEvent, typename... TArgs>
   void Fire(std::size_t senderIndex, TArgs&&... args)
   {
-    auto interactionEvent = mitk::InteractionEvent::New(Renderer(senderIndex));
-    m_Editor->GetInteractionEventHandler()->InvokeEvent(
-      TDisplayEvent(interactionEvent, std::forward<TArgs>(args)...));
+    QmitkMxNTest::Fire<TDisplayEvent>(*m_Editor, Renderer(senderIndex), std::forward<TArgs>(args)...);
   }
 
   static double Distance(const mitk::Point3D& a, const mitk::Point3D& b)
@@ -242,8 +237,8 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
 
-    // The depth row drives the cell's own slice stepper (through the display
-    // broadcast, so the slice group follows and an unlinked cell does not).
+    // The depth row moves the cell's slice group to the chosen slice, so the
+    // group follows and an unlinked cell does not.
     this->Overlay(0)->NavigatorSetSlice(6);
 
     CPPUNIT_ASSERT_EQUAL(6u, SliceStepper(0)->GetPos());

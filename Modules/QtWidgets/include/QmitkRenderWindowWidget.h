@@ -142,14 +142,24 @@ public:
   void EnableCrosshair();
   void DisableCrosshair();
 
+  /**
+  * \brief Sets the point the crosshair marks.
+  *
+  *   The widget never moves the point by itself, neither on a slice change nor on a new
+  *   geometry: the editor that shows the crosshair owns it and sets it here.
+  */
   void SetCrosshairPosition(const mitk::Point3D& newPosition);
   mitk::Point3D GetCrosshairPosition() const;
 
-  void SetGeometry(const itk::EventObject& event);
-  void SetGeometrySlice(const itk::EventObject& event);
-
 public Q_SLOTS:
 
+  /**
+  * \brief "Align view to image": re-initializes the window to its renderer's interaction
+  *        reference geometry without fitting the camera; the selected time step is kept.
+  *
+  *   Which slice the window shows afterwards is up to the editor that owns it, which keeps
+  *   its slice position across such a re-initialization.
+  */
   void OnResetGeometry();
 
 Q_SIGNALS:

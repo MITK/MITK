@@ -29,6 +29,7 @@ found in the LICENSE file.
 #include <limits>
 #include <optional>
 #include <set>
+#include <string_view>
 
 namespace
 {
@@ -189,6 +190,13 @@ namespace
     return { bestColumns, bestRows };
   }
 
+  using Axis = QmitkMxNSyncAxis;
+
+  const char* LinkKey(Axis axis)
+  {
+    return QmitkMxNSyncAxisToLinkKey(axis);
+  }
+
   /** Builds the document tree; windows are numbered in the order they are
    *  made, which callers keep equal to the tree's pre-order. */
   class DocumentBuilder
@@ -206,7 +214,7 @@ namespace
 
     Json Window(const char* direction, Json links, const QString& name = QString(), bool threeD = false)
     {
-      links["time"] = QmitkMxNGlobalGroupId;
+      links[LinkKey(Axis::Time)] = QmitkMxNGlobalGroupId;
       Json window = { { "type", "window" },
                       { "id", this->NextId().toStdString() },
                       { "view_direction", direction },
@@ -329,7 +337,6 @@ namespace
     DocumentBuilder builder(widgetName);
     if (options.aligned)
     {
-      builder.NavigationGroup("nav", "Navigation");
       builder.NavigationGroup("ax", "Axial windows");
       builder.NavigationGroup("sag", "Sagittal windows");
       builder.NavigationGroup("cor", "Coronal windows");
@@ -348,22 +355,25 @@ namespace
       Json windows = Json::array();
       for (const auto& [direction, plane] : planes)
       {
-        // Every member of the dataset's windowing and LUT group shows the
-        // same image, so the group has something to act on.
-        Json links = { { "selection", group },
-                       { "crosshair", options.aligned ? "nav" : group },
-                       { "windowing", group },
-                       { "lut", group } };
+        // Aligned datasets share one world: all their windows show the
+        // application's position. Otherwise each dataset's windows navigate
+        // together on their own. Every member of the dataset's windowing and
+        // LUT group shows the same image, so the group has something to act on.
+        const std::string navigation = options.aligned ? QmitkMxNGlobalGroupId : group;
+        Json links = { { LinkKey(Axis::Selection), group },
+                       { LinkKey(Axis::Crosshair), navigation },
+                       { LinkKey(Axis::Slice), navigation },
+                       { LinkKey(Axis::Windowing), group },
+                       { LinkKey(Axis::Lut), group } };
         if (options.aligned)
         {
-          links["slice"] = plane;
-          links["zoom"] = plane;
-          links["pan"] = plane;
+          links[LinkKey(Axis::Zoom)] = plane;
+          links[LinkKey(Axis::Pan)] = plane;
         }
-        // Aligned: one fit per plane group, from its first window. Otherwise
-        // every window is a component of its own and fits its image, so an
-        // oblique acquisition shows its own planes.
-        if (!options.aligned || 0 == i)
+        // Aligned: the slice links make every 2D window one component, which
+        // one fit from the first window covers. Otherwise each window fits
+        // its image, so an oblique acquisition shows its own planes.
+        if (!options.aligned || (0 == i && std::string_view(planes[0].first) == direction))
         {
           layout.fits.push_back({ builder.NextId(), options.aligned,
                                   options.aligned ? shared
@@ -374,7 +384,7 @@ namespace
       if (options.threeDColumn)
       {
         layout.fits.push_back({ builder.NextId(), false });
-        windows.push_back(builder.Window("coronal", { { "selection", group } }, QString(), true));
+        windows.push_back(builder.Window("coronal", { { LinkKey(Axis::Selection), group } }, QString(), true));
       }
       datasetSplits.push_back(DocumentBuilder::Split(options.datasetsAsColumns ? "vertical" : "horizontal",
                                                      std::move(windows)));
@@ -457,24 +467,24 @@ namespace
         builder.SelectionGroup(group, NodeName(datasets[index]));
         layout.groupNodes[group] = DatasetNodes(datasets[index], dataStorage);
 
-        Json links = { { "selection", group } };
+        Json links = { { LinkKey(Axis::Selection), group } };
         if (threeD)
         {
-          links["orientation"] = "spin";
-          links["zoom"] = "spin";
+          links[LinkKey(Axis::Orientation)] = "spin";
+          links[LinkKey(Axis::Zoom)] = "spin";
           // Panned together, windows that do not share a world would
           // push each other's subject out of view.
           if (options.aligned)
           {
-            links["pan"] = "spin";
+            links[LinkKey(Axis::Pan)] = "spin";
           }
         }
         else if (options.aligned)
         {
-          links["pan"] = "nav";
-          links["zoom"] = "nav";
-          links["slice"] = "nav";
-          links["crosshair"] = "nav";
+          links[LinkKey(Axis::Pan)] = "nav";
+          links[LinkKey(Axis::Zoom)] = "nav";
+          links[LinkKey(Axis::Slice)] = QmitkMxNGlobalGroupId;
+          links[LinkKey(Axis::Crosshair)] = QmitkMxNGlobalGroupId;
         }
         // Aligned datasets share one world: one fit from the first window.
         // Fitting a component to the first one's bounds would send the other
@@ -546,9 +556,11 @@ namespace
         layout.fits.push_back({ builder.NextId(), true });
       }
       twoD.push_back(builder.Window("axial",
-                                    { { "selection", group }, { "crosshair", "nav" }, { "slice", "nav" },
-                                      { "zoom", "nav" }, { "pan", "nav" }, { "windowing", "look" },
-                                      { "lut", "look" } },
+                                    { { LinkKey(Axis::Selection), group },
+                                      { LinkKey(Axis::Crosshair), QmitkMxNGlobalGroupId },
+                                      { LinkKey(Axis::Slice), QmitkMxNGlobalGroupId },
+                                      { LinkKey(Axis::Zoom), "nav" }, { LinkKey(Axis::Pan), "nav" },
+                                      { LinkKey(Axis::Windowing), "look" }, { LinkKey(Axis::Lut), "look" } },
                                     name));
     }
     Json root = DocumentBuilder::Split("horizontal", std::move(twoD));
@@ -563,8 +575,8 @@ namespace
           layout.fits.push_back({ builder.NextId(), true });
         }
         threeD.push_back(builder.Window("free",
-                                        { { "selection", group }, { "orientation", "spin" }, { "zoom", "spin" },
-                                          { "pan", "spin" } },
+                                        { { LinkKey(Axis::Selection), group }, { LinkKey(Axis::Orientation), "spin" },
+                                          { LinkKey(Axis::Zoom), "spin" }, { LinkKey(Axis::Pan), "spin" } },
                                         name, true));
       }
       root = DocumentBuilder::Split("vertical", Json::array({ std::move(root),
@@ -629,7 +641,6 @@ namespace
     builder.SelectionGroup("anat", NodeName(anatomy));
     builder.SelectionGroup("fused", NodeName(fused));
     builder.SelectionGroup("fusion", "Fusion");
-    builder.NavigationGroup("nav", "Navigation");
     builder.NavigationGroup("ax", "Axial windows");
     builder.NavigationGroup("cor", "Coronal windows");
     builder.NavigationGroup("fusionlook", "Fusion look");
@@ -652,9 +663,11 @@ namespace
     Json rows = Json::array();
     for (const auto& [direction, plane, assignsLookupTables] : { Row{ "axial", "ax", true }, Row{ "coronal", "cor", false } })
     {
+      // Both rows show the application's position; each row zooms and pans on its own.
       const auto navigation = [plane = plane](const char* selection) {
-        return Json{ { "selection", selection }, { "crosshair", "nav" }, { "slice", plane },
-                     { "zoom", plane }, { "pan", plane } };
+        return Json{ { LinkKey(Axis::Selection), selection }, { LinkKey(Axis::Crosshair), QmitkMxNGlobalGroupId },
+                     { LinkKey(Axis::Slice), QmitkMxNGlobalGroupId }, { LinkKey(Axis::Zoom), plane },
+                     { LinkKey(Axis::Pan), plane } };
       };
       Json windows = Json::array();
       windows.push_back(builder.Window(direction, navigation("anat"), QStringLiteral("Anatomy")));
@@ -662,7 +675,7 @@ namespace
       auto fusedLinks = navigation("fused");
       if (grayFusedColumn)
       {
-        fusedLinks["lut"] = "fusedlook";
+        fusedLinks[LinkKey(Axis::Lut)] = "fusedlook";
         if (assignsLookupTables)
         {
           layout.lookupTables.push_back({ builder.NextId(), fused, mitk::LookupTable::INVERSE_GRAYSCALE });
@@ -671,15 +684,16 @@ namespace
       windows.push_back(builder.Window(direction, std::move(fusedLinks), QStringLiteral("Fused image")));
 
       auto fusionLinks = navigation("fusion");
-      fusionLinks["lut"] = "fusionlook";
+      fusionLinks[LinkKey(Axis::Lut)] = "fusionlook";
       const auto fusionId = builder.NextId();
       if (assignsLookupTables)
       {
         layout.lookupTables.push_back({ fusionId, fused, LookupTableTypeOf(options.colormap) });
+        // Only the fusion window sees both images, so it fits; the slice links make both rows
+        // one component, which this one fit covers.
+        layout.fits.push_back({ fusionId, true });
       }
       layout.opacities.push_back({ fusionId, fused, OpacityOf(options.opacity) });
-      // Only the fusion window sees both images, so it fits its row.
-      layout.fits.push_back({ fusionId, true });
       windows.push_back(builder.Window(direction, std::move(fusionLinks), QStringLiteral("Fusion")));
 
       rows.push_back(DocumentBuilder::Split("horizontal", std::move(windows)));
@@ -690,7 +704,7 @@ namespace
     {
       root["size"] = 3;
       const auto mipId = builder.NextId();
-      auto mip = builder.Window("coronal", { { "selection", "fused" } }, QStringLiteral("MIP"), true);
+      auto mip = builder.Window("coronal", { { LinkKey(Axis::Selection), "fused" } }, QStringLiteral("MIP"), true);
       mip["size"] = 1;
       layout.volumeRenderings.push_back({ mipId, fused, QmitkMxNVolumeBlendMode::MaximumIntensity, LevelWindowRamp(*fused) });
       layout.fits.push_back({ mipId, false });

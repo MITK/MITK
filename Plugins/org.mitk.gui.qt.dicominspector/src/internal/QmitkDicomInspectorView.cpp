@@ -152,7 +152,7 @@ void QmitkDicomInspectorView::OnCurrentSelectionChanged(QList<mitk::DataNode::Po
 
 void QmitkDicomInspectorView::ValidateAndSetCurrentPosition()
 {
-  const auto currentSelectedPosition = m_RenderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
+  const auto currentSelectedPosition = m_SliceNavigationListener.GetCurrentCutPoint();
   const auto* timeNavigationController = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
   const mitk::TimePointType currentSelectedTimePoint = timeNavigationController->GetSelectedTimePoint();
 
@@ -207,8 +207,6 @@ void QmitkDicomInspectorView::OnSliceChanged()
 
 void QmitkDicomInspectorView::RenderTable()
 {
-  assert(nullptr != m_RenderWindowPart);
-
   const auto timeStep = (m_SelectedData.IsNull()) ? 0 : m_SelectedData->GetTimeGeometry()->TimePointToTimeStep(m_SelectedTimePoint);
 
   unsigned int rowIndex = 0;

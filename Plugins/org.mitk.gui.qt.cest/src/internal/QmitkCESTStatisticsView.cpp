@@ -155,7 +155,8 @@ void QmitkCESTStatisticsView::CreateQtPartControl(QWidget *parent)
   m_Controls->widget_statistics->SetDataStorage(this->GetDataStorage());
 
   this->m_SliceChangeListener.RenderWindowPartActivated(this->GetRenderWindowPart());
-  connect(&m_SliceChangeListener, SIGNAL(SliceChanged()), this, SLOT(OnSliceChanged()));
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedPositionChanged, this, &QmitkCESTStatisticsView::OnSliceChanged);
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, &QmitkCESTStatisticsView::OnSliceChanged);
 }
 
 void QmitkCESTStatisticsView::RenderWindowPartActivated(mitk::IRenderWindowPart *renderWindowPart)
@@ -756,9 +757,8 @@ void QmitkCESTStatisticsView::Clear()
 
 void QmitkCESTStatisticsView::OnSliceChanged()
 {
-  auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
-  auto currentSelectedPosition = renderWindowPart->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
-  auto currentSelectedTimePoint = renderWindowPart->GetSelectedTimePoint();
+  const auto currentSelectedPosition = m_SliceChangeListener.GetCurrentSelectedPosition();
+  const auto currentSelectedTimePoint = m_SliceChangeListener.GetCurrentSelectedTimePoint();
 
   if (m_currentSelectedPosition != currentSelectedPosition || m_currentSelectedTimePoint != currentSelectedTimePoint)
   //|| m_selectedNodeTime > m_currentPositionTime)

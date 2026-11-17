@@ -105,7 +105,8 @@ void ModelFitInspectorView::CreateQtPartControl(QWidget* parent)
   connect(m_Controls->inputNodeSelector, &QmitkAbstractNodeSelectionWidget::CurrentSelectionChanged, this, &ModelFitInspectorView::OnInputChanged);
 
   this->m_SliceChangeListener.RenderWindowPartActivated(this->GetRenderWindowPart());
-  connect(&m_SliceChangeListener, SIGNAL(SliceChanged()), this, SLOT(OnSliceChanged()));
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedPositionChanged, this, &ModelFitInspectorView::OnSliceChanged);
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, &ModelFitInspectorView::OnSliceChanged);
 
   connect(m_Controls->cmbFit, SIGNAL(currentIndexChanged(int)), this,
           SLOT(OnFitSelectionChanged(int)));
@@ -417,7 +418,7 @@ ModelFitInspectorView::GetInputNode(mitk::DataNode::ConstPointer node)
 
 void ModelFitInspectorView::ValidateAndSetCurrentPosition()
 {
-  const mitk::Point3D currentSelectedPosition = GetRenderWindowPart(mitk::WorkbenchUtil::OPEN)->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
+  const mitk::Point3D currentSelectedPosition = m_SliceChangeListener.GetCurrentSelectedPosition();
   const mitk::TimeStepType currentSelectedTimestep =
     mitk::RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimeStep();
 

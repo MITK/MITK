@@ -38,6 +38,7 @@ set(MODULE_CUSTOM_TESTS
   QmitkMxNUtilityStripTest.cpp
   QmitkRenderWindowDataStorageTreeModelTest.cpp
   QmitkRenderWindowProximityTest.cpp
+  QmitkStdMultiWidgetTest.cpp
   QmitkSynchronizedWidgetConnectorTest.cpp
   QmitkRunInputBlockingTest.cpp
 )

@@ -17,7 +17,10 @@ found in the LICENSE file.
 
 // mitk core
 #include <mitkCameraController.h>
+#include <mitkDisplayActionEventFunctions.h>
+#include <mitkDisplayActionEvents.h>
 #include <mitkExceptionMacro.h>
+#include <mitkGlobalPosition.h>
 #include <mitkImage.h>
 #include <mitkImagePixelReadAccessor.h>
 #include <mitkInteractionConst.h>
@@ -30,8 +33,10 @@ found in the LICENSE file.
 #include <mitkPlaneGeometryDataMapper2D.h>
 #include <mitkPointSet.h>
 #include <mitkProperties.h>
+#include <mitkSliceNavigationController.h>
+#include <mitkSliceNavigationHelper.h>
 #include <mitkStatusBar.h>
-#include <mitkDisplayActionEventHandlerStd.h>
+#include <mitkStepper.h>
 #include <mitkVtkLayerController.h>
 
 // qt
@@ -42,8 +47,77 @@ found in the LICENSE file.
 // vtk
 #include <vtkSmartPointer.h>
 
+// itk
+#include <itkCommand.h>
+
 // c++
+#include <algorithm>
 #include <iomanip>
+#include <vector>
+
+namespace
+{
+  /**
+   * The display actions of the StdMultiWidget: a click sets the application's global position,
+   * which the widget follows; moving, zooming, scrolling and level-window act on the sender only.
+   */
+  class GlobalPositionDisplayActionEventHandler : public mitk::DisplayActionEventHandler
+  {
+  protected:
+    void InitActionsImpl(const std::string& prefixFilter) override
+    {
+      auto setGlobalPosition = [prefixFilter](const itk::EventObject& event)
+      {
+        const auto* crosshairEvent = dynamic_cast<const mitk::DisplaySetCrosshairEvent*>(&event);
+        if (nullptr == crosshairEvent)
+        {
+          return;
+        }
+
+        const auto* sender = crosshairEvent->GetSender();
+        if (nullptr == sender || 0 != std::string(sender->GetName()).rfind(prefixFilter, 0))
+        {
+          return;
+        }
+
+        const auto& position = crosshairEvent->GetPosition();
+        mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(position, position);
+      };
+      ConnectDisplayActionEvent(mitk::DisplaySetCrosshairEvent(nullptr, mitk::Point3D()), setGlobalPosition);
+
+      ConnectDisplayActionEvent(mitk::DisplayMoveEvent(nullptr, mitk::Vector2D()),
+                                mitk::DisplayActionEventFunctions::MoveSenderCameraAction(prefixFilter));
+      ConnectDisplayActionEvent(mitk::DisplayZoomEvent(nullptr, 0.0, mitk::Point2D()),
+                                mitk::DisplayActionEventFunctions::ZoomSenderCameraAction(prefixFilter));
+      ConnectDisplayActionEvent(mitk::DisplayScrollEvent(nullptr, 0, true),
+                                mitk::DisplayActionEventFunctions::ScrollSliceStepperAction(prefixFilter));
+      ConnectDisplayActionEvent(mitk::DisplaySetLevelWindowEvent(nullptr, mitk::ScalarType(), mitk::ScalarType()),
+                                mitk::DisplayActionEventFunctions::SetLevelWindowAction(prefixFilter));
+    }
+  };
+
+  /** The slice 'controller' shows for 'cutPoint': the nearest one, clamped to its stack. */
+  unsigned int ProjectedSlice(mitk::SliceNavigationController* controller, const mitk::Point3D& cutPoint)
+  {
+    const auto steps = controller->GetStepper()->GetSteps();
+    const auto slice = mitk::SliceNavigationHelper::SelectSliceByPoint(controller->GetCreatedWorldGeometry(), cutPoint);
+    return 0 == steps ? 0 : std::min(slice, steps - 1);
+  }
+
+  /** Counts the widget's own slice writes for the duration of a scope. */
+  class OwnWrite
+  {
+  public:
+    explicit OwnWrite(unsigned int& depth) : m_Depth(depth) { ++m_Depth; }
+    ~OwnWrite() { --m_Depth; }
+
+    OwnWrite(const OwnWrite&) = delete;
+    OwnWrite& operator=(const OwnWrite&) = delete;
+
+  private:
+    unsigned int& m_Depth;
+  };
+}
 
 QmitkStdMultiWidget::QmitkStdMultiWidget(QWidget *parent,
                                          Qt::WindowFlags f/* = 0*/,
@@ -54,6 +128,7 @@ QmitkStdMultiWidget::QmitkStdMultiWidget(QWidget *parent,
 
 QmitkStdMultiWidget::~QmitkStdMultiWidget()
 {
+  this->StopObservingGlobalPosition();
 }
 
 void QmitkStdMultiWidget::InitializeMultiWidget()
@@ -87,13 +162,15 @@ void QmitkStdMultiWidget::InitializeMultiWidget()
 
   AddDisplayPlaneSubTree();
 
-  SetDisplayActionEventHandler(std::make_unique<mitk::DisplayActionEventHandlerStd>());
+  SetDisplayActionEventHandler(std::make_unique<GlobalPositionDisplayActionEventHandler>());
 
   auto displayActionEventHandler = GetDisplayActionEventHandler();
   if (nullptr != displayActionEventHandler)
   {
     displayActionEventHandler->InitActions(this->GetMultiWidgetName().toStdString());
   }
+
+  this->ObserveGlobalPosition();
 }
 
 QmitkRenderWindow* QmitkStdMultiWidget::GetRenderWindow(const QString& widgetName) const
@@ -130,13 +207,9 @@ QmitkRenderWindow* QmitkStdMultiWidget::GetRenderWindow(const mitk::AnatomicalPl
 void QmitkStdMultiWidget::InitializeViews(const mitk::TimeGeometry* geometry, bool resetCamera)
 {
   auto* renderingManager = mitk::RenderingManager::GetInstance();
-  mitk::Point3D currentPosition = mitk::Point3D();
   mitk::TimeStepType imageTimeStep = 0;
   if (!resetCamera)
   {
-    // store the current position to set it again later, if the camera should not be reset
-    currentPosition = this->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow);
-
     // store the current time step to set it again later, if the camera should not be reset
     const mitk::TimePointType currentTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
     if (geometry->IsValidTimePoint(currentTimePoint))
@@ -150,7 +223,6 @@ void QmitkStdMultiWidget::InitializeViews(const mitk::TimeGeometry* geometry, bo
 
   if (!resetCamera)
   {
-    this->SetSelectedPosition(currentPosition, mitk::SelectedPositionScope::ActiveWindow);
     renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(static_cast<unsigned int>(imageTimeStep));
   }
 }
@@ -171,12 +243,7 @@ void QmitkStdMultiWidget::SetSelectedPosition(const mitk::Point3D& newPosition,
 {
   this->CheckSelectedPositionArguments(scope, widgetName);
 
-  // The three planes always cut in one point, so every scope moves all of them.
-  GetRenderWindow1()->GetSliceNavigationController()->SelectSliceByPoint(newPosition);
-  GetRenderWindow2()->GetSliceNavigationController()->SelectSliceByPoint(newPosition);
-  GetRenderWindow3()->GetSliceNavigationController()->SelectSliceByPoint(newPosition);
-
-  RequestUpdateAll();
+  mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(newPosition, newPosition);
 }
 
 mitk::Point3D QmitkStdMultiWidget::GetSelectedPosition(mitk::SelectedPositionScope scope,
@@ -189,22 +256,210 @@ mitk::Point3D QmitkStdMultiWidget::GetSelectedPosition(mitk::SelectedPositionSco
     mitkThrow() << "The selected position of all windows is not a single point.";
   }
 
-  const mitk::PlaneGeometry* plane1 = GetRenderWindow1()->GetSliceNavigationController()->GetCurrentPlaneGeometry();
-  const mitk::PlaneGeometry* plane2 = GetRenderWindow2()->GetSliceNavigationController()->GetCurrentPlaneGeometry();
-  const mitk::PlaneGeometry* plane3 = GetRenderWindow3()->GetSliceNavigationController()->GetCurrentPlaneGeometry();
+  return mitk::RenderingManager::GetInstance()->GetGlobalPosition()->GetCursor();
+}
 
-  mitk::Line3D line;
-  if ((plane1 != nullptr) && (plane2 != nullptr)
-   && (plane1->IntersectionLine(plane2, line)))
+std::array<mitk::SliceNavigationController*, 3> QmitkStdMultiWidget::TwoDControllers() const
+{
+  return { GetRenderWindow1()->GetSliceNavigationController(),
+           GetRenderWindow2()->GetSliceNavigationController(),
+           GetRenderWindow3()->GetSliceNavigationController() };
+}
+
+void QmitkStdMultiWidget::ObserveGlobalPosition()
+{
+  if (m_ObservingGlobalPosition)
   {
-    mitk::Point3D point;
-    if ((plane3 != nullptr) && (plane3->IntersectionPoint(line, point)))
+    return;
+  }
+
+  auto* renderingManager = mitk::RenderingManager::GetInstance();
+
+  auto positionCommand = itk::SimpleMemberCommand<QmitkStdMultiWidget>::New();
+  positionCommand->SetCallbackFunction(this, &QmitkStdMultiWidget::OnGlobalPositionModified);
+  m_GlobalPositionObserverTag = renderingManager->GetGlobalPosition()->AddObserver(itk::ModifiedEvent(), positionCommand);
+
+  auto geometryCommand = itk::FunctionCommand::New();
+  geometryCommand->SetCallback([this](const itk::EventObject& event) { this->OnViewGeometryChanged(event); });
+  m_ViewGeometryObserverTag = renderingManager->AddObserver(mitk::ViewGeometryChangedEvent(), geometryCommand);
+
+  const auto controllers = this->TwoDControllers();
+  for (std::size_t i = 0; i < controllers.size(); ++i)
+  {
+    auto sliceCommand = itk::FunctionCommand::New();
+    sliceCommand->SetCallback([this, i](const itk::EventObject&) { this->OnSliceChanged(i); });
+    m_SliceObserverTags[i] =
+      controllers[i]->AddObserver(mitk::SliceNavigationController::GeometrySliceEvent(nullptr, 0), sliceCommand);
+  }
+
+  m_ObservingGlobalPosition = true;
+}
+
+void QmitkStdMultiWidget::StopObservingGlobalPosition()
+{
+  if (!m_ObservingGlobalPosition)
+  {
+    return;
+  }
+
+  auto* renderingManager = mitk::RenderingManager::GetInstance();
+  renderingManager->GetGlobalPosition()->RemoveObserver(m_GlobalPositionObserverTag);
+  renderingManager->RemoveObserver(m_ViewGeometryObserverTag);
+
+  const auto controllers = this->TwoDControllers();
+  for (std::size_t i = 0; i < controllers.size(); ++i)
+  {
+    controllers[i]->RemoveObserver(m_SliceObserverTags[i]);
+  }
+
+  m_ObservingGlobalPosition = false;
+}
+
+void QmitkStdMultiWidget::OnGlobalPositionModified()
+{
+  // A change made while the widget writes its slices is followed once that write is done.
+  if (0 < m_OwnWriteDepth)
+  {
+    m_GlobalPositionChangedDuringOwnWrite = true;
+    return;
+  }
+
+  this->FollowGlobalPosition();
+}
+
+void QmitkStdMultiWidget::FollowGlobalPosition()
+{
+  const auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+
+  do
+  {
+    m_GlobalPositionChangedDuringOwnWrite = false;
+    OwnWrite ownWrite(m_OwnWriteDepth);
+
+    const auto cutPoint = globalPosition->GetCutPoint();
+    for (auto* controller : this->TwoDControllers())
     {
-      return point;
+      controller->SelectSliceByPoint(cutPoint);
+    }
+  } while (m_GlobalPositionChangedDuringOwnWrite);
+
+  this->RequestUpdateAll();
+}
+
+void QmitkStdMultiWidget::OnViewGeometryChanged(const itk::EventObject& event)
+{
+  const auto* viewGeometryEvent = dynamic_cast<const mitk::ViewGeometryChangedEvent*>(&event);
+  if (nullptr == viewGeometryEvent)
+  {
+    return;
+  }
+
+  const auto controllers = this->TwoDControllers();
+  bool changed = false;
+  std::vector<mitk::SliceNavigationController*> fitted;
+
+  for (const auto& change : viewGeometryEvent->GetChanges())
+  {
+    for (auto* controller : controllers)
+    {
+      if (controller->GetRenderer()->GetRenderWindow() == change.renderWindow)
+      {
+        changed = true;
+        if (change.fitted)
+        {
+          fitted.push_back(controller);
+        }
+      }
     }
   }
 
-  return mitk::Point3D();
+  if (!changed)
+  {
+    return;
+  }
+
+  auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+  const auto cutPoint = globalPosition->GetCutPoint();
+
+  // Fitting a window of the global group is a gesture in it: the cut point moves to the point the
+  // fitted windows show. A global fit has set it already (Core does so), and writing it again with
+  // other rounding would notify twice; so only a fitted window that misses the cut point moves it.
+  const bool fitMissesCutPoint = std::any_of(fitted.cbegin(), fitted.cend(), [&cutPoint](auto* controller) {
+    return controller->GetStepper()->GetPos() != ProjectedSlice(controller, cutPoint);
+  });
+
+  if (fitMissesCutPoint)
+  {
+    const auto* timeGeometry = fitted.front()->GetInputWorldTimeGeometry();
+    const auto timePoint = mitk::RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
+    auto fittedCutPoint = timeGeometry->GetGeometryForTimeStep(timeGeometry->TimePointToClampedTimeStep(timePoint))->GetCenter();
+    for (auto* controller : fitted)
+    {
+      fittedCutPoint = controller->GetCurrentPlaneGeometry()->ProjectPointOntoPlane(fittedCutPoint);
+    }
+
+    if (fittedCutPoint != cutPoint)
+    {
+      globalPosition->Set(fittedCutPoint, globalPosition->GetCursor());
+      return;
+    }
+  }
+
+  // The windows got a new geometry and stepper: show the kept cut point on it.
+  this->FollowGlobalPosition();
+}
+
+void QmitkStdMultiWidget::OnSliceChanged(std::size_t windowIndex)
+{
+  // Geometry changes and the widget's own writes move steppers too; neither is a gesture.
+  if (0 < m_OwnWriteDepth || mitk::RenderingManager::GetInstance()->IsChangingViewGeometry())
+  {
+    return;
+  }
+
+  const auto controllers = this->TwoDControllers();
+  auto* controller = controllers[windowIndex];
+  const auto* slicedGeometry = dynamic_cast<const mitk::SlicedGeometry3D*>(controller->GetCurrentGeometry3D());
+  if (nullptr == slicedGeometry)
+  {
+    return;
+  }
+
+  auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+  const auto oldCutPoint = globalPosition->GetCutPoint();
+  const auto shownForCutPoint = ProjectedSlice(controller, oldCutPoint);
+
+  // A window that already shows the cut point only echoed a write or a range change.
+  if (controller->GetStepper()->GetPos() == shownForCutPoint)
+  {
+    return;
+  }
+
+  const auto* newPlane = controller->GetCurrentPlaneGeometry();
+  const auto* oldPlane = slicedGeometry->GetPlaneGeometry(shownForCutPoint);
+  if (nullptr == newPlane || nullptr == oldPlane)
+  {
+    return;
+  }
+
+  // The cut point moves along this window's normal onto the slice it shows now. The cursor moves
+  // along if it lay in a slice shown before the move: the old slice of this window, or the
+  // unchanged slice of another one.
+  const auto newCutPoint = newPlane->ProjectPointOntoPlane(oldCutPoint);
+
+  std::vector<const mitk::PlaneGeometry*> planesBefore = { oldPlane };
+  for (auto* other : controllers)
+  {
+    if (other != controller && nullptr != other->GetCurrentPlaneGeometry())
+    {
+      planesBefore.push_back(other->GetCurrentPlaneGeometry());
+    }
+  }
+
+  const auto newCursor =
+    mitk::SliceNavigationHelper::DragCursor(globalPosition->GetCursor(), oldCutPoint, newCutPoint, planesBefore);
+
+  globalPosition->Set(newCutPoint, newCursor);
 }
 
 void QmitkStdMultiWidget::SetCrosshairVisibility(bool visible)

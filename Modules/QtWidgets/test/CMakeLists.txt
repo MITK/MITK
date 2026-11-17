@@ -125,6 +125,10 @@ mitkAddCustomModuleTest(QmitkRenderWindowProximityTest QmitkRenderWindowProximit
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkStdMultiWidgetTest QmitkStdMultiWidgetTest
+  -platform minimal
+)
+
 mitkAddCustomModuleTest(QmitkSynchronizedWidgetConnectorTest QmitkSynchronizedWidgetConnectorTest
   -platform minimal
 )

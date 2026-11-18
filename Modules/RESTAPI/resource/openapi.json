@@ -2241,7 +2241,7 @@
       },
       "put": {
         "tags": ["Rendering"],
-        "summary": "Set crosshair position",
+        "summary": "Move the global position (cursor and slice position)",
         "description": "Moves the application's global position (the cursor and the slice position) to the given 3D world position, as a click there would. The StdMultiWidget and every MxN window linked to the reserved group global, in every editor, follow; no editor needs to be open. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
         "operationId": "putRenderingSelectedPosition",
         "requestBody": {

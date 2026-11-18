@@ -2889,8 +2889,8 @@ The API is designed for extension:
 | `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/camera` | Update camera state of an MxN cell |
 | `GET` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-slice` | Get selected slice index of a 2D MxN cell |
 | `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-slice` | Set selected slice index of a 2D MxN cell (`step` only) |
-| `GET` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Get the per-cell 3D world anchor of an MxN cell |
-| `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Set the per-cell 3D world anchor of an MxN cell |
+| `GET` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Get the cursor of an MxN cell's crosshair group |
+| `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Move an MxN cell as a click at a world point would |
 
 ### Query Parameters Summary
 

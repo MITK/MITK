@@ -22,6 +22,7 @@ set(MODULE_TESTS
   ################# RUNNING TESTS ###################################################
   mitkAccessByItkTest.cpp
   mitkDataNodeTest.cpp
+  mitkDataStorageSourcesTest.cpp
   mitkMaterialTest.cpp
   mitkActionTest.cpp
   mitkDispatcherTest.cpp
@@ -45,6 +46,7 @@ set(MODULE_TESTS
   mitkITKEventObserverGuardTest.cpp
   mitkBaseDataTest.cpp
   mitkBaseRendererTest.cpp
+  mitkMapperOwnTimeStepTest.cpp
   mitkImportItkImageTest.cpp
   mitkGrabItkImageMemoryTest.cpp
   mitkMemoryUtilitiesTest.cpp
@@ -64,6 +66,7 @@ set(MODULE_TESTS
   mitkProgressTaskTest.cpp
   mitkPropertyTest.cpp
   mitkPropertyListTest.cpp
+  mitkPropertyMigrationTest.cpp
   mitkPropertyPersistenceTest.cpp
   mitkPropertyPersistenceInfoTest.cpp
   mitkPropertyRelationRuleBaseTest.cpp
@@ -85,6 +88,7 @@ set(MODULE_TESTS
   mitkWeakPointerTest.cpp
   mitkTransferFunctionTest.cpp
   mitkStepperTest.cpp
+  mitkTimeNavigationControllerTest.cpp
   mitkRenderingManagerTest.cpp
   mitkRenderingManagerSuspendTest.cpp
   mitkRenderingManagerAnimationTest.cpp

@@ -77,6 +77,16 @@ void QmitkRenderWindowWidget::ForceImmediateUpdate()
   mitk::RenderingManager::GetInstance()->ForceImmediateUpdate(m_RenderWindow->renderWindow());
 }
 
+void QmitkRenderWindowWidget::SetDisplayName(const QString& displayName)
+{
+  if (displayName == m_DisplayName)
+  {
+    return;
+  }
+  m_DisplayName = displayName;
+  emit DisplayNameChanged(m_DisplayName);
+}
+
 void QmitkRenderWindowWidget::AddUtilityWidget(QWidget* utilityWidget)
 {
   m_UtilityWidget = utilityWidget;
@@ -449,5 +459,5 @@ void QmitkRenderWindowWidget::ResetGeometry(const mitk::TimeGeometry* referenceG
 
   // reset position and time step
   this->GetSliceNavigationController()->SelectSliceByPoint(currentPosition);
-  renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(imageTimeStep);
+  renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(static_cast<unsigned int>(imageTimeStep));
 }

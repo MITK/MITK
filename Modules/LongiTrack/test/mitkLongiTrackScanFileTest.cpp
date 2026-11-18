@@ -488,7 +488,7 @@ public:
     this->CheckNoMetadata(BuildImage(true));
 
     const auto image = BuildArbitraryTimeImage();
-    CPPUNIT_ASSERT_EQUAL(1u, image->GetTimeSteps());
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType{1}, image->GetTimeSteps());
     CPPUNIT_ASSERT(nullptr != dynamic_cast<const mitk::ArbitraryTimeGeometry*>(image->GetTimeGeometry()));
     this->CheckNoMetadata(image);
   }

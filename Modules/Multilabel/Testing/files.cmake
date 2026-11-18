@@ -5,6 +5,7 @@ set(MODULE_TESTS
     mitkLabelCustomPropertyRoundTripTest.cpp
     mitkLabelTest.cpp
     mitkLabelSetImageTest.cpp
+    mitkLabelSetImageVtkMapper2DTimeStepTest.cpp
     mitkLabelSuggestionHelperTest.cpp
     mitkLegacyLabelSetImageIOTest.cpp
     mitkMultiLabelIOHelperTest.cpp

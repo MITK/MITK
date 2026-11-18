@@ -29,6 +29,7 @@ found in the LICENSE file.
 #include <mitkNodePredicateOr.h>
 #include <mitkNodePredicateProperty.h>
 #include <mitkProperties.h>
+#include <mitkRenderingManager.h>
 #include <mitkRenderingModeProperty.h>
 #include <mitkIPreferences.h>
 
@@ -76,7 +77,7 @@ void QmitkDataManagerView::CreateQtPartControl(QWidget* parent)
 
   m_NodeTreeModel = new QmitkDataStorageTreeModel(GetDataStorage(), prefs->GetBool("Place new nodes on top", true));
   m_NodeTreeModel->setParent(parent);
-  m_NodeTreeModel->SetAllowHierarchyChange(prefs->GetBool("Allow changing of parent node", false));
+  m_NodeTreeModel->SetAllowHierarchyChange(prefs->GetBool("Allow changing of parent node", true));
 
   // Prepare filters
   m_HelperObjectFilterPredicate = mitk::NodePredicateOr::New(
@@ -107,6 +108,7 @@ void QmitkDataManagerView::CreateQtPartControl(QWidget* parent)
 
   connect(m_NodeTreeModel, SIGNAL(rowsInserted(const QModelIndex&, int, int)), this, SLOT(NodeTreeViewRowsInserted(const QModelIndex&, int, int)));
   connect(m_NodeTreeModel, SIGNAL(rowsRemoved(const QModelIndex&, int, int)), this, SLOT(NodeTreeViewRowsRemoved(const QModelIndex&, int, int)));
+  connect(m_NodeTreeModel, &QAbstractItemModel::rowsMoved, this, &QmitkDataManagerView::NodeTreeViewRowsMoved);
   connect(m_NodeTreeView->selectionModel(), SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)), this, SLOT(NodeSelectionChanged(const QItemSelection &, const QItemSelection &)));
   connect(m_NodeTreeModel, &QmitkDataStorageTreeModel::nodeVisibilityChanged, this, &QmitkDataManagerView::OnNodeVisibilityChanged);
 
@@ -154,19 +156,33 @@ void QmitkDataManagerView::NodeTreeViewRowsRemoved(const QModelIndex& /*parent*/
   m_CurrentRowCount = m_NodeTreeModel->rowCount();
 }
 
+void QmitkDataManagerView::NodeTreeViewRowsMoved(const QModelIndex& /*sourceParent*/, int /*start*/, int /*end*/, const QModelIndex& destinationParent, int /*row*/)
+{
+  m_NodeTreeView->setExpanded(m_FilterModel->mapFromSource(destinationParent), true);
+  m_CurrentRowCount = m_NodeTreeModel->rowCount();
+}
+
 void QmitkDataManagerView::NodeSelectionChanged(const QItemSelection& /*selected*/, const QItemSelection& /*deselected*/)
 {
   auto selectedNodes = GetCurrentSelection();
   auto nodeSet = m_NodeTreeModel->GetNodeSet();
+  bool hasSelectionChanged = false;
 
   for (auto node : std::as_const(nodeSet))
   {
     if (node.IsNotNull())
     {
-      node->SetSelected(selectedNodes.contains(node));
+      const bool isSelected = selectedNodes.contains(node);
+      hasSelectionChanged |= node->IsSelected() != isSelected;
+      node->SetSelected(isSelected);
     }
   }
   m_DataNodeContextMenu->SetSelectedNodes(selectedNodes);
+
+  // Mappers draw selected nodes differently, e.g. planar figures with a halo,
+  // and changing a property does not request rendering by itself.
+  if (hasSelectionChanged)
+    mitk::RenderingManager::GetInstance()->RequestUpdateAll();
 }
 
 void QmitkDataManagerView::OnNodeVisibilityChanged()
@@ -215,7 +231,7 @@ void QmitkDataManagerView::OnPreferencesChanged(const mitk::IPreferences* prefs)
   }
   m_NodeTreeView->expandAll();
 
-  m_NodeTreeModel->SetAllowHierarchyChange(prefs->GetBool("Allow changing of parent node", false));
+  m_NodeTreeModel->SetAllowHierarchyChange(prefs->GetBool("Allow changing of parent node", true));
 
   GlobalReinitAction::Run(GetSite(), GetDataStorage());
 }

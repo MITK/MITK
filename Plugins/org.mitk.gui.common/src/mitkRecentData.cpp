@@ -11,6 +11,7 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include "mitkRecentData.h"
+#include "mitkWorkbenchUtil.h"
 
 #include <mitkCoreServices.h>
 #include <mitkIPreferences.h>
@@ -23,7 +24,7 @@ found in the LICENSE file.
 
 namespace
 {
-  constexpr int MAX_ENTRIES = 7;
+  constexpr int MAX_ENTRIES = 10;
 
   // The default file systems of Windows and macOS ignore case, so differently
   // cased spellings of a path name the same file there.
@@ -44,7 +45,7 @@ namespace
 
   mitk::RecentData::Kind GetKind(const QString& path)
   {
-    return path.endsWith(".mitk", Qt::CaseInsensitive) || path.endsWith(".mitkscene.json", Qt::CaseInsensitive)
+    return mitk::WorkbenchUtil::IsSceneFile(path)
       ? mitk::RecentData::Kind::Project
       : mitk::RecentData::Kind::File;
   }

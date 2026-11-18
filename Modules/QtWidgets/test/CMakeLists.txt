@@ -1,6 +1,12 @@
-MITK_CREATE_MODULE_TESTS()
+# The dynamic layout tests classify real multi-label segmentations, which
+# MitkQtWidgets itself only knows by class name.
+MITK_CREATE_MODULE_TESTS(EXTRA_DEPENDS MitkMultilabel)
 
 mitkAddCustomModuleTest(QmitkDataStorageListModelTest QmitkDataStorageListModelTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(QmitkDataStorageSimpleTreeModelTest QmitkDataStorageSimpleTreeModelTest
   -platform minimal
 )
 
@@ -9,6 +15,10 @@ mitkAddCustomModuleTest(QmitkDataStorageTreeModelTest QmitkDataStorageTreeModelT
 )
 
 mitkAddCustomModuleTest(QmitkAbstractNodeSelectionWidgetTest QmitkAbstractNodeSelectionWidgetTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(QmitkSingleNodeSelectionWidgetTest QmitkSingleNodeSelectionWidgetTest
   -platform minimal
 )
 
@@ -67,11 +77,27 @@ mitkAddCustomModuleTest(QmitkMxNArrangeModeTest QmitkMxNArrangeModeTest
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkMxNCellNameTest QmitkMxNCellNameTest
+  -platform minimal
+)
+
 mitkAddCustomModuleTest(QmitkMxNCellOverlayTest QmitkMxNCellOverlayTest
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkMxNDynamicLayoutDialogTest QmitkMxNDynamicLayoutDialogTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(QmitkMxNDynamicLayoutTest QmitkMxNDynamicLayoutTest
+  -platform minimal
+)
+
 mitkAddCustomModuleTest(QmitkMxNNavigatorTest QmitkMxNNavigatorTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(QmitkMxNPresetsTest QmitkMxNPresetsTest
   -platform minimal
 )
 
@@ -87,7 +113,11 @@ mitkAddCustomModuleTest(QmitkMxNSyncPeekTest QmitkMxNSyncPeekTest
   -platform minimal
 )
 
-mitkAddCustomModuleTest(QmitkMxNDataBasedLayoutTest QmitkMxNDataBasedLayoutTest
+mitkAddCustomModuleTest(QmitkMxNUtilityStripTest QmitkMxNUtilityStripTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(QmitkRenderWindowDataStorageTreeModelTest QmitkRenderWindowDataStorageTreeModelTest
   -platform minimal
 )
 

@@ -213,7 +213,7 @@ const QmitkSlicesInterpolator::ActionToSliceDimensionMapType QmitkSlicesInterpol
 
 mitk::Image::Pointer ExtractSliceFromImage(mitk::Image* image,
                                           const mitk::PlaneGeometry * contourPlane,
-                                          unsigned int timeStep)
+                                          mitk::TimeStepType timeStep)
 {
   vtkSmartPointer<mitkVtkImageOverwrite> reslice = vtkSmartPointer<mitkVtkImageOverwrite>::New();
   // set to false to extract a slice
@@ -930,6 +930,10 @@ void QmitkSlicesInterpolator::OnSurfaceInterpolationFinished()
 
 void QmitkSlicesInterpolator::OnAcceptInterpolationClicked()
 {
+  if (nullptr == m_LastSNC)
+  {
+    return;
+  }
   auto* workingNode = m_ToolManager->GetWorkingData(0);
   auto* planeGeometry = m_LastSNC->GetCurrentPlaneGeometry();
   auto* interpolatedPreview = dynamic_cast<mitk::Image*>(m_FeedbackNode->GetData());
@@ -1299,7 +1303,8 @@ void QmitkSlicesInterpolator::OnReinit3DInterpolation()
         {
           auto contourNode = it->Value();
           auto labelID = dynamic_cast<mitk::UShortProperty *>(contourNode->GetProperty("labelID"))->GetValue();
-          auto timeStep = dynamic_cast<mitk::IntProperty *>(contourNode->GetProperty("timeStep"))->GetValue();
+          auto timeStep = static_cast<mitk::TimeStepType>(
+            dynamic_cast<mitk::IntProperty *>(contourNode->GetProperty("timeStep"))->GetValue());
 
           auto planeGeometry = dynamic_cast<mitk::PlanarFigure *>(contourNode->GetData())->GetPlaneGeometry();
           auto groupID = labelSetImage->GetGroupIndexOfLabel(labelID);
@@ -1738,6 +1743,25 @@ void QmitkSlicesInterpolator::OnSliceNavigationControllerDeleted(const itk::Obje
   {
     m_ControllerToSliceObserverTag.remove(slicer);
     m_ControllerToDeleteObserverTag.remove(slicer);
+
+    // An editor may destroy its windows before it initializes this widget
+    // with the new ones, and time events still arrive in between.
+    if (m_LastSNC == slicer)
+    {
+      m_LastSNC = nullptr;
+    }
+    for (auto it = m_ActionToSlicerMap.begin(); it != m_ActionToSlicerMap.end();)
+    {
+      if (it->second == slicer)
+      {
+        delete it->first;
+        it = m_ActionToSlicerMap.erase(it);
+      }
+      else
+      {
+        ++it;
+      }
+    }
   }
 }
 

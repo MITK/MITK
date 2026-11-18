@@ -260,8 +260,12 @@ void QmitkImageNavigatorView::OnRefetch()
 
   this->SetVisibilityOfTimeSlider(timeNavController->GetStepper()->GetSteps());
 
-  const auto timeStep = timeNavController->GetSelectedTimeStep();
-  auto geometry = timeGeometry->GetGeometryForTimeStep(timeStep);
+  mitk::BaseGeometry::Pointer geometry;
+  if (0 != timeGeometry->CountTimeSteps())
+  {
+    geometry = timeGeometry->GetGeometryForTimeStep(
+      timeGeometry->TimePointToClampedTimeStep(timeNavController->GetSelectedTimePoint()));
+  }
 
   if (geometry.IsNotNull())
   {
@@ -330,7 +334,7 @@ void QmitkImageNavigatorView::OnRefetch()
   this->SetBorderColors();
 }
 
-void QmitkImageNavigatorView::SetVisibilityOfTimeSlider(std::size_t timeSteps)
+void QmitkImageNavigatorView::SetVisibilityOfTimeSlider(mitk::TimeStepType timeSteps)
 {
   bool isVisible = timeSteps > 1;
 

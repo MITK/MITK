@@ -36,6 +36,7 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 
 void TestDataStorage(mitk::DataStorage *ds, std::string filename);
+void TestGetUniqueName();
 
 namespace mitk
 {
@@ -148,7 +149,35 @@ int mitkDataStorageTest(int argc, char *argv[])
   // TODO: Add specific StandaloneDataStorage Tests here
   sds = nullptr;
 
+  TestGetUniqueName();
+
   MITK_TEST_END();
+}
+
+void TestGetUniqueName()
+{
+  auto ds = mitk::StandaloneDataStorage::New();
+
+  auto addNode = [&ds](const std::string &name, mitk::DataNode *parent = nullptr) {
+    auto node = mitk::DataNode::New();
+    node->SetName(name);
+    ds->Add(node, parent);
+    return node;
+  };
+
+  MITK_TEST_CONDITION(ds->GetUniqueName("Line") == "Line", "GetUniqueName() keeps a free name");
+
+  auto parent = addNode("Image");
+  auto otherParent = addNode("Other image");
+
+  addNode("Line", parent);
+  addNode("Line 3", parent);
+  addNode("Line 2", otherParent);
+
+  MITK_TEST_CONDITION(ds->GetUniqueName("Line") == "Line 4", "GetUniqueName() numbers after the names taken in the whole storage");
+  MITK_TEST_CONDITION(ds->GetUniqueName("Line", parent) == "Line 2", "GetUniqueName() fills a gap among the derivations of a node");
+  MITK_TEST_CONDITION(ds->GetUniqueName("Circle", parent) == "Circle", "GetUniqueName() keeps a name free among the derivations of a node");
+  MITK_TEST_CONDITION(ds->GetUniqueName("Line 2", otherParent) == "Line 2 2", "GetUniqueName() numbers a name taken among the derivations of a node");
 }
 
 //##Documentation
@@ -685,13 +714,13 @@ void TestDataStorage(mitk::DataStorage *ds, std::string filename)
       MITK_TEST_CONDITION(
         (ds->GetNamedNode("extra") == nullptr) && (ds->GetNamedNode("d1x") == d1) && (ds->GetNamedNode("d2x") == d2) &&
           (refCountbeforeDS == watcher->GetReferenceCount()) &&
-          (ds->GetDerivations(n1)->Size() == 1) // after remove, only n2 should be derived from n1
+          (ds->GetDerivations(n1)->Size() == 3) // after remove, n2, d1 and d2 should be derived from n1
           &&
-          (ds->GetDerivations(n2)->Size() == 2) // after remove, only n3 and n4 should be derived from n2
+          (ds->GetDerivations(n2)->Size() == 4) // after remove, n3, n4, d1 and d2 should be derived from n2
           &&
-          (ds->GetSources(d1)->Size() == 0) // after remove, d1 should not have a source anymore
+          (ds->GetSources(d1)->Size() == 2) // after remove, d1 should have taken over n1 and n2 from extra
           &&
-          (ds->GetSources(d2)->Size() == 0) // after remove, d2 should not have a source anymore
+          (ds->GetSources(d2)->Size() == 2) // after remove, d2 should have taken over n1 and n2 from extra
         ,
         "Checking removal of a node with two parents and two derived nodes");
       extra = nullptr;
@@ -826,12 +855,13 @@ void TestDataStorage(mitk::DataStorage *ds, std::string filename)
   mitk::TimeBounds timebounds = geometry->GetTimeBounds();
   MITK_TEST_CONDITION((timebounds[0] == 0) && (timebounds[1] == 4),
                       "Test for timebounds with ComputeBoundingGeometry()");
-  for (unsigned int i = 0; i < geometry->CountTimeSteps(); i++)
+  for (mitk::TimeStepType i = 0; i < geometry->CountTimeSteps(); i++)
   {
     mitk::BaseGeometry::Pointer subGeometry = geometry->GetGeometryForTimeStep(i);
     mitk::TimeBounds bounds = geometry->GetTimeBounds(i);
-    MITK_TEST_CONDITION((bounds[0] == i) && (bounds[1] == i + 1),
-                        "Test for timebounds of geometry at different time steps with ComputeBoundingGeometry()");
+    MITK_TEST_CONDITION(
+      (bounds[0] == static_cast<mitk::TimePointType>(i)) && (bounds[1] == static_cast<mitk::TimePointType>(i + 1)),
+      "Test for timebounds of geometry at different time steps with ComputeBoundingGeometry()");
   }
   geometry = ds->ComputeBoundingGeometry3D(all);
   MITK_TEST_CONDITION(geometry->CountTimeSteps() == 4,
@@ -839,12 +869,13 @@ void TestDataStorage(mitk::DataStorage *ds, std::string filename)
   timebounds = geometry->GetTimeBounds();
   MITK_TEST_CONDITION((timebounds[0] == 0) && (timebounds[1] == 4),
                       "Test for timebounds with ComputeBoundingGeometry(allNodes)");
-  for (unsigned int i = 0; i < geometry->CountTimeSteps(); i++)
+  for (mitk::TimeStepType i = 0; i < geometry->CountTimeSteps(); i++)
   {
     mitk::BaseGeometry::Pointer subGeometry = geometry->GetGeometryForTimeStep(i);
     mitk::TimeBounds bounds = geometry->GetTimeBounds(i);
-    MITK_TEST_CONDITION((bounds[0] == i) && (bounds[1] == i + 1),
-                        "Test for timebounds of geometry at different time steps with ComputeBoundingGeometry()");
+    MITK_TEST_CONDITION(
+      (bounds[0] == static_cast<mitk::TimePointType>(i)) && (bounds[1] == static_cast<mitk::TimePointType>(i + 1)),
+      "Test for timebounds of geometry at different time steps with ComputeBoundingGeometry()");
   }
 
   // test for thread safety of DataStorage

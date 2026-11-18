@@ -370,6 +370,7 @@ set(CPP_FILES
   Rendering/mitkAnnotationUtils.cpp
   Rendering/mitkBaseRenderer.cpp
   Rendering/mitkBaseRendererHelper.cpp
+  Rendering/mitkCrosshairDisplay.cpp
   Rendering/mitkCrosshairVtkMapper2D.cpp
   Rendering/mitkImageVtkMapper2D.cpp
   Rendering/mitkIMapperProvider.cpp

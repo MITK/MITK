@@ -14,6 +14,7 @@ found in the LICENSE file.
 
 // mitk includes
 #include <mitkAbstractTransformGeometry.h>
+#include <mitkCrosshairDisplay.h>
 #include <mitkDataNode.h>
 #include <mitkProperties.h>
 
@@ -28,19 +29,34 @@ found in the LICENSE file.
 #include <vtkPolyDataMapper2D.h>
 #include <vtkProperty2D.h>
 
+#include <algorithm>
+#include <vector>
+
 namespace
 {
-  void SwapInvertedCoordinates(mitk::Point2D& displayBoundsMinimum, mitk::Point2D& displayBoundsMaximum)
+  constexpr double ShadowDashLength = 6.0;
+  constexpr double ShadowDashSpace = 4.0;
+  constexpr double ShadowOpacityFactor = 0.5;
+
+  /** The dashes of the shadow style along 'segment', in display units. */
+  std::vector<mitk::CrosshairDisplay::Segment> Dashes(const mitk::CrosshairDisplay::Segment& segment)
   {
-    for (int i = 0; i < 2; ++i)
+    std::vector<mitk::CrosshairDisplay::Segment> dashes;
+    const mitk::Vector2D direction = segment.end - segment.start;
+    const double length = direction.GetNorm();
+    if (length <= 0.0)
     {
-      if (displayBoundsMaximum[i] < displayBoundsMinimum[i])
-      {
-        auto temporarySwapVariable = displayBoundsMaximum[i];
-        displayBoundsMaximum[i] = displayBoundsMinimum[i];
-        displayBoundsMinimum[i] = temporarySwapVariable;
-      }
+      return dashes;
     }
+    const mitk::Vector2D unit = direction / length;
+    for (double from = 0.0; from < length; from += ShadowDashLength + ShadowDashSpace)
+    {
+      mitk::CrosshairDisplay::Segment dash;
+      dash.start = segment.start + unit * from;
+      dash.end = segment.start + unit * std::min(from + ShadowDashLength, length);
+      dashes.push_back(dash);
+    }
+    return dashes;
   }
 }
 
@@ -119,82 +135,33 @@ void mitk::CrosshairVtkMapper2D::CreateVtkCrosshair(BaseRenderer* renderer)
   LocalStorage* ls = m_LSH.GetLocalStorage(renderer);
   ls->m_CrosshairActor->SetVisibility(0);
 
-  CrosshairData::ConstPointer input = this->GetInput();
-  Point3D crosshairPosition = input->GetPosition();
-
-  // check if node is inside the renderer geometry
-  bool isInside = renderer->GetWorldTimeGeometry()->IsWorldPointInside(crosshairPosition);
-  if (!isInside)
-  {
-    // no need to draw crosshair lines
-    return;
-  }
-
   int gapSize = defaultGapSize;
   this->GetDataNode()->GetPropertyValue("Crosshair.Gap Size", gapSize, nullptr);
+
+  const auto layout = CrosshairDisplay::ComputeLayout(this->GetInput()->GetPosition(), renderer, gapSize);
+  ls->m_ShadowStyle = CrosshairDisplay::Style::Shadow == layout.style;
+  if (CrosshairDisplay::Style::None == layout.style || layout.segments.empty())
+  {
+    return;
+  }
 
   vtkSmartPointer<vtkCellArray> lines = vtkSmartPointer<vtkCellArray>::New();
   vtkSmartPointer<vtkPoints> points = vtkSmartPointer<vtkPoints>::New();
   vtkSmartPointer<vtkPolyData> linesPolyData = vtkSmartPointer<vtkPolyData>::New();
 
-  // convert 3D crosshair crosshairPosition to 2D point
-  Point2D displayPoint;
-  renderer->WorldToDisplay(crosshairPosition, displayPoint);
-  Point2D displayPointOne = displayPoint;
-  Point2D displayPointTwo = displayPoint;
-  Point3D worldPointOne;
-  Point3D worldPointTwo;
-
-  // convert geometry bounds from 3D to 2D
-  const auto worldBounds = renderer->GetWorldTimeGeometry()->GetBoundsInWorld();
-  Point3D worldBoundsMinimum;
-  worldBoundsMinimum[0] = worldBounds[0];
-  worldBoundsMinimum[1] = worldBounds[2];
-  worldBoundsMinimum[2] = worldBounds[4];
-
-  Point3D worldBoundsMaximum;
-  worldBoundsMaximum[0] = worldBounds[1];
-  worldBoundsMaximum[1] = worldBounds[3];
-  worldBoundsMaximum[2] = worldBounds[5];
-
-  Point2D displayBoundsMinimum;
-  Point2D displayBoundsMaximum;
-  renderer->WorldToDisplay(worldBoundsMinimum, displayBoundsMinimum);
-  renderer->WorldToDisplay(worldBoundsMaximum, displayBoundsMaximum);
-
-  SwapInvertedCoordinates(displayBoundsMinimum, displayBoundsMaximum);
-
-  // define points for the first / left half of the crosshair x-line
-  displayPointOne[0] = displayBoundsMinimum[0];
-  displayPointTwo[0] = displayPoint[0] - gapSize;
-  renderer->DisplayToWorld(displayPointOne, worldPointOne);
-  renderer->DisplayToWorld(displayPointTwo, worldPointTwo);
-  this->DrawLine(worldPointOne, worldPointTwo, lines, points);
-
-  // define points for the second / right half of the crosshair x-line
-  displayPointOne[0] = displayPoint[0] + gapSize;
-  displayPointTwo[0] = displayBoundsMaximum[0];
-  renderer->DisplayToWorld(displayPointOne, worldPointOne);
-  renderer->DisplayToWorld(displayPointTwo, worldPointTwo);
-  this->DrawLine(worldPointOne, worldPointTwo, lines, points);
-
-  // reset 2D points
-  displayPointOne = displayPoint;
-  displayPointTwo = displayPoint;
-
-  // define points for the first / bottom half of the crosshair y-line
-  displayPointOne[1] = displayBoundsMinimum[1];
-  displayPointTwo[1] = displayPoint[1] - gapSize;
-  renderer->DisplayToWorld(displayPointOne, worldPointOne);
-  renderer->DisplayToWorld(displayPointTwo, worldPointTwo);
-  this->DrawLine(worldPointOne, worldPointTwo, lines, points);
-
-  // define points for the second / top half of the crosshair y-line
-  displayPointOne[1] = displayPoint[1] + gapSize;
-  displayPointTwo[1] = displayBoundsMaximum[1];
-  renderer->DisplayToWorld(displayPointOne, worldPointOne);
-  renderer->DisplayToWorld(displayPointTwo, worldPointTwo);
-  this->DrawLine(worldPointOne, worldPointTwo, lines, points);
+  // The layout is in display coordinates, the actor draws world coordinates. Dashes are cut in
+  // display units, so they keep their length under zoom.
+  for (const auto& segment : layout.segments)
+  {
+    for (const auto& piece : ls->m_ShadowStyle ? Dashes(segment) : std::vector<CrosshairDisplay::Segment>{ segment })
+    {
+      Point3D worldStart;
+      Point3D worldEnd;
+      renderer->DisplayToWorld(piece.start, worldStart);
+      renderer->DisplayToWorld(piece.end, worldEnd);
+      this->DrawLine(worldStart, worldEnd, lines, points);
+    }
+  }
 
   // set vtk data with the created points and lines
   linesPolyData->SetPoints(points);
@@ -237,6 +204,10 @@ void mitk::CrosshairVtkMapper2D::ApplyColorAndOpacityProperties2D(BaseRenderer* 
   node->GetOpacity(rgba[3], renderer, "opacity");
 
   double drgba[4] = { rgba[0], rgba[1], rgba[2], rgba[3] };
+  if (m_LSH.GetLocalStorage(renderer)->m_ShadowStyle)
+  {
+    drgba[3] *= ShadowOpacityFactor;
+  }
   actor->GetProperty()->SetColor(drgba);
   actor->GetProperty()->SetOpacity(drgba[3]);
 }

@@ -95,6 +95,7 @@ set(MODULE_TESTS
   mitkRenderingManagerViewGeometryChangeTest.cpp
   mitkGlobalPositionTest.cpp
   mitkSliceNavigationHelperTest.cpp
+  mitkCrosshairDisplayTest.cpp
   mitkCompositePixelValueToStringTest.cpp
   vtkMitkThickSlicesFilterTest.cpp
   vtkMitkLevelWindowFilterTest.cpp

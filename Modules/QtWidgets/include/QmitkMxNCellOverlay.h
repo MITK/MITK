@@ -82,7 +82,11 @@ class vtkRenderWindow;
  * the warning stack above the navigator band, with its reason once the frame
  * reveals. A parked slice, where the image itself is not at the group's
  * position, adds a light veil, a chip under the title, and a red slice number,
- * navigator knob and hairline tick; a limited zoom or pan only the glyph.
+ * navigator knob and hairline tick; a limited zoom or pan only the glyph. The
+ * veil is the one piece painted outside this overlay, on a layer under it that
+ * never takes input: it covers the whole image, which the input mask described
+ * below, clipping painting as well, could not cover without taking the image's
+ * input.
  *
  * A 3D cell has no slice and no image plane: line 1 reads `3D | <name>`,
  * line 2 shows the time alone, the colorbar and the `W/L` readout are
@@ -673,6 +677,9 @@ private:
   /** \brief Paint the warning stack (see WarningStackRect). */
   void PaintWarningStack(QPainter& painter);
 
+  /** \brief Show the veil over the image while the cell is parked, outside clean view. */
+  void UpdateVeil();
+
   /**
   * \brief Arrange-mode input on the plate, from wherever it arrives: the render
   *        window's event filter while the overlay is mouse-transparent, the
@@ -808,6 +815,10 @@ private:
   // refresh: the axes with their reasons, and the parked slice, if any.
   std::vector<std::pair<QmitkMxNSyncAxis, QString>> m_OutOfRange;
   std::optional<QmitkMxNSliceProjection> m_ParkedSlice;
+
+  // The veil over a parked image: a sibling layer under this overlay, which the
+  // input mask cannot clip and which takes no input.
+  QPointer<QmitkOverlayWidget> m_Veil;
 
   bool m_NavigatorExpanded = false;
   int m_NavDragRow = -1;                    // index into NavigatorRows() while dragging

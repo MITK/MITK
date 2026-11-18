@@ -265,6 +265,36 @@ namespace
     return color;
   }
 
+  /** The veil over a window whose image is not at its group's position, on a layer of its own
+   *  under the furniture: the furniture's input mask clips its painting too, and it cannot
+   *  cover the whole image without taking the image's input. */
+  class OutOfRangeVeilLayer : public QmitkOverlayWidget
+  {
+  public:
+    OutOfRangeVeilLayer(QWidget* cell, QWidget* renderWindow)
+      : QmitkOverlayWidget(cell),
+        m_RenderWindow(renderWindow)
+    {
+      this->setObjectName(QStringLiteral("mxnOutOfRangeVeil"));
+      this->setFocusPolicy(Qt::NoFocus);
+      this->setTransparentForMouseEvents(true);
+      this->hide();
+    }
+
+  protected:
+    void paintEvent(QPaintEvent* /*event*/) override
+    {
+      if (!m_RenderWindow.isNull())
+      {
+        QPainter painter(this);
+        painter.fillRect(m_RenderWindow->geometry(), OutOfRangeVeil);
+      }
+    }
+
+  private:
+    QPointer<QWidget> m_RenderWindow;
+  };
+
   /** Holds the cell's furniture revealed while a modal popup opened from it
    *  runs: the popup's grab reads to the cell as the pointer leaving. */
   class ScopedProximityPin
@@ -322,6 +352,9 @@ QmitkMxNCellOverlay::QmitkMxNCellOverlay(QmitkRenderWindowWidget* cell,
   }
 
   this->setFocusPolicy(Qt::NoFocus);
+
+  m_Veil = new OutOfRangeVeilLayer(cell, cell->GetRenderWindow());
+  m_Veil->stackUnder(this);
 
   // While the overlay is interactive (masked), pointer events land here
   // instead of on the render window; feeding them back keeps the proximity
@@ -481,6 +514,7 @@ QmitkMxNCellOverlay::~QmitkMxNCellOverlay()
       }
     }
   }
+  delete m_Veil.data();
 }
 
 void QmitkMxNCellOverlay::SetReadoutVisible(bool visible)
@@ -558,7 +592,18 @@ void QmitkMxNCellOverlay::SetCleanView(bool cleanView)
   // frame down, and then emits nothing more for the pointer resting where it is.
   this->UpdateReveal();
   this->UpdateInteractivity();
+  this->UpdateVeil();
   this->update();
+}
+
+void QmitkMxNCellOverlay::UpdateVeil()
+{
+  if (m_Veil.isNull())
+  {
+    return;
+  }
+  m_Veil->setVisible(m_ParkedSlice.has_value() && !m_CleanView);
+  m_Veil->update();
 }
 
 QRect QmitkMxNCellOverlay::RenderWindowRect() const
@@ -1602,6 +1647,9 @@ void QmitkMxNCellOverlay::UpdateInteractivity()
   // Masked while it is painted, at no cost to image interaction: the pointer
   // reveals the strip, which hides this title, before it gets this close.
   mask += this->TitleRect();
+  // Paint-only as the readouts; the veil, which covers the whole image, lies on a layer of its own.
+  mask += this->OutOfRangeChipRect();
+  mask += this->WarningStackRect();
 
   // This mask clips painting as well as input, and the cell whose barcode is
   // being pointed at is normally masked (the strip sits at the trailing edge,
@@ -1658,12 +1706,6 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
 
   QPainter painter(this);
   const QFont readoutFont = ReadoutFont(this->font());
-
-  // A parked image is not at its group's position; the veil says so before any number is read.
-  if (m_ParkedSlice.has_value())
-  {
-    painter.fillRect(area, OutOfRangeVeil);
-  }
 
   // Active-cell mark: white corner brackets over the group-hue border (the
   // editor keeps the border in the group's color), so an active grouped cell
@@ -3188,6 +3230,7 @@ void QmitkMxNCellOverlay::RefreshValues()
   {
     // The strip and the plate read the reasons from the cell's barcode slots.
     m_Editor->RefreshOutOfRangeIndicators(m_Cell->GetWidgetName());
+    this->UpdateVeil();
   }
 
   m_ThreeD = threeD;
@@ -3355,6 +3398,10 @@ bool QmitkMxNCellOverlay::eventFilter(QObject* watched, QEvent* event)
         // without the cell resizing (a docked utility row shown or hidden).
         this->UpdateInteractivity();
         this->update();
+        if (!m_Veil.isNull())
+        {
+          m_Veil->update();
+        }
         break;
       case QEvent::MouseButtonPress:
       {

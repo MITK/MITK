@@ -104,6 +104,7 @@ class QmitkMxNCellOverlayTestSuite : public mitk::TestFixture
   MITK_TEST(OutOfRange_ZoomLimit_ShowsTheWarningGlyphOnly);
   MITK_TEST(OutOfRange_CrosshairOutsideTheView_WarnsUnlessSwitchedOff);
   MITK_TEST(OutOfRange_PlateBadgeAndTooltip);
+  MITK_TEST(OutOfRange_MaskedFurnitureKeepsTheMarks);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::DataStorage::Pointer m_DataStorage;
@@ -1053,10 +1054,23 @@ public:
     return QRect(area.left(), area.bottom() - 8, area.width(), 9);
   }
 
-  QColor CenterPixel(const QImage& image, std::size_t index) const
+  /** The layer that veils a window whose image is not at its group's position. */
+  QWidget* Veil(std::size_t index) const
   {
+    return m_Editor->GetRenderWindowWidget(CellId(index))->findChild<QWidget*>(QStringLiteral("mxnOutOfRangeVeil"));
+  }
+
+  /** Whether the veil of cell 'index' shows and paints over the middle of its image. */
+  bool IsVeiled(std::size_t index) const
+  {
+    auto* veil = this->Veil(index);
+    if (nullptr == veil || !veil->isVisible())
+    {
+      return false;
+    }
+    const QImage image = veil->grab().toImage();
     const QRect device = ToDevice(image, QRect(this->RenderArea(index).center(), QSize(1, 1)));
-    return image.pixelColor(device.topLeft());
+    return image.pixelColor(device.topLeft()).alpha() > 0;
   }
 
   bool HasOutOfRange(std::size_t index, QmitkMxNSyncAxis axis) const
@@ -1107,7 +1121,8 @@ public:
     const QRect stack = this->Overlay(1)->WarningStackRect();
     CPPUNIT_ASSERT_MESSAGE("The slice glyph stands in the warning stack",
                            stack.isValid() && WarningRedPixels(parked, stack) > 0);
-    CPPUNIT_ASSERT_MESSAGE("A veil lies over the image", this->CenterPixel(parked, 1) != this->CenterPixel(shown, 0));
+    CPPUNIT_ASSERT_MESSAGE("A veil lies over the parked image", this->IsVeiled(1));
+    CPPUNIT_ASSERT_MESSAGE("and none over the image at the group's position", !this->IsVeiled(0));
 
     CPPUNIT_ASSERT_MESSAGE("The cell that shows the group's slice has no red number",
                            0 == WarningRedPixels(shown, this->Overlay(0)->SliceReadoutRect()));
@@ -1138,12 +1153,11 @@ public:
                            this->HasOutOfRange(1, QmitkMxNSyncAxis::Zoom));
 
     const QImage limited = this->Painted(1);
-    const QImage shown = this->Painted(0);
     const QRect stack = this->Overlay(1)->WarningStackRect();
     CPPUNIT_ASSERT_MESSAGE("The zoom glyph stands in the warning stack",
                            stack.isValid() && WarningRedPixels(limited, stack) > 0);
     CPPUNIT_ASSERT_MESSAGE("The image is right: no chip", !this->Overlay(1)->OutOfRangeChipRect().isValid());
-    CPPUNIT_ASSERT_MESSAGE("and no veil", this->CenterPixel(limited, 1) == this->CenterPixel(shown, 0));
+    CPPUNIT_ASSERT_MESSAGE("and no veil", !this->IsVeiled(1));
     CPPUNIT_ASSERT_MESSAGE("and no red slice number",
                            0 == WarningRedPixels(limited, this->Overlay(1)->SliceReadoutRect()));
   }
@@ -1185,6 +1199,35 @@ public:
 
     m_Editor->SetCrosshairVisibility(true);
     m_Editor->SetCursor(CellId(0), center);
+  }
+
+  static bool Covers(const QRegion& mask, const QRect& rect)
+  {
+    return rect.isValid() && (QRegion(rect) - mask).isEmpty();
+  }
+
+  void OutOfRange_MaskedFurnitureKeepsTheMarks()
+  {
+    // The bottom furniture takes input through a mask, which clips the overlay's painting too.
+    this->ParkCellOne();
+    auto* overlay = this->MaskOverlay(1);
+    QmitkTestPopupProbe::Pump(300);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the mask is up", !overlay->mask().isEmpty());
+
+    const QImage masked = this->Painted(1);
+    CPPUNIT_ASSERT_MESSAGE("The mask leaves the warning stack in place",
+                           Covers(overlay->mask(), overlay->WarningStackRect()));
+    CPPUNIT_ASSERT_MESSAGE("and it is painted", WarningRedPixels(masked, overlay->WarningStackRect()) > 0);
+    CPPUNIT_ASSERT_MESSAGE("The mask leaves the chip in place", Covers(overlay->mask(), overlay->OutOfRangeChipRect()));
+    CPPUNIT_ASSERT_MESSAGE("and it is painted", WarningRedPixels(masked, overlay->OutOfRangeChipRect()) > 0);
+
+    // The veil covers the whole image, which no input mask can: it lies on a layer that never
+    // takes input.
+    const auto* veil = this->Veil(1);
+    CPPUNIT_ASSERT_MESSAGE("The veil has a layer of its own", nullptr != veil);
+    CPPUNIT_ASSERT_MESSAGE("which shows over the parked image", this->IsVeiled(1));
+    CPPUNIT_ASSERT_MESSAGE("and takes no input", veil->testAttribute(Qt::WA_TransparentForMouseEvents));
+    CPPUNIT_ASSERT_MESSAGE("and has no mask", veil->mask().isEmpty());
   }
 
   void OutOfRange_PlateBadgeAndTooltip()

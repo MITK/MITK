@@ -1648,10 +1648,10 @@ public:
 
   void Apply_WhileHidden_CamerasSetOnGroupMembers_EndAsSetWhileShown()
   {
-    // On a shown display a camera a client sets is passed on to no group: it
-    // stays on its window, and the window's group mates keep theirs. A layout
-    // applied while hidden must end the same, with the cameras set before the
-    // display is shown - also when they are set on members of one zoom group.
+    // On a shown display a camera a client sets becomes its window's zoom
+    // group's value, so the group shows the one set last. A layout applied
+    // while hidden must end the same, with the cameras set before the
+    // display is shown.
     AddSquareImage();
     const auto doc = nlohmann::json::parse(R"json({
       "version": "3.0",
@@ -1667,13 +1667,11 @@ public:
     const double converged = this->ParallelScalesAfterApplying(doc, true).at("mxn__a");
     const std::map<QString, double> zooms{ { "mxn__b", 0.5 * converged }, { "mxn__c", 0.75 * converged } };
 
+    // The wider windows show it as far as their zoom-out limit allows.
     const auto shown = this->ParallelScalesAfterSettingZooms(doc, zooms, true);
-    for (const auto& [windowId, zoom] : zooms)
-    {
-      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: on a shown display " + windowId.toStdString()
-                                             + " keeps the zoom set for it",
-                                           zoom, shown.at(windowId), 1e-6);
-    }
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: on a shown display the narrow window shows the zoom set last "
+                                         "in its group",
+                                         zooms.at("mxn__c"), shown.at("mxn__a"), 1e-6);
     const auto hidden = this->ParallelScalesAfterSettingZooms(doc, zooms, false);
     for (const auto& [windowId, scale] : shown)
     {

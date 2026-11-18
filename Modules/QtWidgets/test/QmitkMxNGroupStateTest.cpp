@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
+#include <QmitkMxN3DCamera.h>
 #include <QmitkMxNMultiWidget.h>
 #include <QmitkMxNPresets.h>
 #include <QmitkRenderWindow.h>
@@ -20,6 +21,7 @@ found in the LICENSE file.
 #include <QmitkStdMultiWidget.h>
 
 #include <mitkBaseRenderer.h>
+#include <mitkCameraController.h>
 #include <mitkDisplayActionEvents.h>
 #include <mitkGlobalPosition.h>
 #include <mitkImageGenerator.h>
@@ -36,10 +38,13 @@ found in the LICENSE file.
 
 #include <itkCommand.h>
 
+#include <vtkCamera.h>
 #include <vtkRenderWindow.h>
+#include <vtkRenderer.h>
 
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <sstream>
 
 namespace
@@ -91,12 +96,22 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(RenderModeRoundTrip_KeepsTheGroupAndItsOtherMembers);
   MITK_TEST(ReinitWithoutFit_KeepsCutPointsAndCursors);
   MITK_TEST(NamedGroupOutsideTheNewGeometry_MovesOutsideCoordinatesToTheMiddle);
+  MITK_TEST(NamedGroupOutsideTheNewGeometry_FitsTheGroupsCameras);
   MITK_TEST(SingleWindowReinit_ThatCannotShowTheCutPoint_Parks);
   MITK_TEST(Drift_ScrollPastTheStackEndAndBack_KeepsTheOffsets);
   MITK_TEST(Drift_PacsWrap_KeepsTheOffsets);
   MITK_TEST(Drift_ClickInAnOffsetWindow_MovesTheGroupOnce);
   MITK_TEST(Drift_SetSelectedPosition_FollowsGroupsAndOffsets);
   MITK_TEST(Presets_GestureSet_KeepEveryGroupShown);
+  MITK_TEST(Zoom_TwoDSender_SetsTheZoomGroup_ItsPanReachesOnlyItsPanGroup);
+  MITK_TEST(Zoom_TwoDSenderAtItsZoomOutLimit_SetsTheGroupValue);
+  MITK_TEST(Zoom_ThreeDSender_SetsTheGroupValue_TwoDClampsAndComesBack);
+  MITK_TEST(Pan_SetsTheGroupValue_MembersKeepTheirOffsets);
+  MITK_TEST(CameraJoin_TakesTheGroupValue_LeaveKeepsTheCamera);
+  MITK_TEST(SetCamera_SetsTheZoomAndPanGroups);
+  MITK_TEST(Fit_SetsZoomAndPanFromAFittedTwoDMember);
+  MITK_TEST(ReinitWithoutFit_KeepsZoomAndPan);
+  MITK_TEST(RenderModeRoundTrip_KeepsTheZoomGroup);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::DataStorage::Pointer m_DataStorage;
@@ -231,6 +246,70 @@ public:
   vtkRenderWindow* Window(std::size_t index) const
   {
     return this->Renderer(index)->GetRenderWindow();
+  }
+
+  vtkCamera* Camera(std::size_t index) const
+  {
+    return this->Renderer(index)->GetVtkRenderer()->GetActiveCamera();
+  }
+
+  double Scale(std::size_t index) const
+  {
+    return this->Camera(index)->GetParallelScale();
+  }
+
+  mitk::Point2D Position(std::size_t index) const
+  {
+    return this->Renderer(index)->GetCameraController()->GetCameraPositionOnPlane();
+  }
+
+  QmitkMxNMultiWidget::CameraProjection CameraOf(std::size_t index) const
+  {
+    const auto projection = m_Editor->GetCameraProjection(Id(index));
+    CPPUNIT_ASSERT_MESSAGE("The cell has a camera", projection.has_value());
+    return *projection;
+  }
+
+  void Zoom(std::size_t index, double factor)
+  {
+    mitk::Point2D point;
+    point.Fill(8.0);
+    QmitkMxNTest::Fire<mitk::DisplayZoomEvent>(*m_Editor, this->Renderer(index), factor, point);
+    this->Invariant();
+  }
+
+  void Pan(std::size_t index, double x, double y)
+  {
+    mitk::Vector2D move;
+    move[0] = x;
+    move[1] = y;
+    QmitkMxNTest::Fire<mitk::DisplayMoveEvent>(*m_Editor, this->Renderer(index), move);
+    this->Invariant();
+  }
+
+  /** Set a cell's camera as a client does (REST camera PUT). */
+  void SetCamera(std::size_t index, std::optional<double> scale, std::optional<mitk::Point2D> position = std::nullopt)
+  {
+    m_Editor->SetCamera(Id(index), [scale, position](mitk::BaseRenderer* renderer)
+    {
+      if (scale.has_value())
+      {
+        renderer->GetVtkRenderer()->GetActiveCamera()->SetParallelScale(*scale);
+      }
+      if (position.has_value())
+      {
+        renderer->GetCameraController()->MoveCameraToPoint(*position);
+      }
+    });
+    this->Invariant();
+  }
+
+  static mitk::Point2D MakePlanePoint(double x, double y)
+  {
+    mitk::Point2D point;
+    point[0] = x;
+    point[1] = y;
+    return point;
   }
 
   void AssertSagittalRunsAlongItsStepper(std::size_t index) const
@@ -767,6 +846,31 @@ public:
     CPPUNIT_ASSERT(!this->Projection(1).parked);
   }
 
+  void NamedGroupOutsideTheNewGeometry_FitsTheGroupsCameras()
+  {
+    QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
+    this->Link(1, QmitkMxNSyncDimension::Slice, "n");
+    this->Link(2, QmitkMxNSyncDimension::Slice, "n");
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(2, QmitkMxNSyncDimension::Zoom, "z");
+    this->Click(1, m_Inside);
+    const double zoomed = 0.25 * this->Scale(1);
+    this->SetCamera(1, zoomed);
+    auto elsewhere = mitk::ImageGenerator::GenerateGradientImage<short>(8, 8, 8, 1.0f, 1.0f, 1.0f);
+    elsewhere->GetGeometry()->SetOrigin(MakePoint(200.0, 200.0, 200.0));
+
+    {
+      mitk::ViewGeometryChangeScope scope;
+      mitk::RenderingManager::GetInstance()->InitializeView(this->Window(1), elsewhere->GetTimeGeometry(), false);
+      mitk::RenderingManager::GetInstance()->InitializeView(this->Window(2), elsewhere->GetTimeGeometry(), false);
+    }
+    this->Invariant();
+
+    CPPUNIT_ASSERT_MESSAGE("The windows fit their cameras: the zoom group no longer holds the zoom it had",
+                           std::abs(this->CameraOf(1).requestedHalfHeight - zoomed) > 1e-3);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("...but the fitted one", this->Scale(1), this->CameraOf(1).requestedHalfHeight, 1e-9);
+  }
+
   void SingleWindowReinit_ThatCannotShowTheCutPoint_Parks()
   {
     QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
@@ -900,7 +1004,195 @@ public:
 
       mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(m_OtherInside, m_OtherInside);
       QmitkMxNTest::AssertGroupInvariant(*m_Editor);
+
+      // Zoom to the limit and back, and a pan, in every window; a 3D window zooms by dollying.
+      for (const auto& descriptor : m_Editor->ListWindowDescriptors())
+      {
+        auto* renderer = mitk::BaseRenderer::GetInstance(
+          m_Editor->GetRenderWindowWidget(descriptor.id)->GetRenderWindow()->GetVtkRenderWindow());
+        if (QmitkMxNMultiWidget::RenderMode::ThreeD == m_Editor->GetRenderMode(descriptor.id))
+        {
+          QmitkMxNTest::ThreeDGesture(renderer, [](vtkCamera* camera) { camera->Dolly(0.05); });
+          QmitkMxNTest::AssertGroupInvariant(*m_Editor);
+          QmitkMxNTest::ThreeDGesture(renderer, [](vtkCamera* camera) { camera->Dolly(20.0); });
+          QmitkMxNTest::AssertGroupInvariant(*m_Editor);
+          continue;
+        }
+        mitk::Point2D point;
+        point.Fill(8.0);
+        for (const double factor : { 0.5, 2.0 })
+        {
+          for (int i = 0; i < 8; ++i)
+          {
+            QmitkMxNTest::Fire<mitk::DisplayZoomEvent>(*m_Editor, renderer, factor, point);
+          }
+          QmitkMxNTest::AssertGroupInvariant(*m_Editor);
+        }
+        mitk::Vector2D move;
+        move[0] = 3.0;
+        move[1] = -2.0;
+        QmitkMxNTest::Fire<mitk::DisplayMoveEvent>(*m_Editor, renderer, move);
+        QmitkMxNTest::AssertGroupInvariant(*m_Editor);
+      }
     }
+  }
+
+  // ----- zoom and pan -----
+
+  void Zoom_TwoDSender_SetsTheZoomGroup_ItsPanReachesOnlyItsPanGroup()
+  {
+    // Cells 0 and 1 zoom together (1 twice as close); cells 0 and 2 pan together.
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z", 2.0);
+    this->Link(0, QmitkMxNSyncDimension::Pan, "p");
+    this->Link(2, QmitkMxNSyncDimension::Pan, "p");
+    const auto otherPosition = this->Position(1);
+    const double unzoomedScale = this->Scale(2);
+
+    this->Zoom(0, 2.0);
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The zoom group shows the sender's zoom, with its factor",
+                                         this->Scale(0) / 2.0, this->Scale(1), 1e-9);
+    CPPUNIT_ASSERT_MESSAGE("A member outside the sender's pan group zooms about its own centre",
+                           (otherPosition - this->Position(1)).GetNorm() < 1e-6);
+    CPPUNIT_ASSERT_MESSAGE("The sender's pan group takes the pan the zoom caused",
+                           (this->Position(0) - this->Position(2)).GetNorm() < 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("...without zooming", unzoomedScale, this->Scale(2), 1e-9);
+  }
+
+  void Zoom_TwoDSenderAtItsZoomOutLimit_SetsTheGroupValue()
+  {
+    m_Editor->SetRenderMode(Id(1), QmitkMxNMultiWidget::RenderMode::ThreeD);
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
+
+    for (int i = 0; i < 12; ++i)
+    {
+      this->Zoom(0, 0.5);
+    }
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 3D member stops where the 2D sender stops",
+                                         this->Scale(0),
+                                         QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1)), 1e-6);
+    CPPUNIT_ASSERT_MESSAGE("The sender shows the group's value", !this->CameraOf(0).zoomLimited);
+  }
+
+  void Zoom_ThreeDSender_SetsTheGroupValue_TwoDClampsAndComesBack()
+  {
+    m_Editor->SetRenderMode(Id(1), QmitkMxNMultiWidget::RenderMode::ThreeD);
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z", 2.0);
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
+    const double before = QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1));
+
+    QmitkMxNTest::ThreeDGesture(this->Renderer(1), [](vtkCamera* camera) { camera->Dolly(0.02); });
+    this->Invariant();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the 2D member cannot zoom out that far", this->CameraOf(0).zoomLimited);
+
+    QmitkMxNTest::ThreeDGesture(this->Renderer(1), [](vtkCamera* camera) { camera->Dolly(50.0); });
+    this->Invariant();
+    const double back = QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1));
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: the 3D sender is back", before, back, 1e-6 * before);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 2D member shows the group's zoom with its factor again, no drift",
+                                         back / 2.0, this->Scale(0), 1e-6 * back);
+  }
+
+  void Pan_SetsTheGroupValue_MembersKeepTheirOffsets()
+  {
+    mitk::Vector2D offset;
+    offset[0] = 4.0;
+    offset[1] = -1.0;
+    this->Link(0, QmitkMxNSyncDimension::Pan, "p");
+    this->Link(1, QmitkMxNSyncDimension::Pan, "p", offset);
+    // Zoomed in, so the pan is not clamped by the cells' panning range.
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
+    this->SetCamera(0, 0.25 * this->Scale(0));
+
+    this->Pan(0, 2.0, 1.0);
+
+    CPPUNIT_ASSERT_MESSAGE("The member shows the group's position plus its offset",
+                           ((this->Position(1) - this->Position(0)) - offset).GetNorm() < 1e-6);
+  }
+
+  void CameraJoin_TakesTheGroupValue_LeaveKeepsTheCamera()
+  {
+    this->SetCamera(0, 3.0);
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
+    this->SetCamera(1, 2.0);
+
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The joiner takes the group's zoom", 3.0, this->Scale(1), 1e-9);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group keeps it", 3.0, this->Scale(0), 1e-9);
+
+    m_Editor->ClearSyncLink(Id(1), QmitkMxNSyncDimension::Zoom);
+    this->Invariant();
+    this->Zoom(0, 2.0);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The cell that left keeps its zoom", 3.0, this->Scale(1), 1e-9);
+  }
+
+  void SetCamera_SetsTheZoomAndPanGroups()
+  {
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z", 2.0);
+    this->Link(0, QmitkMxNSyncDimension::Pan, "p");
+    this->Link(1, QmitkMxNSyncDimension::Pan, "p");
+
+    this->SetCamera(0, 2.0, MakePlanePoint(7.0, 9.0));
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The zoom group follows", 1.0, this->Scale(1), 1e-9);
+    CPPUNIT_ASSERT_MESSAGE("The pan group follows", (this->Position(0) - this->Position(1)).GetNorm() < 1e-6);
+  }
+
+  void Fit_SetsZoomAndPanFromAFittedTwoDMember()
+  {
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
+    this->SetCamera(0, 1.5);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: the group zoomed in", 1.5, this->Scale(1), 1e-9);
+
+    m_Editor->SetActiveRenderWindowWidget(m_Editor->GetRenderWindowWidget(Id(0)));
+    m_Editor->InitializeViews(m_Image->GetTimeGeometry(), true);
+    this->Invariant();
+
+    CPPUNIT_ASSERT_MESSAGE("The fit set the group's zoom", std::abs(this->Scale(0) - 1.5) > 1e-3);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The other member shows it", this->Scale(0), this->Scale(1), 1e-9);
+  }
+
+  void ReinitWithoutFit_KeepsZoomAndPan()
+  {
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(0, QmitkMxNSyncDimension::Pan, "p");
+    this->Link(1, QmitkMxNSyncDimension::Pan, "p");
+    this->SetCamera(0, 3.0, MakePlanePoint(6.0, 5.0));
+    const auto position = this->Position(0);
+    auto moved = m_Image->Clone();
+    moved->GetGeometry()->SetOrigin(MakePoint(-18.0, 37.0, 103.0));
+
+    m_Editor->SetActiveRenderWindowWidget(m_Editor->GetRenderWindowWidget(Id(0)));
+    m_Editor->InitializeViews(moved->GetTimeGeometry(), false);
+    this->Invariant();
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The zoom is kept", 3.0, this->Scale(0), 1e-9);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("...in the group", 3.0, this->Scale(1), 1e-9);
+    CPPUNIT_ASSERT_MESSAGE("The pan keeps its plane position", (position - this->Position(0)).GetNorm() < 1e-6);
+  }
+
+  void RenderModeRoundTrip_KeepsTheZoomGroup()
+  {
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
+    this->SetCamera(0, 3.0);
+
+    m_Editor->SetRenderMode(Id(1), QmitkMxNMultiWidget::RenderMode::ThreeD);
+    this->Invariant();
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 3D member shows the group's zoom", 3.0,
+                                         QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1)), 1e-6);
+    m_Editor->SetRenderMode(Id(1), QmitkMxNMultiWidget::RenderMode::TwoD);
+    this->Invariant();
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Back in 2D as well", 3.0, this->Scale(1), 1e-9);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The other member is untouched", 3.0, this->Scale(0), 1e-9);
   }
 };
 

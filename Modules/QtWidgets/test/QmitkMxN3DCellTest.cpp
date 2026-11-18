@@ -611,11 +611,15 @@ public:
     auto* stepper = Snc(1)->GetStepper();
     stepper->SetPos(1);
     CPPUNIT_ASSERT_MESSAGE("precondition: off the middle slice", 1u != stepper->GetSteps() / 2);
-    Camera(Renderer(1))->SetParallelScale(3.5);
-    mitk::Point2D center;
-    center[0] = 5.0;
-    center[1] = 4.0;
-    controller->MoveCameraToPoint(center);
+    // Through the editor, as a client sets a camera: the cell's zoom and pan become its groups' values.
+    m_Editor->SetCamera(CellId(1), [](mitk::BaseRenderer* renderer)
+    {
+      renderer->GetVtkRenderer()->GetActiveCamera()->SetParallelScale(3.5);
+      mitk::Point2D center;
+      center[0] = 5.0;
+      center[1] = 4.0;
+      renderer->GetCameraController()->MoveCameraToPoint(center);
+    });
     const double scale = Camera(Renderer(1))->GetParallelScale();
     const auto position = controller->GetCameraPositionOnPlane();
     CPPUNIT_ASSERT_MESSAGE("precondition: zoomed", std::abs(scale - fittedScale) > 0.1);
@@ -979,10 +983,13 @@ public:
   {
     m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
     auto* controller = Renderer(1)->GetCameraController();
-    mitk::Point2D target;
-    target[0] = 3.0;
-    target[1] = 2.0;
-    controller->MoveCameraToPoint(target);
+    m_Editor->SetCamera(CellId(1), [](mitk::BaseRenderer* renderer)
+    {
+      mitk::Point2D target;
+      target[0] = 3.0;
+      target[1] = 2.0;
+      renderer->GetCameraController()->MoveCameraToPoint(target);
+    });
     const auto before = controller->GetCameraPositionOnPlane();
 
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, "nav");

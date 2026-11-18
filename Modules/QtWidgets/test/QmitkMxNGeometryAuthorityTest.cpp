@@ -222,9 +222,10 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Orientation, "planes");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Orientation, "planes");
 
-    // A camera a reset would refit.
+    // A camera a reset would refit, set as a client sets one.
     auto* camera = Renderer(1)->GetVtkRenderer()->GetActiveCamera();
-    camera->Dolly(1.5);
+    m_Editor->SetCamera(CellId(1), [](mitk::BaseRenderer* renderer)
+                        { renderer->GetVtkRenderer()->GetActiveCamera()->Dolly(1.5); });
     const double distance = camera->GetDistance();
     mitk::Point3D focalPoint;
     camera->GetFocalPoint(focalPoint.GetDataPointer());
@@ -412,7 +413,8 @@ public:
 
     auto* camera = Renderer(2)->GetVtkRenderer()->GetActiveCamera();
     const double zoomedScale = camera->GetParallelScale() / 4.0;
-    camera->SetParallelScale(zoomedScale);
+    m_Editor->SetCamera(CellId(2), [zoomedScale](mitk::BaseRenderer* renderer)
+                        { renderer->GetVtkRenderer()->GetActiveCamera()->SetParallelScale(zoomedScale); });
     Snc(3)->GetStepper()->SetPos(1);
     const auto* slicePlane = Snc(3)->GetCurrentPlaneGeometry();
     mitk::Point3D slicePoint;

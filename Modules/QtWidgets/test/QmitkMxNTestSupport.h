@@ -13,6 +13,7 @@ found in the LICENSE file.
 #ifndef QmitkMxNTestSupport_h
 #define QmitkMxNTestSupport_h
 
+#include <QmitkMxN3DCamera.h>
 #include <QmitkMxNMultiWidget.h>
 #include <QmitkRenderWindow.h>
 #include <QmitkRenderWindowWidget.h>
@@ -28,7 +29,14 @@ found in the LICENSE file.
 
 #include <mitkTestingMacros.h>
 
+#include <vtkCamera.h>
+#include <vtkCommand.h>
+#include <vtkRenderWindow.h>
+#include <vtkRenderWindowInteractor.h>
+#include <vtkRenderer.h>
+
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <utility>
 
@@ -61,6 +69,19 @@ namespace QmitkMxNTest
   {
     auto interactionEvent = mitk::InteractionEvent::New(sender);
     editor.GetInteractionEventHandler()->InvokeEvent(TDisplayEvent(interactionEvent, std::forward<TArgs>(args)...));
+  }
+
+  /** A camera gesture in a 3D cell as its interactor style reports it, with 'move' as the camera change. */
+  template <typename Move>
+  void ThreeDGesture(mitk::BaseRenderer* renderer, Move move)
+  {
+    auto* interactor = renderer->GetRenderWindow()->GetInteractor();
+    auto* style = nullptr != interactor ? QmitkMxN3DInteractorStyle::SafeDownCast(interactor->GetInteractorStyle())
+                                        : nullptr;
+    CPPUNIT_ASSERT_MESSAGE("A 3D cell has the MxN interactor style", nullptr != style);
+    style->InvokeEvent(vtkCommand::StartInteractionEvent);
+    move(renderer->GetVtkRenderer()->GetActiveCamera());
+    style->InvokeEvent(vtkCommand::EndInteractionEvent);
   }
 
   /**
@@ -107,8 +128,9 @@ namespace QmitkMxNTest
 
   /**
    * Every cell shows its groups' values: a cell that shows slices of its slice group is on the
-   * slice its projection selects (parked at an edge slice where it must), and every cell's
-   * crosshair point is its crosshair group's cursor.
+   * slice its projection selects (parked at an edge slice where it must), every cell's
+   * crosshair point is its crosshair group's cursor, and every cell shows its zoom and pan
+   * groups' values or, where a 2D cell cannot (its zoom-out limit, its panning range), says so.
    */
   inline void AssertGroupInvariant(const QmitkMxNMultiWidget& editor)
   {
@@ -127,6 +149,22 @@ namespace QmitkMxNTest
 
       const auto cursor = editor.GetSelectedPosition(mitk::SelectedPositionScope::Window, descriptor.id);
       CPPUNIT_ASSERT_MESSAGE("The crosshair point is the group's cursor" + where, cursor == cell->GetCrosshairPosition());
+
+      const auto camera = editor.GetCameraProjection(descriptor.id);
+      if (camera.has_value() && camera->requestedHalfHeight > 0.0)
+      {
+        // A cell that cannot zoom out as far shows less, never more, and is flagged.
+        CPPUNIT_ASSERT_MESSAGE("The zoom group's half-height" + where + ": asked " + std::to_string(camera->requestedHalfHeight)
+                                 + ", shown " + std::to_string(camera->shownHalfHeight),
+                               std::abs(camera->shownHalfHeight - camera->requestedHalfHeight)
+                                   <= 1e-6 * camera->requestedHalfHeight
+                                 || (camera->zoomLimited && camera->shownHalfHeight < camera->requestedHalfHeight));
+      }
+      if (camera.has_value())
+      {
+        CPPUNIT_ASSERT_MESSAGE("The pan group's position" + where + ", or flagged",
+                               camera->panMissMm <= 1e-6 || camera->panLimited);
+      }
     }
   }
 }

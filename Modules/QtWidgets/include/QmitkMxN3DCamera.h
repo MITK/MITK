@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include <MitkQtWidgetsExports.h>
 
 #include <mitkAnatomicalPlanes.h>
+#include <mitkPoint.h>
 #include <mitkVector.h>
 
 #include <vtkInteractorStyleTrackballCamera.h>

@@ -76,7 +76,7 @@ class QmitkMxNNavLinksTestSuite : public mitk::TestFixture
   MITK_TEST(Converge_SeedLeaves_KeepsMemberRelation);
   MITK_TEST(Converge_SaveLoadRoundTrip_KeepsMemberRelations);
   MITK_TEST(Join_ClampedFirstMember_ConvergesJoinerToGroupReference);
-  MITK_TEST(PanOffset_DriftsUnderZoom_ReconvergeRestores);
+  MITK_TEST(PanOffset_KeptUnderZoom);
   MITK_TEST(Macro_JoinsAllCellsToTheFirstCellsSlice);
   MITK_TEST(Macro_Off_ReturnsToTheGlobalPosition);
   MITK_TEST(Macro_NewCellAutoJoins);
@@ -725,7 +725,7 @@ public:
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The group does not move for a joiner", 2u, ShownSlice(1));
   }
 
-  void PanOffset_DriftsUnderZoom_ReconvergeRestores()
+  void PanOffset_KeptUnderZoom()
   {
     mitk::Vector2D offset;
     offset[0] = 10.0;
@@ -736,15 +736,10 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Zoom, "z");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Zoom, "z");
 
-    // Zoom re-centers every member on the sender's coordinate, which scales
-    // the pan offset between the cells - the documented drift.
+    // A zoom about a point pans the sender; that pan is the pan group's new
+    // value, which every member shows plus its offset.
     FireZoom(0, 2.0f);
-    const auto driftedDelta = PlanePosition(1)[0] - PlanePosition(0)[0];
-    CPPUNIT_ASSERT_MESSAGE("Zoom must perturb the pan offset (documented limitation)",
-                           std::abs(driftedDelta - 10.0) > 1.0);
-
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Pan, "p");
-    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Re-converge restores the declared offset",
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The pan offset survives the zoom",
       10.0, PlanePosition(1)[0] - PlanePosition(0)[0], 1e-3);
   }
 

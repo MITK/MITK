@@ -47,7 +47,7 @@ found in the LICENSE file.
  *   - The MxN group reinit re-initializes the connected component of the
  *     slice/orientation link graph (the A-slice-B, B-orientation-C chain
  *     converges as one) to a shared geometry, leaves singletons untouched,
- *     and re-converges the component's slice offsets.
+ *     and keeps the component's slice offsets.
  *   - An application-global reinit still resets every cell (the documented
  *     Data-Manager quirk).
  */
@@ -70,7 +70,7 @@ class QmitkMxNGeometryAuthorityTestSuite : public mitk::TestFixture
   MITK_TEST(SliceLink_GeometryAlignment_KeepsTimeStep);
   MITK_TEST(SliceLink_GeometryAlignment_TimeOutsideReference);
   MITK_TEST(GroupReinit_ChainConvergesComponentOnly);
-  MITK_TEST(GroupReinit_ReconvergesSliceOffsets);
+  MITK_TEST(GroupReinit_KeepsSliceOffsets);
   MITK_TEST(GlobalReinit_StillResetsAllCells);
 
   CPPUNIT_TEST_SUITE_END();
@@ -496,7 +496,7 @@ public:
                            singletonGeometryBefore == Snc(3)->GetInputWorldTimeGeometry());
   }
 
-  void GroupReinit_ReconvergesSliceOffsets()
+  void GroupReinit_KeepsSliceOffsets()
   {
     Snc(0)->GetStepper()->SetPos(4);
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "s");
@@ -525,7 +525,7 @@ public:
 
     // The Data Manager's global reinit path: initializes ALL registered
     // render windows, collapsing per-component scoping. Documented quirk,
-    // remedied by the MxN group reinit / re-converge.
+    // remedied by the MxN group reinit.
     mitk::RenderingManager::GetInstance()->InitializeViews(m_Image->GetTimeGeometry());
 
     CPPUNIT_ASSERT_MESSAGE("A global reinit reaches even unlinked singleton cells",

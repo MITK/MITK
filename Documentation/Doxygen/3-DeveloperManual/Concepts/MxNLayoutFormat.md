@@ -272,19 +272,14 @@ Every member's offset, the first member's included, is relative to one
 common group reference, so only the differences between the offsets carry
 meaning: offsets of `-1`, `0` and `+1` and offsets of `0`, `+1` and `+2`
 describe the same layout. The group's *seed* is its first member in document
-order. When the layout is applied, the seed stays where it is and defines
-the reference (its live state minus its own offset); every other member
-converges to the reference combined with its own offset. From then on the
-group moves together, which keeps the offsets. A member clamped at the end of
-its slice range or camera bounds can lose its offset; the editor's
-re-converge action restores it. For slices, re-converge takes the reference
-from the members that sit strictly inside their slice range, following the
-reference most of them agree on, so a clamped member is moved back rather
-than the group shifted to it. Members that cannot show the reference this
-way (fewer than three slices, or not set up yet) are left out; on a tie, the
-reference whose first member comes first in document order wins. Only when no
-member sits strictly inside its range does the seed define the reference,
-clamped or not.
+order. When the layout is applied, a named group's seed stays where it is
+and gives the group its value (its live state minus its own offset), while
+the slice group `global` keeps the application's position; every member
+shows the value combined with its own offset. From then on a gesture in any
+member changes the group's value, which every member shows. A member that
+cannot show the value at the end of its slice range or camera bounds shows
+the nearest it can; the group's value stays, and the member returns to its
+offset once the value is back within its reach.
 
 A slice offset counts displayed slices: the index the navigator shows, which
 follows the slice axis of the window's reference (slice navigation input)
@@ -363,7 +358,7 @@ extent there (`zoom`) and its direction with view-up (`orientation`):
 - `pan` is relative for 3D windows: a pan gesture moves every member by the
   same world vector (a 2D member by its part in the window's plane), but a
   3D window never takes or defines a group's pan reference, so joining a
-  pan group or re-converging it moves no 3D camera. An absolute reference
+  pan group moves no 3D camera. An absolute reference
   would pull the 3D view onto a 2D slice plane.
 - `zoom` compares the visible half-height at the camera's focal point (a
   2D window's view height): a 3D window converges to its zoom group and

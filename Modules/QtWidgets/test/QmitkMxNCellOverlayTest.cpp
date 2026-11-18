@@ -767,25 +767,18 @@ public:
     this->Overlay(0)->PopulateContextMenu(&twoDMenu, QPoint());
     CPPUNIT_ASSERT(ActionTexts(twoDMenu).contains(QStringLiteral("Set level/window...")));
     CPPUNIT_ASSERT(ActionTexts(twoDMenu).contains(QStringLiteral("Go to coordinate...")));
+    CPPUNIT_ASSERT_MESSAGE("Groups hold their values; there is nothing to re-converge",
+                           !ActionTexts(twoDMenu).contains(QStringLiteral("Re-converge sync groups")));
 
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
-    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "nav");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Zoom, "nav");
     m_Editor->SetRenderMode(CellId(1), QmitkMxNMultiWidget::RenderMode::ThreeD);
     QMenu threeDMenu;
     this->Overlay(1)->PopulateContextMenu(&threeDMenu, QPoint());
     const auto texts = ActionTexts(threeDMenu);
     CPPUNIT_ASSERT_MESSAGE("No level/window in 3D", !texts.contains(QStringLiteral("Set level/window...")));
     CPPUNIT_ASSERT_MESSAGE("No coordinate entry in 3D", !texts.contains(QStringLiteral("Go to coordinate...")));
-    const auto* reconverge = ActionNamed(threeDMenu, QStringLiteral("Re-converge sync groups"));
-    CPPUNIT_ASSERT(nullptr != reconverge);
-    CPPUNIT_ASSERT_MESSAGE("An inactive slice link and the relative pan of a 3D view give nothing to re-converge",
-                           !reconverge->isEnabled());
-
-    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Zoom, "nav");
-    QMenu zoomMenu;
-    this->Overlay(1)->PopulateContextMenu(&zoomMenu, QPoint());
-    CPPUNIT_ASSERT_MESSAGE("A 3D view converges on zoom",
-                           ActionNamed(zoomMenu, QStringLiteral("Re-converge sync groups"))->isEnabled());
+    CPPUNIT_ASSERT_MESSAGE("No re-converge in 3D either", !texts.contains(QStringLiteral("Re-converge sync groups")));
   }
 
   void Picker_OffersTheOtherRenderModeAndFree()

@@ -59,8 +59,7 @@ class QVBoxLayout;
  *
  * "Sync groups" is the default face: one card per group (hue, display name,
  * a strip of axis glyphs that toggle the group's dimensions, and a menu with
- * rename, color, membership, link navigation, re-converge, fit views and
- * delete). Cells join a group by selecting them on their plates and using the
+ * rename, color, membership, link navigation, fit views and delete). Cells join a group by selecting them on their plates and using the
  * card's menu, or by drag and drop in either direction. Joining a group that synchronizes
  * nothing yet links the navigation bundle (pan/zoom/slice/crosshair) as the
  * common-case default, unless axes were already toggled on the empty group's
@@ -188,9 +187,6 @@ public:
    *         no-op for the reserved group in any spelling, whose links are not
    *         the user's to change. */
   void LinkNavigationBundle(const std::string& group);
-
-  /** \brief Re-converge every offset dimension (slice/zoom/pan) the group links. */
-  void ReconvergeGroup(const std::string& group);
 
   /**
    * \brief Reinit the geometry-authority component of the group's first

@@ -126,10 +126,6 @@
 
 	Things to know:
 	<ul>
-		<li> A jump to a position that comes from outside the display - the Image Navigator,
-			a label's position chosen in the Segmentation view, resetting the views - puts all
-			windows of "Slice context" and "Lightbox 3x3" on one slice. "Re-converge sync groups"
-			in a window's context menu restores their offsets.
 		<li> The first window of a slice group keeps the slice the display shows when the
 			preset is applied, and the others take their offsets from it. The middle window of
 			"Lightbox 3x3" therefore starts four slices after that slice, and the working slice of
@@ -138,8 +134,6 @@
 			they stay empty.
 		<li> Each 3D window of "3D from three sides" looks from one side of its axis only; the
 			free window shows the others.
-		<li> Zooming at the pointer moves the centers of "Overview + detail" apart;
-			"Re-converge sync groups" brings them back together.
 	</ul>
 
 \subsection org_mitk_views_mxnlayouteditor_Dynamic Dynamic layouts
@@ -340,8 +334,6 @@
 			selected on the plates.
 		<li> "Link navigation" links the pan, zoom, slice and crosshair bundle for every
 			member at once.
-		<li> "Re-converge" re-establishes reference + offset for the group's
-			slice/zoom/pan members after drift (e.g. from boundary clamping or zooming).
 		<li> "Fit views to visible data" frames the group's slice/orientation
 			neighborhood around the data visible in its first window; only these windows
 			are affected, unlike the application-wide "Fit views to ..." actions.

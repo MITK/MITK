@@ -599,27 +599,6 @@ public:
   /** \brief Sorted names of all groups any live cell links for the dimension. */
   std::vector<std::string> GetSyncGroupNames(QmitkMxNSyncDimension dimension) const;
 
-  /**
-  * \brief Re-establish `reference + offset` for every member of the group on
-  *        the given dimension. One member, the anchor, stays put and
-  *        defines the reference: its live state minus its own offset. The
-  *        anchor is the group's pre-order first member (the seed), except
-  *        for `Slice`: there a member sitting on the first or last slice may
-  *        be clamped and does not show the reference, so the anchor is the
-  *        first member strictly inside its slice range whose reference most
-  *        such members agree on. Only when every member sits on a range end
-  *        does the seed anchor the group, clamped or not.
-  *
-  *   The safety net for delta drift: boundary clamping, missed events, and
-  *   the pan-offset perturbation under zoom all desync members from their
-  *   declared offsets; re-converging restores them.
-  *
-  * \throws mitk::Exception if the dimension carries no convergence
-  *         bookkeeping (only `Slice`, `Zoom`, and `Pan` do), or if no cell
-  *         links the group for this dimension.
-  */
-  void ReconvergeSyncGroup(QmitkMxNSyncDimension dimension, const std::string& group);
-
   /** \brief Whether a cell shows a 2D slice or a 3D view of its data. */
   enum class RenderMode
   {
@@ -654,10 +633,10 @@ public:
   *   to its camera direction; when it was linked on `Orientation`, it leaves
   *   that group, which stays 'Free'. Applicability of the cell's links
   *   follows the new mode (see IsAxisApplicable); links that become
-  *   applicable converge the cell like a cell joining the group. A cell
-  *   this turned 3D gets its slice, zoom and pan back when it turns 2D on
-  *   the same plane of the same reference geometry; linked ones follow
-  *   their groups instead. Emits 'SyncLinksChanged'.
+  *   applicable converge the cell like a cell joining the group. Back in
+  *   2D, the cell shows its groups' values, its groups of one included; a
+  *   cell alone in its slice group shows the slice through its cursor.
+  *   Emits 'SyncLinksChanged'.
   *
   * \throws mitk::Exception on an unknown window.
   */
@@ -671,10 +650,9 @@ public:
   *        `Orientation` group (if linked).
   *
   *   Members receive the plane through the silent programmatic path, so a
-  *   relayed change never re-triggers propagation. After the relay, the
-  *   geometry-relative offsets of the affected cells' `Slice` / `Zoom` /
-  *   `Pan` groups are re-converged (the plane flip re-initializes each
-  *   member's stepper and camera). 'Free' keeps the camera of a 3D cell as it
+  *   relayed change never re-triggers propagation. A flip changes no group
+  *   value: the affected cells show their `Slice`, `Zoom` and `Pan` groups'
+  *   values in the new plane. 'Free' keeps the camera of a 3D cell as it
   *   is; on an orientation-linked cell it turns every member of the group
   *   'Free' (they share one camera direction from then on).
   *
@@ -719,7 +697,7 @@ public:
   * \brief Whether linking the cell to the `Orientation` group would succeed:
   *        false exactly when SetSyncLink would throw
   *        QmitkMxNOrientationConflictException, i.e. a 2D cell joining a
-  *        group whose anchor is 'Free'. A 3D cell can always link.
+  *        group whose direction is 'Free'. A 3D cell can always link.
   *
   * \throws mitk::Exception on an unknown window.
   */
@@ -733,21 +711,21 @@ public:
   *   follows the application's time like every cell; it has no slice, and
   *   without image planes in 3D no level/window or lookup table. Links on an
   *   axis that is not applicable are kept but inactive:
-  *   they neither relay, nor anchor, nor converge, and they take effect
-  *   again once the cell returns to 2D.
+  *   they neither relay nor seed a group, the cell does not show their
+  *   group's value, and they take effect again once the cell returns to 2D.
   *
   * \throws mitk::Exception on an unknown window.
   */
   bool IsAxisApplicable(const QString& windowId, QmitkMxNSyncAxis axis) const;
 
   /**
-  * \brief Whether the cell takes part in the convergence of its group for
-  *        'dimension' (see ReconvergeSyncGroup), as anchor or as member.
+  * \brief Whether the cell shows its group's value for 'dimension' and can
+  *        seed that value.
   *
   *   Requires the axis to be applicable. Pan is relative for 3D cells: they
-  *   follow pan gestures but are never moved to, nor define, a group's pan
-  *   reference, since an absolute focal point would pull a 3D view onto a
-  *   2D slice plane.
+  *   follow pan gestures but neither show nor seed a pan group's value,
+  *   since an absolute focal point would pull a 3D view onto a 2D slice
+  *   plane.
   *
   * \throws mitk::Exception on an unknown window.
   */
@@ -1227,9 +1205,8 @@ public:
   *   the application-global Data Manager reinit. That reinit is left global:
   *   it is the rendering manager's path shared by every editor, so scoping it
   *   would change all of them; this call is the MxN-local way back to
-  *   per-group geometry after it. Afterwards the component's
-  *   geometry-relative offsets (`Slice` / `Zoom` / `Pan` groups touching
-  *   the component) are re-converged.
+  *   per-group geometry after it. It is a fit: the component's groups take
+  *   the fitted values, and their offsets are kept.
   *
   * \throws mitk::Exception on an unknown window or when no data storage is set.
   */
@@ -1948,20 +1925,12 @@ private:
 
   /**
   * \brief The group's seed cell for a dimension: the pre-order first cell
-  *        linking the group, skipping the cells in 'excluded'. Empty string
-  *        if no other cell links it.
+  *        linking the group that can seed its value (see
+  *        IsConvergenceApplicable), skipping the cells in 'excluded'. Empty
+  *        string if no other cell qualifies.
   */
   QString FindSyncGroupSeed(QmitkMxNSyncDimension dimension, const std::string& group,
                             const std::set<QString>& excluded = {}) const;
-
-  /**
-  * \brief The member a zoom, pan or orientation convergence takes the group
-  *        reference from, skipping the cells in 'excluded': the seed (see
-  *        FindSyncGroupSeed). Empty string if no other cell links the group.
-  *        Slice groups hold their cut point and need no anchor.
-  */
-  QString FindSyncGroupAnchor(QmitkMxNSyncDimension dimension, const std::string& group,
-                              const std::set<QString>& excluded = {}) const;
 
   /**
   * \brief Record 'group' in the hue-assignment order if it is new
@@ -2001,8 +1970,8 @@ private:
                         const std::function<void(mitk::LevelWindow&)>& modify);
 
   /**
-  * \brief Relay a plane change of 'sourceId' to its `Orientation` group and
-  *        re-converge the affected geometry-relative offsets.
+  * \brief Relay a plane change of 'sourceId' to its `Orientation` group; the
+  *        affected cells show their groups' values in the new plane.
   *
   *   Members are set through the silent utility-widget path (no signal
   *   re-emission); the depth guard additionally drops any change that
@@ -2091,8 +2060,8 @@ private:
 
   /**
   * \brief Initialize every cell of the geometry-authority component of
-  *        'windowId' (see 'ReinitSyncGroupGeometry') to 'geometry', then
-  *        re-converge the component's geometry-relative groups.
+  *        'windowId' (see 'ReinitSyncGroupGeometry') to 'geometry', as a fit
+  *        (see InitializeCells).
   */
   void InitializeGeometryComponent(const QString& windowId, const mitk::TimeGeometry* geometry);
 
@@ -2194,31 +2163,11 @@ private:
   *        first member other than 'windowId': the cell that changed adapts to
   *        the rest. Members whose geometry already matches are left alone;
   *        without a realized reference geometry nothing happens (deferred to
-  *        the next reinit / re-converge). A re-initialized member keeps its
-  *        camera, slice position and time step; only a member that had no
-  *        geometry yet is fitted.
-  *
-  * \return The ids of the members that were re-initialized; the caller
-  *         re-converges the groups these touch.
+  *        the next reinit). A re-initialized member keeps its groups' values
+  *        and the time step; only a member that had no geometry yet is
+  *        fitted. The caller shows the groups' values afterwards.
   */
-  std::vector<QString> EnforceComponentGeometry(const QString& windowId);
-
-  /**
-  * \brief After the geometry of 'windowIds' changed: every cell shows its
-  *        groups' values on the geometry it has now.
-  */
-  void ReconvergeGeometryRelativeGroups(const std::vector<QString>& windowIds);
-
-  /**
-  * \brief Every member of 'group' shows the group's value, 'anchorId'
-  *        included: groups hold their values, so there is nothing to recover
-  *        from an anchor.
-  *
-  * \throws mitk::Exception if 'anchorId' does not link 'group' for the
-  *         dimension.
-  */
-  void ConvergeSyncGroupToAnchor(QmitkMxNSyncDimension dimension, const std::string& group,
-                                 const QString& anchorId);
+  void EnforceComponentGeometry(const QString& windowId);
 
   /**
   * \brief Per-cell synchronization links (all dimensions except selection,
@@ -2586,8 +2535,8 @@ private:
   *          removed first. */
   std::vector<QString> m_CellsToFitWhenShown;
   /** \brief The 'SetCamera' changes of cells in 'm_CellsToFitWhenShown', in
-  *          call order; they run again after the cell's fit and the
-  *          convergence of its groups. */
+  *          call order; they run again after the cell's fit, once it shows
+  *          its groups' values. */
   std::map<QString, std::vector<std::function<void(mitk::BaseRenderer*)>>> m_CameraChangesAfterFit;
   /** \brief Set from 'ShowLayoutLoadFeedback' to 'HideLayoutLoadFeedback';
   *          see 'IsBusy'. */

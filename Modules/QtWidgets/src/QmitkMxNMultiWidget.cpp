@@ -3791,7 +3791,8 @@ void QmitkMxNMultiWidget::FitCellsDeferredWhileHidden()
   }
   try
   {
-    this->ReconvergeGeometryRelativeGroups(windowIds);
+    this->ProjectNavigation();
+    this->ProjectCameras();
   }
   catch (const mitk::Exception& e)
   {
@@ -4079,7 +4080,7 @@ void QmitkMxNMultiWidget::LoadLayoutDocument(const nlohmann::json& doc)
     // ----- Navigation links (v3) -----
     // Applied in document order, so the first cell to link a group becomes
     // its seed and every later member converges to it on joining (windows
-    // without world geometry yet defer to 'ReconvergeSyncGroup').
+    // without world geometry yet show their groups' values once they have one).
     bool threeDPanOffsetLogged = false;
     for (const auto& [windowId, specs] : prewalk.navLinks)
     {
@@ -4588,7 +4589,7 @@ void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
 
   // A cell joining an orientation group adopts the plane of the group's seed.
   const auto anchorId =
-    QmitkMxNSyncDimension::Orientation == dimension ? this->FindSyncGroupAnchor(dimension, group) : QString();
+    QmitkMxNSyncDimension::Orientation == dimension ? this->FindSyncGroupSeed(dimension, group) : QString();
 
   auto& links = m_CellSyncLinks[windowId];
   switch (dimension)
@@ -4659,7 +4660,6 @@ void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
   // (absolute state; joining means adopting the group's plane). Adopting a
   // plane re-initializes the cell's stepper and camera, so a plane the cell
   // already shows is left alone.
-  bool planeAdopted = false;
   if (QmitkMxNSyncDimension::Orientation == dimension && !anchorId.isEmpty() && anchorId != windowId)
   {
     const auto anchorWidget = this->GetRenderWindowWidget(anchorId);
@@ -4696,23 +4696,16 @@ void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
         {
           memberWidget->GetUtilityWidget()->SetViewDirectionSelection(groupPlane);
         });
-        planeAdopted = true;
       }
     }
   }
 
   // Slice and orientation need a shared reference geometry (a step index or
   // a plane name means different physical locations across divergent
-  // geometries); align the cell to its geometry-authority component and
-  // restore offsets that the alignment or an adopted plane reset.
+  // geometries); align the cell to its geometry-authority component.
   if (QmitkMxNSyncDimension::Slice == dimension || QmitkMxNSyncDimension::Orientation == dimension)
   {
-    auto reset = this->EnforceComponentGeometry(windowId);
-    if (planeAdopted)
-    {
-      reset.push_back(windowId);
-    }
-    this->ReconvergeGeometryRelativeGroups(reset);
+    this->EnforceComponentGeometry(windowId);
   }
 
   // A windowing / lut member keeps its own value; only later changes propagate.
@@ -4817,40 +4810,6 @@ std::vector<std::string> QmitkMxNMultiWidget::GetSyncGroupNames(QmitkMxNSyncDime
   return { names.begin(), names.end() };
 }
 
-void QmitkMxNMultiWidget::ReconvergeSyncGroup(QmitkMxNSyncDimension dimension, const std::string& group)
-{
-  if (QmitkMxNSyncDimension::Slice != dimension && QmitkMxNSyncDimension::Zoom != dimension
-      && QmitkMxNSyncDimension::Pan != dimension)
-  {
-    mitkThrow() << "ReconvergeSyncGroup: dimension '" << QmitkMxNSyncDimensionToLinkKey(dimension)
-                << "' carries no convergence bookkeeping (only slice, zoom, and pan do).";
-  }
-
-  const auto names = this->GetSyncGroupNames(dimension);
-  if (std::find(names.begin(), names.end(), group) == names.end())
-  {
-    mitkThrow() << "ReconvergeSyncGroup: no cell links group '" << group
-                << "' for dimension '" << QmitkMxNSyncDimensionToLinkKey(dimension) << "'.";
-  }
-  // Every group holds its value; its members always show it.
-  this->ProjectNavigation();
-  this->ProjectCameras();
-}
-
-void QmitkMxNMultiWidget::ConvergeSyncGroupToAnchor(QmitkMxNSyncDimension dimension,
-                                                    const std::string& group,
-                                                    const QString& anchorId)
-{
-  const auto anchorLink = this->GetSyncLink(anchorId, dimension);
-  if (!anchorLink.has_value() || anchorLink->group != group)
-  {
-    mitkThrow() << "ConvergeSyncGroupToAnchor: cell '" << anchorId.toStdString()
-                << "' does not link group '" << group << "' for dimension '"
-                << QmitkMxNSyncDimensionToLinkKey(dimension) << "'.";
-  }
-  this->ProjectCameras();
-}
-
 void QmitkMxNMultiWidget::RefreshSyncControls()
 {
   emit SyncLinksChanged();
@@ -4917,13 +4876,6 @@ QString QmitkMxNMultiWidget::FindSyncGroupSeed(QmitkMxNSyncDimension dimension,
     }
   }
   return {};
-}
-
-QString QmitkMxNMultiWidget::FindSyncGroupAnchor(QmitkMxNSyncDimension dimension,
-                                                 const std::string& group,
-                                                 const std::set<QString>& excluded) const
-{
-  return this->FindSyncGroupSeed(dimension, group, excluded);
 }
 
 void QmitkMxNMultiWidget::SetViewDirection(const QString& windowId, mitk::AnatomicalPlane viewDirection)
@@ -5115,9 +5067,9 @@ void QmitkMxNMultiWidget::FinishTwoDAdoption(const QString& windowId)
   }
 
   // The 2D-only links are active again: the cell converges like a joiner.
-  auto changed = this->EnforceComponentGeometry(windowId);
-  changed.push_back(windowId);
-  this->ReconvergeGeometryRelativeGroups(changed);
+  this->EnforceComponentGeometry(windowId);
+  this->ProjectNavigation();
+  this->ProjectCameras();
 }
 
 void QmitkMxNMultiWidget::FinishThreeDAdoption(const QString& windowId)
@@ -5218,7 +5170,7 @@ bool QmitkMxNMultiWidget::IsOrientationLinkAllowed(const QString& windowId, cons
   {
     return true;
   }
-  const auto anchorId = this->FindSyncGroupAnchor(QmitkMxNSyncDimension::Orientation, group, { windowId });
+  const auto anchorId = this->FindSyncGroupSeed(QmitkMxNSyncDimension::Orientation, group, { windowId });
   return anchorId.isEmpty() || 0 == m_FreeCells.count(anchorId);
 }
 
@@ -5402,7 +5354,7 @@ void QmitkMxNMultiWidget::RestoreThreeDViewDirections()
 
 void QmitkMxNMultiWidget::ConvergeFreeOrientationGroup(const std::string& group)
 {
-  const auto anchorId = this->FindSyncGroupAnchor(QmitkMxNSyncDimension::Orientation, group);
+  const auto anchorId = this->FindSyncGroupSeed(QmitkMxNSyncDimension::Orientation, group);
   if (anchorId.isEmpty())
   {
     return;
@@ -5551,7 +5503,6 @@ void QmitkMxNMultiWidget::PropagateOrientation(const QString& sourceId, mitk::An
     ~DepthGuard() { --depth; }
   } guard(m_OrientationPropagationDepth);
 
-  std::vector<QString> affected{ sourceId };
   const auto sourceLink = this->GetSyncLink(sourceId, QmitkMxNSyncDimension::Orientation);
   if (sourceLink.has_value())
   {
@@ -5585,16 +5536,15 @@ void QmitkMxNMultiWidget::PropagateOrientation(const QString& sourceId, mitk::An
         memberUtility->SetViewDirectionSelection(viewDirection);
       }
       ++m_OrientationApplyCount;
-      affected.push_back(descriptor.id);
     }
   }
 
   // A plane flip re-initializes the stepper and camera of the source (linked
   // on orientation or not) and of each relayed member; restore the
-  // component's shared geometry and the declared offsets.
-  auto reinitialized = this->EnforceComponentGeometry(sourceId);
-  affected.insert(affected.end(), reinitialized.begin(), reinitialized.end());
-  this->ReconvergeGeometryRelativeGroups(affected);
+  // component's shared geometry, then every cell shows its groups' values.
+  this->EnforceComponentGeometry(sourceId);
+  this->ProjectNavigation();
+  this->ProjectCameras();
 }
 
 std::vector<QString> QmitkMxNMultiWidget::ComputeGeometryComponent(const QString& windowId) const
@@ -5658,13 +5608,13 @@ std::vector<QString> QmitkMxNMultiWidget::ComputeGeometryComponent(const QString
   return preOrder;
 }
 
-std::vector<QString> QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId)
+void QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId)
 {
   std::vector<QString> reinitialized;
   const auto component = this->ComputeGeometryComponent(windowId);
   if (component.size() < 2)
   {
-    return reinitialized;
+    return;
   }
 
   // The cell that changed adapts to the rest of its component.
@@ -5673,12 +5623,12 @@ std::vector<QString> QmitkMxNMultiWidget::EnforceComponentGeometry(const QString
   const auto authorityWidget = this->GetRenderWindowWidget(*authorityIt);
   if (nullptr == authorityWidget)
   {
-    return reinitialized;
+    return;
   }
   const auto* referenceGeometry = authorityWidget->GetSliceNavigationController()->GetInputWorldTimeGeometry();
   if (nullptr == referenceGeometry)
   {
-    return reinitialized;
+    return;
   }
 
   auto* renderingManager = mitk::RenderingManager::GetInstance();
@@ -5727,14 +5677,6 @@ std::vector<QString> QmitkMxNMultiWidget::EnforceComponentGeometry(const QString
     renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(
       static_cast<unsigned int>(referenceGeometry->TimePointToTimeStep(timePoint)));
   }
-  return reinitialized;
-}
-
-void QmitkMxNMultiWidget::ReconvergeGeometryRelativeGroups(const std::vector<QString>& /*windowIds*/)
-{
-  // Groups hold their values; the cells show them on whatever geometry they have now.
-  this->ProjectNavigation();
-  this->ProjectCameras();
 }
 
 void QmitkMxNMultiWidget::ReinitSyncGroupGeometry(const QString& windowId)
@@ -5761,7 +5703,6 @@ void QmitkMxNMultiWidget::InitializeGeometryComponent(const QString& windowId, c
 {
   const auto component = this->ComputeGeometryComponent(windowId);
   this->InitializeCells(component, geometry);
-  this->ReconvergeGeometryRelativeGroups(component);
 }
 
 void QmitkMxNMultiWidget::InitializeCells(const std::vector<QString>& windowIds, const mitk::TimeGeometry* geometry)

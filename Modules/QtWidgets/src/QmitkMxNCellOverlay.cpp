@@ -3708,43 +3708,6 @@ void QmitkMxNCellOverlay::PopulateContextMenu(QMenu* menu, const QPoint& globalP
     }
   });
 
-  auto* reconvergeAction = menu->addAction(tr("Re-converge sync groups"));
-  bool hasOffsetLink = false;
-  for (const auto dimension : { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Zoom,
-                                QmitkMxNSyncDimension::Pan })
-  {
-    hasOffsetLink = hasOffsetLink
-                    || (m_Editor->GetSyncLink(windowId, dimension).has_value()
-                        && m_Editor->IsConvergenceApplicable(windowId, dimension));
-  }
-  reconvergeAction->setEnabled(hasOffsetLink);
-  connect(reconvergeAction, &QAction::triggered, this, [this, windowId]()
-  {
-    for (const auto dimension : { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Zoom,
-                                  QmitkMxNSyncDimension::Pan })
-    {
-      const auto link = m_Editor->GetSyncLink(windowId, dimension);
-      if (!link.has_value())
-      {
-        continue;
-      }
-      try
-      {
-        // Re-converging means bringing this window back to its groups; a
-        // group it takes no part in converging is not its to move.
-        if (!m_Editor->IsConvergenceApplicable(windowId, dimension))
-        {
-          continue;
-        }
-        m_Editor->ReconvergeSyncGroup(dimension, link->group);
-      }
-      catch (const mitk::Exception& e)
-      {
-        MITK_WARN << "Context menu: re-converge ignored: " << e.GetDescription();
-      }
-    }
-  });
-
   menu->addSeparator();
 
   // The MxN utility strip covers the built-in render-window menu, so the two

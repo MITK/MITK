@@ -55,15 +55,15 @@ found in the LICENSE file.
  *     also for a rotated geometry.
  *   - Switching 2D <-> 3D keeps the direction and the global time step; a
  *     'free' cell turns 2D with the nearest standard plane. Back in 2D, a
- *     cell has the slice, zoom and pan it had before, unless its plane or
- *     geometry changed meanwhile or a group sets them.
+ *     cell shows its groups' values, its groups of one included; alone in
+ *     its slice group, it shows the slice through its cursor.
  *   - Camera rotations turn an unlinked cell 'free'; pan and dolly do not.
  *   - A view initialization, which turns 3D renderers anterior, is followed
  *     by the cell's direction again; 'free' cells are left alone.
- *   - Links on axes without 3D meaning are inactive: a 3D member never
- *     anchors or converges a slice group. Pan is relative for 3D cells: they
- *     never anchor nor converge a pan group; zoom converges on the visible
- *     half-height.
+ *   - Links on axes without 3D meaning are inactive: a 3D member neither
+ *     seeds nor shows a slice group's value. Pan is relative for 3D cells:
+ *     they neither seed nor show a pan group's value; zoom compares the
+ *     visible half-height.
  *   - Camera gestures relay between 2D and 3D members of pan and zoom
  *     groups, and within 'free' orientation groups, exactly once.
  *   - Name-based window lookups prefer cells of the requested mode.
@@ -113,10 +113,9 @@ class QmitkMxN3DCellTestSuite : public mitk::TestFixture
   MITK_TEST(Time_AppliesTo2DAnd3D);
   MITK_TEST(Zoom_ThreeDAnchor_ConvergesTwoDToItsHalfHeight);
   MITK_TEST(Zoom_SwitchToThreeD_KeepsGroupZoom);
-  MITK_TEST(Gate_PanGroup_ThreeDNeverAnchors);
+  MITK_TEST(Gate_PanGroup_ThreeDNeverSeeds);
   MITK_TEST(Gate_PanLink_MovesNoCamera);
-  MITK_TEST(Gate_SliceGroup_ThreeDNeverAnchors);
-  MITK_TEST(Gate_AllThreeDSliceGroup_ReconvergeIsNoOp);
+  MITK_TEST(Gate_SliceGroup_ThreeDNeverSeeds);
   MITK_TEST(Routing_ThreeD_PrefersActiveThenFirst);
   MITK_TEST(Routing_Axial_PrefersTwoD);
   MITK_TEST(Routing_NoThreeDCell_ReturnsActive);
@@ -979,7 +978,7 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(5.0, Camera(Renderer(0))->GetParallelScale(), 1e-9);
   }
 
-  void Gate_PanGroup_ThreeDNeverAnchors()
+  void Gate_PanGroup_ThreeDNeverSeeds()
   {
     m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
     auto* controller = Renderer(1)->GetCameraController();
@@ -995,9 +994,6 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, "nav");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "nav");
     CPPUNIT_ASSERT((before - controller->GetCameraPositionOnPlane()).GetNorm() < 1e-9);
-
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Pan, "nav");
-    CPPUNIT_ASSERT((before - controller->GetCameraPositionOnPlane()).GetNorm() < 1e-9);
   }
 
   void Gate_PanLink_MovesNoCamera()
@@ -1008,13 +1004,12 @@ public:
     const auto twoD = Renderer(0)->GetCameraController()->GetCameraPositionOnPlane();
 
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "nav");
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Pan, "nav");
 
     CPPUNIT_ASSERT((focalPoint - FocalPoint(Renderer(1))).GetNorm() < 1e-9);
     CPPUNIT_ASSERT((twoD - Renderer(0)->GetCameraController()->GetCameraPositionOnPlane()).GetNorm() < 1e-9);
   }
 
-  void Gate_SliceGroup_ThreeDNeverAnchors()
+  void Gate_SliceGroup_ThreeDNeverSeeds()
   {
     m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
     Snc(1)->GetStepper()->SetPos(3);
@@ -1023,21 +1018,6 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
     CPPUNIT_ASSERT_EQUAL(3u, Snc(1)->GetStepper()->GetPos());
-
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "nav");
-    CPPUNIT_ASSERT_EQUAL(3u, Snc(1)->GetStepper()->GetPos());
-  }
-
-  void Gate_AllThreeDSliceGroup_ReconvergeIsNoOp()
-  {
-    m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
-    m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
-    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
-    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "nav");
-    // A plane change re-converges the cell's groups; no member is applicable.
-    m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Axial);
-    CPPUNIT_ASSERT_THROW(m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "unknown"), mitk::Exception);
   }
 
   QmitkRenderWindow* Window(std::size_t index) const

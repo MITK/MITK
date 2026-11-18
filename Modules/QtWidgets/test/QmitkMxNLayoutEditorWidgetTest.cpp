@@ -2415,7 +2415,7 @@ public:
   void Matrix_OffsetFocusPassWritesNothing()
   {
     // Focus passing through an offset editor commits it. Without an edit that
-    // must not write, or it silently re-converges a member that drifted.
+    // must not write: a write re-links the member and notifies every listener.
     this->RaiseAdvancedFace();
     const auto id = m_Widget->CreateGroup();
     m_Widget->AssignCellsToGroup(QStringList{ CellId(0), CellId(1) }, id);

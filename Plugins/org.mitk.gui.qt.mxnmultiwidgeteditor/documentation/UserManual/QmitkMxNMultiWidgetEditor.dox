@@ -93,19 +93,12 @@
 		<li> <b>Crosshair is absolute.</b> Setting the point of interest moves every member onto the
 			same world point, which also changes their slices. A crosshair link therefore
 			cannot carry an offset.
-		<li> <b>Offsets are applied once and then kept.</b> A slice, zoom or pan offset is established
-			when a window joins its group or its offset is changed, and is kept because every later
-			change moves all members by the same amount. All offsets of a group, the first window's
-			included, count from one common reference, so setting an offset moves only that window;
-			the others stay where they are. At the end of the
-			slice range, or where the camera stops, a member can lose its offset; "Re-converge"
-			(context menu or group card) restores it. For slices it goes by the windows that are not
-			on the first or last slice, so the group stays where most of them are and only the
-			window that lost its offset moves; only when every window of the group is on an end of
-			its slice range does the group's first window decide.
-		<li> <b>A pan offset does not survive zooming.</b> A zoom centres on the point of the window
-			it was made in, which shifts each member's pan differently. Re-converge after zooming
-			a group whose members sit at a pan offset.
+		<li> <b>Offsets are kept.</b> A slice, zoom or pan group holds one value, and every member
+			shows it with its own offset. All offsets of a group, the first window's included, count
+			from that value, so setting an offset moves only that window; the others stay where they
+			are. A member that cannot show the value - beyond the end of its slice range, or where
+			its camera stops - shows the nearest it can and returns to its offset once the group
+			comes back within its reach.
 		<li> <b>Windowing and LUT are per window.</b> New windows share level/window and colormap
 			through the default group (see \ref org_mitk_editors_mxnmultiwidget_Sync_Group). A window
 			taken out of windowing or LUT synchronization drops its own value and shows the image's
@@ -118,9 +111,9 @@
 	through a chain, is fitted to one common geometry, because a slice step or a plane only
 	means the same place in the patient within one geometry. "Fit group views to visible data"
 	(context menu, or "Fit views to visible data" on a group card) re-initializes exactly that
-	connected set and re-applies its slice offsets. The application-wide actions - the Data
+	connected set and keeps its slice offsets. The application-wide actions - the Data
 	Manager's reinit and "Fit views to ..." - still reach every window, which collapses
-	per-group geometry; use the group fit or re-converge afterwards to restore it.
+	per-group geometry; use the group fit afterwards to restore it.
 
 \subsubsection org_mitk_editors_mxnmultiwidget_Interaction_Mode Mouse interaction mode
 	As mentioned before, you can use the mouse to interact with each window / loaded image.
@@ -299,7 +292,7 @@
 	A right click into a window view (without dragging - the right-button gestures
 	keep working) opens a context menu with the view direction, entries that open the
 	data selection, the level/window entry and the coordinate entry, the sync actions
-	(re-converge, fit group views to visible data), the layout editor, "Rename window..."
+	(fit group views to visible data), the layout editor, "Rename window..."
 	to set or clear the window's name, and the toggles
 	maximized, show crosshair, clean view and expanded navigator, which switch the same
 	state as the strip's maximize, crosshair, clean-view and navigator buttons. With the keyboard, the Menu key or Shift+F10 opens the same menu for the window
@@ -422,9 +415,8 @@
 	drag) zooms the members of its zoom group by the same factor, and a 3D view in a zoom
 	group shows as much of the data as the group's 2D windows. Panning a 3D view (middle drag)
 	moves the members of its pan group the same distance; a 2D window follows the part of the
-	move that lies in its plane. Pan stays relative for 3D views: joining a pan group or
-	"Re-converge sync groups" never moves a 3D camera, so a 3D view keeps looking at its own
-	center.
+	move that lies in its plane. Pan stays relative for 3D views: joining a pan group never
+	moves a 3D camera, so a 3D view keeps looking at its own center.
 
 \subsection org_mitk_editors_mxnmultiwidget_DimSync Per-dimension synchronization
 	Window views are coupled per dimension - the nine axes in the table below.

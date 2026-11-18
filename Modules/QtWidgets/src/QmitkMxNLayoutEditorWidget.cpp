@@ -1325,32 +1325,6 @@ void QmitkMxNLayoutEditorWidget::LinkNavigationBundle(const std::string& group)
   m_MultiWidget->RefreshSyncControls();
 }
 
-void QmitkMxNLayoutEditorWidget::ReconvergeGroup(const std::string& group)
-{
-  if (m_MultiWidget.isNull())
-  {
-    return;
-  }
-
-  for (const auto dimension : { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Zoom,
-                                QmitkMxNSyncDimension::Pan })
-  {
-    const auto groups = m_MultiWidget->GetSyncGroupNames(dimension);
-    if (std::find(groups.begin(), groups.end(), group) == groups.end())
-    {
-      continue;
-    }
-    try
-    {
-      m_MultiWidget->ReconvergeSyncGroup(dimension, group);
-    }
-    catch (const mitk::Exception& e)
-    {
-      MITK_WARN << "Layout editor: re-converge ignored: " << e.GetDescription();
-    }
-  }
-}
-
 void QmitkMxNLayoutEditorWidget::ReinitGroupGeometry(const std::string& group)
 {
   // Every window counts as a member of the reserved group: its first member
@@ -2068,9 +2042,6 @@ QWidget* QmitkMxNLayoutEditorWidget::BuildGroupCard(const QmitkMxNMultiWidget::S
     auto* linkNav = menu->addAction(tr("Link navigation"));
     linkNav->setEnabled(hasMembers);
     connect(linkNav, &QAction::triggered, this, [this, groupId]() { this->LinkNavigationBundle(groupId); });
-    auto* reconverge = menu->addAction(tr("Re-converge"));
-    reconverge->setEnabled(hasMembers);
-    connect(reconverge, &QAction::triggered, this, [this, groupId]() { this->ReconvergeGroup(groupId); });
     auto* reinit = menu->addAction(tr("Fit views to visible data"));
     reinit->setEnabled(hasMembers);
     connect(reinit, &QAction::triggered, this, [this, groupId]() { this->ReinitGroupGeometry(groupId); });

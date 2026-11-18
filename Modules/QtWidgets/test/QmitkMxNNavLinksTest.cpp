@@ -637,11 +637,6 @@ public:
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The first window shows reference - 1", reference - 1, ShownSlice(0));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The middle window shows the reference", reference, ShownSlice(1));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The last window shows reference + 1", reference + 1, ShownSlice(2));
-
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "nav");
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Re-converge keeps a converged group in place", reference - 1, ShownSlice(0));
-    CPPUNIT_ASSERT_EQUAL(reference, ShownSlice(1));
-    CPPUNIT_ASSERT_EQUAL(reference + 1, ShownSlice(2));
   }
 
   void Converge_Zoom_OffsetOnSeed_ShiftsSeed()
@@ -656,10 +651,6 @@ public:
       scale / 2.0, Camera(0)->GetParallelScale(), 1e-6);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The written window alone moves",
       scale, Camera(1)->GetParallelScale(), 1e-6);
-
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Zoom, "z");
-    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Re-converge keeps the member at the reference",
-      scale, Camera(1)->GetParallelScale(), 1e-6);
   }
 
   void Converge_SeedLeaves_KeepsMemberRelation()
@@ -672,7 +663,6 @@ public:
     CPPUNIT_ASSERT_EQUAL(shown1 + 2, shown2);
 
     m_Editor->ClearSyncLink(CellId(0), QmitkMxNSyncDimension::Slice);
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "nav");
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The new first member stays put", shown1, ShownSlice(1));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The remaining offsets keep their relation", shown2, ShownSlice(2));
@@ -681,7 +671,7 @@ public:
   void Converge_SaveLoadRoundTrip_KeepsMemberRelations()
   {
     // Joined out of layout order: after a save and load the document's first
-    // window anchors the group, and every member must land where it was.
+    // window seeds the group, and every member must land where it was.
     SetShownSlice(2, 6);
     SetShownSlice(0, 2);
     m_Editor->SetSyncLink(CellId(2), QmitkMxNSyncDimension::Slice, "nav");
@@ -692,7 +682,6 @@ public:
     m_Editor->ApplyLayout(m_Editor->SerializeLayout());
     RealiseViews();
     SetShownSlice(0, before[0]);
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "nav");
 
     for (std::size_t i = 0; i < before.size(); ++i)
     {
@@ -1099,10 +1088,6 @@ public:
       m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Crosshair, "nav", 1), mitk::Exception);
     CPPUNIT_ASSERT_THROW(
       m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Zoom, "nav", -1.0), mitk::Exception);
-    CPPUNIT_ASSERT_THROW(
-      m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Crosshair, "nav"), mitk::Exception);
-    CPPUNIT_ASSERT_THROW(
-      m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "unknown-group"), mitk::Exception);
   }
 };
 

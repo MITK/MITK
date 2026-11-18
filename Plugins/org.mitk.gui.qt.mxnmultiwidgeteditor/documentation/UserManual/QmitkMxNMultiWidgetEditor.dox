@@ -75,9 +75,9 @@
 \subsubsection org_mitk_editors_mxnmultiwidget_Synchronization Window synchronization
 	If data is displayed inside a window view you can interact with the window / loaded image using your mouse.
 	Navigation such as zooming, moving the image, setting the point of interest or scrolling through slices
-	affects the window view you interact with and every window view that shares a synchronization group with
-	it for that dimension (see \ref org_mitk_editors_mxnmultiwidget_DimSync). A window view without a group for
-	a dimension is navigated on its own. Scrolling in a window that shows a single slice steps through the
+	changes the value of the window's synchronization group for that dimension (see
+	\ref org_mitk_editors_mxnmultiwidget_DimSync), and every window of the group shows the new value. A
+	window view without a group for a dimension is navigated on its own. Scrolling in a window that shows a single slice steps through the
 	time steps for the whole application instead; it does not move the slice of the window's slice-linked
 	peers.
 
@@ -88,11 +88,21 @@
 			is applied along each window's own plane axes, so it points the same way in the patient
 			only for windows showing the same plane; across planes the in-plane vector is applied
 			as is.
-		<li> <b>Zoom is locked as a factor.</b> Members keep their zoom ratio to each other, not a
-			shared anatomical centre.
-		<li> <b>Crosshair is absolute.</b> Setting the point of interest moves every member onto the
-			same world point, which also changes their slices. A crosshair link therefore
-			cannot carry an offset.
+		<li> <b>Zoom shares how much a window shows.</b> Members keep their zoom ratio to each
+			other, each about its own centre, not a shared anatomical centre. Zooming at the
+			pointer also moves the window you zoom in; only its pan group follows that move.
+		<li> <b>Slice shares a point.</b> A slice group holds a point in the patient, and each
+			member shows the slice of its own view direction through it. Windows of different
+			directions in one slice group therefore show the planes through one point: scrolling
+			the axial window moves the point along the axial direction, and the sagittal and
+			coronal windows, which contain that direction, stay.
+		<li> <b>The crosshair is a cursor.</b> A crosshair group holds a point, the cursor, and
+			it moves no slice. A click in a window sets the cursor of its crosshair group and the
+			point of its slice group, so that the window shows what you clicked; no other group
+			moves. Scrolling takes the cursor along when it lay on a slice that moved, so a cursor
+			on the slice you scroll stays on it, while one that marks a point elsewhere stays
+			there. A window that shows the cursor off its current slice, or outside its image,
+			draws the crosshair dashed and fainter. A crosshair link cannot carry an offset.
 		<li> <b>Offsets are kept.</b> A slice, zoom or pan group holds one value, and every member
 			shows it with its own offset. All offsets of a group, the first window's included, count
 			from that value, so setting an offset moves only that window; the others stay where they
@@ -106,9 +116,31 @@
 			controls.
 	</ul>
 
+	When a window cannot show its group's value, the group keeps the value and the window
+	shows the nearest it can, marked in red. A window whose slice lies beyond the end of its
+	slice range shows its first or last slice: the image is veiled lightly, a note under the
+	title says how far the group's position lies outside the image, and the slice number,
+	the navigator knob and the tick on the bottom hairline turn red; the knob's chevron
+	points to where the group is, and dragging the knob brings the group back. A window that
+	cannot zoom out or pan as far as its group only shows the warning glyph. Every axis the
+	window cannot follow stands as a red glyph at the lower left, above the navigator, and
+	says what is off once the furniture reveals; the sync barcode and the window plate mark
+	that axis with a red dot, and its tooltip gives the reason. The crosshair glyph shows
+	there when nothing of the crosshair is in view, but not while the crosshair is switched
+	off.
+
+	The group <b>Global</b> on slice and crosshair is the application's global position:
+	one slice position and one cursor shared by every window in Global, in every MxN
+	display, the Standard Display, the Image Navigator and the REST interface. A new window
+	starts in Global on both. The views that read the selected position follow it as well:
+	Pixel Value, CEST, the fit inspector and the MatchPoint views show the values at the
+	cursor, the DICOM inspector the tags of the slice position. They do not follow windows
+	in a named group or in none, as in the "Datasets x planes" and "One view per dataset"
+	dynamic layouts without aligned datasets.
+
 	Slice and orientation links also decide which windows share a reference geometry: every
-	window connected to another through a shared slice or orientation group, directly or
-	through a chain, is fitted to one common geometry, because a slice step or a plane only
+	window connected to another through a shared slice or orientation group other than
+	Global, directly or through a chain, is fitted to one common geometry, because a slice step or a plane only
 	means the same place in the patient within one geometry. "Fit group views to visible data"
 	(context menu, or "Fit views to visible data" on a group card) re-initializes exactly that
 	connected set and keeps its slice offsets. The application-wide actions - the Data
@@ -251,8 +283,10 @@
 			name shows no title, and a window too narrow for a few characters hides it. When the
 			utility menu reveals, the title moves into it without changing its place.
 		<li> Bottom left (navigation): the view-plane label on the first line, and the
-			current <tt>slice/total</tt> on the second line. Time-resolved data adds the Time
-			axis glyph and <tt>time/total</tt> after the slice.
+			current <tt>slice/total</tt> on the second line; the slice number turns red while
+			the window cannot show its slice group's position (see
+			\ref org_mitk_editors_mxnmultiwidget_Synchronization). Time-resolved data adds the
+			Time axis glyph and <tt>time/total</tt> after the slice.
 		<li> Bottom right (intensity): the <tt>W &lt;window&gt; L &lt;level&gt;</tt> readout,
 			beside the colorbar (see \ref org_mitk_editors_mxnmultiwidget_WindowingOverlay).
 		<li> Along the bottom edge: a thin hairline carrying the slice position as a tick;
@@ -282,11 +316,12 @@
 	</ul>
 	Which form a newly opened editor starts in is the persisted default set by the
 	"Expand the per-cell navigator by default" preference; the navigator button is the live,
-	editor-wide session toggle. Both drive this window's slice stepper and world crosshair
-	through the same path a mouse interaction uses, so a window linked on slice or crosshair
-	moves its group with it while an unlinked window moves on its own. The per-cell navigator
-	is therefore the way to slice or place the crosshair in one window independently - unlike
-	the docked Image Navigator, whose sliders track the single active window.
+	editor-wide session toggle. The slice slider takes the window to the chosen slice, also
+	back from where its group lies beyond its slice range; the coordinate entry acts as a
+	click at the entered point; the horizontal and vertical sliders move the cursor within
+	the shown slice. A window linked on slice or crosshair moves its group with it, while an
+	unlinked window moves on its own - unlike the docked Image Navigator, which moves the
+	global position and with it every window in Global.
 
 \subsubsection org_mitk_editors_mxnmultiwidget_ContextMenu Context menu
 	A right click into a window view (without dragging - the right-button gestures
@@ -406,14 +441,14 @@
 	level/window and colormap are drawn struck through ("not
 	applicable") in its sync barcode and on its window plate. A link the window had before it
 	turned 3D is kept and takes effect again when it returns to 2D. Back in 2D through
-	"2D view", the window shows the slice, zoom and position it had before, unless its view
-	direction changed or it was reinitialized to other data meanwhile; a linked slice, zoom
-	or pan follows its group instead. A pan offset is kept for a 3D view and applies again once
-	it returns to 2D; it is not shown while the view renders 3D.
+	"2D view", the window shows its groups' values - its own, where it is in no group -
+	for zoom and position, and the slice of its slice group; a window in no slice group
+	shows the slice through its cursor. A pan offset is kept for a 3D view and applies again
+	once it returns to 2D; it is not shown while the view renders 3D.
 
 	Pan and zoom couple 2D and 3D views both ways. Zooming a 3D view (mouse wheel or right
-	drag) zooms the members of its zoom group by the same factor, and a 3D view in a zoom
-	group shows as much of the data as the group's 2D windows. Panning a 3D view (middle drag)
+	drag) sets how much its zoom group shows, measured at the 3D camera's focal point, and a
+	3D view in a zoom group shows as much of the data as the group's 2D windows. Panning a 3D view (middle drag)
 	moves the members of its pan group the same distance; a 2D window follows the part of the
 	move that lies in its plane. Pan stays relative for 3D views: joining a pan group never
 	moves a 3D camera, so a 3D view keeps looking at its own center.
@@ -451,8 +486,11 @@
 	Workbench style in the layout editor. Global is a reserved group. It always exists,
 	stands for following the application's value instead of a value of one's own, and
 	cannot be renamed, recolored or deleted; no other group can take its name or a color
-	too close to its own. For now it holds every window on Time and takes no other axis,
-	so Time cannot be unlinked or given to another group.
+	too close to its own. It holds every window on Time, so Time cannot be unlinked or
+	given to another group. On Slice and Crosshair, Global is the application's global
+	position (see \ref org_mitk_editors_mxnmultiwidget_Synchronization): every new window
+	starts in it there, and a window can leave it for a named group or for none. A slice
+	offset works in Global as in any group.
 
 \subsubsection org_mitk_editors_mxnmultiwidget_LayoutEditor The MxN Layout Editor
 	The MxN Layout Editor is the authoritative view of the whole layout document: the

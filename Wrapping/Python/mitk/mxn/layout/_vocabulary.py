@@ -46,7 +46,8 @@ class LinkDimension(str, Enum):
     The DSL writes 2.0, which knows only SELECTION. 3.0
     (`mxn-layout-v3.schema.json`) adds pan, zoom, slice, crosshair,
     orientation, windowing and lut, and requires `time`, which accepts only
-    the reserved group `global`; the DSL writes none of them. APIs that take
+    the reserved group `global`; `slice` and `crosshair` accept it besides
+    group names. The DSL writes none of them. APIs that take
     a dimension accept ``LinkDimension`` or a plain ``str``.
     """
 

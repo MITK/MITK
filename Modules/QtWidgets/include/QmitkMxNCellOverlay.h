@@ -199,11 +199,13 @@ public:
 
   /**
    * \brief Programmatic navigator drives, also used by the painted sliders and
-   *        the coordinate entry. Slice goes through the slice stepper and the
-   *        crosshair through the world position, both by firing the same
-   *        display-action events an interaction would - so a linked cell
-   *        follows its group and an unlinked cell moves alone. Exposed for
-   *        headless verification.
+   *        the coordinate entry, through the editor: NavigatorSetSlice moves
+   *        the cell's slice group so that the cell shows the slice (absolute,
+   *        also back from a parked edge); NavigatorSetCrosshair and
+   *        NavigatorSetVoxelIndex act as a click at the point;
+   *        NavigatorMoveInPlane moves the cursor within the shown slice. A
+   *        linked cell moves its groups, an unlinked cell moves alone. Exposed
+   *        for headless verification.
    *
    *        NavigatorSetSlice takes the displayed slice index, which follows
    *        the slice axis of the cell's reference (slice navigation input)

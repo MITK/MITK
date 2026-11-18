@@ -19,6 +19,8 @@ Once you select a point within the picture, its value is displayed by the Pixel 
 
 Left click in any of the 2D windows centers the crosshair on that point. Pressing the right mouse button and moving the mouse <B>zooms</B> in and out. By scrolling with the mouse wheel you can <B>navigate through</B> the slices of the active window and pressing the mouse wheel while moving the mouse <B>pans</B> the image section.
 
+The position where the planes cross is the application's position. The Image Navigator, the views that read the selected position (such as Pixel Value) and every window of an MxN display in the group Global share it: a click or a scroll here moves them, and a click in such an MxN window or an entry in the Image Navigator moves the planes here.
+
 In the 3D window you can <B>rotate</B> the object by pressing the left mouse button and moving the mouse, <B>zoom</B> either with the right mouse button as in 2D or with the mouse wheel, and <B>pan</B> the object by moving the mouse while the mouse wheel is pressed. Placing the cursor within the 3D window and holding the "F" key allows <B>free flight</B> into the 3D view.
 
 In the 2D windows the up and down arrow keys navigate through the slices as the mouse wheel does, and the left and right arrow keys step through the time steps of a dynamic image.

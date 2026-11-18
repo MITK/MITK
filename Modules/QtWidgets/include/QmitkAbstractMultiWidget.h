@@ -281,9 +281,9 @@ public:
   *
   * \param[in] geometry      The geometry to be used to initialize / update the
   *                           render window's time and slice navigation controller.
-  * \param[in] resetCamera   If true, the camera and crosshair will be reset to the default view (centered, no zoom).
-  *                           If false, the current crosshair position and the camera zoom will be stored and reset
-  *                           after the reference geometry has been updated.
+  * \param[in] resetCamera   If true, the views are fitted to the geometry: the slice position moves to its
+  *                           centre and the cameras show all of it. If false, the slice position, zoom and pan
+  *                           are kept and shown on the new geometry. The cursor is kept either way.
   */
   virtual void InitializeViews(const mitk::TimeGeometry* geometry, bool resetCamera) = 0;
 
@@ -340,7 +340,8 @@ public:
    */
   virtual void SetCrosshairGap(unsigned int gapSize) = 0;
 
-  /** \brief Resets the crosshair to the default position. */
+  /** \brief Fits the views to all data ("Fit views to all data"): the slice position moves to the
+   *         centre of the data and the cameras show all of it; the cursor stays where it is. */
   virtual void ResetCrosshair() = 0;
 
   /**

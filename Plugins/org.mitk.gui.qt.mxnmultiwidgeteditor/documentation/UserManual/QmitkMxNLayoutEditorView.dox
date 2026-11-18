@@ -64,16 +64,20 @@
 	A preset is a starting point for one way of working: it sets up the windows, their
 	names and their synchronization, and all of it can be changed afterwards. Every window
 	of a preset shows all data, and its name is its title in the display (see
-	\ref org_mitk_editors_mxnmultiwidget_Readouts).
+	\ref org_mitk_editors_mxnmultiwidget_Readouts). Where a preset shares the slice position
+	and the crosshair, it does so in the group Global: these windows follow the application's
+	position, which the Standard Display, the Image Navigator and positions chosen in other
+	views - a label in the Segmentation view, a point in a point list - move as well.
 
-	<b>MPR + 3D.</b> Axial, sagittal and coronal windows that share the crosshair, the
-	level/window and the colormap, and a 3D window. The arrangement of the Standard Display,
+	<b>MPR + 3D.</b> Axial, sagittal and coronal windows that share the slice position, the
+	crosshair, the level/window and the colormap, and a 3D window. The arrangement of the Standard Display,
 	as a starting point that can be grown.
 
 	\imageMacroEx{QmitkMxN_Preset_MprAnd3D.png, "The MPR + 3D preset", 16, 720px}
 
 	<b>Focus + context.</b> One large axial working plane, and beside it two small context
-	planes (sagittal and coronal) on the same crosshair, level/window and colormap, and a
+	planes (sagittal and coronal) on the same slice position, crosshair, level/window and
+	colormap, and a
 	"3D check" that zooms with the working plane. For manual segmentation, annotation and
 	reading, which happen in one plane; a 2x2 grid would spend three quarters of the screen
 	on aids.
@@ -81,7 +85,7 @@
 	\imageMacroEx{QmitkMxN_Preset_FocusContext.png, "The Focus + context preset", 16, 720px}
 
 	<b>Same data, two looks.</b> Two rows of axial, sagittal and coronal windows. All six
-	share the crosshair, each column shares slice, zoom and pan, and each row has a
+	share the slice position and the crosshair, each column shares zoom and pan, and each row has a
 	level/window and colormap of its own ("Look A" and "Look B"). For the lung and the
 	soft-tissue window of one CT side by side, or a parametric map in gray and in color.
 	Curating the data selection of the "Look B" group shows a second dataset below the
@@ -89,8 +93,8 @@
 
 	\imageMacroEx{QmitkMxN_Preset_TwoLooks.png, "The Same data\, two looks preset", 16, 720px}
 
-	<b>Lightbox 3x3.</b> Nine axial windows that share the crosshair, zoom, pan,
-	level/window and colormap and show nine consecutive slices: their slice offsets run
+	<b>Lightbox 3x3.</b> Nine axial windows that share the slice position, the crosshair,
+	zoom, pan, level/window and colormap and show nine consecutive slices: their slice offsets run
 	from -4 to +4 in reading order, so scrolling any of them, or setting the crosshair in
 	one, moves the whole sheet. "Ramp" in the <b>Advanced</b> matrix sets larger steps. The
 	film sheet, for figures, quality control and teaching.
@@ -99,7 +103,7 @@
 
 	<b>Slice context.</b> The working slice with the previous and the next slice beside
 	it, all axial and sharing zoom and pan, above a sagittal and a coronal context window,
-	all five on one crosshair. For manual segmentation and delineation: whether a structure
+	all five on one slice position and crosshair. For manual segmentation and delineation: whether a structure
 	continues, splits or ends shows in the neighboring slices. A click in a context window
 	puts the working slice where the crosshair is, and the previous and next slices follow.
 
@@ -126,10 +130,9 @@
 
 	Things to know:
 	<ul>
-		<li> The first window of a slice group keeps the slice the display shows when the
-			preset is applied, and the others take their offsets from it. The middle window of
-			"Lightbox 3x3" therefore starts four slices after that slice, and the working slice of
-			"Slice context" one slice after it.
+		<li> A preset shows the application's current position: the window without a slice
+			offset shows its slice - the middle window of "Lightbox 3x3", the working slice of
+			"Slice context" - and the others their offsets from it.
 		<li> 3D windows show segmentations, surfaces and volume renderings; on a plain image
 			they stay empty.
 		<li> Each 3D window of "3D from three sides" looks from one side of its axis only; the
@@ -163,13 +166,15 @@
 	<b>Datasets x planes.</b> Up to four datasets, one row each, with an axial, a sagittal
 	and a coronal window and, when a dataset has a multi-label segmentation or a surface, a
 	3D window.
-	The windows of a dataset share the crosshair, the level/window and the colormap. Aligned
-	datasets share the crosshair across the rows as well, and every plane shares slice,
-	zoom and pan with the same plane of the other datasets. "Datasets as columns" turns the
+	The windows of a dataset share the slice position, the crosshair, the level/window and
+	the colormap. Aligned datasets share the slice position and the crosshair across the rows
+	as well, in Global, and every plane shares zoom and pan with the same plane of the other
+	datasets. "Datasets as columns" turns the
 	rows into columns.
 
 	<b>One view per dataset.</b> Two to sixteen datasets, one window each, in a grid shaped
-	to the display. Aligned datasets share slice, zoom, pan and the crosshair; every window
+	to the display. Aligned datasets share zoom and pan, and the slice position and the
+	crosshair in Global; every window
 	keeps its image's own level/window. The view is axial, sagittal, coronal, or 3D when
 	every dataset has a multi-label segmentation or a surface - the 3D windows then turn and zoom
 	together. When every dataset has an acquisition date, the earliest comes first.
@@ -177,15 +182,16 @@
 	<b>Shared base, varying segmentation.</b> One image and up to four segmentations (here
 	also masks, surfaces or point sets): one axial window per segmentation, showing the
 	image with that segmentation, optionally a last window with all of them, and a row of
-	3D windows under them when one is a multi-label segmentation or a surface. All windows share the
-	crosshair, slice, zoom and pan, and the image's level/window and colormap. The image is
+	3D windows under them when one is a multi-label segmentation or a surface. All 2D windows share the
+	slice position and the crosshair in Global, zoom and pan, and the image's level/window and colormap. The image is
 	the selected one, or the one the selected segmentations derive from; the segmentations
 	are the selected ones, or those of the image. Images are not taken as segmentations:
 	to see a map such as ADC or PET on top of an image, use the fusion pair.
 
 	<b>Fusion pair.</b> An anatomy and a fused image, typically CT and PET: an axial and a
-	coronal row with the anatomy, the fused image and the fusion of both, all on one
-	crosshair, and a maximum intensity projection (MIP) of the fused image. "Swap roles"
+	coronal row with the anatomy, the fused image and the fusion of both, all on one slice
+	position and crosshair in Global, and a maximum intensity projection (MIP) of the fused
+	image. "Swap roles"
 	exchanges the two images. With the Modality tag, the CT is the anatomy and the PT the
 	fused image, and a fused image that is not a PT gets hot iron and no MIP window. With
 	the PET colour colormap, the fused column shows the PET in inverted gray. Both images
@@ -345,9 +351,14 @@
 	The first card is always <b>Global</b>, the reserved group whose windows follow the
 	application's value instead of a value of their own. Its bar is drawn in the text
 	colour of the Workbench style, and a lock marked "reserved" stands where the "..." button
-	would be: it cannot be renamed, recolored or deleted. For now it holds every window on
-	Time - its strip shows Time lit and every other axis struck through - and windows can
-	neither be added to nor removed from it, by drag and drop or by any menu.
+	would be: it cannot be renamed, recolored or deleted. It holds every window on Time, and
+	on Slice and Crosshair every window that is in no named group there: there it is the
+	application's position, shared with the Standard Display, the Image Navigator and other
+	MxN displays. A new window starts in it, and a window that leaves a named slice or
+	crosshair group returns to it. Its strip shows these three axes and strikes the others
+	through. Windows can neither be added to nor removed from it on the card, by drag and
+	drop or by any menu; to take a window out of Global on Slice or Crosshair, put it into
+	a named group, or unlink it in the <b>Advanced</b> matrix.
 
 \section org_mitk_views_mxnlayouteditor_Advanced The advanced matrix
 	The <b>Advanced</b> tab is the power-user face: every window as a row, every
@@ -358,7 +369,7 @@
 	dimension. The data-selection column is never empty, because a window's selection
 	always belongs to some group. The Time column holds a locked "Global" chip for every
 	window: every window follows the application's time, so those chips cannot be selected
-	or edited. A column widens to keep its chips whole, so names are only ever shortened
+	or edited. A "Global" chip on Slice or Crosshair is edited like any other. A column widens to keep its chips whole, so names are only ever shortened
 	by a width you set yourself - widen the view rather than read an abbreviation.
 
 	A dashed "n/a" cell is a dimension that has no meaning for the window: a 3D view
@@ -399,7 +410,7 @@
 			quick edit, and <i>Del</i> or the <b>Clear</b> button beside the list unlinks
 			the selection.
 		<li> <b>Offset</b> appears for a selection that sits wholly on slice, zoom or pan
-			and whose cells are all linked - an offset is relative to the group's reference,
+			and whose cells are all linked - an offset is relative to the group's value,
 			so an unlinked cell has nothing for it to be relative to. This is how a
 			detail view is kept twice as zoomed, or a window parked a fixed distance
 			from its group. Where the selected cells carry different offsets the editor
@@ -410,7 +421,7 @@
 			showing slices -1 / 0 / +1 in one step. The offsets it would write are
 			previewed beside it, so the effect reads against that window list before it
 			is applied. It needs a selection wholly in one group: offsets in different
-			groups are measured from different references, so a series spread across them
+			groups are measured from different values, so a series spread across them
 			would mean nothing. Slice only, for the same reason in a different form -
 			zoom composes multiplicatively rather than by steps, and a pan ramp has no
 			unambiguous direction in two dimensions.

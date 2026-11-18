@@ -2227,7 +2227,7 @@
             }
           },
           "500": { "$ref": "#/components/responses/InternalError" },
-          "503": { "$ref": "#/components/responses/EditorOrBridgeUnavailable" },
+          "503": { "$ref": "#/components/responses/RenderWindowNotAvailable" },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -2269,7 +2269,7 @@
           "204": { "description": "Crosshair position updated" },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "500": { "$ref": "#/components/responses/InternalError" },
-          "503": { "$ref": "#/components/responses/EditorOrBridgeUnavailable" },
+          "503": { "$ref": "#/components/responses/RenderWindowNotAvailable" },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -2586,7 +2586,7 @@
       "put": {
         "tags": ["Rendering"],
         "summary": "Set selected slice of a StdMultiWidget 2D window",
-        "description": "Accepts only `{\"step\": N}`. To move by world coordinates, use PUT /rendering/selected-position (StdMulti slices are coupled). Sending a `position` field returns 400 with a hint. Not applicable to the 3D window (returns 404 UNSUPPORTED_OPERATION). `step` is not range-checked -- out-of-range values are clamped/snapped by MITK.",
+        "description": "Accepts only `{\"step\": N}`. To move by world coordinates, use PUT /rendering/selected-position (StdMulti slices are coupled). The step moves the global slice position along that window's normal, so every window that follows the global position moves too. Sending a `position` field returns 400 with a hint. Not applicable to the 3D window (returns 404 UNSUPPORTED_OPERATION). `step` is not range-checked -- out-of-range values are clamped/snapped by MITK.",
         "operationId": "putRenderingStdmultiSelectedSlice",
         "parameters": [
           { "$ref": "#/components/parameters/StdMultiWindowId" }
@@ -3203,7 +3203,7 @@
       "put": {
         "tags": ["Rendering"],
         "summary": "Step the cell's slice navigator to a target index",
-        "description": "Body: `{\"step\": N}` only. World-anchor moves on a single MxN cell live at the per-cell selected-position resource (`PUT .../selected-position`); global anchor moves at `PUT /rendering/selected-position`. Sending `position` here returns 400 with a hint pointing to both primitives. No range checking -- out-of-range step values are clamped/snapped by the navigator (D15).",
+        "description": "Body: `{\"step\": N}` only. The step is a slice step of that window: its slice group follows, as on a scroll. World-position moves on a single MxN cell live at the per-cell selected-position resource (`PUT .../selected-position`); global ones at `PUT /rendering/selected-position`. Sending `position` here returns 400 with a hint pointing to both primitives. No range checking -- out-of-range step values are clamped/snapped by the navigator (D15).",
         "operationId": "putRenderingMxnSelectedSlice",
         "parameters": [
           { "$ref": "#/components/parameters/MxNWindowName" }
@@ -3245,7 +3245,7 @@
       "get": {
         "tags": ["Rendering"],
         "summary": "Get the per-cell 3D world anchor of an MxN cell",
-        "description": "Returns the cell's selected position (3D world anchor) plus scene bounds. Same shape as `GET /rendering/selected-position` but per-cell-scoped -- distinct resource from the global one (D8). An unsynced MxN cell may legitimately have a different anchor than the global one. `bounds.min_position` / `bounds.max_position` are `null` when no geometry is loaded.",
+        "description": "Returns the cursor of the cell's crosshair group (the point the user picked there) plus scene bounds. Same shape as `GET /rendering/selected-position` but per-cell-scoped: for a window linked to the reserved group `global` on crosshair both report the global cursor; a window in a named crosshair group, or in none, may hold a different one. `bounds.min_position` / `bounds.max_position` are `null` when no geometry is loaded.",
         "operationId": "getRenderingMxnSelectedPosition",
         "parameters": [
           { "$ref": "#/components/parameters/MxNWindowName" }
@@ -3294,7 +3294,7 @@
       "put": {
         "tags": ["Rendering"],
         "summary": "Set the per-cell 3D world anchor of an MxN cell",
-        "description": "Sets the cell's selected position. Distinct from the global `/rendering/selected-position` resource: this targets a single cell's anchor via `QmitkAbstractMultiWidget::SetSelectedPosition(point, widgetName)`. Whether the change visibly propagates to other cells (or to the global anchor) depends on the workbench's interactive coupling toolbar state -- that state is intentionally not exposed via REST. Clients that need a deterministic per-cell observation read each cell's `selected-position` after their PUT. No range checking -- out-of-range values are clamped/snapped by MITK (D15).",
+        "description": "Moves the cell as a click at the given point would: the cursor of its crosshair group goes to the point, and the cut point of its slice group moves so that the cell shows the point, its offset kept; the other windows of both groups follow. When a group is the reserved `global`, the global position (`/rendering/selected-position`) moves, and with it the StdMultiWidget and every window that follows it, in every editor. A 3D cell moves only the cursor of its crosshair group. No range checking: a window whose stack does not reach the point shows its edge slice instead, and its group keeps the point.",
         "operationId": "putRenderingMxnSelectedPosition",
         "parameters": [
           { "$ref": "#/components/parameters/MxNWindowName" }

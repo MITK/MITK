@@ -123,9 +123,9 @@ struct MITK_GUI_COMMON_PLUGIN IRenderWindowPart {
     *
    * @param geometry      The geometry to be used to initialize / update a
     *                     render window's time and slice navigation controller.
-   * @param resetCamera   If true, the camera and crosshair will be reset to the default view (centered, no zoom).
-   *                      If false, the current crosshair position and the camera zoom will be stored and reset
-   *                      after the reference geometry has been updated.
+   * @param resetCamera   If true, the views are fitted to the geometry: the slice position moves to its centre
+   *                      and the cameras show all of it. If false, the slice position, zoom and pan are kept
+   *                      and shown on the new geometry. The cursor (the selected position) is kept either way.
    */
   virtual void InitializeViews(const mitk::TimeGeometry* geometry, bool resetCamera) = 0;
 

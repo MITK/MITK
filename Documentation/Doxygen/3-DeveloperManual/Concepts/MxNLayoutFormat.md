@@ -232,14 +232,21 @@ the `time` key:
 
 | Key | What the group shares | Offset |
 | --- | --- | --- |
-| `slice` | the slice position | integer, in displayed slices |
-| `zoom` | the zoom factor | number > 0, a multiplicative factor |
-| `pan` | the in-plane position | `[x, y]`, in world mm along the window's own plane axes |
-| `crosshair` | the selected world position | none |
+| `slice` | the cut point: a world point; each member shows the slice of its own orientation through it | integer, in displayed slices |
+| `zoom` | the visible height | number > 0, a multiplicative factor |
+| `pan` | the camera position on the plane | `[x, y]`, in world mm along the window's own plane axes |
+| `crosshair` | the cursor: a world point, which moves no slice | none |
 | `orientation` | the view direction | none |
 | `windowing` | level/window | none |
 | `lut` | the colormap | none |
 | `time` | the application's time; only the reserved group `global` | none |
+
+A slice group of orthogonal windows is plain MPR: scrolling the axial member
+moves the cut point along the axial normal, which the sagittal and coronal
+members contain, so they stay. A click in a window sets the cursor of its
+crosshair group and the cut point of its slice group, so that the window
+shows the clicked point; no other group moves. A slice step drags the cursor
+along when it lay in the slice of a member that moved.
 
 Every key accepts the bare group name. `slice`, `zoom` and `pan` also
 accept an object form carrying an offset:
@@ -301,13 +308,22 @@ joining window, which keeps its own value until the group's next change.
 ## The reserved group `global`
 
 `global` names the group whose members follow the application's value
-instead of a value of their own - on `time`, the application's time point.
+instead of a value of their own - on `time`, the application's time point; on
+`slice` and `crosshair`, the application's global position: a cut point and a
+cursor shared with the StdMultiWidget, the windows of every other editor, the
+Image Navigator and REST's `/rendering/selected-position`. The views that read
+the selected position (Pixel Value and others) follow it too.
 
 - It always exists and takes no entry in `groups`; a `groups` key `global` is
   rejected.
-- A link may target it only under a key that accepts it. Today that is
-  `time` alone; every other key that targets `global` is rejected. The keys
-  that accept it may grow without a format change.
+- A link may target it only under a key that accepts it: `time`, `slice`
+  (with an `offset` too) and `crosshair`. Every other key that targets
+  `global` is rejected. The keys that accept it may grow without a format
+  change.
+- A window joining `global` never moves the global position: it shows it, on
+  its edge slice if its stack does not reach it.
+- Every window starts in `global` on `slice` and `crosshair`; a window
+  without the key in a document is independent on it.
 - It is never a user group: the id is reserved in every spelling (`Global`,
   `GLOBAL`, ...), in `"2.0"` documents as well.
 - Its display name is "Global". Its colour is the light gray `#f1f1f1` (the
@@ -357,11 +373,11 @@ extent there (`zoom`) and its direction with view-up (`orientation`):
 
 - `pan` is relative for 3D windows: a pan gesture moves every member by the
   same world vector (a 2D member by its part in the window's plane), but a
-  3D window never takes or defines a group's pan reference, so joining a
-  pan group moves no 3D camera. An absolute reference
-  would pull the 3D view onto a 2D slice plane.
+  3D window never takes or defines a pan group's value, so joining a pan
+  group moves no 3D camera. An absolute value would pull the 3D view onto a
+  2D slice plane.
 - `zoom` compares the visible half-height at the camera's focal point (a
-  2D window's view height): a 3D window converges to its zoom group and
+  2D window's view height): a 3D window shows its zoom group's value and
   carries zoom offsets like a 2D window.
 - `orientation` with a standard direction locks the rotation of the 3D
   members. All members of an orientation group whose direction is `"free"`
@@ -369,9 +385,10 @@ extent there (`zoom`) and its direction with view-up (`orientation`):
 
 A link on a dimension that is not applicable is kept, written back and shown
 as not applicable, but it has no effect: the window neither follows the
-group, nor drives it, nor defines its reference when the group converges.
-Switching the window back to 2D makes the link take effect again, and the
-window converges to its groups like a window that just joined them.
+group, nor drives it, nor gives it its value. Switching the window back to 2D
+makes the link take effect again, and the window shows its groups' values
+like a window that just joined them; alone in its slice group, it shows the
+slice through its cursor.
 
 The loader rejects what a layout cannot honour:
 

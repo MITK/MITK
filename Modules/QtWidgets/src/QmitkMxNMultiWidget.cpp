@@ -15,6 +15,7 @@ found in the LICENSE file.
 // mitk core
 #include <mitkBaseRenderer.h>
 #include <mitkCameraController.h>
+#include <mitkCrosshairDisplay.h>
 #include <mitkDisplayActionEventFunctions.h>
 #include <mitkDisplayActionEventHandlerSynchronized.h>
 #include <mitkDisplayActionEvents.h>
@@ -6556,6 +6557,18 @@ QmitkMxNMultiWidget::BuildBarcodeSlots(const QString& windowId) const
     axisSlots.append(slot);
   }
 
+  for (const auto& [axis, reason] : this->GetOutOfRange(windowId))
+  {
+    const int index = QmitkMxNSyncAxisToSlot(axis);
+    if (index >= axisSlots.size())
+    {
+      continue;
+    }
+    auto& slot = axisSlots[index];
+    slot.warning = reason;
+    slot.tooltip += QStringLiteral("\n") + reason;
+  }
+
   return axisSlots;
 }
 
@@ -7173,6 +7186,7 @@ void QmitkMxNMultiWidget::ProjectNavigation()
       controller->GetStepper()->SetPos(projection.stepperPosition);
     }
   }
+  emit GroupValuesProjected();
 }
 
 std::vector<QString> QmitkMxNMultiWidget::SliceGroupMembers(const QString& windowId) const
@@ -8046,6 +8060,7 @@ void QmitkMxNMultiWidget::ProjectCameras()
       mitk::RenderingManager::GetInstance()->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
     }
   }
+  emit GroupValuesProjected();
 }
 
 void QmitkMxNMultiWidget::TakeFittedCameraValues(const std::vector<QString>& windowIds)
@@ -8213,4 +8228,67 @@ std::optional<QmitkMxNMultiWidget::CameraProjection> QmitkMxNMultiWidget::GetCam
     }
   }
   return projection;
+}
+
+std::vector<QmitkMxNMultiWidget::OutOfRange> QmitkMxNMultiWidget::GetOutOfRange(const QString& windowId) const
+{
+  std::vector<OutOfRange> outOfRange;
+  const auto widget = this->GetRenderWindowWidget(windowId);
+  if (nullptr == widget)
+  {
+    return outOfRange;
+  }
+  auto* renderer = RendererOf(widget.get());
+
+  const auto camera = this->GetCameraProjection(windowId);
+  if (camera.has_value() && camera->panLimited
+      && camera->panMissMm > 0.5 * renderer->GetScaleFactorMMPerDisplayUnit())
+  {
+    outOfRange.push_back({ QmitkMxNSyncAxis::Pan,
+                           tr("Pan limited: %1 mm from its group's position").arg(camera->panMissMm, 0, 'f', 1) });
+  }
+  if (camera.has_value() && camera->zoomLimited
+      && camera->shownHalfHeight < camera->requestedHalfHeight * 0.995)
+  {
+    outOfRange.push_back({ QmitkMxNSyncAxis::Zoom,
+                           tr("Zoom limited: shows %1 mm of the %2 mm its group asks for")
+                             .arg(2.0 * camera->shownHalfHeight, 0, 'f', 0)
+                             .arg(2.0 * camera->requestedHalfHeight, 0, 'f', 0) });
+  }
+
+  if (const auto slice = this->GetSliceProjection(windowId); slice.has_value() && slice->parked)
+  {
+    const auto distance = QString::number(slice->distanceMm, 'f', 1);
+    outOfRange.push_back({ QmitkMxNSyncAxis::Slice,
+                           slice->pastLastSlice ? tr("Slice %1 mm past the last slice").arg(distance)
+                                                : tr("Slice %1 mm before the first slice").arg(distance) });
+  }
+
+  if (this->IsDimensionApplicable(windowId, QmitkMxNSyncDimension::Crosshair))
+  {
+    try
+    {
+      // Switched off, the crosshair is meant to be gone: nothing to warn about.
+      if (widget->GetCrosshairVisibility()
+          && mitk::CrosshairDisplay::IsOutsideView(widget->GetCrosshairPosition(), renderer, m_CrosshairGap))
+      {
+        outOfRange.push_back({ QmitkMxNSyncAxis::Crosshair, tr("Crosshair outside the view") });
+      }
+    }
+    catch (const mitk::Exception&)
+    {
+      // A cell whose crosshair is not set up yet draws none.
+    }
+  }
+  return outOfRange;
+}
+
+void QmitkMxNMultiWidget::RefreshOutOfRangeIndicators(const QString& windowId)
+{
+  const auto widget = this->GetRenderWindowWidget(windowId);
+  if (nullptr == widget || nullptr == widget->GetUtilityWidget())
+  {
+    return;
+  }
+  widget->GetUtilityWidget()->SetSyncBarcodeSlots(this->BuildBarcodeSlots(windowId));
 }

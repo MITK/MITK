@@ -243,3 +243,25 @@ QPixmap QmitkMxNRenderAxisGlyphSticker(QmitkMxNSyncAxis axis, const QColor& colo
   QPixmapCache::insert(key, pixmap);
   return pixmap;
 }
+
+QColor QmitkMxNWarningColor()
+{
+  return QColor(0xFF, 0x3B, 0x30);
+}
+
+QRectF QmitkMxNWarningBadgeRect(const QRectF& glyph, qreal restingBox)
+{
+  const qreal diameter = std::max<qreal>(5.0, std::round(0.3 * restingBox));
+  return QRectF(glyph.right() - diameter, glyph.top(), diameter, diameter);
+}
+
+void QmitkMxNPaintWarningBadge(QPainter& painter, const QRectF& badge)
+{
+  painter.save();
+  painter.setRenderHint(QPainter::Antialiasing, true);
+  // A dark ring keeps the disc apart from a light glyph or hue under it.
+  painter.setPen(QPen(QColor(0x0b, 0x0d, 0x0f), 1.0));
+  painter.setBrush(QmitkMxNWarningColor());
+  painter.drawEllipse(badge.adjusted(0.5, 0.5, -0.5, -0.5));
+  painter.restore();
+}

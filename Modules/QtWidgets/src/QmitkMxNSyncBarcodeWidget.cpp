@@ -330,6 +330,12 @@ void QmitkMxNSyncBarcodeWidget::PaintInto(QPainter& painter, const QRect& target
         painter.drawPath(corner);
         painter.setBrush(Qt::NoBrush);
       }
+
+      if (!s.warning.isEmpty() && s.applicable)
+      {
+        painter.setOpacity(slotFade);
+        QmitkMxNPaintWarningBadge(painter, QmitkMxNWarningBadgeRect(QRectF(boxRect), layout.box));
+      }
       painter.setOpacity(1.0);
     }
     painter.setRenderHint(QPainter::Antialiasing, hadAntialiasing);

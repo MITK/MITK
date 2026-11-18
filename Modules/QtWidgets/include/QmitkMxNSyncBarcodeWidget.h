@@ -101,6 +101,12 @@ public:
     // strip keeps the slot, so the axes sit at the same place in every window.
     // A kept link's hue stays in 'color' and shows again once the axis applies.
     bool applicable = true;
+
+    // Why the window cannot show its group's value on this axis; empty while it
+    // can. Marked by a badge at the box's upper-right corner in glyph mode; the
+    // collapsed color slots have no room for it, so there only the tooltip,
+    // which the owner extends by the reason, tells.
+    QString warning;
   };
 
   /**

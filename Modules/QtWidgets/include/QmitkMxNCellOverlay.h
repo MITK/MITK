@@ -15,6 +15,7 @@ found in the LICENSE file.
 
 #include <MitkQtWidgetsExports.h>
 
+#include <QmitkMxNSliceAxis.h>
 #include <QmitkMxNSyncDimension.h>
 #include <QmitkOverlayWidget.h>
 #include <QmitkRenderWindowProximity.h>
@@ -33,6 +34,7 @@ found in the LICENSE file.
 #include <QRect>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 
 #include <array>
 #include <optional>
@@ -74,6 +76,13 @@ class vtkRenderWindow;
  *   - The bottom hairline carries the slice-position tick (a solid bar); for
  *     time-resolved data the time-step position rides the same hairline as a
  *     distinct triangle marker.
+ *
+ * A value of the cell's groups that the cell cannot show is marked in the
+ * warning red (QmitkMxNWarningColor): every such axis stands as a red glyph in
+ * the warning stack above the navigator band, with its reason once the frame
+ * reveals. A parked slice, where the image itself is not at the group's
+ * position, adds a light veil, a chip under the title, and a red slice number,
+ * navigator knob and hairline tick; a limited zoom or pan only the glyph.
  *
  * A 3D cell has no slice and no image plane: line 1 reads `3D | <name>`,
  * line 2 shows the time alone, the colorbar and the `W/L` readout are
@@ -373,6 +382,33 @@ public:
    *         Exposed for verification. */
   bool ShowsHairline() const;
 
+  /**
+  * \brief The chip under the title that says the image is not at its slice
+  *        group's position: the cell is parked on an edge slice. A light
+  *        veil over the image goes with it, and the slice number, the
+  *        navigator knob and the hairline tick turn red. Invalid while the
+  *        cell is not parked and in clean view. Exposed for verification.
+  */
+  QRect OutOfRangeChipRect() const;
+
+  /**
+  * \brief The warning stack at the lower left, above the navigator band: one
+  *        red axis glyph per axis on which the cell cannot show its group's
+  *        value (see QmitkMxNMultiWidget::GetOutOfRange), in slot order, each
+  *        followed by its reason while the frame is revealed. It does not move
+  *        when the navigator reveals, and takes no input. Invalid without a
+  *        warning and in clean view. Exposed for verification.
+  */
+  QRect WarningStackRect() const;
+
+  /**
+  * \brief The warning badge of a plate glyph: in the upper-right corner of the
+  *        drawn glyph, sized for the resting 'glyphBox' (see
+  *        QmitkMxNWarningBadgeRect), pinned to the drawn corner like the
+  *        offset's ribbon. Static so it is testable without a realized overlay.
+  */
+  static QRect PeekBadgeRect(const QRect& glyph, int glyphBox);
+
   /** \brief Whether the furniture is laid out for a 3D cell, as of the last
    *         value refresh. Exposed for verification. */
   bool IsThreeD() const;
@@ -625,6 +661,16 @@ private:
   /** \brief Show the plane label's tooltip when 'position' is on it and it has one. */
   bool ShowPlaneLabelToolTip(const QPoint& position, const QPoint& globalPosition);
 
+  /** \brief Show the tooltip of the plate glyph at 'position', the one its
+   *         strip slot carries, out-of-range reason included. */
+  bool ShowPlateGlyphToolTip(const QPoint& position, const QPoint& globalPosition);
+
+  /** \brief The two lines of the parked-slice chip. */
+  QStringList OutOfRangeChipLines() const;
+
+  /** \brief Paint the warning stack (see WarningStackRect). */
+  void PaintWarningStack(QPainter& painter);
+
   /**
   * \brief Arrange-mode input on the plate, from wherever it arrives: the render
   *        window's event filter while the overlay is mouse-transparent, the
@@ -755,6 +801,11 @@ private:
   // The cell renders 3D: no slice, no level/window, no colormap to show,
   // although the slice navigation controller of a 3D cell still has steps.
   bool m_ThreeD = false;
+
+  // What the cell cannot show of its groups' values, as of the last value
+  // refresh: the axes with their reasons, and the parked slice, if any.
+  std::vector<std::pair<QmitkMxNSyncAxis, QString>> m_OutOfRange;
+  std::optional<QmitkMxNSliceProjection> m_ParkedSlice;
 
   bool m_NavigatorExpanded = false;
   int m_NavDragRow = -1;                    // index into NavigatorRows() while dragging

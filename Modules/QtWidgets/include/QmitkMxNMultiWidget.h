@@ -352,6 +352,32 @@ public:
    */
   std::optional<CameraProjection> GetCameraProjection(const QString& windowId) const;
 
+  /** \brief An axis on which a cell cannot show its group's value, and why. */
+  struct OutOfRange
+  {
+    QmitkMxNSyncAxis axis = QmitkMxNSyncAxis::Slice;
+    /** \brief What is off and by how much, e.g. "Slice 12.5 mm past the last slice". */
+    QString reason;
+
+    bool operator==(const OutOfRange&) const = default;
+  };
+
+  /**
+   * \brief The axes on which the cell cannot show its group's value, in slot order: a parked
+   *        slice, a zoom or pan its camera cannot reach (by more than it shows: half a display
+   *        pixel of pan, half a percent of zoom), and a crosshair that is drawn, but nothing of
+   *        it in the view (see mitk::CrosshairDisplay::IsOutsideView). A crosshair switched off
+   *        for the cell warns of nothing. Empty for an unknown window.
+   */
+  std::vector<OutOfRange> GetOutOfRange(const QString& windowId) const;
+
+  /**
+   * \brief Rebuild the barcode slots of 'windowId', so its badges and tooltips follow
+   *        GetOutOfRange. The cell's overlay calls it when they change. A no-op for an unknown
+   *        window.
+   */
+  void RefreshOutOfRangeIndicators(const QString& windowId);
+
   void SetCrosshairVisibility(bool visible) override;
   bool GetCrosshairVisibility() const override;
   void SetCrosshairGap(unsigned int gapSize) override;
@@ -1601,6 +1627,13 @@ Q_SIGNALS:
   *        plates) re-reads the engine state.
   */
   void SyncLinksChanged();
+
+  /**
+  * \brief The cells were moved to show their groups' values. A cell that could
+  *        not follow does not move, so this is the moment its GetOutOfRange may
+  *        have changed although it did not render.
+  */
+  void GroupValuesProjected();
 
   /**
   * \brief The view direction of a cell (see GetViewDirection) changed.

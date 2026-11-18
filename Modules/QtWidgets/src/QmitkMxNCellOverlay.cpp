@@ -108,6 +108,19 @@ namespace
   const QColor IdleText(255, 255, 255, 140);    // 55 % white
   const QColor ActiveText(255, 255, 255, 216);  // 85 % white
 
+  // Out of range: a parked image is veiled and named by a chip under the title;
+  // every axis the cell cannot show stands in the warning stack.
+  const QColor OutOfRangeVeil(255, 255, 255, 36);
+  const QColor ChipFill(7, 9, 11, 190);
+  constexpr int ChipPadX = 8;
+  constexpr int ChipPadY = 4;
+  constexpr int ChipGap = 6;              // below the strip the title sits on
+  constexpr int ChipRadius = 5;
+  constexpr int WarningStackGap = 4;      // above the navigator band
+  constexpr int WarningRowGap = 2;
+  constexpr int WarningTextGap = 4;       // a glyph to its reason
+  constexpr int ChevronLength = 5;        // the parked knob's pointer out of its track
+
   // ---- Sync peek plate ----
   constexpr int PeekGlyphGap = 8;         // between two glyph boxes of the grid
   constexpr int PeekPlatePadX = 12;
@@ -353,6 +366,12 @@ QmitkMxNCellOverlay::QmitkMxNCellOverlay(QmitkRenderWindowWidget* cell,
     this->UpdateInteractivity();
     this->update();
   });
+
+  // A member that cannot follow its group does not move, so it does not render
+  // either; its out-of-range state changes all the same.
+  connect(m_Editor, &QmitkMxNMultiWidget::GroupValuesProjected, this, &QmitkMxNCellOverlay::ScheduleValueRefresh);
+  connect(m_Editor, &QmitkMxNMultiWidget::CrosshairVisibilityChanged, this,
+          &QmitkMxNCellOverlay::ScheduleValueRefresh);
 
   // A layout load names the cell only after this overlay exists, and a rename
   // changes the name later; the title and its share of the mask follow.
@@ -1039,6 +1058,150 @@ bool QmitkMxNCellOverlay::ShowsHairline() const
   return m_SliceSteps > 0 || (m_ThreeD && m_TimeSteps > 1);
 }
 
+QStringList QmitkMxNCellOverlay::OutOfRangeChipLines() const
+{
+  if (!m_ParkedSlice.has_value())
+  {
+    return {};
+  }
+  const auto distance = QString::number(m_ParkedSlice->distanceMm, 'f', 1);
+  if (m_ParkedSlice->pastLastSlice)
+  {
+    return { tr("Outside this image: %1 mm past the last slice").arg(distance),
+             tr("Showing the last slice instead") };
+  }
+  return { tr("Outside this image: %1 mm before the first slice").arg(distance),
+           tr("Showing the first slice instead") };
+}
+
+QRect QmitkMxNCellOverlay::OutOfRangeChipRect() const
+{
+  const QRect area = this->RenderWindowRect();
+  if (!m_ParkedSlice.has_value() || m_CleanView || !area.isValid())
+  {
+    return QRect();
+  }
+  const QFontMetrics metrics(ReadoutFont(this->font()));
+  int textWidth = 0;
+  for (const auto& line : this->OutOfRangeChipLines())
+  {
+    textWidth = std::max(textWidth, metrics.horizontalAdvance(line));
+  }
+  const int width = std::min(textWidth + 2 * ChipPadX, area.width() - 2 * ReadoutMargin);
+  if (width <= 2 * ChipPadX)
+  {
+    return QRect();
+  }
+  // Below the strip the title sits on, so it stays clear of the strip when that reveals.
+  const auto* strip = m_Cell->GetUtilityWidget();
+  const int stripBottom = m_Cell->contentsRect().top() + (nullptr != strip ? strip->sizeHint().height() : TopStripHeight);
+  const int top = std::max(area.top(), stripBottom) + ChipGap;
+  return QRect(area.left() + (area.width() - width) / 2, top, width, 2 * metrics.height() + 2 * ChipPadY);
+}
+
+QRect QmitkMxNCellOverlay::WarningStackRect() const
+{
+  const QRect area = this->RenderWindowRect();
+  if (m_OutOfRange.empty() || m_CleanView || !area.isValid())
+  {
+    return QRect();
+  }
+  const QFontMetrics metrics(ReadoutFont(this->font()));
+  const int glyph = metrics.height() + 2;
+  const int rows = static_cast<int>(m_OutOfRange.size());
+  const int height = rows * glyph + (rows - 1) * WarningRowGap;
+
+  // Anchored to the band whether it shows or not, so the stack stays put while the navigator
+  // reveals; without a band, where the band would start.
+  int bottom = 0;
+  if (const QRect band = this->NavigatorBandRect(); band.isValid())
+  {
+    bottom = band.top() - WarningStackGap;
+  }
+  else
+  {
+    const int readoutLineHeight = metrics.height() + 4;
+    bottom = area.bottom() - (ReadoutMargin + 2 * readoutLineHeight + LineGap) - NavRowGap;
+  }
+
+  const int left = area.left() + ReadoutMargin;
+  int width = glyph;
+  if (m_RevealProgress > 0.0)
+  {
+    int textWidth = 0;
+    for (const auto& [axis, reason] : m_OutOfRange)
+    {
+      textWidth = std::max(textWidth, metrics.horizontalAdvance(reason));
+    }
+    width += WarningTextGap + textWidth;
+  }
+  width = std::min(width, area.right() - ReadoutMargin - left + 1);
+  return QRect(left, bottom - height + 1, width, height);
+}
+
+void QmitkMxNCellOverlay::PaintWarningStack(QPainter& painter)
+{
+  const QRect stack = this->WarningStackRect();
+  if (!stack.isValid())
+  {
+    return;
+  }
+  const QFont font = ReadoutFont(this->font());
+  const QFontMetrics metrics(font);
+  const int glyph = metrics.height() + 2;
+  const qreal dpr = nullptr != painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+
+  painter.save();
+  painter.setFont(font);
+  int top = stack.top();
+  for (const auto& [axis, reason] : m_OutOfRange)
+  {
+    const QPixmap pixmap = QmitkMxNRenderAxisGlyph(axis, QmitkMxNWarningColor(), qRound(glyph * dpr), dpr);
+    if (!pixmap.isNull())
+    {
+      painter.drawPixmap(QPoint(stack.left(), top), pixmap);
+    }
+    const int textLeft = stack.left() + glyph + WarningTextGap;
+    if (m_RevealProgress > 0.0 && textLeft < stack.right())
+    {
+      const QRect text(textLeft, top, stack.right() - textLeft + 1, glyph);
+      painter.setPen(Faded(QmitkMxNWarningColor(), m_RevealProgress));
+      painter.drawText(text, Qt::AlignLeft | Qt::AlignVCenter, metrics.elidedText(reason, Qt::ElideRight, text.width()));
+    }
+    top += glyph + WarningRowGap;
+  }
+  painter.restore();
+}
+
+QRect QmitkMxNCellOverlay::PeekBadgeRect(const QRect& glyph, int glyphBox)
+{
+  // Pinned to the drawn corner, as the ribbon is: an enlarged glyph's artwork reaches out less
+  // far than its box.
+  const int pull = qRound(PeekGlyphArtInset * (glyph.width() - glyphBox));
+  return QmitkMxNWarningBadgeRect(QRectF(glyph.adjusted(0, pull, -pull, 0)), glyphBox).toAlignedRect();
+}
+
+bool QmitkMxNCellOverlay::ShowPlateGlyphToolTip(const QPoint& position, const QPoint& globalPosition)
+{
+  if (!this->SyncPeekPlateRect().contains(position))
+  {
+    return false;
+  }
+  const int slot = this->PlateGlyphAt(position);
+  const auto* utilityWidget = m_Cell->GetUtilityWidget();
+  if (slot < 0 || nullptr == utilityWidget)
+  {
+    return false;
+  }
+  const auto axisSlots = utilityWidget->GetSyncBarcodeSlots();
+  if (slot >= axisSlots.size() || axisSlots[slot].tooltip.isEmpty())
+  {
+    return false;
+  }
+  QToolTip::showText(globalPosition, axisSlots[slot].tooltip, this);
+  return true;
+}
+
 bool QmitkMxNCellOverlay::IsThreeD() const
 {
   return m_ThreeD;
@@ -1496,6 +1659,12 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
   QPainter painter(this);
   const QFont readoutFont = ReadoutFont(this->font());
 
+  // A parked image is not at its group's position; the veil says so before any number is read.
+  if (m_ParkedSlice.has_value())
+  {
+    painter.fillRect(area, OutOfRangeVeil);
+  }
+
   // Active-cell mark: white corner brackets over the group-hue border (the
   // editor keeps the border in the group's color), so an active grouped cell
   // shows both its group and its focus. Always on for the active cell; not
@@ -1660,10 +1829,18 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
       painter.setPen(IdleText);
       if (m_SliceSteps > 0)
       {
-        const QString sliceText = QStringLiteral("%1/%2").arg(m_SlicePosition + 1).arg(m_SliceSteps);
-        painter.drawText(QRect(x, line2.top(), metrics.horizontalAdvance(sliceText), line2.height()),
-                         Qt::AlignLeft | Qt::AlignVCenter, sliceText);
-        x += metrics.horizontalAdvance(sliceText) + ReadoutMargin;
+        // A parked cell's number is red: the slice shown is not the group's. The distance is
+        // the chip's and the warning stack's to tell.
+        const QString number = QString::number(m_SlicePosition + 1);
+        const QString steps = QStringLiteral("/%1").arg(m_SliceSteps);
+        painter.setPen(m_ParkedSlice.has_value() ? QmitkMxNWarningColor() : IdleText);
+        painter.drawText(QRect(x, line2.top(), metrics.horizontalAdvance(number), line2.height()),
+                         Qt::AlignLeft | Qt::AlignVCenter, number);
+        x += metrics.horizontalAdvance(number);
+        painter.setPen(IdleText);
+        painter.drawText(QRect(x, line2.top(), metrics.horizontalAdvance(steps), line2.height()),
+                         Qt::AlignLeft | Qt::AlignVCenter, steps);
+        x += metrics.horizontalAdvance(steps) + ReadoutMargin;
       }
 
       // Time rides the same line, prefixed by the Time axis glyph; a 3D cell
@@ -1699,7 +1876,8 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
     {
       const int tickX = area.left()
         + static_cast<int>((static_cast<double>(m_SlicePosition) / (m_SliceSteps - 1)) * (area.width() - 2));
-      painter.fillRect(QRect(tickX, area.bottom() - SliceTickHeight, 2, SliceTickHeight), IdleText);
+      painter.fillRect(QRect(tickX, area.bottom() - SliceTickHeight, 2, SliceTickHeight),
+                       m_ParkedSlice.has_value() ? QmitkMxNWarningColor() : IdleText);
     }
 
     // The time-step position rides the same hairline as a distinct triangle,
@@ -1759,10 +1937,23 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
 
         const int knobX = row.track.left() + qRound(row.normalized * row.track.width());
         const int knobRadius = rowHot ? NavKnobHotRadius : NavKnobRadius;
+        const bool parkedKnob = NavRow::Kind::Slice == row.kind && m_ParkedSlice.has_value();
         painter.setRenderHint(QPainter::Antialiasing, true);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(Faded(ActiveText, rowHot ? m_RevealProgress : baseAlpha));
+        painter.setBrush(parkedKnob ? Faded(QmitkMxNWarningColor(), m_RevealProgress)
+                                    : Faded(ActiveText, rowHot ? m_RevealProgress : baseAlpha));
         painter.drawEllipse(QPoint(knobX, centerY), knobRadius, knobRadius);
+        if (parkedKnob)
+        {
+          // The knob sits at the end of its track; the chevron points to where the group is.
+          // Dragging the knob brings the group back (the slice setter is absolute).
+          const int direction = m_ParkedSlice->pastLastSlice ? 1 : -1;
+          const int base = knobX + direction * (knobRadius + 2);
+          QPolygon chevron;
+          chevron << QPoint(base, centerY - ChevronLength) << QPoint(base + direction * ChevronLength, centerY)
+                  << QPoint(base, centerY + ChevronLength);
+          painter.drawPolygon(chevron);
+        }
         painter.setRenderHint(QPainter::Antialiasing, false);
       }
 
@@ -1797,6 +1988,28 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
       painter.drawText(titleRect, Qt::AlignCenter, title);
     }
   }
+
+  // ---- Out of range: the parked-slice chip under the title, the warning stack ----
+  if (const QRect chip = this->OutOfRangeChipRect(); chip.isValid())
+  {
+    const QStringList lines = this->OutOfRangeChipLines();
+    const QFontMetrics metrics(readoutFont);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(QPen(QmitkMxNWarningColor(), 1));
+    painter.setBrush(ChipFill);
+    painter.drawRoundedRect(QRectF(chip).adjusted(0.5, 0.5, -0.5, -0.5), ChipRadius, ChipRadius);
+    painter.setFont(readoutFont);
+    const QRect text = chip.adjusted(ChipPadX, ChipPadY, -ChipPadX, -ChipPadY);
+    painter.setPen(QmitkMxNWarningColor());
+    painter.drawText(QRect(text.left(), text.top(), text.width(), metrics.height()), Qt::AlignCenter,
+                     metrics.elidedText(lines.value(0), Qt::ElideRight, text.width()));
+    painter.setPen(ActiveText);
+    painter.drawText(QRect(text.left(), text.top() + metrics.height(), text.width(), metrics.height()),
+                     Qt::AlignCenter, metrics.elidedText(lines.value(1), Qt::ElideRight, text.width()));
+    painter.restore();
+  }
+  this->PaintWarningStack(painter);
 
   this->PaintArrangeFrame(painter);
 
@@ -1976,6 +2189,18 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
     painter.drawText(ribbon, Qt::AlignCenter, axisSlot.offsetText);
   };
 
+  // A value the window cannot show is marked at the glyph's upper-right corner, opposite the
+  // offset's ribbon, so both can show at once; the reason is in the glyph's tooltip.
+  const auto paintBadge = [&](int axis)
+  {
+    if (axisSlots[axis].warning.isEmpty() || !axisSlots[axis].applicable)
+    {
+      return;
+    }
+    painter.setOpacity(m_PeekProgress);
+    QmitkMxNPaintWarningBadge(painter, QRectF(PeekBadgeRect(layout.glyphs[axis], m_PeekPaintBox)));
+  };
+
   for (int axis = 0; axis < PeekAxisCount; ++axis)
   {
     if (axis != m_PeekPaintAxis)
@@ -1988,12 +2213,14 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
     if (axis != m_PeekPaintAxis)
     {
       paintRibbon(axis);
+      paintBadge(axis);
     }
   }
   if (m_PeekPaintAxis >= 0)
   {
     paintGlyph(m_PeekPaintAxis);
     paintRibbon(m_PeekPaintAxis);
+    paintBadge(m_PeekPaintAxis);
   }
 
   // One line, elided into the width the grid dictates: measuring text into the
@@ -2919,10 +3146,33 @@ void QmitkMxNCellOverlay::RefreshValues()
     }
   }
 
+  std::vector<std::pair<QmitkMxNSyncAxis, QString>> outOfRange;
+  std::optional<QmitkMxNSliceProjection> parkedSlice;
+  try
+  {
+    const QString windowId = m_Cell->GetWidgetName();
+    for (const auto& entry : m_Editor->GetOutOfRange(windowId))
+    {
+      outOfRange.emplace_back(entry.axis, entry.reason);
+    }
+    if (const auto slice = m_Editor->GetSliceProjection(windowId); slice.has_value() && slice->parked)
+    {
+      parkedSlice = slice;
+    }
+  }
+  catch (const mitk::Exception&)
+  {
+    // The editor does not know the cell yet (a layout load in progress).
+  }
+  // The slice's reason carries the parked distance, so this also covers a parked member that
+  // stays on its edge slice while its group moves on.
+  const bool outOfRangeChanged = outOfRange != m_OutOfRange || parkedSlice.has_value() != m_ParkedSlice.has_value();
+
   const bool changed = threeD != m_ThreeD || node != m_TopNode || hasLevelWindow != m_HasLevelWindow
     || lutMTime != m_LutMTime
     || slicePosition != m_SlicePosition || sliceSteps != m_SliceSteps
     || timePosition != m_TimePosition || timeSteps != m_TimeSteps
+    || outOfRangeChanged
     || (hasLevelWindow
         && (levelWindow.GetLevel() != m_LevelWindow.GetLevel()
             || levelWindow.GetWindow() != m_LevelWindow.GetWindow()));
@@ -2930,6 +3180,14 @@ void QmitkMxNCellOverlay::RefreshValues()
   if (!changed)
   {
     return;
+  }
+
+  m_OutOfRange = std::move(outOfRange);
+  m_ParkedSlice = parkedSlice;
+  if (outOfRangeChanged)
+  {
+    // The strip and the plate read the reasons from the cell's barcode slots.
+    m_Editor->RefreshOutOfRangeIndicators(m_Cell->GetWidgetName());
   }
 
   m_ThreeD = threeD;
@@ -3066,7 +3324,8 @@ bool QmitkMxNCellOverlay::eventFilter(QObject* watched, QEvent* event)
       case QEvent::ToolTip:
       {
         auto* helpEvent = static_cast<QHelpEvent*>(event);
-        if (this->ShowPlateButtonToolTip(helpEvent->pos() + offset, helpEvent->globalPos()))
+        if (this->ShowPlateButtonToolTip(helpEvent->pos() + offset, helpEvent->globalPos())
+            || this->ShowPlateGlyphToolTip(helpEvent->pos() + offset, helpEvent->globalPos()))
         {
           return true;
         }
@@ -3392,6 +3651,7 @@ bool QmitkMxNCellOverlay::event(QEvent* event)
   {
     auto* helpEvent = static_cast<QHelpEvent*>(event);
     if (this->ShowPlateButtonToolTip(helpEvent->pos(), helpEvent->globalPos())
+        || this->ShowPlateGlyphToolTip(helpEvent->pos(), helpEvent->globalPos())
         || this->ShowPlaneLabelToolTip(helpEvent->pos(), helpEvent->globalPos()))
     {
       return true;

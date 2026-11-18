@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include "QmitkTestPopupProbe.h"
 #include "QmitkTestQApplication.h"
 
+#include <QmitkMxNAxisGlyph.h>
 #include <QmitkMxNCellOverlay.h>
 #include <QmitkMxNMultiWidget.h>
 #include <QmitkMxNSyncBarcodeWidget.h>
@@ -39,6 +40,7 @@ found in the LICENSE file.
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QFontMetrics>
+#include <QImage>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPointer>
@@ -98,6 +100,10 @@ class QmitkMxNCellOverlayTestSuite : public mitk::TestFixture
   MITK_TEST(Title_NarrowWindowHidesBothTitles);
   MITK_TEST(Title_RenameRepaintsAndResizes);
   MITK_TEST(LevelWindow_ActsOnTheImageUnderABinaryOverlay);
+  MITK_TEST(OutOfRange_ParkedSlice_MarksTheCell);
+  MITK_TEST(OutOfRange_ZoomLimit_ShowsTheWarningGlyphOnly);
+  MITK_TEST(OutOfRange_CrosshairOutsideTheView_WarnsUnlessSwitchedOff);
+  MITK_TEST(OutOfRange_PlateBadgeAndTooltip);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::DataStorage::Pointer m_DataStorage;
@@ -998,6 +1004,221 @@ public:
                              m_Editor->GetRenderWindowWidget(CellId(0))->GetRenderWindow()->GetVtkRenderWindow())));
     CPPUNIT_ASSERT_MESSAGE("The level/window furniture acts on the image, not on the mask",
                            m_ImageNode.GetPointer() == this->Overlay(0)->LevelWindowNode());
+  }
+
+  // --- Out of range ---------------------------------------------------------
+
+  /** The overlay as painted now, with the rects of its furniture in device pixels. */
+  QImage Painted(std::size_t index) const
+  {
+    QApplication::processEvents();
+    return this->Overlay(index)->grab().toImage();
+  }
+
+  static QRect ToDevice(const QImage& image, const QRect& rect)
+  {
+    const qreal ratio = image.devicePixelRatio();
+    return QRect(qRound(rect.left() * ratio), qRound(rect.top() * ratio), qRound(rect.width() * ratio),
+                 qRound(rect.height() * ratio));
+  }
+
+  /** Pixels in 'rect' (logical) painted in the warning red. The group hues, rose among them,
+   *  stay below its saturation. */
+  static int WarningRedPixels(const QImage& image, const QRect& rect)
+  {
+    int count = 0;
+    const QRect device = ToDevice(image, rect).intersected(image.rect());
+    for (int y = device.top(); y <= device.bottom(); ++y)
+    {
+      for (int x = device.left(); x <= device.right(); ++x)
+      {
+        const QColor color = image.pixelColor(x, y);
+        if (color.alpha() > 128 && color.red() > 200 && color.green() < 90 && color.blue() < 90)
+        {
+          ++count;
+        }
+      }
+    }
+    return count;
+  }
+
+  QRect RenderArea(std::size_t index) const
+  {
+    return m_Editor->GetRenderWindowWidget(CellId(index))->GetRenderWindow()->geometry();
+  }
+
+  QRect HairlineRect(std::size_t index) const
+  {
+    const QRect area = this->RenderArea(index);
+    return QRect(area.left(), area.bottom() - 8, area.width(), 9);
+  }
+
+  QColor CenterPixel(const QImage& image, std::size_t index) const
+  {
+    const QRect device = ToDevice(image, QRect(this->RenderArea(index).center(), QSize(1, 1)));
+    return image.pixelColor(device.topLeft());
+  }
+
+  bool HasOutOfRange(std::size_t index, QmitkMxNSyncAxis axis) const
+  {
+    for (const auto& entry : m_Editor->GetOutOfRange(CellId(index)))
+    {
+      if (entry.axis == axis)
+      {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Cells 0 and 1 axial in one slice group; cell 1 twenty slices on, past the end of the
+   *  eight-slice stack. */
+  void ParkCellOne()
+  {
+    this->ShowEditor();
+    m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Axial);
+    m_Editor->SetViewDirection(CellId(1), mitk::AnatomicalPlane::Axial);
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "s");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "s", 20);
+    QmitkTestPopupProbe::Pump(100);
+
+    const auto projection = m_Editor->GetSliceProjection(CellId(1));
+    CPPUNIT_ASSERT_MESSAGE("Precondition: cell 1 is parked past the last slice",
+                           projection.has_value() && projection->parked && projection->pastLastSlice);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: cell 0 shows the group's slice",
+                           !m_Editor->GetSliceProjection(CellId(0))->parked);
+  }
+
+  void OutOfRange_ParkedSlice_MarksTheCell()
+  {
+    this->ParkCellOne();
+    this->Overlay(0)->SetRevealProgress(1.0);
+    this->Overlay(1)->SetRevealProgress(1.0);
+    const QImage parked = this->Painted(1);
+    const QImage shown = this->Painted(0);
+
+    CPPUNIT_ASSERT_MESSAGE("The slice number is red",
+                           WarningRedPixels(parked, this->Overlay(1)->SliceReadoutRect()) > 0);
+    CPPUNIT_ASSERT_MESSAGE("The knob and its chevron are red",
+                           WarningRedPixels(parked, this->Overlay(1)->NavigatorBandRect()) > 0);
+    CPPUNIT_ASSERT_MESSAGE("The hairline tick is red", WarningRedPixels(parked, this->HairlineRect(1)) > 0);
+    const QRect chip = this->Overlay(1)->OutOfRangeChipRect();
+    CPPUNIT_ASSERT_MESSAGE("A chip names the parking", chip.isValid() && WarningRedPixels(parked, chip) > 0);
+    const QRect stack = this->Overlay(1)->WarningStackRect();
+    CPPUNIT_ASSERT_MESSAGE("The slice glyph stands in the warning stack",
+                           stack.isValid() && WarningRedPixels(parked, stack) > 0);
+    CPPUNIT_ASSERT_MESSAGE("A veil lies over the image", this->CenterPixel(parked, 1) != this->CenterPixel(shown, 0));
+
+    CPPUNIT_ASSERT_MESSAGE("The cell that shows the group's slice has no red number",
+                           0 == WarningRedPixels(shown, this->Overlay(0)->SliceReadoutRect()));
+    CPPUNIT_ASSERT_MESSAGE("nor a red knob", 0 == WarningRedPixels(shown, this->Overlay(0)->NavigatorBandRect()));
+    CPPUNIT_ASSERT_MESSAGE("nor a red tick", 0 == WarningRedPixels(shown, this->HairlineRect(0)));
+    CPPUNIT_ASSERT_MESSAGE("nor a chip or a warning stack",
+                           !this->Overlay(0)->OutOfRangeChipRect().isValid()
+                             && !this->Overlay(0)->WarningStackRect().isValid());
+
+    // Back within reach, the marks go.
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "s", 0);
+    QmitkTestPopupProbe::Pump(100);
+    const QImage back = this->Painted(1);
+    CPPUNIT_ASSERT_MESSAGE("The chip and the stack go with the parking",
+                           !this->Overlay(1)->OutOfRangeChipRect().isValid()
+                             && !this->Overlay(1)->WarningStackRect().isValid());
+    CPPUNIT_ASSERT_MESSAGE("and so does the red", 0 == WarningRedPixels(back, this->HairlineRect(1)));
+  }
+
+  void OutOfRange_ZoomLimit_ShowsTheWarningGlyphOnly()
+  {
+    this->ShowEditor();
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Zoom, "z");
+    // A twentieth of the group's zoom: far beyond how much of its plane the cell can show.
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Zoom, "z", 0.05);
+    QmitkTestPopupProbe::Pump(100);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: cell 1 cannot zoom out that far",
+                           this->HasOutOfRange(1, QmitkMxNSyncAxis::Zoom));
+
+    const QImage limited = this->Painted(1);
+    const QImage shown = this->Painted(0);
+    const QRect stack = this->Overlay(1)->WarningStackRect();
+    CPPUNIT_ASSERT_MESSAGE("The zoom glyph stands in the warning stack",
+                           stack.isValid() && WarningRedPixels(limited, stack) > 0);
+    CPPUNIT_ASSERT_MESSAGE("The image is right: no chip", !this->Overlay(1)->OutOfRangeChipRect().isValid());
+    CPPUNIT_ASSERT_MESSAGE("and no veil", this->CenterPixel(limited, 1) == this->CenterPixel(shown, 0));
+    CPPUNIT_ASSERT_MESSAGE("and no red slice number",
+                           0 == WarningRedPixels(limited, this->Overlay(1)->SliceReadoutRect()));
+  }
+
+  void OutOfRange_CrosshairOutsideTheView_WarnsUnlessSwitchedOff()
+  {
+    this->ShowEditor();
+    m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Axial);
+    // Headless, nothing renders: the VTK window has no size of its own, and the camera is not
+    // turned parallel, which a render would do first. Without both nothing is ever out of view.
+    auto* renderWindow = m_Editor->GetRenderWindowWidget(CellId(0))->GetRenderWindow();
+    renderWindow->GetVtkRenderWindow()->SetSize(200, 200);
+    renderWindow->GetRenderer()->Resize(200, 200);
+    mitk::RenderingManager::GetInstance()->InitializeView(renderWindow->GetVtkRenderWindow(), m_Image->GetTimeGeometry());
+    renderWindow->GetRenderer()->PrepareRender();
+    const auto center = m_Image->GetGeometry()->GetCenter();
+    auto away = center;
+    away[0] += 1000.0;
+    away[1] += 1000.0;
+
+    m_Editor->SetCursor(CellId(0), center);
+    QmitkTestPopupProbe::Pump(100);
+    CPPUNIT_ASSERT_MESSAGE("A crosshair in view raises no warning",
+                           !this->HasOutOfRange(0, QmitkMxNSyncAxis::Crosshair));
+
+    m_Editor->SetCursor(CellId(0), away);
+    QmitkTestPopupProbe::Pump(100);
+    CPPUNIT_ASSERT_MESSAGE("Nothing of the crosshair in view raises the warning",
+                           this->HasOutOfRange(0, QmitkMxNSyncAxis::Crosshair));
+    const QRect stack = this->Overlay(0)->WarningStackRect();
+    CPPUNIT_ASSERT_MESSAGE("The crosshair glyph stands in the warning stack",
+                           stack.isValid() && WarningRedPixels(this->Painted(0), stack) > 0);
+
+    m_Editor->SetCrosshairVisibility(false);
+    QmitkTestPopupProbe::Pump(100);
+    CPPUNIT_ASSERT_MESSAGE("A crosshair switched off warns of nothing",
+                           !this->HasOutOfRange(0, QmitkMxNSyncAxis::Crosshair));
+    CPPUNIT_ASSERT_MESSAGE("and leaves no stack", !this->Overlay(0)->WarningStackRect().isValid());
+
+    m_Editor->SetCrosshairVisibility(true);
+    m_Editor->SetCursor(CellId(0), center);
+  }
+
+  void OutOfRange_PlateBadgeAndTooltip()
+  {
+    this->ParkCellOne();
+    auto* overlay = this->Overlay(1);
+    const int box = QmitkMxNCellOverlay::PeekGlyphBoxMin;
+    overlay->SetSyncPeek(true, std::nullopt, box);
+    overlay->SetPeekProgress(1.0);
+    const QImage plate = this->Painted(1);
+
+    const QRect area = this->RenderArea(1);
+    const auto layout =
+      QmitkMxNCellOverlay::ComputePeekPlate(area.size(), box, -1, QmitkMxNCellOverlay::PeekTextLineHeight(overlay->font()));
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the cell hosts a plate", layout.plate.isValid());
+    const auto badgeOf = [&](QmitkMxNSyncAxis axis)
+    {
+      return QmitkMxNCellOverlay::PeekBadgeRect(layout.glyphs[QmitkMxNSyncAxisToSlot(axis)], box)
+        .translated(area.topLeft());
+    };
+    CPPUNIT_ASSERT_MESSAGE("The slice glyph carries the badge",
+                           WarningRedPixels(plate, badgeOf(QmitkMxNSyncAxis::Slice)) > 0);
+    CPPUNIT_ASSERT_MESSAGE("an axis the cell shows does not",
+                           0 == WarningRedPixels(plate, badgeOf(QmitkMxNSyncAxis::Pan)));
+
+    // The plate and the strip read one set of slots: the reason is in the slice slot's tooltip.
+    const auto axisSlots =
+      m_Editor->GetRenderWindowWidget(CellId(1))->GetUtilityWidget()->GetSyncBarcodeSlots();
+    const auto& sliceSlot = axisSlots[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Slice)];
+    CPPUNIT_ASSERT_MESSAGE("The slot carries the warning", !sliceSlot.warning.isEmpty());
+    CPPUNIT_ASSERT_MESSAGE("and its tooltip the reason: " + sliceSlot.tooltip.toStdString(),
+                           sliceSlot.tooltip.contains(QStringLiteral("past the last slice")));
+
+    overlay->SetSyncPeek(false, std::nullopt, box);
   }
 };
 

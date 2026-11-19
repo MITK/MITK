@@ -37,8 +37,10 @@ namespace mitk
 * by mitk::RenderingManager), so they move together with every other window that follows it. A
 * click sets the global position, cursor and cut point alike; a slice change of one of its windows,
 * by scrolling or by any other code that moves a slice stepper, moves the cut point along that
-* window's normal. Geometry changes (initializations, rotations) never move the cut point; the
-* windows show it on their new geometry.
+* window's normal. After a geometry change the windows show the cut point on their new geometry.
+* Rotations and initializations without fit keep it, except that an initialization of all windows
+* moves its coordinates outside the new geometry to the middle; a fit moves it to the fitted
+* centre, unless the fitted windows already show it.
 */
 class MITKQTWIDGETS_EXPORT QmitkStdMultiWidget : public QmitkAbstractMultiWidget
 {
@@ -64,8 +66,9 @@ public:
   * \param geometry       The geometry to be used to initialize / update all
   *                       render window's time and slice navigation controller.
   * \param resetCamera    If true, the slices are centred and the cameras fitted; the global cut point moves to
-  *                       the centre, the cursor stays. If false, the slice position (the global cut point), the
-  *                       camera zoom and the selected time step are kept.
+  *                       the centre, the cursor stays (one nobody has set yet starts at the cut point). If false,
+  *                       the slice position (the global cut point), the camera zoom and the selected time step are
+  *                       kept; coordinates of the cut point outside the new geometry move to its middle.
   */
   void InitializeViews(const mitk::TimeGeometry* geometry, bool resetCamera) override;
 

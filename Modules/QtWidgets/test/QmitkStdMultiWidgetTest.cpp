@@ -72,7 +72,8 @@ namespace
 /**
  * The StdMultiWidget as one member of the application's global position: it
  * follows the global cut point, writes it on a click, a scroll or any other
- * slice change of its windows, and leaves it alone on geometry changes.
+ * slice change of its windows, keeps it on rotations and re-initializations
+ * without fit, and takes the fitted centre on a fit.
  */
 class QmitkStdMultiWidgetTestSuite : public mitk::TestFixture
 {
@@ -89,6 +90,7 @@ class QmitkStdMultiWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(Rotation_MovesNoCutPoint);
   MITK_TEST(SelectedPosition_EveryScopeIsTheGlobalPosition);
   MITK_TEST(SelectedPosition_InvalidArgumentsThrow);
+  MITK_TEST(NewWidget_ShowsTheGlobalPosition_MovesNothing);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::DataStorage::Pointer m_DataStorage;
@@ -164,7 +166,7 @@ public:
   {
     for (unsigned int i = 0; i < 3; ++i)
     {
-      auto* controller = Controller(i);
+      auto* controller = this->Controller(i);
       CPPUNIT_ASSERT_EQUAL_MESSAGE("window " + std::to_string(i) + " at " + ToString(point),
                                    mitk::SliceNavigationHelper::SelectSliceByPoint(controller->GetCreatedWorldGeometry(), point),
                                    controller->GetStepper()->GetPos());
@@ -187,55 +189,55 @@ public:
 
   void Click_SetsTheGlobalPositionOnce_PlanesFollow()
   {
-    const auto point = InsidePoint();
+    const auto point = this->InsidePoint();
 
-    Click(0, point);
+    this->Click(0, point);
 
     CPPUNIT_ASSERT_EQUAL(1u, m_Notifications);
     CPPUNIT_ASSERT(point == GlobalPosition()->GetCutPoint());
     CPPUNIT_ASSERT(point == GlobalPosition()->GetCursor());
-    AssertPlanesShow(point);
+    this->AssertPlanesShow(point);
   }
 
   void GlobalPositionChange_PlanesFollow()
   {
-    const auto cutPoint = InsidePoint();
+    const auto cutPoint = this->InsidePoint();
     const auto cursor = MakePoint(-100.0, -100.0, -100.0);
 
     GlobalPosition()->Set(cutPoint, cursor);
 
-    AssertPlanesShow(cutPoint);
+    this->AssertPlanesShow(cutPoint);
   }
 
   void Scroll_MovesTheCutPointAlongThatWindowsNormal()
   {
-    const auto start = InsidePoint();
-    Click(0, start);
-    const auto sagittalBefore = Controller(1)->GetStepper()->GetPos();
-    const auto coronalBefore = Controller(2)->GetStepper()->GetPos();
+    const auto start = this->InsidePoint();
+    this->Click(0, start);
+    const auto sagittalBefore = this->Controller(1)->GetStepper()->GetPos();
+    const auto coronalBefore = this->Controller(2)->GetStepper()->GetPos();
     m_Notifications = 0;
 
     auto interactionEvent = mitk::InteractionEvent::New(m_Widget->GetRenderWindow(0)->GetRenderer());
     m_Widget->GetInteractionEventHandler()->InvokeEvent(mitk::DisplayScrollEvent(interactionEvent, 1, false));
 
     const auto cutPoint = GlobalPosition()->GetCutPoint();
-    auto* axial = Controller(0)->GetCurrentPlaneGeometry();
+    auto* axial = this->Controller(0)->GetCurrentPlaneGeometry();
     CPPUNIT_ASSERT_EQUAL(1u, m_Notifications);
     CPPUNIT_ASSERT_MESSAGE(ToString(cutPoint), axial->DistanceFromPlane(cutPoint) < 1e-6);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(3.0, start.EuclideanDistanceTo(cutPoint), 0.5);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(start[0], cutPoint[0], 1e-9);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(start[1], cutPoint[1], 1e-9);
-    CPPUNIT_ASSERT_EQUAL(sagittalBefore, Controller(1)->GetStepper()->GetPos());
-    CPPUNIT_ASSERT_EQUAL(coronalBefore, Controller(2)->GetStepper()->GetPos());
+    CPPUNIT_ASSERT_EQUAL(sagittalBefore, this->Controller(1)->GetStepper()->GetPos());
+    CPPUNIT_ASSERT_EQUAL(coronalBefore, this->Controller(2)->GetStepper()->GetPos());
   }
 
   void Scroll_CursorInTheScrolledSlice_IsDragged()
   {
-    const auto start = InsidePoint();
-    Click(0, start);
+    const auto start = this->InsidePoint();
+    this->Click(0, start);
     const auto oldCutPoint = GlobalPosition()->GetCutPoint();
 
-    Controller(0)->GetStepper()->Next();
+    this->Controller(0)->GetStepper()->Next();
 
     const auto newCutPoint = GlobalPosition()->GetCutPoint();
     CPPUNIT_ASSERT(oldCutPoint != newCutPoint);
@@ -244,7 +246,7 @@ public:
 
   void Scroll_CursorOffTheScrolledSlice_Stays()
   {
-    const auto cutPoint = InsidePoint();
+    const auto cutPoint = this->InsidePoint();
     // Two slices off along every axis, so off all three shown slices. A cursor in any of them
     // would be dragged: it stays on the planes it lay on.
     auto cursor = cutPoint;
@@ -253,7 +255,7 @@ public:
     cursor[2] += 6.0;
     GlobalPosition()->Set(cutPoint, cursor);
 
-    Controller(0)->GetStepper()->Next();
+    this->Controller(0)->GetStepper()->Next();
 
     CPPUNIT_ASSERT(cutPoint != GlobalPosition()->GetCutPoint());
     CPPUNIT_ASSERT(cursor == GlobalPosition()->GetCursor());
@@ -261,11 +263,11 @@ public:
 
   void ExternalStepperChange_MovesTheCutPoint()
   {
-    const auto start = InsidePoint();
-    Click(0, start);
+    const auto start = this->InsidePoint();
+    this->Click(0, start);
     m_Notifications = 0;
 
-    auto* sagittal = Controller(1);
+    auto* sagittal = this->Controller(1);
     sagittal->GetStepper()->SetPos(2);
 
     const auto cutPoint = GlobalPosition()->GetCutPoint();
@@ -273,13 +275,13 @@ public:
     CPPUNIT_ASSERT(sagittal->GetCurrentPlaneGeometry()->DistanceFromPlane(cutPoint) < 1e-6);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(start[1], cutPoint[1], 1e-9);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(start[2], cutPoint[2], 1e-9);
-    AssertPlanesShow(cutPoint);
+    this->AssertPlanesShow(cutPoint);
   }
 
   void GlobalFit_NotifiesOnce_KeepsTheCursor()
   {
     const auto cursor = MakePoint(1.25, -3.5, 7.125);
-    GlobalPosition()->Set(InsidePoint(), cursor);
+    GlobalPosition()->Set(this->InsidePoint(), cursor);
     m_Notifications = 0;
 
     mitk::RenderingManager::GetInstance()->InitializeViews(
@@ -287,17 +289,17 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(1u, m_Notifications);
     CPPUNIT_ASSERT(cursor == GlobalPosition()->GetCursor());
-    AssertPlanesShow(GlobalPosition()->GetCutPoint());
+    this->AssertPlanesShow(GlobalPosition()->GetCutPoint());
     for (unsigned int i = 0; i < 3; ++i)
     {
-      const auto* stepper = Controller(i)->GetStepper();
+      const auto* stepper = this->Controller(i)->GetStepper();
       CPPUNIT_ASSERT_EQUAL(stepper->GetSteps() / 2, stepper->GetPos());
     }
   }
 
   void GlobalReinitWithoutFit_KeepsAndShowsTheCutPoint()
   {
-    const auto cutPoint = InsidePoint();
+    const auto cutPoint = this->InsidePoint();
     GlobalPosition()->Set(cutPoint, cutPoint);
     m_Notifications = 0;
 
@@ -306,12 +308,12 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(0u, m_Notifications);
     CPPUNIT_ASSERT(cutPoint == GlobalPosition()->GetCutPoint());
-    AssertPlanesShow(cutPoint);
+    this->AssertPlanesShow(cutPoint);
   }
 
   void InitializeViewsWithoutFit_KeepsAndShowsTheCutPoint()
   {
-    const auto cutPoint = InsidePoint();
+    const auto cutPoint = this->InsidePoint();
     const auto cursor = MakePoint(-1.0, -2.0, -3.0);
     GlobalPosition()->Set(cutPoint, cursor);
     m_Notifications = 0;
@@ -321,17 +323,17 @@ public:
     CPPUNIT_ASSERT_EQUAL(0u, m_Notifications);
     CPPUNIT_ASSERT(cutPoint == GlobalPosition()->GetCutPoint());
     CPPUNIT_ASSERT(cursor == GlobalPosition()->GetCursor());
-    AssertPlanesShow(cutPoint);
+    this->AssertPlanesShow(cutPoint);
   }
 
   void Rotation_MovesNoCutPoint()
   {
     // Off the slice centres, as after a click.
-    auto cutPoint = InsidePoint();
+    auto cutPoint = this->InsidePoint();
     cutPoint[0] += 0.3;
     cutPoint[1] += 0.7;
     cutPoint[2] += 1.1;
-    Click(0, cutPoint);
+    this->Click(0, cutPoint);
     m_Notifications = 0;
 
     auto* axialRenderer = m_Widget->GetRenderWindow(0)->GetRenderer();
@@ -349,21 +351,21 @@ public:
     auto grabEvent = mitk::MouseMoveEvent::New(
       axialRenderer, grabOnDisplay, mitk::InteractionEvent::LeftMouseButton, mitk::InteractionEvent::NoKey);
     CPPUNIT_ASSERT_MESSAGE("rotation not possible at the grab point", broadcast->CheckRotationPossible(grabEvent));
-    const auto sagittalNormalBefore = Controller(1)->GetCurrentPlaneGeometry()->GetNormal();
+    const auto sagittalNormalBefore = this->Controller(1)->GetCurrentPlaneGeometry()->GetNormal();
 
     auto dragEvent = mitk::MouseMoveEvent::New(
       axialRenderer, dragOnDisplay, mitk::InteractionEvent::LeftMouseButton, mitk::InteractionEvent::NoKey);
     broadcast->Rotate(nullptr, dragEvent);
 
     CPPUNIT_ASSERT_MESSAGE("the sagittal plane did not rotate",
-                           !mitk::Equal(sagittalNormalBefore, Controller(1)->GetCurrentPlaneGeometry()->GetNormal(), 1e-3, false));
+                           !mitk::Equal(sagittalNormalBefore, this->Controller(1)->GetCurrentPlaneGeometry()->GetNormal(), 1e-3, false));
     CPPUNIT_ASSERT_EQUAL(0u, m_Notifications);
     CPPUNIT_ASSERT(cutPoint == GlobalPosition()->GetCutPoint());
   }
 
   void SelectedPosition_EveryScopeIsTheGlobalPosition()
   {
-    const auto cutPoint = InsidePoint();
+    const auto cutPoint = this->InsidePoint();
     const auto cursor = MakePoint(1.0, 2.0, 3.0);
     GlobalPosition()->Set(cutPoint, cursor);
 
@@ -376,19 +378,35 @@ public:
                               mitk::SelectedPositionScope::AllWindows,
                               mitk::SelectedPositionScope::Window })
     {
-      auto point = InsidePoint();
+      auto point = this->InsidePoint();
       point[0] += static_cast<double>(scope);
       m_Widget->SetSelectedPosition(point, scope, mitk::SelectedPositionScope::Window == scope ? "coronal" : "");
 
       CPPUNIT_ASSERT(point == GlobalPosition()->GetCutPoint());
       CPPUNIT_ASSERT(point == GlobalPosition()->GetCursor());
-      AssertPlanesShow(point);
+      this->AssertPlanesShow(point);
     }
+  }
+
+  void NewWidget_ShowsTheGlobalPosition_MovesNothing()
+  {
+    const auto cutPoint = this->InsidePoint();
+    GlobalPosition()->Set(cutPoint, cutPoint);
+    m_Widget.reset();
+    m_Notifications = 0;
+
+    m_Widget = std::make_unique<QmitkStdMultiWidget>();
+    m_Widget->SetDataStorage(m_DataStorage);
+    m_Widget->InitializeMultiWidget();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Opening the widget moves no position", 0u, m_Notifications);
+    CPPUNIT_ASSERT_MESSAGE("Opening the widget moves no position", cutPoint == GlobalPosition()->GetCutPoint());
+    this->AssertPlanesShow(cutPoint);
   }
 
   void SelectedPosition_InvalidArgumentsThrow()
   {
-    const auto point = InsidePoint();
+    const auto point = this->InsidePoint();
 
     CPPUNIT_ASSERT_THROW(m_Widget->GetSelectedPosition(mitk::SelectedPositionScope::AllWindows), mitk::Exception);
     CPPUNIT_ASSERT_THROW(m_Widget->GetSelectedPosition(mitk::SelectedPositionScope::Window), mitk::Exception);

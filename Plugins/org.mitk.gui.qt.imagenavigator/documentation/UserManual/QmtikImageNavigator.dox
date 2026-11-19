@@ -13,11 +13,10 @@ The Image Navigator is the panel of the application's position: the slice positi
 cursor shared by the Standard Display and every window of an MxN display that is in the group
 Global on slice and crosshair. It works with any display open, or none. The sliders move the
 slice position along the axes of the geometry the views were last initialized to, and with it
-the cursor while it lay on the moved slice. The coordinate fields show the cursor; entering a
-point moves the cursor and the slice position there, as a click on that point would. The
-Image Navigator is disabled while no data is shown.
-
-The "Show detail" checkbox enables you to see the world coordinates in millimetres
-and the index/voxel coordinates.  These may be edited to jump to a specific location.
+the cursor while it lay on one of the slices the sliders showed. The coordinate fields show the
+cursor in world coordinates (mm), also when it lies outside the data; entering a value changes
+that coordinate of the cursor and moves the slice position to the new point, as a click on it
+would. The Image Navigator is disabled until the views have been initialized to data; it then
+keeps the geometry of the last initialization, also after all data has been removed.
 
 */

@@ -83,12 +83,13 @@ private:
   void ObserveGlobalState();
   void StopObservingGlobalState();
 
-  /** Sets the sliders and coordinate ranges up for the time navigation controller's geometry. */
+  /** Sets the sliders up for the time navigation controller's geometry. */
   void OnGeometryChanged();
   /** Shows the global position on the sliders and in the coordinate boxes. */
   void OnGlobalPositionChanged();
   void OnSliderMoved(std::size_t sliderIndex);
-  void OnCoordValueChanged();
+  /** Moves the global position as a click would, with only coordinate 'axis' of the cursor set to 'value'. */
+  void OnCoordValueChanged(std::size_t axis, double value);
 
   void SetVisibilityOfTimeSlider(mitk::TimeStepType timeSteps);
 

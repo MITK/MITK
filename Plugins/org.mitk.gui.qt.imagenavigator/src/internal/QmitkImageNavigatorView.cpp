@@ -18,7 +18,6 @@ found in the LICENSE file.
 #include <mitkGlobalPosition.h>
 #include <mitkPlaneGeometry.h>
 #include <mitkRenderingManager.h>
-#include <mitkSlicedGeometry3D.h>
 #include <mitkSliceNavigationHelper.h>
 #include <mitkStepper.h>
 #include <mitkTimeGeometry.h>
@@ -28,20 +27,12 @@ found in the LICENSE file.
 
 #include <itkCommand.h>
 
-#include <algorithm>
+#include <vector>
 
 const std::string QmitkImageNavigatorView::VIEW_ID = "org.mitk.views.imagenavigator";
 
 namespace
 {
-  /** The slice 'controller' shows for 'cutPoint': the nearest one, clamped to its stack. */
-  unsigned int ProjectedSlice(mitk::SliceNavigationController* controller, const mitk::Point3D& cutPoint)
-  {
-    const auto steps = controller->GetStepper()->GetSteps();
-    const auto slice = mitk::SliceNavigationHelper::SelectSliceByPoint(controller->GetCreatedWorldGeometry(), cutPoint);
-    return 0 == steps ? 0 : std::min(slice, steps - 1);
-  }
-
   void SetBorderColor(QDoubleSpinBox* spinBox, const QString& hexColor)
   {
     spinBox->setStyleSheet(QString("border: 2px solid ") + hexColor + ";");
@@ -96,8 +87,11 @@ void QmitkImageNavigatorView::CreateQtPartControl(QWidget *parent)
   SetBorderColor(m_Ui->yWorldCoordSpinBox, "#0080FF");
   SetBorderColor(m_Ui->zWorldCoordSpinBox, "#C00000");
 
-  for (auto* spinBox : m_CoordinateSpinBoxes)
-    connect(spinBox, &QDoubleSpinBox::valueChanged, this, &Self::OnCoordValueChanged);
+  for (std::size_t axis = 0; axis < m_CoordinateSpinBoxes.size(); ++axis)
+  {
+    connect(m_CoordinateSpinBoxes[axis], &QDoubleSpinBox::valueChanged, this,
+            [this, axis](double value) { this->OnCoordValueChanged(axis, value); });
+  }
 
   auto timeController = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
 
@@ -215,31 +209,6 @@ void QmitkImageNavigatorView::OnGeometryChanged()
 
   m_ShowingGlobalPosition = wasShowing;
 
-  auto bounds = geometry->GetBounds();
-
-  auto indexCornerPts = std::make_pair(
-    mitk::Point3D(bounds[0], bounds[2], bounds[4]),
-    mitk::Point3D(bounds[1], bounds[3], bounds[5])
-  );
-
-  if (!geometry->GetImageGeometry())
-  {
-    indexCornerPts.first += mitk::Vector3D(0.5);
-    indexCornerPts.second -= mitk::Vector3D(0.5);
-  }
-
-  std::pair<mitk::Point3D, mitk::Point3D> worldCornerPts;
-  geometry->IndexToWorld(indexCornerPts.first, worldCornerPts.first);
-  geometry->IndexToWorld(indexCornerPts.second, worldCornerPts.second);
-
-  for (size_t i = 0; i < 3; ++i)
-  {
-    m_CoordinateSpinBoxes[i]->blockSignals(true);
-    m_CoordinateSpinBoxes[i]->setMinimum(std::min(worldCornerPts.first[i], worldCornerPts.second[i]));
-    m_CoordinateSpinBoxes[i]->setMaximum(std::max(worldCornerPts.first[i], worldCornerPts.second[i]));
-    m_CoordinateSpinBoxes[i]->blockSignals(false);
-  }
-
   this->OnGlobalPositionChanged();
 }
 
@@ -257,7 +226,7 @@ void QmitkImageNavigatorView::OnGlobalPositionChanged()
   for (auto& slider : m_Sliders)
   {
     if (nullptr != slider.Controller->GetCreatedWorldGeometry())
-      slider.Controller->GetStepper()->SetPos(ProjectedSlice(slider.Controller, cutPoint));
+      slider.Controller->GetStepper()->SetPos(mitk::SliceNavigationHelper::ProjectedSlice(slider.Controller, cutPoint));
   }
 
   for (size_t i = 0; i < 3; ++i)
@@ -276,39 +245,27 @@ void QmitkImageNavigatorView::OnSliderMoved(std::size_t sliderIndex)
     return;
 
   auto* controller = m_Sliders[sliderIndex].Controller.GetPointer();
-  const auto* slicedGeometry = dynamic_cast<const mitk::SlicedGeometry3D*>(controller->GetCurrentGeometry3D());
-  if (nullptr == slicedGeometry)
-    return;
+  std::vector<const mitk::PlaneGeometry*> unmovedPlanes;
+  for (const auto& other : m_Sliders)
+  {
+    if (other.Controller.GetPointer() != controller && nullptr != other.Controller->GetCurrentPlaneGeometry())
+      unmovedPlanes.push_back(other.Controller->GetCurrentPlaneGeometry());
+  }
 
   auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
-  const auto oldCutPoint = globalPosition->GetCutPoint();
-  const auto shownForCutPoint = ProjectedSlice(controller, oldCutPoint);
-
-  if (controller->GetStepper()->GetPos() == shownForCutPoint)
-    return;
-
-  const auto* oldPlane = slicedGeometry->GetPlaneGeometry(shownForCutPoint);
-  const auto* newPlane = controller->GetCurrentPlaneGeometry();
-  if (nullptr == oldPlane || nullptr == newPlane)
-    return;
-
-  // The cut point moves along the slider's normal onto the chosen slice; the cursor moves along
-  // if it lay in the slice shown before.
-  const auto newCutPoint = newPlane->ProjectPointOntoPlane(oldCutPoint);
-  const auto newCursor =
-    mitk::SliceNavigationHelper::DragCursor(globalPosition->GetCursor(), oldCutPoint, newCutPoint, { oldPlane });
-
-  globalPosition->Set(newCutPoint, newCursor);
+  const auto step = mitk::SliceNavigationHelper::StepCutPoint(
+    globalPosition->GetCutPoint(), globalPosition->GetCursor(), controller, unmovedPlanes);
+  if (step.has_value())
+    globalPosition->Set(step->cutPoint, step->cursor);
 }
 
-void QmitkImageNavigatorView::OnCoordValueChanged()
+void QmitkImageNavigatorView::OnCoordValueChanged(std::size_t axis, double value)
 {
-  mitk::Point3D position;
-
-  for (size_t i = 0; i < 3; ++i)
-    position[i] = m_CoordinateSpinBoxes[i]->value();
-
-  mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(position, position);
+  // Only the edited coordinate is the user's input; the boxes' rounding must not reach the others.
+  auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+  auto position = globalPosition->GetCursor();
+  position[axis] = value;
+  globalPosition->Set(position, position);
 }
 
 void QmitkImageNavigatorView::SetVisibilityOfTimeSlider(mitk::TimeStepType timeSteps)

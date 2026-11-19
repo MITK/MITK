@@ -8386,22 +8386,8 @@ std::vector<QmitkMxNMultiWidget::OutOfRange> QmitkMxNMultiWidget::GetOutOfRange(
   }
   auto* renderer = RendererOf(widget.get());
 
-  const auto camera = this->GetCameraProjection(windowId);
-  if (camera.has_value() && camera->panLimited
-      && camera->panMissMm > 0.5 * renderer->GetScaleFactorMMPerDisplayUnit())
-  {
-    outOfRange.push_back({ QmitkMxNSyncAxis::Pan,
-                           tr("Pan limited: %1 mm from its group's position").arg(camera->panMissMm, 0, 'f', 1) });
-  }
-  if (camera.has_value() && camera->zoomLimited
-      && camera->shownHalfHeight < camera->requestedHalfHeight * 0.995)
-  {
-    outOfRange.push_back({ QmitkMxNSyncAxis::Zoom,
-                           tr("Zoom limited: shows %1 mm of the %2 mm its group asks for")
-                             .arg(2.0 * camera->shownHalfHeight, 0, 'f', 0)
-                             .arg(2.0 * camera->requestedHalfHeight, 0, 'f', 0) });
-  }
-
+  // A zoom or pan a cell cannot reach is no warning: the cell shows the nearest view it can,
+  // as its zoom factor or pan offset implies, and there is nothing for the user to fix.
   if (const auto slice = this->GetSliceProjection(windowId); slice.has_value() && slice->parked)
   {
     const auto distance = QString::number(slice->distanceMm, 'f', 1);

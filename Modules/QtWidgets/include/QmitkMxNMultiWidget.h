@@ -349,10 +349,10 @@ public:
 
   /**
    * \brief The axes on which the cell cannot show its group's value, in slot order: a parked
-   *        slice, a zoom or pan its camera cannot reach (by more than it shows: half a display
-   *        pixel of pan, half a percent of zoom), and a crosshair that is drawn, but nothing of
-   *        it in the view (see mitk::CrosshairDisplay::IsOutsideView). A crosshair switched off
-   *        for the cell warns of nothing. Empty for an unknown window.
+   *        slice, and a crosshair that is drawn, but nothing of it in the view (see
+   *        mitk::CrosshairDisplay::IsOutsideView). A crosshair switched off for the cell warns
+   *        of nothing. A zoom or pan the cell cannot reach is no entry: the cell then shows the
+   *        nearest view it can (see GetCameraProjection). Empty for an unknown window.
    */
   std::vector<OutOfRange> GetOutOfRange(const QString& windowId) const;
 

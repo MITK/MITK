@@ -101,7 +101,7 @@ class QmitkMxNCellOverlayTestSuite : public mitk::TestFixture
   MITK_TEST(Title_RenameRepaintsAndResizes);
   MITK_TEST(LevelWindow_ActsOnTheImageUnderABinaryOverlay);
   MITK_TEST(OutOfRange_ParkedSlice_MarksTheCell);
-  MITK_TEST(OutOfRange_ZoomLimit_ShowsTheWarningGlyphOnly);
+  MITK_TEST(OutOfRange_ZoomLimit_RaisesNoWarning);
   MITK_TEST(OutOfRange_CrosshairOutsideTheView_WarnsUnlessSwitchedOff);
   MITK_TEST(OutOfRange_PlateBadgeAndTooltip);
   MITK_TEST(OutOfRange_MaskedFurnitureKeepsTheMarks);
@@ -1142,21 +1142,21 @@ public:
     CPPUNIT_ASSERT_MESSAGE("and so does the red", 0 == WarningRedPixels(back, this->HairlineRect(1)));
   }
 
-  void OutOfRange_ZoomLimit_ShowsTheWarningGlyphOnly()
+  void OutOfRange_ZoomLimit_RaisesNoWarning()
   {
     this->ShowEditor();
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Zoom, "z");
     // A twentieth of the group's zoom: far beyond how much of its plane the cell can show.
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Zoom, "z", 0.05);
     QmitkTestPopupProbe::Pump(100);
+    const auto camera = m_Editor->GetCameraProjection(CellId(1));
     CPPUNIT_ASSERT_MESSAGE("Precondition: cell 1 cannot zoom out that far",
-                           this->HasOutOfRange(1, QmitkMxNSyncAxis::Zoom));
+                           camera.has_value() && camera->zoomLimited);
 
+    CPPUNIT_ASSERT_MESSAGE("The limit is no out-of-range entry", !this->HasOutOfRange(1, QmitkMxNSyncAxis::Zoom));
     const QImage limited = this->Painted(1);
-    const QRect stack = this->Overlay(1)->WarningStackRect();
-    CPPUNIT_ASSERT_MESSAGE("The zoom glyph stands in the warning stack",
-                           stack.isValid() && WarningRedPixels(limited, stack) > 0);
-    CPPUNIT_ASSERT_MESSAGE("The image is right: no chip", !this->Overlay(1)->OutOfRangeChipRect().isValid());
+    CPPUNIT_ASSERT_MESSAGE("No warning stack", !this->Overlay(1)->WarningStackRect().isValid());
+    CPPUNIT_ASSERT_MESSAGE("no chip", !this->Overlay(1)->OutOfRangeChipRect().isValid());
     CPPUNIT_ASSERT_MESSAGE("and no veil", !this->IsVeiled(1));
     CPPUNIT_ASSERT_MESSAGE("and no red slice number",
                            0 == WarningRedPixels(limited, this->Overlay(1)->SliceReadoutRect()));

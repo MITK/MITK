@@ -1665,13 +1665,15 @@ Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE
 
 Moves the application's global position to the given 3D world position, as a click there would: the cursor and the slice position. Every window that follows the global position moves: the StdMultiWidget and every MxN window linked to the reserved group `global`, in every editor. No editor needs to be open.
 
+No range checking: the global position keeps the point as given; a window whose stack does not reach it shows its edge slice instead.
+
 Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise).
 
 **Request body (required, `application/json`):**
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `position` | array of number (length 3) | New crosshair position in world coordinates |
+| `position` | array of number (length 3) | The point to move the global position (cursor and slice position) to, in world coordinates |
 
 **Example:**
 ```http

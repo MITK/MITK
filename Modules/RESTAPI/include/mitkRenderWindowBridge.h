@@ -58,7 +58,7 @@ namespace mitk
    * \brief Position and world-bounds snapshot read atomically on the UI thread. */
   struct SelectedPositionInfo
   {
-    /** Current crosshair position in world coordinates. */
+    /** The cursor in world coordinates: the global one, or that of a cell's crosshair group. */
     Point3D position;
 
     /** World bounding box, if available at read time. */
@@ -313,7 +313,7 @@ namespace mitk
         ScreenshotFormat format)>;
 
     /**
-     * \brief Callback type for reading the current global crosshair position and scene bounds.
+     * \brief Callback type for reading the application's global cursor and the scene bounds.
      *
      * Both pieces of data are read atomically within one callback invocation so
      * that position and bounds always correspond to the same UI-thread snapshot.
@@ -328,7 +328,8 @@ namespace mitk
     using PositionGetter = std::function<SelectedPositionInfo()>;
 
     /**
-     * \brief Callback type for setting the global crosshair position.
+     * \brief Callback type for moving the application's global position (cursor and cut point)
+     *        to a point, as a click there would.
      *
      * \pre Must be called on the UI thread.
      * \pre Must not re-enter RenderWindowBridge methods.
@@ -370,8 +371,7 @@ namespace mitk
      * \brief Callback type: set the selected slice of a StdMulti 2D window by step index.
      *
      * StdMulti only supports step-based slice selection; world-position
-     * addressing is reserved for /rendering/selected-position. If MxN later
-     * needs position-based addressing, add a separate setter alias for it.
+     * addressing is reserved for /rendering/selected-position.
      */
     using StdMultiSelectedSliceStepSetter = std::function<void(const std::string& windowId, unsigned int step)>;
 
@@ -404,14 +404,15 @@ namespace mitk
      * \brief Callback type: set the selected slice of a 2D MxN cell by step index.
      *
      * Position-based slice navigation is intentionally not exposed on the
-     * slice resource; per-cell world anchors live on the dedicated
-     * selected-position resource (see \c MxNSelectedPositionSetter).
+     * slice resource; moving a cell to a world point, as a click there would,
+     * lives on the dedicated selected-position resource (see
+     * \c MxNSelectedPositionSetter).
      */
     using MxNSelectedSliceStepSetter = std::function<void(const std::string& windowId, unsigned int step)>;
 
     /**
-     * \brief Callback type: read the per-cell selected position (cell anchor)
-     *        plus scene bounds atomically.
+     * \brief Callback type: read the cursor of a cell's crosshair group plus
+     *        scene bounds atomically.
      *
      * Mirrors the global \c PositionGetter shape but window-id-keyed. The
      * returned bounds are the global scene AABB at the active timestep
@@ -421,7 +422,7 @@ namespace mitk
     using MxNSelectedPositionGetter =
       std::function<SelectedPositionInfo(const std::string& windowId)>;
 
-    /** Callback type: set the per-cell selected position (cell anchor). */
+    /** Callback type: move a cell as a click at a world point would. */
     using MxNSelectedPositionSetter =
       std::function<void(const std::string& windowId, const Point3D& position)>;
 
@@ -471,7 +472,7 @@ namespace mitk
      * Reads the application's global position; ConnectGlobalPosition()
      * (mitkGlobalPositionBinding.h) sets it up.
      *
-     * \param getter Callback to read current crosshair position, or empty to clear.
+     * \param getter Callback to read the global cursor and scene bounds, or empty to clear.
      */
     void SetPositionGetter(PositionGetter getter);
 
@@ -481,7 +482,7 @@ namespace mitk
      * Moves the application's global position; ConnectGlobalPosition()
      * (mitkGlobalPositionBinding.h) sets it up.
      *
-     * \param setter Callback to move crosshair to a position, or empty to clear.
+     * \param setter Callback to move the global position to a point, or empty to clear.
      */
     void SetPositionSetter(PositionSetter setter);
 
@@ -758,10 +759,11 @@ namespace mitk
     SelectedPositionInfo GetMxNSelectedPosition(const std::string& windowId) const;
 
     /**
-     * \brief Set the per-cell selected position (cell anchor).
+     * \brief Move a cell as a click at 'position' would: the cursor of its crosshair group
+     *        and the cut point of its slice group.
      *
      * \param windowId Canonical fully-qualified window id.
-     * \param position World coordinate for the cell's anchor.
+     * \param position The clicked point in world coordinates.
      * \pre HasMxNSelectedPositionSetter() is true.
      * \throws std::runtime_error if no setter is set.
      * \throws RenderWindowBridgeNoEditorException / RenderWindowBridgeUnknownWindowException.

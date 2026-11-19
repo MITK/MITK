@@ -2177,12 +2177,12 @@
     "/rendering/selected-position": {
       "get": {
         "tags": ["Rendering"],
-        "summary": "Get crosshair position and scene bounds",
+        "summary": "Get the global cursor and scene bounds",
         "description": "Returns the application's global cursor (the point the user picked) in world coordinates, and the world-space AABB of the geometry the views are currently fitted to (TimeNavigationController input world time geometry). The global position is shared by the StdMultiWidget and every MxN window linked to the reserved group global; no editor needs to be open. If no input geometry is available, bounds.min_position and bounds.max_position are null. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
         "operationId": "getRenderingSelectedPosition",
         "responses": {
           "200": {
-            "description": "Current crosshair position and scene bounds",
+            "description": "The global cursor and scene bounds",
             "content": {
               "application/json": {
                 "schema": {
@@ -2194,7 +2194,7 @@
                       "items": { "type": "number" },
                       "minItems": 3,
                       "maxItems": 3,
-                      "description": "Crosshair position in world coordinates [x, y, z]",
+                      "description": "The global cursor in world coordinates [x, y, z]",
                       "example": [10.0, 20.0, 30.0]
                     },
                     "bounds": {
@@ -2242,7 +2242,7 @@
       "put": {
         "tags": ["Rendering"],
         "summary": "Move the global position (cursor and slice position)",
-        "description": "Moves the application's global position (the cursor and the slice position) to the given 3D world position, as a click there would. The StdMultiWidget and every MxN window linked to the reserved group global, in every editor, follow; no editor needs to be open. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
+        "description": "Moves the application's global position (the cursor and the slice position) to the given 3D world position, as a click there would. The StdMultiWidget and every MxN window linked to the reserved group global, in every editor, follow; no editor needs to be open. No range checking: the global position keeps the point as given; a window whose stack does not reach it shows its edge slice instead. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
         "operationId": "putRenderingSelectedPosition",
         "requestBody": {
           "required": true,
@@ -2257,7 +2257,7 @@
                     "items": { "type": "number" },
                     "minItems": 3,
                     "maxItems": 3,
-                    "description": "New crosshair position in world coordinates [x, y, z]"
+                    "description": "The point to move the global position (cursor and slice position) to, in world coordinates [x, y, z]"
                   }
                 }
               },
@@ -2266,7 +2266,7 @@
           }
         },
         "responses": {
-          "204": { "description": "Crosshair position updated" },
+          "204": { "description": "Global position moved" },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "500": { "$ref": "#/components/responses/InternalError" },
           "503": { "$ref": "#/components/responses/RenderWindowNotAvailable" },
@@ -3244,7 +3244,7 @@
     "/rendering/editors/mxn/windows/{id}/selected-position": {
       "get": {
         "tags": ["Rendering"],
-        "summary": "Get the per-cell 3D world anchor of an MxN cell",
+        "summary": "Get the cursor of an MxN cell's crosshair group",
         "description": "Returns the cursor of the cell's crosshair group (the point the user picked there) plus scene bounds. Same shape as `GET /rendering/selected-position` but per-cell-scoped: for a window linked to the reserved group `global` on crosshair both report the global cursor; a window in a named crosshair group, or in none, may hold a different one. `bounds.min_position` / `bounds.max_position` are `null` when no geometry is loaded.",
         "operationId": "getRenderingMxnSelectedPosition",
         "parameters": [
@@ -3252,7 +3252,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Per-cell selected position + scene bounds",
+            "description": "The cursor of the cell's crosshair group + scene bounds",
             "content": {
               "application/json": {
                 "schema": {
@@ -3293,7 +3293,7 @@
       },
       "put": {
         "tags": ["Rendering"],
-        "summary": "Set the per-cell 3D world anchor of an MxN cell",
+        "summary": "Move an MxN cell as a click at a world point would",
         "description": "Moves the cell as a click at the given point would: the cursor of its crosshair group goes to the point, and the cut point of its slice group moves so that the cell shows the point, its offset kept; the other windows of both groups follow. When a group is the reserved `global`, the global position (`/rendering/selected-position`) moves, and with it the StdMultiWidget and every window that follows it, in every editor. A 3D cell moves only the cursor of its crosshair group. No range checking: a window whose stack does not reach the point shows its edge slice instead, and its group keeps the point.",
         "operationId": "putRenderingMxnSelectedPosition",
         "parameters": [
@@ -3315,7 +3315,7 @@
           }
         },
         "responses": {
-          "204": { "description": "Per-cell anchor updated." },
+          "204": { "description": "Cell moved as a click would." },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "404": { "$ref": "#/components/responses/RenderWindowNotFound" },
           "422": { "$ref": "#/components/responses/RenderingError" },

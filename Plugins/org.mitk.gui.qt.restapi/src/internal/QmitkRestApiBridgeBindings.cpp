@@ -117,9 +117,6 @@ namespace
   /**
    * \brief Find the StdMultiWidgetEditor and return it as an IRenderWindowPart.
    *
-   * The StdMultiWidgetEditor is the authoritative source of the global crosshair
-   * position. Other IRenderWindowPart implementations do not share this semantics.
-   *
    * \return Pointer to IRenderWindowPart, or nullptr if not open.
    */
   mitk::IRenderWindowPart* GetStdMultiWidgetRenderWindowPart()

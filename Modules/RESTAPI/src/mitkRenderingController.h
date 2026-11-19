@@ -133,7 +133,8 @@ namespace mitk
      * Moves the application's global position, cursor and cut point, to the
      * given 3D world position, as a click there would; every window in the
      * global group, in every editor, follows. No editor needs to be open.
-     * No bounds checking is performed; out-of-range values are clamped/snapped by MITK.
+     * No range checking: the global position keeps the point as given; a window
+     * whose stack does not reach it shows its edge slice instead.
      *
      * Required body: {"position": [x, y, z]} -- exactly 3 numbers.
      *
@@ -303,8 +304,8 @@ namespace mitk
      * \brief Handle PUT /rendering/editors/mxn/windows/{id}/selected-slice.
      *
      * Step-only. Body containing `position` returns 400 with a hint pointing
-     * at the per-cell selected-position resource for cell-local world anchor
-     * moves and at /rendering/selected-position for global moves.
+     * at the per-cell selected-position resource for moving a cell to a world
+     * point and at /rendering/selected-position for moving the global position.
      */
     void HandlePUT_mxnSelectedSlice(const httplib::Request& req, httplib::Response& res) const;
 
@@ -322,7 +323,8 @@ namespace mitk
      *
      * Sets the cell's position via QmitkAbstractMultiWidget::SetSelectedPosition
      * with mitk::SelectedPositionScope::Window, as a click in that cell would.
-     * No range checking; out-of-range values are clamped/snapped by MITK.
+     * No range checking: a window whose stack does not reach the point shows its
+     * edge slice instead, and its group keeps the point.
      */
     void HandlePUT_mxnSelectedPosition(const httplib::Request& req, httplib::Response& res) const;
 

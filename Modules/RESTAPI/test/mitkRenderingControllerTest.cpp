@@ -1780,8 +1780,8 @@ public:
 
   /**
    * Cell-independence smoke test: a per-cell PUT must not invoke the global
-   * crosshair setter. Whether the per-cell change visibly propagates to
-   * other cells / the global anchor is workbench-UI state (observed but
+   * position setter. Whether the per-cell change visibly propagates to
+   * other cells / the global position is workbench-UI state (observed but
    * not contracted by REST). This test pins the contract bit: REST does
    * not bake the propagation in itself.
    */

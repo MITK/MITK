@@ -144,7 +144,6 @@ void QmitkMatchPointRegistrationManipulator::CreateQtPartControl(QWidget* parent
   connect(m_Controls->movingNodeSelector, &QmitkAbstractNodeSelectionWidget::CurrentSelectionChanged, this, &QmitkMatchPointRegistrationManipulator::OnNodeSelectionChanged);
   connect(m_Controls->targetNodeSelector, &QmitkAbstractNodeSelectionWidget::CurrentSelectionChanged, this, &QmitkMatchPointRegistrationManipulator::OnNodeSelectionChanged);
 
-  this->m_SliceChangeListener.RenderWindowPartActivated(this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN));
   connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedPositionChanged, this, &QmitkMatchPointRegistrationManipulator::OnSliceChanged);
   connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, &QmitkMatchPointRegistrationManipulator::OnSliceChanged);
 
@@ -832,7 +831,14 @@ void QmitkMatchPointRegistrationManipulator::OnInteractorSelectPosition()
   auto* rwPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
   if (rwPart != nullptr)
   {
-    rwPart->SetSelectedPosition(m_Interactor->GetSelectPosition(), mitk::SelectedPositionScope::ActiveWindow);
+    try
+    {
+      rwPart->SetSelectedPosition(m_Interactor->GetSelectPosition(), mitk::SelectedPositionScope::ActiveWindow);
+    }
+    catch (const mitk::NoRenderWindowException& e)
+    {
+      MITK_WARN << "Cannot select the position: " << e.GetDescription();
+    }
   }
 }
 

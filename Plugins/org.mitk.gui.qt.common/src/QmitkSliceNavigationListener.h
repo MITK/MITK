@@ -40,8 +40,10 @@ namespace mitk
  and the global time navigation controller, from its construction on and with any editor or none:
  - the cut point is the slice position, where the slices of the windows in the global group cut;
  - the cursor is the point the user picked (the selected position).
- After a scroll or a click in the slice already shown, only one of them changes, so the signals tell them apart.
- Signals are emitted after the pending changes of the current event are done, once per change.
+ Either can change without the other (see mitk::GlobalPosition), so each position signal fires only for a change of its own
+ value. Position signals are emitted after the current event, once every editor has followed the change; time
+ signals are emitted at once, from the time navigation controller's event. GetCurrentCutPoint() and
+ GetCurrentSelectedPosition() return the position as last signalled.
 
  The RenderWindowPart* slots are kept for views that forward their render window part; the listener does not
  depend on a render window part.

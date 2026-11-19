@@ -217,6 +217,8 @@ void SimpleRenderWindowView::SetSelectedPosition(const mitk::Point3D& pos,
 
   if (mitk::SelectedPositionScope::Global == scope)
   {
+    // The view's window does not follow the global position, so it is not in the global group:
+    // the global position moves, the window stays.
     mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(pos, pos);
     return;
   }

@@ -192,7 +192,7 @@ mitk::Point3D QmitkAbstractMultiWidgetEditor::GetSelectedPosition(mitk::Selected
   const auto& multiWidget = GetMultiWidget();
   if (nullptr == multiWidget)
   {
-    mitkThrow() << "The editor has no multi widget to read a selected position from.";
+    mitkThrowException(mitk::NoRenderWindowException) << "The editor has no multi widget to read a selected position from.";
   }
 
   return multiWidget->GetSelectedPosition(scope, id);
@@ -205,7 +205,7 @@ void QmitkAbstractMultiWidgetEditor::SetSelectedPosition(const mitk::Point3D& po
   const auto& multiWidget = GetMultiWidget();
   if (nullptr == multiWidget)
   {
-    mitkThrow() << "The editor has no multi widget to set a selected position in.";
+    mitkThrowException(mitk::NoRenderWindowException) << "The editor has no multi widget to set a selected position in.";
   }
 
   multiWidget->SetSelectedPosition(pos, scope, id);

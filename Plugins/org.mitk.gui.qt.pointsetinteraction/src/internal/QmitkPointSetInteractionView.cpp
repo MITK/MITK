@@ -77,7 +77,16 @@ void QmitkPointSetInteractionView::OnCurrentSelectionChanged(QmitkSingleNodeSele
 void QmitkPointSetInteractionView::OnPointSelectedInList(const mitk::Point3D& point)
 {
   if (auto* renderWindowPart = this->GetRenderWindowPart(); nullptr != renderWindowPart)
-    renderWindowPart->SetSelectedPosition(point, mitk::SelectedPositionScope::ActiveWindow);
+  {
+    try
+    {
+      renderWindowPart->SetSelectedPosition(point, mitk::SelectedPositionScope::ActiveWindow);
+    }
+    catch (const mitk::NoRenderWindowException& e)
+    {
+      MITK_WARN << "Cannot go to the point: " << e.GetDescription();
+    }
+  }
 }
 
 void QmitkPointSetInteractionView::OnAddPointSetClicked()

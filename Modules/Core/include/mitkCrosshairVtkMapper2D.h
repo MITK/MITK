@@ -124,8 +124,8 @@ namespace mitk
     /**
      * \brief Create the VTK crosshair poly data for the given renderer.
      *
-     * Draws the lines CrosshairDisplay::ComputeLayout returns, dashed in the
-     * shadow style.
+     * Draws the lines CrosshairDisplay::ComputeLayout returns, dashed by
+     * CrosshairDisplay::ComputeDashes in the shadow style.
      *
      * \param[in] renderer  The renderer providing coordinate transformations.
      */

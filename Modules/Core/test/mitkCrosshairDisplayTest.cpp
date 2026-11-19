@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include <mitkCrosshairDisplay.h>
 
+#include <mitkException.h>
 #include <mitkGeometry3D.h>
 #include <mitkSlicedGeometry3D.h>
 
@@ -20,8 +21,10 @@ found in the LICENSE file.
 
 #include <itkMath.h>
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
+#include <string>
 
 class mitkCrosshairDisplayTestSuite : public mitk::TestFixture
 {
@@ -41,6 +44,11 @@ class mitkCrosshairDisplayTestSuite : public mitk::TestFixture
   MITK_TEST(Viewport_SegmentBesideIt_IsOut);
   MITK_TEST(Viewport_DiagonalPastTheCorner_IsOut);
   MITK_TEST(Viewport_NoSegments_IsOut);
+  MITK_TEST(Dashes_LongSegment_OnlyThoseInView);
+  MITK_TEST(Dashes_PhaseFollowsTheSegmentStart);
+  MITK_TEST(Dashes_SegmentBesideTheViewport_None);
+  MITK_TEST(Dashes_SegmentInView_Unchanged);
+  MITK_TEST(Dashes_NoDashLength_Throws);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -308,6 +316,59 @@ public:
   void Viewport_NoSegments_IsOut()
   {
     CPPUNIT_ASSERT(!mitk::CrosshairDisplay::IsAnySegmentInViewport({}, MakeSize(100.0, 50.0)));
+  }
+
+  void Dashes_LongSegment_OnlyThoseInView()
+  {
+    // Zoomed in far, a line over the world extent is much longer than the viewport.
+    const auto dashes = mitk::CrosshairDisplay::ComputeDashes(
+      MakeSegment(-50000.0, 50.0, 50000.0, 50.0), MakeSize(200.0, 100.0), 6.0, 4.0);
+
+    // A dash starts every 10 units from -50000; those at 0, 10, ..., 200 reach the viewport.
+    CPPUNIT_ASSERT_MESSAGE("no dashes", !dashes.empty());
+    CPPUNIT_ASSERT_MESSAGE(std::to_string(dashes.size()) + " dashes", dashes.size() <= 21);
+    for (const auto& dash : dashes)
+    {
+      CPPUNIT_ASSERT_MESSAGE(ToString({ dash }),
+                             std::min(dash.start[0], dash.end[0]) <= 200.0 &&
+                               std::max(dash.start[0], dash.end[0]) >= 0.0);
+    }
+  }
+
+  void Dashes_PhaseFollowsTheSegmentStart()
+  {
+    // Counted from -1003, a dash runs from -3 to 3: across the viewport's left edge, kept whole.
+    const auto dashes = mitk::CrosshairDisplay::ComputeDashes(
+      MakeSegment(-1003.0, 50.0, 5000.0, 50.0), MakeSize(200.0, 100.0), 6.0, 4.0);
+
+    CPPUNIT_ASSERT_MESSAGE("no dashes", !dashes.empty());
+    AssertSegments({ MakeSegment(-3.0, 50.0, 3.0, 50.0) }, { dashes.front() });
+  }
+
+  void Dashes_SegmentBesideTheViewport_None()
+  {
+    const auto dashes = mitk::CrosshairDisplay::ComputeDashes(
+      MakeSegment(-300.0, 50.0, -10.0, 50.0), MakeSize(200.0, 100.0), 6.0, 4.0);
+
+    AssertSegments({}, dashes);
+  }
+
+  void Dashes_SegmentInView_Unchanged()
+  {
+    const auto dashes = mitk::CrosshairDisplay::ComputeDashes(
+      MakeSegment(0.0, 50.0, 25.0, 50.0), MakeSize(200.0, 100.0), 6.0, 4.0);
+
+    // The last dash ends with the segment.
+    AssertSegments({ MakeSegment(0.0, 50.0, 6.0, 50.0), MakeSegment(10.0, 50.0, 16.0, 50.0),
+                     MakeSegment(20.0, 50.0, 25.0, 50.0) },
+                   dashes);
+  }
+
+  void Dashes_NoDashLength_Throws()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::CrosshairDisplay::ComputeDashes(
+                           MakeSegment(0.0, 50.0, 25.0, 50.0), MakeSize(200.0, 100.0), 0.0, 4.0),
+                         mitk::Exception);
   }
 };
 

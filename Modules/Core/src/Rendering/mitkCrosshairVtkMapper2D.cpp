@@ -29,7 +29,6 @@ found in the LICENSE file.
 #include <vtkPolyDataMapper2D.h>
 #include <vtkProperty2D.h>
 
-#include <algorithm>
 #include <vector>
 
 namespace
@@ -37,27 +36,6 @@ namespace
   constexpr double ShadowDashLength = 6.0;
   constexpr double ShadowDashSpace = 4.0;
   constexpr double ShadowOpacityFactor = 0.5;
-
-  /** The dashes of the shadow style along 'segment', in display units. */
-  std::vector<mitk::CrosshairDisplay::Segment> Dashes(const mitk::CrosshairDisplay::Segment& segment)
-  {
-    std::vector<mitk::CrosshairDisplay::Segment> dashes;
-    const mitk::Vector2D direction = segment.end - segment.start;
-    const double length = direction.GetNorm();
-    if (length <= 0.0)
-    {
-      return dashes;
-    }
-    const mitk::Vector2D unit = direction / length;
-    for (double from = 0.0; from < length; from += ShadowDashLength + ShadowDashSpace)
-    {
-      mitk::CrosshairDisplay::Segment dash;
-      dash.start = segment.start + unit * from;
-      dash.end = segment.start + unit * std::min(from + ShadowDashLength, length);
-      dashes.push_back(dash);
-    }
-    return dashes;
-  }
 }
 
 const mitk::CrosshairData* mitk::CrosshairVtkMapper2D::GetInput() const
@@ -151,9 +129,14 @@ void mitk::CrosshairVtkMapper2D::CreateVtkCrosshair(BaseRenderer* renderer)
 
   // The layout is in display coordinates, the actor draws world coordinates. Dashes are cut in
   // display units, so they keep their length under zoom.
+  Vector2D viewportSize;
+  viewportSize[0] = renderer->GetSizeX();
+  viewportSize[1] = renderer->GetSizeY();
   for (const auto& segment : layout.segments)
   {
-    for (const auto& piece : ls->m_ShadowStyle ? Dashes(segment) : std::vector<CrosshairDisplay::Segment>{ segment })
+    for (const auto& piece : ls->m_ShadowStyle
+                               ? CrosshairDisplay::ComputeDashes(segment, viewportSize, ShadowDashLength, ShadowDashSpace)
+                               : std::vector<CrosshairDisplay::Segment>{ segment })
     {
       Point3D worldStart;
       Point3D worldEnd;

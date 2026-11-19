@@ -78,6 +78,20 @@ namespace mitk
     /** \brief Whether any of 'segments' crosses the viewport from (0, 0) to 'viewportSize'. */
     MITKCORE_EXPORT bool IsAnySegmentInViewport(const std::vector<Segment>& segments, const Vector2D& viewportSize);
 
+    /**
+    * \brief The dashes of 'segment' that cross the viewport from (0, 0) to 'viewportSize', each
+    *        'dashLength' long and 'dashSpace' apart.
+    *
+    * The pattern is counted from the segment's start, so the dashes stay on the image while the
+    * view pans. A dash that starts before the viewport is returned whole.
+    *
+    * \throws mitk::Exception if 'dashLength' is not positive or 'dashSpace' is negative.
+    */
+    MITKCORE_EXPORT std::vector<Segment> ComputeDashes(const Segment& segment,
+                                                       const Vector2D& viewportSize,
+                                                       double dashLength,
+                                                       double dashSpace);
+
     /** \brief What a window draws for a crosshair cursor. */
     struct Layout
     {

@@ -18,7 +18,11 @@ found in the LICENSE file.
 #include <mitkSliceNavigationHelper.h>
 #include <mitkTimeGeometry.h>
 
+#include <mitkExceptionMacro.h>
+
 #include <algorithm>
+#include <cmath>
+#include <optional>
 #include <utility>
 
 namespace
@@ -43,6 +47,47 @@ namespace
   bool IsInViewport(const mitk::Point2D& point, const mitk::Vector2D& viewportSize)
   {
     return point[0] >= 0.0 && point[0] <= viewportSize[0] && point[1] >= 0.0 && point[1] <= viewportSize[1];
+  }
+
+  /** The part of 'segment' inside the viewport, as the range of its parameter from 0 (start) to
+   *  1 (end); empty if it does not cross the viewport. */
+  std::optional<std::pair<double, double>> VisibleRange(const mitk::CrosshairDisplay::Segment& segment,
+                                                        const mitk::Vector2D& viewportSize)
+  {
+    // Liang-Barsky: clip the parameter range [0, 1] of the segment against the four edges.
+    const double direction[2] = { segment.end[0] - segment.start[0], segment.end[1] - segment.start[1] };
+    double entering = 0.0;
+    double leaving = 1.0;
+    for (int axis = 0; axis < 2; ++axis)
+    {
+      const double toLowEdge = segment.start[axis];
+      const double toHighEdge = viewportSize[axis] - segment.start[axis];
+      for (const auto& [p, q] : { std::pair(-direction[axis], toLowEdge), std::pair(direction[axis], toHighEdge) })
+      {
+        if (0.0 == p)
+        {
+          if (q < 0.0)
+          {
+            return std::nullopt;  // parallel to this edge and outside it
+          }
+          continue;
+        }
+        const double t = q / p;
+        if (p < 0.0)
+        {
+          entering = std::max(entering, t);
+        }
+        else
+        {
+          leaving = std::min(leaving, t);
+        }
+      }
+    }
+    if (entering > leaving)
+    {
+      return std::nullopt;
+    }
+    return std::pair(entering, leaving);
   }
 }
 
@@ -78,44 +123,40 @@ std::vector<mitk::CrosshairDisplay::Segment> mitk::CrosshairDisplay::ComputeSegm
 
 bool mitk::CrosshairDisplay::IsAnySegmentInViewport(const std::vector<Segment>& segments, const Vector2D& viewportSize)
 {
-  for (const auto& segment : segments)
+  return std::any_of(segments.begin(), segments.end(),
+                     [&viewportSize](const Segment& segment) { return VisibleRange(segment, viewportSize).has_value(); });
+}
+
+std::vector<mitk::CrosshairDisplay::Segment> mitk::CrosshairDisplay::ComputeDashes(const Segment& segment,
+                                                                                   const Vector2D& viewportSize,
+                                                                                   double dashLength,
+                                                                                   double dashSpace)
+{
+  if (dashLength <= 0.0 || dashSpace < 0.0)
   {
-    // Liang-Barsky: clip the parameter range [0, 1] of the segment against the four edges.
-    const double direction[2] = { segment.end[0] - segment.start[0], segment.end[1] - segment.start[1] };
-    double entering = 0.0;
-    double leaving = 1.0;
-    bool crosses = true;
-    for (int axis = 0; axis < 2 && crosses; ++axis)
-    {
-      const double toLowEdge = segment.start[axis];
-      const double toHighEdge = viewportSize[axis] - segment.start[axis];
-      for (const auto& [p, q] : { std::pair(-direction[axis], toLowEdge), std::pair(direction[axis], toHighEdge) })
-      {
-        if (0.0 == p)
-        {
-          if (q < 0.0)
-          {
-            crosses = false;  // parallel to this edge and outside it
-          }
-          continue;
-        }
-        const double t = q / p;
-        if (p < 0.0)
-        {
-          entering = std::max(entering, t);
-        }
-        else
-        {
-          leaving = std::min(leaving, t);
-        }
-      }
-    }
-    if (crosses && entering <= leaving)
-    {
-      return true;
-    }
+    mitkThrow() << "ComputeDashes needs a positive dash length and a dash space of at least 0, got "
+                << dashLength << " and " << dashSpace << ".";
   }
-  return false;
+  std::vector<Segment> dashes;
+  const Vector2D direction = segment.end - segment.start;
+  const double length = direction.GetNorm();
+  const auto range = VisibleRange(segment, viewportSize);
+  if (length <= 0.0 || !range.has_value())
+  {
+    return dashes;
+  }
+  // The pattern is counted from the segment's start, not from the viewport edge, so the dashes
+  // stay on the image while the view pans.
+  const double period = dashLength + dashSpace;
+  const Vector2D unit = direction / length;
+  for (double from = std::floor(range->first * length / period) * period; from < range->second * length; from += period)
+  {
+    Segment dash;
+    dash.start = segment.start + unit * from;
+    dash.end = segment.start + unit * std::min(from + dashLength, length);
+    dashes.push_back(dash);
+  }
+  return dashes;
 }
 
 mitk::CrosshairDisplay::Layout mitk::CrosshairDisplay::ComputeLayout(const Point3D& cursor,

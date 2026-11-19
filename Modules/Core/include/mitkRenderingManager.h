@@ -810,7 +810,9 @@ namespace mitk
    * around the rotation of slice planes. Scopes nest; when the outermost closes,
    * ViewGeometryChangedEvent names the windows recorded by all of them.
    *
-   * A scope closed by an exception closes without notifying.
+   * A scope closed by an exception closes without notifying. When the outermost scope closes
+   * normally, the observers run in its destructor; an exception they throw leaves the destructor
+   * to the caller, as it would leave InitializeView(s).
    */
   class MITKCORE_EXPORT ViewGeometryChangeScope
   {
@@ -818,7 +820,7 @@ namespace mitk
     /** \brief Opens a scope on RenderingManager::GetInstance(). */
     ViewGeometryChangeScope();
     explicit ViewGeometryChangeScope(RenderingManager& renderingManager);
-    ~ViewGeometryChangeScope();
+    ~ViewGeometryChangeScope() noexcept(false);
 
     ViewGeometryChangeScope(const ViewGeometryChangeScope&) = delete;
     ViewGeometryChangeScope& operator=(const ViewGeometryChangeScope&) = delete;

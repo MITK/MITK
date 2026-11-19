@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include <mitkRenderingManager.h>
 
 #include <mitkDisplayActionEventBroadcast.h>
+#include <mitkExceptionMacro.h>
 #include <mitkGeometry3D.h>
 #include <mitkGlobalPosition.h>
 #include <mitkImageGenerator.h>
@@ -87,6 +88,7 @@ class mitkRenderingManagerViewGeometryChangeTestSuite : public mitk::TestFixture
   MITK_TEST(Event_SingleWindowWithoutGeometry_NotFitted);
   MITK_TEST(Event_NestedReinitFromViewsInitializedObserver_OneEvent);
   MITK_TEST(Event_ScopeOutsideRenderingManager_OneEventAtOutermostClose);
+  MITK_TEST(Event_ObserverThrows_ReachesCallerAndClosesScope);
   MITK_TEST(Rotation_InsideScope_RotatedWindowsNamedNotFitted);
   MITK_TEST(GlobalPosition_GlobalFitOddSlices_CutPointOnTheCentredSlices);
   MITK_TEST(GlobalPosition_GlobalFitEvenSlices_CutPointOnTheCentredSlices);
@@ -116,6 +118,7 @@ class mitkRenderingManagerViewGeometryChangeTestSuite : public mitk::TestFixture
   unsigned long m_ViewsInitializedObserverTag = 0;
   unsigned long m_GlobalPositionObserverTag = 0;
   std::function<void()> m_OnViewsInitialized;
+  std::function<void()> m_OnViewGeometryChanged;
 
 public:
   void setUp() override
@@ -130,6 +133,7 @@ public:
     m_ViewsInitializedEvents = 0;
     m_GlobalPositionNotifications = 0;
     m_OnViewsInitialized = nullptr;
+    m_OnViewGeometryChanged = nullptr;
 
     auto viewGeometryCommand = itk::MemberCommand<mitkRenderingManagerViewGeometryChangeTestSuite>::New();
     viewGeometryCommand->SetCallbackFunction(this, &mitkRenderingManagerViewGeometryChangeTestSuite::OnViewGeometryChanged);
@@ -167,6 +171,14 @@ public:
     CPPUNIT_ASSERT(nullptr != viewGeometryEvent);
     m_Events.push_back(viewGeometryEvent->GetChanges());
     m_CutPointsAtEvents.push_back(mitk::RenderingManager::GetInstance()->GetGlobalPosition()->GetCutPoint());
+
+    if (m_OnViewGeometryChanged)
+    {
+      // One shot: a hook that throws must not throw again on the next initialization.
+      auto onViewGeometryChanged = m_OnViewGeometryChanged;
+      m_OnViewGeometryChanged = nullptr;
+      onViewGeometryChanged();
+    }
   }
 
   void OnViewsInitialized()
@@ -487,6 +499,28 @@ public:
     CPPUNIT_ASSERT(!m_Events.front()[0].fitted);
     CPPUNIT_ASSERT(m_Windows[0].vtkWindow == m_Events.front()[1].renderWindow);
     CPPUNIT_ASSERT(m_Events.front()[1].fitted);
+  }
+
+  void Event_ObserverThrows_ReachesCallerAndClosesScope()
+  {
+    this->AddThreeTwoDWindows();
+    const auto geometry = MakeImageGeometry(9, 10, 7);
+    auto* renderingManager = mitk::RenderingManager::GetInstance();
+
+    // An observer's exception must reach the caller of the initialization, not terminate the
+    // application.
+    m_OnViewGeometryChanged = []() { mitkThrow() << "observer failed"; };
+
+    CPPUNIT_ASSERT_THROW(renderingManager->InitializeViews(geometry, mitk::RenderingManager::REQUEST_UPDATE_ALL, true),
+                         mitk::Exception);
+    CPPUNIT_ASSERT(!renderingManager->IsChangingViewGeometry());
+
+    // A scope left open would hold the next event back; recorded changes left over would show up in it.
+    m_Events.clear();
+    renderingManager->InitializeViews(geometry, mitk::RenderingManager::REQUEST_UPDATE_ALL, false);
+
+    CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
+    AssertNamesExactly(m_Events.front(), this->AllWindows(), false);
   }
 
   void Rotation_InsideScope_RotatedWindowsNamedNotFitted()

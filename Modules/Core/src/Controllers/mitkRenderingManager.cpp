@@ -1158,9 +1158,10 @@ namespace mitk
     m_RenderingManager->BeginViewGeometryChange();
   }
 
-  ViewGeometryChangeScope::~ViewGeometryChangeScope()
+  ViewGeometryChangeScope::~ViewGeometryChangeScope() noexcept(false)
   {
-    // While unwinding, observers must not run: one that throws would terminate the application.
+    // The observers run only on a normal close, so an exception they throw reaches the caller of
+    // the change. While unwinding they must not run: a second exception would terminate.
     m_RenderingManager->EndViewGeometryChange(std::uncaught_exceptions() <= m_UncaughtExceptions);
   }
 

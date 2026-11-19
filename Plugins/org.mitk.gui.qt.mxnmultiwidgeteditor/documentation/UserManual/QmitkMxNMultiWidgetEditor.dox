@@ -214,7 +214,7 @@
 			pan and zoom (how the window looks at its data), slice, time and crosshair (where in
 			the data), data selection, windowing and LUT (what is shown and how) - colored with
 			the linked group's hue and left empty where the window is not synchronized. Time is
-			always the light gray of the group Global (see
+			always the gray of the group Global (see
 			\ref org_mitk_editors_mxnmultiwidget_DimSync). Pointing at one of its axis glyphs shows
 			the sync peek described below; clicking it opens the MxN Layout Editor, or closes it if
 			it is already visible (see \ref org_mitk_editors_mxnmultiwidget_LayoutEditor). Under
@@ -485,7 +485,7 @@
 
 	Time is an axis every window has: all windows follow the application's time, the one
 	time point the time slider sets. They do so through the group <b>Global</b>, which is
-	shown in light gray on the window barcodes and plates and in the text color of the
+	shown in gray on the window barcodes and plates and in the icon color of the
 	Workbench style in the layout editor. Global is a reserved group. It always exists,
 	stands for following the application's value instead of a value of one's own, and
 	cannot be renamed, recolored or deleted; no other group can take its name or a color

@@ -336,7 +336,7 @@
 	The "..." button in the header opens the less frequent actions:
 	<ul>
 		<li> "Rename..." and "Change color..." set the display name and the hue. Both are
-			saved with the layout. The name "Global" and colors too close to its light gray,
+			saved with the layout. The name "Global" and colors too close to its gray,
 			to black or to the current style's icon color belong to the reserved group Global;
 			the editor refuses them and says why in a notice.
 		<li> "Add selected windows" and "Remove selected windows" act on the windows
@@ -353,7 +353,7 @@
 	</ul>
 
 	The first card is always <b>Global</b>, the reserved group whose windows follow the
-	application's value instead of a value of their own. Its bar is drawn in the text
+	application's value instead of a value of their own. Its bar is drawn in the icon
 	color of the Workbench style, and a lock marked "reserved" stands where the "..." button
 	would be: it cannot be renamed, recolored or deleted. It holds every window on Time, and
 	on Slice and Crosshair every window that is in no named group there: there it is the

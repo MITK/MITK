@@ -2273,7 +2273,7 @@ QWidget* QmitkMxNLayoutEditorWidget::BuildGlobalCard()
     }
     stripPtr->SetSlots(this->BuildGroupBarcodeSlots(groupId));
     countPtr->setText(tr("%n window(s)", nullptr, static_cast<int>(this->GroupMembers(groupId).size())));
-    // The style's text colour, so the bar follows a style switch.
+    // The style's icon colour, so the bar follows a style switch.
     const QColor hue = m_MultiWidget->GetSyncGroupColor(groupId);
     StyleGroupHeader(headerPtr, namePtr, countPtr, badgePtr, hue);
     const int side = countPtr->fontMetrics().height();

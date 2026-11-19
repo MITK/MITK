@@ -348,9 +348,9 @@ public:
    *         verification. */
   QRect SyncPeekPlateRect() const;
 
-  /** \brief The plate's close button in overlay coordinates: valid only in
-   *         arrange mode while the pointer is on this cell's plate. Exposed
-   *         for verification. */
+  /** \brief The plate's close button in overlay coordinates: valid in arrange
+   *         mode whenever the plate shows, hovered or not. Exposed for
+   *         verification. */
   QRect PlateCloseButtonRect() const;
 
   /** \brief The plate's menu button, left of the close button, valid under

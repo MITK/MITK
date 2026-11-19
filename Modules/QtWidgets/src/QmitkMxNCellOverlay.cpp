@@ -157,6 +157,7 @@ namespace
   constexpr int PlateButtonInset = 5;   // from the plate's top and right edge
   constexpr int PlateButtonGap = 2;     // between the menu and the close button
   const QColor PlateButtonHover(255, 255, 255, 56);
+  const QColor PlateButtonIdle(255, 255, 255, 90);  // 35 % white, below IdleText
   // Twice the cell frame's stylesheet border, painted over it: the frame that
   // already names a cell's group is the one that answers "who shares this".
   constexpr int ArrangeFrameWidth = 4;
@@ -462,6 +463,7 @@ QmitkMxNCellOverlay::QmitkMxNCellOverlay(QmitkRenderWindowWidget* cell,
       m_PlateDragArmed = false;
       m_PlateHovered = false;
       m_PlateHoverAxis = -1;
+      m_PlateHoverButton = PlateButton::None;
       m_DropTarget = false;
     }
     this->UpdateInteractivity();
@@ -2269,10 +2271,9 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
   }
 
   // One line, elided into the width the grid dictates: measuring text into the
-  // plate would resize it as the pointed-at axis or the window changes. On the
-  // plate that shows the arrange buttons it stays clear of them, symmetrically
-  // so it remains centred over the grid; every other plate keeps the full
-  // width, since arrange mode is where the names are read to pick windows.
+  // plate would resize it as the pointed-at axis or the window changes. While
+  // arranging it stays clear of the buttons, symmetrically so it remains
+  // centred over the grid.
   painter.setOpacity(m_PeekProgress);
   const QFont lineFont = PeekLineFont(this->font());
   painter.setFont(lineFont);
@@ -2323,15 +2324,18 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
       painter.drawEllipse(QRectF(menuButton.translated(-area.topLeft())));
     }
 
+    // Faint on every plate, so the way out and the actions are found before
+    // the pointer reaches a plate; full strength on the plate under it.
+    const QColor ink = m_PlateHovered ? ActiveText : PlateButtonIdle;
     const QRectF cross = QRectF(closeButton.translated(-area.topLeft())).adjusted(4.5, 4.5, -4.5, -4.5);
-    painter.setPen(QPen(ActiveText, 1.5, Qt::SolidLine, Qt::RoundCap));
+    painter.setPen(QPen(ink, 1.5, Qt::SolidLine, Qt::RoundCap));
     painter.drawLine(cross.topLeft(), cross.bottomRight());
     painter.drawLine(cross.topRight(), cross.bottomLeft());
 
     // A vertical ellipsis: three stacked bars would be the slice glyph.
     const QPointF dots = QRectF(menuButton.translated(-area.topLeft())).center();
     painter.setPen(Qt::NoPen);
-    painter.setBrush(ActiveText);
+    painter.setBrush(ink);
     for (const qreal dy : { -4.0, 0.0, 4.0 })
     {
       painter.drawEllipse(dots + QPointF(0.0, dy), 1.4, 1.4);
@@ -3584,7 +3588,7 @@ void QmitkMxNCellOverlay::UpdatePlateHover(const QPoint& position)
   if (!m_PlateHovered)
   {
     m_PlateHovered = true;
-    this->update();  // the buttons show on the plate under the pointer
+    this->update();  // the buttons brighten on the plate under the pointer
   }
   const PlateButton button = this->PlateCloseButtonRect().contains(position) ? PlateButton::Close
                              : this->PlateMenuButtonRect().contains(position) ? PlateButton::Menu
@@ -3639,7 +3643,7 @@ void QmitkMxNCellOverlay::ClearPlateHover()
 
 QRect QmitkMxNCellOverlay::PlateCloseButtonRect() const
 {
-  if (!m_PlateHovered || !this->IsArranging())
+  if (!this->IsArranging())
   {
     return QRect();
   }

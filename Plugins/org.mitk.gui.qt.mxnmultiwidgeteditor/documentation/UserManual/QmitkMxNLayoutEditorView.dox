@@ -291,7 +291,8 @@
 	<b>Advanced</b> matrix.
 
 \subsection org_mitk_views_mxnlayouteditor_PlateButtons The plate buttons
-	The plate under the pointer carries two buttons in its top-right corner: the menu
+	Every plate carries two buttons in its top-right corner, faint until the pointer
+	is on the plate: the menu
 	button (three dots) opens the plate menu, which a right-click on the plate opens as
 	well, and the close button ends arrange mode.
 

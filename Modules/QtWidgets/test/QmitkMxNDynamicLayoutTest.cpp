@@ -29,6 +29,7 @@ found in the LICENSE file.
 #include <mitkRenderingManager.h>
 #include <mitkRotationOperation.h>
 #include <mitkSliceNavigationController.h>
+#include <mitkSlicedGeometry3D.h>
 #include <mitkStandaloneDataStorage.h>
 #include <mitkStepper.h>
 #include <mitkStringProperty.h>
@@ -1052,6 +1053,21 @@ public:
       auto* renderer = this->Renderer(descriptor.id);
       CPPUNIT_ASSERT_EQUAL_MESSAGE("The slices" + where, image->GetDimension(normal),
                                    renderer->GetSliceNavigationController()->GetStepper()->GetSteps());
+
+      // A fit puts the dataset's slice group on the centred slice of every window it fits: the
+      // group's cut point lies on all their centred planes, whichever window was fitted last.
+      const auto link = m_Editor->GetSyncLink(descriptor.id, QmitkMxNSyncDimension::Slice);
+      CPPUNIT_ASSERT_MESSAGE("Fixture: the dataset's windows share a slice group" + where,
+                             link.has_value() && descriptor.selectionGroup.toStdString() == link->group);
+      auto* controller = renderer->GetSliceNavigationController();
+      const auto* sliced = dynamic_cast<const mitk::SlicedGeometry3D*>(controller->GetCurrentGeometry3D());
+      CPPUNIT_ASSERT_MESSAGE("Fixture: the window shows slices" + where, nullptr != sliced);
+      const auto steps = controller->GetStepper()->GetSteps();
+      const double distance =
+        sliced->GetPlaneGeometry(static_cast<int>(steps / 2))->DistanceFromPlane(m_Editor->GetCutPoint(descriptor.id));
+      CPPUNIT_ASSERT_MESSAGE("The group's cut point lies on the centred plane" + where + ", "
+                               + std::to_string(distance) + " mm off",
+                             distance < 1e-6);
 
       const auto data = image->GetTimeGeometry()->GetBoundsInWorld();
       const auto view = renderer->GetWorldTimeGeometry()->GetBoundsInWorld();

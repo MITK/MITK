@@ -224,4 +224,18 @@ inline constexpr bool QmitkMxNSyncAxisAcceptsGlobal(QmitkMxNSyncAxis axis)
   return QmitkMxNSyncAxis::Time == axis || QmitkMxNSyncAxis::Slice == axis || QmitkMxNSyncAxis::Crosshair == axis;
 }
 
+/**
+ * \brief Whether a window rests on the reserved group 'global' on 'dimension': slice and crosshair.
+ *
+ * A new window links these dimensions to 'global', and a tie it drops to another group on them
+ * (leaving the group, joining one with Replace, the group's axis switched off or the group
+ * deleted) falls back there. On windowing and LUT a dropped tie falls back to the editor's default
+ * group, where a new window links them; on pan, zoom and orientation it unlinks. An explicit
+ * unlink (QmitkMxNMultiWidget::ClearSyncLink) still makes a window a group of one.
+ */
+inline constexpr bool QmitkMxNSyncDimensionRestsOnGlobal(QmitkMxNSyncDimension dimension)
+{
+  return QmitkMxNSyncDimension::Slice == dimension || QmitkMxNSyncDimension::Crosshair == dimension;
+}
+
 #endif

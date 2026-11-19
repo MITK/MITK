@@ -23,20 +23,27 @@ found in the LICENSE file.
 #include <mitkBaseRenderer.h>
 #include <mitkCameraController.h>
 #include <mitkDisplayActionEvents.h>
+#include <mitkException.h>
+#include <mitkGeometry3D.h>
 #include <mitkGlobalPosition.h>
 #include <mitkImageGenerator.h>
 #include <mitkInteractionEvent.h>
+#include <mitkPlaneGeometry.h>
+#include <mitkProportionalTimeGeometry.h>
 #include <mitkRenderingManager.h>
 #include <mitkSliceNavigationController.h>
 #include <mitkSliceNavigationHelper.h>
 #include <mitkSlicedGeometry3D.h>
 #include <mitkStandaloneDataStorage.h>
 #include <mitkStepper.h>
+#include <mitkVtkPropRenderer.h>
 
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
 #include <itkCommand.h>
+
+#include <nlohmann/json.hpp>
 
 #include <vtkCamera.h>
 #include <vtkRenderWindow.h>
@@ -46,6 +53,7 @@ found in the LICENSE file.
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <string>
 
 namespace
 {
@@ -81,18 +89,24 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(CrosshairOnly_ScrollDragsTheCursorInEveryWindow_NoOtherSliceMoves);
   MITK_TEST(CrosshairAndSlice_ScrollInTheAxialWindow_OrthogonalSlicesStay);
   MITK_TEST(CrosshairLinkAlone_MovesNoSlice);
+  MITK_TEST(NewCrosshairGroupBeforeData_StartsAtTheFittedCutPoint);
   MITK_TEST(Click_MovesOnlyTheClickedCellsSliceGroup_OffsetsKept);
   MITK_TEST(Lightbox_ScrollInAnyTile_DragsTheCursor);
   MITK_TEST(Lightbox_OffSliceCursor_Stays);
   MITK_TEST(StackEnd_GroupMovesWhileAnyMemberCanFollow);
+  MITK_TEST(StackEnd_NoMemberShowsTheCutPoint_StepsFromTheEdgeSlice);
   MITK_TEST(Pacs_WrapsOnceAtTheEndsOfTheUnion);
   MITK_TEST(SingleSliceSender_StepsTheGlobalTime);
+  MITK_TEST(SliceLocked_SenderMovesNoGroup);
   MITK_TEST(ExternalStepperChange_MovesTheGroup_DragsTheCursor);
   MITK_TEST(Echoes_MoveNoCutPoint);
   MITK_TEST(GeometryChange_MovesNoCutPoint);
   MITK_TEST(GlobalFit_KeepsCursors_CentresGroups_NotifiesOnce);
   MITK_TEST(SingleWindowFit_ChangesOnlyThatWindowsGroups);
+  MITK_TEST(SingleWindowFit_CentresEveryMemberOnTheFittedGeometry);
+  MITK_TEST(FailedOwnFit_TheNextGlobalFitCentresTheGroups);
   MITK_TEST(OrientationFlip_KeepsTheGroupAndItsOtherMembers);
+  MITK_TEST(OrientationFlip_FirstInitializedComponentMember_KeepsTheGroupsValue);
   MITK_TEST(RenderModeRoundTrip_KeepsTheGroupAndItsOtherMembers);
   MITK_TEST(ReinitWithoutFit_KeepsCutPointsAndCursors);
   MITK_TEST(NamedGroupOutsideTheNewGeometry_MovesOutsideCoordinatesToTheMiddle);
@@ -104,9 +118,14 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(Drift_SetSelectedPosition_FollowsGroupsAndOffsets);
   MITK_TEST(Presets_GestureSet_KeepEveryGroupShown);
   MITK_TEST(Zoom_TwoDSender_SetsTheZoomGroup_ItsPanReachesOnlyItsPanGroup);
-  MITK_TEST(Zoom_TwoDSenderAtItsZoomOutLimit_SetsTheGroupValue);
+  MITK_TEST(Zoom_TwoDSenderPastItsZoomOutLimit_ZoomsTheGroupOut);
   MITK_TEST(Zoom_ThreeDSender_SetsTheGroupValue_TwoDClampsAndComesBack);
+  MITK_TEST(Zoom_LimitedTwoDSender_ZoomOutZoomsTheThreeDMemberOut);
+  MITK_TEST(Zoom_LimitedTwoDSender_ZoomInStepsTheGroupValue);
+  MITK_TEST(Zoom_AllMembersAtTheirLimit_ZoomOutIsRefused);
   MITK_TEST(Pan_SetsTheGroupValue_MembersKeepTheirOffsets);
+  MITK_TEST(Pan_ZoomAtTheLimitOnAPanLimitedSender_KeepsTheGroupPan);
+  MITK_TEST(Pan_InwardOnAPanLimitedSender_MovesTheGroupValueByTheStep);
   MITK_TEST(CameraJoin_TakesTheGroupValue_LeaveKeepsTheCamera);
   MITK_TEST(SetCamera_SetsTheZoomAndPanGroups);
   MITK_TEST(Fit_SetsZoomAndPanFromAFittedTwoDMember);
@@ -208,7 +227,7 @@ public:
     return m_Editor->GetCutPoint(Id(index));
   }
 
-  QmitkMxNSliceProjection Projection(std::size_t index) const
+  mitk::MxNSliceProjection Projection(std::size_t index) const
   {
     const auto projection = m_Editor->GetSliceProjection(Id(index));
     CPPUNIT_ASSERT_MESSAGE("The cell shows slices of its group", projection.has_value());
@@ -363,6 +382,68 @@ public:
       this->Link(indices[i], QmitkMxNSyncDimension::Crosshair, group);
     }
     this->Invariant();
+  }
+
+  /** Replace the editor by one created while its data storage held no data: its cells have no
+   *  geometry until something initializes them. */
+  void RecreateEditorWithoutData()
+  {
+    m_Editor.reset();
+    m_DataStorage = mitk::StandaloneDataStorage::New();
+    m_Editor = std::make_unique<QmitkMxNMultiWidget>();
+    m_Editor->SetDataStorage(m_DataStorage);
+    m_Editor->InitializeMultiWidget();
+    m_Editor->SetLayout(1, 3);
+  }
+
+  /** The distance of 'point' from the plane cell 'index' shows at the stepper position 'position'. */
+  double DistanceFromSlice(std::size_t index, unsigned int position, const mitk::Point3D& point) const
+  {
+    const auto* slicedGeometry = dynamic_cast<const mitk::SlicedGeometry3D*>(
+      this->Renderer(index)->GetSliceNavigationController()->GetCurrentGeometry3D());
+    CPPUNIT_ASSERT_MESSAGE("The cell shows slices", nullptr != slicedGeometry);
+    const auto* plane = slicedGeometry->GetPlaneGeometry(static_cast<int>(position));
+    CPPUNIT_ASSERT_MESSAGE("The cell has the slice", nullptr != plane);
+    return plane->DistanceFromPlane(point);
+  }
+
+  /**
+   * Give the 2D cell 'index' what its first render would, a viewport with an extent and a
+   * parallel camera, without which display and plane points do not convert headless, and fit
+   * it to the image.
+   */
+  void ShowTwoD(std::size_t index)
+  {
+    auto* renderWindow = m_Editor->GetRenderWindowWidget(Id(index))->GetRenderWindow();
+    renderWindow->GetVtkRenderWindow()->SetSize(200, 200);
+    renderWindow->GetRenderer()->Resize(200, 200);
+    renderWindow->GetRenderer()->PrepareRender();
+    mitk::RenderingManager::GetInstance()->InitializeView(renderWindow->GetVtkRenderWindow(),
+                                                          m_Image->GetTimeGeometry());
+  }
+
+  /** Core's own zoom-out leaves cell 'index' as it is, which it does at the zoom-out limit only. */
+  void AssertAtZoomOutLimit(std::size_t index)
+  {
+    const double scale = this->Scale(index);
+    this->Renderer(index)->GetCameraController()->Zoom(0.5, this->Position(index));
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: window " + std::to_string(index) + " is at its zoom-out limit",
+                                         scale, this->Scale(index), 1e-12);
+  }
+
+  /** Cell 1 in 3D and cell 0 in 2D share zoom group "z", whose value cell 1 has zoomed out
+   *  beyond what cell 0 can show. */
+  void ZoomTheGroupBeyondTheTwoDLimit()
+  {
+    m_Editor->SetRenderMode(Id(1), QmitkMxNMultiWidget::RenderMode::ThreeD);
+    this->ShowTwoD(0);
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
+
+    QmitkMxNTest::ThreeDGesture(this->Renderer(1), [](vtkCamera* camera) { camera->Dolly(0.02); });
+    this->Invariant();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the 2D member cannot zoom out that far", this->CameraOf(0).zoomLimited);
+    this->AssertAtZoomOutLimit(0);
   }
 
   // ----- tests -----
@@ -537,6 +618,34 @@ public:
                     m_Editor->GetRenderWindowWidget(Id(1))->GetCrosshairPosition());
   }
 
+  void NewCrosshairGroupBeforeData_StartsAtTheFittedCutPoint()
+  {
+    this->RecreateEditorWithoutData();
+    m_Editor->ApplyLayout(nlohmann::json::parse(R"json({
+      "version": "3.0",
+      "groups": { "main": { "select_all": true }, "c": {} },
+      "root": {
+        "type": "split", "orientation": "horizontal",
+        "children": [
+          { "type": "window", "id": "mxn__w0", "view_direction": "axial",
+            "links": { "selection": "main", "time": "global", "crosshair": "c" } }
+        ]
+      }
+    })json"));
+    const QString id = QStringLiteral("mxn__w0");
+    const auto link = m_Editor->GetSyncLink(id, QmitkMxNSyncDimension::Crosshair);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the window is in crosshair group 'c'", link.has_value() && "c" == link->group);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the window shows no slices yet", !m_Editor->GetSliceProjection(id).has_value());
+
+    mitk::RenderingManager::GetInstance()->InitializeView(
+      m_Editor->GetRenderWindowWidget(id)->GetRenderWindow()->GetVtkRenderWindow(), m_Image->GetTimeGeometry());
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the fit gave the window slices", m_Editor->GetSliceProjection(id).has_value());
+
+    AssertSamePoint("Nobody chose a cursor before: the group's starts where the slices cut",
+                    m_Editor->GetCutPoint(id), m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, id));
+    this->Invariant();
+  }
+
   void Click_MovesOnlyTheClickedCellsSliceGroup_OffsetsKept()
   {
     QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
@@ -618,6 +727,32 @@ public:
     CPPUNIT_ASSERT(!this->Projection(1).parked);
   }
 
+  void StackEnd_NoMemberShowsTheCutPoint_StepsFromTheEdgeSlice()
+  {
+    // Every cell is sagittal on 'global'; another window set the global position three slices
+    // beyond the last sagittal slice (x = -5).
+    this->AssertSagittalRunsAlongItsStepper(0);
+    auto outside = m_Inside;
+    outside[0] = -2.0;
+    mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(outside, outside);
+    this->Invariant();
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Fixture: no member shows the cut point", this->Projection(i).parked);
+    }
+    const bool pastLastSlice = this->Projection(0).pastLastSlice;
+    const int outward = pastLastSlice ? 1 : -1;
+    const unsigned int last = this->Stepper(0)->GetSteps() - 1;
+
+    QmitkMxNTest::Fire<mitk::DisplayScrollEvent>(*m_Editor, this->Renderer(0), outward, false);
+    AssertSamePoint("A step away from every stack, from the edge slice, stops", outside, this->CutPoint(0));
+
+    QmitkMxNTest::Fire<mitk::DisplayScrollEvent>(*m_Editor, this->Renderer(0), -outward, false);
+    CPPUNIT_ASSERT_MESSAGE("A step back from the edge slice shows the group again", !this->Projection(0).parked);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("...one slice inside the stack", pastLastSlice ? last - 1 : 1u, this->Shown(0));
+    this->Invariant();
+  }
+
   void Pacs_WrapsOnceAtTheEndsOfTheUnion()
   {
     this->MakeSagittalGroup({ 0, 1 }, { 0, -2 }, "e");
@@ -656,6 +791,23 @@ public:
     this->Scroll(0, 1);
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("A scroll on a single slice steps the time", 1u, time->GetPos());
+  }
+
+  void SliceLocked_SenderMovesNoGroup()
+  {
+    this->MakeSagittalGroup({ 0, 1 }, { 0, 0 }, "l");
+    this->Click(0, m_Inside);
+    this->Renderer(0)->GetSliceNavigationController()->SetSliceLocked(true);
+    const auto cutPoint = this->CutPoint(0);
+    const auto other = this->Shown(1);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the next slice exists", this->Shown(0) + 1 < this->Stepper(0)->GetSteps());
+
+    CPPUNIT_ASSERT_THROW_MESSAGE("A locked cell's slice cannot be set",
+                                 m_Editor->SetShownSlice(Id(0), this->Shown(0) + 1), mitk::Exception);
+    QmitkMxNTest::Fire<mitk::DisplayScrollEvent>(*m_Editor, this->Renderer(0), 1, false);
+
+    AssertSamePoint("A locked cell's slice gestures move no group", cutPoint, this->CutPoint(0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("...and no other member", other, this->Shown(1));
   }
 
   void ExternalStepperChange_MovesTheGroup_DragsTheCursor()
@@ -754,6 +906,73 @@ public:
     CPPUNIT_ASSERT_EQUAL(2u, this->Shown(2));
   }
 
+  void SingleWindowFit_CentresEveryMemberOnTheFittedGeometry()
+  {
+    QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
+    this->Direction(0, mitk::AnatomicalPlane::Axial);
+    this->Direction(1, mitk::AnatomicalPlane::Sagittal);
+    this->Direction(2, mitk::AnatomicalPlane::Coronal);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      this->Link(i, QmitkMxNSyncDimension::Slice, "n");
+    }
+    // Every member slices the image's own geometry. Its centre lies between two slices of the
+    // sagittal and coronal stacks (16 slices each, spacing 1 and 2).
+    mitk::RenderingManager::GetInstance()->InitializeViews(m_Image->GetTimeGeometry(),
+                                                           mitk::RenderingManager::REQUEST_UPDATE_ALL, true);
+    for (const std::size_t index : { std::size_t(1), std::size_t(2) })
+    {
+      CPPUNIT_ASSERT_MESSAGE("Fixture: the centre lies off the centred slice of window " + std::to_string(index),
+                             this->DistanceFromSlice(index, this->Stepper(index)->GetSteps() / 2,
+                                                     m_Image->GetGeometry()->GetCenter()) > 0.25);
+    }
+    this->Click(0, m_Inside);
+
+    mitk::RenderingManager::GetInstance()->InitializeView(this->Window(0), m_Image->GetTimeGeometry());
+    this->Invariant();
+
+    const auto cutPoint = this->CutPoint(0);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      const unsigned int centred = this->Stepper(i)->GetSteps() / 2;
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The fitted value lies on the centred slice of window " + std::to_string(i),
+                                           0.0, this->DistanceFromSlice(i, centred, cutPoint), 1e-6);
+    }
+  }
+
+  void FailedOwnFit_TheNextGlobalFitCentresTheGroups()
+  {
+    QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
+    this->Link(1, QmitkMxNSyncDimension::Slice, "n");
+    m_Editor->SetShownSlice(Id(1), 2);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the group is off the centre",
+                           this->Stepper(1)->GetSteps() / 2 != this->Stepper(1)->GetPos());
+    m_Editor->SetActiveRenderWindowWidget(m_Editor->GetRenderWindowWidget(Id(1)));
+
+    // Core cannot give a bounding box with an extent to a dimension beyond double precision.
+    auto flat = mitk::Geometry3D::New();
+    mitk::BaseGeometry::BoundsArrayType bounds;
+    bounds[0] = 0.0;
+    bounds[1] = 10.0;
+    bounds[2] = 0.0;
+    bounds[3] = 10.0;
+    bounds[4] = 1e20;
+    bounds[5] = 1e20;
+    flat->SetBounds(bounds);
+    auto degenerate = mitk::ProportionalTimeGeometry::New();
+    degenerate->Initialize(flat, 1);
+    CPPUNIT_ASSERT_THROW_MESSAGE("Fixture: the editor's own fit fails", m_Editor->InitializeViews(degenerate, true),
+                                 mitk::Exception);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the failed fit moved nothing", 2u, this->Stepper(1)->GetPos());
+
+    mitk::RenderingManager::GetInstance()->InitializeViews(m_Image->GetTimeGeometry(),
+                                                           mitk::RenderingManager::REQUEST_UPDATE_ALL, true);
+    this->Invariant();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The fit of every window centres the group of the window the failed fit touched",
+                                 this->Stepper(1)->GetSteps() / 2, this->Stepper(1)->GetPos());
+  }
+
   void OrientationFlip_KeepsTheGroupAndItsOtherMembers()
   {
     QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
@@ -769,6 +988,35 @@ public:
     AssertSamePoint("A flip changes no value", cutPoint, this->CutPoint(1));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The other member stays", slice, this->Stepper(1)->GetPos());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The flipped cell shows the cut point", this->Through(2, cutPoint), this->Shown(2));
+  }
+
+  void OrientationFlip_FirstInitializedComponentMember_KeepsTheGroupsValue()
+  {
+    // Cell 1 never had a geometry; the flip of cell 2 gives it its group's geometry with a fit,
+    // inside the flip's own initialization.
+    this->RecreateEditorWithoutData();
+    auto node = mitk::DataNode::New();
+    node->SetName("image");
+    node->SetData(m_Image);
+    m_DataStorage->Add(node);
+    QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      this->Link(i, QmitkMxNSyncDimension::Slice, "n");
+    }
+    mitk::RenderingManager::GetInstance()->InitializeView(this->Window(0), m_Image->GetTimeGeometry());
+    mitk::RenderingManager::GetInstance()->InitializeView(this->Window(2), m_Image->GetTimeGeometry());
+    this->Click(0, m_Inside);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 1 has no geometry",
+                           nullptr == this->Renderer(1)->GetSliceNavigationController()->GetInputWorldTimeGeometry());
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 1 shows no slices", !m_Editor->GetSliceProjection(Id(1)).has_value());
+
+    this->Direction(2, mitk::AnatomicalPlane::Axial);
+    this->Invariant();
+
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the flip initialized cell 1", m_Editor->GetSliceProjection(Id(1)).has_value());
+    AssertSamePoint("A flip changes no value", m_Inside, this->CutPoint(0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The member initialized first shows it", this->Through(1, m_Inside), this->Shown(1));
   }
 
   void RenderModeRoundTrip_KeepsTheGroupAndItsOtherMembers()
@@ -1060,21 +1308,25 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("...without zooming", unzoomedScale, this->Scale(2), 1e-9);
   }
 
-  void Zoom_TwoDSenderAtItsZoomOutLimit_SetsTheGroupValue()
+  void Zoom_TwoDSenderPastItsZoomOutLimit_ZoomsTheGroupOut()
   {
     m_Editor->SetRenderMode(Id(1), QmitkMxNMultiWidget::RenderMode::ThreeD);
     this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
     this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
+    const double halfHeight = QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1));
 
-    for (int i = 0; i < 12; ++i)
+    // A factor below 1 zooms out: the half-height is divided by it.
+    for (int i = 0; i < 4; ++i)
     {
       this->Zoom(0, 0.5);
     }
 
-    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 3D member stops where the 2D sender stops",
-                                         this->Scale(0),
-                                         QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1)), 1e-6);
-    CPPUNIT_ASSERT_MESSAGE("The sender shows the group's value", !this->CameraOf(0).zoomLimited);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Each zoom-out steps the group's value out, past the 2D sender's limit; "
+                                         "the 3D member shows it",
+                                         16.0 * halfHeight, QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1)),
+                                         1e-6 * 16.0 * halfHeight);
+    CPPUNIT_ASSERT_MESSAGE("The 2D sender shows its limit", this->CameraOf(0).zoomLimited);
+    this->AssertAtZoomOutLimit(0);
   }
 
   void Zoom_ThreeDSender_SetsTheGroupValue_TwoDClampsAndComesBack()
@@ -1096,6 +1348,62 @@ public:
                                          back / 2.0, this->Scale(0), 1e-6 * back);
   }
 
+  void Zoom_LimitedTwoDSender_ZoomOutZoomsTheThreeDMemberOut()
+  {
+    this->ZoomTheGroupBeyondTheTwoDLimit();
+    const double halfHeight = QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1));
+
+    // A factor below 1 zooms out: the half-height is divided by it.
+    const double factor = 0.5;
+    this->Zoom(0, factor);
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The zoom-out steps the group's value out; the 3D member shows it",
+                                         halfHeight / factor, QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1)),
+                                         1e-6 * halfHeight / factor);
+    CPPUNIT_ASSERT_MESSAGE("The 2D sender stays at its limit", this->CameraOf(0).zoomLimited);
+  }
+
+  void Zoom_LimitedTwoDSender_ZoomInStepsTheGroupValue()
+  {
+    this->ZoomTheGroupBeyondTheTwoDLimit();
+    const double halfHeight = QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: half the group's value is still beyond what the 2D member can show",
+                           0.5 * halfHeight > 1.01 * this->CameraOf(0).shownHalfHeight);
+
+    this->Zoom(0, 2.0);
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The zoom-in halves the group's value; the 3D member shows it",
+                                         0.5 * halfHeight, QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1)),
+                                         1e-6 * halfHeight);
+    CPPUNIT_ASSERT_MESSAGE("The 2D sender stays at its limit", this->CameraOf(0).zoomLimited);
+  }
+
+  void Zoom_AllMembersAtTheirLimit_ZoomOutIsRefused()
+  {
+    this->ShowTwoD(0);
+    this->ShowTwoD(1);
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
+    this->AssertAtZoomOutLimit(0);
+    this->AssertAtZoomOutLimit(1);
+    const double scale0 = this->Scale(0);
+    const double scale1 = this->Scale(1);
+
+    this->Zoom(0, 0.5);
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("No member can show the zoom-out: nothing changes", scale0, this->Scale(0),
+                                         1e-9);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(scale1, this->Scale(1), 1e-9);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group keeps the value its members show", scale0,
+                                         this->CameraOf(0).requestedHalfHeight, 1e-9);
+
+    this->Zoom(0, 2.0);
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("A zoom-in acts at once: no value hides beyond the limit", 0.5 * scale0,
+                                         this->Scale(0), 1e-9);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.5 * scale1, this->Scale(1), 1e-9);
+  }
+
   void Pan_SetsTheGroupValue_MembersKeepTheirOffsets()
   {
     mitk::Vector2D offset;
@@ -1112,6 +1420,54 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE("The member shows the group's position plus its offset",
                            ((this->Position(1) - this->Position(0)) - offset).GetNorm() < 1e-6);
+  }
+
+  void Pan_ZoomAtTheLimitOnAPanLimitedSender_KeepsTheGroupPan()
+  {
+    // A sender at its fit, its zoom-out limit, that cannot show its pan group's value, as the
+    // overview of preset 08 (Overview + detail) once the detail has panned.
+    this->ShowTwoD(0);
+    this->ShowTwoD(1);
+    mitk::Vector2D offset;
+    offset[0] = 100.0;
+    offset[1] = 0.0;
+    this->Link(0, QmitkMxNSyncDimension::Pan, "p");
+    this->Link(1, QmitkMxNSyncDimension::Pan, "p", offset);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the offset member cannot pan that far", this->CameraOf(1).panLimited);
+    this->AssertAtZoomOutLimit(1);
+    const double miss = this->CameraOf(1).panMissMm;
+    const auto position = this->Position(0);
+
+    this->Zoom(1, 0.5);
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("A zoom that cannot happen moves no pan value", miss,
+                                         this->CameraOf(1).panMissMm, 1e-6);
+    CPPUNIT_ASSERT_MESSAGE("The other member stays", (position - this->Position(0)).GetNorm() < 1e-6);
+  }
+
+  void Pan_InwardOnAPanLimitedSender_MovesTheGroupValueByTheStep()
+  {
+    this->ShowTwoD(0);
+    this->ShowTwoD(1);
+    // Zoomed in, so the group's value and its step lie inside cell 0's panning range, while
+    // cell 1's offset puts its own beyond its range.
+    this->SetCamera(0, 0.25 * this->Scale(0));
+    this->SetCamera(1, 0.25 * this->Scale(1));
+    mitk::Vector2D offset;
+    offset[0] = 100.0;
+    offset[1] = 0.0;
+    this->Link(0, QmitkMxNSyncDimension::Pan, "p");
+    this->Link(1, QmitkMxNSyncDimension::Pan, "p", offset);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the offset member cannot pan that far", this->CameraOf(1).panLimited);
+    const double miss = this->CameraOf(1).panMissMm;
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the step does not reach the member's range", miss > 3.0);
+
+    // Towards the range: the offset lies along +x.
+    this->Pan(1, -2.0, 0.0);
+
+    CPPUNIT_ASSERT_MESSAGE("The sender is still limited", this->CameraOf(1).panLimited);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group's value moved by the step", miss - 2.0,
+                                         this->CameraOf(1).panMissMm, 1e-6);
   }
 
   void CameraJoin_TakesTheGroupValue_LeaveKeepsTheCamera()

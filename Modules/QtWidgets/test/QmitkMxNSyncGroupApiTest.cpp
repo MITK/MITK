@@ -14,12 +14,14 @@ found in the LICENSE file.
 
 #include <QmitkMultiWidgetLayoutManager.h>
 #include <QmitkMxNMultiWidget.h>
+#include <QmitkRenderWindowWidget.h>
 #include <QmitkSynchronizedNodeSelectionWidget.h>
 #include <QmitkSynchronizedWidgetConnector.h>
 
 #include <mitkException.h>
 #include <mitkGlobalPosition.h>
 #include <mitkRenderingManager.h>
+#include <mitkSelectedPositionScope.h>
 #include <mitkStandaloneDataStorage.h>
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
@@ -75,6 +77,8 @@ class QmitkMxNSyncGroupApiTestSuite : public mitk::TestFixture
   MITK_TEST(NextFreeSyncGroupIndex_PicksLowestUnused);
   MITK_TEST(SetSyncLink_ReservedGroup_StoredCanonicallyOnPositionAxes);
   MITK_TEST(SelectedPosition_UnknownWindowThrows);
+  MITK_TEST(SelectedPosition_NoCellThrowsNoRenderWindow);
+  MITK_TEST(SelectedPosition_AliasNamesTheCellItResolvesTo);
   MITK_TEST(SelectedPosition_ScopeAndNameMismatchThrows);
   MITK_TEST(SelectedPosition_AllWindowsHasNoSinglePoint);
   MITK_TEST(SelectedPosition_GlobalReadsAndWritesTheGlobalPosition);
@@ -431,6 +435,50 @@ public:
     CPPUNIT_ASSERT_EQUAL(1u, widget.GetNumberOfRenderWindowWidgets());
   }
 
+  void SelectedPosition_NoCellThrowsNoRenderWindow()
+  {
+    // Not initialized: no cell and so no active one, the state a layout rebuild
+    // passes through.
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the editor has no active window", nullptr == widget.GetActiveRenderWindowWidget());
+
+    mitk::Point3D position;
+    position.Fill(0.0);
+    CPPUNIT_ASSERT_THROW(widget.SetSelectedPosition(position, mitk::SelectedPositionScope::ActiveWindow),
+                         mitk::NoRenderWindowException);
+    CPPUNIT_ASSERT_THROW(widget.GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow),
+                         mitk::NoRenderWindowException);
+  }
+
+  void SelectedPosition_AliasNamesTheCellItResolvesTo()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto cell = FirstWindow(widget);
+    const auto alias = QStringLiteral("axial");
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the only window is the active one",
+                           nullptr != widget.GetActiveRenderWindowWidget()
+                             && widget.GetActiveRenderWindowWidget() == widget.GetRenderWindowWidget(cell));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the alias resolves to that window",
+                           widget.GetRenderWindow(alias) == widget.GetRenderWindowWidget(cell)->GetRenderWindow());
+
+    mitk::Point3D position;
+    position[0] = 4.5;
+    position[1] = -6.0;
+    position[2] = 7.25;
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the position is not already selected",
+                           position != mitk::RenderingManager::GetInstance()->GetGlobalPosition()->GetCursor());
+
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("The alias names a window in the Window scope",
+                                    widget.SetSelectedPosition(position, mitk::SelectedPositionScope::Window, alias));
+    CPPUNIT_ASSERT_MESSAGE("Reading through the alias gives the position written",
+                           position == widget.GetSelectedPosition(mitk::SelectedPositionScope::Window, alias));
+    CPPUNIT_ASSERT_MESSAGE("The window the alias resolves to holds it",
+                           position == widget.GetSelectedPosition(mitk::SelectedPositionScope::Window, cell));
+  }
+
   void SelectedPosition_ScopeAndNameMismatchThrows()
   {
     QmitkMxNMultiWidget widget;
@@ -715,7 +763,7 @@ public:
                                  axisSlots[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time)].color.name().toStdString(),
                                  text.name().toStdString());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("... and the arrange frames",
-                                 widget.GetArrangeHighlightHue(QmitkMxNGlobalGroupId).name().toStdString(),
+                                 widget.GetSyncGroupOverlayColor(QmitkMxNGlobalGroupId).name().toStdString(),
                                  text.name().toStdString());
     CPPUNIT_ASSERT_THROW_MESSAGE("... and lies in the reserved band",
                                  widget.SetSyncGroupColor(widget.GetDefaultSyncGroupName(), text),
@@ -836,9 +884,24 @@ public:
     widget.setPalette(palette);
 
     CPPUNIT_ASSERT_EQUAL(std::string("#000000"), widget.GetSyncGroupColor(QmitkMxNGlobalGroupId).name().toStdString());
-    const auto axisSlots = widget.BuildBarcodeSlots(FirstWindow(widget));
+    const auto window = FirstWindow(widget);
+    for (const auto dimension : { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair })
+    {
+      const auto link = widget.GetSyncLink(window, dimension);
+      CPPUNIT_ASSERT_MESSAGE(std::string("Fixture: a new window rests on the global group on ")
+                               + QmitkMxNSyncDimensionToLinkKey(dimension),
+                             link.has_value() && QmitkMxNGlobalGroupId == link->group);
+    }
+    const auto axisSlots = widget.BuildBarcodeSlots(window);
     CPPUNIT_ASSERT_EQUAL(std::string("#f1f1f1"),
                          axisSlots[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time)].color.name().toStdString());
+    for (const auto axis : { QmitkMxNSyncAxis::Slice, QmitkMxNSyncAxis::Crosshair })
+    {
+      CPPUNIT_ASSERT_EQUAL_MESSAGE(std::string("A '") + QmitkMxNSyncAxisToLinkKey(axis)
+                                     + "' slot on the global group takes the same colour as Time",
+                                   std::string("#f1f1f1"),
+                                   axisSlots[QmitkMxNSyncAxisToSlot(axis)].color.name().toStdString());
+    }
   }
 
   void CellsSharingAxis_TimeIsGlobalOnly()

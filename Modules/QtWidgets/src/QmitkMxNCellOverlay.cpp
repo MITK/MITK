@@ -1461,8 +1461,11 @@ void QmitkMxNCellOverlay::NavigatorSetSlice(int position)
   {
     return;
   }
-  auto* stepper = renderer->GetSliceNavigationController()->GetStepper();
-  if (nullptr == stepper || position < 0 || position >= static_cast<int>(stepper->GetSteps()))
+  auto* controller = renderer->GetSliceNavigationController();
+  auto* stepper = controller->GetStepper();
+  // A locked cell's slice gestures move nothing, as its scroll does not.
+  if (nullptr == stepper || controller->GetSliceLocked() || position < 0
+      || position >= static_cast<int>(stepper->GetSteps()))
   {
     return;
   }
@@ -3189,7 +3192,7 @@ void QmitkMxNCellOverlay::RefreshValues()
   }
 
   std::vector<std::pair<QmitkMxNSyncAxis, QString>> outOfRange;
-  std::optional<QmitkMxNSliceProjection> parkedSlice;
+  std::optional<mitk::MxNSliceProjection> parkedSlice;
   try
   {
     const QString windowId = m_Cell->GetWidgetName();
@@ -3610,7 +3613,7 @@ void QmitkMxNCellOverlay::UpdatePlateHover(const QPoint& position)
     members = m_Editor->CellsSharingAxis(QString::fromStdString(group), *axis);
     try
     {
-      hue = m_Editor->GetArrangeHighlightHue(group);
+      hue = m_Editor->GetSyncGroupOverlayColor(group);
     }
     catch (const mitk::Exception&)
     {

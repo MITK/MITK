@@ -47,9 +47,8 @@ found in the LICENSE file.
  * Behavior tests for the MxN per-dimension navigation links: predicate
  * scoping through the editor's group map, converge-on-link and offset
  * changes that move only the written cell (offsets relative to one group
- * reference, whichever member joined first), the slice / zoom / pan
- * init-offsets, and the Synchronize macro semantics. The cells start as
- * groups of one.
+ * reference, whichever member joined first), and the slice / zoom / pan
+ * init-offsets. The cells start as groups of one.
  *
  * Events are driven synthetically through the editor's display-action
  * broadcast, exactly as in QmitkMxNSynchronizeScopeTest.
@@ -68,7 +67,7 @@ class QmitkMxNNavLinksTestSuite : public mitk::TestFixture
   MITK_TEST(Converge_Slice_MovieFrameOffsets);
   MITK_TEST(Converge_Slice_SeedAtZero_SignedClamp);
   MITK_TEST(Converge_Zoom_FactorOffset);
-  MITK_TEST(Zoom_MemberAtTheLimitKeepsTheRatio);
+  MITK_TEST(Zoom_PastTheOverviewsLimit_DetailReachesItsOwn_RatioComesBack);
   MITK_TEST(Converge_Pan_WorldOffset);
   MITK_TEST(Converge_JoinFromEarlierCell_ConvergesJoiner);
   MITK_TEST(Converge_Slice_OffsetOnSeed_ShiftsSeed);
@@ -77,9 +76,6 @@ class QmitkMxNNavLinksTestSuite : public mitk::TestFixture
   MITK_TEST(Converge_SaveLoadRoundTrip_KeepsMemberRelations);
   MITK_TEST(Join_ClampedFirstMember_ConvergesJoinerToGroupReference);
   MITK_TEST(PanOffset_KeptUnderZoom);
-  MITK_TEST(Macro_JoinsAllCellsToTheFirstCellsSlice);
-  MITK_TEST(Macro_Off_ReturnsToTheGlobalPosition);
-  MITK_TEST(Macro_NewCellAutoJoins);
   MITK_TEST(SetSyncLink_ContractViolations_Throw);
   MITK_TEST(Windowing_GroupedGesture_WritesPerRendererToMembers);
   MITK_TEST(Windowing_UnlinkedGesture_KeepsNodeGlobalWrite);
@@ -547,11 +543,11 @@ public:
       seedScale / 4.0, Camera(1)->GetParallelScale(), 1e-6);
   }
 
-  void Zoom_MemberAtTheLimitKeepsTheRatio()
+  void Zoom_PastTheOverviewsLimit_DetailReachesItsOwn_RatioComesBack()
   {
-    // "Overview + detail": zooming the overview out stops at its limit, while
-    // the detail could still go on. The detail must stay four times as far
-    // zoomed in, and zooming back in must find the ratio intact.
+    // "Overview + detail": a zoom-out the overview cannot follow still zooms the group out
+    // while the detail, four times as far zoomed in, can show it, and stops at the detail's
+    // own limit. Zooming back in must find the ratio intact.
     m_Editor->resize(900, 300);
     m_Editor->show();
     QCoreApplication::processEvents();
@@ -565,12 +561,20 @@ public:
     {
       FireZoom(0, 0.5f);
     }
-    const double atTheLimit = Camera(0)->GetParallelScale();
+    const auto overview = m_Editor->GetCameraProjection(CellId(0));
+    CPPUNIT_ASSERT_MESSAGE("The overview shows its limit", overview.has_value() && overview->zoomLimited);
+    const double overviewLimit = Renderer(0)->GetCameraController()->ComputeMaxParallelScale();
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The overview stands at its zoom-out limit", overviewLimit,
+                                         Camera(0)->GetParallelScale(), 1e-9 * overviewLimit);
+    const double detailLimit = Renderer(1)->GetCameraController()->ComputeMaxParallelScale();
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The detail reaches its own zoom-out limit", detailLimit,
+                                         Camera(1)->GetParallelScale(), 1e-9 * detailLimit);
+    const auto detail = m_Editor->GetCameraProjection(CellId(1));
+    CPPUNIT_ASSERT_MESSAGE("The detail shows the group's value", detail.has_value() && !detail->zoomLimited);
+
     FireZoom(0, 0.5f);
-    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: the overview is at its zoom-out limit", atTheLimit,
-                                         Camera(0)->GetParallelScale(), 1e-9 * atTheLimit);
-    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("At the limit the detail keeps its ratio", 4.0,
-                                         Camera(0)->GetParallelScale() / Camera(1)->GetParallelScale(), 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("No member can zoom out further: nothing changes", detailLimit,
+                                         Camera(1)->GetParallelScale(), 1e-9 * detailLimit);
 
     for (int i = 0; i < 3; ++i)
     {
@@ -730,61 +734,6 @@ public:
     FireZoom(0, 2.0f);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The pan offset survives the zoom",
       10.0, PlanePosition(1)[0] - PlanePosition(0)[0], 1e-3);
-  }
-
-  void Macro_JoinsAllCellsToTheFirstCellsSlice()
-  {
-    SetSlicePos(0, 2);
-    SetSlicePos(1, 5);
-    SetSlicePos(2, 6);
-
-    m_Editor->Synchronize(true);
-
-    // The slice group holds one cut point, the first cell's in layout order;
-    // every cell joins it.
-    CPPUNIT_ASSERT_EQUAL(2u, SlicePos(0));
-    CPPUNIT_ASSERT_EQUAL(2u, SlicePos(1));
-    CPPUNIT_ASSERT_EQUAL(2u, SlicePos(2));
-
-    const auto link = m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice);
-    CPPUNIT_ASSERT(link.has_value());
-
-    FireScroll(0, 1);
-    CPPUNIT_ASSERT_EQUAL(3u, SlicePos(0));
-    CPPUNIT_ASSERT_EQUAL(3u, SlicePos(1));
-    CPPUNIT_ASSERT_EQUAL(3u, SlicePos(2));
-  }
-
-  void Macro_Off_ReturnsToTheGlobalPosition()
-  {
-    m_Editor->Synchronize(true);
-    m_Editor->Synchronize(false);
-
-    for (std::size_t i = 0; i < 3; ++i)
-    {
-      const auto slice = m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Slice);
-      const auto crosshair = m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Crosshair);
-      CPPUNIT_ASSERT_MESSAGE("Slice rests on the global group, where a new cell rests",
-                             slice.has_value() && QmitkMxNGlobalGroupId == slice->group);
-      CPPUNIT_ASSERT_MESSAGE("Crosshair rests on the global group, where a new cell rests",
-                             crosshair.has_value() && QmitkMxNGlobalGroupId == crosshair->group);
-      CPPUNIT_ASSERT_MESSAGE("Pan is unlinked again",
-                             !m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Pan).has_value());
-      CPPUNIT_ASSERT_MESSAGE("Zoom is unlinked again",
-                             !m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Zoom).has_value());
-    }
-  }
-
-  void Macro_NewCellAutoJoins()
-  {
-    m_Editor->Synchronize(true);
-    m_Editor->SetLayout(1, 4); // creates mxn__widget3 while the macro is active
-
-    const auto link = m_Editor->GetSyncLink(CellId(3), QmitkMxNSyncDimension::Slice);
-    CPPUNIT_ASSERT_MESSAGE("A cell created under the active macro joins the macro group",
-                           link.has_value());
-    CPPUNIT_ASSERT_EQUAL(m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice)->group,
-                         link->group);
   }
 
   /** Fire the level-window gesture from a cell, pointing at the image center. */

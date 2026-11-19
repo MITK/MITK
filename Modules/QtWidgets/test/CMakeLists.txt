@@ -101,7 +101,7 @@ mitkAddCustomModuleTest(QmitkMxNGroupStateTest QmitkMxNGroupStateTest
   -platform minimal
 )
 
-mitkAddCustomModuleTest(QmitkMxNSliceAxisTest QmitkMxNSliceAxisTest
+mitkAddCustomModuleTest(mitkMxNSliceAxisTest mitkMxNSliceAxisTest
   -platform minimal
 )
 

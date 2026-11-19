@@ -15,7 +15,7 @@ found in the LICENSE file.
 
 #include <MitkQtWidgetsExports.h>
 
-#include <QmitkMxNSliceAxis.h>
+#include <mitkMxNSliceAxis.h>
 #include <QmitkMxNSyncDimension.h>
 #include <QmitkOverlayWidget.h>
 #include <QmitkRenderWindowProximity.h>
@@ -573,7 +573,7 @@ private:
    *         row's action (slice step, in-plane move, or time step). */
   void ApplyNavigatorRow(const NavRow& row, double normalized);
 
-  /** \brief The cell's current crosshair world position (via the editor). */
+  /** \brief The world point the cell's crosshair marks: its cursor. */
   mitk::Point3D CrosshairWorld() const;
 
   /** \brief Opens the coordinate entry above the coordinate line, or at
@@ -814,7 +814,7 @@ private:
   // What the cell cannot show of its groups' values, as of the last value
   // refresh: the axes with their reasons, and the parked slice, if any.
   std::vector<std::pair<QmitkMxNSyncAxis, QString>> m_OutOfRange;
-  std::optional<QmitkMxNSliceProjection> m_ParkedSlice;
+  std::optional<mitk::MxNSliceProjection> m_ParkedSlice;
 
   // The veil over a parked image: a sibling layer under this overlay, which the
   // input mask cannot clip and which takes no input.

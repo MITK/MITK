@@ -88,9 +88,10 @@
 			is applied along each window's own plane axes, so it points the same way in the patient
 			only for windows showing the same plane; across planes the in-plane vector is applied
 			as is.
-		<li> <b>Zoom shares how much a window shows.</b> Members keep their zoom ratio to each
-			other, each about its own centre, not a shared anatomical centre. Zooming at the
-			pointer also moves the window you zoom in; only its pan group follows that move.
+		<li> <b>Zoom shares how much a window shows.</b> Every member shows the group's extent,
+			scaled by its zoom offset, about its own centre, not a shared anatomical centre.
+			Zooming at the pointer also moves the window you zoom in; only its pan group follows
+			that move.
 		<li> <b>Slice shares a point.</b> A slice group holds a point in the patient, and each
 			member shows the slice of its own view direction through it. Windows of different
 			directions in one slice group therefore show the planes through one point: scrolling

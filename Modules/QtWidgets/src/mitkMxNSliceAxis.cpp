@@ -10,7 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
-#include <QmitkMxNSliceAxis.h>
+#include <mitkMxNSliceAxis.h>
 
 #include <mitkBaseRenderer.h>
 #include <mitkExceptionMacro.h>
@@ -21,7 +21,7 @@ found in the LICENSE file.
 #include <algorithm>
 #include <cmath>
 
-std::optional<QmitkMxNSliceAxis> QmitkMxNSliceAxis::Of(mitk::BaseRenderer* renderer)
+std::optional<mitk::MxNSliceAxis> mitk::MxNSliceAxis::Of(mitk::BaseRenderer* renderer)
 {
   if (nullptr == renderer || nullptr == renderer->GetSliceNavigationController())
   {
@@ -49,7 +49,7 @@ std::optional<QmitkMxNSliceAxis> QmitkMxNSliceAxis::Of(mitk::BaseRenderer* rende
     return std::nullopt;
   }
 
-  QmitkMxNSliceAxis axis;
+  mitk::MxNSliceAxis axis;
   axis.m_Steps = slicedGeometry->GetSlices();
   axis.m_Origin = firstSlice->GetOrigin();
   axis.m_Normal = firstSlice->GetNormal();
@@ -96,27 +96,27 @@ std::optional<QmitkMxNSliceAxis> QmitkMxNSliceAxis::Of(mitk::BaseRenderer* rende
   return axis;
 }
 
-const mitk::Vector3D& QmitkMxNSliceAxis::GetNormal() const
+const mitk::Vector3D& mitk::MxNSliceAxis::GetNormal() const
 {
   return m_Normal;
 }
 
-unsigned int QmitkMxNSliceAxis::GetSteps() const
+unsigned int mitk::MxNSliceAxis::GetSteps() const
 {
   return m_Steps;
 }
 
-bool QmitkMxNSliceAxis::IsDisplayInverted() const
+bool mitk::MxNSliceAxis::IsDisplayInverted() const
 {
   return m_DisplayInverted;
 }
 
-double QmitkMxNSliceAxis::Coordinate(const mitk::Point3D& point) const
+double mitk::MxNSliceAxis::Coordinate(const mitk::Point3D& point) const
 {
   return (point - m_Origin) * m_Normal;
 }
 
-double QmitkMxNSliceAxis::SliceCoordinate(long stepperPosition) const
+double mitk::MxNSliceAxis::SliceCoordinate(long stepperPosition) const
 {
   if (m_EvenlySpaced)
   {
@@ -137,7 +137,7 @@ double QmitkMxNSliceAxis::SliceCoordinate(long stepperPosition) const
   return m_SliceCoordinates[stepperPosition];
 }
 
-long QmitkMxNSliceAxis::NearestSlice(double coordinate) const
+long mitk::MxNSliceAxis::NearestSlice(double coordinate) const
 {
   if (m_EvenlySpaced)
   {
@@ -162,19 +162,19 @@ long QmitkMxNSliceAxis::NearestSlice(double coordinate) const
   return static_cast<long>(std::distance(m_SliceCoordinates.begin(), nearest));
 }
 
-long QmitkMxNSliceAxis::StepperOffset(int displayedOffset) const
+long mitk::MxNSliceAxis::StepperOffset(int displayedOffset) const
 {
   return m_DisplayInverted ? -displayedOffset : displayedOffset;
 }
 
-QmitkMxNSliceProjection QmitkMxNSliceAxis::Project(const mitk::Point3D& cutPoint, int displayedOffset) const
+mitk::MxNSliceProjection mitk::MxNSliceAxis::Project(const mitk::Point3D& cutPoint, int displayedOffset) const
 {
   const double coordinate = this->Coordinate(cutPoint);
   const long nearest = this->NearestSlice(coordinate);
   const long stepperOffset = this->StepperOffset(displayedOffset);
   const long last = static_cast<long>(m_Steps) - 1;
 
-  QmitkMxNSliceProjection projection;
+  mitk::MxNSliceProjection projection;
   projection.unclampedPosition = nearest + stepperOffset;
   const long clamped = std::clamp(projection.unclampedPosition, 0L, last);
   projection.stepperPosition = static_cast<unsigned int>(clamped);
@@ -188,7 +188,7 @@ QmitkMxNSliceProjection QmitkMxNSliceAxis::Project(const mitk::Point3D& cutPoint
   return projection;
 }
 
-mitk::Point3D QmitkMxNSliceAxis::CutPointForSlice(const mitk::Point3D& cutPoint,
+mitk::Point3D mitk::MxNSliceAxis::CutPointForSlice(const mitk::Point3D& cutPoint,
                                                  long stepperPosition,
                                                  int displayedOffset) const
 {
@@ -196,7 +196,7 @@ mitk::Point3D QmitkMxNSliceAxis::CutPointForSlice(const mitk::Point3D& cutPoint,
   return cutPoint + m_Normal * (target - this->Coordinate(cutPoint));
 }
 
-mitk::Point3D QmitkMxNSliceAxis::CutPointShowing(const mitk::Point3D& point, int displayedOffset) const
+mitk::Point3D mitk::MxNSliceAxis::CutPointShowing(const mitk::Point3D& point, int displayedOffset) const
 {
   const long shown = this->NearestSlice(this->Coordinate(point));
   const long stepperOffset = this->StepperOffset(displayedOffset);

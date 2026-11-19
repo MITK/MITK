@@ -24,7 +24,7 @@ set(MODULE_CUSTOM_TESTS
   QmitkMxNLayoutLockTest.cpp
   QmitkMxNGridOpsTest.cpp
   QmitkMxNGroupStateTest.cpp
-  QmitkMxNSliceAxisTest.cpp
+  mitkMxNSliceAxisTest.cpp
   QmitkMxNNavLinksTest.cpp
   QmitkMxNLayoutEditorWidgetTest.cpp
   QmitkMxNArrangeModeTest.cpp

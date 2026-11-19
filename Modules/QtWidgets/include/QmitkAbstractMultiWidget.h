@@ -52,8 +52,9 @@ namespace mitk
 * The class uses the DisplayActionEventBroadcast and DisplayActionEventHandler
 * classes to load a state machine and set an event configuration.
 *
-* Using the Synchronize() function the user can enable or disable the
-* synchronization of display action events.
+* Its windows navigate together through the application's global position
+* (mitk::GlobalPosition) and, in the MxN editor, through the links of its
+* windows; Synchronize() is kept for compatibility and does nothing in either.
 *
 * \sa DisplayActionEventFunctions
 * \sa QmitkStdMultiWidget
@@ -121,7 +122,12 @@ public:
    */
   virtual void SetLayout(int row, int column);
 
-  /** \brief Enable or disable synchronization of display action events. */
+  /**
+   * \brief Does nothing in the StdMultiWidget and the MxN editor.
+   *
+   * Their windows follow the application's global position; in the MxN editor, windows are
+   * coupled by their links (QmitkMxNMultiWidget::SetSyncLink). A subclass may still use it.
+   */
   virtual void Synchronize(bool) { };
   /**
    * \brief Sets the interaction scheme for the multi widget.
@@ -283,7 +289,8 @@ public:
   *                           render window's time and slice navigation controller.
   * \param[in] resetCamera   If true, the views are fitted to the geometry: the slice position moves to its
   *                           centre and the cameras show all of it. If false, the slice position, zoom and pan
-  *                           are kept and shown on the new geometry. The cursor is kept either way.
+  *                           are kept and shown on the new geometry. The cursor is kept either way once it
+  *                           was set; an initialization may start one nobody has set yet at the slice position.
   */
   virtual void InitializeViews(const mitk::TimeGeometry* geometry, bool resetCamera) = 0;
 
@@ -311,6 +318,8 @@ public:
    * \param[in] scope       Which windows move (see mitk::SelectedPositionScope).
    * \param[in] widgetName  Names the window for SelectedPositionScope::Window; must be empty otherwise.
    * \throws mitk::UnknownRenderWindowException for an unknown window name.
+   * \throws mitk::NoRenderWindowException if no window serves 'scope' right now (no active window
+   *         while the layout is rebuilt).
    * \throws mitk::Exception for a scope/name mismatch.
    */
   virtual void SetSelectedPosition(const mitk::Point3D& newPosition,
@@ -322,6 +331,8 @@ public:
    *                       single point.
    * \param[in] widgetName Names the window for SelectedPositionScope::Window; must be empty otherwise.
    * \throws mitk::UnknownRenderWindowException for an unknown window name.
+   * \throws mitk::NoRenderWindowException if no window serves 'scope' right now (no active window
+   *         while the layout is rebuilt).
    * \throws mitk::Exception for SelectedPositionScope::AllWindows and for a scope/name mismatch.
    */
   virtual mitk::Point3D GetSelectedPosition(mitk::SelectedPositionScope scope,
@@ -341,7 +352,8 @@ public:
   virtual void SetCrosshairGap(unsigned int gapSize) = 0;
 
   /** \brief Fits the views to all data ("Fit views to all data"): the slice position moves to the
-   *         centre of the data and the cameras show all of it; the cursor stays where it is. */
+   *         centre of the data and the cameras show all of it; the cursor stays where it is, and one
+   *         nobody has set yet starts at the slice position. */
   virtual void ResetCrosshair() = 0;
 
   /**

@@ -12,7 +12,7 @@ found in the LICENSE file.
 
 #include "QmitkTestQApplication.h"
 
-#include <QmitkMxNSliceAxis.h>
+#include <mitkMxNSliceAxis.h>
 
 #include <mitkBaseRenderer.h>
 #include <mitkImageGenerator.h>
@@ -35,9 +35,9 @@ found in the LICENSE file.
  * projection that shows it, its inverse, and the parking of a window that
  * cannot show it. Offsets count displayed slices.
  */
-class QmitkMxNSliceAxisTestSuite : public mitk::TestFixture
+class mitkMxNSliceAxisTestSuite : public mitk::TestFixture
 {
-  CPPUNIT_TEST_SUITE(QmitkMxNSliceAxisTestSuite);
+  CPPUNIT_TEST_SUITE(mitkMxNSliceAxisTestSuite);
   MITK_TEST(Of_WindowWithoutGeometry_Empty);
   MITK_TEST(SliceCoordinates_FollowTheSpacing);
   MITK_TEST(Project_InsideTheStack_SelectsAsCoreDoes);
@@ -82,11 +82,11 @@ public:
     m_Image = nullptr;
   }
 
-  QmitkMxNSliceAxis Show(mitk::AnatomicalPlane plane)
+  mitk::MxNSliceAxis Show(mitk::AnatomicalPlane plane)
   {
     m_Renderer->GetSliceNavigationController()->SetDefaultViewDirection(plane);
     mitk::RenderingManager::GetInstance()->InitializeView(m_Window, m_Image->GetTimeGeometry());
-    const auto axis = QmitkMxNSliceAxis::Of(m_Renderer);
+    const auto axis = mitk::MxNSliceAxis::Of(m_Renderer);
     CPPUNIT_ASSERT_MESSAGE("A window with a sliced geometry has a slice axis", axis.has_value());
     return *axis;
   }
@@ -109,15 +109,15 @@ public:
   }
 
   /** The stepper position of the displayed slice 'displayed'. */
-  static unsigned int StepperOf(const QmitkMxNSliceAxis& axis, unsigned int displayed)
+  static unsigned int StepperOf(const mitk::MxNSliceAxis& axis, unsigned int displayed)
   {
     return axis.IsDisplayInverted() ? axis.GetSteps() - 1 - displayed : displayed;
   }
 
   void Of_WindowWithoutGeometry_Empty()
   {
-    CPPUNIT_ASSERT_MESSAGE("No slices before the window was initialized", !QmitkMxNSliceAxis::Of(m_Renderer).has_value());
-    CPPUNIT_ASSERT(!QmitkMxNSliceAxis::Of(nullptr).has_value());
+    CPPUNIT_ASSERT_MESSAGE("No slices before the window was initialized", !mitk::MxNSliceAxis::Of(m_Renderer).has_value());
+    CPPUNIT_ASSERT(!mitk::MxNSliceAxis::Of(nullptr).has_value());
   }
 
   void SliceCoordinates_FollowTheSpacing()
@@ -261,4 +261,4 @@ public:
   }
 };
 
-MITK_TEST_SUITE_REGISTRATION(QmitkMxNSliceAxis)
+MITK_TEST_SUITE_REGISTRATION(mitkMxNSliceAxis)

@@ -207,10 +207,12 @@
 			the window's own, so the Volume Visualization view does not change it; applying the
 			layout again takes the current level/window.
 		<li> In Datasets x planes and One view per dataset, the windows of a dataset show the
-			planes its image was acquired in, also for an oblique series. Aligned datasets of
-			different extents, such as a CT and a PET with a longer scan range, are shown along
-			the world axes, in a frame that holds all of them. The shared base and the fusion
-			pair are always shown along the world axes.
+			planes its image was acquired in, also for an oblique series. Windows that zoom and
+			pan together - those of aligned datasets, of the shared base and of the fusion pair -
+			show the planes of the first image when all their data have the same geometry, such
+			as an image and a segmentation on its grid. Data of different geometries, such as a
+			CT and a PET with a longer scan range, are shown along the world axes, in a frame
+			that holds all of them.
 		<li> Data created later from a bound image appears in every window that shows that
 			image: a new segmentation of the shared image or of the anatomy appears in every
 			column.
@@ -320,8 +322,9 @@
 			on every synchronization surface - and carries the group's display name and how
 			many windows it has.
 		<li> The axis strip below shows which of the nine axes the group synchronizes.
-			Clicking an axis links or unlinks it for every window in the group; an axis
-			drawn dashed is linked for only some of them, and one with a filled lower
+			Clicking an axis links or unlinks it for every window in the group; switching
+			slice or crosshair off puts the windows back on Global there. An axis drawn
+			dashed is linked for only some of them, and one with a filled lower
 			corner has at least one member sitting at an offset - the card speaks for
 			several windows, so it marks that a shift exists without saying whose. For
 			a group that has no windows yet, clicking an axis only prepares which
@@ -343,8 +346,9 @@
 		<li> "Fit views to visible data" frames the group's slice/orientation
 			neighborhood around the data visible in its first window; only these windows
 			are affected, unlike the application-wide "Fit views to ..." actions.
-		<li> "Delete group" unsynchronizes the group's windows and removes the group, after
-			asking when it still has windows. The default group cannot be deleted,
+		<li> "Delete group" removes the group, after asking when it still has windows. Its
+			windows leave it and return to Global on slice and crosshair and to the default
+			group on windowing and LUT; their other links to it are cleared. The default group cannot be deleted,
 			because it is where every window's data selection falls back to.
 	</ul>
 
@@ -357,8 +361,9 @@
 	MxN displays. A new window starts in it, and a window that leaves a named slice or
 	crosshair group returns to it. Its strip shows these three axes and strikes the others
 	through. Windows can neither be added to nor removed from it on the card, by drag and
-	drop or by any menu; to take a window out of Global on Slice or Crosshair, put it into
-	a named group, or unlink it in the <b>Advanced</b> matrix.
+	drop or by the plate menus; to take a window out of Global on Slice or Crosshair, put it
+	into a named group, or unlink it in the <b>Advanced</b> matrix, where a slice or
+	crosshair cell also goes back on Global like on any group.
 
 \section org_mitk_views_mxnlayouteditor_Advanced The advanced matrix
 	The <b>Advanced</b> tab is the power-user face: every window as a row, every
@@ -403,7 +408,8 @@
 
 	<ul>
 		<li> <b>Group</b> assigns every selected cell. The list holds the groups that
-			exist; groups are created with <b>+ Group</b>, in the same corner as on the
+			exist, and Global when only slice and crosshair cells are selected; groups are
+			created with <b>+ Group</b>, in the same corner as on the
 			<b>Sync groups</b> tab. Choosing "(not linked)" unlinks the selection, and
 			on the data-selection axis returns the windows to the default group. The
 			same list opens as a popup on right-click or double-click for a single

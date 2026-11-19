@@ -97,18 +97,36 @@ namespace
     QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair
   };
 
-  /** Slice and crosshair rest on the reserved group, as a new window does. */
-  bool RestsOnGlobal(QmitkMxNSyncDimension dimension)
+  /** Drops the cell's tie on 'dimension': it falls back to where a new window rests - slice and
+   *  crosshair on the reserved group (QmitkMxNSyncDimensionRestsOnGlobal), windowing and LUT on
+   *  the default group - and unlinks on the other dimensions. */
+  void DropTie(QmitkMxNMultiWidget* multiWidget, const QString& windowId, QmitkMxNSyncDimension dimension)
   {
-    return QmitkMxNSyncDimension::Slice == dimension || QmitkMxNSyncDimension::Crosshair == dimension;
+    std::optional<std::string> rest;
+    if (QmitkMxNSyncDimensionRestsOnGlobal(dimension))
+    {
+      rest = QmitkMxNGlobalGroupId;
+    }
+    else if (QmitkMxNSyncDimension::Windowing == dimension || QmitkMxNSyncDimension::Lut == dimension)
+    {
+      rest = multiWidget->GetDefaultSyncGroupName();
+    }
+    if (!rest.has_value())
+    {
+      multiWidget->ClearSyncLink(windowId, dimension);
+      return;
+    }
+    const auto link = multiWidget->GetSyncLink(windowId, dimension);
+    if (!link.has_value() || *rest != link->group)
+    {
+      multiWidget->SetSyncLink(windowId, dimension, *rest);
+    }
   }
 
-  // Strip a cell's ties to every group 'drop' accepts: each such dimension link
-  // falls back to where a new window rests - slice and crosshair to the
-  // reserved group, the other axes to unlinked - and a selection on such a
-  // group reverts to the default group (there is no unlinked state for
-  // selection). A Replace join drops every group but the target; leaving a
-  // group drops only that one.
+  // Strip a cell's ties to every group 'drop' accepts (DropTie), and a
+  // selection on such a group reverts to the default group (there is no
+  // unlinked state for selection). A Replace join drops every group but the
+  // target; leaving or deleting a group drops only that one.
   template <typename GroupPredicate>
   void ClearGroupTies(QmitkMxNMultiWidget* multiWidget, const QString& windowId,
                       const GroupPredicate& drop)
@@ -116,17 +134,9 @@ namespace
     for (const auto dimension : QmitkMxNAllSyncDimensions)
     {
       const auto link = multiWidget->GetSyncLink(windowId, dimension);
-      if (!link.has_value() || !drop(link->group))
+      if (link.has_value() && drop(link->group))
       {
-        continue;
-      }
-      if (!RestsOnGlobal(dimension))
-      {
-        multiWidget->ClearSyncLink(windowId, dimension);
-      }
-      else if (QmitkMxNGlobalGroupId != link->group)
-      {
-        multiWidget->SetSyncLink(windowId, dimension, QmitkMxNGlobalGroupId);
+        DropTie(multiWidget, windowId, dimension);
       }
     }
     if (drop(multiWidget->GetCellSelectionGroup(windowId)))
@@ -985,9 +995,10 @@ void QmitkMxNLayoutEditorWidget::AssignCellsToGroup(const QStringList& windowIds
                                                     const std::string& group,
                                                     QmitkMxNGroupJoinMode mode)
 {
-  // Every window is in the reserved group on the axes it takes, so there is
-  // nothing to join; and a Replace join would clear a window's other links
-  // before the engine refused the reserved id, in whatever spelling.
+  // The reserved group's card joins no window: slice and crosshair go back on
+  // it per axis or by leaving a named group. A Replace join would also drop a
+  // window's other links before the engine refused the reserved id, in
+  // whatever spelling.
   if (m_MultiWidget.isNull() || QmitkMxNMultiWidget::NamesReservedGroup(group))
   {
     return;
@@ -1106,8 +1117,7 @@ void QmitkMxNLayoutEditorWidget::ApplyGroupAxesToCell(
 void QmitkMxNLayoutEditorWidget::ApplyDimensionToGroup(const std::string& group,
                                                        QmitkMxNSyncDimension dimension, bool enabled)
 {
-  // Every window counts as a member of the reserved group, whose links the
-  // engine owns.
+  // The reserved group's card changes no link.
   if (m_MultiWidget.isNull() || QmitkMxNMultiWidget::NamesReservedGroup(group))
   {
     return;
@@ -1139,7 +1149,18 @@ void QmitkMxNLayoutEditorWidget::ApplyDimensionToGroup(const std::string& group,
       }
       else if (!enabled && linked)
       {
-        m_MultiWidget->ClearSyncLink(windowId, dimension);
+        // On the group where the axis rests (windowing and LUT on the default group) there is
+        // nothing to fall back to: switching it off there unlinks.
+        const bool restsHere = (QmitkMxNSyncDimension::Windowing == dimension || QmitkMxNSyncDimension::Lut == dimension)
+                               && group == m_MultiWidget->GetDefaultSyncGroupName();
+        if (restsHere)
+        {
+          m_MultiWidget->ClearSyncLink(windowId, dimension);
+        }
+        else
+        {
+          DropTie(m_MultiWidget, windowId, dimension);
+        }
       }
     }
     catch (const QmitkMxNOrientationConflictException& e)
@@ -1191,8 +1212,8 @@ void QmitkMxNLayoutEditorWidget::ApplySelectionToGroup(const std::string& group,
 
 void QmitkMxNLayoutEditorWidget::ToggleGroupAxis(const std::string& groupId, QmitkMxNSyncAxis axis)
 {
-  // Time has no group but the reserved one, and the reserved group holds every
-  // window on the axes it takes: neither is the user's to toggle.
+  // Time has no group but the reserved one, and the reserved group's card
+  // changes no link.
   if (m_MultiWidget.isNull() || QmitkMxNSyncAxis::Time == axis || QmitkMxNMultiWidget::NamesReservedGroup(groupId))
   {
     return;
@@ -1273,7 +1294,7 @@ bool QmitkMxNLayoutEditorWidget::GroupSelectionEnabled(const std::string& group)
 void QmitkMxNLayoutEditorWidget::RemoveCellsFromGroup(const QStringList& windowIds,
                                                       const std::string& group)
 {
-  // No window can leave the reserved group.
+  // The reserved group's card removes no window.
   if (m_MultiWidget.isNull() || QmitkMxNMultiWidget::NamesReservedGroup(group))
   {
     return;
@@ -1297,8 +1318,7 @@ void QmitkMxNLayoutEditorWidget::RemoveCellsFromGroup(const QStringList& windowI
 
 void QmitkMxNLayoutEditorWidget::LinkNavigationBundle(const std::string& group)
 {
-  // Every window counts as a member of the reserved group, whose links the
-  // engine owns.
+  // The reserved group's card changes no link.
   if (m_MultiWidget.isNull() || QmitkMxNMultiWidget::NamesReservedGroup(group))
   {
     return;
@@ -1327,8 +1347,7 @@ void QmitkMxNLayoutEditorWidget::LinkNavigationBundle(const std::string& group)
 
 void QmitkMxNLayoutEditorWidget::ReinitGroupGeometry(const std::string& group)
 {
-  // Every window counts as a member of the reserved group: its first member
-  // stands for no geometry component of the group's own.
+  // The reserved group ties no geometries.
   if (m_MultiWidget.isNull() || QmitkMxNMultiWidget::NamesReservedGroup(group))
   {
     return;
@@ -1384,6 +1403,10 @@ void QmitkMxNLayoutEditorWidget::DeleteGroup(const std::string& group)
     {
       return;
     }
+    // Its members leave it first, as RemoveCellsFromGroup has it; removing the
+    // group then drops only its registry entry.
+    const auto members = this->GroupMembers(group);
+    this->RemoveCellsFromGroup(QStringList(members.begin(), members.end()), group);
     m_MultiWidget->RemoveSynchronizationGroup(group);
   }
   catch (const mitk::Exception& e)
@@ -1852,7 +1875,7 @@ void QmitkMxNLayoutEditorWidget::HighlightGroupAxis(const QString& group, QmitkM
   QColor hue;
   try
   {
-    hue = m_MultiWidget->GetArrangeHighlightHue(group.toStdString());
+    hue = m_MultiWidget->GetSyncGroupOverlayColor(group.toStdString());
   }
   catch (const mitk::Exception&)
   {
@@ -2213,7 +2236,8 @@ QWidget* QmitkMxNLayoutEditorWidget::BuildGlobalCard()
   auto* strip = new QmitkMxNSyncBarcodeWidget(card);
   strip->SetAxisInteraction(QmitkMxNSyncBarcodeWidget::AxisInteraction::Hover);
   strip->setFixedHeight(24);
-  strip->setToolTip(tr("The axes on which every window follows the application's value"));
+  strip->setToolTip(tr("The axes on which windows follow the application's value: every window on Time; on "
+                       "Slice and Crosshair, every window in no named group"));
   connect(strip, &QmitkMxNSyncBarcodeWidget::AxisHovered, this, [this, groupId](int index)
   {
     if (const auto axis = QmitkMxNSyncAxisFromSlot(index))
@@ -2719,10 +2743,12 @@ QWidget* QmitkMxNLayoutEditorWidget::BuildMatrixActionBar()
   groupRow->addWidget(new QLabel(tr("Group"), bar));
   m_MatrixGroupPicker = new QComboBox(bar);
   m_MatrixGroupPicker->setObjectName(QStringLiteral("mxnMatrixGroupPicker"));
-  m_MatrixGroupPicker->setToolTip(tr("Assign the selected cells to a group. '%1' removes the "
-                                     "link; on the data-selection axis, which is always in some "
-                                     "group, it returns the window to the default one. Groups "
-                                     "are created with '+ Group'.").arg(NotLinkedEntry));
+  m_MatrixGroupPicker->setToolTip(tr("Assign the selected cells to a group. On slice and "
+                                     "crosshair, Global puts them back on the application's "
+                                     "position. '%1' removes the link; on the data-selection "
+                                     "axis, which is always in some group, it returns the window "
+                                     "to the default one. Groups are created with '+ Group'.")
+                                    .arg(NotLinkedEntry));
   // activated, not currentIndexChanged: repopulating the picker for a new
   // selection must not write that selection's own group back to the engine.
   connect(m_MatrixGroupPicker, &QComboBox::activated, this, [this](int index)
@@ -2912,6 +2938,26 @@ std::vector<std::pair<QString, QmitkMxNSyncAxis>> QmitkMxNLayoutEditorWidget::Ma
   return selection;
 }
 
+std::vector<QmitkMxNMultiWidget::SyncGroupInfo> QmitkMxNLayoutEditorWidget::MatrixGroupChoices() const
+{
+  std::vector<QmitkMxNMultiWidget::SyncGroupInfo> choices;
+  const auto selection = this->MatrixSelection();
+  const bool acceptsGlobal = !selection.empty()
+                             && std::all_of(selection.begin(), selection.end(), [](const auto& cell)
+                                            { return QmitkMxNSyncAxisAcceptsGlobal(cell.second); });
+  if (acceptsGlobal)
+  {
+    QmitkMxNMultiWidget::SyncGroupInfo global;
+    global.id = QmitkMxNGlobalGroupId;
+    global.displayName = m_MultiWidget->GetSyncGroupDisplayName(global.id);
+    global.color = m_MultiWidget->GetSyncGroupColor(global.id);
+    choices.push_back(global);
+  }
+  const auto infos = m_MultiWidget->GetSyncGroupInfos();
+  choices.insert(choices.end(), infos.begin(), infos.end());
+  return choices;
+}
+
 void QmitkMxNLayoutEditorWidget::UpdateMatrixActionBar()
 {
   if (nullptr == m_MatrixSelectionLabel)
@@ -3013,7 +3059,7 @@ void QmitkMxNLayoutEditorWidget::UpdateMatrixActionBar()
   m_MatrixGroupPicker->addItem(NotLinkedEntry, QString());
   try
   {
-    for (const auto& info : m_MultiWidget->GetSyncGroupInfos())
+    for (const auto& info : this->MatrixGroupChoices())
     {
       m_MatrixGroupPicker->addItem(SwatchFor(info.color),
                                    QString::fromStdString(info.displayName),
@@ -3188,7 +3234,7 @@ void QmitkMxNLayoutEditorWidget::ShowMatrixGroupMenu(const QPoint& globalPos)
   QMenu menu(this);
   try
   {
-    for (const auto& info : m_MultiWidget->GetSyncGroupInfos())
+    for (const auto& info : this->MatrixGroupChoices())
     {
       const auto id = info.id;
       connect(menu.addAction(SwatchFor(info.color), QString::fromStdString(info.displayName)),
@@ -3520,11 +3566,12 @@ bool QmitkMxNLayoutEditorWidget::HasNonTrivialSyncConfig() const
     }
   }
 
-  // Otherwise every link names the default group, so a cell's group identity
-  // cannot tell a fresh window from a configured one; its links can. A fresh
-  // window links windowing and LUT to the default group and nothing else, and
-  // offsets only exist on the navigation axes, so comparing link presence
-  // covers authored offsets as well.
+  // Otherwise the only groups left are the default one and the reserved one,
+  // so a cell's group identity cannot tell a fresh window from a configured
+  // one; its links can. A fresh window links windowing and LUT to the default
+  // group, slice and crosshair to the reserved group, and nothing else. An
+  // offset needs a link: on pan and zoom the link alone counts, on the
+  // reserved slice link its offset is checked too.
   for (const auto& descriptor : descriptors)
   {
     if (descriptor.selectionGroup.toStdString() != defaultGroup)
@@ -3536,11 +3583,16 @@ bool QmitkMxNLayoutEditorWidget::HasNonTrivialSyncConfig() const
       const auto link = m_MultiWidget->GetSyncLink(descriptor.id, dimension);
       const bool appearance = QmitkMxNSyncDimension::Windowing == dimension
                               || QmitkMxNSyncDimension::Lut == dimension;
-      const bool fresh = appearance               ? link.has_value() && link->group == defaultGroup
-                         : RestsOnGlobal(dimension) ? link.has_value() && link->group == QmitkMxNGlobalGroupId
-                                                        && (!std::holds_alternative<int>(link->offset)
-                                                            || 0 == std::get<int>(link->offset))
-                                                    : !link.has_value();
+      bool fresh = !link.has_value();
+      if (appearance)
+      {
+        fresh = link.has_value() && link->group == defaultGroup;
+      }
+      else if (QmitkMxNSyncDimensionRestsOnGlobal(dimension))
+      {
+        fresh = link.has_value() && link->group == QmitkMxNGlobalGroupId
+                && (!std::holds_alternative<int>(link->offset) || 0 == std::get<int>(link->offset));
+      }
       if (!fresh)
       {
         return true;

@@ -477,7 +477,8 @@ for per-renderer node properties (per-node `visible` and `layer`) is seeded
 from the cell that appears first in document order whose `links.selection`
 names that group. After seeding, every other group member is normalised to
 the seed cell's values for those keys. The navigation dimensions use the
-same seed rule to decide which window stays put while the others converge
+same seed rule to decide which window's state gives a named group its
+initial value; `global` takes no seed and keeps the application's position
 (see "Navigation and appearance links" above).
 
 - **Document order** = pre-order traversal of the splitter tree (splits'

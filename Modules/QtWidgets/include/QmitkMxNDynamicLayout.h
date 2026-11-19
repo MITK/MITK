@@ -44,11 +44,13 @@ found in the LICENSE file.
  * sets renderer-specific state of existing nodes; it never creates nodes and
  * never writes node-global properties.
  *
- * In Datasets x planes and One view per dataset, the 2D windows of a dataset
- * are fitted to its image's geometry, so an oblique acquisition is shown in
- * its own planes. Aligned datasets share one geometry: the first one's when
- * all are identical, else their joint extent along the world axes. Shared
- * base and Fusion pair are fitted along the world axes.
+ * Without alignment, Datasets x planes and One view per dataset fit each 2D
+ * window to its dataset's image geometry, so an oblique acquisition is shown
+ * in its own planes. The 2D windows that zoom and pan together - those of
+ * aligned datasets, of Shared base and of Fusion pair - fit one shared
+ * geometry: the first bound node's when all bound nodes have identical
+ * geometry, so an oblique acquisition keeps its planes; else their joint
+ * extent along the world axes.
  *
  * Data classes: an Image is an 'mitk::Image' that is not binary. A
  * Segmentation, in the wide sense these templates use, is a multi-label

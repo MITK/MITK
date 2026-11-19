@@ -127,9 +127,9 @@ public:
    * \brief Add every given cell to 'group' on the group's currently
    *        synchronized dimensions (or, when the group synchronizes nothing
    *        yet, the axes toggled on its card, else the navigation bundle), per
-   *        the join 'mode'. Replace (the default)
-   *        clears each cell's other-group ties first so it wholly joins the
-   *        target; FillEmpty sets only its currently-unlinked axes;
+   *        the join 'mode'. Replace (the default) first drops each cell's
+   *        ties to other groups, as RemoveCellsFromGroup does, so it wholly
+   *        joins the target; FillEmpty sets only its currently-unlinked axes;
    *        MergeOverwriteCollisions overwrites the group's axes but keeps the
    *        cell's links on axes the group does not cover.
    *
@@ -139,17 +139,20 @@ public:
    *        while keeping its offset is SetCellAxisGroup.
    *
    *        A no-op for the reserved group in any spelling (see
-   *        QmitkMxNMultiWidget::NamesReservedGroup): every window already
-   *        follows it on the axes it takes.
+   *        QmitkMxNMultiWidget::NamesReservedGroup): a window rests on it on
+   *        slice and crosshair and returns there by leaving a named group;
+   *        the Advanced matrix puts one axis back (SetCellAxisGroup).
    */
   void AssignCellsToGroup(const QStringList& windowIds, const std::string& group,
                           QmitkMxNGroupJoinMode mode = QmitkMxNGroupJoinMode::Replace);
 
   /**
    * \brief Link or unlink every current member cell of 'group' on one
-   *        dimension. Membership is defined by the engine's links: a no-op
-   *        for a group without members. A no-op for the reserved group in
-   *        any spelling, whose links are not the user's to change.
+   *        dimension. Switching a dimension off drops the members' ties to
+   *        the group: slice and crosshair fall back to the reserved group,
+   *        windowing and LUT to the default group, other dimensions unlink. Membership is defined by the engine's
+   *        links: a no-op for a group without members. A no-op for the
+   *        reserved group in any spelling, whose card changes no link.
    */
   void ApplyDimensionToGroup(const std::string& group, QmitkMxNSyncDimension dimension, bool enabled);
 
@@ -168,31 +171,35 @@ public:
    *        group toggles a per-group intent cache (applied to the first windows
    *        assigned, then cleared) and does not touch the engine, whatever is
    *        selected; a non-empty group homogenizes the axis over its members
-   *        (link all / unlink all). Public so tests can drive the axis
-   *        interaction directly. A no-op on Time and for the reserved group in
-   *        any spelling, whose axes are not the user's to toggle.
+   *        (link all / unlink all, as ApplyDimensionToGroup: slice and
+   *        crosshair fall back to the reserved group, other axes unlink).
+   *        Public so tests can drive the axis interaction directly. A no-op on
+   *        Time and for the reserved group in any spelling, whose card changes
+   *        no link.
    */
   void ToggleGroupAxis(const std::string& groupId, QmitkMxNSyncAxis axis);
 
   /**
-   * \brief Take every given cell out of 'group': its links to the group are
-   *        cleared on every dimension, and a selection on the group returns to
-   *        the default group. Links to other groups are kept. The sync
+   * \brief Take every given cell out of 'group': its slice and crosshair ties
+   *        to the group fall back to the reserved group, where a new window
+   *        rests; windowing, LUT and a selection on the group return to the
+   *        default group, other ties are cleared. Links to other groups are kept. The sync
    *        furniture is notified once for the whole batch. A no-op for the
-   *        reserved group in any spelling, which no window can leave.
+   *        reserved group in any spelling: a window leaves it by joining a
+   *        named group or by an explicit unlink.
    */
   void RemoveCellsFromGroup(const QStringList& windowIds, const std::string& group);
 
   /** \brief Link pan+zoom+slice+crosshair for every member cell of 'group'. A
-   *         no-op for the reserved group in any spelling, whose links are not
-   *         the user's to change. */
+   *         no-op for the reserved group in any spelling, whose card changes no
+   *         link. */
   void LinkNavigationBundle(const std::string& group);
 
   /**
    * \brief Reinit the geometry-authority component of the group's first
    *        member cell (no-op for a group without members). A no-op for the
-   *        reserved group in any spelling: every window is its member, so its
-   *        first member stands for no group of its own.
+   *        reserved group in any spelling: the reserved group ties no
+   *        geometries.
    */
   void ReinitGroupGeometry(const std::string& group);
 
@@ -257,8 +264,8 @@ public:
   MatrixCellContent AdvancedMatrixCell(const QString& windowId, QmitkMxNSyncAxis axis) const;
 
   /**
-   * \brief Remove a synchronization group entirely (its cells are unsynchronized
-   *        and revert to the default group). A no-op for the default group, which
+   * \brief Remove a synchronization group entirely: its windows leave it as
+   *        RemoveCellsFromGroup has it. A no-op for the default group, which
    *        every cell falls back to and which is never removable, and for the
    *        reserved group in any spelling, which always exists. Public so tests
    *        and the card menu can drive it.
@@ -409,6 +416,12 @@ private:
    *         column order - row order being the layout's pre-order, which is the
    *         order a slice ramp spreads over. */
   std::vector<std::pair<QString, QmitkMxNSyncAxis>> MatrixSelection() const;
+
+  /** \brief The groups the matrix's picker and context menu offer for the selection: the
+   *         reserved group first when every selected axis accepts it
+   *         (QmitkMxNSyncAxisAcceptsGlobal), then the user's groups.
+   *  \throws mitk::Exception if the editor cannot list its groups. */
+  std::vector<QmitkMxNMultiWidget::SyncGroupInfo> MatrixGroupChoices() const;
 
   /** \brief Re-describe the selection in the action bar and offer exactly the
    *         controls that apply to it: the group picker always, the offset editors

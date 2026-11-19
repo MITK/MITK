@@ -34,6 +34,7 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 #include <mitkTimeNavigationController.h>
+#include <mitkVtkPropRenderer.h>
 
 #include <vtkCamera.h>
 #include <vtkMatrix4x4.h>
@@ -90,6 +91,7 @@ class QmitkMxN3DCellTestSuite : public mitk::TestFixture
   MITK_TEST(Switch_TwoDThreeDTwoD_KeepsDirection);
   MITK_TEST(Switch_TwoDThreeDTwoD_KeepsUnlinkedView);
   MITK_TEST(Switch_BackToTwoD_LinkedSliceFollowsGroup);
+  MITK_TEST(Switch_BackToTwoD_UnlinkedSliceShowsItsCursor);
   MITK_TEST(Switch_DirectionChangedInThreeD_FitsTheNewPlane);
   MITK_TEST(Switch_GeometryChangedInThreeD_ShowsTheGroupsCutPoint);
   MITK_TEST(Switch_FreeToTwoD_TakesNearestPlane);
@@ -131,9 +133,11 @@ class QmitkMxN3DCellTestSuite : public mitk::TestFixture
   MITK_TEST(Relay_ThreeDToThreeD_StepsAddUpOnce);
   MITK_TEST(Relay_ThreeDToThreeD_WheelWithoutSteps);
   MITK_TEST(Relay_ThreeDToTwoD_PanFollowsInPlanePart);
+  MITK_TEST(Relay_ThreeDToTwoD_PanMovesTheGroupValue_NotAClamp);
+  MITK_TEST(Relay_ThreeDPanAndDollyInOneStep_ProjectsOnce);
   MITK_TEST(Relay_ThreeDToTwoD_DollyZoomsTwoD);
   MITK_TEST(Relay_TwoDToThreeD_PanTranslatesByWorldVector);
-  MITK_TEST(Relay_TwoDToThreeD_ZoomUsesEffectiveFactor);
+  MITK_TEST(Relay_TwoDToThreeD_ZoomStepsTheGroupValue_PastTheTwoDLimit);
   MITK_TEST(Relay_UnlinkedThreeDCell_MovesNoOtherCamera);
   MITK_TEST(FreeGroup_JoinerTakesAnchorDirection);
   MITK_TEST(FreeGroup_RotationRelaysDirection);
@@ -648,6 +652,34 @@ public:
     m_Editor->SetRenderMode(CellId(1), RenderMode::TwoD);
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The group's slice, not the remembered one", 5u, Snc(1)->GetStepper()->GetPos());
+  }
+
+  void Switch_BackToTwoD_UnlinkedSliceShowsItsCursor()
+  {
+    // The crosshair stays on 'global', so another cell moves the cursor while this one renders 3D.
+    m_Editor->ClearSyncLink(CellId(1), QmitkMxNSyncDimension::Slice);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the cell is in no slice group",
+                           !m_Editor->GetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice).has_value());
+    this->Snc(1)->GetStepper()->SetPos(1);
+    mitk::Point3D index;
+    index[0] = 12.0;
+    index[1] = 6.0;
+    index[2] = 4.0;
+    mitk::Point3D cursor;
+    m_Image->GetGeometry()->IndexToWorld(index, cursor);
+    const auto cursorSlice = QmitkMxNTest::DisplayedSliceThrough(this->Renderer(1), cursor);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the cursor lies off the slice the cell shows",
+                           cursorSlice != QmitkMxNTest::ShownSlice(this->Renderer(1)));
+
+    m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
+    m_Editor->SetCursor(CellId(0), cursor);
+    const auto threeDCursor = m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(1));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the 3D cell's cursor moved along", mitk::Equal(cursor, threeDCursor));
+
+    m_Editor->SetRenderMode(CellId(1), RenderMode::TwoD);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Alone in its slice group, the cell shows the slice through its cursor",
+                                 cursorSlice, QmitkMxNTest::ShownSlice(this->Renderer(1)));
   }
 
   void Switch_DirectionChangedInThreeD_FitsTheNewPlane()
@@ -1339,6 +1371,106 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(inPlane[1], moved[1], 1e-6);
   }
 
+  /**
+   * Gives a 2D cell the window size and the camera setup of a first render. Headless, a VTK
+   * window has no size, and without one Core's constrained panning clamps nothing.
+   */
+  void GiveDisplay(std::size_t index) const
+  {
+    auto* window = this->Window(index);
+    window->GetVtkRenderWindow()->SetSize(200, 200);
+    window->GetRenderer()->PrepareRender();
+  }
+
+  bool IsPanLimited(std::size_t index) const
+  {
+    const auto projection = m_Editor->GetCameraProjection(CellId(index));
+    CPPUNIT_ASSERT_MESSAGE("The cell has a camera", projection.has_value());
+    return projection->panLimited;
+  }
+
+  void Relay_ThreeDToTwoD_PanMovesTheGroupValue_NotAClamp()
+  {
+    for (const std::size_t index : { std::size_t(0), std::size_t(2) })
+    {
+      m_Editor->SetViewDirection(CellId(index), mitk::AnatomicalPlane::Axial);
+    }
+    m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
+    for (const std::size_t index : { std::size_t(0), std::size_t(2) })
+    {
+      this->GiveDisplay(index);
+      // Zoomed in, so the cell can pan in both directions.
+      m_Editor->SetCamera(CellId(index), [](mitk::BaseRenderer* renderer)
+      { renderer->GetVtkRenderer()->GetActiveCamera()->SetParallelScale(2.0); });
+    }
+    mitk::Vector2D offset;
+    offset[0] = 100.0;
+    offset[1] = 0.0;
+    // Cell 2 links first, so the group takes its value from a cell that can show it; with its
+    // offset, cell 0 shows the value beyond its panning range.
+    m_Editor->SetSyncLink(CellId(2), QmitkMxNSyncDimension::Pan, "nav");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "nav");
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, "nav", offset);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 0 is pan-limited", this->IsPanLimited(0));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 2 shows the group's value", !this->IsPanLimited(2));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 0 comes first in the editor's window order, which the relay follows",
+                           CellId(0) == m_Editor->GetRenderWindowWidgets().begin()->first);
+
+    auto* controller = this->Renderer(2)->GetCameraController();
+    const auto before = controller->GetCameraPositionOnPlane();
+    const auto* plane = this->Renderer(2)->GetCurrentWorldPlaneGeometry();
+    auto normal = plane->GetNormal();
+    normal.Normalize();
+    mitk::Vector2D inPlane;
+    inPlane[0] = 1.5;
+    inPlane[1] = -1.0;
+    const auto world = QmitkMxN3DCamera::PlaneToWorld(*plane, inPlane) + normal * 2.0;
+
+    auto* sender = this->Renderer(1);
+    Gesture(sender, [&](vtkCamera*) { QmitkMxN3DCamera::Translate(sender->GetVtkRenderer(), world); });
+
+    const auto moved = controller->GetCameraPositionOnPlane() - before;
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group's value moves by the gesture's in-plane step", inPlane[0], moved[0],
+                                         1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group's value moves by the gesture's in-plane step", inPlane[1], moved[1],
+                                         1e-6);
+  }
+
+  void Relay_ThreeDPanAndDollyInOneStep_ProjectsOnce()
+  {
+    m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, "nav");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "nav");
+    auto* controller = this->Renderer(0)->GetCameraController();
+    const auto before = controller->GetCameraPositionOnPlane();
+    const double halfHeight = HalfHeight(this->Renderer(1));
+    const auto* plane = this->Renderer(0)->GetCurrentWorldPlaneGeometry();
+    auto normal = plane->GetNormal();
+    normal.Normalize();
+    mitk::Vector2D inPlane;
+    inPlane[0] = 1.5;
+    inPlane[1] = -1.0;
+    const auto world = QmitkMxN3DCamera::PlaneToWorld(*plane, inPlane) + normal * 2.0;
+
+    auto* style = Style(this->Renderer(1));
+    style->InvokeEvent(vtkCommand::StartInteractionEvent);
+    QmitkMxN3DCamera::Translate(this->Renderer(1)->GetVtkRenderer(), world);
+    Camera(this->Renderer(1))->Dolly(1.25);
+    int projections = 0;
+    const auto connection = QObject::connect(m_Editor.get(), &QmitkMxNMultiWidget::GroupValuesProjected,
+                                             [&projections]() { ++projections; });
+    Step(this->Renderer(1));
+    QObject::disconnect(connection);
+    style->InvokeEvent(vtkCommand::EndInteractionEvent);
+
+    const auto moved = controller->GetCameraPositionOnPlane() - before;
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 2D member pans by the in-plane part", inPlane[0], moved[0], 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 2D member pans by the in-plane part", inPlane[1], moved[1], 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The sender keeps its dolly", halfHeight / 1.25, HalfHeight(this->Renderer(1)),
+                                         1e-9);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("One step that pans and zooms shows the new values once", 1, projections);
+  }
+
   void Relay_ThreeDToTwoD_DollyZoomsTwoD()
   {
     m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
@@ -1379,7 +1511,7 @@ public:
     CPPUNIT_ASSERT_MESSAGE("moved " + ToString(moved) + ", expected " + ToString(expected), Near(moved, expected));
   }
 
-  void Relay_TwoDToThreeD_ZoomUsesEffectiveFactor()
+  void Relay_TwoDToThreeD_ZoomStepsTheGroupValue_PastTheTwoDLimit()
   {
     m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Zoom, "nav");
@@ -1393,14 +1525,18 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(twoDBefore / 2.0, Camera(Renderer(0))->GetParallelScale(), 1e-9);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(threeDBefore / 2.0, HalfHeight(Renderer(1)), 1e-9);
 
-    // Zooming far out is clamped in the 2D cell; the 3D cell follows the
-    // change the 2D cell actually made.
+    // Zooming far out is clamped in the 2D cell, but the 3D cell can show the
+    // whole step, so the group's value takes it.
+    const float factor = 0.01f;
     twoDBefore = Camera(Renderer(0))->GetParallelScale();
     threeDBefore = HalfHeight(Renderer(1));
-    Fire<mitk::DisplayZoomEvent>(0, 0.01f, center);
-    const double effective = twoDBefore / Camera(Renderer(0))->GetParallelScale();
-    CPPUNIT_ASSERT_MESSAGE("precondition: the 2D zoom was clamped", std::abs(effective - 0.01) > 1e-3);
-    CPPUNIT_ASSERT_DOUBLES_EQUAL(threeDBefore / effective, HalfHeight(Renderer(1)), 1e-6);
+    Fire<mitk::DisplayZoomEvent>(0, factor, center);
+    const double shownFactor = twoDBefore / Camera(Renderer(0))->GetParallelScale();
+    CPPUNIT_ASSERT_MESSAGE("precondition: the 2D zoom was clamped", std::abs(shownFactor - factor) > 1e-3);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 3D cell follows the whole step", threeDBefore / factor,
+                                         HalfHeight(Renderer(1)), 1e-6 * threeDBefore / factor);
+    const auto twoD = m_Editor->GetCameraProjection(CellId(0));
+    CPPUNIT_ASSERT_MESSAGE("The 2D cell shows its limit", twoD.has_value() && twoD->zoomLimited);
   }
 
   void Relay_UnlinkedThreeDCell_MovesNoOtherCamera()

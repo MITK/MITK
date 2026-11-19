@@ -55,7 +55,8 @@ found in the LICENSE file.
  * Engine-facing tests for the per-cell navigator's synchronization contract:
  * the navigator sets the cell's slice group (Slice dimension) and crosshair
  * group (Crosshair dimension) through the editor, as a scroll or a click would,
- * so a linked cell follows its group and an unlinked cell moves alone.
+ * so a linked cell follows its group and an unlinked cell moves alone. The
+ * depth row of a slice-locked cell moves nothing, like its scroll.
  * Presentation and gesture are manual acceptance.
  */
 class QmitkMxNNavigatorTestSuite : public mitk::TestFixture
@@ -66,6 +67,7 @@ class QmitkMxNNavigatorTestSuite : public mitk::TestFixture
   MITK_TEST(NavigatorMode_TogglesEditorWide);
   MITK_TEST(NavigatorDepthLabel_OmitsRedundantOrientation);
   MITK_TEST(NavigatorSlice_DrivesStepperAndGroup);
+  MITK_TEST(NavigatorSlice_LockedCellMovesNoGroup);
   MITK_TEST(NavigatorSlice_FollowsImageIndexDirection);
   MITK_TEST(NavigatorInPlaneMove_MapsToLocalAxes);
   MITK_TEST(NavigatorVoxelIndex_SetsCrosshair);
@@ -246,6 +248,25 @@ public:
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Unlinked cell stays put", 4u, SliceStepper(2)->GetPos());
   }
 
+  void NavigatorSlice_LockedCellMovesNoGroup()
+  {
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
+    auto* controller = this->Renderer(0)->GetSliceNavigationController();
+    controller->SetSliceLocked(true);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the cell's slice is locked", controller->GetSliceLocked());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the locked cell starts on slice 4", 4u, this->SliceStepper(0)->GetPos());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: its slice-group peer starts on slice 4", 4u,
+                                 this->SliceStepper(1)->GetPos());
+
+    // As a scroll in a locked cell, the depth row moves nothing; a locked cell is no error.
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("The navigator of a locked cell does not throw",
+                                    this->Overlay(0)->NavigatorSetSlice(6));
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The locked cell stays", 4u, this->SliceStepper(0)->GetPos());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Its slice group stays", 4u, this->SliceStepper(1)->GetPos());
+  }
+
   void NavigatorSlice_FollowsImageIndexDirection()
   {
     // A fresh MxN cell starts Sagittal (QmitkRenderWindowWidget's own
@@ -314,10 +335,18 @@ public:
 
   void SyncBarcode_ReflectsMembership()
   {
-    // The Synchronize macro links the navigation bundle (pan/zoom/slice/
-    // crosshair) editor-wide and fires SyncLinksChanged, which refreshes the
-    // per-cell utility-strip barcodes.
-    m_Editor->Synchronize(true);
+    // Every cell links the navigation bundle (pan/zoom/slice/crosshair) to one
+    // group. SetSyncLink stays silent; RefreshSyncControls fires
+    // SyncLinksChanged, which refreshes the per-cell utility-strip barcodes.
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      for (const auto dimension : { QmitkMxNSyncDimension::Pan, QmitkMxNSyncDimension::Zoom,
+                                    QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair })
+      {
+        m_Editor->SetSyncLink(this->CellId(i), dimension, "nav");
+      }
+    }
+    m_Editor->RefreshSyncControls();
 
     const auto cell = m_Editor->GetRenderWindowWidget(CellId(0));
     CPPUNIT_ASSERT(nullptr != cell);
@@ -334,8 +363,8 @@ public:
       const bool inNavigationBundle =
         dimension == QmitkMxNSyncDimension::Pan || dimension == QmitkMxNSyncDimension::Zoom
         || dimension == QmitkMxNSyncDimension::Slice || dimension == QmitkMxNSyncDimension::Crosshair;
-      // Synchronize links the navigation bundle to "sync"; a fresh cell also links
-      // Windowing and LUT to "main" by default. Only Orientation stays unsynced.
+      // The navigation bundle is linked above; a fresh cell also links Windowing
+      // and LUT to "main" by default. Only Orientation stays unsynced.
       const bool expectedFilled = inNavigationBundle
         || dimension == QmitkMxNSyncDimension::Windowing || dimension == QmitkMxNSyncDimension::Lut;
       CPPUNIT_ASSERT_EQUAL_MESSAGE(

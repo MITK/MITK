@@ -65,6 +65,7 @@ set(CPP_FILES
   mitkRenderWindowLayerController.cpp
   mitkRenderWindowLayerUtilities.cpp
   mitkRenderWindowViewDirectionController.cpp
+  mitkMxNSliceAxis.cpp
   QmitkServiceListWidget.cpp
   QmitkSingleNodeSelectionWidget.cpp
   QmitkSliceNavigationWidget.cpp
@@ -81,7 +82,6 @@ set(CPP_FILES
   QmitkMxNLayoutEditorWidget.cpp
   QmitkMxNMultiWidget.cpp
   QmitkMxNPresets.cpp
-  QmitkMxNSliceAxis.cpp
   QmitkMxNSyncBarcodeWidget.cpp
   QmitkDataStorageComboBoxWithSelectNone.cpp
   QmitkDataStorageFilterProxyModel.cpp

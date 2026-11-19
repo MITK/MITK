@@ -123,7 +123,7 @@ class QmitkMxNSyncPeekTestSuite : public mitk::TestFixture
   MITK_TEST(Barcode_ClickableStripReportsInBothRenderModes);
   MITK_TEST(Barcode_NotApplicableSlotIsInert);
   MITK_TEST(Barcode_HoveredSlotRaisedOthersFade);
-  MITK_TEST(Barcode_OffsetFillsTheLowerRightCorner);
+  MITK_TEST(Barcode_OffsetCutsAwayTheLowerRightCorner);
   MITK_TEST(Barcode_PassiveStripHoverIsAWashBehindTheContent);
   MITK_TEST(PaintPath_PlateDoesNotCrash);
   MITK_TEST(Peek_FadeOutKeepsThePlateGeometry);
@@ -1365,28 +1365,31 @@ public:
     }
   }
 
-  void Barcode_OffsetFillsTheLowerRightCorner()
+  void Barcode_OffsetCutsAwayTheLowerRightCorner()
   {
     // The plate's ribbon sits at the glyph's lower right, so the barcode's
-    // small version of it does too; the upper right is left to warnings.
-    const QSize size(240, 24);
+    // small version of it does too; the upper right is left to warnings. The
+    // corner is cut away rather than filled: added ink reads as an alert.
     constexpr int shifted = 0;
-    auto axisSlots = PlainSlots();
-    const int slotCount = static_cast<int>(axisSlots.size());
-    const QImage plain = PaintStrip(size, axisSlots, false, -1);
-    axisSlots[shifted].hasOffset = true;
-    const QImage marked = PaintStrip(size, axisSlots, false, -1);
+    for (const QSize size : { QSize(240, 24), QSize(71, 16) })
+    {
+      auto axisSlots = PlainSlots();
+      const int slotCount = static_cast<int>(axisSlots.size());
+      const bool glyphs = QmitkMxNSyncBarcodeWidget::ComputeLayout(size.width(), size.height(), slotCount).mode
+                          == QmitkMxNSyncBarcodeWidget::BarcodeLayout::Mode::Glyphs;
+      const std::string mode = glyphs ? " (glyphs)" : " (colour slots)";
+      const QImage plain = PaintStrip(size, axisSlots, false, -1);
+      axisSlots[shifted].hasOffset = true;
+      const QImage marked = PaintStrip(size, axisSlots, false, -1);
 
-    const QRect box = StripSlotRect(size, slotCount, shifted);
-    CPPUNIT_ASSERT_MESSAGE("Fixture: the strip draws glyphs",
-                           QmitkMxNSyncBarcodeWidget::ComputeLayout(size.width(), size.height(), slotCount).mode
-                             == QmitkMxNSyncBarcodeWidget::BarcodeLayout::Mode::Glyphs);
-    const QRect lowerRight(box.right() - 2, box.bottom() - 2, 2, 2);
-    const QRect upperRight(box.right() - 2, box.top() + 1, 2, 2);
-    CPPUNIT_ASSERT_MESSAGE("An offset fills the box's lower-right corner",
-                           Ink(marked, lowerRight) > Ink(plain, lowerRight));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("and leaves its upper-right corner as it is",
-                                 Ink(plain, upperRight), Ink(marked, upperRight));
+      const QRect box = StripSlotRect(size, slotCount, shifted);
+      const QRect lowerRight(box.right() - 1, box.bottom() - 1, 2, 2);
+      const QRect upperRight(box.right() - 1, box.top(), 2, 2);
+      CPPUNIT_ASSERT_MESSAGE("An offset cuts the lower-right corner away" + mode,
+                             Ink(marked, lowerRight) < Ink(plain, lowerRight));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("and leaves the upper-right corner as it is" + mode, Ink(plain, upperRight),
+                                   Ink(marked, upperRight));
+    }
   }
 
   void Barcode_PassiveStripHoverIsAWashBehindTheContent()

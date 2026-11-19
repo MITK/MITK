@@ -249,7 +249,7 @@
 	to and how far it departs from it. When its glyph is enlarged, the ribbon grows a
 	little with it and stays on its corner. Only slice, zoom and pan can be offset at all, so the few ribbons are what
 	the eye lands on. On the window barcodes and the group cards, which have no room for
-	a number, the same offset shows as a filled lower-right corner on the axis box; the
+	a number, the same offset shows as a cut-away lower-right corner of the axis box; the
 	group card marks that some member is offset without saying which.
 
 	Sliding along the barcode moves the emphasis as each glyph is reached and holds it over

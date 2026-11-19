@@ -32,8 +32,11 @@ class QmitkAbstractMultiWidget;
  * a point opens a QmitkEditPointDialog for coordinate editing.
  *
  * If a QmitkAbstractMultiWidget is assigned via SetMultiWidget(), or
- * SliceNavigationControllers are added, the crosshair navigates to the
- * selected point. The mouse wheel changes the displayed time step.
+ * SliceNavigationControllers are added, each of them selects the slice
+ * through a point selected in the list, as a scroll would; the cursor is not
+ * set to the point. To navigate as a click would, connect
+ * SignalPointSelectedInList to the editor's SetSelectedPosition. The mouse
+ * wheel changes the displayed time step.
  *
  * Key bindings: F2 moves point up, F3 moves point down, Delete removes the point.
  *
@@ -66,7 +69,8 @@ public:
   const mitk::PointSet *GetPointSet() const;
 
   /**
-   * \brief Set a multi widget for automatic crosshair centering on selected points.
+   * \brief Set a multi widget whose render windows select the slice through points selected
+   *        in the list.
    *
    * When set, all render windows of the multi widget are registered as
    * slice navigation controllers for point-based navigation.
@@ -82,7 +86,8 @@ public:
   QmitkAbstractMultiWidget* GetMultiWidget() const;
 
   /**
-   * \brief Add a slice navigation controller for point-based crosshair navigation.
+   * \brief Add a slice navigation controller that selects the slice through points selected
+   *        in the list.
    * \param[in] snc The mitk::SliceNavigationController to add. Ignored if nullptr.
    */
   void AddSliceNavigationController(mitk::SliceNavigationController *snc);

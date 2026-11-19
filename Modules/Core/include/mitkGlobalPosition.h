@@ -25,15 +25,25 @@ namespace mitk
   /**
    * \brief The application's global position in world coordinates.
    *
+   * The windows that follow the position form the global group: the 2D
+   * windows of the StdMultiWidget, and the MxN windows linked to the group
+   * 'global' on slice, crosshair or both. A window follows by showing the
+   * position after every change and after a ViewGeometryChangedEvent that
+   * names the window, and by writing its gestures to the position.
+   *
    * The cut point is the point every window in the global slice group shows;
    * the cursor is the point every window in the global crosshair group shows.
-   * The two can differ: a scroll can move the cut point away from the cursor,
-   * and a click in the slice already shown moves only the cursor.
+   * The two can differ. A click in a window that is in the global group on
+   * slice and crosshair sets both, the cut point so that the window shows the
+   * clicked point; other changes can move one alone, a fit for example only
+   * the cut point.
    *
-   * Editors follow it and write it; the Image Navigator and REST read and
-   * write it directly, so it works with any editor or none. Until it is first
-   * set both points are the origin; the first initialization of all 2D windows
-   * then sets the cursor to the cut point, later ones keep it.
+   * Navigation not tied to an editor (the Image Navigator, REST, readers of
+   * the selected position) reads and writes the position directly, with any
+   * editor or none; it reaches a window only if the window follows the
+   * position. Until it is first set both points are the origin; the first
+   * initialization of all 2D windows then sets the cursor to the cut point,
+   * later ones keep it.
    *
    * Observers get itk::ModifiedEvent, sent only when a value changes.
    *
@@ -56,7 +66,8 @@ namespace mitk
     bool IsSet() const;
 
     /**
-     * \brief Sets both points with one notification; a click passes the same point twice.
+     * \brief Sets both points with one notification; a click in a window without a slice offset
+     *        passes the same point twice.
      *
      * Sends itk::ModifiedEvent only if at least one point differs from the stored one.
      */

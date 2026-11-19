@@ -12,6 +12,8 @@ found in the LICENSE file.
 
 #include "QmitkTestQApplication.h"
 
+#include "QmitkMxNTestSupport.h"
+
 #include <QmitkMultiWidgetLayoutManager.h>
 #include <QmitkMxNMultiWidget.h>
 #include <QmitkRenderWindowWidget.h>
@@ -93,7 +95,7 @@ class QmitkMxNSyncGroupApiTestSuite : public mitk::TestFixture
   MITK_TEST(GetSyncGroupInfos_DoesNotListGlobal);
   MITK_TEST(GetSyncGroupColorAndName_GlobalIsReserved);
   MITK_TEST(GetSyncGroupColor_GlobalFollowsTheStyleSheet);
-  MITK_TEST(GetSyncGroupColor_LightStyleLeavesTheTextColourToThePlatform);
+  MITK_TEST(GetSyncGroupColor_LightStyleTakesBlackIcons);
   MITK_TEST(GlobalTakesNoPaletteSlot);
   MITK_TEST(ResolveCellGroupIdentity_FreshWindowStaysMono);
   MITK_TEST(SyncAxes_AreInFamilyOrder);
@@ -672,8 +674,8 @@ public:
     const auto group = widget.GetDefaultSyncGroupName();
     widget.SetSyncGroupColor(group, QColor("#ff0000"));
 
-    // Below a CIE76 distance of 15 to #f1f1f1 or to black.
-    for (const auto* color : { "#f1f1f1", "#ffffff", "#d0d0d0", "#fff0f0", "#000000", "#202020" })
+    // Below a CIE76 distance of 15 to #c7c7c7 or to black.
+    for (const auto* color : { "#c7c7c7", "#e8e8e8", "#a0a0a0", "#c7c0c0", "#000000", "#202020" })
     {
       CPPUNIT_ASSERT_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)),
                                    QmitkMxNReservedGroupException);
@@ -682,21 +684,22 @@ public:
     }
 
     // Just outside the band, and every default hue.
-    for (const auto* color : { "#c0c0c0", "#303030", "#E1707A", "#6FA8DC", "#93C47D", "#F0B26B", "#B08FD9",
-                               "#76C7C0", "#C9C97A", "#D08FB8" })
+    for (const auto* color : { "#ffffff", "#808080", "#303030", "#6FA8DC", "#93C47D", "#B08FD9", "#76C7C0",
+                               "#C9C97A", "#D08FB8", "#F0B26B", "#E1707A" })
     {
       CPPUNIT_ASSERT_NO_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)));
       CPPUNIT_ASSERT_MESSAGE(color, QColor(color) == widget.GetSyncGroupColor(group));
     }
 
     // The edge of the band at 15: the grays one step inside and one step outside
-    // it, at about 14.9 / 15.3 from #f1f1f1 and 14.7 / 15.2 from black.
-    for (const auto* color : { "#c7c7c7", "#252525" })
+    // it, at about 14.9 / 15.3 above #c7c7c7, 14.8 / 15.1 below it and 14.7 / 15.2
+    // from black.
+    for (const auto* color : { "#f1f1f1", "#9f9f9f", "#252525" })
     {
       CPPUNIT_ASSERT_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)),
                                    QmitkMxNReservedGroupException);
     }
-    for (const auto* color : { "#c6c6c6", "#262626" })
+    for (const auto* color : { "#f2f2f2", "#9e9e9e", "#262626" })
     {
       CPPUNIT_ASSERT_NO_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)));
     }
@@ -721,13 +724,11 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(std::string("Global"), widget.GetSyncGroupDisplayName(QmitkMxNGlobalGroupId));
 
-    for (const auto* text : { "#000000", "#f1f1f1", "#123456" })
+    for (const auto* icon : { "#000000", "#c7c7c7", "#123456" })
     {
-      auto palette = widget.palette();
-      palette.setColor(QPalette::WindowText, QColor(text));
-      widget.setPalette(palette);
-      CPPUNIT_ASSERT_MESSAGE(std::string("The reserved group takes the style's text colour ") + text,
-                             QColor(text) == widget.GetSyncGroupColor(QmitkMxNGlobalGroupId));
+      const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QString::fromLatin1(icon)));
+      CPPUNIT_ASSERT_MESSAGE(std::string("The reserved group takes the style's icon colour ") + icon,
+                             QColor(icon) == widget.GetSyncGroupColor(QmitkMxNGlobalGroupId));
     }
   }
 
@@ -740,55 +741,41 @@ public:
     return QString::fromUtf8(file.readAll());
   }
 
-  struct StyleSheetGuard
-  {
-    ~StyleSheetGuard() { qApp->setStyleSheet(QString()); }
-  };
-
   void GetSyncGroupColor_GlobalFollowsTheStyleSheet()
   {
-    // The Dark style sets the text colour in its style sheet, which reaches a
-    // widget's palette only once the widget is polished. The reserved band and
-    // the dark furniture carry a copy of that colour, since this module cannot
-    // read the plugin's sheet; a change of the sheet must not leave them behind.
-    const StyleSheetGuard guard;
-    qApp->setStyleSheet(WorkbenchStyleSheet(MITK_DARKSTYLE_QSS_PATH));
+    // The reserved band and the dark furniture carry a copy of the Dark style's
+    // icon colour, since this module cannot read the plugin's sheet; a change of
+    // the sheet must not leave them behind.
+    const QmitkMxNTest::ScopedStyleSheet style(WorkbenchStyleSheet(MITK_DARKSTYLE_QSS_PATH));
 
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
     widget.InitializeMultiWidget();
-    const auto text = widget.GetSyncGroupColor(QmitkMxNGlobalGroupId);
+    const auto icon = widget.GetSyncGroupColor(QmitkMxNGlobalGroupId);
     const auto axisSlots = widget.BuildBarcodeSlots(FirstWindow(widget));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The Dark style's text colour is the one the strips give the reserved group",
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The Dark style's icon colour is the one the strips give the reserved group",
                                  axisSlots[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time)].color.name().toStdString(),
-                                 text.name().toStdString());
+                                 icon.name().toStdString());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("... and the arrange frames",
                                  widget.GetSyncGroupOverlayColor(QmitkMxNGlobalGroupId).name().toStdString(),
-                                 text.name().toStdString());
+                                 icon.name().toStdString());
     CPPUNIT_ASSERT_THROW_MESSAGE("... and lies in the reserved band",
-                                 widget.SetSyncGroupColor(widget.GetDefaultSyncGroupName(), text),
+                                 widget.SetSyncGroupColor(widget.GetDefaultSyncGroupName(), icon),
                                  QmitkMxNReservedGroupException);
   }
 
-  void GetSyncGroupColor_LightStyleLeavesTheTextColourToThePlatform()
+  void GetSyncGroupColor_LightStyleTakesBlackIcons()
   {
-    // The band anchors the Light style on black, the platform's text colour on
-    // Windows: the Light style sheet must not set a text colour of its own.
-    QColor platform;
-    {
-      QmitkMxNMultiWidget unstyled;
-      unstyled.SetDataStorage(m_DataStorage);
-      unstyled.InitializeMultiWidget();
-      platform = unstyled.GetSyncGroupColor(QmitkMxNGlobalGroupId);
-    }
-
-    const StyleSheetGuard guard;
-    qApp->setStyleSheet(WorkbenchStyleSheet(MITK_LIGHTSTYLE_QSS_PATH));
+    // The band anchors the Light style on black: its icon colour must stay there.
+    const QmitkMxNTest::ScopedStyleSheet style(WorkbenchStyleSheet(MITK_LIGHTSTYLE_QSS_PATH));
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
     widget.InitializeMultiWidget();
-    CPPUNIT_ASSERT_EQUAL(platform.name().toStdString(),
-                         widget.GetSyncGroupColor(QmitkMxNGlobalGroupId).name().toStdString());
+    const auto icon = widget.GetSyncGroupColor(QmitkMxNGlobalGroupId);
+    CPPUNIT_ASSERT_EQUAL(std::string("#000000"), icon.name().toStdString());
+    CPPUNIT_ASSERT_THROW_MESSAGE("It lies in the reserved band",
+                                 widget.SetSyncGroupColor(widget.GetDefaultSyncGroupName(), icon),
+                                 QmitkMxNReservedGroupException);
   }
 
   void GlobalTakesNoPaletteSlot()
@@ -801,8 +788,8 @@ public:
 
     const auto infos = widget.GetSyncGroupInfos();
     CPPUNIT_ASSERT_EQUAL(std::size_t{ 2 }, infos.size());
-    CPPUNIT_ASSERT_EQUAL(std::string("#e1707a"), infos[0].color.name().toStdString());
-    CPPUNIT_ASSERT_EQUAL(std::string("#6fa8dc"), infos[1].color.name().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("#6fa8dc"), infos[0].color.name().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("#93c47d"), infos[1].color.name().toStdString());
   }
 
   void ResolveCellGroupIdentity_FreshWindowStaysMono()
@@ -865,7 +852,7 @@ public:
     }
 
     const auto& time = axisSlots[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time)];
-    CPPUNIT_ASSERT_EQUAL(std::string("#f1f1f1"), time.color.name().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("#c7c7c7"), time.color.name().toStdString());
     CPPUNIT_ASSERT_EQUAL(std::string("Time"), time.label.toStdString());
     CPPUNIT_ASSERT_EQUAL(std::string("Time - group Global"), time.tooltip.toStdString());
     CPPUNIT_ASSERT(!time.hasOffset && time.offsetText.isEmpty());
@@ -874,14 +861,12 @@ public:
 
   void BuildBarcodeSlots_GlobalUsesTheOverlayColorInEveryStyle()
   {
-    // The strip and the plates are dark in every style, so they keep the light
-    // gray while the style's own text colour is black.
+    // The strip and the plates are dark in every style, so they keep the gray
+    // while the style's own icon colour is black.
+    const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QStringLiteral("#000000")));
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
     widget.InitializeMultiWidget();
-    auto palette = widget.palette();
-    palette.setColor(QPalette::WindowText, QColor(Qt::black));
-    widget.setPalette(palette);
 
     CPPUNIT_ASSERT_EQUAL(std::string("#000000"), widget.GetSyncGroupColor(QmitkMxNGlobalGroupId).name().toStdString());
     const auto window = FirstWindow(widget);
@@ -893,13 +878,13 @@ public:
                              link.has_value() && QmitkMxNGlobalGroupId == link->group);
     }
     const auto axisSlots = widget.BuildBarcodeSlots(window);
-    CPPUNIT_ASSERT_EQUAL(std::string("#f1f1f1"),
+    CPPUNIT_ASSERT_EQUAL(std::string("#c7c7c7"),
                          axisSlots[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time)].color.name().toStdString());
     for (const auto axis : { QmitkMxNSyncAxis::Slice, QmitkMxNSyncAxis::Crosshair })
     {
       CPPUNIT_ASSERT_EQUAL_MESSAGE(std::string("A '") + QmitkMxNSyncAxisToLinkKey(axis)
                                      + "' slot on the global group takes the same colour as Time",
-                                   std::string("#f1f1f1"),
+                                   std::string("#c7c7c7"),
                                    axisSlots[QmitkMxNSyncAxisToSlot(axis)].color.name().toStdString());
     }
   }

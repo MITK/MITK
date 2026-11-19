@@ -12,6 +12,8 @@ found in the LICENSE file.
 
 #include "QmitkTestQApplication.h"
 
+#include "QmitkMxNTestSupport.h"
+
 #include <QmitkInfoCard.h>
 #include <QmitkMxNArrangeMode.h>
 #include <QmitkMxNCellOverlay.h>
@@ -3288,26 +3290,23 @@ public:
 
   void GlobalCard_FollowsAStyleSwitch()
   {
-    // The reserved group takes the style's text colour, so a switch between
+    // The reserved group takes the style's icon colour, so a switch between
     // the Dark and the Light style recolours its card and its matrix chips.
     this->RaiseAdvancedFace();
-    const QColor text(QStringLiteral("#123456"));
-    auto palette = m_Editor->palette();
-    palette.setColor(QPalette::WindowText, text);
-    m_Editor->setPalette(palette);
-    m_Widget->setPalette(palette);
+    const QColor icon(QStringLiteral("#123456"));
+    const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(icon.name()));
     Pump();
 
     bool barRecoloured = false;
     for (const auto* frame : CardFor("global")->findChildren<QFrame*>())
     {
-      barRecoloured = barRecoloured || frame->styleSheet().contains(text.name());
+      barRecoloured = barRecoloured || frame->styleSheet().contains(icon.name());
     }
-    CPPUNIT_ASSERT_MESSAGE("The card's bar takes the new text colour", barRecoloured);
+    CPPUNIT_ASSERT_MESSAGE("The card's bar takes the new icon colour", barRecoloured);
 
     // The chip's fill, right of its label.
     const QImage chip = PaintChip(0, QmitkMxNSyncAxis::Time);
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The Time chips take it too", text.name().toStdString(),
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The Time chips take it too", icon.name().toStdString(),
                                  QColor(chip.pixel(chip.width() - 6, chip.height() - 6)).name().toStdString());
   }
 
@@ -3768,7 +3767,7 @@ public:
     {
       if (auto* dialog = qobject_cast<QColorDialog*>(QApplication::activeModalWidget()))
       {
-        dialog->setCurrentColor(QColor(QStringLiteral("#f1f1f1")));
+        dialog->setCurrentColor(QColor(QStringLiteral("#c7c7c7")));
         dialog->accept();
       }
     });

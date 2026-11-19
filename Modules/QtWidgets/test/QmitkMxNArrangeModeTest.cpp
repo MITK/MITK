@@ -13,6 +13,8 @@ found in the LICENSE file.
 #include "QmitkTestPopupProbe.h"
 #include "QmitkTestQApplication.h"
 
+#include "QmitkMxNTestSupport.h"
+
 #include <QmitkMxNArrangeMode.h>
 #include <QmitkMxNCellOverlay.h>
 #include <QmitkMxNGroupJoinMode.h>
@@ -762,7 +764,7 @@ public:
     framed.sort();
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Pointing at Time frames every window", Ids({ 0, 1, 2, 3 }),
                                  framed.join(QLatin1Char(',')).toStdString());
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("in the reserved group's colour on the dark furniture", std::string("#f1f1f1"),
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("in the reserved group's colour on the dark furniture", std::string("#c7c7c7"),
                                  this->Arrange()->GetHighlightHue().name().toStdString());
     emit matrix->entered(matrix->model()->index(0, timeColumn));
     CPPUNIT_ASSERT_EQUAL(std::string("0:Time"), this->NamingPlates());
@@ -838,15 +840,13 @@ public:
   void PartnerFrames_TimeTakesTheOverlayColourInEveryStyle()
   {
     // The partner frames lie over the windows' borders and render areas, which
-    // are dark in every style, so Time keeps the light gray the strips and the
-    // plates give it while the style's text colour is black.
+    // are dark in every style, so Time keeps the gray the strips and the plates
+    // give it while the style's icon colour is black.
     this->ShowArranging();
-    auto palette = m_Editor->palette();
-    palette.setColor(QPalette::WindowText, QColor(Qt::black));
-    m_Editor->setPalette(palette);
+    const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QStringLiteral("#000000")));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The style's own colour for the reserved group must differ for the test to mean anything",
                                  std::string("#000000"), m_Editor->GetSyncGroupColor(QmitkMxNGlobalGroupId).name().toStdString());
-    const std::string overlayColour("#f1f1f1");
+    const std::string overlayColour("#c7c7c7");
     const auto hue = [this]() { return this->Arrange()->GetHighlightHue().name().toStdString(); };
 
     this->SendToRenderWindow(0, QEvent::MouseMove, this->PlateGlyphCenter(0, QmitkMxNSyncAxis::Time));

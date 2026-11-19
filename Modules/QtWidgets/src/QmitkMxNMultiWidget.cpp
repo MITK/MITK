@@ -50,6 +50,7 @@ found in the LICENSE file.
 #include <QmitkMxN3DCamera.h>
 #include <QmitkMxNArrangeMode.h>
 #include <QmitkMxNCellOverlay.h>
+#include <QmitkIconTheme.h>
 #include <QmitkRenderWindowProximity.h>
 #include <QmitkMxNSyncBarcodeWidget.h>
 #include <QmitkRenderWindowUtilityWidget.h>
@@ -259,24 +260,23 @@ namespace
   // Colorblind-aware and desaturated enough to stay legible on the dark
   // Workbench style; the only saturated colors the viewport furniture uses.
   constexpr std::array<const char*, 8> GROUP_HUE_PALETTE{
-    "#E1707A",  // rose
     "#6FA8DC",  // sky
     "#93C47D",  // moss
-    "#F0B26B",  // amber
     "#B08FD9",  // violet
     "#76C7C0",  // teal
     "#C9C97A",  // olive
-    "#D08FB8"   // orchid
+    "#D08FB8",  // orchid
+    "#F0B26B",  // amber
+    "#E1707A"   // rose
   };
 
-  // The Dark style's text colour: the reserved group's colour on furniture
+  // The Dark style's icon colour: the reserved group's colour on furniture
   // that is dark in every style. On furniture that follows the style it takes
-  // that style's text colour instead (see GetSyncGroupColor).
-  constexpr const char* GLOBAL_GROUP_OVERLAY_COLOR = "#f1f1f1";
+  // that style's icon colour instead (see GetSyncGroupColor).
+  constexpr const char* GLOBAL_GROUP_OVERLAY_COLOR = "#c7c7c7";
 
-  // The Light style's text colour on Windows: its style sheet leaves the text
-  // colour to the platform.
-  constexpr const char* LIGHT_STYLE_TEXT_COLOR = "#000000";
+  // The Light style's icon colour.
+  constexpr const char* LIGHT_STYLE_ICON_COLOR = "#000000";
 
   constexpr const char* GLOBAL_GROUP_DISPLAY_NAME = "Global";
 
@@ -289,14 +289,14 @@ namespace
   }
 
   // A group colour this close (CIE76) to a colour the reserved group takes -
-  // the Dark style's text colour, or the Light style's - could not be told
+  // the Dark style's icon colour, or the Light style's - could not be told
   // apart from it. The band does not follow the current style, so that a
   // layout loads the same in either.
   bool IsInReservedColorBand(const QColor& color)
   {
     constexpr double ReservedBandDistance = 15.0;
     const auto lab = ToLab(color);
-    for (const auto* reserved : { GLOBAL_GROUP_OVERLAY_COLOR, LIGHT_STYLE_TEXT_COLOR })
+    for (const auto* reserved : { GLOBAL_GROUP_OVERLAY_COLOR, LIGHT_STYLE_ICON_COLOR })
     {
       const auto other = ToLab(QColor(reserved));
       if (std::hypot(lab[0] - other[0], lab[1] - other[1], lab[2] - other[2]) < ReservedBandDistance)
@@ -6544,9 +6544,7 @@ QColor QmitkMxNMultiWidget::GetSyncGroupColor(const std::string& group) const
 {
   if (QmitkMxNGlobalGroupId == group)
   {
-    // A style sheet's text colour reaches the palette only on polish.
-    this->ensurePolished();
-    return this->palette().color(QPalette::WindowText);
+    return QColor(QmitkIconTheme::GetColor());
   }
 
   // A layout-designer-set color wins over the default hue and is honored

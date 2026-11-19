@@ -326,13 +326,13 @@ the selected position (Pixel Value and others) follow it too.
   without the key in a document is independent on it.
 - It is never a user group: the id is reserved in every spelling (`Global`,
   `GLOBAL`, ...), in `"2.0"` documents as well.
-- Its display name is "Global". Its colour is the light gray `#f1f1f1` (the
-  Dark style's text colour) on the barcodes, plates and arrange-mode frames,
-  which are dark in every style, and the current style's text colour on the
+- Its display name is "Global". Its colour is the gray `#c7c7c7` (the Dark
+  style's icon colour) on the barcodes, plates and arrange-mode frames, which
+  are dark in every style, and the current style's icon colour on the
   surfaces that follow the style, such as the layout editor.
 - No user group can take either: a group `name` "Global" (in any case,
   ignoring surrounding blanks) or a `color` at a CIE76 distance below 15 to
-  `#f1f1f1` or to black is ignored with a warning when a layout is loaded,
+  `#c7c7c7` or to black is ignored with a warning when a layout is loaded,
   like a malformed one. The band is the same in every style, so a layout
   loads the same in each. The v3.0 schema refuses such a `name`.
 

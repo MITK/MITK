@@ -13,10 +13,13 @@ found in the LICENSE file.
 #ifndef QmitkMxNTestSupport_h
 #define QmitkMxNTestSupport_h
 
+#include <QmitkIconTheme.h>
 #include <QmitkMxN3DCamera.h>
 #include <QmitkMxNMultiWidget.h>
 #include <QmitkRenderWindow.h>
 #include <QmitkRenderWindowWidget.h>
+
+#include <QApplication>
 
 #include <mitkBaseGeometry.h>
 #include <mitkBaseRenderer.h>
@@ -43,6 +46,34 @@ found in the LICENSE file.
 /** Helpers shared by the MxN editor's test suites. */
 namespace QmitkMxNTest
 {
+  /**
+   * Applies an application style sheet as the Workbench's style manager does, so the icon
+   * theme reads its colours from it, and restores the unstyled application on destruction.
+   */
+  struct ScopedStyleSheet
+  {
+    explicit ScopedStyleSheet(const QString& styleSheet)
+    {
+      qApp->setStyleSheet(styleSheet);
+      QmitkIconTheme::Refresh();
+    }
+
+    ~ScopedStyleSheet()
+    {
+      qApp->setStyleSheet(QString());
+      QmitkIconTheme::Refresh();
+    }
+
+    ScopedStyleSheet(const ScopedStyleSheet&) = delete;
+    ScopedStyleSheet& operator=(const ScopedStyleSheet&) = delete;
+  };
+
+  /** A style sheet that declares only the icon colour, as the Workbench style sheets do. */
+  inline QString IconColorStyleSheet(const QString& color)
+  {
+    return QStringLiteral("/*\n  iconColor = %1\n*/\n").arg(color);
+  }
+
   /** The id of the editor's cell 'index' as SetLayout creates it. */
   inline QString CellId(std::size_t index, const QString& editorName = QStringLiteral("mxn"))
   {

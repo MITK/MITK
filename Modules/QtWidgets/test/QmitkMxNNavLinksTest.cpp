@@ -1016,13 +1016,13 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Windowing, "wl");
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
 
-    CPPUNIT_ASSERT(QColor("#E1707A") == m_Editor->GetSyncGroupColor("main"));
-    CPPUNIT_ASSERT(QColor("#6FA8DC") == m_Editor->GetSyncGroupColor("wl"));
-    CPPUNIT_ASSERT(QColor("#93C47D") == m_Editor->GetSyncGroupColor("nav"));
+    CPPUNIT_ASSERT(QColor("#6FA8DC") == m_Editor->GetSyncGroupColor("main"));
+    CPPUNIT_ASSERT(QColor("#93C47D") == m_Editor->GetSyncGroupColor("wl"));
+    CPPUNIT_ASSERT(QColor("#B08FD9") == m_Editor->GetSyncGroupColor("nav"));
 
     // Re-linking an already known group must not re-order the assignment.
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Windowing, "wl");
-    CPPUNIT_ASSERT(QColor("#6FA8DC") == m_Editor->GetSyncGroupColor("wl"));
+    CPPUNIT_ASSERT(QColor("#93C47D") == m_Editor->GetSyncGroupColor("wl"));
   }
 
   void SetSyncLink_ContractViolations_Throw()

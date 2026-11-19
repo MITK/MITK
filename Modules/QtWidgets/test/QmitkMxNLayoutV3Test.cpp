@@ -727,9 +727,9 @@ public:
 
   void GroupCosmetics_ColorInReservedBandIgnored()
   {
-    // Near the reserved group's light gray and near black, the colour the
-    // reserved group takes in the Light style.
-    for (const auto* color : { "#F1F1F1", "#ffffff", "#d0d0d0", "#000000", "#202020" })
+    // Near the reserved group's gray and near black, the colour the reserved
+    // group takes in the Light style.
+    for (const auto* color : { "#C7C7C7", "#e8e8e8", "#a0a0a0", "#000000", "#202020" })
     {
       auto doc = SingleWindowDoc();
       doc["groups"] = nlohmann::json{ { "main", { { "select_all", true }, { "color", color } } } };

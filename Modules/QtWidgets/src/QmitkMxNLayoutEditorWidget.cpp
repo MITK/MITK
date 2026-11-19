@@ -489,6 +489,10 @@ QmitkMxNLayoutEditorWidget::QmitkMxNLayoutEditorWidget(QWidget* parent)
   connect(m_LayoutSelection, &QmitkMultiWidgetLayoutSelectionWidget::SaveLayout,
           this, &QmitkMxNLayoutEditorWidget::SaveLayout);
 
+  // The reserved group takes the style's icon colour, which the icon theme
+  // re-reads only after the style sheet has changed.
+  connect(QmitkIconTheme::GetInstance(), &QmitkIconTheme::Changed, this, [this]() { this->ScheduleRebuild(); });
+
   // The layout document's own actions, at the top of the view: a preset, a file
   // load and a save act on the whole document - the arrangement together with
   // its synchronization groups - so none of them is a grid operation, and saving

@@ -813,10 +813,9 @@ public:
   *   palette entries.
   *
   *   The reserved group QmitkMxNGlobalGroupId takes no palette entry: its
-  *   colour is the text colour of the current Workbench style, as this
-  *   widget's palette reports it (QPalette::WindowText). Surfaces that are
-  *   dark in every style draw it in a fixed light gray instead; see
-  *   GetSyncGroupOverlayColor.
+  *   colour is the icon colour of the current Workbench style
+  *   (QmitkIconTheme::GetColor). Surfaces that are dark in every style draw
+  *   it in the Dark style's icon colour instead; see GetSyncGroupOverlayColor.
   *
   * \throws mitk::Exception on a group that was never registered.
   */
@@ -828,8 +827,8 @@ public:
   *        arrange-mode frames.
   *
   *   That furniture is dark in every style, so the reserved group
-  *   QmitkMxNGlobalGroupId takes a fixed light gray there. Every other group
-  *   takes GetSyncGroupColor.
+  *   QmitkMxNGlobalGroupId takes the Dark style's icon colour, the gray
+  *   \#c7c7c7, there. Every other group takes GetSyncGroupColor.
   *
   * \throws mitk::Exception on a group that was never registered.
   */
@@ -1092,7 +1091,7 @@ public:
   * \throws QmitkMxNReservedGroupException for the reserved id
   *         QmitkMxNGlobalGroupId in any spelling, and for a color that could
   *         not be told apart from the colours the reserved group takes: a
-  *         CIE76 distance below 15 to \#f1f1f1 or to black, in either style.
+  *         CIE76 distance below 15 to \#c7c7c7 or to black, in either style.
   */
   void SetSyncGroupColor(const std::string& id, const QColor& color);
 

@@ -2402,8 +2402,9 @@ private:
   // member the position plus its pan offset; a member that cannot (a 2D
   // zoom-out limit, the panning range) shows the nearest view it can, and the
   // group keeps its value. A gesture changes a value by the gesture's own step
-  // (StepZoomValue, StepPanValue, OnThreeDCameraStep); a member's limit enters
-  // the value only where no member can follow the step. A 3D camera cannot
+  // (StepZoomValue, StepPanValue, OnThreeDCameraStep). A member's zoom limit
+  // enters the zoom value only where no member can follow the step; a pan
+  // step is the sender's own, within its panning range. A 3D camera cannot
   // show plane coordinates, so 3D members of a pan group are moved relatively
   // (see OnThreeDCameraStep). Zoom and pan have no 'global' group; a cell
   // without a link is a group of one.
@@ -2493,13 +2494,16 @@ private:
   bool StepZoomValue(const QString& senderId, double factor);
 
   /**
-  * \brief A pan gesture of 'senderId' moves its pan group's value by 'step', in the
-  *        sender's plane coordinates, at the zoom its members' zoom groups' values give
-  *        them. Stores the value without showing it; returns the step taken from where the
-  *        step started.
+  * \brief A pan gesture of 'senderId' moves its pan group's value as Core pans a lone
+  *        window: by 'step' (sender's plane coordinates) from what the sender shows, within
+  *        its panning range at the zoom its zoom group's value now gives it. Stores the value
+  *        without showing it; returns how far the value moved.
   *
-  *   As StepZoomValue, per plane axis: on an axis where no member can follow, the step
-  *   stops at the nearest position a member shows, the edge of its panning range.
+  *   The value moves by what the sender moves, so a sender that shows the value keeps
+  *   showing it, and one that cannot (an offset beyond its range) keeps its distance.
+  *   Other members do not widen the step: a value kept beyond the sender's range would
+  *   take the sender to the middle of its range and back where that range shrinks to a
+  *   single position partway through a zoom.
   */
   mitk::Vector2D StepPanValue(const QString& senderId, const mitk::Vector2D& step);
 

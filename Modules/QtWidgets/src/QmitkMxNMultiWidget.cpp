@@ -8179,54 +8179,14 @@ mitk::Vector2D QmitkMxNMultiWidget::StepPanValue(const QString& senderId, const 
   {
     return mitk::Vector2D(0.0);
   }
-  const auto members = this->CameraGroupMembers(senderId, QmitkMxNSyncDimension::Pan);
-  const auto shownOf = [this, &members](const mitk::Point2D& position)
-  {
-    std::vector<mitk::Point2D> shown;
-    for (const auto& memberId : members)
-    {
-      shown.push_back(this->ShownPanValueOf(memberId, position));
-    }
-    return shown;
-  };
-  // Core clamps each plane axis on its own, so whether a member shows a value is asked per axis:
-  // a cell at its fit, whose range on one axis is a single position, still pans along the other.
-  const auto shows = [](const std::vector<mitk::Point2D>& shown, const mitk::Point2D& position, unsigned int axis)
-  {
-    return std::any_of(shown.begin(), shown.end(), [&position, axis](const mitk::Point2D& member)
-                       { return std::abs(member[axis] - position[axis]) <= 1e-6; });
-  };
-
-  // A value no member shows is stepped from what the sender shows of it.
-  const auto shownValue = shownOf(*value);
-  const auto senderShown = this->ShownPanValueOf(senderId, *value);
-  mitk::Point2D from;
-  for (unsigned int axis = 0; axis < 2; ++axis)
-  {
-    from[axis] = shows(shownValue, *value, axis) ? (*value)[axis] : senderShown[axis];
-  }
-
-  // Where no member can follow, the step stops at the nearest position a member shows, the edge
-  // of its panning range.
-  const auto candidate = from + step;
-  const auto shownCandidate = shownOf(candidate);
-  auto stepped = candidate;
-  for (unsigned int axis = 0; axis < 2; ++axis)
-  {
-    if (shows(shownCandidate, candidate, axis))
-    {
-      continue;
-    }
-    const auto nearest = std::min_element(shownCandidate.begin(), shownCandidate.end(),
-                                          [&candidate, axis](const mitk::Point2D& a, const mitk::Point2D& b)
-                                          {
-                                            return std::abs(a[axis] - candidate[axis])
-                                                   < std::abs(b[axis] - candidate[axis]);
-                                          });
-    stepped[axis] = std::abs((*nearest)[axis] - (*value)[axis]) <= 1e-6 ? (*value)[axis] : (*nearest)[axis];
-  }
-  this->StoreCameraValues(senderId, std::nullopt, stepped);
-  return stepped - from;
+  // The sender's camera still shows the view from before the gesture. Core's panning range
+  // shrinks to a single position partway through a zoom and grows again; a group value kept
+  // beyond the sender's range would take the sender to that position and back. Moving the
+  // value by what the sender moves keeps it where a lone window would be.
+  const auto shown = this->ShownCameraPosition(senderId) - this->PanOffsetOf(senderId);
+  const auto moved = this->ShownPanValueOf(senderId, shown + step) - shown;
+  this->StoreCameraValues(senderId, std::nullopt, *value + moved);
+  return moved;
 }
 
 std::optional<QString> QmitkMxNMultiWidget::CameraGestureSenderId(const mitk::DisplayActionEvent* event) const
@@ -8292,8 +8252,8 @@ void QmitkMxNMultiWidget::OnZoomGesture(const itk::EventObject& event)
     // the point under the pointer stays; by the zoom the sender shows, so not at all while it
     // stands at its limit. That pan is a pan gesture in the sender's pan group only, while the
     // other members of its zoom group zoom about their own centre. It runs even when it is
-    // nothing: a zoom-out can take the pan value beyond what every member can show, and the pan
-    // step brings it back to what the sender shows.
+    // nothing: a zoom-out shrinks the sender's panning range, which moves it as it moves a lone
+    // window, and the group's value moves with it.
     const double shownFactor = scaleBefore / this->ProjectedScaleOf(*senderId);
     const auto step = this->StepPanValue(
       *senderId, (zoomEvent->GetStartCoordinate() - positionBefore) * (shownFactor - 1.0));

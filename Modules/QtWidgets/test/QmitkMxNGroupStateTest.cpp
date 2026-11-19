@@ -127,6 +127,8 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(Pan_SetsTheGroupValue_MembersKeepTheirOffsets);
   MITK_TEST(Pan_ZoomAtTheLimitOnAPanLimitedSender_KeepsTheGroupPan);
   MITK_TEST(Pan_InwardOnAPanLimitedSender_MovesTheGroupValueByTheStep);
+  MITK_TEST(Zoom_SenderBesideAMemberThatShowsMore_PansAsALoneWindow);
+  MITK_TEST(Pan_PastTheSendersEdge_ComesBackAtOnce);
   MITK_TEST(CameraJoin_TakesTheGroupValue_LeaveKeepsTheCamera);
   MITK_TEST(SetCamera_SetsTheZoomAndPanGroups);
   MITK_TEST(Fit_SetsZoomAndPanFromAFittedTwoDMember);
@@ -446,6 +448,36 @@ public:
     this->Invariant();
     CPPUNIT_ASSERT_MESSAGE("Fixture: the 2D member cannot zoom out that far", this->CameraOf(0).zoomLimited);
     this->AssertAtZoomOutLimit(0);
+  }
+
+  /** Cells 0 and 1 in 2D share pan group "p". Cell 0 constrains neither zoom nor pan, so it
+   *  shows any position, as an overview zoomed out beyond the image shows positions its
+   *  detail cannot. */
+  void PanBesideAMemberThatShowsAnyPosition()
+  {
+    this->ShowTwoD(0);
+    this->ShowTwoD(1);
+    this->Renderer(0)->SetConstrainZoomingAndPanning(false);
+    this->Link(0, QmitkMxNSyncDimension::Pan, "p");
+    this->Link(1, QmitkMxNSyncDimension::Pan, "p");
+  }
+
+  /** A zoom gesture on cell 'index' about 'point' leaves it where Core's zoom leaves a lone
+   *  window (mitk::CameraController::Zoom), and its pan group at what it shows. */
+  void ZoomAsALoneWindow(std::size_t index, double factor, const mitk::Point2D& point, const std::string& where)
+  {
+    const auto before = this->Position(index);
+    const double scaleBefore = this->Scale(index);
+    QmitkMxNTest::Fire<mitk::DisplayZoomEvent>(*m_Editor, this->Renderer(index), factor, point);
+    this->Invariant();
+
+    const double scale = this->Scale(index);
+    const auto expected = this->Renderer(index)->GetCameraController()->ComputeConstrainedCameraPosition(
+      before + (point - before) * (scaleBefore / scale - 1.0), scale);
+    CPPUNIT_ASSERT_MESSAGE("The sender pans as a lone window" + where,
+                           (expected - this->Position(index)).GetNorm() < 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The pan group holds what the sender shows" + where, 0.0,
+                                         this->CameraOf(index).panMissMm, 1e-6);
   }
 
   // ----- tests -----
@@ -1470,6 +1502,44 @@ public:
     CPPUNIT_ASSERT_MESSAGE("The sender is still limited", this->CameraOf(1).panLimited);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group's value moved by the step", miss - 2.0,
                                          this->CameraOf(1).panMissMm, 1e-6);
+  }
+
+  void Zoom_SenderBesideAMemberThatShowsMore_PansAsALoneWindow()
+  {
+    // Zooming about a point near a corner takes the sender to the edges of its panning range,
+    // which shrinks to a single position at its zoom-out limit and grows again on the way in.
+    this->PanBesideAMemberThatShowsAnyPosition();
+    mitk::Point2D point;
+    point.Fill(3.0);
+    for (int i = 0; i < 10; ++i)
+    {
+      this->ZoomAsALoneWindow(1, 1.25, point, " (in, step " + std::to_string(i) + ")");
+    }
+    for (int i = 0; i < 14; ++i)
+    {
+      this->ZoomAsALoneWindow(1, 0.8, point, " (out, step " + std::to_string(i) + ")");
+    }
+    this->AssertAtZoomOutLimit(1);
+    for (int i = 0; i < 10; ++i)
+    {
+      this->ZoomAsALoneWindow(1, 1.25, point, " (in again, step " + std::to_string(i) + ")");
+    }
+  }
+
+  void Pan_PastTheSendersEdge_ComesBackAtOnce()
+  {
+    this->PanBesideAMemberThatShowsAnyPosition();
+    // Zoomed in, so the sender can pan, within its range.
+    this->SetCamera(1, 0.25 * this->Scale(1));
+
+    this->Pan(1, 500.0, 0.0);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group's position stops where the sender stops", 0.0,
+                                         this->CameraOf(1).panMissMm, 1e-6);
+    const auto atEdge = this->Position(1);
+
+    this->Pan(1, -2.0, 0.0);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Back from its edge, the sender moves with the first step", atEdge[0] - 2.0,
+                                         this->Position(1)[0], 1e-6);
   }
 
   void CameraJoin_TakesTheGroupValue_LeaveKeepsTheCamera()

@@ -87,7 +87,8 @@
 			distance in the patient, so a more zoomed-in window moves further on screen. The move
 			is applied along each window's own plane axes, so it points the same way in the patient
 			only for windows showing the same plane; across planes the in-plane vector is applied
-			as is.
+			as is. The window you pan or zoom in moves as a single window would and stops at the
+			edge of its own panning range; the group stops with it.
 		<li> <b>Zoom shares how much a window shows.</b> Every member shows the group's extent,
 			scaled by its zoom offset, about its own centre, not a shared anatomical centre.
 			Zooming at the pointer also moves the window you zoom in; only its pan group follows

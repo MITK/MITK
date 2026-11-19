@@ -26,6 +26,8 @@ found in the LICENSE file.
 
 #include <itkSpatialOrientationAdapter.h>
 
+#include <algorithm>
+
 unsigned int mitk::SliceNavigationHelper::SelectSliceByPoint(const TimeGeometry* timeGeometry,
                                                              const Point3D& point)
 {
@@ -247,6 +249,56 @@ mitk::Point3D mitk::SliceNavigationHelper::DragCursor(const Point3D& cursor,
   }
 
   return cursor + (newCutPoint - oldCutPoint);
+}
+
+unsigned int mitk::SliceNavigationHelper::ProjectedSlice(const SliceNavigationController* controller,
+                                                         const Point3D& point)
+{
+  if (nullptr == controller || nullptr == controller->GetCreatedWorldGeometry())
+  {
+    mitkThrow() << "Cannot project a point onto the slices of a controller without a world geometry.";
+  }
+
+  const auto steps = controller->GetStepper()->GetSteps();
+  const auto slice = SelectSliceByPoint(controller->GetCreatedWorldGeometry(), point);
+  return 0 == steps ? 0 : std::min(slice, steps - 1);
+}
+
+std::optional<mitk::SliceNavigationHelper::CutPointAndCursor> mitk::SliceNavigationHelper::StepCutPoint(
+  const Point3D& cutPoint,
+  const Point3D& cursor,
+  SliceNavigationController* moved,
+  const std::vector<const PlaneGeometry*>& unmovedPlanes)
+{
+  if (nullptr == moved)
+  {
+    mitkThrow() << "Cannot step the cut point along a nullptr controller.";
+  }
+
+  const auto* slicedGeometry = dynamic_cast<const SlicedGeometry3D*>(moved->GetCurrentGeometry3D());
+  if (nullptr == slicedGeometry || nullptr == moved->GetCreatedWorldGeometry())
+  {
+    return std::nullopt;
+  }
+
+  const auto shownForCutPoint = ProjectedSlice(moved, cutPoint);
+  if (moved->GetStepper()->GetPos() == shownForCutPoint)
+  {
+    return std::nullopt;
+  }
+
+  const auto* oldPlane = slicedGeometry->GetPlaneGeometry(shownForCutPoint);
+  const auto* newPlane = moved->GetCurrentPlaneGeometry();
+  if (nullptr == oldPlane || nullptr == newPlane)
+  {
+    return std::nullopt;
+  }
+
+  std::vector<const PlaneGeometry*> planesBefore = { oldPlane };
+  planesBefore.insert(planesBefore.end(), unmovedPlanes.begin(), unmovedPlanes.end());
+
+  const auto newCutPoint = newPlane->ProjectPointOntoPlane(cutPoint);
+  return CutPointAndCursor{ newCutPoint, DragCursor(cursor, cutPoint, newCutPoint, planesBefore) };
 }
 
 mitk::Point3D mitk::SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(const BaseGeometry* geometry,

@@ -18,11 +18,13 @@ found in the LICENSE file.
 #include <mitkPlaneGeometry.h>
 #include <mitkTimeGeometry.h>
 
+#include <optional>
 #include <vector>
 
 namespace mitk
 {
   class BaseRenderer;
+  class SliceNavigationController;
 
   namespace SliceNavigationHelper
   {
@@ -176,6 +178,39 @@ namespace mitk
                                        const Point3D& oldCutPoint,
                                        const Point3D& newCutPoint,
                                        const std::vector<const PlaneGeometry*>& planes);
+
+    /**
+    * \brief The slice 'controller' selects for 'point' (as SelectSliceByPoint on its created
+    *        world geometry): the nearest one, clamped to its stack.
+    *
+    * \throws mitk::Exception if 'controller' is a nullptr or has no created world geometry.
+    */
+    MITKCORE_EXPORT unsigned int ProjectedSlice(const SliceNavigationController* controller, const Point3D& point);
+
+    /** \brief A cut point together with the cursor that goes with it. */
+    struct CutPointAndCursor
+    {
+      Point3D cutPoint;
+      Point3D cursor;
+    };
+
+    /**
+    * \brief The cut point and cursor after 'moved' stepped to another slice outside a view
+    *        geometry change.
+    *
+    * The cut point moves along the normal of 'moved' onto the slice it shows now. The cursor
+    * follows DragCursor with the slice 'moved' showed for 'cutPoint' and 'unmovedPlanes', the
+    * slices the sender's other windows show: passing all of them makes a step drag the cursor
+    * alike, whichever of the sender's windows made it.
+    *
+    * \return Empty if 'moved' shows no slices, or already shows the slice ProjectedSlice selects
+    *         for 'cutPoint' (an echo of a write, not a step).
+    * \throws mitk::Exception if 'moved' is a nullptr or 'unmovedPlanes' contains a nullptr.
+    */
+    MITKCORE_EXPORT std::optional<CutPointAndCursor> StepCutPoint(const Point3D& cutPoint,
+                                                                  const Point3D& cursor,
+                                                                  SliceNavigationController* moved,
+                                                                  const std::vector<const PlaneGeometry*>& unmovedPlanes);
 
     /**
     * \brief 'point' with each coordinate that lies outside 'geometry' (along the geometry's own

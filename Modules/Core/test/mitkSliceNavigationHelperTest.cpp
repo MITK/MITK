@@ -13,7 +13,10 @@ found in the LICENSE file.
 #include <mitkSliceNavigationHelper.h>
 
 #include <mitkGeometry3D.h>
+#include <mitkProportionalTimeGeometry.h>
+#include <mitkSliceNavigationController.h>
 #include <mitkSlicedGeometry3D.h>
+#include <mitkStepper.h>
 
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
@@ -39,6 +42,11 @@ class mitkSliceNavigationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(MoveOutside_ImageGeometry_HalfVoxelBorder);
   MITK_TEST(MoveOutside_NonImageGeometry_BoundsBorder);
   MITK_TEST(MoveOutside_NullGeometry_Throws);
+  MITK_TEST(ProjectedSlice_PointPastTheStack_LastSlice);
+  MITK_TEST(ProjectedSlice_NoWorldGeometry_Throws);
+  MITK_TEST(StepCutPoint_CursorInAnUnmovedPlane_IsDragged);
+  MITK_TEST(StepCutPoint_CursorOffEveryPlane_Stays);
+  MITK_TEST(StepCutPoint_MovedShowsTheCutPoint_Empty);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -108,6 +116,21 @@ public:
     return world;
   }
 
+  /** A controller without renderer, as a navigation panel uses one, showing the slice through 'point'. */
+  static mitk::SliceNavigationController::Pointer MakeController(const mitk::BaseGeometry* geometry,
+                                                                 mitk::AnatomicalPlane direction,
+                                                                 const mitk::Point3D& point)
+  {
+    auto timeGeometry = mitk::ProportionalTimeGeometry::New();
+    timeGeometry->Initialize(geometry, 1);
+    auto controller = mitk::SliceNavigationController::New();
+    controller->SetInputWorldTimeGeometry(timeGeometry);
+    controller->SetViewDirection(direction);
+    controller->Update();
+    controller->SelectSliceByPoint(point);
+    return controller;
+  }
+
   static void AssertPointsEqual(const mitk::Point3D& expected, const mitk::Point3D& actual)
   {
     CPPUNIT_ASSERT_MESSAGE("expected " + ToString(expected) + ", got " + ToString(actual),
@@ -119,6 +142,76 @@ public:
     std::ostringstream stream;
     stream << point;
     return stream.str();
+  }
+
+  void ProjectedSlice_PointPastTheStack_LastSlice()
+  {
+    const auto geometry = MakeGeometry(true);
+    const auto controller = MakeController(geometry, mitk::AnatomicalPlane::Sagittal, AtIndex(geometry, 5, 5, 5));
+    const auto last = controller->GetStepper()->GetSteps() - 1;
+
+    const auto first = mitk::SliceNavigationHelper::ProjectedSlice(controller, AtIndex(geometry, -4, 5, 5));
+    const auto beyond = mitk::SliceNavigationHelper::ProjectedSlice(controller, AtIndex(geometry, 14, 5, 5));
+
+    CPPUNIT_ASSERT_MESSAGE("Points past either end select an edge slice",
+                           (0 == first && last == beyond) || (last == first && 0 == beyond));
+  }
+
+  void ProjectedSlice_NoWorldGeometry_Throws()
+  {
+    const auto controller = mitk::SliceNavigationController::New();
+    CPPUNIT_ASSERT_THROW(mitk::SliceNavigationHelper::ProjectedSlice(controller, MakePoint(0.0, 0.0, 0.0)), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::SliceNavigationHelper::ProjectedSlice(nullptr, MakePoint(0.0, 0.0, 0.0)), mitk::Exception);
+  }
+
+  void StepCutPoint_CursorInAnUnmovedPlane_IsDragged()
+  {
+    const auto geometry = MakeGeometry(true);
+    const auto cutPoint = AtIndex(geometry, 5, 5, 5);
+    const auto axial = MakeController(geometry, mitk::AnatomicalPlane::Axial, cutPoint);
+    const auto sagittal = MakeController(geometry, mitk::AnatomicalPlane::Sagittal, cutPoint);
+    const auto coronal = MakeController(geometry, mitk::AnatomicalPlane::Coronal, cutPoint);
+    // Off the axial slice through the cut point, in the sagittal and coronal ones.
+    const auto cursor = AtIndex(geometry, 5, 5, 8);
+
+    axial->GetStepper()->Next();
+    const auto newCutPoint = axial->GetCurrentPlaneGeometry()->ProjectPointOntoPlane(cutPoint);
+
+    const auto withOtherWindows = mitk::SliceNavigationHelper::StepCutPoint(
+      cutPoint, cursor, axial, { sagittal->GetCurrentPlaneGeometry(), coronal->GetCurrentPlaneGeometry() });
+    CPPUNIT_ASSERT_MESSAGE("A slice step is a step", withOtherWindows.has_value());
+    AssertPointsEqual(newCutPoint, withOtherWindows->cutPoint);
+    AssertPointsEqual(cursor + (newCutPoint - cutPoint), withOtherWindows->cursor);
+
+    const auto alone = mitk::SliceNavigationHelper::StepCutPoint(cutPoint, cursor, axial, {});
+    CPPUNIT_ASSERT_MESSAGE("A slice step is a step", alone.has_value());
+    AssertPointsEqual(cursor, alone->cursor);
+  }
+
+  void StepCutPoint_CursorOffEveryPlane_Stays()
+  {
+    const auto geometry = MakeGeometry(true);
+    const auto cutPoint = AtIndex(geometry, 5, 5, 5);
+    const auto axial = MakeController(geometry, mitk::AnatomicalPlane::Axial, cutPoint);
+    const auto sagittal = MakeController(geometry, mitk::AnatomicalPlane::Sagittal, cutPoint);
+    const auto cursor = AtIndex(geometry, 8, 8, 8);
+
+    axial->GetStepper()->Next();
+    const auto step =
+      mitk::SliceNavigationHelper::StepCutPoint(cutPoint, cursor, axial, { sagittal->GetCurrentPlaneGeometry() });
+
+    CPPUNIT_ASSERT_MESSAGE("A slice step is a step", step.has_value());
+    AssertPointsEqual(cursor, step->cursor);
+  }
+
+  void StepCutPoint_MovedShowsTheCutPoint_Empty()
+  {
+    const auto geometry = MakeGeometry(true);
+    const auto cutPoint = AtIndex(geometry, 5, 5, 5);
+    const auto axial = MakeController(geometry, mitk::AnatomicalPlane::Axial, cutPoint);
+
+    CPPUNIT_ASSERT_MESSAGE("A controller that shows the cut point made no step",
+                           !mitk::SliceNavigationHelper::StepCutPoint(cutPoint, cutPoint, axial, {}).has_value());
   }
 
   void DragCursor_CursorInPlane_MovesByDisplacement()

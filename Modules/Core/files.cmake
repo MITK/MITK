@@ -119,6 +119,7 @@ set(CPP_FILES
   Controllers/mitkProgressService.cpp
   Controllers/mitkProgressTask.cpp
   Controllers/mitkRenderingManager.cpp
+  Controllers/mitkSelectedPositionScope.cpp
   Controllers/mitkSliceNavigationController.cpp
   Controllers/mitkSliceNavigationHelper.cpp
   Controllers/mitkStatusBar.cpp

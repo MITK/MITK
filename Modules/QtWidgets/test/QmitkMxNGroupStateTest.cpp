@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkDispatcherTestSupport.h"
 #include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
@@ -131,6 +132,7 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(Fit_SetsZoomAndPanFromAFittedTwoDMember);
   MITK_TEST(ReinitWithoutFit_KeepsZoomAndPan);
   MITK_TEST(RenderModeRoundTrip_KeepsTheZoomGroup);
+  MITK_TEST(Gestures_ThroughTheDispatcher_ReachTheEditor);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::DataStorage::Pointer m_DataStorage;
@@ -1549,6 +1551,31 @@ public:
 
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Back in 2D as well", 3.0, this->Scale(1), 1e-9);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The other member is untouched", 3.0, this->Scale(0), 1e-9);
+  }
+
+  void Gestures_ThroughTheDispatcher_ReachTheEditor()
+  {
+    this->Direction(0, mitk::AnatomicalPlane::Axial);
+    this->ShowTwoD(0);
+    auto* renderer = this->Renderer(0);
+    mitk::Point2D display;
+    renderer->WorldToDisplay(m_Inside, display);
+
+    m_Notifications = 0;
+    QmitkDispatcherTest::Click(renderer, display);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A left click writes the global position once", 1u, m_Notifications);
+
+    const auto cutPoint = this->CutPoint(0);
+    QmitkDispatcherTest::Wheel(renderer, display, 120);
+    CPPUNIT_ASSERT_MESSAGE("A wheel step moves the cell's cut point", cutPoint != this->CutPoint(0));
+
+    const double scale = this->Scale(0);
+    QmitkDispatcherTest::Drag(renderer, mitk::InteractionEvent::RightMouseButton, display, QmitkDispatcherTest::Up());
+    CPPUNIT_ASSERT_MESSAGE("A right drag upwards zooms in", this->Scale(0) < scale);
+
+    const auto position = this->Position(0);
+    QmitkDispatcherTest::Drag(renderer, mitk::InteractionEvent::MiddleMouseButton, display, QmitkDispatcherTest::Right());
+    CPPUNIT_ASSERT_MESSAGE("A middle drag pans", (position - this->Position(0)).GetNorm() > 1e-6);
   }
 };
 

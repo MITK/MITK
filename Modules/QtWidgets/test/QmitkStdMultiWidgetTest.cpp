@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkDispatcherTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkRenderWindow.h>
@@ -27,13 +28,16 @@ found in the LICENSE file.
 #include <mitkSliceNavigationHelper.h>
 #include <mitkStandaloneDataStorage.h>
 #include <mitkStepper.h>
+#include <mitkVtkPropRenderer.h>
 
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
 #include <itkCommand.h>
 
+#include <vtkCamera.h>
 #include <vtkRenderWindow.h>
+#include <vtkRenderer.h>
 
 #include <array>
 #include <memory>
@@ -91,6 +95,9 @@ class QmitkStdMultiWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(SelectedPosition_EveryScopeIsTheGlobalPosition);
   MITK_TEST(SelectedPosition_InvalidArgumentsThrow);
   MITK_TEST(NewWidget_ShowsTheGlobalPosition_MovesNothing);
+  MITK_TEST(Click_ThroughTheDispatcher_SetsTheGlobalPosition);
+  MITK_TEST(Scroll_ThroughTheDispatcher_MovesTheCutPoint);
+  MITK_TEST(ZoomAndPan_ThroughTheDispatcher_MoveTheCamera);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::DataStorage::Pointer m_DataStorage;
@@ -386,6 +393,57 @@ public:
       CPPUNIT_ASSERT(point == GlobalPosition()->GetCursor());
       this->AssertPlanesShow(point);
     }
+  }
+
+  /** Prepares the window for display transforms and returns where 'world' is shown in it. */
+  mitk::Point2D DisplayPointOf(unsigned int index, const mitk::Point3D& world)
+  {
+    auto* renderer = m_Widget->GetRenderWindow(index)->GetRenderer();
+    renderer->PrepareRender();
+    mitk::Point2D display;
+    renderer->WorldToDisplay(world, display);
+    return display;
+  }
+
+  void Click_ThroughTheDispatcher_SetsTheGlobalPosition()
+  {
+    const auto point = this->InsidePoint();
+    auto* renderer = m_Widget->GetRenderWindow(0)->GetRenderer();
+    const auto display = this->DisplayPointOf(0, point);
+    m_Notifications = 0;
+
+    QmitkDispatcherTest::Click(renderer, display);
+
+    CPPUNIT_ASSERT_MESSAGE("A left click through the interaction chain writes the global position", 0 < m_Notifications);
+  }
+
+  void Scroll_ThroughTheDispatcher_MovesTheCutPoint()
+  {
+    auto* renderer = m_Widget->GetRenderWindow(0)->GetRenderer();
+    const auto display = this->DisplayPointOf(0, this->InsidePoint());
+    const auto before = GlobalPosition()->GetCutPoint();
+
+    QmitkDispatcherTest::Wheel(renderer, display, 120);
+
+    CPPUNIT_ASSERT_MESSAGE("A wheel step through the interaction chain moves the cut point",
+                           before != GlobalPosition()->GetCutPoint());
+  }
+
+  void ZoomAndPan_ThroughTheDispatcher_MoveTheCamera()
+  {
+    auto* renderer = m_Widget->GetRenderWindow(0)->GetRenderer();
+    const auto display = this->DisplayPointOf(0, this->InsidePoint());
+    auto* camera = renderer->GetVtkRenderer()->GetActiveCamera();
+
+    const double scaleBefore = camera->GetParallelScale();
+    QmitkDispatcherTest::Drag(renderer, mitk::InteractionEvent::RightMouseButton, display, QmitkDispatcherTest::Up());
+    CPPUNIT_ASSERT_MESSAGE("A right drag upwards through the interaction chain zooms in",
+                           camera->GetParallelScale() < scaleBefore);
+
+    const mitk::Point3D positionBefore(camera->GetPosition());
+    QmitkDispatcherTest::Drag(renderer, mitk::InteractionEvent::MiddleMouseButton, display, QmitkDispatcherTest::Right());
+    CPPUNIT_ASSERT_MESSAGE("A middle drag through the interaction chain pans",
+                           (positionBefore - mitk::Point3D(camera->GetPosition())).GetNorm() > 1e-6);
   }
 
   void NewWidget_ShowsTheGlobalPosition_MovesNothing()

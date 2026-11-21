@@ -298,7 +298,8 @@ std::optional<mitk::SliceNavigationHelper::CutPointAndCursor> mitk::SliceNavigat
   planesBefore.insert(planesBefore.end(), unmovedPlanes.begin(), unmovedPlanes.end());
 
   const auto newCutPoint = newPlane->ProjectPointOntoPlane(cutPoint);
-  return CutPointAndCursor{ newCutPoint, DragCursor(cursor, cutPoint, newCutPoint, planesBefore) };
+  const auto measuredFrom = IsInSlice(oldPlane, cutPoint) ? cutPoint : oldPlane->ProjectPointOntoPlane(cutPoint);
+  return CutPointAndCursor{ newCutPoint, DragCursor(cursor, measuredFrom, newCutPoint, planesBefore) };
 }
 
 mitk::Point3D mitk::SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(const BaseGeometry* geometry,

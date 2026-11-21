@@ -96,6 +96,8 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(Lightbox_OffSliceCursor_Stays);
   MITK_TEST(StackEnd_GroupMovesWhileAnyMemberCanFollow);
   MITK_TEST(StackEnd_NoMemberShowsTheCutPoint_StepsFromTheEdgeSlice);
+  MITK_TEST(Scroll_CutPointOutsideEveryStack_DragsTheCursorOneSlice);
+  MITK_TEST(Scroll_OneMemberShowsTheCutPoint_DragsTheCursorOneSlice);
   MITK_TEST(Pacs_WrapsOnceAtTheEndsOfTheUnion);
   MITK_TEST(SingleSliceSender_StepsTheGlobalTime);
   MITK_TEST(SliceLocked_SenderMovesNoGroup);
@@ -785,6 +787,52 @@ public:
     CPPUNIT_ASSERT_MESSAGE("A step back from the edge slice shows the group again", !this->Projection(0).parked);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("...one slice inside the stack", pastLastSlice ? last - 1 : 1u, this->Shown(0));
     this->Invariant();
+  }
+
+  void Scroll_CutPointOutsideEveryStack_DragsTheCursorOneSlice()
+  {
+    // Every cell is sagittal on 'global'; the cut point lies three slices beyond the last
+    // sagittal slice (x = -5), the cursor on that last slice, which every cell shows.
+    this->AssertSagittalRunsAlongItsStepper(0);
+    auto outside = m_Inside;
+    outside[0] = -2.0;
+    auto onTheEdge = m_Inside;
+    onTheEdge[0] = -5.0;
+    mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(outside, onTheEdge);
+    this->Invariant();
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Fixture: no member shows the cut point", this->Projection(i).parked);
+    }
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the cut point lies past the last slice", this->Projection(0).pastLastSlice);
+
+    this->Scroll(0, -1);
+
+    auto expected = onTheEdge;
+    expected[0] = -6.0;
+    AssertSamePoint("The cursor on the scrolled slice moves by the step", expected, this->Cursor(0));
+  }
+
+  void Scroll_OneMemberShowsTheCutPoint_DragsTheCursorOneSlice()
+  {
+    this->MakeSagittalGroup({ 0, 1 }, { 0, -3 }, "e");
+    const unsigned int last = this->Stepper(0)->GetSteps() - 1;
+    // Cell 1 shows the last slice, so the group's cut point lies three slices past cell 0's stack.
+    m_Editor->SetShownSlice(Id(1), last);
+    this->Invariant();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the sender is parked", this->Projection(0).parked);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the other member shows the cut point", !this->Projection(1).parked);
+    auto onTheEdge = m_Inside;
+    onTheEdge[0] = -5.0;
+    m_Editor->SetCursor(Id(0), onTheEdge);
+    this->Invariant();
+
+    this->Scroll(0, -1);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The group moves one slice", last - 1, this->Shown(1));
+    auto expected = onTheEdge;
+    expected[0] = -6.0;
+    AssertSamePoint("The cursor moves by the step", expected, this->Cursor(0));
   }
 
   void Pacs_WrapsOnceAtTheEndsOfTheUnion()

@@ -7148,6 +7148,7 @@ void QmitkMxNMultiWidget::MoveSliceGroup(const QString& windowId, const mitk::Po
   // The planes the group's members showed for the old cut point; the cursor stays on any of
   // them it lay on.
   std::vector<const mitk::PlaneGeometry*> planesBefore;
+  bool everyMemberParked = true;
   for (const auto& memberId : this->SliceGroupMembers(windowId))
   {
     const auto axis = this->SliceAxisOf(memberId);
@@ -7157,15 +7158,27 @@ void QmitkMxNMultiWidget::MoveSliceGroup(const QString& windowId, const mitk::Po
     {
       continue;
     }
-    const auto shown = axis->Project(*oldCutPoint, this->SliceOffsetOf(memberId)).stepperPosition;
-    if (const auto* plane = slicedGeometry->GetPlaneGeometry(static_cast<int>(shown)); nullptr != plane)
+    const auto projection = axis->Project(*oldCutPoint, this->SliceOffsetOf(memberId));
+    everyMemberParked = everyMemberParked && projection.parked;
+    if (const auto* plane = slicedGeometry->GetPlaneGeometry(static_cast<int>(projection.stepperPosition));
+        nullptr != plane)
     {
       planesBefore.push_back(plane);
     }
   }
 
+  // A cut point no member shows lies past every stack, and the cursor sits on an edge slice at
+  // best: a step is measured from the slice the sender shows, not from that far point. While a
+  // member shows the cut point, the step starts at the cut point itself.
+  auto measuredFrom = *oldCutPoint;
+  if (const auto axis = this->SliceAxisOf(windowId); everyMemberParked && axis.has_value())
+  {
+    const auto offset = this->SliceOffsetOf(windowId);
+    measuredFrom = axis->CutPointForSlice(*oldCutPoint, axis->Project(*oldCutPoint, offset).stepperPosition, offset);
+  }
+
   const auto cursor =
-    mitk::SliceNavigationHelper::DragCursor(this->CursorOf(windowId), *oldCutPoint, newCutPoint, planesBefore);
+    mitk::SliceNavigationHelper::DragCursor(this->CursorOf(windowId), measuredFrom, newCutPoint, planesBefore);
   this->WriteNavigationValues(windowId, newCutPoint, cursor);
 }
 

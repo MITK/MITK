@@ -47,6 +47,7 @@ class mitkSliceNavigationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(StepCutPoint_CursorInAnUnmovedPlane_IsDragged);
   MITK_TEST(StepCutPoint_CursorOffEveryPlane_Stays);
   MITK_TEST(StepCutPoint_MovedShowsTheCutPoint_Empty);
+  MITK_TEST(StepCutPoint_CutPointPastTheStack_DragsTheCursorOneSlice);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -202,6 +203,29 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE("A slice step is a step", step.has_value());
     AssertPointsEqual(cursor, step->cursor);
+  }
+
+  void StepCutPoint_CutPointPastTheStack_DragsTheCursorOneSlice()
+  {
+    const auto geometry = MakeGeometry(true);
+    // Far past the axial stack: the window shows the edge slice for it.
+    const auto cutPoint = AtIndex(geometry, 5, 5, 40);
+    const auto axial = MakeController(geometry, mitk::AnatomicalPlane::Axial, AtIndex(geometry, 5, 5, 5));
+    const auto edge = mitk::SliceNavigationHelper::ProjectedSlice(axial, cutPoint);
+    axial->GetStepper()->SetPos(edge);
+
+    const auto* slices = dynamic_cast<const mitk::SlicedGeometry3D*>(axial->GetCurrentGeometry3D());
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the controller shows slices", nullptr != slices);
+    const auto cursor = slices->GetPlaneGeometry(edge)->ProjectPointOntoPlane(cutPoint);
+
+    axial->GetStepper()->SetPos(0 == edge ? 1 : edge - 1);
+    const auto* newPlane = axial->GetCurrentPlaneGeometry();
+    const auto step = mitk::SliceNavigationHelper::StepCutPoint(cutPoint, cursor, axial, {});
+
+    CPPUNIT_ASSERT_MESSAGE("A slice step is a step", step.has_value());
+    CPPUNIT_ASSERT_MESSAGE("The cursor on the shown edge slice stays on the scrolled slice",
+                           mitk::SliceNavigationHelper::IsInSlice(newPlane, step->cursor));
+    AssertPointsEqual(newPlane->ProjectPointOntoPlane(cursor), step->cursor);
   }
 
   void StepCutPoint_MovedShowsTheCutPoint_Empty()

@@ -200,8 +200,10 @@ namespace mitk
     *
     * The cut point moves along the normal of 'moved' onto the slice it shows now. The cursor
     * follows DragCursor with the slice 'moved' showed for 'cutPoint' and 'unmovedPlanes', the
-    * slices the sender's other windows show: passing all of them makes a step drag the cursor
-    * alike, whichever of the sender's windows made it.
+    * slices the sender's other windows show, measured from 'cutPoint' if it lies in that slice
+    * and from its projection onto it otherwise, so that a cut point outside the stack drags the
+    * cursor by the step, not by its distance to the stack. Passing all of them makes a step drag
+    * the cursor alike, whichever of the sender's windows made it.
     *
     * \return Empty if 'moved' shows no slices, or already shows the slice ProjectedSlice selects
     *         for 'cutPoint' (an echo of a write, not a step).

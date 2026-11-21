@@ -4261,8 +4261,9 @@ void QmitkMxNMultiWidget::RemoveSynchronizationGroup(const std::string& id)
     return;
   }
 
-  // Clear every cell's ties to the group: each dimension link naming it, and the
-  // data selection when it names it (which reverts the cell to the default group).
+  // Return every cell's ties to the group to where a new window rests: each dimension link
+  // naming it, and the data selection when it names it (which reverts the cell to the default
+  // group).
   for ([[maybe_unused]] const auto& [windowId, cell] : this->GetRenderWindowWidgets())
   {
     for (const auto dimension : QmitkMxNAllSyncDimensions)
@@ -4270,7 +4271,7 @@ void QmitkMxNMultiWidget::RemoveSynchronizationGroup(const std::string& id)
       const auto link = this->GetSyncLink(windowId, dimension);
       if (link.has_value() && link->group == id)
       {
-        this->ClearSyncLink(windowId, dimension);
+        this->RestSyncLink(windowId, dimension);
       }
     }
     if (this->GetCellSelectionGroup(windowId) == id)
@@ -4688,6 +4689,33 @@ void QmitkMxNMultiWidget::ClearSyncLink(const QString& windowId, QmitkMxNSyncDim
       break;
     }
     default: break;
+  }
+}
+
+void QmitkMxNMultiWidget::RestSyncLink(const QString& windowId, QmitkMxNSyncDimension dimension)
+{
+  if (nullptr == this->GetRenderWindowWidget(windowId))
+  {
+    mitkThrow() << "RestSyncLink: unknown render window '" << windowId.toStdString() << "'.";
+  }
+  std::optional<std::string> rest;
+  if (QmitkMxNSyncDimensionRestsOnGlobal(dimension))
+  {
+    rest = QmitkMxNGlobalGroupId;
+  }
+  else if (QmitkMxNSyncDimension::Windowing == dimension || QmitkMxNSyncDimension::Lut == dimension)
+  {
+    rest = this->GetDefaultSyncGroupName();
+  }
+  if (!rest.has_value())
+  {
+    this->ClearSyncLink(windowId, dimension);
+    return;
+  }
+  const auto link = this->GetSyncLink(windowId, dimension);
+  if (!link.has_value() || *rest != link->group)
+  {
+    this->SetSyncLink(windowId, dimension, *rest);
   }
 }
 

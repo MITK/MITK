@@ -425,9 +425,10 @@ public:
   /**
   * \brief Remove a synchronization group entirely, by its string id.
   *
-  *   Clears every cell's ties to the group - each dimension link naming it and
-  *   any cell whose data selection names it (those cells revert to the default
-  *   group) - and drops a leftover registry entry, so a group created empty via
+  *   Returns every cell's ties to the group to where a new window rests - each
+  *   dimension link naming it (see RestSyncLink) and any cell whose data
+  *   selection names it (those cells revert to the default group) - and drops a
+  *   leftover registry entry, so a group created empty via
   *   the layout editor's "+ Group" button (which the per-member reclaim leaves
   *   in place) also disappears. The group's display name and color are
   *   dropped as well, so a later group created with the same id starts clean. The default group
@@ -583,6 +584,15 @@ public:
   * \throws mitk::Exception on an unknown window.
   */
   void ClearSyncLink(const QString& windowId, QmitkMxNSyncDimension dimension);
+
+  /**
+  * \brief Return a cell's link for one dimension to where a new window rests: slice and
+  *        crosshair to the reserved group (QmitkMxNSyncDimensionRestsOnGlobal), windowing and
+  *        LUT to the default group (GetDefaultSyncGroupName); the other dimensions unlink.
+  *
+  * \throws mitk::Exception on an unknown window.
+  */
+  void RestSyncLink(const QString& windowId, QmitkMxNSyncDimension dimension);
 
   /**
   * \brief The cell's link state for one dimension; empty if unlinked.

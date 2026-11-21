@@ -97,33 +97,7 @@ namespace
     QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair
   };
 
-  /** Drops the cell's tie on 'dimension': it falls back to where a new window rests - slice and
-   *  crosshair on the reserved group (QmitkMxNSyncDimensionRestsOnGlobal), windowing and LUT on
-   *  the default group - and unlinks on the other dimensions. */
-  void DropTie(QmitkMxNMultiWidget* multiWidget, const QString& windowId, QmitkMxNSyncDimension dimension)
-  {
-    std::optional<std::string> rest;
-    if (QmitkMxNSyncDimensionRestsOnGlobal(dimension))
-    {
-      rest = QmitkMxNGlobalGroupId;
-    }
-    else if (QmitkMxNSyncDimension::Windowing == dimension || QmitkMxNSyncDimension::Lut == dimension)
-    {
-      rest = multiWidget->GetDefaultSyncGroupName();
-    }
-    if (!rest.has_value())
-    {
-      multiWidget->ClearSyncLink(windowId, dimension);
-      return;
-    }
-    const auto link = multiWidget->GetSyncLink(windowId, dimension);
-    if (!link.has_value() || *rest != link->group)
-    {
-      multiWidget->SetSyncLink(windowId, dimension, *rest);
-    }
-  }
-
-  // Strip a cell's ties to every group 'drop' accepts (DropTie), and a
+  // Strip a cell's ties to every group 'drop' accepts (QmitkMxNMultiWidget::RestSyncLink), and a
   // selection on such a group reverts to the default group (there is no
   // unlinked state for selection). A Replace join drops every group but the
   // target; leaving or deleting a group drops only that one.
@@ -136,7 +110,7 @@ namespace
       const auto link = multiWidget->GetSyncLink(windowId, dimension);
       if (link.has_value() && drop(link->group))
       {
-        DropTie(multiWidget, windowId, dimension);
+        multiWidget->RestSyncLink(windowId, dimension);
       }
     }
     if (drop(multiWidget->GetCellSelectionGroup(windowId)))
@@ -1163,7 +1137,7 @@ void QmitkMxNLayoutEditorWidget::ApplyDimensionToGroup(const std::string& group,
         }
         else
         {
-          DropTie(m_MultiWidget, windowId, dimension);
+          m_MultiWidget->RestSyncLink(windowId, dimension);
         }
       }
     }

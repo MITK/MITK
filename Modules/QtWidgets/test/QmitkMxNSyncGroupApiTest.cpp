@@ -88,6 +88,7 @@ class QmitkMxNSyncGroupApiTestSuite : public mitk::TestFixture
   MITK_TEST(Reserved_SetSyncLink_ThrowsOnRefusingDimensions);
   MITK_TEST(Reserved_SetCellSelectionGroup_Throws);
   MITK_TEST(Reserved_RemoveSynchronizationGroup_Throws);
+  MITK_TEST(RemoveSynchronizationGroup_TiesFallBackToRest);
   MITK_TEST(Reserved_SetSyncGroupDisplayNameOfGlobal_Throws);
   MITK_TEST(Reserved_SetSyncGroupColorOfGlobal_Throws);
   MITK_TEST(Reserved_DisplayNameGlobal_Throws);
@@ -617,6 +618,36 @@ public:
     {
       CPPUNIT_ASSERT_THROW_MESSAGE(id, widget.RemoveSynchronizationGroup(id), QmitkMxNReservedGroupException);
     }
+  }
+
+  void RemoveSynchronizationGroup_TiesFallBackToRest()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto windowId = FirstWindow(widget);
+    widget.AddSynchronizationGroup(widget.NextFreeSyncGroupIndex(), "removed");
+    for (const auto dimension : { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair,
+                                  QmitkMxNSyncDimension::Windowing, QmitkMxNSyncDimension::Lut,
+                                  QmitkMxNSyncDimension::Pan })
+    {
+      widget.SetSyncLink(windowId, dimension, "removed");
+    }
+
+    widget.RemoveSynchronizationGroup("removed");
+
+    // Where a new window rests, as the layout editor's delete leaves it.
+    const auto groupOn = [&](QmitkMxNSyncDimension dimension)
+    {
+      const auto link = widget.GetSyncLink(windowId, dimension);
+      CPPUNIT_ASSERT_MESSAGE(std::string("A link on ") + QmitkMxNSyncDimensionToLinkKey(dimension), link.has_value());
+      return link->group;
+    };
+    CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId), groupOn(QmitkMxNSyncDimension::Slice));
+    CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId), groupOn(QmitkMxNSyncDimension::Crosshair));
+    CPPUNIT_ASSERT_EQUAL(widget.GetDefaultSyncGroupName(), groupOn(QmitkMxNSyncDimension::Windowing));
+    CPPUNIT_ASSERT_EQUAL(widget.GetDefaultSyncGroupName(), groupOn(QmitkMxNSyncDimension::Lut));
+    CPPUNIT_ASSERT_MESSAGE("Pan unlinks", !widget.GetSyncLink(windowId, QmitkMxNSyncDimension::Pan).has_value());
   }
 
   void Reserved_SetSyncGroupDisplayNameOfGlobal_Throws()

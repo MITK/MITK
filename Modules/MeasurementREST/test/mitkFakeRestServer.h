@@ -45,6 +45,7 @@ namespace mitk
     void RemoveRoute(RestRouteId) override {}
     RestResponse HandleRequest(RestRequest) override { return {}; }
     std::shared_ptr<RestJob> CreateJob(const std::string&) override { return nullptr; }
+    std::shared_ptr<RestJob> CreateJob(const std::string&, ProgressTaskId) override { return nullptr; }
 
     DataNodeHandle FindNode(const std::string& uid) const override
     {

@@ -184,7 +184,7 @@ mitk::DataNode::Pointer QmitkMatchPointRegistrationVisualizer::GetRefNodeOfReg(b
         }
 
         const auto destination = mitk::ResolveRelationDestination(*rule, this->m_spSelectedRegNode, *this->GetDataStorage());
-        // Of several candidates take the first, as the lookup by data.UID did.
+        // A preselection the user can change, so an ambiguous relation preselects a candidate too.
         spResult = mitk::RelationDestination::Status::Ambiguous == destination.status ? destination.candidates.front() : destination.node;
     }
 

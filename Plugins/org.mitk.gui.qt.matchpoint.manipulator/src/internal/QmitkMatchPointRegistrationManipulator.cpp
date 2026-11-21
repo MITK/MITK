@@ -196,13 +196,13 @@ void QmitkMatchPointRegistrationManipulator::CheckInputs()
     {
       const auto moving = mitk::ResolveRelationDestination(*mitk::RegistrationMovingDataRelationRule::New(),
         this->m_SelectedPreRegNode, *this->GetDataStorage());
-      // Of several candidates take the first, as the lookup by data.UID did.
+      // A preselection the user can change, so an ambiguous relation preselects a candidate too.
       mitk::DataNode::Pointer movingNode = mitk::RelationDestination::Status::Ambiguous == moving.status ? moving.candidates.front() : moving.node;
       if (movingNode.IsNotNull())
       {
-        this->m_SelectedMovingNode = movingNode;
         QmitkSingleNodeSelectionWidget::NodeList selection({ movingNode });
         m_Controls->movingNodeSelector->SetCurrentSelection(selection);
+        this->m_SelectedMovingNode = m_Controls->movingNodeSelector->GetSelectedNode();
       }
     }
 
@@ -213,9 +213,9 @@ void QmitkMatchPointRegistrationManipulator::CheckInputs()
       mitk::DataNode::Pointer targetNode = mitk::RelationDestination::Status::Ambiguous == target.status ? target.candidates.front() : target.node;
       if (targetNode.IsNotNull())
       {
-        this->m_SelectedTargetNode = targetNode;
         QmitkSingleNodeSelectionWidget::NodeList selection({ targetNode });
         m_Controls->targetNodeSelector->SetCurrentSelection(selection);
+        this->m_SelectedTargetNode = m_Controls->targetNodeSelector->GetSelectedNode();
       }
     }
   }

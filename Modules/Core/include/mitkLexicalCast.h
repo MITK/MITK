@@ -180,9 +180,11 @@ namespace mitk
    * The string has the fewest significant digits, from \c digits10 to
    * \c max_digits10, for which \ref LexicalCast returns \a value again: 0.7f is
    * written as "0.7", where \ref ToString writes "0.699999988". The floor of
-   * \c digits10 keeps whole numbers in fixed notation ("100", not "1e+02"); for
-   * subnormal values it gives more digits than strictly needed. Infinity and
-   * NaN are written as by \ref ToString.
+   * \c digits10 keeps whole numbers of up to \c digits10 digits in fixed
+   * notation ("100", not "1e+02"); larger magnitudes can come out in exponent
+   * form (the float 1000000 as "1e+06"). For subnormal values the floor gives
+   * more digits than strictly needed. Infinity and NaN are written as by
+   * \ref ToString.
    *
    * \tparam Source A floating-point type.
    * \param value The value to convert.

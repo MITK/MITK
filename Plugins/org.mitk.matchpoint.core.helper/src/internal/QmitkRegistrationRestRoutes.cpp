@@ -427,14 +427,11 @@ namespace
     ThrowValidationErrors(errors, path);
   }
 
-  /** \param reason details.reason, if the error has one. */
+  /** \param reason details.reason. */
   [[noreturn]] void ThrowUnsupportedData(const std::string& detail, const std::string& reason, const std::string& path)
   {
     auto response = ErrorResponse::Create("UNSUPPORTED_DATA", "Unprocessable Entity", detail, 422, path);
-
-    if (!reason.empty())
-      response["error"]["details"] = { { "reason", reason } };
-
+    response["error"]["details"] = { { "reason", reason } };
     throw RestException(response);
   }
 
@@ -3076,7 +3073,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "were cast}. The registration node is added without parent, related to moving and target data, and stores all "
     "parameter values the run started with. Errors: 400 INVALID_REQUEST (malformed body; moving and target the same node "
     "at the same time step; with validation_errors [{field, message}] for parameters, masks and a time selected "
-    "twice); 404 NODE_NOT_FOUND, NO_DATA, ALGORITHM_NOT_FOUND; 409 BUSY; 422 UNSUPPORTED_DATA (details.reason wrong_dimension or unsupported_type; also masks for an algorithm without masks), "
+    "twice); 404 NODE_NOT_FOUND, NO_DATA, ALGORITHM_NOT_FOUND; 409 BUSY; 422 UNSUPPORTED_DATA (details.reason wrong_dimension or unsupported_type; no_masks for masks given to an algorithm without masks), "
     "NO_DATA_AT_TIME_POINT, REGISTRATION_FAILED (the algorithm cannot be loaded); 503 DATASTORAGE_NOT_AVAILABLE. A "
     "failing algorithm ends the job as failed, with its message.";
   runRegistration.Handler = [server, state](const RestRequest& request) {
@@ -3139,7 +3136,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     if ((runRequest.m_MovingMask.has_value() || runRequest.m_TargetMask.has_value()) &&
         !mitk::MaskedAlgorithmHelper::HasMaskedRegistrationAlgorithmInterface(runRequest.m_Algorithm))
     {
-      ThrowUnsupportedData("The algorithm " + entry->m_Id + " takes no masks.", "", path);
+      ThrowUnsupportedData("The algorithm " + entry->m_Id + " takes no masks.", "no_masks", path);
     }
 
     if (body.contains("parameters"))

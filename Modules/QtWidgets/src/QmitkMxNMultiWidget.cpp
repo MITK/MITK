@@ -1557,14 +1557,16 @@ void QmitkMxNMultiWidget::InitializeViews(const mitk::TimeGeometry* geometry, bo
   }
   else
   {
-    this->RunOwnInitialization(windowIds, InitEffect::KeepValues, [&]()
     {
+      // Not an own initialization: ViewGeometryChangedEvent reports these windows as kept, and
+      // the editor treats them as it treats the same re-initialization made by anyone else.
+      mitk::ViewGeometryChangeScope scope(*renderingManager);
       for (const auto& windowId : windowIds)
       {
         renderingManager->InitializeView(
           this->GetRenderWindowWidget(windowId)->GetRenderWindow()->GetVtkRenderWindow(), geometry, false);
       }
-    });
+    }
     renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(static_cast<unsigned int>(imageTimeStep));
   }
 }
@@ -7528,62 +7530,84 @@ void QmitkMxNMultiWidget::OnViewGeometryChanged(const itk::EventObject& event)
     NavigationWrite write(this);
     this->TakeFittedValues(fitted);
     this->TakeFittedCameraValues(fitted);
-
-    // A named group whose cut point none of its members' new geometries contains (the data under
-    // it was removed, say) moves the coordinates that lie outside to the middle, so its views
-    // stay on the data, and fits its windows' cameras, whose view might show nothing of it.
-    // Members that merely cannot show it park.
-    std::set<std::string> keptGroups;
-    for (const auto& windowId : kept)
-    {
-      const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Slice);
-      if (group.has_value() && !IsGlobalGroup(group))
-      {
-        keptGroups.insert(*group);
-      }
-    }
-    for (const auto& group : keptGroups)
-    {
-      const auto stored = m_GroupCutPoints.find(group);
-      if (stored == m_GroupCutPoints.end())
-      {
-        continue;
-      }
-      std::vector<mitk::BaseGeometry::ConstPointer> geometries;
-      std::vector<QString> members;
-      for (const auto& descriptor : this->ListWindowDescriptors())
-      {
-        if (this->NavigationGroupOf(descriptor.id, QmitkMxNSyncDimension::Slice) == group
-            && this->SliceAxisOf(descriptor.id).has_value())
-        {
-          if (auto geometry = InputGeometryAtSelectedTime(
-                this->GetRenderWindowWidget(descriptor.id)->GetSliceNavigationController());
-              geometry.IsNotNull())
-          {
-            geometries.push_back(geometry);
-            members.push_back(descriptor.id);
-          }
-        }
-      }
-      const auto& cutPoint = stored->second;
-      if (!geometries.empty() && std::none_of(geometries.begin(), geometries.end(), [&cutPoint](const auto& geometry)
-                                              { return geometry->IsInside(cutPoint); }))
-      {
-        stored->second = mitk::SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(geometries.front(), cutPoint);
-        for (const auto& memberId : members)
-        {
-          RendererOf(this->GetRenderWindowWidget(memberId).get())->GetCameraController()->Fit();
-        }
-        this->TakeFittedCameraValues(members);
-      }
-    }
-
+    this->MoveCutPointsOntoTheData(kept);
     this->ProjectNavigation();
     this->ProjectCameras();
   }
   catch (const mitk::Exception& e)
   {
     MITK_WARN << "MxN: showing the slice positions after a view initialization failed: " << e.GetDescription();
+  }
+}
+
+void QmitkMxNMultiWidget::MoveCutPointsOntoTheData(const std::vector<QString>& windowIds)
+{
+  // A cut point none of the group's new geometries contains (the data under it was removed, say)
+  // moves the coordinates that lie outside to the middle, so the views stay on the data, and the
+  // members' cameras are fitted, since their view might show nothing of it.
+  const auto moveOntoTheData = [this](mitk::Point3D& cutPoint, const std::vector<QString>& candidates)
+  {
+    std::vector<mitk::BaseGeometry::ConstPointer> geometries;
+    std::vector<QString> members;
+    for (const auto& memberId : candidates)
+    {
+      if (auto geometry = InputGeometryAtSelectedTime(this->GetRenderWindowWidget(memberId)->GetSliceNavigationController());
+          geometry.IsNotNull())
+      {
+        geometries.push_back(geometry);
+        members.push_back(memberId);
+      }
+    }
+    if (geometries.empty() || std::any_of(geometries.begin(), geometries.end(), [&cutPoint](const auto& geometry)
+                                          { return geometry->IsInside(cutPoint); }))
+    {
+      return;
+    }
+    cutPoint = mitk::SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(geometries.front(), cutPoint);
+    for (const auto& memberId : members)
+    {
+      RendererOf(this->GetRenderWindowWidget(memberId).get())->GetCameraController()->Fit();
+    }
+    this->TakeFittedCameraValues(members);
+  };
+
+  std::set<std::string> groups;
+  for (const auto& windowId : windowIds)
+  {
+    if (!this->SliceAxisOf(windowId).has_value())
+    {
+      continue;
+    }
+    const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Slice);
+    if (!group.has_value())
+    {
+      if (const auto stored = m_CellCutPoints.find(windowId); stored != m_CellCutPoints.end())
+      {
+        moveOntoTheData(stored->second, { windowId });
+      }
+    }
+    else if (!IsGlobalGroup(group))
+    {
+      groups.insert(*group);
+    }
+  }
+  for (const auto& group : groups)
+  {
+    const auto stored = m_GroupCutPoints.find(group);
+    if (stored == m_GroupCutPoints.end())
+    {
+      continue;
+    }
+    std::vector<QString> members;
+    for (const auto& descriptor : this->ListWindowDescriptors())
+    {
+      if (this->NavigationGroupOf(descriptor.id, QmitkMxNSyncDimension::Slice) == group
+          && this->SliceAxisOf(descriptor.id).has_value())
+      {
+        members.push_back(descriptor.id);
+      }
+    }
+    moveOntoTheData(stored->second, members);
   }
 }
 

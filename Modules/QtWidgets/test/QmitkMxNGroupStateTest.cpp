@@ -117,6 +117,9 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(ReinitWithoutFit_KeepsCutPointsAndCursors);
   MITK_TEST(NamedGroupOutsideTheNewGeometry_MovesOutsideCoordinatesToTheMiddle);
   MITK_TEST(NamedGroupOutsideTheNewGeometry_FitsTheGroupsCameras);
+  MITK_TEST(LoneCellOutsideTheNewGeometry_MovesOutsideCoordinatesToTheMiddle);
+  MITK_TEST(LoneCellOutsideTheNewGeometry_FitsItsCamera);
+  MITK_TEST(EditorReinitWithoutFit_GroupOutsideTheNewGeometry_MovesOutsideCoordinatesToTheMiddle);
   MITK_TEST(SingleWindowReinit_ThatCannotShowTheCutPoint_Parks);
   MITK_TEST(Drift_ScrollPastTheStackEndAndBack_KeepsTheOffsets);
   MITK_TEST(Drift_PacsWrap_KeepsTheOffsets);
@@ -1280,6 +1283,70 @@ public:
     CPPUNIT_ASSERT_MESSAGE("The windows fit their cameras: the zoom group no longer holds the zoom it had",
                            std::abs(this->CameraOf(1).requestedHalfHeight - zoomed) > 1e-3);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("...but the fitted one", this->Scale(1), this->CameraOf(1).requestedHalfHeight, 1e-9);
+  }
+
+  void LoneCellOutsideTheNewGeometry_MovesOutsideCoordinatesToTheMiddle()
+  {
+    QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
+    this->Click(1, m_Inside);
+    auto elsewhere = mitk::ImageGenerator::GenerateGradientImage<short>(8, 8, 8, 1.0f, 1.0f, 1.0f);
+    elsewhere->GetGeometry()->SetOrigin(MakePoint(200.0, 200.0, 200.0));
+
+    {
+      mitk::ViewGeometryChangeScope scope;
+      mitk::RenderingManager::GetInstance()->InitializeView(this->Window(1), elsewhere->GetTimeGeometry(), false);
+    }
+    this->Invariant();
+
+    const auto expected = mitk::SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(elsewhere->GetGeometry(), m_Inside);
+    CPPUNIT_ASSERT_MESSAGE("A cell without a slice link is a group of one: " + ToString(expected) + " vs " +
+                             ToString(this->CutPoint(1)),
+                           mitk::Equal(expected, this->CutPoint(1), 1e-6, false));
+    AssertSamePoint("The cursor stays", m_Inside, this->Cursor(1));
+    CPPUNIT_ASSERT(!this->Projection(1).parked);
+  }
+
+  void LoneCellOutsideTheNewGeometry_FitsItsCamera()
+  {
+    QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
+    this->Click(1, m_Inside);
+    const double zoomed = 0.25 * this->Scale(1);
+    this->SetCamera(1, zoomed);
+    auto elsewhere = mitk::ImageGenerator::GenerateGradientImage<short>(8, 8, 8, 1.0f, 1.0f, 1.0f);
+    elsewhere->GetGeometry()->SetOrigin(MakePoint(200.0, 200.0, 200.0));
+
+    {
+      mitk::ViewGeometryChangeScope scope;
+      mitk::RenderingManager::GetInstance()->InitializeView(this->Window(1), elsewhere->GetTimeGeometry(), false);
+    }
+    this->Invariant();
+
+    CPPUNIT_ASSERT_MESSAGE("The window fits its camera: its zoom value is no longer the zoom it had",
+                           std::abs(this->CameraOf(1).requestedHalfHeight - zoomed) > 1e-3);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("...but the fitted one", this->Scale(1), this->CameraOf(1).requestedHalfHeight, 1e-9);
+  }
+
+  void EditorReinitWithoutFit_GroupOutsideTheNewGeometry_MovesOutsideCoordinatesToTheMiddle()
+  {
+    QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
+    // A group of one named member, so no other member still contains the cut point.
+    this->Link(1, QmitkMxNSyncDimension::Slice, "n");
+    this->Click(1, m_Inside);
+    auto elsewhere = mitk::ImageGenerator::GenerateGradientImage<short>(8, 8, 8, 1.0f, 1.0f, 1.0f);
+    elsewhere->GetGeometry()->SetOrigin(MakePoint(200.0, 200.0, 200.0));
+
+    m_Editor->SetActiveRenderWindowWidget(m_Editor->GetRenderWindowWidget(Id(1)));
+    m_Editor->InitializeViews(elsewhere->GetTimeGeometry(), false);
+    this->Invariant();
+
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the editor re-initialized cell 1",
+                           elsewhere->GetGeometry()->IsInside(this->Renderer(1)->GetCurrentWorldPlaneGeometry()->GetCenter()));
+    const auto expected = mitk::SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(elsewhere->GetGeometry(), m_Inside);
+    CPPUNIT_ASSERT_MESSAGE("The editor's re-init without fit follows the same rule as RenderingManager's: " +
+                             ToString(expected) + " vs " + ToString(this->CutPoint(1)),
+                           mitk::Equal(expected, this->CutPoint(1), 1e-6, false));
+    AssertSamePoint("The cursor stays", m_Inside, this->Cursor(1));
+    CPPUNIT_ASSERT(!this->Projection(1).parked);
   }
 
   void SingleWindowReinit_ThatCannotShowTheCutPoint_Parks()

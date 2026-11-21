@@ -232,7 +232,10 @@ public:
   *                       their cameras are fitted, the cursor stays (one nobody has set yet starts
   *                       at the cut point). If false, the slice position
   *                       (the cut points of the cells' slice groups), the camera zoom and the
-  *                       selected time step are kept and shown on the new geometry.
+  *                       selected time step are kept and shown on the new geometry, as for a
+  *                       re-initialization without fit through mitk::RenderingManager: a cut
+  *                       point of a group other than 'global' that none of its members' new
+  *                       geometries contains moves its outside coordinates to the middle.
   */
   void InitializeViews(const mitk::TimeGeometry* geometry, bool resetCamera) override;
 
@@ -2355,6 +2358,16 @@ private:
 
   void OnGlobalPositionModified();
   void OnViewGeometryChanged(const itk::EventObject& event);
+
+  /**
+  * \brief For each slice group of 'windowIds' other than 'global' (a named group, or a cell's
+  *        group of one) whose cut point none of its members' geometries contains: move the
+  *        coordinates outside to the middle and fit the members' cameras. Shows nothing.
+  *
+  *   Meant for windows that got a new geometry and kept their values; members that merely
+  *   cannot show a cut point another member contains park.
+  */
+  void MoveCutPointsOntoTheData(const std::vector<QString>& windowIds);
 
   /**
   * \brief The catch-all: a slice change of 'windowId' that is neither this editor's own write

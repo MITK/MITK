@@ -64,6 +64,7 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(MatrixRegistration_Affine);
   MITK_TEST(MatrixRegistration_SingularRefused);
   MITK_TEST(GenerateMatrixRegistration_NonFiniteInverse_Throws);
+  MITK_TEST(GenerateRigidRegistration_NonFiniteOffset_Throws);
   MITK_TEST(ReplaceableTransform_MatrixRegistration);
   MITK_TEST(ReplaceableTransform_NotForFields);
   MITK_TEST(ReplaceTransform_KeepsIdentityChangesAlgorithm);
@@ -725,6 +726,22 @@ public:
     auto wrapper = mitk::MAPRegistrationWrapper::New(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before));
 
     CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::ReplaceTransform(*wrapper, matrix, offset, center, "an external tool"),
+      mitk::NonFiniteTransformException);
+    AssertMapsAlike(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before), Get3DRegistration(wrapper));
+    CPPUNIT_ASSERT(wrapper->GetConstProperty(mitk::Prop_RegAlgUsed).IsNull());
+  }
+
+  void GenerateRigidRegistration_NonFiniteOffset_Throws()
+  {
+    // Finite but huge: the offset c - R c of a quarter turn around z overflows.
+    const auto huge = MakeParameters(MakeVector(0.0, 0.0, 90.0), MakeVector(0.0, 0.0, 0.0), MakePoint(1e308, 1e308, 0.0));
+
+    CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::GenerateRigidRegistration(huge), mitk::NonFiniteTransformException);
+
+    const auto before = CurrentParameters();
+    auto wrapper = mitk::MAPRegistrationWrapper::New(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before));
+
+    CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::ReplaceTransform(*wrapper, huge, "an external tool"),
       mitk::NonFiniteTransformException);
     AssertMapsAlike(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before), Get3DRegistration(wrapper));
     CPPUNIT_ASSERT(wrapper->GetConstProperty(mitk::Prop_RegAlgUsed).IsNull());

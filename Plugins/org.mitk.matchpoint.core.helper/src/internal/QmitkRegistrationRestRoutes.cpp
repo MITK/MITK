@@ -415,12 +415,15 @@ namespace
     errors.push_back({ { "field", field }, { "message", message } });
   }
 
-  /** \param field How the request names the matrix or transform, for the validation error. */
-  [[noreturn]] void ThrowNonFiniteTransform(const std::string& field, const std::string& path)
+  /** \param fields How the request names the fields that gave the transform, for the validation errors.
+      \param fallback The field named if fields is empty. */
+  [[noreturn]] void ThrowNonFiniteTransform(const std::vector<std::string>& fields, const std::string& fallback, const std::string& path)
   {
     nlohmann::json errors = nlohmann::json::array();
-    AddValidationError(errors, field, "Gives a transform or an inverse with values that are not finite; "
-      "the determinant of the matrix is too close to 0.");
+
+    for (const auto& field : fields.empty() ? std::vector<std::string>{ fallback } : fields)
+      AddValidationError(errors, field, "Gives a transform or an inverse with values that are not finite.");
+
     ThrowValidationErrors(errors, path);
   }
 
@@ -1782,6 +1785,26 @@ namespace
 
   const std::vector<std::string> RigidTransformKeys = { "rotation_deg", "translation_mm", "center_mm", "center_target_mm" };
 
+  /** \param prefix As for GetTransformRequest. */
+  std::vector<std::string> GetGivenTransformFields(const TransformRequest& transform, const std::string& prefix)
+  {
+    if (transform.m_Matrix.has_value())
+      return { prefix + "matrix", prefix + "offset_mm" };
+
+    std::vector<std::string> fields;
+
+    if (transform.m_Rigid.m_RotationDeg.has_value())
+      fields.push_back(prefix + "rotation_deg");
+
+    if (transform.m_Rigid.m_Translation.has_value())
+      fields.push_back(prefix + "translation_mm");
+
+    if (transform.m_Rigid.m_Center.has_value())
+      fields.push_back(prefix + (mitk::RigidTransformCenterSpace::Moving == transform.m_Rigid.m_CenterSpace ? "center_mm" : "center_target_mm"));
+
+    return fields;
+  }
+
   /** \param prefix How the request names the object holding the fields, like "transform.", for validation errors. */
   TransformRequest GetTransformRequest(const nlohmann::json& object, const std::string& prefix, nlohmann::json& errors)
   {
@@ -1996,29 +2019,29 @@ namespace
 
     mitk::RigidRegistrationHelper::RegistrationType::Pointer generated;
 
-    if (transform.m_Matrix.has_value())
+    try
     {
-      try
+      if (transform.m_Matrix.has_value())
       {
         generated = mitk::RigidRegistrationHelper::GenerateMatrixRegistration(*transform.m_Matrix, transform.m_Offset, center, base);
       }
-      catch (const mitk::NonFiniteTransformException&)
+      else
       {
-        ThrowNonFiniteTransform("matrix", path);
+        mitk::Vector3D start(0.0);
+
+        if (nullptr == base && ManualStart::Centers == request.m_Start)
+          start = targetData->GetTimeGeometry()->GetCenterInWorld() - movingData->GetTimeGeometry()->GetCenterInWorld();
+
+        mitk::RigidTransformParameters parameters;
+        parameters.m_RotationDeg = transform.m_Rigid.m_RotationDeg.value_or(mitk::Vector3D(0.0));
+        parameters.m_Translation = transform.m_Rigid.m_Translation.value_or(mitk::Vector3D(0.0));
+        parameters.m_Center = center;
+        generated = mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters, start, centerSpace, base);
       }
     }
-    else
+    catch (const mitk::NonFiniteTransformException&)
     {
-      mitk::Vector3D start(0.0);
-
-      if (nullptr == base && ManualStart::Centers == request.m_Start)
-        start = targetData->GetTimeGeometry()->GetCenterInWorld() - movingData->GetTimeGeometry()->GetCenterInWorld();
-
-      mitk::RigidTransformParameters parameters;
-      parameters.m_RotationDeg = transform.m_Rigid.m_RotationDeg.value_or(mitk::Vector3D(0.0));
-      parameters.m_Translation = transform.m_Rigid.m_Translation.value_or(mitk::Vector3D(0.0));
-      parameters.m_Center = center;
-      generated = mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters, start, centerSpace, base);
+      ThrowNonFiniteTransform(GetGivenTransformFields(transform, ""), nullptr != base ? "base" : "initialize", path);
     }
 
     // The writer copies these into the deprecated legacy relation properties, as for registrations of the views.
@@ -2087,7 +2110,7 @@ namespace
     }
     catch (const mitk::NonFiniteTransformException&)
     {
-      ThrowNonFiniteTransform(transform.m_Matrix.has_value() ? "transform.matrix" : "transform", path);
+      ThrowNonFiniteTransform(GetGivenTransformFields(transform, "transform."), "transform", path);
     }
   }
 

@@ -140,6 +140,8 @@ namespace mitk
      * \param[in] baseRegistration Optional registration the result builds on: the result is the base
      *            followed by the transform, so the transform acts in the base's target space.
      * \return The registration.
+     * \throw NonFiniteTransformException if the transform or its inverse has a value that is not
+     *        finite, e.g. an offset that overflows for finite but huge parameters.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT RegistrationType::Pointer GenerateRigidRegistration(
       const RigidTransformParameters& parameters,
@@ -230,6 +232,8 @@ namespace mitk
      * \param[in] parameters The new direct transform.
      * \param[in] algorithmUID What produced the new transform.
      * \throw RegistrationInUseException if running work reads the kernels: the use lock is held.
+     * \throw NonFiniteTransformException if the transform or its inverse has a value that is not
+     *        finite; the registration stays as it was.
      * \throw mitk::Exception if the wrapper holds no 3D registration.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT void ReplaceTransform(MAPRegistrationWrapper& registration,

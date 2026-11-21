@@ -8217,9 +8217,15 @@ bool QmitkMxNMultiWidget::StepZoomValue(const QString& senderId, double factor)
   // The tolerance of GetCameraProjection's 'zoomLimited'.
   const auto shown = [farthest](double halfHeight) { return halfHeight * (1.0 - 1e-6) <= farthest; };
 
-  // A value no member shows is stepped from what the sender shows of it, its limit, so a zoom-in
+  // Every member stands at its limit while no member shows the value, so a zoom-out changes no
+  // view; stepping it from the sender's limit could even take the value below what another
+  // member shows. A zoom-in starts from what the sender shows of the value, its limit, so it
   // shows at once. A step no member can follow stops at the farthest a member shows; members
   // that all stand at their limits leave the value as it is.
+  if (!shown(*value) && factor < 1.0)
+  {
+    return false;
+  }
   const double from = shown(*value) ? *value : this->ZoomOutLimitOf(senderId);
   const double candidate = from / factor;
   const double stepped = shown(candidate) ? candidate : farthest;

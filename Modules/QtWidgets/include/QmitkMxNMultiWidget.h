@@ -2504,10 +2504,11 @@ private:
   * \brief A zoom gesture of 'senderId' divides its zoom group's value by 'factor' (above 1
   *        zooms in). Stores the value without showing it; returns whether it changed.
   *
-  *   The step starts from the group's value while a member shows it, otherwise from what
-  *   the sender shows of it. A step no member can follow stops at the farthest a member
-  *   shows, its zoom-out limit; when that is the value already, nothing changes. A zoom-in
-  *   and a group with a 3D member are never stopped.
+  *   The step starts from the group's value while a member shows it. A zoom-out of a value
+  *   no member shows changes nothing; a zoom-in starts from what the sender shows of it. A
+  *   step no member can follow stops at the farthest a member shows, its zoom-out limit;
+  *   when that is the value already, nothing changes. A zoom-in and a group with a 3D
+  *   member are never stopped.
   */
   bool StepZoomValue(const QString& senderId, double factor);
 

@@ -129,6 +129,7 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(Zoom_LimitedTwoDSender_ZoomOutZoomsTheThreeDMemberOut);
   MITK_TEST(Zoom_LimitedTwoDSender_ZoomInStepsTheGroupValue);
   MITK_TEST(Zoom_AllMembersAtTheirLimit_ZoomOutIsRefused);
+  MITK_TEST(Zoom_ValueBeyondEveryMember_ZoomOutLeavesEveryMember);
   MITK_TEST(Pan_SetsTheGroupValue_MembersKeepTheirOffsets);
   MITK_TEST(Pan_ZoomAtTheLimitOnAPanLimitedSender_KeepsTheGroupPan);
   MITK_TEST(Pan_InwardOnAPanLimitedSender_MovesTheGroupValueByTheStep);
@@ -1563,6 +1564,39 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("A zoom-in acts at once: no value hides beyond the limit", 0.5 * scale0,
                                          this->Scale(0), 1e-9);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(0.5 * scale1, this->Scale(1), 1e-9);
+  }
+
+  void Zoom_ValueBeyondEveryMember_ZoomOutLeavesEveryMember()
+  {
+    // Cell 1 can zoom out four times as far as cell 0 in the group's units. A 3D member zooms
+    // the group beyond both, then leaves: no member shows the value any more.
+    this->ShowTwoD(0);
+    this->ShowTwoD(1);
+    m_Editor->SetRenderMode(Id(2), QmitkMxNMultiWidget::RenderMode::ThreeD);
+    this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
+    this->Link(1, QmitkMxNSyncDimension::Zoom, "z", 4.0);
+    this->Link(2, QmitkMxNSyncDimension::Zoom, "z");
+    QmitkMxNTest::ThreeDGesture(this->Renderer(2), [](vtkCamera* camera) { camera->Dolly(0.02); });
+    this->Invariant();
+    m_Editor->ClearSyncLink(Id(2), QmitkMxNSyncDimension::Zoom);
+    this->Invariant();
+
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 0 cannot show the value", this->CameraOf(0).zoomLimited);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 1 cannot show the value", this->CameraOf(1).zoomLimited);
+    this->AssertAtZoomOutLimit(0);
+    this->AssertAtZoomOutLimit(1);
+    const double scale0 = this->Scale(0);
+    const double scale1 = this->Scale(1);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: a step out from cell 0's limit stays within cell 1's",
+                           scale0 / 0.8 < 4.0 * scale1);
+    const double value = this->CameraOf(0).requestedHalfHeight;
+
+    this->Zoom(0, 0.8);
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("A zoom-out zooms no member in", scale1, this->Scale(1), 1e-9);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(scale0, this->Scale(0), 1e-9);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group keeps its value", value, this->CameraOf(0).requestedHalfHeight,
+                                         1e-9 * value);
   }
 
   void Pan_SetsTheGroupValue_MembersKeepTheirOffsets()

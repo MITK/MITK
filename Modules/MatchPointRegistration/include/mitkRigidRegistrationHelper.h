@@ -76,7 +76,10 @@ namespace mitk
      * \brief Euler angles, translation and center of the kernel, if the matrix is orthonormal
      *        with determinant +1.
      *
-     * The center is m_Center; the translation follows from it as t = offset - c + R c.
+     * The center is m_Center; the translation follows from it as t = offset - c + R c. For a
+     * matrix that is a rotation only within RigidityTolerance, R is m_Matrix, not the rotation of
+     * the angles: GenerateRigidRegistration() with these parameters maps m_Center exactly as the
+     * kernel does, and another point p within about RigidityTolerance |p - c|.
      */
     std::optional<RigidTransformParameters> m_Rigid;
   };

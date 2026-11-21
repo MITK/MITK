@@ -47,6 +47,7 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(Decomposition_RoundTripAtGimbalMinus90);
   MITK_TEST(Decomposition_CombinedEighthTurnsMapAsQuarterTurn);
   MITK_TEST(Decomposition_Affine);
+  MITK_TEST(Decomposition_NearlyRigidForeignKernelExactAtCenter);
   MITK_TEST(Decomposition_NoMatrixKernel);
   MITK_TEST(BaseRegistration_CopyOfAffineMapsAsBase);
   MITK_TEST(IsRigid_OnlyRotations);
@@ -463,6 +464,40 @@ public:
     CPPUNIT_ASSERT(!decomposition->m_Rigid.has_value());
     CPPUNIT_ASSERT_DOUBLES_EQUAL(2.0, decomposition->m_Matrix[0][0], 1e-12);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(1.0, decomposition->m_Offset[2], 1e-12);
+  }
+
+  void Decomposition_NearlyRigidForeignKernelExactAtCenter()
+  {
+    // A kernel made elsewhere, rigid only within the tolerance. The Euler angles are not read
+    // from element [1][0], so their rotation differs from the matrix there.
+    auto matrix = RotationMatrix(MakeVector(10.0, 20.0, -30.0));
+    matrix[1][0] += 1e-7;
+    CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::IsRigid(matrix));
+
+    using AffineTransformType = itk::AffineTransform<::map::core::continuous::ScalarType, 3>;
+    const auto center = MakePoint(100.0, -200.0, 300.0);
+    auto transform = AffineTransformType::New();
+    transform->SetCenter(center);
+    transform->SetMatrix(matrix);
+    AffineTransformType::OutputVectorType translation;
+    translation[0] = 1.0;
+    translation[1] = -2.0;
+    translation[2] = 3.0;
+    transform->SetTranslation(translation);
+
+    auto kernel = ::map::core::PreCachedRegistrationKernel<3, 3>::New();
+    kernel->setTransformModel(transform);
+
+    const auto decomposition = mitk::RigidRegistrationHelper::DecomposeMatrixKernel(*kernel);
+    CPPUNIT_ASSERT(decomposition.has_value());
+    CPPUNIT_ASSERT(decomposition->m_Rigid.has_value());
+    const auto regenerated = mitk::RigidRegistrationHelper::GenerateRigidRegistration(*decomposition->m_Rigid);
+
+    AssertPointsEqual(transform->TransformPoint(center), MapDirect(regenerated, center));
+
+    // Away from the center the two rotations differ: the near-rigid case was taken.
+    const auto distant = MakePoint(center[0] + 500.0, center[1], center[2]);
+    CPPUNIT_ASSERT(std::abs(transform->TransformPoint(distant)[1] - MapDirect(regenerated, distant)[1]) > 1e-9);
   }
 
   void Decomposition_NoMatrixKernel()

@@ -113,7 +113,8 @@ mitk::RestJob::RestJob(const std::string& id, const std::string& description)
     m_Description(description),
     m_Start(std::chrono::steady_clock::now()),
     m_State(State::Running),
-    m_WaitsInterrupted(false)
+    m_WaitsInterrupted(false),
+    m_Progress(-1.0)
 {
 }
 
@@ -131,6 +132,17 @@ mitk::RestJob::State mitk::RestJob::GetState() const
 bool mitk::RestJob::HasEnded() const
 {
   return this->GetState() != State::Running;
+}
+
+void mitk::RestJob::SetProgress(double fraction, const std::string& message)
+{
+  std::lock_guard<std::mutex> lock(m_Mutex);
+
+  if (m_State != State::Running)
+    return;
+
+  m_Progress = fraction < 0.0 ? -1.0 : std::min(fraction, 1.0);
+  m_Message = message;
 }
 
 void mitk::RestJob::Succeed(const nlohmann::json& result)
@@ -236,6 +248,11 @@ nlohmann::json mitk::RestJob::ToJson() const
 
   if (m_State == State::Running)
   {
+    json["progress"] = m_Progress < 0.0 ? nlohmann::json() : nlohmann::json(m_Progress);
+
+    if (!m_Message.empty())
+      json["message"] = m_Message;
+
     json["cancelable"] = static_cast<bool>(m_CancelHandler);
 
     if (m_CancelHandler && !m_CancelAlsoDiscards.empty())

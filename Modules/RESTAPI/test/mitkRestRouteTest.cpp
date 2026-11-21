@@ -272,6 +272,7 @@ class mitkRestRouteTestSuite : public mitk::TestFixture
   MITK_TEST(SecondStartKeepsTheRunningConfiguration);
   MITK_TEST(JobsCanBeCanceled);
   MITK_TEST(JobIdsComeFromTasks);
+  MITK_TEST(JobsReportProgressWhileTheyRun);
   MITK_TEST(StopEndsWaitsForJobs);
   MITK_TEST(InterruptionEndsOnlyTheWaitsOfItsRequests);
   MITK_TEST(StopEndsCallsThatWaitForTheDispatchThread);
@@ -920,6 +921,32 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(200, found.Status);
     CPPUNIT_ASSERT_EQUAL(std::string("17"), nlohmann::json::parse(found.Body)["data"]["id"].get<std::string>());
+  }
+
+  void JobsReportProgressWhileTheyRun()
+  {
+    mitk::RestJob job("job_1", "Register 'MR' onto 'CT'");
+
+    CPPUNIT_ASSERT(job.ToJson()["progress"].is_null());
+    CPPUNIT_ASSERT(!job.ToJson().contains("message"));
+
+    job.SetProgress(0.5, "Level 2 of 3, iteration 37 of 200");
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.5, job.ToJson()["progress"].get<double>(), 1e-12);
+    CPPUNIT_ASSERT_EQUAL(std::string("Level 2 of 3, iteration 37 of 200"), job.ToJson()["message"].get<std::string>());
+
+    job.SetProgress(1.5);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(1.0, job.ToJson()["progress"].get<double>(), 1e-12);
+    CPPUNIT_ASSERT(!job.ToJson().contains("message"));
+
+    job.SetProgress(-0.2, "Preparing");
+    CPPUNIT_ASSERT(job.ToJson()["progress"].is_null());
+    CPPUNIT_ASSERT_EQUAL(std::string("Preparing"), job.ToJson()["message"].get<std::string>());
+
+    // An ended job reports neither, and progress that comes late changes nothing.
+    job.Succeed();
+    job.SetProgress(0.7, "Late");
+    CPPUNIT_ASSERT(!job.ToJson().contains("progress"));
+    CPPUNIT_ASSERT(!job.ToJson().contains("message"));
   }
 
   void StopEndsWaitsForJobs()

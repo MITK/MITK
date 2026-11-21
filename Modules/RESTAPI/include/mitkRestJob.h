@@ -65,7 +65,7 @@ namespace mitk
    *
    * Clients follow jobs below /api/v1/jobs. An endpoint makes one with
    * IRestServerService::CreateJob(), answers with Respond(), and reports
-   * the outcome through the job. All methods are thread-safe.
+   * progress and the outcome through the job. All methods are thread-safe.
    */
   class MITKRESTAPI_EXPORT RestJob
   {
@@ -86,6 +86,16 @@ namespace mitk
     std::string GetId() const;
     State GetState() const;
     bool HasEnded() const;
+
+    /**
+     * \brief Tell clients how far the work has come. Changes nothing once the job has ended.
+     *
+     * \param fraction The part of the work that is done, from 0 to 1, or
+     *        negative if that is unknown.
+     * \param message What the work is doing, for example "Level 2 of 3,
+     *        iteration 37 of 200"; empty for none.
+     */
+    void SetProgress(double fraction, const std::string& message = "");
 
     /**
      * \brief End the job with a result.
@@ -145,8 +155,8 @@ namespace mitk
 
     /**
      * \brief The job as clients see it: {id, description, state, seconds,
-     *        cancelable and cancel_also_discards (if set) while it runs,
-     *        result | error}.
+     *        while it runs progress (null if unknown), message (if set),
+     *        cancelable and cancel_also_discards (if set), result | error}.
      */
     nlohmann::json ToJson() const;
 
@@ -201,6 +211,8 @@ namespace mitk
     mutable std::condition_variable m_Ended;
     State m_State;
     bool m_WaitsInterrupted;
+    double m_Progress;
+    std::string m_Message;
     nlohmann::json m_Result;
     std::string m_Error;
     std::chrono::steady_clock::time_point m_End;

@@ -3521,15 +3521,16 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   mapPoints.Description =
     "Path parameter: the uid of a registration node. Body: {direction: moving_to_target, by the direct kernel, or "
     "target_to_moving, by the inverse kernel; and the points, either points: [[x, y, z], ...] in world mm, or pixels: "
-    "[[x, y], ...] of a screenshot of a 2D render window with window, the window's id, and image_size: [width, height] "
-    "of the screenshot}. Points of the moving data reach target space with moving_to_target; resampling an image onto "
+    "[[x, y], ...] of a screenshot of a 2D render window with window, image_size and view_state, as the header "
+    "X-MITK-Screenshot of GET /api/v1/rendering/windows/{id}/screenshot gives them}. Points of the moving data reach target space with moving_to_target; resampling an image onto "
     "the target pulls its values the other way, target_to_moving. Returns {data: {direction, points: [{input, output, "
     "mapped}]}}, input and output in world mm; output is null and mapped false where the kernel cannot map the point, "
     "like outside a limited deformation field. PUT /api/v1/rendering/selected-position shows a mapped point. Never "
     "generates a kernel: a lazy direction answers 409 KERNEL_NOT_AVAILABLE with details {direction, status, precompute}, "
     "precompute being the endpoint that generates the direction (null if the direction is missing). Errors: 400 "
     "INVALID_REQUEST; 404 NODE_NOT_FOUND, REGISTRATION_NOT_FOUND (the node holds no registration), "
-    "RENDER_WINDOW_NOT_FOUND (pixels of an unknown window); 409 KERNEL_NOT_AVAILABLE; 422 UNSUPPORTED_DATA "
+    "RENDER_WINDOW_NOT_FOUND (pixels of an unknown window); 409 KERNEL_NOT_AVAILABLE, VIEW_CHANGED (the window shows "
+    "another view than the screenshot: take a new one); 422 UNSUPPORTED_DATA "
     "(wrong_dimension) for a registration that is not 3D; 503 RENDER_WINDOW_NOT_AVAILABLE (pixels while the window "
     "does not exist).";
   mapPoints.Handler = [server](const RestRequest& request) {

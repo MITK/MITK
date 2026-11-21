@@ -952,6 +952,24 @@ namespace
     return text.str();
   }
 
+  /**
+   * Runs a task in the GUI thread for work that ended outside a request, like a job's worker.
+   *
+   * \return Why the task did not run, empty if it ran: a server that stops refuses it.
+   */
+  std::string DispatchOrRefusal(const mitk::IRestServerService& server, const std::function<void()>& task)
+  {
+    try
+    {
+      server.Dispatch(task);
+      return std::string();
+    }
+    catch (const RestException& e)
+    {
+      return e.what();
+    }
+  }
+
   /** Ends the REST job of a run once its registration job has finished. Runs in the registration job's thread. */
   void FinishRun(const RegistrationRun& run, const QmitkRegistrationJob& job)
   {
@@ -1003,7 +1021,7 @@ namespace
       return;
     }
 
-    run.m_Server->Dispatch([&]() {
+    const auto refusal = DispatchOrRefusal(*run.m_Server, [&]() {
       try
       {
         if (restJob.HasEnded())
@@ -1048,6 +1066,9 @@ namespace
         error = e.what();
       }
     });
+
+    if (!refusal.empty())
+      error = refusal;
 
     if (!error.empty())
       restJob.Fail("Cannot store the registration: " + error);
@@ -1459,7 +1480,7 @@ namespace
 
     std::string error;
 
-    mapping.m_Server->Dispatch([&]() {
+    const auto refusal = DispatchOrRefusal(*mapping.m_Server, [&]() {
       try
       {
         auto node = mitk::generateMappedResultNode(mapping.m_Name, mappedData, mapping.m_Registration, mapping.m_InputData,
@@ -1508,6 +1529,9 @@ namespace
         error = e.what();
       }
     });
+
+    if (!refusal.empty())
+      error = refusal;
 
     if (!error.empty())
       restJob.Fail("Cannot store the mapped data: " + error);

@@ -38,6 +38,7 @@ class mitkRegistrationRelationRulesTestSuite : public mitk::TestFixture
   MITK_TEST(Connect_RefusesNonCandidates);
   MITK_TEST(Connect_IDLayer_ImagesSegmentationsPointSets);
   MITK_TEST(Connect_DICOMLayer_SequenceItemAndExtras);
+  MITK_TEST(Connect_PartialSOPIdentity_IDLayerOnly);
   MITK_TEST(Connect_MovingAndTargetShareSequenceByPurpose);
   MITK_TEST(Disconnect_RemovesExtras);
   MITK_TEST(Disconnect_UnknownUIDKeepsLegacyProperty);
@@ -264,6 +265,27 @@ public:
     // Without the ID layer the DICOM layer alone still finds the relation.
     m_MovingRule->Disconnect(m_Registration, image, RelationType::ID);
     CPPUNIT_ASSERT(m_MovingRule->HasRelation(m_Registration, image, RelationType::Data));
+  }
+
+  void Connect_PartialSOPIdentity_IDLayerOnly()
+  {
+    // Without SOP Class UID the base writes no Source Image Sequence item; the series is kept anyway.
+    auto image = CreateImage();
+    SetDICOMIdentity(image, "1.2.3");
+    image->RemoveProperty(mitk::GeneratePropertyNameForDICOMTag(0x0008, 0x0016));
+
+    m_MovingRule->Connect(m_Registration, image);
+
+    CPPUNIT_ASSERT(m_MovingRule->HasRelation(m_Registration, image, RelationType::ID));
+    CPPUNIT_ASSERT(!m_MovingRule->HasRelation(m_Registration, image, RelationType::Data));
+    const auto keys = m_Registration->GetPropertyKeys();
+    CPPUNIT_ASSERT(std::none_of(keys.begin(), keys.end(), [](const std::string& key) { return key.starts_with("DICOM.0008.2112."); }));
+
+    const auto result = mitk::ResolveRelationDestination(*m_MovingRule, m_Registration, *m_Storage);
+
+    CPPUNIT_ASSERT(Status::Unresolved == result.status);
+    CPPUNIT_ASSERT(result.reference.sopInstanceUIDs.empty());
+    CPPUNIT_ASSERT_EQUAL(std::string("1.2.3.series"), result.reference.seriesInstanceUID);
   }
 
   void Connect_MovingAndTargetShareSequenceByPurpose()

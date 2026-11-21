@@ -47,7 +47,10 @@ namespace mitk
    *   destination's Series Instance UID, Frame of Reference UID and Study Instance UID as
    *   relation-scoped properties (RelationPropSourceSeriesInstanceUID and its siblings).
    *   Together they are what a DICOM (Deformable) Spatial Registration object needs to
-   *   reference its data. Destinations without these tags connect on the ID layer only.
+   *   reference its data. Destinations without these tags connect on the ID layer only. The
+   *   three UIDs are kept wherever the destination has them, also when it lacks one of the SOP
+   *   UIDs and so gets no Source Image Sequence item: such a relation connects on the ID layer
+   *   only, but still names the series of its data when the data cannot be found.
    * - A legacy layer: a deprecated MatchPoint property on the source that holds the
    *   destination's data.UID (see mitkMatchPointPropertyTags.h). Connect does not write it. It
    *   counts only while the source has no ID-layer or DICOM-layer relation of the rule, so a

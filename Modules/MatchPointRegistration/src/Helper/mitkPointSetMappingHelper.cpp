@@ -18,32 +18,6 @@ found in the LICENSE file.
 
 #include <mapPointSetMappingTask.h>
 
-::map::core::continuous::Elements<3>::InternalPointSetType::Pointer mitk::PointSetMappingHelper::ConvertPointSetMITKtoMAP(const mitk::PointSet::DataType* mitkSet)
-{
-  if (! mitkSet) mapDefaultExceptionStaticMacro(<< "Error, cannot convert point set. Passed mitk point set is null.");
-
-  ::map::core::continuous::Elements<3>::InternalPointSetType::Pointer mapSet = ::map::core::continuous::Elements<3>::InternalPointSetType::New();
-  ::map::core::continuous::Elements<3>::InternalPointSetType::PointsContainer::Pointer mapContainer = ::map::core::continuous::Elements<3>::InternalPointSetType::PointsContainer::New();
-  ::map::core::continuous::Elements<3>::InternalPointSetType::PointDataContainer::Pointer mapDataContainer = ::map::core::continuous::Elements<3>::InternalPointSetType::PointDataContainer::New();
-  mapSet->SetPoints(mapContainer);
-  mapSet->SetPointData(mapDataContainer);
-
-  unsigned int pointCount = mitkSet->GetNumberOfPoints();
-
-  for (unsigned int pointId = 0; pointId < pointCount; ++pointId)
-  {
-    mapSet->SetPoint(pointId, mitkSet->GetPoint(pointId));
-
-    mitk::PointSet::PointDataType data;
-    if (mitkSet->GetPointData(pointId,&data))
-    {
-      mapSet->SetPointData(pointId,data.id);
-    }
-  }
-
-  return mapSet;
-}
-
 ::map::core::continuous::Elements<3>::InternalPointSetType::Pointer mitk::PointSetMappingHelper::ConvertPointSetMITKtoMAP(const mitk::PointSet* pointSet, TimeStepType timeStep)
 {
   if (!pointSet) mapDefaultExceptionStaticMacro(<< "Error, cannot convert point set. Passed mitk point set is null.");

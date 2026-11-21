@@ -37,14 +37,6 @@ namespace mitk
     typedef ::mitk::MAPRegistrationWrapper MITKRegistrationType;
 
     /**
-     * \brief Converts an MITK point set to the MatchPoint internal point set type.
-     *
-     * \param[in] mitkSet Pointer to the ITK point set data underlying the MITK PointSet.
-     * \return Smart pointer to the converted MatchPoint internal point set.
-     */
-    MITKMATCHPOINTREGISTRATION_EXPORT ::map::core::continuous::Elements<3>::InternalPointSetType::Pointer ConvertPointSetMITKtoMAP(const mitk::PointSet::DataType* mitkSet);
-
-    /**
      * \brief Converts one time step of an MITK point set to the MatchPoint internal point set type, in
      *        world coordinates.
      *

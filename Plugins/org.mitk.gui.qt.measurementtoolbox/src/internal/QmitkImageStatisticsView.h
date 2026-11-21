@@ -21,7 +21,6 @@ found in the LICENSE file.
 #include <QmitkPlotStyle.h>
 
 #include <mitkImageStatisticsContainer.h>
-#include <mitkIRenderWindowPartListener.h>
 #include <mitkPropertyRelations.h>
 #include <memory>
 
@@ -41,7 +40,7 @@ gui accessible during calculation.
 
 \ingroup Plugins/org.mitk.gui.qt.measurementtoolbox
 */
-class QmitkImageStatisticsView : public QmitkAbstractView, public mitk::IRenderWindowPartListener
+class QmitkImageStatisticsView : public QmitkAbstractView
 {
   Q_OBJECT
 
@@ -56,9 +55,6 @@ protected:
   /*!
   \brief Creates the widget containing the application controls, like sliders, buttons etc.*/
   void CreateQtPartControl(QWidget* parent) override;
-
-  void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
 
   using HistogramType = mitk::ImageStatisticsContainer::HistogramType;
 

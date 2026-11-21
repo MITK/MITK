@@ -15,7 +15,6 @@ found in the LICENSE file.
 
 #include <QmitkAbstractView.h>
 #include <QmitkSliceNavigationListener.h>
-#include <mitkIRenderWindowPartListener.h>
 #include <memory>
 
 namespace mitk
@@ -30,7 +29,7 @@ namespace Ui
   class QmitkPixelValueView;
 }
 
-class QmitkPixelValueView : public QmitkAbstractView, public mitk::IRenderWindowPartListener
+class QmitkPixelValueView : public QmitkAbstractView
 {
   Q_OBJECT
 
@@ -46,10 +45,6 @@ public:
   void SetFocus() override;
 
 private:
-  void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartInputChanged(mitk::IRenderWindowPart* renderWindowPart) override;
-
   void OnSelectedPositionChanged(const mitk::Point3D& position);
   void OnSelectedTimePointChanged(const mitk::TimePointType& timePoint);
 

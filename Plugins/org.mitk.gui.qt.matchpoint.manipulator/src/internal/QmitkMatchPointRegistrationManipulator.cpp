@@ -156,17 +156,6 @@ void QmitkMatchPointRegistrationManipulator::CreateQtPartControl(QWidget* parent
   this->ConfigureControls();
 }
 
-void QmitkMatchPointRegistrationManipulator::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceChangeListener.RenderWindowPartActivated(renderWindowPart);
-}
-
-void QmitkMatchPointRegistrationManipulator::RenderWindowPartDeactivated(
-  mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceChangeListener.RenderWindowPartDeactivated(renderWindowPart);
-}
-
 void QmitkMatchPointRegistrationManipulator::ConfigureNodePredicates()
 {
   m_Controls->registrationNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::RegNodePredicate());

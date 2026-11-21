@@ -154,19 +154,8 @@ void QmitkCESTStatisticsView::CreateQtPartControl(QWidget *parent)
 
   m_Controls->widget_statistics->SetDataStorage(this->GetDataStorage());
 
-  this->m_SliceChangeListener.RenderWindowPartActivated(this->GetRenderWindowPart());
   connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedPositionChanged, this, &QmitkCESTStatisticsView::OnSliceChanged);
   connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, &QmitkCESTStatisticsView::OnSliceChanged);
-}
-
-void QmitkCESTStatisticsView::RenderWindowPartActivated(mitk::IRenderWindowPart *renderWindowPart)
-{
-  this->m_SliceChangeListener.RenderWindowPartActivated(renderWindowPart);
-}
-
-void QmitkCESTStatisticsView::RenderWindowPartDeactivated(mitk::IRenderWindowPart *renderWindowPart)
-{
-  this->m_SliceChangeListener.RenderWindowPartDeactivated(renderWindowPart);
 }
 
 void QmitkCESTStatisticsView::OnSelectionChanged(berry::IWorkbenchPart::Pointer /*source*/,

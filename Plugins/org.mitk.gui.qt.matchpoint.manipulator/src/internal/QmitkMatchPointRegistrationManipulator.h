@@ -15,7 +15,6 @@ found in the LICENSE file.
 #define QmitkMatchPointRegistrationManipulator_h
 
 #include <QmitkAbstractView.h>
-#include <mitkIRenderWindowPartListener.h>
 #include <QmitkSliceNavigationListener.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkExclusiveInteraction.h>
@@ -57,7 +56,7 @@ class QmitkMappingJob;
  *
  * \ingroup ${plugin_target}_internal
  */
-class QmitkMatchPointRegistrationManipulator : public QmitkAbstractView, public mitk::IRenderWindowPartListener
+class QmitkMatchPointRegistrationManipulator : public QmitkAbstractView
 {
   // this is needed for all Qt objects that should have a Qt meta-object
   // (everything that derives from QObject and wants to have signal/slots)
@@ -127,9 +126,6 @@ protected:
   void NodeRemoved(const mitk::DataNode* node) override;
 
   void SetFocus() override;
-
-  void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
 
   std::unique_ptr<Ui::MatchPointRegistrationManipulatorControls> m_Controls;
 

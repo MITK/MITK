@@ -27,12 +27,6 @@ namespace itk
   class Object;
 }
 
-namespace mitk
-{
-  struct IRenderWindowPart;
-}
-
-
 /** @brief Helper class to allow QmitkAbstractView and derived classes to react on changes of the application's
  position and time point.
 
@@ -43,10 +37,8 @@ namespace mitk
  Either can change without the other (see mitk::GlobalPosition), so each position signal fires only for a change of its own
  value. Position signals are emitted after the current event, once every editor has followed the change; time
  signals are emitted at once, from the time navigation controller's event. GetCurrentCutPoint() and
- GetCurrentSelectedPosition() return the position as last signalled.
-
- The RenderWindowPart* slots are kept for views that forward their render window part; the listener does not
- depend on a render window part.
+ GetCurrentSelectedPosition() return the position as last signaled. The listener does not depend on a render
+ window part.
 
  - View class must connect the signals of the listener as see fit.
 */
@@ -73,11 +65,6 @@ class MITK_QT_COMMON QmitkSliceNavigationListener : public QObject
     /** The application's global cursor, the point the user picked, changed. Changes in time and of the slice
      position alone are ignored.*/
     void SelectedPositionChanged(const mitk::Point3D& newPoint);
-
-  public slots:
-    void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart);
-    void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart);
-    void RenderWindowPartInputChanged(mitk::IRenderWindowPart* renderWindowPart);
 
   private:
     /** Reads the global position once every editor has finished following a change. */

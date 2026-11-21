@@ -117,15 +117,3 @@ void QmitkSliceNavigationListener::OnTimeChanged(itk::Object* sender, const itk:
     emit SelectedTimePointChanged(newSelectedTimePoint);
   }
 }
-
-void QmitkSliceNavigationListener::RenderWindowPartActivated(mitk::IRenderWindowPart*)
-{
-}
-
-void QmitkSliceNavigationListener::RenderWindowPartDeactivated(mitk::IRenderWindowPart*)
-{
-}
-
-void QmitkSliceNavigationListener::RenderWindowPartInputChanged(mitk::IRenderWindowPart*)
-{
-}

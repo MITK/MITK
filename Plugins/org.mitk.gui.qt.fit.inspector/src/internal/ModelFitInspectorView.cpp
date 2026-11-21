@@ -46,7 +46,6 @@ const std::string DEFAULT_X_AXIS = "Time [s]";
 
 ModelFitInspectorView::ModelFitInspectorView() :
   m_Controls(std::make_unique<Ui::ModelFitInspectorViewControls>()),
-  m_renderWindowPart(nullptr),
   m_internalUpdateFlag(false),
   m_currentFit(nullptr),
   m_currentModelParameterizer(nullptr),
@@ -60,23 +59,6 @@ ModelFitInspectorView::ModelFitInspectorView() :
 
 ModelFitInspectorView::~ModelFitInspectorView()
 {
-}
-
-void ModelFitInspectorView::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  if (m_renderWindowPart != renderWindowPart)
-  {
-    m_renderWindowPart = renderWindowPart;
-  }
-
-  this->m_SliceChangeListener.RenderWindowPartActivated(renderWindowPart);
-}
-
-void ModelFitInspectorView::RenderWindowPartDeactivated(
-  mitk::IRenderWindowPart* renderWindowPart)
-{
-  m_renderWindowPart = nullptr;
-  this->m_SliceChangeListener.RenderWindowPartDeactivated(renderWindowPart);
 }
 
 void ModelFitInspectorView::CreateQtPartControl(QWidget* parent)
@@ -104,7 +86,6 @@ void ModelFitInspectorView::CreateQtPartControl(QWidget* parent)
   connect(m_SelectionServiceConnector.get(), &QmitkSelectionServiceConnector::ServiceSelectionChanged, m_Controls->inputNodeSelector, &QmitkSingleNodeSelectionWidget::SetCurrentSelection);
   connect(m_Controls->inputNodeSelector, &QmitkAbstractNodeSelectionWidget::CurrentSelectionChanged, this, &ModelFitInspectorView::OnInputChanged);
 
-  this->m_SliceChangeListener.RenderWindowPartActivated(this->GetRenderWindowPart());
   connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedPositionChanged, this, &ModelFitInspectorView::OnSliceChanged);
   connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, &ModelFitInspectorView::OnSliceChanged);
 
@@ -168,10 +149,6 @@ void ModelFitInspectorView::CreateQtPartControl(QWidget* parent)
   m_ErrorOverlay->setVisible(false);
   m_ErrorOverlay->setOpacity(180);
   m_ErrorOverlay->SetOverlayText(QStringLiteral());
-
-
-  mitk::IRenderWindowPart* renderWindowPart = GetRenderWindowPart();
-  RenderWindowPartActivated(renderWindowPart);
 }
 
 void ModelFitInspectorView::SetFocus()
@@ -615,8 +592,6 @@ bool ModelFitInspectorView::RefreshPlotData()
     }
     else
     {
-      assert(GetRenderWindowPart() != NULL);
-
       const mitk::Image* input = GetCurrentInputImage();
       const mitk::ModelBase::TimeGridType timeGrid = GetCurrentTimeGrid();
 
@@ -688,8 +663,6 @@ bool ModelFitInspectorView::RefreshPlotData()
 
 void ModelFitInspectorView::RenderFitInfo()
 {
-    assert(m_renderWindowPart != nullptr);
-
     // configure fit information
 
     if (m_currentFit.IsNull())

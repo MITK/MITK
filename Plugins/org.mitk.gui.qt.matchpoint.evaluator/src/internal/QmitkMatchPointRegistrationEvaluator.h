@@ -15,7 +15,6 @@ found in the LICENSE file.
 #define QmitkMatchPointRegistrationEvaluator_h
 
 #include <QmitkAbstractView.h>
-#include <mitkIRenderWindowPartListener.h>
 #include <QmitkSliceNavigationListener.h>
 
 #include <memory>
@@ -32,7 +31,7 @@ namespace Ui
 
 \ingroup ${plugin_target}_internal
 */
-class QmitkMatchPointRegistrationEvaluator : public QmitkAbstractView, public mitk::IRenderWindowPartListener
+class QmitkMatchPointRegistrationEvaluator : public QmitkAbstractView
 {
   // this is needed for all Qt objects that should have a Qt meta-object
   // (everything that derives from QObject and wants to have signal/slots)
@@ -68,9 +67,6 @@ protected:
   void NodeRemoved(const mitk::DataNode* node) override;
 
   void SetFocus() override;
-
-  void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
 
   std::unique_ptr<Ui::MatchPointRegistrationEvaluatorControls> m_Controls;
 

@@ -54,7 +54,7 @@ namespace mitk
 *
 * Its windows navigate together through the application's global position
 * (mitk::GlobalPosition) and, in the MxN editor, through the links of its
-* windows; Synchronize() is kept for compatibility and does nothing in either.
+* windows; Synchronize() is deprecated and does nothing in either.
 *
 * \sa DisplayActionEventFunctions
 * \sa QmitkStdMultiWidget
@@ -127,6 +127,9 @@ public:
    *
    * Their windows follow the application's global position; in the MxN editor, windows are
    * coupled by their links (QmitkMxNMultiWidget::SetSyncLink). A subclass may still use it.
+   *
+   * \deprecated Couple MxN windows with QmitkMxNMultiWidget::SetSyncLink; the windows of the
+   *             StdMultiWidget always follow the global position (mitk::GlobalPosition).
    */
   virtual void Synchronize(bool) { };
   /**

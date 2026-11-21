@@ -129,6 +129,12 @@ public Q_SLOTS:
   *        Finally 'FirePropertyChange' is called to inform the workbench about an input change.
   */
   virtual void OnLayoutSet(int row, int column);
+  /**
+  * @brief Calls 'Synchronize' of the multi widget.
+  *
+  * \deprecated QmitkAbstractMultiWidget::Synchronize does nothing in the StdMultiWidget and the
+  *             MxN editor; couple MxN windows with QmitkMxNMultiWidget::SetSyncLink.
+  */
   virtual void OnSynchronize(bool synchronized);
   virtual void OnInteractionSchemeChanged(mitk::InteractionSchemeSwitcher::InteractionScheme scheme);
 

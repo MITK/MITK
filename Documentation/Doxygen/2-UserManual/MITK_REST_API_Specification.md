@@ -2197,7 +2197,7 @@ Ids must match `^[A-Za-z][A-Za-z0-9.-]*__[A-Za-z0-9_.-]+$` and be unique within 
 - Hand-authored presets are first-class REST citizens: PUT a preset directly, no translation needed.
 - Per-cell `view_direction` and `links` are part of the layout document: they are *persisted authoring intent*, not live state. The MxN windows list (`GET .../windows`) reports them so REST clients don't need to fetch the full layout for a quick overview.
 
-**No `/sync` endpoint.** The MxN editor's "Synchronize" toolbar bool (a workbench UX setting that controls how interactive mouse/keyboard input on one cell propagates to others) is intentionally **not** exposed via REST. REST clients always operate on per-cell primitives. The Python `mitk-workbench-remote` client adds ergonomic helpers (e.g. iterate cells to apply a change to all) on top of these primitives. The per-cell synchronization links of every dimension are part of the layout document, which is the only REST surface for synchronization state.
+**No `/sync` endpoint.** How a change in one MxN window propagates to others is defined only by the windows' synchronization links in the layout document, including links to the reserved group `global`. There is no separate on/off switch, so there is nothing for a `/sync` endpoint to expose. To change synchronization, a client edits the links and PUTs the layout. Otherwise REST clients operate on per-cell primitives; the Python `mitk-workbench-remote` client adds ergonomic helpers (e.g. iterate cells to apply a change to all) on top of them.
 
 **Per-cell selected position vs. global selected position.** Two distinct resources, two distinct concepts:
 

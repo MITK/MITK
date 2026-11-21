@@ -3410,14 +3410,14 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     const auto& uid = request.PathParams.at("uid");
     const auto body = request.GetJsonBody();
 
-    const auto direction = body.is_object() && body.contains("direction") && body["direction"].is_string()
+    const auto directionName = body.is_object() && body.contains("direction") && body["direction"].is_string()
       ? body["direction"].get<std::string>()
       : std::string();
 
-    if ("direct" != direction && "inverse" != direction)
+    if ("direct" != directionName && "inverse" != directionName)
       throw RestException(ErrorResponse::InvalidRequest("\"direction\" must be direct or inverse.", path));
 
-    const bool direct = "direct" == direction;
+    const auto direction = "direct" == directionName ? mitk::MappingDirection::Direct : mitk::MappingDirection::Inverse;
     const auto node = FindNode(*server, uid, path);
 
     struct Target
@@ -3433,13 +3433,12 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       if (nullptr == Get3DRegistration(*registration))
         ThrowUnsupportedData("Only directions of 3D registrations can be generated.", "wrong_dimension", path);
 
-      const auto mappingDirection = direct ? mitk::MappingDirection::Direct : mitk::MappingDirection::Inverse;
-      const auto status = GetKernelStatus(*registration, mappingDirection);
+      const auto status = GetKernelStatus(*registration, direction);
 
       if (KernelStatus::Missing == status)
-        ThrowKernelNotAvailable(uid, mappingDirection, status, path);
+        ThrowKernelNotAvailable(uid, direction, status, path);
 
-      Target result{ registration, std::nullopt, "Precompute the " + direction + " mapping of '" + node->GetName() + "'" };
+      Target result{ registration, std::nullopt, "Precompute the " + ToJson(direction) + " mapping of '" + node->GetName() + "'" };
 
       if (KernelStatus::Available == status)
         result.m_Available = DescribeRegistration(node, *registration, ResolveRegistrationRelations(*registration, *storage), *server, true);
@@ -3459,14 +3458,14 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     auto task = std::make_shared<mitk::ProgressTask>(description);
     auto job = server->CreateJob(description, task->GetId());
 
-    QThreadPool::globalInstance()->start([server, state, job, task = std::move(task), registration = target.m_Registration, node, storage, direct]() {
+    QThreadPool::globalInstance()->start([server, state, job, task = std::move(task), registration = target.m_Registration, node, storage, direction]() {
       try
       {
         {
           // Generating only reads the kernels, as a mapping does; whoever replaces them has to wait.
           std::shared_lock<std::shared_mutex> lock(registration->GetUseLock());
 
-          if (direct)
+          if (mitk::MappingDirection::Direct == direction)
             registration->PrecomputeDirectMapping();
           else
             registration->PrecomputeInverseMapping();

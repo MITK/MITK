@@ -463,7 +463,7 @@ QmitkMxNLayoutEditorWidget::QmitkMxNLayoutEditorWidget(QWidget* parent)
   connect(m_LayoutSelection, &QmitkMultiWidgetLayoutSelectionWidget::SaveLayout,
           this, &QmitkMxNLayoutEditorWidget::SaveLayout);
 
-  // The reserved group takes the style's icon colour, which the icon theme
+  // The reserved group takes the style's icon color, which the icon theme
   // re-reads only after the style sheet has changed.
   connect(QmitkIconTheme::GetInstance(), &QmitkIconTheme::Changed, this, [this]() { this->ScheduleRebuild(); });
 
@@ -2247,7 +2247,7 @@ QWidget* QmitkMxNLayoutEditorWidget::BuildGlobalCard()
     }
     stripPtr->SetSlots(this->BuildGroupBarcodeSlots(groupId));
     countPtr->setText(tr("%n window(s)", nullptr, static_cast<int>(this->GroupMembers(groupId).size())));
-    // The style's icon colour, so the bar follows a style switch.
+    // The style's icon color, so the bar follows a style switch.
     const QColor hue = m_MultiWidget->GetSyncGroupColor(groupId);
     StyleGroupHeader(headerPtr, namePtr, countPtr, badgePtr, hue);
     const int side = countPtr->fontMetrics().height();

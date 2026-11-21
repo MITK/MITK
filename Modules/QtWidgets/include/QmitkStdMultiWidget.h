@@ -40,7 +40,7 @@ namespace mitk
 * window's normal. After a geometry change the windows show the cut point on their new geometry.
 * Rotations and initializations without fit keep it, except that an initialization of all windows
 * moves its coordinates outside the new geometry to the middle; a fit moves it to the fitted
-* centre, unless the fitted windows already show it.
+* center, unless the fitted windows already show it.
 */
 class MITKQTWIDGETS_EXPORT QmitkStdMultiWidget : public QmitkAbstractMultiWidget
 {
@@ -65,8 +65,8 @@ public:
   *
   * \param geometry       The geometry to be used to initialize / update all
   *                       render window's time and slice navigation controller.
-  * \param resetCamera    If true, the slices are centred and the cameras fitted; the global cut point moves to
-  *                       the centre, the cursor stays (one nobody has set yet starts at the cut point). If false,
+  * \param resetCamera    If true, the slices are centered and the cameras fitted; the global cut point moves to
+  *                       the center, the cursor stays (one nobody has set yet starts at the cut point). If false,
   *                       the slice position (the global cut point), the camera zoom and the selected time step are
   *                       kept; coordinates of the cut point outside the new geometry move to its middle.
   */

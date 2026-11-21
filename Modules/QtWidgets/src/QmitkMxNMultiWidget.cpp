@@ -270,12 +270,12 @@ namespace
     "#E1707A"   // rose
   };
 
-  // The Dark style's icon colour: the reserved group's colour on furniture
+  // The Dark style's icon color: the reserved group's color on furniture
   // that is dark in every style. On furniture that follows the style it takes
-  // that style's icon colour instead (see GetSyncGroupColor).
+  // that style's icon color instead (see GetSyncGroupColor).
   constexpr const char* GLOBAL_GROUP_OVERLAY_COLOR = "#c7c7c7";
 
-  // The Light style's icon colour.
+  // The Light style's icon color.
   constexpr const char* LIGHT_STYLE_ICON_COLOR = "#000000";
 
   constexpr const char* GLOBAL_GROUP_DISPLAY_NAME = "Global";
@@ -298,7 +298,7 @@ namespace
     return std::hypot(lab[0] - other[0], lab[1] - other[1], lab[2] - other[2]) < ReservedBandDistance;
   }
 
-  // The band around the Dark style's icon colour and the Light style's. It
+  // The band around the Dark style's icon color and the Light style's. It
   // does not follow the current style, so that a layout loads the same in
   // either.
   bool IsInReservedColorBand(const QColor& color)
@@ -6865,7 +6865,7 @@ void QmitkMxNMultiWidget::SetSyncGroupColor(const std::string& id, const QColor&
   {
     mitkThrow() << "SetSyncGroupColor: invalid color for group '" << id << "'.";
   }
-  // The live icon colour as well: a custom style sheet can give one
+  // The live icon color as well: a custom style sheet can give one
   // outside the fixed band, and the editor shows the reserved group in it.
   if (IsInReservedColorBand(color) || IsTooCloseTo(color, this->GetSyncGroupColor(QmitkMxNGlobalGroupId)))
   {
@@ -6976,7 +6976,7 @@ std::optional<mitk::Point3D> QmitkMxNMultiWidget::CutPointShownBy(const QString&
   {
     return std::nullopt;
   }
-  // The plane's bounding box is one slice thick, so its centre lies half a slice off the plane.
+  // The plane's bounding box is one slice thick, so its center lies half a slice off the plane.
   return axis->CutPointForSlice(plane->ProjectPointOntoPlane(plane->GetCenter()), controller->GetStepper()->GetPos(),
                                 this->SliceOffsetOf(windowId));
 }
@@ -7259,14 +7259,14 @@ void QmitkMxNMultiWidget::TakeFittedValues(const std::vector<QString>& windowIds
     }
   }
 
-  // The point the fitted cells show: the geometry's centre, moved onto the middle slice of every
+  // The point the fitted cells show: the geometry's center, moved onto the middle slice of every
   // member of the group that slices the fitted geometry, the fitted cells and those fitted to it
   // before. So the value does not depend on how the fits were split into calls (a dynamic layout
-  // fits one window per call). With an even slice count the centre lies between two slices; on
-  // the slice it selects exactly the centred one. Taken from the slice axes, not from the
+  // fits one window per call). With an even slice count the center lies between two slices; on
+  // the slice it selects exactly the centered one. Taken from the slice axes, not from the
   // steppers: a global fit moves the global position before this runs, and showing it again puts
   // the members of other groups back on their old slices. Offsets are not taken out: the group is
-  // centred, its members keep their offsets.
+  // centered, its members keep their offsets.
   const auto fittedCentre = [this](const std::vector<QString>& fittedCells) -> std::optional<mitk::Point3D>
   {
     const auto* fittedController = this->GetRenderWindowWidget(fittedCells.front())->GetSliceNavigationController();
@@ -8147,7 +8147,7 @@ void QmitkMxNMultiWidget::ProjectCameras()
     }
     else if (zoomSet)
     {
-      // About the cell's own centre, within its zoom-out limit.
+      // About the cell's own center, within its zoom-out limit.
       controller->AdjustCameraToPlane();
     }
     if (camera->GetParallelScale() != scaleBefore || controller->GetCameraPositionOnPlane() != positionBefore)

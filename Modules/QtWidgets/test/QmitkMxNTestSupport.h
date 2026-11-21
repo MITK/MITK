@@ -49,7 +49,7 @@ namespace QmitkMxNTest
 {
   /**
    * Applies an application style sheet as the Workbench's style manager does, so the icon
-   * theme reads its colours from it, and restores the unstyled application on destruction.
+   * theme reads its colors from it, and restores the unstyled application on destruction.
    */
   struct ScopedStyleSheet
   {
@@ -69,7 +69,7 @@ namespace QmitkMxNTest
     ScopedStyleSheet& operator=(const ScopedStyleSheet&) = delete;
   };
 
-  /** A style sheet that declares only the icon colour, as the Workbench style sheets do. */
+  /** A style sheet that declares only the icon color, as the Workbench style sheets do. */
   inline QString IconColorStyleSheet(const QString& color)
   {
     return QStringLiteral("/*\n  iconColor = %1\n*/\n").arg(color);
@@ -117,7 +117,7 @@ namespace QmitkMxNTest
   }
 
   /**
-   * Put the application's global position, cut point and cursor, at the centre of 'geometry'.
+   * Put the application's global position, cut point and cursor, at the center of 'geometry'.
    *
    * New cells show the global position, which lives as long as the rendering manager, i.e. for
    * every test of a process; a suite whose cells must show its own data sets it first.

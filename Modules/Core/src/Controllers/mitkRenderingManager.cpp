@@ -813,9 +813,9 @@ namespace mitk
       return;
     }
 
-    // The cut point is the point the centred windows show: the geometry's centre, moved onto
-    // each centred plane. With an even slice count the centre lies between two slices; the
-    // snap makes a slice selection by this point pick exactly the centred slice.
+    // The cut point is the point the centered windows show: the geometry's center, moved onto
+    // each centered plane. With an even slice count the center lies between two slices; the
+    // snap makes a slice selection by this point pick exactly the centered slice.
     Point3D cutPoint = geometry->GetCenter();
 
     auto snapToPlane = [&cutPoint](SliceNavigationController* controller) {
@@ -835,7 +835,7 @@ namespace mitk
     }
     else
     {
-      // No 2D window shows it: snap as default axial, sagittal and coronal windows would centre,
+      // No 2D window shows it: snap as default axial, sagittal and coronal windows would center,
       // so that an editor opened later shows the same slices. A throwaway controller creates
       // their planes exactly as a window's controller does.
       for (const auto viewDirection : { AnatomicalPlane::Axial, AnatomicalPlane::Sagittal, AnatomicalPlane::Coronal })

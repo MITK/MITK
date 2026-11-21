@@ -90,7 +90,7 @@
 			as is. The window you pan or zoom in moves as a single window would and stops at the
 			edge of its own panning range; the group stops with it.
 		<li> <b>Zoom shares how much a window shows.</b> Every member shows the group's extent,
-			scaled by its zoom offset, about its own centre, not a shared anatomical centre.
+			scaled by its zoom offset, about its own center, not a shared anatomical center.
 			Zooming at the pointer also moves the window you zoom in; only its pan group follows
 			that move.
 		<li> <b>Slice shares a point.</b> A slice group holds a point in the patient, and each

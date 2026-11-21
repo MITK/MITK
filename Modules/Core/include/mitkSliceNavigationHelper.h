@@ -219,7 +219,7 @@ namespace mitk
     *        axes) moved to the geometry's middle; coordinates inside stay.
     *
     * Inside and middle follow BaseGeometry::IsInside and BaseGeometry::GetCenter, so for an image
-    * geometry a coordinate is inside within half a voxel of the outer voxel centres. A point
+    * geometry a coordinate is inside within half a voxel of the outer voxel centers. A point
     * that is inside on all axes is returned unchanged.
     *
     * Meant for a position a new view geometry no longer contains, e.g. after the data under it

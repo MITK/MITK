@@ -783,7 +783,7 @@ public:
     for (const auto* icon : { "#000000", "#c7c7c7", "#123456" })
     {
       const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QString::fromLatin1(icon)));
-      CPPUNIT_ASSERT_MESSAGE(std::string("The reserved group takes the style's icon colour ") + icon,
+      CPPUNIT_ASSERT_MESSAGE(std::string("The reserved group takes the style's icon color ") + icon,
                              QColor(icon) == widget.GetSyncGroupColor(QmitkMxNGlobalGroupId));
     }
   }
@@ -800,7 +800,7 @@ public:
   void GetSyncGroupColor_GlobalFollowsTheStyleSheet()
   {
     // The reserved band and the dark furniture carry a copy of the Dark style's
-    // icon colour, since this module cannot read the plugin's sheet; a change of
+    // icon color, since this module cannot read the plugin's sheet; a change of
     // the sheet must not leave them behind.
     const QmitkMxNTest::ScopedStyleSheet style(WorkbenchStyleSheet(MITK_DARKSTYLE_QSS_PATH));
 
@@ -809,7 +809,7 @@ public:
     widget.InitializeMultiWidget();
     const auto icon = widget.GetSyncGroupColor(QmitkMxNGlobalGroupId);
     const auto axisSlots = widget.BuildBarcodeSlots(FirstWindow(widget));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The Dark style's icon colour is the one the strips give the reserved group",
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The Dark style's icon color is the one the strips give the reserved group",
                                  axisSlots[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time)].color.name().toStdString(),
                                  icon.name().toStdString());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("... and the arrange frames",
@@ -822,7 +822,7 @@ public:
 
   void GetSyncGroupColor_LightStyleTakesBlackIcons()
   {
-    // The band anchors the Light style on black: its icon colour must stay there.
+    // The band anchors the Light style on black: its icon color must stay there.
     const QmitkMxNTest::ScopedStyleSheet style(WorkbenchStyleSheet(MITK_LIGHTSTYLE_QSS_PATH));
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
@@ -918,7 +918,7 @@ public:
   void BuildBarcodeSlots_GlobalUsesTheOverlayColorInEveryStyle()
   {
     // The strip and the plates are dark in every style, so they keep the gray
-    // while the style's own icon colour is black.
+    // while the style's own icon color is black.
     const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QStringLiteral("#000000")));
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
@@ -939,7 +939,7 @@ public:
     for (const auto axis : { QmitkMxNSyncAxis::Slice, QmitkMxNSyncAxis::Crosshair })
     {
       CPPUNIT_ASSERT_EQUAL_MESSAGE(std::string("A '") + QmitkMxNSyncAxisToLinkKey(axis)
-                                     + "' slot on the global group takes the same colour as Time",
+                                     + "' slot on the global group takes the same color as Time",
                                    std::string("#c7c7c7"),
                                    axisSlots[QmitkMxNSyncAxisToSlot(axis)].color.name().toStdString());
     }

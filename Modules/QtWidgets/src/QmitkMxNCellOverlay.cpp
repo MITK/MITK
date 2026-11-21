@@ -2273,7 +2273,7 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
   // One line, elided into the width the grid dictates: measuring text into the
   // plate would resize it as the pointed-at axis or the window changes. While
   // arranging it stays clear of the buttons, symmetrically so it remains
-  // centred over the grid.
+  // centered over the grid.
   painter.setOpacity(m_PeekProgress);
   const QFont lineFont = PeekLineFont(this->font());
   painter.setFont(lineFont);

@@ -99,7 +99,7 @@ public:
     return sliced->GetPlaneGeometry(static_cast<int>(stepperPosition));
   }
 
-  /** A point on the plane at 'stepperPosition', away from the plane's centre. */
+  /** A point on the plane at 'stepperPosition', away from the plane's center. */
   mitk::Point3D PointOn(unsigned int stepperPosition) const
   {
     const auto* plane = this->Plane(stepperPosition);

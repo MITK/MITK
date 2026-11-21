@@ -3354,7 +3354,7 @@ public:
 
   void GlobalCard_FollowsAStyleSwitch()
   {
-    // The reserved group takes the style's icon colour, so a switch between
+    // The reserved group takes the style's icon color, so a switch between
     // the Dark and the Light style recolours its card and its matrix chips.
     this->RaiseAdvancedFace();
     const QColor icon(QStringLiteral("#123456"));
@@ -3366,7 +3366,7 @@ public:
     {
       barRecoloured = barRecoloured || frame->styleSheet().contains(icon.name());
     }
-    CPPUNIT_ASSERT_MESSAGE("The card's bar takes the new icon colour", barRecoloured);
+    CPPUNIT_ASSERT_MESSAGE("The card's bar takes the new icon color", barRecoloured);
 
     // The chip's fill, right of its label.
     const QImage chip = PaintChip(0, QmitkMxNSyncAxis::Time);

@@ -1377,7 +1377,7 @@ public:
       const int slotCount = static_cast<int>(axisSlots.size());
       const bool glyphs = QmitkMxNSyncBarcodeWidget::ComputeLayout(size.width(), size.height(), slotCount).mode
                           == QmitkMxNSyncBarcodeWidget::BarcodeLayout::Mode::Glyphs;
-      const std::string mode = glyphs ? " (glyphs)" : " (colour slots)";
+      const std::string mode = glyphs ? " (glyphs)" : " (color slots)";
       const QImage plain = PaintStrip(size, axisSlots, false, -1);
       axisSlots[shifted].hasOffset = true;
       const QImage marked = PaintStrip(size, axisSlots, false, -1);

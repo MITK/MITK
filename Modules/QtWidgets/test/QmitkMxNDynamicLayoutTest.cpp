@@ -1054,8 +1054,8 @@ public:
       CPPUNIT_ASSERT_EQUAL_MESSAGE("The slices" + where, image->GetDimension(normal),
                                    renderer->GetSliceNavigationController()->GetStepper()->GetSteps());
 
-      // A fit puts the dataset's slice group on the centred slice of every window it fits: the
-      // group's cut point lies on all their centred planes, whichever window was fitted last.
+      // A fit puts the dataset's slice group on the centered slice of every window it fits: the
+      // group's cut point lies on all their centered planes, whichever window was fitted last.
       const auto link = m_Editor->GetSyncLink(descriptor.id, QmitkMxNSyncDimension::Slice);
       CPPUNIT_ASSERT_MESSAGE("Fixture: the dataset's windows share a slice group" + where,
                              link.has_value() && descriptor.selectionGroup.toStdString() == link->group);
@@ -1065,7 +1065,7 @@ public:
       const auto steps = controller->GetStepper()->GetSteps();
       const double distance =
         sliced->GetPlaneGeometry(static_cast<int>(steps / 2))->DistanceFromPlane(m_Editor->GetCutPoint(descriptor.id));
-      CPPUNIT_ASSERT_MESSAGE("The group's cut point lies on the centred plane" + where + ", "
+      CPPUNIT_ASSERT_MESSAGE("The group's cut point lies on the centered plane" + where + ", "
                                + std::to_string(distance) + " mm off",
                              distance < 1e-6);
 

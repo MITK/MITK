@@ -365,7 +365,7 @@ public:
 
     const auto moved = mitk::SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(geometry, point);
 
-    // Voxel centres along x run from 10 to 19, so the middle is 14.5.
+    // Voxel centers along x run from 10 to 19, so the middle is 14.5.
     AssertPointsEqual(MakePoint(14.5, 25.0, 33.0), moved);
   }
 

@@ -123,7 +123,7 @@ struct MITK_GUI_COMMON_PLUGIN IRenderWindowPart {
     *
    * @param geometry      The geometry to be used to initialize / update a
     *                     render window's time and slice navigation controller.
-   * @param resetCamera   If true, the views are fitted to the geometry: the slice position moves to its centre
+   * @param resetCamera   If true, the views are fitted to the geometry: the slice position moves to its center
    *                      and the cameras show all of it. If false, the slice position, zoom and pan are kept
    *                      and shown on the new geometry. The cursor (the selected position) is kept either way
    *                      once it was set; an initialization may start one nobody has set yet at the slice position.

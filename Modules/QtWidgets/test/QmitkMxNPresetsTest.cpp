@@ -118,7 +118,7 @@ public:
     imageNode->SetData(mitk::ImageGenerator::GenerateGradientImage<short>(32, 32, 32, 1.0f, 1.0f, 1.0f));
     imageNode->SetIntProperty("layer", 0);
     m_DataStorage->Add(imageNode);
-    // The presets' windows show the global position; at the image's centre the
+    // The presets' windows show the global position; at the image's center the
     // lightbox's slices around it stay clear of both ends of the stack.
     QmitkMxNTest::SetGlobalPositionInto(imageNode->GetData()->GetGeometry());
 

@@ -761,7 +761,7 @@ public:
     framed.sort();
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Pointing at Time frames every window", Ids({ 0, 1, 2, 3 }),
                                  framed.join(QLatin1Char(',')).toStdString());
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("in the reserved group's colour on the dark furniture", std::string("#c7c7c7"),
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("in the reserved group's color on the dark furniture", std::string("#c7c7c7"),
                                  this->Arrange()->GetHighlightHue().name().toStdString());
     emit matrix->entered(matrix->model()->index(0, timeColumn));
     CPPUNIT_ASSERT_EQUAL(std::string("0:Time"), this->NamingPlates());
@@ -838,7 +838,7 @@ public:
   {
     // The partner frames lie over the windows' borders and render areas, which
     // are dark in every style, so Time keeps the gray the strips and the plates
-    // give it while the style's icon colour is black.
+    // give it while the style's icon color is black.
     this->ShowArranging();
     const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QStringLiteral("#000000")));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The style's own colour for the reserved group must differ for the test to mean anything",

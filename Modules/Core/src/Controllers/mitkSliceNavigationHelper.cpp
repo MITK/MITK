@@ -313,7 +313,7 @@ mitk::Point3D mitk::SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(const 
   Point3D index;
   geometry->WorldToIndex(point, index);
 
-  // An image geometry's bounds run from voxel corners, its voxel centres sit at whole indices:
+  // An image geometry's bounds run from voxel corners, its voxel centers sit at whole indices:
   // the same half-voxel shift BaseGeometry::IsIndexInside and GetCenter apply.
   const bool imageGeometry = geometry->GetImageGeometry();
   const ScalarType shift = imageGeometry ? 0.5 : 0.0;

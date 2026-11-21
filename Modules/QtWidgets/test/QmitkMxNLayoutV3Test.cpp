@@ -727,7 +727,7 @@ public:
 
   void GroupCosmetics_ColorInReservedBandIgnored()
   {
-    // Near the reserved group's gray and near black, the colour the reserved
+    // Near the reserved group's gray and near black, the color the reserved
     // group takes in the Light style.
     for (const auto* color : { "#C7C7C7", "#e8e8e8", "#a0a0a0", "#000000", "#202020" })
     {

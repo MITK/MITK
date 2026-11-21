@@ -48,7 +48,7 @@ namespace mitk
   struct ViewGeometryChange
   {
     const vtkRenderWindow* renderWindow;
-    bool fitted; /**< slices centred and camera fitted (resetCamera with a valid geometry) */
+    bool fitted; /**< slices centered and camera fitted (resetCamera with a valid geometry) */
   };
 
   /**
@@ -415,7 +415,7 @@ namespace mitk
      * \brief The application's global position (cut point and cursor).
      *
      * Initializations of all 2D windows set its cut point (see InitializeViews()): a fit moves it
-     * to the point the centred windows show, a re-initialization without fit moves only the
+     * to the point the centered windows show, a re-initialization without fit moves only the
      * coordinates the new geometry no longer contains to the geometry's middle
      * (SliceNavigationHelper::MoveOutsideCoordinatesToMiddle). The cursor is kept, except while
      * the position was never set (GlobalPosition::IsSet()): it then starts at the cut point.
@@ -685,7 +685,7 @@ namespace mitk
 
     /** Records the global cut point after an initialization of all 2D windows, to be set when the
      * outermost view geometry change ends. 'fittedTwoDWindows' are the 2D windows the
-     * initialization centred; they are empty without a fit. */
+     * initialization centered; they are empty without a fit. */
     void UpdatePendingGlobalCutPoint(bool fitted, const std::vector<BaseRenderer*>& fittedTwoDWindows);
 
     unsigned int m_ViewGeometryChangeDepth;
@@ -825,7 +825,7 @@ namespace mitk
     ViewGeometryChangeScope(const ViewGeometryChangeScope&) = delete;
     ViewGeometryChangeScope& operator=(const ViewGeometryChangeScope&) = delete;
 
-    /** \brief Records a window whose geometry this change set; 'fitted' if its slices were centred
+    /** \brief Records a window whose geometry this change set; 'fitted' if its slices were centered
      *         and its camera fitted. */
     void AddWindow(const vtkRenderWindow* renderWindow, bool fitted);
 

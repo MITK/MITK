@@ -636,7 +636,7 @@ void mitk::DisplayActionEventBroadcast::Rotate(StateMachineAction* /*stateMachin
   RotationOperation rotationOperation(OpROTATE, m_CenterOfRotation, axisOfRotation, angle);
 
   // The rotation moves the steppers in mid-operation (the sliced geometry selects the slice
-  // through the centre); the scope marks that as a geometry change, not a slice gesture.
+  // through the center); the scope marks that as a geometry change, not a slice gesture.
   ViewGeometryChangeScope viewGeometryChange;
 
   // iterate the OTHER slice navigation controllers

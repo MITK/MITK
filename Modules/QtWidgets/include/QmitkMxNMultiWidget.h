@@ -228,7 +228,7 @@ public:
   *
   * \param geometry       The geometry to be used to initialize / update the
   *                       time and slice navigation controllers of the initialized cells.
-  * \param resetCamera    If true, the cells are fitted: their slice groups move to the centre,
+  * \param resetCamera    If true, the cells are fitted: their slice groups move to the center,
   *                       their cameras are fitted, the cursor stays (one nobody has set yet starts
   *                       at the cut point). If false, the slice position
   *                       (the cut points of the cells' slice groups), the camera zoom and the
@@ -374,7 +374,7 @@ public:
 
   /**
    * \brief "Fit views to all data" for the cell that asked (the sender): fits it to the data.
-   *        Its slice group moves to the fitted centre, the cursor stays (one nobody has set yet
+   *        Its slice group moves to the fitted center, the cursor stays (one nobody has set yet
    *        starts at the cut point).
    */
   void ResetCrosshair() override;
@@ -828,21 +828,21 @@ public:
   *   palette entries.
   *
   *   The reserved group QmitkMxNGlobalGroupId takes no palette entry: its
-  *   colour is the icon colour of the current Workbench style
+  *   color is the icon color of the current Workbench style
   *   (QmitkIconTheme::GetColor). Surfaces that are dark in every style draw
-  *   it in the Dark style's icon colour instead; see GetSyncGroupOverlayColor.
+  *   it in the Dark style's icon color instead; see GetSyncGroupOverlayColor.
   *
   * \throws mitk::Exception on a group that was never registered.
   */
   QColor GetSyncGroupColor(const std::string& group) const;
 
   /**
-  * \brief The colour of 'group' on the furniture over the render windows: the
+  * \brief The color of 'group' on the furniture over the render windows: the
   *        barcodes of the utility strips, the sync peek plates and the
   *        arrange-mode frames.
   *
   *   That furniture is dark in every style, so the reserved group
-  *   QmitkMxNGlobalGroupId takes the Dark style's icon colour, the gray
+  *   QmitkMxNGlobalGroupId takes the Dark style's icon color, the gray
   *   \#c7c7c7, there. Every other group takes GetSyncGroupColor.
   *
   * \throws mitk::Exception on a group that was never registered.
@@ -859,9 +859,9 @@ public:
   *   is a group-perspective concern, not a cell's. Every cell always carries a
   *   selection group (the default group), and a fresh cell also links Windowing
   *   and LUT to the default group, so a cell at rest paints three slots in its
-  *   hue (Windowing, LUT, selection) and Slice and Crosshair in the colour of
+  *   hue (Windowing, LUT, selection) and Slice and Crosshair in the color of
   *   the reserved group 'global', not gaps. Time is always that group. Slots
-  *   take GetSyncGroupOverlayColor, the colours on furniture that is dark in
+  *   take GetSyncGroupOverlayColor, the colors on furniture that is dark in
   *   every style. Shared by the per-cell utility-strip barcode and the
   *   sync peek plates so both surfaces tell the same story. For an unknown cell
   *   every slot but Time is a gap.
@@ -1411,7 +1411,7 @@ public:
   *   The reserved group QmitkMxNGlobalGroupId always exists and takes no
   *   `groups` entry, also in strict mode; a link may target it only on an
   *   axis QmitkMxNSyncAxisAcceptsGlobal accepts (time, slice, crosshair) and
-  *   is stored under the canonical id in any spelling. A group colour or display name that the
+  *   is stored under the canonical id in any spelling. A group color or display name that the
   *   reserved group keeps to itself is ignored with a warning, like a
   *   malformed one.
   *
@@ -2268,13 +2268,13 @@ private:
   /** \brief The effect of an initialization this editor runs on its own cells. */
   enum class InitEffect
   {
-    Fit,       /**< the cells' slice groups take the fitted centre */
+    Fit,       /**< the cells' slice groups take the fitted center */
     KeepValues /**< the cells get a new geometry; every value stays and is shown on it */
   };
 
   /**
   * \brief Initialize the cells 'windowIds' to 'geometry' with a camera fit, and give their
-  *        slice groups the fitted centre (see TakeFittedValues).
+  *        slice groups the fitted center (see TakeFittedValues).
   */
   void InitializeCells(const std::vector<QString>& windowIds, const mitk::TimeGeometry* geometry);
 
@@ -2332,7 +2332,7 @@ private:
    *         so that later changes of those members are measured against them. */
   void EnsureNavigationValues();
 
-  /** \brief The cut point the slice the cell shows stands for: the centre of its current plane,
+  /** \brief The cut point the slice the cell shows stands for: the center of its current plane,
    *         moved back by its offset; empty for a cell without slices. */
   std::optional<mitk::Point3D> CutPointShownBy(const QString& windowId) const;
 
@@ -2348,7 +2348,7 @@ private:
 
   /**
   * \brief The cells 'windowIds' were fitted: their slice groups take the point the fitted
-  *        cells show (the geometry's centre, on the centred slice of every member that slices
+  *        cells show (the geometry's center, on the centered slice of every member that slices
   *        that geometry). A 'global' group is written only when the fitted cells do not show the
   *        global cut point already.
   */
@@ -2411,7 +2411,7 @@ private:
   *        value of its zoom group is divided by the event's factor (StepZoomValue); the pan
   *        that keeps the point under the pointer where it is in the sender steps the
   *        sender's pan group only (StepPanValue), while the other members of the zoom
-  *        group zoom about their own centre. Both values are shown together, once.
+  *        group zoom about their own center. Both values are shown together, once.
   */
   void OnZoomGesture(const itk::EventObject& event);
 
@@ -2426,7 +2426,7 @@ private:
   //
   // A zoom group holds a visible half-height in mm, a pan group a camera
   // position on the plane (2D plane coordinates). Every member shows the
-  // half-height divided by its zoom factor, about its own centre, and a 2D
+  // half-height divided by its zoom factor, about its own center, and a 2D
   // member the position plus its pan offset; a member that cannot (a 2D
   // zoom-out limit, the panning range) shows the nearest view it can, and the
   // group keeps its value. A gesture changes a value by the gesture's own step

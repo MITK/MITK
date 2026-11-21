@@ -986,7 +986,7 @@ public:
     CPPUNIT_ASSERT_MESSAGE("A named group's cursor is kept bit-exactly", m_OtherInside == this->Cursor(1));
     for (const std::size_t index : { std::size_t(0), std::size_t(1) })
     {
-      CPPUNIT_ASSERT_EQUAL_MESSAGE("Window " + std::to_string(index) + " is centred",
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Window " + std::to_string(index) + " is centered",
                                    this->Stepper(index)->GetSteps() / 2, this->Stepper(index)->GetPos());
     }
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The offset stays", this->Shown(1) + 2, this->Shown(2));
@@ -1004,7 +1004,7 @@ public:
     mitk::RenderingManager::GetInstance()->InitializeView(this->Window(1), m_Image->GetTimeGeometry());
     this->Invariant();
 
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The fitted window's group is centred", this->Stepper(1)->GetSteps() / 2,
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The fitted window's group is centered", this->Stepper(1)->GetSteps() / 2,
                                  this->Stepper(1)->GetPos());
     AssertSamePoint("Another group stays", other, this->CutPoint(2));
     CPPUNIT_ASSERT_EQUAL(2u, this->Shown(2));
@@ -1020,13 +1020,13 @@ public:
     {
       this->Link(i, QmitkMxNSyncDimension::Slice, "n");
     }
-    // Every member slices the image's own geometry. Its centre lies between two slices of the
+    // Every member slices the image's own geometry. Its center lies between two slices of the
     // sagittal and coronal stacks (16 slices each, spacing 1 and 2).
     mitk::RenderingManager::GetInstance()->InitializeViews(m_Image->GetTimeGeometry(),
                                                            mitk::RenderingManager::REQUEST_UPDATE_ALL, true);
     for (const std::size_t index : { std::size_t(1), std::size_t(2) })
     {
-      CPPUNIT_ASSERT_MESSAGE("Fixture: the centre lies off the centred slice of window " + std::to_string(index),
+      CPPUNIT_ASSERT_MESSAGE("Fixture: the center lies off the centered slice of window " + std::to_string(index),
                              this->DistanceFromSlice(index, this->Stepper(index)->GetSteps() / 2,
                                                      m_Image->GetGeometry()->GetCenter()) > 0.25);
     }
@@ -1039,7 +1039,7 @@ public:
     for (std::size_t i = 0; i < 3; ++i)
     {
       const unsigned int centred = this->Stepper(i)->GetSteps() / 2;
-      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The fitted value lies on the centred slice of window " + std::to_string(i),
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The fitted value lies on the centered slice of window " + std::to_string(i),
                                            0.0, this->DistanceFromSlice(i, centred, cutPoint), 1e-6);
     }
   }
@@ -1049,7 +1049,7 @@ public:
     QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
     this->Link(1, QmitkMxNSyncDimension::Slice, "n");
     m_Editor->SetShownSlice(Id(1), 2);
-    CPPUNIT_ASSERT_MESSAGE("Fixture: the group is off the centre",
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the group is off the center",
                            this->Stepper(1)->GetSteps() / 2 != this->Stepper(1)->GetPos());
     m_Editor->SetActiveRenderWindowWidget(m_Editor->GetRenderWindowWidget(Id(1)));
 
@@ -1073,7 +1073,7 @@ public:
                                                            mitk::RenderingManager::REQUEST_UPDATE_ALL, true);
     this->Invariant();
 
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The fit of every window centres the group of the window the failed fit touched",
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The fit of every window centers the group of the window the failed fit touched",
                                  this->Stepper(1)->GetSteps() / 2, this->Stepper(1)->GetPos());
   }
 
@@ -1535,7 +1535,7 @@ public:
     CPPUNIT_ASSERT_MESSAGE("Fixture: the zoom panned the sender", (senderPosition - this->Position(0)).GetNorm() > 1e-3);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The zoom group shows the sender's zoom, with its factor",
                                          this->Scale(0) / 2.0, this->Scale(1), 1e-9);
-    CPPUNIT_ASSERT_MESSAGE("A member outside the sender's pan group zooms about its own centre",
+    CPPUNIT_ASSERT_MESSAGE("A member outside the sender's pan group zooms about its own center",
                            (otherPosition - this->Position(1)).GetNorm() < 1e-6);
     CPPUNIT_ASSERT_MESSAGE("The sender's pan group takes the pan the zoom caused",
                            (this->Position(0) - this->Position(2)).GetNorm() < 1e-6);

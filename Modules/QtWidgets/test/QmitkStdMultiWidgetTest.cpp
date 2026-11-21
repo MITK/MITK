@@ -77,7 +77,7 @@ namespace
  * The StdMultiWidget as one member of the application's global position: it
  * follows the global cut point, writes it on a click, a scroll or any other
  * slice change of its windows, keeps it on rotations and re-initializations
- * without fit, and takes the fitted centre on a fit.
+ * without fit, and takes the fitted center on a fit.
  */
 class QmitkStdMultiWidgetTestSuite : public mitk::TestFixture
 {
@@ -186,7 +186,7 @@ public:
     m_Widget->GetInteractionEventHandler()->InvokeEvent(mitk::DisplaySetCrosshairEvent(interactionEvent, point));
   }
 
-  /** A point inside the image, off the centre on every axis. */
+  /** A point inside the image, off the center on every axis. */
   mitk::Point3D InsidePoint() const
   {
     mitk::Point3D point;
@@ -335,7 +335,7 @@ public:
 
   void Rotation_MovesNoCutPoint()
   {
-    // Off the slice centres, as after a click.
+    // Off the slice centers, as after a click.
     auto cutPoint = this->InsidePoint();
     cutPoint[0] += 0.3;
     cutPoint[1] += 0.7;

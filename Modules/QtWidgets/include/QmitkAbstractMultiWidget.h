@@ -291,7 +291,7 @@ public:
   * \param[in] geometry      The geometry to be used to initialize / update the
   *                           render window's time and slice navigation controller.
   * \param[in] resetCamera   If true, the views are fitted to the geometry: the slice position moves to its
-  *                           centre and the cameras show all of it. If false, the slice position, zoom and pan
+  *                           center and the cameras show all of it. If false, the slice position, zoom and pan
   *                           are kept and shown on the new geometry. The cursor is kept either way once it
   *                           was set; an initialization may start one nobody has set yet at the slice position.
   */
@@ -355,7 +355,7 @@ public:
   virtual void SetCrosshairGap(unsigned int gapSize) = 0;
 
   /** \brief Fits the views to all data ("Fit views to all data"): the slice position moves to the
-   *         centre of the data and the cameras show all of it; the cursor stays where it is, and one
+   *         center of the data and the cameras show all of it; the cursor stays where it is, and one
    *         nobody has set yet starts at the slice position. */
   virtual void ResetCrosshair() = 0;
 

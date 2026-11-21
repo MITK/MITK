@@ -344,7 +344,7 @@ public:
     CPPUNIT_ASSERT(std::all_of(recorded.cbegin(), recorded.cend(), [](bool inside) { return inside; }));
     CPPUNIT_ASSERT(!mitk::RenderingManager::GetInstance()->IsChangingViewGeometry());
 
-    // The centring after the controllers' update happened, and inside the scope.
+    // The centering after the controllers' update happened, and inside the scope.
     for (const auto& window : m_Windows)
     {
       const auto* stepper = Controller(window)->GetStepper();

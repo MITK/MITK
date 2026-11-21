@@ -110,6 +110,9 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(FailedOwnFit_TheNextGlobalFitCentresTheGroups);
   MITK_TEST(OrientationFlip_KeepsTheGroupAndItsOtherMembers);
   MITK_TEST(OrientationFlip_FirstInitializedComponentMember_KeepsTheGroupsValue);
+  MITK_TEST(OrientationFlip_LoneCell_ShowsTheFittedPan);
+  MITK_TEST(OrientationFlip_WholePanGroup_ReseedsFromTheFit);
+  MITK_TEST(OrientationFlip_PartOfAMixedPanGroup_KeepsTheGroupValue);
   MITK_TEST(RenderModeRoundTrip_KeepsTheGroupAndItsOtherMembers);
   MITK_TEST(ReinitWithoutFit_KeepsCutPointsAndCursors);
   MITK_TEST(NamedGroupOutsideTheNewGeometry_MovesOutsideCoordinatesToTheMiddle);
@@ -426,6 +429,20 @@ public:
     renderWindow->GetRenderer()->PrepareRender();
     mitk::RenderingManager::GetInstance()->InitializeView(renderWindow->GetVtkRenderWindow(),
                                                           m_Image->GetTimeGeometry());
+  }
+
+  /** A standard plane other than the one cell 'index' shows. */
+  mitk::AnatomicalPlane OtherPlaneThan(std::size_t index) const
+  {
+    const auto current = this->Renderer(index)->GetSliceNavigationController()->GetDefaultViewDirection();
+    return mitk::AnatomicalPlane::Axial == current ? mitk::AnatomicalPlane::Coronal : mitk::AnatomicalPlane::Axial;
+  }
+
+  /** Where mitk::CameraController::Fit puts the camera of cell 'index' on the plane it shows. */
+  mitk::Point2D FittedCenter(std::size_t index) const
+  {
+    const auto* plane = this->Renderer(index)->GetCurrentWorldPlaneGeometry();
+    return MakePlanePoint(0.5 * plane->GetExtentInMM(0), 0.5 * plane->GetExtentInMM(1));
   }
 
   /** Core's own zoom-out leaves cell 'index' as it is, which it does at the zoom-out limit only. */
@@ -1099,6 +1116,68 @@ public:
     CPPUNIT_ASSERT_MESSAGE("Fixture: the flip initialized cell 1", m_Editor->GetSliceProjection(Id(1)).has_value());
     AssertSamePoint("A flip changes no value", m_Inside, this->CutPoint(0));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The member initialized first shows it", this->Through(1, m_Inside), this->Shown(1));
+  }
+
+  void OrientationFlip_LoneCell_ShowsTheFittedPan()
+  {
+    this->ShowTwoD(0);
+    // Zoomed in, so the panning range does not clamp the position to the center.
+    const double zoomed = 0.25 * this->Scale(0);
+    this->SetCamera(0, zoomed, MakePlanePoint(5.0, 6.0));
+
+    this->Direction(0, this->OtherPlaneThan(0));
+    this->Invariant();
+
+    const auto center = this->FittedCenter(0);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the new plane's center is not the old pan value",
+                           (center - MakePlanePoint(5.0, 6.0)).GetNorm() > 1.0);
+    CPPUNIT_ASSERT_MESSAGE("A pan value of the old plane is not shown on the new one",
+                           (center - this->Position(0)).GetNorm() < 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("A flip keeps the zoom", zoomed, this->Scale(0), 1e-9);
+  }
+
+  void OrientationFlip_WholePanGroup_ReseedsFromTheFit()
+  {
+    this->ShowTwoD(0);
+    this->ShowTwoD(1);
+    for (const std::size_t index : { 0, 1 })
+    {
+      this->Link(index, QmitkMxNSyncDimension::Pan, "p");
+      this->Link(index, QmitkMxNSyncDimension::Zoom, "z");
+      this->Link(index, QmitkMxNSyncDimension::Orientation, "o");
+    }
+    this->SetCamera(0, 0.25 * this->Scale(0), MakePlanePoint(5.0, 6.0));
+
+    this->Direction(0, this->OtherPlaneThan(0));
+    this->Invariant();
+
+    for (const std::size_t index : { 0, 1 })
+    {
+      const auto center = this->FittedCenter(index);
+      CPPUNIT_ASSERT_MESSAGE("Fixture: the new plane's center is not the old pan value",
+                             (center - MakePlanePoint(5.0, 6.0)).GetNorm() > 1.0);
+      CPPUNIT_ASSERT_MESSAGE("Window " + std::to_string(index) + " shows the new plane's fitted center",
+                             (center - this->Position(index)).GetNorm() < 1e-6);
+    }
+  }
+
+  void OrientationFlip_PartOfAMixedPanGroup_KeepsTheGroupValue()
+  {
+    this->ShowTwoD(0);
+    this->ShowTwoD(1);
+    for (const std::size_t index : { 0, 1 })
+    {
+      this->Link(index, QmitkMxNSyncDimension::Pan, "p");
+      this->Link(index, QmitkMxNSyncDimension::Zoom, "z");
+    }
+    this->SetCamera(0, 0.25 * this->Scale(0), MakePlanePoint(5.0, 6.0));
+    const auto position = this->Position(0);
+
+    this->Direction(1, this->OtherPlaneThan(1));
+    this->Invariant();
+
+    CPPUNIT_ASSERT_MESSAGE("A member that keeps its plane keeps the group's pan",
+                           (position - this->Position(0)).GetNorm() < 1e-6);
   }
 
   void RenderModeRoundTrip_KeepsTheGroupAndItsOtherMembers()

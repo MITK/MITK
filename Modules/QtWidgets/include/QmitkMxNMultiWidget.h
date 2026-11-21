@@ -2410,10 +2410,19 @@ private:
   // (see OnThreeDCameraStep). Zoom and pan have no 'global' group; a cell
   // without a link is a group of one.
 
+  /** \brief A pan value: a camera position in the coordinates of the plane it was taken on.
+   *         It means nothing on another plane, so it is dropped once no 2D member of its group
+   *         shows that plane (see EnsureCameraValues). */
+  struct PanValue
+  {
+    mitk::Point2D position;
+    mitk::AnatomicalPlane plane = mitk::AnatomicalPlane::Original;
+  };
+
   std::map<std::string, double> m_GroupHalfHeights;
-  std::map<std::string, mitk::Point2D> m_GroupCameraPositions;
+  std::map<std::string, PanValue> m_GroupCameraPositions;
   std::map<QString, double> m_CellHalfHeights;
-  std::map<QString, mitk::Point2D> m_CellCameraPositions;
+  std::map<QString, PanValue> m_CellCameraPositions;
 
   /** \brief A re-projection of the cameras after a resize is queued. */
   bool m_CameraProjectionQueued = false;
@@ -2443,16 +2452,24 @@ private:
 
   /** \brief The value of the pan group of 'windowId', as HalfHeightOf; empty for a group
    *         without a 2D member with a camera. */
+  std::optional<PanValue> PanValueOf(const QString& windowId) const;
+
+  /** \brief The position of PanValueOf. */
   std::optional<mitk::Point2D> CameraPositionOf(const QString& windowId) const;
 
-  /** \brief Store the values zoom and pan groups take from their seed members. */
+  /** \brief The plane a 2D cell shows, which its camera position is measured on. */
+  mitk::AnatomicalPlane PanPlaneOf(const QString& windowId) const;
+
+  /** \brief Drop the pan values whose plane no 2D member of their group shows any more (a
+   *         flip, a return to 2D on another plane), then store the values zoom and pan groups
+   *         take from their seed members. */
   void EnsureCameraValues();
 
   /** \brief Give the zoom group of 'windowId' the value 'halfHeight' and its pan group the
-   *         value 'position' (either may be empty), its own values for a group of one;
+   *         value 'panValue' (either may be empty), its own values for a group of one;
    *         shows nothing. */
   void StoreCameraValues(const QString& windowId, const std::optional<double>& halfHeight,
-                         const std::optional<mitk::Point2D>& position);
+                         const std::optional<PanValue>& panValue);
 
   /**
   * \brief Give the zoom group of 'windowId' the value for which the cell shows the

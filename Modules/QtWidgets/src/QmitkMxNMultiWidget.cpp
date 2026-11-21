@@ -5308,7 +5308,7 @@ void QmitkMxNMultiWidget::OnThreeDCameraStep(const QString& windowId,
   // A pan group holds plane coordinates, which a 3D camera cannot show: the
   // other 3D members move by the step's world vector, and the group's value by
   // its part in the plane of a 2D member. Zoom and pan are shown together, once.
-  std::optional<mitk::Point2D> position;
+  std::optional<PanValue> panValue;
   const auto worldPan = to.focalPoint - from.focalPoint;
   if (worldPan.GetNorm() > QmitkMxN3DCamera::Tolerance)
   {
@@ -5322,19 +5322,19 @@ void QmitkMxNMultiWidget::OnThreeDCameraStep(const QString& windowId,
         renderingManager->RequestUpdate(member->GetRenderWindow()->GetVtkRenderWindow());
       }
       else if (const auto* plane = memberRenderer->GetCurrentWorldPlaneGeometry();
-               !position.has_value() && nullptr != plane && this->HasRealizedCamera(memberId))
+               !panValue.has_value() && nullptr != plane && this->HasRealizedCamera(memberId))
       {
         if (const auto value = this->CameraPositionOf(memberId); value.has_value())
         {
-          position = *value + QmitkMxN3DCamera::WorldToPlane(*plane, worldPan);
+          panValue = PanValue{ *value + QmitkMxN3DCamera::WorldToPlane(*plane, worldPan), this->PanPlaneOf(memberId) };
         }
       }
     }
   }
 
-  if (halfHeight.has_value() || position.has_value())
+  if (halfHeight.has_value() || panValue.has_value())
   {
-    this->StoreCameraValues(windowId, halfHeight, position);
+    this->StoreCameraValues(windowId, halfHeight, panValue);
     this->ProjectCameras();
   }
 
@@ -7320,11 +7320,11 @@ void QmitkMxNMultiWidget::UpdateNavigationValuesForLink(const QString& windowId,
       const auto shown = this->ShownCameraPosition(windowId);
       if (!group.has_value())
       {
-        m_CellCameraPositions[windowId] = shown;
+        m_CellCameraPositions[windowId] = PanValue{ shown, this->PanPlaneOf(windowId) };
       }
       else if (0 == m_GroupCameraPositions.count(*group))
       {
-        m_GroupCameraPositions[*group] = shown - this->PanOffsetOf(windowId);
+        m_GroupCameraPositions[*group] = PanValue{ shown - this->PanOffsetOf(windowId), this->PanPlaneOf(windowId) };
       }
     }
     return;
@@ -7879,6 +7879,17 @@ std::optional<double> QmitkMxNMultiWidget::HalfHeightOf(const QString& windowId)
 
 std::optional<mitk::Point2D> QmitkMxNMultiWidget::CameraPositionOf(const QString& windowId) const
 {
+  const auto value = this->PanValueOf(windowId);
+  return value.has_value() ? std::optional<mitk::Point2D>(value->position) : std::nullopt;
+}
+
+mitk::AnatomicalPlane QmitkMxNMultiWidget::PanPlaneOf(const QString& windowId) const
+{
+  return this->GetRenderWindowWidget(windowId)->GetSliceNavigationController()->GetDefaultViewDirection();
+}
+
+std::optional<QmitkMxNMultiWidget::PanValue> QmitkMxNMultiWidget::PanValueOf(const QString& windowId) const
+{
   const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Pan);
   std::vector<QString> members;
   if (group.has_value())
@@ -7908,7 +7919,7 @@ std::optional<mitk::Point2D> QmitkMxNMultiWidget::CameraPositionOf(const QString
   {
     if (this->ConvergesOn(memberId, QmitkMxNSyncDimension::Pan) && this->HasRealizedCamera(memberId))
     {
-      return this->ShownCameraPosition(memberId) - this->PanOffsetOf(memberId);
+      return PanValue{ this->ShownCameraPosition(memberId) - this->PanOffsetOf(memberId), this->PanPlaneOf(memberId) };
     }
   }
   return std::nullopt;
@@ -7916,6 +7927,39 @@ std::optional<mitk::Point2D> QmitkMxNMultiWidget::CameraPositionOf(const QString
 
 void QmitkMxNMultiWidget::EnsureCameraValues()
 {
+  // A group whose 2D members partly show other planes applies its value to them as is (see
+  // SyncOffset); a group without a 2D member keeps its value for a member that returns to 2D.
+  const auto showsPlane = [this](const std::vector<QString>& candidates, mitk::AnatomicalPlane plane)
+  {
+    bool hasTwoDMember = false;
+    for (const auto& candidate : candidates)
+    {
+      if (this->ConvergesOn(candidate, QmitkMxNSyncDimension::Pan))
+      {
+        hasTwoDMember = true;
+        if (this->PanPlaneOf(candidate) == plane)
+        {
+          return true;
+        }
+      }
+    }
+    return !hasTwoDMember;
+  };
+  std::erase_if(m_CellCameraPositions, [&showsPlane](const auto& entry)
+                { return !showsPlane({ entry.first }, entry.second.plane); });
+  std::erase_if(m_GroupCameraPositions, [this, &showsPlane](const auto& entry)
+  {
+    std::vector<QString> members;
+    for (const auto& descriptor : this->ListWindowDescriptors())
+    {
+      if (this->NavigationGroupOf(descriptor.id, QmitkMxNSyncDimension::Pan) == entry.first)
+      {
+        members.push_back(descriptor.id);
+      }
+    }
+    return !showsPlane(members, entry.second.plane);
+  });
+
   for (const auto& [windowId, cell] : this->GetRenderWindowWidgets())
   {
     const auto zoomGroup = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Zoom);
@@ -7934,9 +7978,9 @@ void QmitkMxNMultiWidget::EnsureCameraValues()
                                                   : 0 < m_CellCameraPositions.count(windowId);
     if (!hasPosition)
     {
-      if (const auto position = this->CameraPositionOf(windowId); position.has_value())
+      if (const auto value = this->PanValueOf(windowId); value.has_value())
       {
-        (panGroup.has_value() ? m_GroupCameraPositions[*panGroup] : m_CellCameraPositions[windowId]) = *position;
+        (panGroup.has_value() ? m_GroupCameraPositions[*panGroup] : m_CellCameraPositions[windowId]) = *value;
       }
     }
   }
@@ -7944,17 +7988,17 @@ void QmitkMxNMultiWidget::EnsureCameraValues()
 
 void QmitkMxNMultiWidget::StoreCameraValues(const QString& windowId,
                                             const std::optional<double>& halfHeight,
-                                            const std::optional<mitk::Point2D>& position)
+                                            const std::optional<PanValue>& panValue)
 {
   if (halfHeight.has_value())
   {
     const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Zoom);
     (group.has_value() ? m_GroupHalfHeights[*group] : m_CellHalfHeights[windowId]) = *halfHeight;
   }
-  if (position.has_value())
+  if (panValue.has_value())
   {
     const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Pan);
-    (group.has_value() ? m_GroupCameraPositions[*group] : m_CellCameraPositions[windowId]) = *position;
+    (group.has_value() ? m_GroupCameraPositions[*group] : m_CellCameraPositions[windowId]) = *panValue;
   }
 }
 
@@ -7967,7 +8011,8 @@ void QmitkMxNMultiWidget::WriteCameraValues(const QString& windowId,
                             ? std::optional<double>(*shownHalfHeight * this->ZoomFactorOf(windowId))
                             : std::nullopt,
                           shownPosition.has_value()
-                            ? std::optional<mitk::Point2D>(*shownPosition - this->PanOffsetOf(windowId))
+                            ? std::optional<PanValue>(
+                                PanValue{ *shownPosition - this->PanOffsetOf(windowId), this->PanPlaneOf(windowId) })
                             : std::nullopt);
   this->ProjectCameras();
 }
@@ -8065,7 +8110,7 @@ void QmitkMxNMultiWidget::TakeFittedCameraValues(const std::vector<QString>& win
         }
         else
         {
-          m_CellCameraPositions[windowId] = this->ShownCameraPosition(windowId);
+          m_CellCameraPositions[windowId] = PanValue{ this->ShownCameraPosition(windowId), this->PanPlaneOf(windowId) };
         }
         continue;
       }
@@ -8102,7 +8147,8 @@ void QmitkMxNMultiWidget::TakeFittedCameraValues(const std::vector<QString>& win
       }
       else
       {
-        m_GroupCameraPositions[*group] = this->ShownCameraPosition(*source) - this->PanOffsetOf(*source);
+        m_GroupCameraPositions[*group] =
+          PanValue{ this->ShownCameraPosition(*source) - this->PanOffsetOf(*source), this->PanPlaneOf(*source) };
       }
     }
   }
@@ -8187,7 +8233,7 @@ bool QmitkMxNMultiWidget::StepZoomValue(const QString& senderId, double factor)
 
 mitk::Vector2D QmitkMxNMultiWidget::StepPanValue(const QString& senderId, const mitk::Vector2D& step)
 {
-  const auto value = this->CameraPositionOf(senderId);
+  const auto value = this->PanValueOf(senderId);
   if (!value.has_value())
   {
     return mitk::Vector2D(0.0);
@@ -8198,7 +8244,7 @@ mitk::Vector2D QmitkMxNMultiWidget::StepPanValue(const QString& senderId, const 
   // value by what the sender moves keeps it where a lone window would be.
   const auto shown = this->ShownCameraPosition(senderId) - this->PanOffsetOf(senderId);
   const auto moved = this->ShownPanValueOf(senderId, shown + step) - shown;
-  this->StoreCameraValues(senderId, std::nullopt, *value + moved);
+  this->StoreCameraValues(senderId, std::nullopt, PanValue{ value->position + moved, value->plane });
   return moved;
 }
 

@@ -500,8 +500,10 @@ endpoints, tell the user that it is not available. Work in this order:
 
 - One run at a time: `BUSY` means that another run is going on, possibly
   the user's own in a view, or a cancelled run that is still stopping. Wait
-  and try again, or ask the user. The user can cancel a run on its progress
-  notification; the job then ends `cancelled`, without a result. After
+  and try again, or ask the user. Only runs of algorithms whose
+  `capabilities.stoppable` is true can be cancelled: their job says
+  `cancellable: true`, and the user can cancel them on their progress
+  notification. A cancelled job ends `cancelled`, without a result. After
   DELETE `/api/v1/jobs/{id}`, the `state` in the answer counts: a job that
   had already succeeded stays succeeded.
 - Masks (`moving_mask`, `target_mask`) limit where a run compares the

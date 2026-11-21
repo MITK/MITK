@@ -32,6 +32,7 @@ class mitkRegVisHelperTestSuite : public mitk::TestFixture
   MITK_TEST(DeriveRegVisFieldOfView_CoversReference);
   MITK_TEST(DeriveRegVisFieldOfView_CapsGridCells);
   MITK_TEST(DeriveRegVisFieldOfView_CoversBoundsNotAtZero);
+  MITK_TEST(DeriveRegVisFieldOfView_SinglePointHasPositiveSize);
   MITK_TEST(HasRegVisProperties_OnlyAfterInitialization);
   MITK_TEST(HasRegVisProperties_FalseWithoutPointStyle);
   MITK_TEST(HasRegVisProperties_FalseWithoutGlyphStyle);
@@ -234,6 +235,33 @@ public:
         CPPUNIT_ASSERT(point[i] <= fov.m_Origin[i] + fov.m_Size[i] + mitk::eps);
       }
     }
+  }
+
+  void DeriveRegVisFieldOfView_SinglePointHasPositiveSize()
+  {
+    // The updated geometry of a point set extends at least 1 mm along every axis, so that a
+    // single landmark gives a field of view that can be drawn.
+    mitk::Point3D point;
+    mitk::FillVector3D(point, 100.0, -50.0, 10.0);
+
+    auto pointSet = mitk::PointSet::New();
+    pointSet->InsertPoint(point);
+
+    const auto fov = mitk::DeriveRegVisFieldOfView(pointSet->GetUpdatedGeometry());
+
+    mitk::Vector3D expectedSize;
+    mitk::FillVector3D(expectedSize, 1.0, 1.0, 1.0);
+    CPPUNIT_ASSERT(mitk::Equal(expectedSize, fov.m_Size));
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      CPPUNIT_ASSERT(point[i] >= fov.m_Origin[i] - mitk::eps);
+      CPPUNIT_ASSERT(point[i] <= fov.m_Origin[i] + fov.m_Size[i] + mitk::eps);
+    }
+
+    auto settings = mitk::GetRegVisSettings(CreateInitializedNode());
+    settings.m_FieldOfView = fov;
+    CPPUNIT_ASSERT(mitk::CheckRegVisSettings(settings).empty());
   }
 
   void HasRegVisProperties_OnlyAfterInitialization()

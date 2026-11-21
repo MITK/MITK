@@ -2824,12 +2824,12 @@ namespace
 
     if (fovNode.IsNotNull())
     {
-      const auto* data = fovNode->GetData();
+      auto* data = fovNode->GetData();
 
       if (nullptr == data)
         throw RestException(ErrorResponse::NoData(server.GetNodeUid(fovNode), path));
 
-      settings.m_FieldOfView = mitk::DeriveRegVisFieldOfView(data->GetGeometry());
+      settings.m_FieldOfView = mitk::DeriveRegVisFieldOfView(data->GetUpdatedGeometry());
     }
 
     auto errors = nlohmann::json::array();

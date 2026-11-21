@@ -488,7 +488,7 @@ void QmitkMatchPointRegistrationVisualizer::TransferFOVRefGeometry()
         assert(this->m_spSelectedFOVRefNode->GetData());
         assert(this->m_spSelectedFOVRefNode->GetData()->GetGeometry());
 
-        const auto fov = mitk::DeriveRegVisFieldOfView(this->m_spSelectedFOVRefNode->GetData()->GetGeometry());
+        const auto fov = mitk::DeriveRegVisFieldOfView(this->m_spSelectedFOVRefNode->GetData()->GetUpdatedGeometry());
 
         if (this->m_Controls->m_checkUseRefSize->isChecked())
         {

@@ -73,7 +73,10 @@ void MITKMATCHPOINTREGISTRATION_EXPORT InitializeRegVisProperties(mitk::DataNode
  * The origin lies at the world position of the reference's bounds minimum, which is the
  * reference's origin for images; size and orientation are those of the reference. The spacing is
  * the reference's, coarsened so that no axis has more than 20 grid cells, which keeps the
- * visualization readable and fast to render.
+ * visualization readable and fast to render. A reference without extent along an axis, such
+ * as a flat surface, gives size 0 there, which CheckRegVisSettings() refuses. Pass the updated
+ * geometry of the reference data (BaseData::GetUpdatedGeometry()), whose bounds follow its
+ * current content; a point set's extend at least 1 mm along every axis.
  *
  * \param[in] reference The geometry to cover.
  * \return The field of view.

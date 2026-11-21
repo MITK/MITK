@@ -52,18 +52,21 @@ public:
   /** \brief If true, the mapper refines the geometry of the image or segmentation instead of performing a full pixel-wise mapping. */
   bool m_doGeometryRefinement;
 
-  /** \brief If true, undefined pixels (outside the field of view) are allowed and filled with m_paddingValue.
-   *  If false, the mapping will fail when undefined pixels are encountered. */
+  /** \brief When resampling: fill result pixels outside the input, with m_paddingValue for images and
+   *  unlabeled (0) for segmentations. MatchPoint has no out-of-input check, so with false resampling
+   *  always fails, also if the input covers the result. Point sets and geometry refinement ignore it. */
   bool m_allowUndefPixels;
 
-  /** \brief Value assigned to undefined pixels. Only relevant if m_allowUndefPixels is true. */
+  /** \brief Value of image result pixels outside the input. Segmentations, point sets and geometry
+   *  refinement ignore it. */
   double m_paddingValue;
 
-  /** \brief If true, pixels not covered by the registration are allowed and filled with m_errorValue.
-   *  If false, the mapping will fail when unregistered pixels are encountered. */
+  /** \brief When resampling: fill result pixels the registration cannot map with m_errorValue;
+   *  otherwise resampling fails there. Point sets and geometry refinement ignore it. */
   bool m_allowUnregPixels;
 
-  /** \brief Value assigned to unregistered pixels. Only relevant if m_allowUnregPixels is true. */
+  /** \brief Value of result pixels the registration cannot map when resampling; a label value for
+   *  segmentations. Point sets and geometry refinement ignore it. */
   double m_errorValue;
 
   /** \brief Interpolation method used for image mapping. Only relevant for images when

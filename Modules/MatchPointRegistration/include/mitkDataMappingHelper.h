@@ -41,19 +41,24 @@ namespace mitk
     bool m_RefineGeometry = false;
 
     /**
-     * \brief Fill result pixels outside the input: with m_PaddingValue for images, unlabeled (0) for
-     *        segmentations. MatchPoint has no out-of-input check, so with false Map() always throws a
-     *        map::core::ServiceException (an itk::ExceptionObject), also if the input covers the result.
+     * \brief When resampling: fill result pixels outside the input, with m_PaddingValue for images and
+     *        unlabeled (0) for segmentations. MatchPoint has no out-of-input check, so with false
+     *        resampling always throws a map::core::ServiceException (an itk::ExceptionObject), also if
+     *        the input covers the result. Geometry refinement and point sets ignore it.
      */
     bool m_AllowUndefinedPixels = true;
 
-    /** \brief Value of result pixels outside the input. */
+    /** \brief Value of result pixels outside the input when resampling an image. */
     double m_PaddingValue = 0.0;
 
-    /** \brief Fill result pixels the registration cannot map with m_ErrorValue; otherwise mapping fails there. */
+    /**
+     * \brief When resampling: fill result pixels the registration cannot map with m_ErrorValue;
+     *        otherwise resampling fails there. Geometry refinement and point sets ignore it; points
+     *        the registration cannot map are kept unmapped and tagged as undefined.
+     */
     bool m_AllowUnregisteredPixels = true;
 
-    /** \brief Value of result pixels the registration cannot map. */
+    /** \brief Value of result pixels the registration cannot map when resampling; a label value for segmentations. */
     double m_ErrorValue = 0.0;
 
     /** \brief Interpolation when resampling images; segmentations and point sets use none. */
@@ -65,7 +70,11 @@ namespace mitk
   {
     /** \brief The kernel of the registration the mapping reads. */
     MappingDirection m_Direction = MappingDirection::Inverse;
-    /** \brief Whether the reference geometry gives the grid of the result. */
+    /**
+     * \brief Whether the input is resampled onto the reference geometry, which gives the grid of the
+     *        result. Only then do DataMappingSettings::m_AllowUndefinedPixels and
+     *        m_AllowUnregisteredPixels apply.
+     */
     bool m_ReferenceGeometry = false;
     /** \brief Whether DataMappingSettings::m_Interpolator applies. */
     bool m_Interpolator = false;
@@ -111,7 +120,7 @@ namespace mitk
      * \throw UnmappableDataException, UnrefinableDataException as GetDataMappingUse() does.
      * \throw mitk::Exception if a pointer is nullptr or the mapping fails.
      * \throw itk::ExceptionObject if MatchPoint refuses the mapping, e.g. for
-     *        DataMappingSettings::m_AllowUndefinedPixels false.
+     *        DataMappingSettings::m_AllowUndefinedPixels false when resampling.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT BaseData::Pointer Map(const BaseData* input,
                                                             const ::map::core::RegistrationBase* registration,

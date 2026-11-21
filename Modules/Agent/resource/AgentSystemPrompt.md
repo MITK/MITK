@@ -499,17 +499,17 @@ endpoints, tell the user that it is not available. Work in this order:
    `/api/v1/datastorage/nodes/{uid}`), unless the user wants to keep them.
 
 - One run at a time: `BUSY` means that another run is going on, possibly
-  the user's own in a view, or a cancelled run that is still stopping. Wait
+  the user's own in a view, or a canceled run that is still stopping. Wait
   and try again, or ask the user. Only runs of algorithms whose
-  `capabilities.stoppable` is true can be cancelled: their job says
-  `cancellable: true`, and the user can cancel them on their progress
-  notification. A cancelled job ends `cancelled`, without a result. After
+  `capabilities.stoppable` is true can be canceled: their job says
+  `cancelable: true`, and the user can cancel them on their progress
+  notification. A canceled job ends `canceled`, without a result. After
   DELETE `/api/v1/jobs/{id}`, the `state` in the answer counts: a job that
   had already succeeded stays succeeded.
 - Masks (`moving_mask`, `target_mask`) limit where a run compares the
   images. They must cover a sizeable region on many slices: a thin label on
   a few slices can keep a run in its first iteration forever, so that it can
-  neither end nor be cancelled and blocks all further runs until MITK
+  neither end nor be canceled and blocks all further runs until MITK
   restarts.
 - Data with several time steps contributes one to a run: the time step on
   display, unless the request names one.

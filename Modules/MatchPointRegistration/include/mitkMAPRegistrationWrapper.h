@@ -331,7 +331,7 @@ public:
    * shared for as long as it runs. Whoever replaces the kernels takes it exclusively, and
    * only tries to, so that it never waits for the background. The lock tells this
    * independently of how the work is tracked elsewhere: a job handle may already report a
-   * cancelled job as ended while its worker still reads the kernels.
+   * canceled job as ended while its worker still reads the kernels.
    */
   std::shared_mutex& GetUseLock() const;
 

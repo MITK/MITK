@@ -26,7 +26,7 @@ At this point, it has no effect if you change the the selection in the algorithm
 \subsection MAP_FRAME_Usage_exec Execution tab
 \imageMacro{map_step2_execution.png, "Details of the execution tab.", 6}
 In this tab you can specify a name for the correction job (this will determine the names of the result nodes in the data manager).\n
-Clicking the <i>Start</i> button will trigger the correction process. A progress notification shows how far the correction of the frames has come; it cannot be cancelled.
+Clicking the <i>Start</i> button will trigger the correction process. A progress notification shows how far the correction of the frames has come; it cannot be canceled.
 
 \subsection MAP_FRAME_Usage_settings Settings tab
 \imageMacro{map_step3_settings.png, "Details of the settings tab.", 6}

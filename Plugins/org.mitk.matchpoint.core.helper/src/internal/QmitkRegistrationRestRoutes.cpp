@@ -966,12 +966,12 @@ namespace
   {
     auto& restJob = *run.m_Job;
 
-    // Ended already: cancelled through DELETE /api/v1/jobs/{id}. Whatever the run gave is discarded.
+    // Ended already: canceled through DELETE /api/v1/jobs/{id}. Whatever the run gave is discarded.
     if (restJob.HasEnded())
       return;
 
     // A cancel from the task card: the registration job delivers no registration then, also not one the
-    // algorithm completed, and the REST job ends as cancelled.
+    // algorithm completed, and the REST job ends as canceled.
     if (job.IsCanceledBeforeResult())
     {
       restJob.Cancel();
@@ -1042,8 +1042,8 @@ namespace
         }
 
         // RestJob::Cancel() can end the job between the HasEnded() check and Succeed(), which then
-        // changes nothing. A cancelled job must not leave a result behind, so the node goes again.
-        if (RestJob::State::Cancelled == restJob.GetState())
+        // changes nothing. A canceled job must not leave a result behind, so the node goes again.
+        if (RestJob::State::Canceled == restJob.GetState())
           run.m_Storage->Remove(node);
 
         mitk::RenderingManager::GetInstance()->RequestUpdateAll();
@@ -1073,7 +1073,7 @@ namespace
   {
     if (QmitkRegistrationJob::GetLiveRunCount() > 0)
     {
-      Throw("BUSY", "Conflict", "A registration run is in progress, started through REST or in a view, or a cancelled "
+      Throw("BUSY", "Conflict", "A registration run is in progress, started through REST or in a view, or a canceled "
         "run is still stopping. Wait until it has ended.", 409, path);
     }
 
@@ -3005,7 +3005,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "algorithm is the entry of the list plus contact, terms and citation. builds lists the DLLs that provide the id, "
     "in search order, as {build_tag, in_use}; the first is in use for details and runs. capabilities is {inputs, a list "
     "of image and point_set; masks, whether runs take masks; stoppable, whether a run can be stopped, and only then "
-    "cancelled; iterative, null or {max_iterations}, the maximum of a resolution level, null if not known; "
+    "canceled; iterative, null or {max_iterations}, the maximum of a resolution level, null if not known; "
     "multi_resolution, null or {levels, "
     "moving_schedule, target_schedule}, the scaling factors per level and dimension}. parameters holds the default "
     "value of each readable parameter by name, in the property JSON of node properties: plain JSON for the bool, int, "
@@ -3059,18 +3059,18 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "of its segmentation that covers the start of its image's step. Masks have to cover a sizeable region on many "
     "slices: a mask that misses every sample point of a coarse resolution level, like a thin label on a few slices, can "
     "keep the algorithm in its first iteration forever (seen with MultiModal.rigid.default), so that the run can "
-    "neither end nor be cancelled and blocks further runs until MITK restarts. Images are cast to the algorithm's pixel "
+    "neither end nor be canceled and blocks further runs until MITK restarts. Images are cast to the algorithm's pixel "
     "type where needed. TransformParameters, where an algorithm has them, set the transform the run starts from, as "
     "ITK parameters of the transform from target to moving space (the inverse direction; rigid: the rotations around "
     "x, y and z in radians, then the translation in mm). MITK's rigid, affine and translation algorithms then "
     "initialize center and translation by the image geometries, keeping the rotation, unless PreinitTransform is "
     "false; with false, the run starts exactly from TransformParameters, rotating around the world origin. One run at "
     "a time: 409 BUSY while a run is in progress, also one the user started in a view "
-    "or a cancelled one that is still stopping; wait, or ask the user. Right after a run ended, BUSY can still come for "
+    "or a canceled one that is still stopping; wait, or ask the user. Right after a run ended, BUSY can still come for "
     "a moment; retry then. The job's id is the id of the run's progress task, which GET "
     "/api/v1/workbench/tasks lists and the user sees as a card. progress is the share of resolution levels times "
     "iterations done, null if the algorithm tells no maximum; message names level and iteration. A run of a stoppable "
-    "algorithm is cancellable, with DELETE /api/v1/jobs/{id} or by the user on the card; a cancelled run stores nothing. "
+    "algorithm is cancelable, with DELETE /api/v1/jobs/{id} or by the user on the card; a canceled run stores nothing. "
     "After DELETE, the state in the answer counts: a job that had succeeded already stays succeeded. On success the "
     "job's result is {node: {uid, name, data_type}, registration: as GET /api/v1/registration/registrations/{uid} "
     "gives it, time_steps: {moving, target}, stop_condition: why the algorithm stopped, or null, casted: whether images "
@@ -3399,7 +3399,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "direction an algorithm did not compute: rigid and affine registrations get both at once, deformation fields are "
     "inverted on first use, which can take minutes. Requests that need a lazy direction answer 409 "
     "KERNEL_NOT_AVAILABLE instead of waiting; this endpoint generates it as a job: query parameter wait (seconds, at "
-    "most 120) waits for it. The job is not cancellable; its id is the id of its progress task. Its result is "
+    "most 120) waits for it. The job is not cancelable; its id is the id of its progress task. Its result is "
     "{registration: as GET /api/v1/registration/registrations/{uid} gives it}, with the direction available. A "
     "direction that is available already gives a job that has ended. Errors: 400 INVALID_REQUEST; 404 NODE_NOT_FOUND, "
     "REGISTRATION_NOT_FOUND; 409 KERNEL_NOT_AVAILABLE if the direction is missing, so that there is nothing to "
@@ -3576,7 +3576,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   mapData.Summary = "Map an image, segmentation or point set with a registration, as the Registration Mapper view does";
   mapData.Description =
     "Runs as a job: query parameter wait (seconds, at most 120) waits for it; follow it at GET /api/v1/jobs/{id}. The "
-    "job is not cancellable; its id is the id of its progress task. Body: {input: uid of an image, segmentation or "
+    "job is not cancelable; its id is the id of its progress task. Body: {input: uid of an image, segmentation or "
     "point set; registration (optional): uid of a registration, without it the identity, which resamples input onto "
     "the grid of reference; reference (optional): uid of an image or segmentation whose grid (of its first time step) "
     "the result gets, default the registration's target data, required without registration; refine_geometry "

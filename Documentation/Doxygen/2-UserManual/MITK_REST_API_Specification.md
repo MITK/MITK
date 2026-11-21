@@ -137,6 +137,8 @@ An endpoint that starts a job answers with the job. It takes the query parameter
 | 200 | The job ended within `wait`; the body holds its outcome |
 | 202 | The job still runs; the `Location` header gives `/api/v1/jobs/{id}` |
 
+At most four requests wait for jobs at the same time, as each one occupies a thread of the server. A further request does not wait and answers as if its wait had run out.
+
 **Job:**
 
 ```json
@@ -148,7 +150,7 @@ An endpoint that starts a job answers with the job. It takes the query parameter
     "seconds": 4.2,
     "progress": 0.35,
     "message": "Level 1 of 3, iteration 70 of 200",
-    "cancellable": true
+    "cancelable": true
   }
 }
 ```
@@ -157,11 +159,12 @@ An endpoint that starts a job answers with the job. It takes the query parameter
 |-------|-------------|
 | `id` | The job's id. Endpoints that say so in their description give their job the id of its progress task, written as decimal digits (`"17"`); `/api/v1/workbench/tasks` lists the task under the same number while it runs, and the user sees it as a progress notification. Other jobs have ids of the form `job_N`; take a job's id from the answer that started it. Ids are not reused while the Workbench runs |
 | `description` | What the job does, as the endpoint that started it names it |
-| `state` | `running`, `succeeded`, `failed` or `cancelled` |
+| `state` | `running`, `succeeded`, `failed` or `canceled` |
 | `seconds` | Time since the job started, until it ended; tenths of a second |
 | `progress` | Only while running: the part of the work that is done, from 0 to 1, or `null` if unknown |
 | `message` | Only while running, optional: what the job is doing |
-| `cancellable` | Only while running: whether `DELETE /api/v1/jobs/{id}` can cancel it |
+| `cancelable` | Only while running: whether `DELETE /api/v1/jobs/{id}` can cancel it |
+| `cancel_also_discards` | Only while running, optional: what a cancel discards beyond the job's own work, like `"the session"`. A client that only stops waiting for the job, rather than wanting its work undone, leaves such a job running |
 | `result` | Only once succeeded: what the endpoint that started the job describes |
 | `error` | Only once failed: the error message |
 
@@ -173,7 +176,7 @@ An endpoint that starts a job answers with the job. It takes the query parameter
 | `GET` | `/api/v1/jobs/{id}` | One job, `{data: job}`, always with status 200. `wait` waits for it to end as above |
 | `DELETE` | `/api/v1/jobs/{id}` | Cancel a job; answers 200 with `{data: job}` |
 
-Cancelling ends the job as `cancelled` at once, while the work behind it may take a moment to stop; endpoints that run one piece of work at a time say how they treat work that is still stopping. If the work delivered its result while the cancel was on its way, the job stays `succeeded` and the answer holds the result: the `state` in the answer of the `DELETE` counts.
+Canceling ends the job as `canceled` at once, while the work behind it may take a moment to stop; endpoints that run one piece of work at a time say how they treat work that is still stopping. If the work delivered its result while the cancel was on its way, the job stays `succeeded` and the answer holds the result: the `state` in the answer of the `DELETE` counts.
 
 Running jobs are always kept. Whenever a job is started and more than 100 jobs have ended, the server forgets the ended jobs that were started earliest, until 100 are left.
 
@@ -183,7 +186,7 @@ Running jobs are always kept. Whenever a job is started and more than 100 jobs h
 |--------|------|-------------|
 | 400 | `INVALID_REQUEST` | `wait` is not a number |
 | 404 | `JOB_NOT_FOUND` | No job has the id, or it ended long ago and was forgotten |
-| 409 | `JOB_NOT_CANCELLABLE` | `DELETE` of a job that cannot be cancelled or has ended |
+| 409 | `JOB_NOT_CANCELABLE` | `DELETE` of a job that cannot be canceled or has ended |
 
 ---
 

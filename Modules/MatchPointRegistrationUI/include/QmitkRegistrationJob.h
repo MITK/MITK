@@ -63,7 +63,7 @@ found in the LICENSE file.
  * run() skips the run.
  *
  * Every live instance counts as a registration run (GetLiveRunCount()), from construction
- * until it is deleted, so a run counts while it is queued and while a cancelled algorithm is
+ * until it is deleted, so a run counts while it is queued and while a canceled algorithm is
  * still stopping.
  *
  * The registration the job delivers carries the values of the algorithm's parameters that the

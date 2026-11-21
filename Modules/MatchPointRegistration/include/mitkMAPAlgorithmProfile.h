@@ -151,7 +151,7 @@ namespace mitk
     bool m_ImageInput = false;
     bool m_PointSetInput = false;
     bool m_Masks = false;
-    /** \brief Whether a run can be stopped; only then it can be cancelled. */
+    /** \brief Whether a run can be stopped; only then it can be canceled. */
     bool m_Stoppable = false;
     /** \brief Nothing if the algorithm does not iterate. */
     std::optional<Iterative> m_Iterative;

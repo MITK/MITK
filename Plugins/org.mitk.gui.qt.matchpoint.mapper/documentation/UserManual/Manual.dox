@@ -30,7 +30,7 @@ REMARK: If you map point sets you can ignore the reference image slot. It has no
 
 REMARK: The mapping results will be added as child nodes to the used input node.
 
-REMARK: The mapping runs in the background. A progress notification shows it until the result is added; it cannot be cancelled.
+REMARK: The mapping runs in the background. A progress notification shows it until the result is added; it cannot be canceled.
 
 REMARK: If you do not select an registration the view will assume that you make an identity transform. This is a convenient way if you
 just want to resample an image into the geometry of an other image (when no registration is needed). Also in this use case you can take

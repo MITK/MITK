@@ -15,14 +15,17 @@ found in the LICENSE file.
 
 #include <berryAbstractUICTKPlugin.h>
 
-#include <cstdint>
+#include <mitkMatchPointCoreHelperPluginConfig.h>
+
 #include <memory>
-#include <vector>
+
+#if MITK_HAS_RESTAPI
+#include <mitkRestHelpers.h>
+#endif
 
 namespace mitk
 {
   class MAPAlgorithmCatalog;
-  struct IRestServerService;
 }
 
 class QmitkRegistrationEvaluationCleanup;
@@ -54,9 +57,9 @@ private:
 
     std::shared_ptr<mitk::MAPAlgorithmCatalog> m_AlgorithmCatalog;
 
-    /** \brief The server that offers the plugin's REST endpoints, if there is one. */
-    mitk::IRestServerService* m_RestServer = nullptr;
-    std::vector<std::uint64_t> m_RestRoutes;
+#if MITK_HAS_RESTAPI
+    std::unique_ptr<mitk::RestRouteRegistration> m_RestRoutes;
+#endif
     std::shared_ptr<QmitkRegistrationEvaluationCleanup> m_EvaluationCleanup;
     std::shared_ptr<QmitkRegistrationRouteState> m_RouteState;
 

@@ -101,11 +101,6 @@ namespace
   const std::string RelationsPath = "/registration/relations";
   const std::string EvaluationsPath = "/registration/evaluations";
 
-  [[noreturn]] void Throw(const std::string& code, const std::string& title, const std::string& detail, int status, const std::string& path)
-  {
-    throw RestException(ErrorResponse::Create(code, title, detail, status, path));
-  }
-
   nlohmann::json ToJson(const std::vector<std::string>& values)
   {
     return values.empty() ? nlohmann::json(nullptr) : nlohmann::json(values);
@@ -338,7 +333,7 @@ namespace
 
       if (!entry.has_value())
       {
-        Throw("ALGORITHM_NOT_FOUND", "Not Found", "The catalogue has no algorithm " + id +
+        mitk::ThrowRestError("ALGORITHM_NOT_FOUND", "Not Found", "The catalogue has no algorithm " + id +
           ". GET /api/v1/registration/algorithms lists the algorithms.", 404, path);
       }
 
@@ -360,7 +355,7 @@ namespace
       }
       catch (const mitk::Exception& e)
       {
-        Throw("REGISTRATION_FAILED", "Unprocessable Entity", "Cannot load the algorithm " + entry->m_Id + ": " +
+        mitk::ThrowRestError("REGISTRATION_FAILED", "Unprocessable Entity", "Cannot load the algorithm " + entry->m_Id + ": " +
           e.GetDescription(), 422, path);
       }
 
@@ -463,7 +458,7 @@ namespace
 
     if (nullptr == registration)
     {
-      Throw("REGISTRATION_NOT_FOUND", "Not Found", "The node " + uid + " (\"" + node->GetName() + "\") holds no registration.",
+      mitk::ThrowRestError("REGISTRATION_NOT_FOUND", "Not Found", "The node " + uid + " (\"" + node->GetName() + "\") holds no registration.",
         404, path);
     }
 
@@ -1085,7 +1080,7 @@ namespace
   {
     if (QmitkRegistrationJob::GetLiveRunCount() > 0)
     {
-      Throw("BUSY", "Conflict", "A registration run is in progress, started through REST or in a view, or a canceled "
+      mitk::ThrowRestError("BUSY", "Conflict", "A registration run is in progress, started through REST or in a view, or a canceled "
         "run is still stopping. Wait until it has ended.", 409, path);
     }
 
@@ -1200,7 +1195,7 @@ namespace
     }
     catch (const mitk::NoDataAtTimePointException& e)
     {
-      Throw("NO_DATA_AT_TIME_POINT", "Unprocessable Entity", e.GetDescription(), 422, path);
+      mitk::ThrowRestError("NO_DATA_AT_TIME_POINT", "Unprocessable Entity", e.GetDescription(), 422, path);
     }
   }
 
@@ -1243,7 +1238,7 @@ namespace
     }
     catch (const mitk::NoDataAtTimePointException& e)
     {
-      Throw("NO_DATA_AT_TIME_POINT", "Unprocessable Entity",
+      mitk::ThrowRestError("NO_DATA_AT_TIME_POINT", "Unprocessable Entity",
         std::string(e.GetDescription()) + " Select its time step with moving_time_step or target_time_step, or give timepoint_ms.", 422, path);
     }
 
@@ -1299,7 +1294,7 @@ namespace
 
     if (nullptr == registration)
     {
-      Throw("NOT_A_REGISTRATION", "Unprocessable Entity", "\"" + field + "\" names the node \"" + node->GetName() +
+      mitk::ThrowRestError("NOT_A_REGISTRATION", "Unprocessable Entity", "\"" + field + "\" names the node \"" + node->GetName() +
         "\", which holds no registration.", 422, path);
     }
 
@@ -2115,7 +2110,7 @@ namespace
     }
     catch (const mitk::RegistrationInUseException&)
     {
-      Throw("REGISTRATION_IN_USE", "Conflict", "A mapping or precompute job reads the registration \"" + name + "\", started "
+      mitk::ThrowRestError("REGISTRATION_IN_USE", "Conflict", "A mapping or precompute job reads the registration \"" + name + "\", started "
         "through REST or in a view. PATCH its transform once the job has ended.", 409, path);
     }
     catch (const mitk::NonFiniteTransformException&)
@@ -2288,7 +2283,7 @@ namespace
 
     if (nullptr == evaluation)
     {
-      Throw("EVALUATION_NOT_FOUND", "Not Found", "The node " + uid + " (\"" + node->GetName() + "\") holds no evaluation.",
+      mitk::ThrowRestError("EVALUATION_NOT_FOUND", "Not Found", "The node " + uid + " (\"" + node->GetName() + "\") holds no evaluation.",
         404, path);
     }
 
@@ -3135,7 +3130,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
 
     if (!entry.has_value())
     {
-      Throw("ALGORITHM_NOT_FOUND", "Not Found", "The catalogue has no algorithm " + body["algorithm"].get<std::string>() +
+      mitk::ThrowRestError("ALGORITHM_NOT_FOUND", "Not Found", "The catalogue has no algorithm " + body["algorithm"].get<std::string>() +
         ". GET /api/v1/registration/algorithms lists the algorithms.", 404, path);
     }
 
@@ -3145,7 +3140,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     }
     catch (const mitk::Exception& e)
     {
-      Throw("REGISTRATION_FAILED", "Unprocessable Entity", "Cannot load the algorithm " + entry->m_Id + ": " + e.GetDescription(), 422, path);
+      mitk::ThrowRestError("REGISTRATION_FAILED", "Unprocessable Entity", "Cannot load the algorithm " + entry->m_Id + ": " + e.GetDescription(), 422, path);
     }
 
     run->m_AlgorithmUID = runRequest.m_Algorithm->getUID()->toStr();

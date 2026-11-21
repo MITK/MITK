@@ -3986,8 +3986,8 @@ void QmitkMxNMultiWidget::LoadLayoutDocument(const nlohmann::json& doc)
     this->setLayout(hBoxLayout);
     hBoxLayout->addWidget(rootSplitter);
     this->StepLayoutLoadFeedback(LoadPercentCellsEnd, tr("Linking synchronization groups"));
-    // Before the links: the members of a zoom or pan group converge to their
-    // seed's camera, so the seed's fit has to be final.
+    // Before the links: the seed of a zoom or pan group gives the group its
+    // value from its camera, so the seed's fit has to be final.
     std::vector<QString> newCells;
     for ([[maybe_unused]] const auto& [windowId, cell] : this->GetRenderWindowWidgets())
     {
@@ -4007,7 +4007,7 @@ void QmitkMxNMultiWidget::LoadLayoutDocument(const nlohmann::json& doc)
 
     // ----- Navigation links (v3) -----
     // Applied in document order, so the first cell to link a group becomes
-    // its seed and every later member converges to it on joining (windows
+    // its seed and gives the group its value, which every later member shows on joining (windows
     // without world geometry yet show their groups' values once they have one).
     bool threeDPanOffsetLogged = false;
     for (const auto& [windowId, specs] : prewalk.navLinks)
@@ -4820,7 +4820,7 @@ QString QmitkMxNMultiWidget::FindSyncGroupSeed(QmitkMxNSyncDimension dimension,
       continue;
     }
     // A member that does not converge on the dimension (a 3D cell on a
-    // 2D-only axis, or on relative pan) must not define its reference.
+    // 2D-only axis, or on relative pan) must not give the group its value.
     if (!this->ConvergesOn(descriptor.id, dimension))
     {
       continue;

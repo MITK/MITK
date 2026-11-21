@@ -83,7 +83,7 @@ public:
     // from "all" (solid) and "none" (gap). Meaningful only where the axis applies.
     bool partial = false;
 
-    // The axis carries an offset relative to its group's reference. Marked by
+    // The axis carries an offset relative to its group's value. Marked by
     // cutting the slot's lower-right corner away, because an offset is otherwise
     // invisible outside the layout editor's matrix, and a window parked at
     // slice -1 looks exactly like one sitting on the group. Not marked on a slot

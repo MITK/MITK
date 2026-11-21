@@ -2311,8 +2311,9 @@ private:
   */
   std::optional<mitk::Point3D> CutPointOf(const QString& windowId) const;
 
-  /** \brief The cursor of the crosshair group of 'windowId'; a group without one yet starts at
-   *         the cell's cut point, else at its crosshair point. */
+  /** \brief The cursor of the crosshair group of 'windowId'. A group that has none stored yet
+   *         starts at the cut point of its first member whose slice group has one (the cell itself
+   *         for a group of one), else at the cell's crosshair point. */
   mitk::Point3D CursorOf(const QString& windowId) const;
 
   /**
@@ -2354,11 +2355,12 @@ private:
   void TakeFittedValues(const std::vector<QString>& windowIds);
 
   /**
-  * \brief Join or leave on Slice or Crosshair: called after the link of 'windowId' on
-  *        'dimension' changed from 'previousGroup' (empty: the group of one). The cell keeps
-  *        what it showed when it leaves; a group it joins keeps its values, except that a
-  *        named slice group takes the joiner's position along the directions none of its
-  *        other members constrains; a new group starts from the cell's values.
+  * \brief Join or leave on a dimension that holds a navigation value (Slice, Crosshair, Zoom,
+  *        Pan): called after the link of 'windowId' on 'dimension' changed from 'previousGroup'
+  *        (empty: the group of one). The cell keeps what it showed when it leaves; a group it
+  *        joins keeps its value, except that a named slice group takes the joiner's position along
+  *        the directions none of its other members constrains; a new group starts from what the
+  *        cell showed, its offset taken out.
   */
   void UpdateNavigationValuesForLink(const QString& windowId, QmitkMxNSyncDimension dimension,
                                      const std::optional<std::string>& previousGroup,

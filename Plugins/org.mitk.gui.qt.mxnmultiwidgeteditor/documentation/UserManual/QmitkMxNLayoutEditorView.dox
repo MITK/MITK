@@ -66,8 +66,11 @@
 	of a preset shows all data, and its name is its title in the display (see
 	\ref org_mitk_editors_mxnmultiwidget_Readouts). Where a preset shares the slice position
 	and the crosshair, it does so in the group Global: these windows follow the application's
-	position, which the Standard Display, the Image Navigator and positions chosen in other
-	views - a label in the Segmentation view, a point in a point list - move as well.
+	position, which the Standard Display and the Image Navigator move as well. A position
+	chosen in another view - a label in the Segmentation view, a figure in the Measurement
+	view, a point in a point list - acts as a click in the active window: it moves Global, and
+	with it these windows and the views that read the position, only when that window is in
+	Global.
 
 	<b>MPR + 3D.</b> Axial, sagittal and coronal windows that share the slice position, the
 	crosshair, the level/window and the colormap, and a 3D window. The arrangement of the Standard Display,
@@ -325,7 +328,7 @@
 		<li> The axis strip below shows which of the nine axes the group synchronizes.
 			Clicking an axis links or unlinks it for every window in the group; switching
 			slice or crosshair off puts the windows back on Global there. An axis drawn
-			dashed is linked for only some of them, and one with a filled lower
+			dashed is linked for only some of them, and one with a cut-away lower-right
 			corner has at least one member sitting at an offset - the card speaks for
 			several windows, so it marks that a shift exists without saying whose. For
 			a group that has no windows yet, clicking an axis only prepares which
@@ -357,14 +360,15 @@
 	application's value instead of a value of their own. Its bar is drawn in the icon
 	color of the Workbench style, and a lock marked "reserved" stands where the "..." button
 	would be: it cannot be renamed, recolored or deleted. It holds every window on Time, and
-	on Slice and Crosshair every window that is in no named group there: there it is the
-	application's position, shared with the Standard Display, the Image Navigator and other
-	MxN displays. A new window starts in it, and a window that leaves a named slice or
-	crosshair group returns to it. Its strip shows these three axes and strikes the others
-	through. Windows can neither be added to nor removed from it on the card, by drag and
-	drop or by the plate menus; to take a window out of Global on Slice or Crosshair, put it
-	into a named group, or unlink it in the <b>Advanced</b> matrix, where a slice or
-	crosshair cell also goes back on Global like on any group.
+	on Slice and Crosshair every window linked to it: there it is the application's
+	position, shared with the Standard Display, the Image Navigator and other MxN displays.
+	A new window starts in it, and a window whose tie to a named slice or crosshair group is
+	dropped - it leaves the group, the group's axis is switched off or the group is deleted -
+	returns to it. Its strip shows these three axes and strikes the others through. Windows can neither be added to nor removed from it
+	on the card, by drag and drop or by the plate menus; to take a window out of Global on
+	Slice or Crosshair, put it into a named group, or unlink it in the <b>Advanced</b>
+	matrix. An unlinked window is independent: it keeps a slice position and crosshair of
+	its own until it is linked again, and choosing Global there puts it back.
 
 \section org_mitk_views_mxnlayouteditor_Advanced The advanced matrix
 	The <b>Advanced</b> tab is the power-user face: every window as a row, every

@@ -113,7 +113,8 @@ std::vector<mitk::CrosshairDisplay::Segment> mitk::CrosshairDisplay::ComputeSegm
     const double low = std::min(extentMinimum[axis], extentMaximum[axis]);
     const double high = std::max(extentMinimum[axis], extentMaximum[axis]);
     // The line along 'axis' sits at the center's other coordinate. Each piece ends at the gap,
-    // but never beyond the line, so a center outside the extent leaves the line whole.
+    // but never beyond the line, so the line end follows a center that leaves the extent
+    // instead of jumping back to the extent's edge.
     const double fixed = center[1 - axis];
     AppendPiece(segments, axis, fixed, low, std::min(center[axis] - gap, high));
     AppendPiece(segments, axis, fixed, std::max(center[axis] + gap, low), high);

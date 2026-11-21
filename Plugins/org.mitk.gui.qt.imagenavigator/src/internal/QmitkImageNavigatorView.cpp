@@ -82,7 +82,8 @@ void QmitkImageNavigatorView::CreateQtPartControl(QWidget *parent)
 
   m_CoordinateSpinBoxes = { m_Ui->xWorldCoordSpinBox, m_Ui->yWorldCoordSpinBox, m_Ui->zWorldCoordSpinBox };
 
-  // The boxes keep the colours of the planes they are normal to: sagittal, coronal, axial.
+  // The boxes carry the Standard Display's default colors of the planes they are normal to
+  // (sagittal, coronal, axial); the panel serves every display, so no display's own colors apply.
   SetBorderColor(m_Ui->xWorldCoordSpinBox, "#00B000");
   SetBorderColor(m_Ui->yWorldCoordSpinBox, "#0080FF");
   SetBorderColor(m_Ui->zWorldCoordSpinBox, "#C00000");

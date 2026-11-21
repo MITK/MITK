@@ -82,7 +82,7 @@ class vtkRenderWindow;
  * the warning stack above the navigator band, with its reason once the frame
  * reveals. A parked slice, where the image itself is not at the group's
  * position, adds a light veil, a chip under the title, and a red slice number,
- * navigator knob and hairline tick; a limited zoom or pan only the glyph. The
+ * navigator knob and hairline tick. The
  * veil is the one piece painted outside this overlay, on a layer under it that
  * never takes input: it covers the whole image, which the input mask described
  * below, clipping painting as well, could not cover without taking the image's
@@ -358,9 +358,9 @@ public:
   QRect PlateMenuButtonRect() const;
 
   /** \brief The rect the plate's top line is elided and centred into, in
-   *         overlay coordinates: the grid's width, narrowed on both sides on
-   *         the plate that shows the buttons so the line stays clear of them.
-   *         Invalid without a plate. Exposed for verification. */
+   *         overlay coordinates: the grid's width, narrowed on both sides in
+   *         arrange mode to keep clear of the plate's buttons. Invalid
+   *         without a plate. Exposed for verification. */
   QRect SyncPeekLineRect() const;
 
   /** \brief Whether this cell's frame is bumped: arrange mode is on and the

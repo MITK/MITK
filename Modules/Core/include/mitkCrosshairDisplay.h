@@ -66,9 +66,10 @@ namespace mitk
     *
     * A horizontal line at the height of 'center' spans 'extentMinimum'[0] to 'extentMaximum'[0],
     * a vertical line at its x spans 'extentMinimum'[1] to 'extentMaximum'[1]. Each line leaves
-    * out 'gap' on either side of 'center'. The gap is clamped to the line: a center beyond a
-    * line's end shortens nothing on that line, and pieces of no length are left out. The
-    * minimum and maximum may come in either order.
+    * out 'gap' on either side of 'center'. The gap is clamped to the line: a center less than
+    * 'gap' beyond a line's end still shortens it, a center at least 'gap' beyond leaves it
+    * whole, and pieces of no length are left out. The minimum and maximum may come in either
+    * order.
     */
     MITKCORE_EXPORT std::vector<Segment> ComputeSegments(const Point2D& center,
                                                          const Point2D& extentMinimum,

@@ -106,7 +106,8 @@ public:
 
 protected:
   /** \brief Refreshes the cards and the matrix on a style or palette change: the
-   *         reserved group is drawn in the style's text colour. */
+   *         reserved group is drawn in the icon color, which the widget also follows when
+   *         the icon theme changes. */
   void changeEvent(QEvent* event) override;
 
 public:
@@ -171,8 +172,8 @@ public:
    *        group toggles a per-group intent cache (applied to the first windows
    *        assigned, then cleared) and does not touch the engine, whatever is
    *        selected; a non-empty group homogenizes the axis over its members
-   *        (link all / unlink all, as ApplyDimensionToGroup: slice and
-   *        crosshair fall back to the reserved group, other axes unlink).
+   *        (link all / unlink all, as ApplyDimensionToGroup, or
+   *        ApplySelectionToGroup for the selection axis).
    *        Public so tests can drive the axis interaction directly. A no-op on
    *        Time and for the reserved group in any spelling, whose card changes
    *        no link.
@@ -231,7 +232,7 @@ public:
   void ClearCellAxis(const QString& windowId, QmitkMxNSyncAxis axis);
 
   /**
-   * \brief Set one cell's offset relative to its group's reference on an
+   * \brief Set one cell's offset relative to its group's value on an
    *        offset-bearing dimension, keeping its group. A no-op for a cell that
    *        is not linked on the dimension: an offset needs a group to be
    *        relative to.

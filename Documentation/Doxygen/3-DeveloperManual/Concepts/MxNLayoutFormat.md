@@ -275,8 +275,8 @@ time groups ship, `time` becomes optional under the rule every other key
 follows - a window without the key is independent on it - so no document
 written now changes its meaning.
 
-Every member's offset, the first member's included, is relative to one
-common group reference, so only the differences between the offsets carry
+Every member's offset, the first member's included, is relative to the
+group's value, so only the differences between the offsets carry
 meaning: offsets of `-1`, `0` and `+1` and offsets of `0`, `+1` and `+2`
 describe the same layout. The group's *seed* is its first member in document
 order. When the layout is applied, a named group's seed stays where it is

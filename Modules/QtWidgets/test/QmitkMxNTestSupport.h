@@ -23,6 +23,7 @@ found in the LICENSE file.
 
 #include <mitkBaseGeometry.h>
 #include <mitkBaseRenderer.h>
+#include <mitkCameraController.h>
 #include <mitkGlobalPosition.h>
 #include <mitkInteractionEvent.h>
 #include <mitkRenderingManager.h>
@@ -161,7 +162,8 @@ namespace QmitkMxNTest
    * Every cell shows its groups' values: a cell that shows slices of its slice group is on the
    * slice its projection selects (parked at an edge slice where it must), every cell's
    * crosshair point is its crosshair group's cursor, and every cell shows its zoom and pan
-   * groups' values or, where a 2D cell cannot (its zoom-out limit, its panning range), says so.
+   * groups' values or, where a 2D cell cannot (its zoom-out limit, its panning range), the
+   * nearest view it can.
    */
   inline void AssertGroupInvariant(const QmitkMxNMultiWidget& editor)
   {
@@ -182,19 +184,33 @@ namespace QmitkMxNTest
       CPPUNIT_ASSERT_MESSAGE("The crosshair point is the group's cursor" + where, cursor == cell->GetCrosshairPosition());
 
       const auto camera = editor.GetCameraProjection(descriptor.id);
-      if (camera.has_value() && camera->requestedHalfHeight > 0.0)
+      if (!camera.has_value())
       {
-        // A cell that cannot zoom out as far shows less, never more, and is flagged.
-        CPPUNIT_ASSERT_MESSAGE("The zoom group's half-height" + where + ": asked " + std::to_string(camera->requestedHalfHeight)
-                                 + ", shown " + std::to_string(camera->shownHalfHeight),
-                               std::abs(camera->shownHalfHeight - camera->requestedHalfHeight)
-                                   <= 1e-6 * camera->requestedHalfHeight
-                                 || (camera->zoomLimited && camera->shownHalfHeight < camera->requestedHalfHeight));
+        continue;
       }
-      if (camera.has_value())
+      // A 2D cell that cannot show a value shows the nearest view Core's own constraints allow,
+      // checked against Core rather than against the editor's account of it.
+      auto* renderer = cell->GetRenderWindow()->GetRenderer();
+      auto* controller = renderer->GetCameraController();
+      const bool twoD = mitk::BaseRenderer::Standard2D == renderer->GetMapperID();
+      const bool constrained = twoD && renderer->GetConstrainZoomingAndPanning();
+      if (camera->requestedHalfHeight > 0.0)
       {
-        CPPUNIT_ASSERT_MESSAGE("The pan group's position" + where + ", or flagged",
-                               camera->panMissMm <= 1e-6 || camera->panLimited);
+        const double expected = constrained ? std::min(camera->requestedHalfHeight, controller->ComputeMaxParallelScale())
+                                            : camera->requestedHalfHeight;
+        CPPUNIT_ASSERT_MESSAGE("The zoom group's half-height" + where + ": asked " + std::to_string(camera->requestedHalfHeight)
+                                 + ", expected " + std::to_string(expected) + ", shown "
+                                 + std::to_string(camera->shownHalfHeight),
+                               std::abs(camera->shownHalfHeight - expected) <= 1e-6 * camera->requestedHalfHeight);
+      }
+      if (twoD && camera->requestedPosition.has_value())
+      {
+        const auto expected = constrained ? controller->ComputeConstrainedCameraPosition(
+                                              *camera->requestedPosition,
+                                              renderer->GetVtkRenderer()->GetActiveCamera()->GetParallelScale())
+                                          : *camera->requestedPosition;
+        CPPUNIT_ASSERT_MESSAGE("The pan group's position" + where + ", or the nearest one the cell can pan to",
+                               (expected - controller->GetCameraPositionOnPlane()).GetNorm() <= 1e-6);
       }
     }
   }

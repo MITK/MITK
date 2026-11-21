@@ -1526,9 +1526,13 @@ public:
     this->Link(2, QmitkMxNSyncDimension::Pan, "p");
     const auto otherPosition = this->Position(1);
     const double unzoomedScale = this->Scale(2);
+    const auto senderPosition = this->Position(0);
+    const double senderScale = this->Scale(0);
 
-    this->Zoom(0, 2.0);
+    this->ZoomAsALoneWindow(0, 2.0, MakePlanePoint(8.0, 8.0), "");
 
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The sender zoomed", 0.5 * senderScale, this->Scale(0), 1e-9);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the zoom panned the sender", (senderPosition - this->Position(0)).GetNorm() > 1e-3);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The zoom group shows the sender's zoom, with its factor",
                                          this->Scale(0) / 2.0, this->Scale(1), 1e-9);
     CPPUNIT_ASSERT_MESSAGE("A member outside the sender's pan group zooms about its own centre",
@@ -1678,9 +1682,14 @@ public:
     this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
     this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
     this->SetCamera(0, 0.25 * this->Scale(0));
+    const auto senderBefore = this->Position(0);
+    const auto memberBefore = this->Position(1);
 
     this->Pan(0, 2.0, 1.0);
 
+    const auto step = MakePlanePoint(2.0, 1.0) - MakePlanePoint(0.0, 0.0);
+    CPPUNIT_ASSERT_MESSAGE("The sender pans by the step", ((this->Position(0) - senderBefore) - step).GetNorm() < 1e-6);
+    CPPUNIT_ASSERT_MESSAGE("The member pans with it", ((this->Position(1) - memberBefore) - step).GetNorm() < 1e-6);
     CPPUNIT_ASSERT_MESSAGE("The member shows the group's position plus its offset",
                            ((this->Position(1) - this->Position(0)) - offset).GetNorm() < 1e-6);
   }
@@ -1696,7 +1705,7 @@ public:
     offset[1] = 0.0;
     this->Link(0, QmitkMxNSyncDimension::Pan, "p");
     this->Link(1, QmitkMxNSyncDimension::Pan, "p", offset);
-    CPPUNIT_ASSERT_MESSAGE("Fixture: the offset member cannot pan that far", this->CameraOf(1).panLimited);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the offset member cannot pan that far", this->CameraOf(1).panMissMm > 1e-6);
     this->AssertAtZoomOutLimit(1);
     const double miss = this->CameraOf(1).panMissMm;
     const auto position = this->Position(0);
@@ -1721,14 +1730,14 @@ public:
     offset[1] = 0.0;
     this->Link(0, QmitkMxNSyncDimension::Pan, "p");
     this->Link(1, QmitkMxNSyncDimension::Pan, "p", offset);
-    CPPUNIT_ASSERT_MESSAGE("Fixture: the offset member cannot pan that far", this->CameraOf(1).panLimited);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the offset member cannot pan that far", this->CameraOf(1).panMissMm > 1e-6);
     const double miss = this->CameraOf(1).panMissMm;
     CPPUNIT_ASSERT_MESSAGE("Fixture: the step does not reach the member's range", miss > 3.0);
 
     // Towards the range: the offset lies along +x.
     this->Pan(1, -2.0, 0.0);
 
-    CPPUNIT_ASSERT_MESSAGE("The sender is still limited", this->CameraOf(1).panLimited);
+    CPPUNIT_ASSERT_MESSAGE("The sender is still limited", this->CameraOf(1).panMissMm > 1e-6);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group's value moved by the step", miss - 2.0,
                                          this->CameraOf(1).panMissMm, 1e-6);
   }
@@ -1784,6 +1793,7 @@ public:
     m_Editor->ClearSyncLink(Id(1), QmitkMxNSyncDimension::Zoom);
     this->Invariant();
     this->Zoom(0, 2.0);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: the group zoomed", 1.5, this->Scale(0), 1e-9);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The cell that left keeps its zoom", 3.0, this->Scale(1), 1e-9);
   }
 

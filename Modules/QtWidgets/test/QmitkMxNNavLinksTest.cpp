@@ -729,9 +729,17 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Zoom, "z");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Zoom, "z");
 
-    // A zoom about a point pans the sender; that pan is the pan group's new
-    // value, which every member shows plus its offset.
-    FireZoom(0, 2.0f);
+    const double scaleBefore = Camera(0)->GetParallelScale();
+    const auto senderBefore = PlanePosition(0);
+
+    // A zoom about a point off the sender's center pans the sender; that pan is the pan group's
+    // new value, which every member shows plus its offset.
+    mitk::Point2D zoomPoint;
+    zoomPoint.Fill(6.0);
+    Fire<mitk::DisplayZoomEvent>(0, 2.0f, zoomPoint);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: the group zoomed", 0.5 * scaleBefore, Camera(0)->GetParallelScale(),
+                                         1e-9);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the zoom panned the sender", (PlanePosition(0) - senderBefore).GetNorm() > 1e-3);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The pan offset survives the zoom",
       10.0, PlanePosition(1)[0] - PlanePosition(0)[0], 1e-3);
   }

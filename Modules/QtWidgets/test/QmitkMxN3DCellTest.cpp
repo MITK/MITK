@@ -1386,7 +1386,7 @@ public:
   {
     const auto projection = m_Editor->GetCameraProjection(CellId(index));
     CPPUNIT_ASSERT_MESSAGE("The cell has a camera", projection.has_value());
-    return projection->panLimited;
+    return projection->panMissMm > 1e-6;
   }
 
   void Relay_ThreeDToTwoD_PanMovesTheGroupValue_NotAClamp()

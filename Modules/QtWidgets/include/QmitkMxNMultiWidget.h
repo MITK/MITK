@@ -325,11 +325,13 @@ public:
     double shownHalfHeight = 0.0;
     /** \brief Whether the cell shows less than it is asked to zoom out to. */
     bool zoomLimited = false;
-    /** \brief How far the cell's camera position is from the one its pan group asks for, in
-     *         mm on its plane; 0 for a cell without a pan value (3D, or a group without one). */
+    /** \brief The camera position the pan group asks for (its value plus the cell's pan
+     *         offset), on the cell's plane; empty for a cell without a pan value (3D, or a
+     *         group without one). */
+    std::optional<mitk::Point2D> requestedPosition;
+    /** \brief How far the cell's camera position is from 'requestedPosition', in mm on its
+     *         plane; 0 without one. */
     double panMissMm = 0.0;
-    /** \brief Whether the cell cannot pan to where its pan group asks. */
-    bool panLimited = false;
   };
 
   /**

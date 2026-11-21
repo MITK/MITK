@@ -8449,8 +8449,8 @@ std::optional<QmitkMxNMultiWidget::CameraProjection> QmitkMxNMultiWidget::GetCam
   {
     if (const auto position = this->CameraPositionOf(windowId); position.has_value())
     {
-      projection.panMissMm = (*position + this->PanOffsetOf(windowId) - this->ShownCameraPosition(windowId)).GetNorm();
-      projection.panLimited = projection.panMissMm > 1e-6;
+      projection.requestedPosition = *position + this->PanOffsetOf(windowId);
+      projection.panMissMm = (*projection.requestedPosition - this->ShownCameraPosition(windowId)).GetNorm();
     }
   }
   return projection;

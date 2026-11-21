@@ -21,8 +21,10 @@ found in the LICENSE file.
 
 #include <mitkCoreServices.h>
 #include <mitkExceptionMacro.h>
+#include <mitkGlobalPosition.h>
 #include <mitkIPreferencesService.h>
 #include <mitkIPreferences.h>
+#include <mitkRenderingManager.h>
 
 // berry
 #include <berryIWorkbenchPartConstants.h>
@@ -31,6 +33,16 @@ found in the LICENSE file.
 
 namespace
 {
+  /** The scope/id rule of QmitkAbstractMultiWidget::CheckSelectedPositionArguments for the
+   *  Global scope, for an editor that has no multi widget to ask. */
+  void CheckGlobalScopeArguments(const QString& id)
+  {
+    if (!id.isEmpty())
+    {
+      mitkThrow() << "A selected position names the window '" << id.toStdString() << "' for a scope other than Window.";
+    }
+  }
+
   mitk::IPreferences* GetPreferences()
   {
     mitk::CoreServicePointer<mitk::IPreferencesService> prefsService(mitk::CoreServices::GetPreferencesService());
@@ -192,6 +204,12 @@ mitk::Point3D QmitkAbstractMultiWidgetEditor::GetSelectedPosition(mitk::Selected
   const auto& multiWidget = GetMultiWidget();
   if (nullptr == multiWidget)
   {
+    // The global position needs no window, so the editor serves it before its widget exists.
+    if (mitk::SelectedPositionScope::Global == scope)
+    {
+      CheckGlobalScopeArguments(id);
+      return mitk::RenderingManager::GetInstance()->GetGlobalPosition()->GetCursor();
+    }
     mitkThrowException(mitk::NoRenderWindowException) << "The editor has no multi widget to read a selected position from.";
   }
 
@@ -205,6 +223,12 @@ void QmitkAbstractMultiWidgetEditor::SetSelectedPosition(const mitk::Point3D& po
   const auto& multiWidget = GetMultiWidget();
   if (nullptr == multiWidget)
   {
+    if (mitk::SelectedPositionScope::Global == scope)
+    {
+      CheckGlobalScopeArguments(id);
+      mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(pos, pos);
+      return;
+    }
     mitkThrowException(mitk::NoRenderWindowException) << "The editor has no multi widget to set a selected position in.";
   }
 

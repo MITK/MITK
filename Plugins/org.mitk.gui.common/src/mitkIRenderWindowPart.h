@@ -170,7 +170,7 @@ struct MITK_GUI_COMMON_PLUGIN IRenderWindowPart {
    *
    * \throws mitk::UnknownRenderWindowException for an unknown window id.
    * \throws mitk::NoRenderWindowException if the part has no window to serve 'scope' right now
-   *         (no multi widget, or no active window while its layout is rebuilt).
+   *         (no multi widget for a window scope, or no active window while its layout is rebuilt).
    * \throws mitk::Exception for SelectedPositionScope::AllWindows and for a scope/id mismatch.
    */
   virtual mitk::Point3D GetSelectedPosition(SelectedPositionScope scope, const QString& windowId = QString()) const = 0;
@@ -187,7 +187,7 @@ struct MITK_GUI_COMMON_PLUGIN IRenderWindowPart {
    *
    * \throws mitk::UnknownRenderWindowException for an unknown window id.
    * \throws mitk::NoRenderWindowException if the part has no window to serve 'scope' right now
-   *         (no multi widget, or no active window while its layout is rebuilt).
+   *         (no multi widget for a window scope, or no active window while its layout is rebuilt).
    * \throws mitk::Exception for a scope/id mismatch.
    */
   virtual void SetSelectedPosition(const mitk::Point3D& pos, SelectedPositionScope scope,

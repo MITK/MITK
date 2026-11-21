@@ -2545,6 +2545,14 @@ namespace
     /** \brief The uid of the data whose geometry gives the field of view. */
     std::optional<std::string> m_FieldOfViewReference;
     std::optional<FieldOfViewRequest> m_FieldOfView;
+
+    /** Whether the request gives a setting besides m_Visible. A new member belongs here too. */
+    bool ChangesSettings() const
+    {
+      return m_Style.has_value() || m_Direction.has_value() || m_GridFrequency.has_value() || m_ShowStartGrid.has_value() ||
+        m_StartGridColor.has_value() || m_ColorStyle.has_value() || m_UniformColor.has_value() || m_MagnitudeColors.has_value() ||
+        m_InterpolateColors.has_value() || m_FieldOfViewReference.has_value() || m_FieldOfView.has_value();
+    }
   };
 
   const std::vector<std::string> VisualizationStyleNames = { "grid", "glyph" };
@@ -2757,11 +2765,7 @@ namespace
     if (nullptr == Get3DRegistration(*registration))
       ThrowUnsupportedData("Only 3D registrations can be visualized.", "wrong_dimension", path);
 
-    const bool onlyHides = request.m_Visible.has_value() && !*request.m_Visible && !request.m_Style.has_value() &&
-      !request.m_Direction.has_value() && !request.m_GridFrequency.has_value() && !request.m_ShowStartGrid.has_value() &&
-      !request.m_StartGridColor.has_value() && !request.m_ColorStyle.has_value() && !request.m_UniformColor.has_value() &&
-      !request.m_MagnitudeColors.has_value() && !request.m_InterpolateColors.has_value() &&
-      !request.m_FieldOfViewReference.has_value() && !request.m_FieldOfView.has_value();
+    const bool onlyHides = request.m_Visible.has_value() && !*request.m_Visible && !request.ChangesSettings();
 
     // Hiding needs no settings: a node without them is not drawn either, having no grid geometry yet.
     if (onlyHides)

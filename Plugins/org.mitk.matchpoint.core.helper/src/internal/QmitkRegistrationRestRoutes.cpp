@@ -962,7 +962,7 @@ namespace
   }
 
   /** Ends the REST job of a run once its registration job has finished. Runs in the registration job's thread. */
-  void FinishRun(RegistrationRun& run, const QmitkRegistrationJob& job)
+  void FinishRun(const RegistrationRun& run, const QmitkRegistrationJob& job)
   {
     auto& restJob = *run.m_Job;
 
@@ -981,14 +981,6 @@ namespace
     if (run.m_Result.IsNull())
     {
       restJob.Fail(run.m_Error.empty() ? "The algorithm gave no registration." : run.m_Error);
-      return;
-    }
-
-    // The closing application waits for the thread pool without processing events, so the result cannot be
-    // handed to the GUI thread any more.
-    if (run.m_State->m_Stopped)
-    {
-      restJob.Fail(ClosingMessage);
       return;
     }
 
@@ -1011,6 +1003,14 @@ namespace
 
     const auto stopCondition = job.GetStopCondition();
     std::string error;
+
+    // The closing application waits for the thread pool without processing events, so the result cannot be
+    // handed to the GUI thread any more.
+    if (run.m_State->m_Stopped)
+    {
+      restJob.Fail(ClosingMessage);
+      return;
+    }
 
     run.m_Server->Dispatch([&]() {
       try

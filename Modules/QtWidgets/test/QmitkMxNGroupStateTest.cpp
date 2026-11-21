@@ -141,6 +141,7 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(ReinitWithoutFit_KeepsZoomAndPan);
   MITK_TEST(RenderModeRoundTrip_KeepsTheZoomGroup);
   MITK_TEST(Gestures_ThroughTheDispatcher_ReachTheEditor);
+  MITK_TEST(Gestures_AThrowingPositionObserver_DoesNotReachTheBroadcast);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::DataStorage::Pointer m_DataStorage;
@@ -1782,6 +1783,32 @@ public:
 
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Back in 2D as well", 3.0, this->Scale(1), 1e-9);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The other member is untouched", 3.0, this->Scale(0), 1e-9);
+  }
+
+  void ThrowOnGlobalPositionModified()
+  {
+    mitkThrow() << "A reader of the global position failed.";
+  }
+
+  void Gestures_AThrowingPositionObserver_DoesNotReachTheBroadcast()
+  {
+    // A reader outside the editor that throws on the global position's notification.
+    auto command = itk::SimpleMemberCommand<QmitkMxNGroupStateTestSuite>::New();
+    command->SetCallbackFunction(this, &QmitkMxNGroupStateTestSuite::ThrowOnGlobalPositionModified);
+    auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+    // The global position outlives the test: remove the observer even when an assert fails.
+    struct ObserverRemoval
+    {
+      mitk::GlobalPosition* position;
+      unsigned long tag;
+      ~ObserverRemoval() { position->RemoveObserver(tag); }
+    };
+    const ObserverRemoval removal{ globalPosition, globalPosition->AddObserver(itk::ModifiedEvent(), command) };
+
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("A click on a global cell",
+      QmitkMxNTest::Fire<mitk::DisplaySetCrosshairEvent>(*m_Editor, this->Renderer(0), m_Inside));
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("A scroll on a global cell",
+      QmitkMxNTest::Fire<mitk::DisplayScrollEvent>(*m_Editor, this->Renderer(0), 1, false));
   }
 
   void Gestures_ThroughTheDispatcher_ReachTheEditor()

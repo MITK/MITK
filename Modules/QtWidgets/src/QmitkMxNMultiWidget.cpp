@@ -911,16 +911,37 @@ namespace
     void InitActionsImpl([[maybe_unused]] const std::string& prefixFilter) override
     {
       using namespace mitk::DisplayActionEventFunctions;
-      this->ConnectDisplayActionEvent(mitk::DisplayMoveEvent(nullptr, mitk::Vector2D()), m_Move);
-      this->ConnectDisplayActionEvent(mitk::DisplayZoomEvent(nullptr, 0.0, mitk::Point2D()), m_Zoom);
+      this->ConnectDisplayActionEvent(mitk::DisplayMoveEvent(nullptr, mitk::Vector2D()), Guarded("move", m_Move));
+      this->ConnectDisplayActionEvent(mitk::DisplayZoomEvent(nullptr, 0.0, mitk::Point2D()), Guarded("zoom", m_Zoom));
       this->ConnectDisplayActionEvent(mitk::DisplaySetLevelWindowEvent(nullptr, mitk::ScalarType(), mitk::ScalarType()),
                                       SetLevelWindowSynchronizedAction(m_Predicates.levelWindowScope,
                                                                        m_Predicates.levelWindow));
-      this->ConnectDisplayActionEvent(mitk::DisplayScrollEvent(nullptr, 0, true), m_Scroll);
-      this->ConnectDisplayActionEvent(mitk::DisplaySetCrosshairEvent(nullptr, mitk::Point3D()), m_Click);
+      this->ConnectDisplayActionEvent(mitk::DisplayScrollEvent(nullptr, 0, true), Guarded("scroll", m_Scroll));
+      this->ConnectDisplayActionEvent(mitk::DisplaySetCrosshairEvent(nullptr, mitk::Point3D()), Guarded("click", m_Click));
     }
 
   private:
+    /** The gesture runs inside the interaction broadcast, which must not see a throw: one that
+     *  escapes ends the broadcast, and the observers after this one never get the event. */
+    static Gesture Guarded(const char* name, const Gesture& gesture)
+    {
+      return [name, gesture](const itk::EventObject& event)
+      {
+        try
+        {
+          gesture(event);
+        }
+        catch (const mitk::Exception& e)
+        {
+          const auto* displayEvent = dynamic_cast<const mitk::DisplayActionEvent*>(&event);
+          const auto* sender = nullptr != displayEvent ? displayEvent->GetSender() : nullptr;
+          MITK_WARN << "MxN: following the " << name << " gesture of '"
+                    << (nullptr != sender ? sender->GetName() : "an unknown window") << "' failed: "
+                    << e.GetDescription();
+        }
+      };
+    }
+
     mitk::DisplayActionEventHandlerSynchronized::Predicates m_Predicates;
     Gesture m_Move;
     Gesture m_Zoom;
@@ -8280,19 +8301,10 @@ void QmitkMxNMultiWidget::OnMoveGesture(const itk::EventObject& event)
   {
     return;
   }
-  // Called inside the interaction broadcast, which must not see a throw.
-  try
-  {
-    this->EnsureCameraValues();
-    const auto step = this->StepPanValue(*senderId, moveEvent->GetMoveVector());
-    this->ProjectCameras();
-    this->RelayTwoDPanToThreeD(moveEvent->GetSender(), step);
-  }
-  catch (const mitk::Exception& e)
-  {
-    MITK_WARN << "MxN: following the move gesture of '" << senderId->toStdString() << "' failed: "
-              << e.GetDescription();
-  }
+  this->EnsureCameraValues();
+  const auto step = this->StepPanValue(*senderId, moveEvent->GetMoveVector());
+  this->ProjectCameras();
+  this->RelayTwoDPanToThreeD(moveEvent->GetSender(), step);
 }
 
 void QmitkMxNMultiWidget::OnZoomGesture(const itk::EventObject& event)
@@ -8303,33 +8315,24 @@ void QmitkMxNMultiWidget::OnZoomGesture(const itk::EventObject& event)
   {
     return;
   }
-  // Called inside the interaction broadcast, which must not see a throw.
-  try
+  const double scaleBefore = this->ShownHalfHeight(*senderId);
+  const auto positionBefore = this->ShownCameraPosition(*senderId);
+  this->EnsureCameraValues();
+  if (!this->StepZoomValue(*senderId, zoomEvent->GetZoomFactor()))
   {
-    const double scaleBefore = this->ShownHalfHeight(*senderId);
-    const auto positionBefore = this->ShownCameraPosition(*senderId);
-    this->EnsureCameraValues();
-    if (!this->StepZoomValue(*senderId, zoomEvent->GetZoomFactor()))
-    {
-      return;
-    }
-    // A zoom about the pointer also pans the sender, as Core's camera controller does, so that
-    // the point under the pointer stays; by the zoom the sender shows, so not at all while it
-    // stands at its limit. That pan is a pan gesture in the sender's pan group only, while the
-    // other members of its zoom group zoom about their own centre. It runs even when it is
-    // nothing: a zoom-out shrinks the sender's panning range, which moves it as it moves a lone
-    // window, and the group's value moves with it.
-    const double shownFactor = scaleBefore / this->ProjectedScaleOf(*senderId);
-    const auto step = this->StepPanValue(
-      *senderId, (zoomEvent->GetStartCoordinate() - positionBefore) * (shownFactor - 1.0));
-    this->ProjectCameras();
-    this->RelayTwoDPanToThreeD(zoomEvent->GetSender(), step);
+    return;
   }
-  catch (const mitk::Exception& e)
-  {
-    MITK_WARN << "MxN: following the zoom gesture of '" << senderId->toStdString() << "' failed: "
-              << e.GetDescription();
-  }
+  // A zoom about the pointer also pans the sender, as Core's camera controller does, so that
+  // the point under the pointer stays; by the zoom the sender shows, so not at all while it
+  // stands at its limit. That pan is a pan gesture in the sender's pan group only, while the
+  // other members of its zoom group zoom about their own center. It runs even when it is
+  // nothing: a zoom-out shrinks the sender's panning range, which moves it as it moves a lone
+  // window, and the group's value moves with it.
+  const double shownFactor = scaleBefore / this->ProjectedScaleOf(*senderId);
+  const auto step = this->StepPanValue(
+    *senderId, (zoomEvent->GetStartCoordinate() - positionBefore) * (shownFactor - 1.0));
+  this->ProjectCameras();
+  this->RelayTwoDPanToThreeD(zoomEvent->GetSender(), step);
 }
 
 void QmitkMxNMultiWidget::QueueCameraProjection()

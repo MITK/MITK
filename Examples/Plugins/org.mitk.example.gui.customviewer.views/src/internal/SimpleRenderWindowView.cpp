@@ -20,6 +20,7 @@ found in the LICENSE file.
 #include <mitkIRenderingManager.h>
 #include <mitkInteractionConst.h>
 #include <mitkSliceNavigationController.h>
+#include <mitkSliceNavigationHelper.h>
 #include <mitkTimeNavigationController.h>
 
 #include <QVBoxLayout>
@@ -199,6 +200,11 @@ mitk::Point3D SimpleRenderWindowView::GetSelectedPosition(mitk::SelectedPosition
   }
 
   const mitk::PlaneGeometry* pg = m_RenderWindow->GetSliceNavigationController()->GetCurrentPlaneGeometry();
+  if (m_Cursor.has_value() && nullptr != pg && mitk::SliceNavigationHelper::IsInSlice(pg, *m_Cursor))
+  {
+    return *m_Cursor;
+  }
+
   if (pg)
   {
     return pg->GetCenter();
@@ -224,6 +230,7 @@ void SimpleRenderWindowView::SetSelectedPosition(const mitk::Point3D& pos,
   }
 
   m_RenderWindow->GetSliceNavigationController()->SelectSliceByPoint(pos);
+  m_Cursor = pos;
 }
 
 mitk::TimePointType SimpleRenderWindowView::GetSelectedTimePoint(const QString& /*id*/) const

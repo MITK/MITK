@@ -17,6 +17,8 @@ found in the LICENSE file.
 #include <berryQtViewPart.h>
 #include <mitkIRenderWindowPart.h>
 
+#include <optional>
+
 class QmitkRenderWindow;
 class AbstractRenderWindowViewPrivate;
 
@@ -157,6 +159,11 @@ private:
    * The view's render window.
    */
   QmitkRenderWindow *m_RenderWindow;
+
+  /** The window draws no crosshair, so only SetSelectedPosition places the cursor. It counts while
+   *  the shown slice contains it; before, and once the slice moves away from it, the center of the
+   *  shown slice stands in for it. */
+  std::optional<mitk::Point3D> m_Cursor;
 
   QScopedPointer<AbstractRenderWindowViewPrivate> d;
 };

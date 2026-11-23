@@ -591,9 +591,22 @@ public:
   void ClearSyncLink(const QString& windowId, QmitkMxNSyncDimension dimension);
 
   /**
-  * \brief Return a cell's link for one dimension to where a new window rests: slice and
-  *        crosshair to the reserved group (QmitkMxNSyncDimensionRestsOnGlobal), windowing and
-  *        LUT to the default group (GetDefaultSyncGroupName); the other dimensions unlink.
+  * \brief The group a new window links 'dimension' to: the reserved group for slice and
+  *        crosshair (QmitkMxNSyncDimensionRestsOnGlobal), the default group
+  *        (GetDefaultSyncGroupName) for windowing and LUT, where they keep a window's level/window
+  *        and LUT changes per renderer instead of on the node; empty where a new window is
+  *        unlinked. Data selection, which is no dimension, always rests on the default group
+  *        (ClearCellSelectionGroup).
+  *
+  * \throws mitk::Exception for windowing and LUT while no group is registered at index 1.
+  */
+  std::optional<std::string> GetRestSyncGroup(QmitkMxNSyncDimension dimension) const;
+
+  /**
+  * \brief Return a cell's link for one dimension to where a new window rests (GetRestSyncGroup),
+  *        or unlink it where a new window is unlinked. A link already on its rest group is kept
+  *        as it is, offset included; a link moved there starts without an offset, as a new
+  *        window's does.
   *
   * \throws mitk::Exception on an unknown window.
   */

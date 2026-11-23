@@ -126,6 +126,7 @@ class QmitkMxNLayoutEditorWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(Remove_PutsSliceAndCrosshairBackOnGlobal);
   MITK_TEST(ToggleAxisOff_PutsSliceAndCrosshairBackOnGlobal);
   MITK_TEST(ToggleAxisOff_OnTheDefaultGroup_UnlinksWindowing);
+  MITK_TEST(Remove_FromTheDefaultGroup_UnlinksWindowingAndLut);
   MITK_TEST(Assign_FillEmptyMode_SelectionOnlyWhenResting);
   MITK_TEST(Assign_MergeMode_OverwritesCoveredKeepsRest);
   MITK_TEST(Selection_TogglesForUserGroup);
@@ -152,6 +153,7 @@ class QmitkMxNLayoutEditorWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(DeleteGroup_RemovesEmptyCreatedGroup);
   MITK_TEST(DeleteGroup_RecreatedGroupStartsClean);
   MITK_TEST(DeleteGroup_MainIsNoOp);
+  MITK_TEST(DeleteGroup_NotifiesOnce);
 
   MITK_TEST(Matrix_UnlinkedCellCarriesNoChipOrOffset);
   MITK_TEST(Matrix_IsOnlyAsTallAsItsRows);
@@ -1115,6 +1117,29 @@ public:
                            !m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Windowing).has_value());
   }
 
+  void Remove_FromTheDefaultGroup_UnlinksWindowingAndLut()
+  {
+    // Windowing and LUT rest on the default group, so taking a window out of it cannot fall
+    // back to where the window rests: they unlink, as switching the axis off there does.
+    const auto defaultGroup = m_Editor->GetDefaultSyncGroupName();
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, defaultGroup);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: a new window links windowing to the default group",
+                           this->IsLinked(0, QmitkMxNSyncDimension::Windowing, defaultGroup));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: and its LUT", this->IsLinked(0, QmitkMxNSyncDimension::Lut, defaultGroup));
+
+    m_Widget->RemoveCellsFromGroup(QStringList{ CellId(0) }, defaultGroup);
+
+    CPPUNIT_ASSERT_MESSAGE("Its windowing is unlinked",
+                           !m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Windowing).has_value());
+    CPPUNIT_ASSERT_MESSAGE("Its LUT is unlinked", !m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Lut).has_value());
+    CPPUNIT_ASSERT_MESSAGE("Its slice goes back on the global group",
+                           this->IsLinked(0, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Its data selection stays on the default group (it has no unlinked state)",
+                                 defaultGroup, m_Editor->GetCellSelectionGroup(CellId(0)));
+    CPPUNIT_ASSERT_MESSAGE("Another window's windowing stays",
+                           this->IsLinked(1, QmitkMxNSyncDimension::Windowing, defaultGroup));
+  }
+
   void Assign_FillEmptyMode_SelectionOnlyWhenResting()
   {
     // FillEmpty adopts a selection-syncing group's selection only for a cell
@@ -1528,6 +1553,16 @@ public:
                              !m_Editor->GetSyncLink(CellId(cell), QmitkMxNSyncDimension::Zoom).has_value());
     }
     CPPUNIT_ASSERT_MESSAGE("A deleted group leaves the registry", !this->RegistryHasGroup("grp"));
+  }
+
+  void DeleteGroup_NotifiesOnce()
+  {
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(0), CellId(1) }, "grp");
+
+    SyncNotificationCounter counter(m_Editor.get());
+    m_Widget->DeleteGroup("grp");
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Deleting a group notifies once", 1, counter.Count());
   }
 
   void DeleteGroup_RemovesEmptyCreatedGroup()

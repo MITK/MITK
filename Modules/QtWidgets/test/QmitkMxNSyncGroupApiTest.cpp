@@ -89,6 +89,8 @@ class QmitkMxNSyncGroupApiTestSuite : public mitk::TestFixture
   MITK_TEST(Reserved_SetCellSelectionGroup_Throws);
   MITK_TEST(Reserved_RemoveSynchronizationGroup_Throws);
   MITK_TEST(RemoveSynchronizationGroup_TiesFallBackToRest);
+  MITK_TEST(RestSyncLink_KeepsALinkAtRestWithItsOffset);
+  MITK_TEST(GetRestSyncGroup_IsWhereANewWindowLinks);
   MITK_TEST(Reserved_SetSyncGroupDisplayNameOfGlobal_Throws);
   MITK_TEST(Reserved_SetSyncGroupColorOfGlobal_Throws);
   MITK_TEST(Reserved_DisplayNameGlobal_Throws);
@@ -648,6 +650,39 @@ public:
     CPPUNIT_ASSERT_EQUAL(widget.GetDefaultSyncGroupName(), groupOn(QmitkMxNSyncDimension::Windowing));
     CPPUNIT_ASSERT_EQUAL(widget.GetDefaultSyncGroupName(), groupOn(QmitkMxNSyncDimension::Lut));
     CPPUNIT_ASSERT_MESSAGE("Pan unlinks", !widget.GetSyncLink(windowId, QmitkMxNSyncDimension::Pan).has_value());
+  }
+
+  void RestSyncLink_KeepsALinkAtRestWithItsOffset()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto windowId = FirstWindow(widget);
+    widget.SetSyncLink(windowId, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId, 2);
+
+    widget.RestSyncLink(windowId, QmitkMxNSyncDimension::Slice);
+
+    const auto link = widget.GetSyncLink(windowId, QmitkMxNSyncDimension::Slice);
+    CPPUNIT_ASSERT_MESSAGE("The link stays on its rest group",
+                           link.has_value() && std::string(QmitkMxNGlobalGroupId) == link->group);
+    CPPUNIT_ASSERT_MESSAGE("with its offset", std::holds_alternative<int>(link->offset) && 2 == std::get<int>(link->offset));
+  }
+
+  void GetRestSyncGroup_IsWhereANewWindowLinks()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto windowId = FirstWindow(widget);
+
+    for (const auto dimension : QmitkMxNAllSyncDimensions)
+    {
+      const auto link = widget.GetSyncLink(windowId, dimension);
+      const auto rest = widget.GetRestSyncGroup(dimension);
+      CPPUNIT_ASSERT_MESSAGE(std::string("A new window links ") + QmitkMxNSyncDimensionToLinkKey(dimension)
+                               + " to where it rests",
+                             (link.has_value() ? std::optional<std::string>(link->group) : std::nullopt) == rest);
+    }
   }
 
   void Reserved_SetSyncGroupDisplayNameOfGlobal_Throws()

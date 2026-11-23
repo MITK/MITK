@@ -128,9 +128,10 @@ public:
    * \brief Add every given cell to 'group' on the group's currently
    *        synchronized dimensions (or, when the group synchronizes nothing
    *        yet, the axes toggled on its card, else the navigation bundle), per
-   *        the join 'mode'. Replace (the default) first drops each cell's
-   *        ties to other groups, as RemoveCellsFromGroup does, so it wholly
-   *        joins the target; FillEmpty sets only its currently-unlinked axes;
+   *        the join 'mode'. Replace (the default) first returns each cell's
+   *        ties to other groups to where they rest
+   *        (QmitkMxNMultiWidget::RestSyncLink; a tie already there stays), so
+   *        it wholly joins the target; FillEmpty sets only its currently-unlinked axes;
    *        MergeOverwriteCollisions overwrites the group's axes but keeps the
    *        cell's links on axes the group does not cover.
    *
@@ -149,11 +150,12 @@ public:
 
   /**
    * \brief Link or unlink every current member cell of 'group' on one
-   *        dimension. Switching a dimension off drops the members' ties to
-   *        the group: slice and crosshair fall back to the reserved group,
-   *        windowing and LUT to the default group, other dimensions unlink. Membership is defined by the engine's
-   *        links: a no-op for a group without members. A no-op for the
-   *        reserved group in any spelling, whose card changes no link.
+   *        dimension. Switching a dimension off returns the members' ties to
+   *        the group to where they rest (QmitkMxNMultiWidget::GetRestSyncGroup),
+   *        and unlinks them on the group a dimension rests on. Membership is
+   *        defined by the engine's links: a no-op for a group without members.
+   *        A no-op for the reserved group in any spelling, whose card changes
+   *        no link.
    */
   void ApplyDimensionToGroup(const std::string& group, QmitkMxNSyncDimension dimension, bool enabled);
 
@@ -181,10 +183,12 @@ public:
   void ToggleGroupAxis(const std::string& groupId, QmitkMxNSyncAxis axis);
 
   /**
-   * \brief Take every given cell out of 'group': its slice and crosshair ties
-   *        to the group fall back to the reserved group, where a new window
-   *        rests; windowing, LUT and a selection on the group return to the
-   *        default group, other ties are cleared. Links to other groups are kept. The sync
+   * \brief Take every given cell out of 'group': its ties to the group
+   *        return to where a new window rests
+   *        (QmitkMxNMultiWidget::GetRestSyncGroup), and unlink on the group a
+   *        dimension rests on (windowing and LUT on the default group); a
+   *        selection on the group returns to the default group, and stays there
+   *        on the default group. Links to other groups are kept. The sync
    *        furniture is notified once for the whole batch. A no-op for the
    *        reserved group in any spelling: a window leaves it by joining a
    *        named group or by an explicit unlink.
@@ -265,8 +269,9 @@ public:
   MatrixCellContent AdvancedMatrixCell(const QString& windowId, QmitkMxNSyncAxis axis) const;
 
   /**
-   * \brief Remove a synchronization group entirely: its windows leave it as
-   *        RemoveCellsFromGroup has it. A no-op for the default group, which
+   * \brief Remove a synchronization group entirely, as
+   *        QmitkMxNMultiWidget::RemoveSynchronizationGroup has it: its windows'
+   *        ties return to where they rest. A no-op for the default group, which
    *        every cell falls back to and which is never removable, and for the
    *        reserved group in any spelling, which always exists. Public so tests
    *        and the card menu can drive it.
@@ -291,9 +296,11 @@ public:
   /**
    * \brief Whether the current sync configuration is more than the trivial
    *        default. False only in the fresh-window state: the default group
-   *        is the only group, and every window links windowing and LUT to it,
-   *        rests its data selection on it, links slice and crosshair to the
-   *        reserved group 'global' without an offset, and links nothing else.
+   *        is the only group, and every window rests its data selection on it
+   *        and links each dimension to where it rests
+   *        (QmitkMxNMultiWidget::GetRestSyncGroup: windowing and LUT to the
+   *        default group, slice and crosshair to the reserved group 'global')
+   *        without an offset, and links nothing else.
    *        True once a second group exists (an empty one included), any window
    *        links pan, zoom or orientation (also on the default group), links
    *        slice or crosshair elsewhere, unlinks them or gives 'global' a slice

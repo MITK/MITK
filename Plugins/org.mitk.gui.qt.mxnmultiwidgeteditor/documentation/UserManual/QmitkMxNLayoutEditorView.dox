@@ -47,9 +47,10 @@
 
 	Applying a preset, a file or a dynamic layout replaces the window arrangement
 	and discards the current synchronization groups, so the view asks for confirmation
-	first when synchronization goes beyond the default: a second group, any link other
-	than the default group's windowing, LUT and data selection, or a window detached from
-	windowing or LUT. The window arrangement itself is not protected; save it first if
+	first when synchronization goes beyond what a new window has: a second group, any link
+	other than a new window's (windowing, LUT and data selection in the default group,
+	slice and crosshair in Global without an offset), or a window unlinked from one of
+	these. The window arrangement itself is not protected; save it first if
 	you want to keep it.
 
 	The grid of the arrangement is edited in the row below: the row and column buttons
@@ -274,7 +275,8 @@
 	selection; dropped on any other, just that window. "Remove from group" in the plate
 	menu, or "Remove selected windows" in the card's menu, takes windows out again; the
 	plate menu lists every group the window is on, because a window can be linked to
-	different groups on different axes.
+	different groups on different axes. Taken out of the default group, a window's
+	level/window and colormap are unlinked; its data selection stays there.
 
 	A drop can join in three ways. A plain drop <b>replaces</b>: the window leaves its
 	other groups and wholly joins the target. Holding <i>Alt</i> <b>merges</b>, keeping
@@ -327,7 +329,8 @@
 			many windows it has.
 		<li> The axis strip below shows which of the nine axes the group synchronizes.
 			Clicking an axis links or unlinks it for every window in the group; switching
-			slice or crosshair off puts the windows back on Global there. An axis drawn
+			slice or crosshair off puts the windows back on Global there, and switching
+			level/window or colormap off on the default group unlinks them. An axis drawn
 			dashed is linked for only some of them, and one with a cut-away lower-right
 			corner has at least one member sitting at an offset - the card speaks for
 			several windows, so it marks that a shift exists without saying whose. For

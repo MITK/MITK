@@ -1902,29 +1902,15 @@ QmitkAbstractMultiWidget::RenderWindowWidgetPointer QmitkMxNMultiWidget::CreateR
   auto renderWindowWidget = this->CreateRenderWindowWidget(id, mitk::AnatomicalPlane::Sagittal);
   this->SetSynchronizationGroup(renderWindowWidget->GetUtilityWidget()->GetNodeSelectionWidget(), 1);
 
-  // The default group (engine index 1) synchronizes the appearance axes by
-  // default. Linking Windowing and LUT here keeps a fresh cell's level/window
-  // and LUT changes inside that group (grouped, per-renderer) instead of
-  // writing the node property globally, which would leak to every other
-  // renderer of the node. Index 1 is registered before the first cell
-  // (InitializeMultiWidget adds it ahead of SetLayout, and the
-  // SetSynchronizationGroup call above auto-creates it otherwise), so the
-  // name always resolves. This lives in the positional overload only: the
-  // explicit-id overload stays side-effect-free so ApplyLayout honors a
-  // loaded document's links verbatim.
-  const auto defaultGroup = this->GetDefaultSyncGroupName();
+  // A new cell links every dimension to where it rests (GetRestSyncGroup). Index 1 is
+  // registered before the first cell (InitializeMultiWidget adds it ahead of SetLayout, and the
+  // SetSynchronizationGroup call above auto-creates it otherwise), so the default group always
+  // resolves. This lives in the positional overload only: the explicit-id overload stays
+  // side-effect-free so ApplyLayout honors a loaded document's links verbatim.
   auto& links = m_CellSyncLinks[id];
-  links.groups[DimensionIndex(QmitkMxNSyncDimension::Windowing)] = defaultGroup;
-  links.groups[DimensionIndex(QmitkMxNSyncDimension::Lut)] = defaultGroup;
-
-  // A new cell shows the application's position, as every other window does by default; it
-  // never moves it by joining.
   for (const auto dimension : QmitkMxNAllSyncDimensions)
   {
-    if (QmitkMxNSyncDimensionRestsOnGlobal(dimension))
-    {
-      links.groups[DimensionIndex(dimension)] = QmitkMxNGlobalGroupId;
-    }
+    links.groups[DimensionIndex(dimension)] = this->GetRestSyncGroup(dimension);
   }
   this->ProjectNavigation();
   return renderWindowWidget;
@@ -4692,21 +4678,26 @@ void QmitkMxNMultiWidget::ClearSyncLink(const QString& windowId, QmitkMxNSyncDim
   }
 }
 
+std::optional<std::string> QmitkMxNMultiWidget::GetRestSyncGroup(QmitkMxNSyncDimension dimension) const
+{
+  if (QmitkMxNSyncDimensionRestsOnGlobal(dimension))
+  {
+    return std::string(QmitkMxNGlobalGroupId);
+  }
+  if (QmitkMxNSyncDimension::Windowing == dimension || QmitkMxNSyncDimension::Lut == dimension)
+  {
+    return this->GetDefaultSyncGroupName();
+  }
+  return std::nullopt;
+}
+
 void QmitkMxNMultiWidget::RestSyncLink(const QString& windowId, QmitkMxNSyncDimension dimension)
 {
   if (nullptr == this->GetRenderWindowWidget(windowId))
   {
     mitkThrow() << "RestSyncLink: unknown render window '" << windowId.toStdString() << "'.";
   }
-  std::optional<std::string> rest;
-  if (QmitkMxNSyncDimensionRestsOnGlobal(dimension))
-  {
-    rest = QmitkMxNGlobalGroupId;
-  }
-  else if (QmitkMxNSyncDimension::Windowing == dimension || QmitkMxNSyncDimension::Lut == dimension)
-  {
-    rest = this->GetDefaultSyncGroupName();
-  }
+  const auto rest = this->GetRestSyncGroup(dimension);
   if (!rest.has_value())
   {
     this->ClearSyncLink(windowId, dimension);

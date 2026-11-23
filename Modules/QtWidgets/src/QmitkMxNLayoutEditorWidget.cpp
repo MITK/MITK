@@ -97,10 +97,26 @@ namespace
     QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair
   };
 
-  // Strip a cell's ties to every group 'drop' accepts (QmitkMxNMultiWidget::RestSyncLink), and a
+  // Take a cell's tie on 'dimension' off 'group': back to where it rests, or unlinked where
+  // 'group' is the group it rests on (there is nothing to fall back to).
+  void LeaveGroupOn(QmitkMxNMultiWidget* multiWidget, const QString& windowId, QmitkMxNSyncDimension dimension,
+                    const std::string& group)
+  {
+    if (multiWidget->GetRestSyncGroup(dimension) == group)
+    {
+      multiWidget->ClearSyncLink(windowId, dimension);
+    }
+    else
+    {
+      multiWidget->RestSyncLink(windowId, dimension);
+    }
+  }
+
+  // Return a cell's ties to every group 'drop' accepts to where they rest
+  // (QmitkMxNMultiWidget::RestSyncLink; a tie already at rest stays), and a
   // selection on such a group reverts to the default group (there is no
   // unlinked state for selection). A Replace join drops every group but the
-  // target; leaving or deleting a group drops only that one.
+  // target.
   template <typename GroupPredicate>
   void ClearGroupTies(QmitkMxNMultiWidget* multiWidget, const QString& windowId,
                       const GroupPredicate& drop)
@@ -1127,18 +1143,7 @@ void QmitkMxNLayoutEditorWidget::ApplyDimensionToGroup(const std::string& group,
       }
       else if (!enabled && linked)
       {
-        // On the group where the axis rests (windowing and LUT on the default group) there is
-        // nothing to fall back to: switching it off there unlinks.
-        const bool restsHere = (QmitkMxNSyncDimension::Windowing == dimension || QmitkMxNSyncDimension::Lut == dimension)
-                               && group == m_MultiWidget->GetDefaultSyncGroupName();
-        if (restsHere)
-        {
-          m_MultiWidget->ClearSyncLink(windowId, dimension);
-        }
-        else
-        {
-          m_MultiWidget->RestSyncLink(windowId, dimension);
-        }
+        LeaveGroupOn(m_MultiWidget, windowId, dimension, group);
       }
     }
     catch (const QmitkMxNOrientationConflictException& e)
@@ -1282,8 +1287,17 @@ void QmitkMxNLayoutEditorWidget::RemoveCellsFromGroup(const QStringList& windowI
   {
     try
     {
-      ClearGroupTies(m_MultiWidget, windowId,
-                     [&group](const std::string& other) { return other == group; });
+      for (const auto dimension : QmitkMxNAllSyncDimensions)
+      {
+        if (IsLinkedTo(m_MultiWidget, windowId, dimension, group))
+        {
+          LeaveGroupOn(m_MultiWidget, windowId, dimension, group);
+        }
+      }
+      if (m_MultiWidget->GetCellSelectionGroup(windowId) == group)
+      {
+        m_MultiWidget->ClearCellSelectionGroup(windowId);
+      }
     }
     catch (const mitk::Exception& e)
     {
@@ -1381,10 +1395,6 @@ void QmitkMxNLayoutEditorWidget::DeleteGroup(const std::string& group)
     {
       return;
     }
-    // Its members leave it first, as RemoveCellsFromGroup has it; removing the
-    // group then drops only its registry entry.
-    const auto members = this->GroupMembers(group);
-    this->RemoveCellsFromGroup(QStringList(members.begin(), members.end()), group);
     m_MultiWidget->RemoveSynchronizationGroup(group);
   }
   catch (const mitk::Exception& e)
@@ -3557,10 +3567,9 @@ bool QmitkMxNLayoutEditorWidget::HasNonTrivialSyncConfig() const
 
   // Otherwise the only groups left are the default one and the reserved one,
   // so a cell's group identity cannot tell a fresh window from a configured
-  // one; its links can. A fresh window links windowing and LUT to the default
-  // group, slice and crosshair to the reserved group, and nothing else. An
-  // offset needs a link: on pan and zoom the link alone counts, on the
-  // reserved slice link its offset is checked too.
+  // one; its links can. A fresh window links each dimension to where it rests
+  // (QmitkMxNMultiWidget::GetRestSyncGroup) without an offset, and nothing
+  // else.
   for (const auto& descriptor : descriptors)
   {
     if (descriptor.selectionGroup.toStdString() != defaultGroup)
@@ -3570,18 +3579,11 @@ bool QmitkMxNLayoutEditorWidget::HasNonTrivialSyncConfig() const
     for (const auto dimension : QmitkMxNAllSyncDimensions)
     {
       const auto link = m_MultiWidget->GetSyncLink(descriptor.id, dimension);
-      const bool appearance = QmitkMxNSyncDimension::Windowing == dimension
-                              || QmitkMxNSyncDimension::Lut == dimension;
-      bool fresh = !link.has_value();
-      if (appearance)
-      {
-        fresh = link.has_value() && link->group == defaultGroup;
-      }
-      else if (QmitkMxNSyncDimensionRestsOnGlobal(dimension))
-      {
-        fresh = link.has_value() && link->group == QmitkMxNGlobalGroupId
-                && (!std::holds_alternative<int>(link->offset) || 0 == std::get<int>(link->offset));
-      }
+      const auto rest = m_MultiWidget->GetRestSyncGroup(dimension);
+      const bool fresh = rest.has_value()
+                           ? link.has_value() && link->group == *rest
+                               && (!std::holds_alternative<int>(link->offset) || 0 == std::get<int>(link->offset))
+                           : !link.has_value();
       if (!fresh)
       {
         return true;

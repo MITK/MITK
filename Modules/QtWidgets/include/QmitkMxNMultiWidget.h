@@ -2341,10 +2341,16 @@ private:
   std::vector<QString> SliceGroupMembers(const QString& windowId) const;
 
   /**
-  * \brief A slice gesture of 'windowId': its slice group's cut point moves to 'newCutPoint',
-  *        and the cursor follows if it lay in a slice the group's members showed before.
+  * \brief A slice gesture of 'windowId' from its stepper position 'fromPosition' to
+  *        'toPosition': its slice group's cut point moves onto that slice.
+  *
+  * The cursor follows if it lay in a slice an unlocked member showed before: by the slice step
+  * when one of those slices moves along with the sender's, so the cursor stays on it, and with
+  * the cut point when it lay only in slices across it.
+  *
+  * \throws mitk::Exception if 'windowId' shows no slices of a group.
   */
-  void MoveSliceGroup(const QString& windowId, const mitk::Point3D& newCutPoint);
+  void MoveSliceGroup(const QString& windowId, long fromPosition, long toPosition);
 
   /**
   * \brief The cells 'windowIds' were fitted: their slice groups take the point the fitted

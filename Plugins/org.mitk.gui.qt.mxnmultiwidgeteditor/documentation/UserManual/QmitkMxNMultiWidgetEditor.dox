@@ -101,9 +101,11 @@
 		<li> <b>The crosshair is a cursor.</b> A crosshair group holds a point, the cursor, and
 			it moves no slice. A click in a window sets the cursor of its crosshair group and the
 			point of its slice group, so that the window shows what you clicked; no other group
-			moves. Scrolling takes the cursor along when it lay on a slice that moved, so a cursor
-			on the slice you scroll stays on it, while one that marks a point elsewhere stays
-			there. A window that shows the cursor off its current slice, or outside its image,
+			moves. Scrolling takes the cursor along when it lay on the slice of any window of the
+			scrolled slice group whose slice is not locked: a cursor on a slice that scrolls stays
+			on it, one only on the slice of a window across the scroll direction (the sagittal
+			window of an axial scroll) moves with the point, and one that marks a point elsewhere
+			stays there. A window that shows the cursor off its current slice, or outside its image,
 			draws the crosshair dashed and fainter. A crosshair link cannot carry an offset.
 		<li> <b>Offsets are kept.</b> A slice, zoom or pan group holds one value, and every member
 			shows it with its own offset. All offsets of a group, the first window's included, count

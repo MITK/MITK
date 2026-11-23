@@ -48,6 +48,9 @@ class mitkSliceNavigationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(StepCutPoint_CursorOffEveryPlane_Stays);
   MITK_TEST(StepCutPoint_MovedShowsTheCutPoint_Empty);
   MITK_TEST(StepCutPoint_CutPointPastTheStack_DragsTheCursorOneSlice);
+  MITK_TEST(StepCutPoint_CursorAtTheCutPointPastTheStack_FollowsTheCutPoint);
+  MITK_TEST(StepCutPoint_CutPointOffThePlane_CursorStaysOnTheScrolledSlice);
+  MITK_TEST(StepCutPoint_NullUnmovedPlane_Throws);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -226,6 +229,56 @@ public:
     CPPUNIT_ASSERT_MESSAGE("The cursor on the shown edge slice stays on the scrolled slice",
                            mitk::SliceNavigationHelper::IsInSlice(newPlane, step->cursor));
     AssertPointsEqual(newPlane->ProjectPointOntoPlane(cursor), step->cursor);
+  }
+
+  void StepCutPoint_CursorAtTheCutPointPastTheStack_FollowsTheCutPoint()
+  {
+    const auto geometry = MakeGeometry(true);
+    // Past the axial stack, in the sagittal and coronal slices through it, off the axial edge slice.
+    const auto cutPoint = AtIndex(geometry, 5, 5, 12);
+    const auto axial = MakeController(geometry, mitk::AnatomicalPlane::Axial, AtIndex(geometry, 5, 5, 5));
+    const auto sagittal = MakeController(geometry, mitk::AnatomicalPlane::Sagittal, cutPoint);
+    const auto coronal = MakeController(geometry, mitk::AnatomicalPlane::Coronal, cutPoint);
+    const auto edge = mitk::SliceNavigationHelper::ProjectedSlice(axial, cutPoint);
+    axial->GetStepper()->SetPos(edge);
+
+    axial->GetStepper()->SetPos(0 == edge ? 1 : edge - 1);
+    const auto newCutPoint = axial->GetCurrentPlaneGeometry()->ProjectPointOntoPlane(cutPoint);
+    const auto step = mitk::SliceNavigationHelper::StepCutPoint(
+      cutPoint, cutPoint, axial, { sagittal->GetCurrentPlaneGeometry(), coronal->GetCurrentPlaneGeometry() });
+
+    CPPUNIT_ASSERT_MESSAGE("A slice step is a step", step.has_value());
+    AssertPointsEqual(newCutPoint, step->cutPoint);
+    AssertPointsEqual(newCutPoint, step->cursor);
+  }
+
+  void StepCutPoint_CutPointOffThePlane_CursorStaysOnTheScrolledSlice()
+  {
+    const auto geometry = MakeGeometry(true);
+    // Both in axial slice 5, on either side of its plane.
+    const auto cutPoint = AtIndex(geometry, 5, 5, 4.6);
+    const auto cursor = AtIndex(geometry, 5, 5, 5.3);
+    const auto axial = MakeController(geometry, mitk::AnatomicalPlane::Axial, cutPoint);
+    const auto oldOnPlane = axial->GetCurrentPlaneGeometry()->ProjectPointOntoPlane(cutPoint);
+
+    axial->GetStepper()->Next();
+    const auto* newPlane = axial->GetCurrentPlaneGeometry();
+    const auto step = mitk::SliceNavigationHelper::StepCutPoint(cutPoint, cursor, axial, {});
+
+    CPPUNIT_ASSERT_MESSAGE("A slice step is a step", step.has_value());
+    AssertPointsEqual(cursor + (newPlane->ProjectPointOntoPlane(cutPoint) - oldOnPlane), step->cursor);
+    CPPUNIT_ASSERT_MESSAGE("The cursor on the scrolled slice stays on it",
+                           mitk::SliceNavigationHelper::IsInSlice(newPlane, step->cursor));
+  }
+
+  void StepCutPoint_NullUnmovedPlane_Throws()
+  {
+    const auto geometry = MakeGeometry(true);
+    const auto cutPoint = AtIndex(geometry, 5, 5, 5);
+    const auto axial = MakeController(geometry, mitk::AnatomicalPlane::Axial, cutPoint);
+
+    CPPUNIT_ASSERT_THROW(mitk::SliceNavigationHelper::StepCutPoint(cutPoint, cutPoint, axial, { nullptr }),
+                         mitk::Exception);
   }
 
   void StepCutPoint_MovedShowsTheCutPoint_Empty()

@@ -246,7 +246,9 @@ moves the cut point along the axial normal, which the sagittal and coronal
 members contain, so they stay. A click in a window sets the cursor of its
 crosshair group and the cut point of its slice group, so that the window
 shows the clicked point; no other group moves. A slice step drags the cursor
-along when it lay in the slice of a member that moved.
+along when it lay in the slice of a member whose slice is not locked: by the
+slice step when that slice moves along with the sender's, so the cursor
+stays on it, and with the cut point when it lay only in slices across it.
 
 Every key accepts the bare group name. `slice`, `zoom` and `pan` also
 accept an object form carrying an offset:

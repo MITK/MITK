@@ -98,6 +98,10 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(StackEnd_NoMemberShowsTheCutPoint_StepsFromTheEdgeSlice);
   MITK_TEST(Scroll_CutPointOutsideEveryStack_DragsTheCursorOneSlice);
   MITK_TEST(Scroll_OneMemberShowsTheCutPoint_DragsTheCursorOneSlice);
+  MITK_TEST(Scroll_Mpr_CursorOnTheAxialEdge_CutPointPastTheStack_MovesOneSlice);
+  MITK_TEST(Scroll_Mpr_CursorAtTheCutPointPastTheStack_FollowsTheCutPoint);
+  MITK_TEST(Lightbox_OffPlaneCutPoint_CursorOnAnotherTile_StaysOnItsSlice);
+  MITK_TEST(StackEnd_LockedMemberWithALargerOffset_StopsAtTheUnlockedEnd);
   MITK_TEST(Pacs_WrapsOnceAtTheEndsOfTheUnion);
   MITK_TEST(SingleSliceSender_StepsTheGlobalTime);
   MITK_TEST(SliceLocked_SenderMovesNoGroup);
@@ -755,6 +759,40 @@ public:
     AssertSamePoint("A cursor off the scrolled slices stays", offSlice, this->Cursor(0));
   }
 
+  void Lightbox_OffPlaneCutPoint_CursorOnAnotherTile_StaysOnItsSlice()
+  {
+    this->MakeSagittalGroup({ 0, 1, 2 }, { -1, 0, 1 }, "lb");
+    // In tile 1's slice x = -15, 0.4 off its plane; the tiles show x = -16, -15, -14.
+    this->Click(1, MakePoint(-15.4, 45.0, 109.0));
+    CPPUNIT_ASSERT_EQUAL(4u, this->Shown(0));
+    CPPUNIT_ASSERT_EQUAL(6u, this->Shown(2));
+    // In tile 2's slice, 0.3 off its plane, in no other tile's slice.
+    m_Editor->SetCursor(Id(1), MakePoint(-13.7, 45.0, 109.0));
+    this->Invariant();
+
+    this->Scroll(0, 1);
+
+    CPPUNIT_ASSERT_EQUAL(7u, this->Shown(2));
+    AssertSamePoint("A cursor on a tile's slice moves by the slice step, whichever tile was scrolled",
+                    MakePoint(-12.7, 45.0, 109.0), this->Cursor(0));
+  }
+
+  void StackEnd_LockedMemberWithALargerOffset_StopsAtTheUnlockedEnd()
+  {
+    this->MakeSagittalGroup({ 0, 1 }, { 0, -2 }, "e");
+    const unsigned int last = this->Stepper(0)->GetSteps() - 1;
+    m_Editor->SetShownSlice(Id(0), last);
+    this->Invariant();
+    this->Renderer(1)->GetSliceNavigationController()->SetSliceLocked(true);
+    const auto cutPoint = this->CutPoint(0);
+
+    QmitkMxNTest::Fire<mitk::DisplayScrollEvent>(*m_Editor, this->Renderer(0), 1, false);
+
+    AssertSamePoint("A locked member keeps its slice, so it cannot carry the group past the others' end", cutPoint,
+                    this->CutPoint(0));
+    CPPUNIT_ASSERT_EQUAL(last, this->Shown(0));
+  }
+
   void StackEnd_GroupMovesWhileAnyMemberCanFollow()
   {
     this->MakeSagittalGroup({ 0, 1 }, { 0, -2 }, "e");
@@ -855,6 +893,47 @@ public:
     auto expected = onTheEdge;
     expected[0] = -6.0;
     AssertSamePoint("The cursor moves by the step", expected, this->Cursor(0));
+  }
+
+  /** Cells 0, 1, 2 axial, sagittal and coronal on 'global'; the global cut point three slices
+   *  past the last axial slice (z = 133), where only the axial cell cannot show it. Returns the
+   *  stepper delta of a scroll back into the axial stack. */
+  int MakeMprWithTheCutPointPastTheAxialStack(const mitk::Point3D& cursor)
+  {
+    this->Direction(0, mitk::AnatomicalPlane::Axial);
+    this->Direction(1, mitk::AnatomicalPlane::Sagittal);
+    this->Direction(2, mitk::AnatomicalPlane::Coronal);
+    mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(MakePoint(-15.0, 45.0, 142.0), cursor);
+    this->Invariant();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the axial cell cannot show the cut point", this->Projection(0).parked);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the sagittal cell shows it", !this->Projection(1).parked);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the coronal cell shows it", !this->Projection(2).parked);
+    const long last = static_cast<long>(this->Stepper(0)->GetSteps()) - 1;
+    return this->Projection(0).unclampedPosition > last ? -1 : 1;
+  }
+
+  void Scroll_Mpr_CursorOnTheAxialEdge_CutPointPastTheStack_MovesOneSlice()
+  {
+    const auto inward = this->MakeMprWithTheCutPointPastTheAxialStack(MakePoint(-15.0, 45.0, 133.0));
+
+    this->Scroll(0, inward);
+
+    AssertSamePoint("The cut point comes onto the slice next to the edge", MakePoint(-15.0, 45.0, 130.0),
+                    this->CutPoint(0));
+    AssertSamePoint("The cursor on the scrolled edge slice moves by the step", MakePoint(-15.0, 45.0, 130.0),
+                    this->Cursor(0));
+  }
+
+  void Scroll_Mpr_CursorAtTheCutPointPastTheStack_FollowsTheCutPoint()
+  {
+    const auto inward = this->MakeMprWithTheCutPointPastTheAxialStack(MakePoint(-15.0, 45.0, 142.0));
+
+    this->Scroll(0, inward);
+
+    AssertSamePoint("The cut point comes onto the slice next to the edge", MakePoint(-15.0, 45.0, 130.0),
+                    this->CutPoint(0));
+    AssertSamePoint("A cursor only in the other windows' slices moves with the cut point",
+                    MakePoint(-15.0, 45.0, 130.0), this->Cursor(0));
   }
 
   void Pacs_WrapsOnceAtTheEndsOfTheUnion()

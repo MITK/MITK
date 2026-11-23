@@ -274,6 +274,10 @@ std::optional<mitk::SliceNavigationHelper::CutPointAndCursor> mitk::SliceNavigat
   {
     mitkThrow() << "Cannot step the cut point along a nullptr controller.";
   }
+  if (std::any_of(unmovedPlanes.cbegin(), unmovedPlanes.cend(), [](const PlaneGeometry* plane) { return nullptr == plane; }))
+  {
+    mitkThrow() << "Cannot step the cut point with a nullptr among the unmoved planes.";
+  }
 
   const auto* slicedGeometry = dynamic_cast<const SlicedGeometry3D*>(moved->GetCurrentGeometry3D());
   if (nullptr == slicedGeometry || nullptr == moved->GetCreatedWorldGeometry())
@@ -298,7 +302,7 @@ std::optional<mitk::SliceNavigationHelper::CutPointAndCursor> mitk::SliceNavigat
   planesBefore.insert(planesBefore.end(), unmovedPlanes.begin(), unmovedPlanes.end());
 
   const auto newCutPoint = newPlane->ProjectPointOntoPlane(cutPoint);
-  const auto measuredFrom = IsInSlice(oldPlane, cutPoint) ? cutPoint : oldPlane->ProjectPointOntoPlane(cutPoint);
+  const auto measuredFrom = IsInSlice(oldPlane, cursor) ? oldPlane->ProjectPointOntoPlane(cutPoint) : cutPoint;
   return CutPointAndCursor{ newCutPoint, DragCursor(cursor, measuredFrom, newCutPoint, planesBefore) };
 }
 

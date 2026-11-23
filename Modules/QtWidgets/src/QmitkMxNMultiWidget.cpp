@@ -6937,6 +6937,13 @@ namespace
     const auto timePoint = mitk::RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
     return timeGeometry->GetGeometryForTimeStep(timeGeometry->TimePointToClampedTimeStep(timePoint)).GetPointer();
   }
+
+  /** Whether a member's slices move along with a slice step of the sender: those across the
+   *  sender's normal do not. */
+  bool MovesWith(const mitk::MxNSliceAxis& member, const mitk::MxNSliceAxis& sender)
+  {
+    return std::abs(member.GetNormal() * sender.GetNormal()) > 1e-6;
+  }
 }
 
 std::optional<std::string> QmitkMxNMultiWidget::NavigationGroupOf(const QString& windowId,
@@ -7187,50 +7194,48 @@ std::vector<QString> QmitkMxNMultiWidget::SliceGroupMembers(const QString& windo
   return members;
 }
 
-void QmitkMxNMultiWidget::MoveSliceGroup(const QString& windowId, const mitk::Point3D& newCutPoint)
+void QmitkMxNMultiWidget::MoveSliceGroup(const QString& windowId, long fromPosition, long toPosition)
 {
+  const auto axis = this->SliceAxisOf(windowId);
   const auto oldCutPoint = this->CutPointOf(windowId);
-  if (!oldCutPoint.has_value())
+  if (!axis.has_value() || !oldCutPoint.has_value())
   {
-    this->WriteNavigationValues(windowId, newCutPoint, std::nullopt);
-    return;
+    mitkThrow() << "MoveSliceGroup: render window '" << windowId.toStdString() << "' shows no slices.";
   }
+  const auto offset = this->SliceOffsetOf(windowId);
+  const auto newCutPoint = axis->CutPointForSlice(*oldCutPoint, toPosition, offset);
+  const auto cursor = this->CursorOf(windowId);
 
-  // The planes the group's members showed for the old cut point; the cursor stays on any of
-  // them it lay on.
+  // The slices the group's members showed for the old cut point; the cursor follows the step if
+  // it lay in one of them. A slice-locked member shows none of them.
   std::vector<const mitk::PlaneGeometry*> planesBefore;
-  bool everyMemberParked = true;
+  bool onAMovingSlice = false;
   for (const auto& memberId : this->SliceGroupMembers(windowId))
   {
-    const auto axis = this->SliceAxisOf(memberId);
     auto* controller = this->GetRenderWindowWidget(memberId)->GetSliceNavigationController();
+    const auto memberAxis = this->SliceAxisOf(memberId);
     const auto* slicedGeometry = dynamic_cast<const mitk::SlicedGeometry3D*>(controller->GetCurrentGeometry3D());
-    if (!axis.has_value() || nullptr == slicedGeometry)
+    if (controller->GetSliceLocked() || !memberAxis.has_value() || nullptr == slicedGeometry)
     {
       continue;
     }
-    const auto projection = axis->Project(*oldCutPoint, this->SliceOffsetOf(memberId));
-    everyMemberParked = everyMemberParked && projection.parked;
-    if (const auto* plane = slicedGeometry->GetPlaneGeometry(static_cast<int>(projection.stepperPosition));
-        nullptr != plane)
+    const auto projection = memberAxis->Project(*oldCutPoint, this->SliceOffsetOf(memberId));
+    const auto* plane = slicedGeometry->GetPlaneGeometry(static_cast<int>(projection.stepperPosition));
+    if (nullptr == plane)
     {
-      planesBefore.push_back(plane);
+      continue;
     }
+    planesBefore.push_back(plane);
+    onAMovingSlice =
+      onAMovingSlice || (MovesWith(*memberAxis, *axis) && mitk::SliceNavigationHelper::IsInSlice(plane, cursor));
   }
 
-  // A cut point no member shows lies past every stack, and the cursor sits on an edge slice at
-  // best: a step is measured from the slice the sender shows, not from that far point. While a
-  // member shows the cut point, the step starts at the cut point itself.
-  auto measuredFrom = *oldCutPoint;
-  if (const auto axis = this->SliceAxisOf(windowId); everyMemberParked && axis.has_value())
-  {
-    const auto offset = this->SliceOffsetOf(windowId);
-    measuredFrom = axis->CutPointForSlice(*oldCutPoint, axis->Project(*oldCutPoint, offset).stepperPosition, offset);
-  }
-
-  const auto cursor =
-    mitk::SliceNavigationHelper::DragCursor(this->CursorOf(windowId), measuredFrom, newCutPoint, planesBefore);
-  this->WriteNavigationValues(windowId, newCutPoint, cursor);
+  // A cursor on a slice that moves with the step moves by the slice step, so it stays on that
+  // slice even when the cut point lies off it or outside the stack; one only in a slice across
+  // the step moves with the cut point.
+  const auto measuredFrom = onAMovingSlice ? axis->CutPointForSlice(*oldCutPoint, fromPosition, offset) : *oldCutPoint;
+  this->WriteNavigationValues(windowId, newCutPoint,
+                              mitk::SliceNavigationHelper::DragCursor(cursor, measuredFrom, newCutPoint, planesBefore));
 }
 
 void QmitkMxNMultiWidget::TakeFittedValues(const std::vector<QString>& windowIds)
@@ -7665,9 +7670,9 @@ void QmitkMxNMultiWidget::OnCellSliceChanged(const QString& windowId)
 
   // A cell that shows its projection echoes a write or a stepper range change; a parked cell
   // stays parked under such echoes.
-  const auto offset = this->SliceOffsetOf(windowId);
   const auto shown = widget->GetSliceNavigationController()->GetStepper()->GetPos();
-  if (axis->Project(*cutPoint, offset).stepperPosition == shown)
+  const auto projected = axis->Project(*cutPoint, this->SliceOffsetOf(windowId)).stepperPosition;
+  if (projected == shown)
   {
     return;
   }
@@ -7675,7 +7680,7 @@ void QmitkMxNMultiWidget::OnCellSliceChanged(const QString& windowId)
   // Called from the slice navigation controller on behalf of whoever moved the stepper.
   try
   {
-    this->MoveSliceGroup(windowId, axis->CutPointForSlice(*cutPoint, shown, offset));
+    this->MoveSliceGroup(windowId, projected, shown);
   }
   catch (const mitk::Exception& e)
   {
@@ -7723,14 +7728,16 @@ void QmitkMxNMultiWidget::OnScrollGesture(const itk::EventObject& event)
   const auto offset = this->SliceOffsetOf(senderId);
 
   // The group moves while any member whose slices move along with the sender's can show the cut
-  // point; members across the sender's normal do not move. Only this editor knows the members,
-  // which is why it owns the scroll: the stop and the PACS wrap come from the union of their
-  // stacks, once per group, instead of each member wrapping at its own end.
+  // point; members across the sender's normal do not move, and a slice-locked member keeps its
+  // slice. Only this editor knows the members, which is why it owns the scroll: the stop and the
+  // PACS wrap come from the union of their stacks, once per group, instead of each member
+  // wrapping at its own end.
   std::vector<std::pair<mitk::MxNSliceAxis, int>> moving;
   for (const auto& memberId : this->SliceGroupMembers(senderId))
   {
     const auto memberAxis = this->SliceAxisOf(memberId);
-    if (std::abs(memberAxis->GetNormal() * axis->GetNormal()) > 1e-6)
+    if (MovesWith(*memberAxis, *axis)
+        && !this->GetRenderWindowWidget(memberId)->GetSliceNavigationController()->GetSliceLocked())
     {
       moving.emplace_back(*memberAxis, this->SliceOffsetOf(memberId));
     }
@@ -7768,7 +7775,7 @@ void QmitkMxNMultiWidget::OnScrollGesture(const itk::EventObject& event)
     }
   }
 
-  this->MoveSliceGroup(senderId, axis->CutPointForSlice(*cutPoint, next, offset));
+  this->MoveSliceGroup(senderId, current, next);
 }
 
 void QmitkMxNMultiWidget::OnClickGesture(const itk::EventObject& event)
@@ -7828,7 +7835,8 @@ void QmitkMxNMultiWidget::SetShownSlice(const QString& windowId, unsigned int di
   }
   const long stepperPosition = axis->IsDisplayInverted() ? static_cast<long>(axis->GetSteps()) - 1 - displayedSlice
                                                          : static_cast<long>(displayedSlice);
-  this->MoveSliceGroup(windowId, axis->CutPointForSlice(*cutPoint, stepperPosition, this->SliceOffsetOf(windowId)));
+  this->MoveSliceGroup(windowId, axis->Project(*cutPoint, this->SliceOffsetOf(windowId)).stepperPosition,
+                       stepperPosition);
 }
 
 void QmitkMxNMultiWidget::SetCursor(const QString& windowId, const mitk::Point3D& cursor)

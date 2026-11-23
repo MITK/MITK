@@ -17,3 +17,15 @@ found in the LICENSE file.
 mitk::UnknownRenderWindowException::~UnknownRenderWindowException() = default;
 
 mitk::NoRenderWindowException::~NoRenderWindowException() = default;
+
+void mitk::CheckSelectedPositionWindowId(SelectedPositionScope scope, const std::string& windowId)
+{
+  if (SelectedPositionScope::Window != scope && !windowId.empty())
+  {
+    mitkThrow() << "A selected position names the window '" << windowId << "' for a scope other than Window.";
+  }
+  if (SelectedPositionScope::Window == scope && windowId.empty())
+  {
+    mitkThrow() << "A selected position in the Window scope names no window.";
+  }
+}

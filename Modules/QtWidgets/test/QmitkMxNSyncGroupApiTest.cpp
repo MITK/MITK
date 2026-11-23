@@ -494,8 +494,25 @@ public:
 
     mitk::Point3D position;
     position.Fill(0.0);
-    CPPUNIT_ASSERT_THROW(widget.SetSelectedPosition(position, mitk::SelectedPositionScope::Window), mitk::Exception);
-    CPPUNIT_ASSERT_THROW(widget.GetSelectedPosition(mitk::SelectedPositionScope::Window), mitk::Exception);
+    // A mismatch is a plain mitk::Exception, not an unknown window.
+    const auto throwsMismatch = [](const auto& call)
+    {
+      try
+      {
+        call();
+      }
+      catch (const mitk::UnknownRenderWindowException&)
+      {
+        return false;
+      }
+      catch (const mitk::Exception&)
+      {
+        return true;
+      }
+      return false;
+    };
+    CPPUNIT_ASSERT(throwsMismatch([&]() { widget.SetSelectedPosition(position, mitk::SelectedPositionScope::Window); }));
+    CPPUNIT_ASSERT(throwsMismatch([&]() { widget.GetSelectedPosition(mitk::SelectedPositionScope::Window); }));
     for (const auto scope : { mitk::SelectedPositionScope::ActiveWindow,
                               mitk::SelectedPositionScope::Global,
                               mitk::SelectedPositionScope::AllWindows })

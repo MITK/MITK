@@ -336,19 +336,10 @@ QmitkRenderWindow* QmitkAbstractMultiWidget::GetRenderWindow(const QString& widg
 void QmitkAbstractMultiWidget::CheckSelectedPositionArguments(mitk::SelectedPositionScope scope,
                                                               const QString& widgetName) const
 {
+  mitk::CheckSelectedPositionWindowId(scope, widgetName.toStdString());
   if (mitk::SelectedPositionScope::Window != scope)
   {
-    if (!widgetName.isEmpty())
-    {
-      mitkThrow() << "A selected position names the window '" << widgetName.toStdString()
-                  << "' for a scope other than Window.";
-    }
     return;
-  }
-
-  if (widgetName.isEmpty())
-  {
-    mitkThrow() << "A selected position in the Window scope names no window.";
   }
 
   if (nullptr == this->GetRenderWindow(widgetName))

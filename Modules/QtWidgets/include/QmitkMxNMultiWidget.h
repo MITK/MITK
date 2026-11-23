@@ -264,7 +264,8 @@ public:
    * names the cell GetRenderWindow resolves it to. ActiveWindow does the same for the
    * active cell, or for the first 2D cell in layout order while the active cell is 3D.
    * Global sets the application's global position. AllWindows gives every slice and
-   * crosshair group of this editor the point, groups of one and 'global' included.
+   * crosshair group of this editor the point, groups of one and 'global' included; through
+   * 'global', the windows that follow the global position in other editors move too.
    */
   void SetSelectedPosition(const mitk::Point3D& newPosition,
                            mitk::SelectedPositionScope scope,

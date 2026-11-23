@@ -168,12 +168,9 @@ namespace
   /** The view has one window; a selected position may name it, and only in the Window scope. */
   void CheckSelectedPositionArguments(mitk::SelectedPositionScope scope, const QString& id)
   {
+    mitk::CheckSelectedPositionWindowId(scope, id.toStdString());
     if (mitk::SelectedPositionScope::Window != scope)
     {
-      if (!id.isEmpty())
-      {
-        mitkThrow() << "A selected position names a window for a scope other than Window.";
-      }
       return;
     }
 

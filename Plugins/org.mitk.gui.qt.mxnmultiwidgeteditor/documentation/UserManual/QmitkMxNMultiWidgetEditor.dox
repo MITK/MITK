@@ -122,7 +122,10 @@
 	</ul>
 
 	When a window cannot show its group's value, the group keeps the value and the window
-	shows the nearest it can. A window that cannot zoom out or pan as far as its group is not
+	shows the nearest it can. One exception: when the windows are aligned to other data
+	without a fit and no window of a slice group other than Global can show the group's slice
+	position any more, the position moves to the middle of the data along each direction it
+	lies outside, and the group's windows are fitted. A window that cannot zoom out or pan as far as its group is not
 	marked: it shows the image as well as it can, and there is nothing to correct. A slice or
 	a crosshair it cannot show is marked in red. A window whose slice lies beyond the end of its
 	slice range shows its first or last slice: the image is veiled lightly, a note under the

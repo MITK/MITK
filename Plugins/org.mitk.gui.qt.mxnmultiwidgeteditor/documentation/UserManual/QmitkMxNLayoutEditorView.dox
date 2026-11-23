@@ -99,8 +99,9 @@
 
 	<b>Lightbox 3x3.</b> Nine axial windows that share the slice position, the crosshair,
 	zoom, pan, level/window and colormap and show nine consecutive slices: their slice offsets run
-	from -4 to +4 in reading order, so scrolling any of them, or setting the crosshair in
-	one, moves the whole sheet. "Ramp" in the <b>Advanced</b> matrix sets larger steps. The
+	from -4 to +4 in reading order, so scrolling any of them moves the whole sheet, while a
+	click sets the crosshair and leaves the sheet where it is. "Ramp" in the <b>Advanced</b>
+	matrix sets larger steps. The
 	film sheet, for figures, quality control and teaching.
 
 	\imageMacroEx{QmitkMxN_Preset_Lightbox.png, "The Lightbox 3x3 preset", 16, 720px}

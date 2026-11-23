@@ -136,7 +136,7 @@ class mitkRenderingControllerTestSuite : public mitk::TestFixture
   MITK_TEST(PutMxnSelectedPositionForwardsToCell);
   MITK_TEST(PutMxnSelectedPositionMissingFieldReturns400);
   MITK_TEST(PutMxnSelectedPositionWrongShapeReturns400);
-  MITK_TEST(PerCellPositionDoesNotInvolveGlobalGetter);
+  MITK_TEST(PerCellPositionDoesNotCallGlobalSetter);
 
   // MxN screenshots
   MITK_TEST(GetMxnEditorScreenshotWithoutProviderReturns503);
@@ -1779,13 +1779,11 @@ public:
   }
 
   /**
-   * Cell-independence smoke test: a per-cell PUT must not invoke the global
-   * position setter. Whether the per-cell change visibly propagates to
-   * other cells / the global position is workbench-UI state (observed but
-   * not contracted by REST). This test pins the contract bit: REST does
-   * not bake the propagation in itself.
+   * A per-cell PUT calls only the per-cell setter, never the global position setter. The PUT
+   * acts as a click in that window; when the window is in 'global', the editor behind the
+   * setter moves the global position, not the REST handler.
    */
-  void PerCellPositionDoesNotInvolveGlobalGetter()
+  void PerCellPositionDoesNotCallGlobalSetter()
   {
     bool globalSetterCalled = false;
     bool perCellSetterCalled = false;

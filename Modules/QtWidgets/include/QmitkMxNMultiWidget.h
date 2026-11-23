@@ -231,11 +231,13 @@ public:
   * \param resetCamera    If true, the cells are fitted: their slice groups move to the center,
   *                       their cameras are fitted, the cursor stays (one nobody has set yet starts
   *                       at the cut point). If false, the slice position
-  *                       (the cut points of the cells' slice groups), the camera zoom and the
-  *                       selected time step are kept and shown on the new geometry, as for a
-  *                       re-initialization without fit through mitk::RenderingManager: a cut
-  *                       point of a group other than 'global' that none of its members' new
-  *                       geometries contains moves its outside coordinates to the middle.
+  *                       (the cut points of the cells' slice groups), the camera zoom and pan
+  *                       and the selected time step are kept and shown on the new geometry,
+  *                       except that a slice group other than 'global' whose cut point none of
+  *                       its members' new geometries contains moves the cut point's outside
+  *                       coordinates to the middle, and its members fit their cameras (their
+  *                       zoom and pan groups take the fitted values). The global cut point
+  *                       stays; a cell in 'global' that cannot show it shows its edge slice.
   */
   void InitializeViews(const mitk::TimeGeometry* geometry, bool resetCamera) override;
 

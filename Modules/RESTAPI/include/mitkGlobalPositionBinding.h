@@ -32,7 +32,9 @@ namespace mitk
    *        global position (mitk::GlobalPosition, owned by mitk::RenderingManager).
    *
    * The getter reads the global cursor, the point the user picked, with ReadSceneWorldBounds();
-   * the setter moves the cursor and the cut point to the given point, as a click there would.
+   * until the global position is first set (the first initialization of views to data, a
+   * click, or a PUT), that is the origin with no bounds. The setter moves the cursor and the
+   * cut point to the given point, as a click there would.
    * Every window in the global group, in every editor, follows. Neither needs an editor.
    */
   MITKRESTAPI_EXPORT void ConnectGlobalPosition(RenderWindowBridge& bridge);

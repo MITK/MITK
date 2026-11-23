@@ -125,8 +125,12 @@ struct MITK_GUI_COMMON_PLUGIN IRenderWindowPart {
     *                     render window's time and slice navigation controller.
    * @param resetCamera   If true, the views are fitted to the geometry: the slice position moves to its center
    *                      and the cameras show all of it. If false, the slice position, zoom and pan are kept
-   *                      and shown on the new geometry. The cursor (the selected position) is kept either way
-   *                      once it was set; an initialization may start one nobody has set yet at the slice position.
+   *                      and shown on the new geometry. Where the new geometry does not contain the slice
+   *                      position, a render window part either moves its outside coordinates to the geometry's
+   *                      middle, possibly fitting the cameras of the views that then show it, or keeps it and
+   *                      shows the nearest slice; the concrete part documents which. The cursor (the selected
+   *                      position) is kept either way once it was set; an initialization may start one nobody
+   *                      has set yet at the slice position.
    */
   virtual void InitializeViews(const mitk::TimeGeometry* geometry, bool resetCamera) = 0;
 

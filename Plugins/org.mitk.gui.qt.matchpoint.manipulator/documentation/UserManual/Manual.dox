@@ -61,7 +61,7 @@ You can alter the translation and the rotation of the transform. In addition you
 You have the following options:\n
 - <b>Moving image center</b>: Rotate around the center of the moving image.
 - <b>World origin</b>: Rotate around (0.0,0.0,0.0), the world origin.
-- <b>Current navigator position</b>: Rotate around the current navigator position in the render views.
+- <b>Current navigator position</b>: Rotate around the current navigator position: the application's position, which the Image Navigator shows and which the Standard Display and the MxN windows whose crosshair is in the group Global share.
 
 \remark <em>FAQ: Why are the translation values "jumping" when I change the center mode or when I am rotating?</em>\n
 The reason is the relation between center, rotation, and translation.\n
@@ -88,7 +88,7 @@ the misregistration between moving and target image is very large. Pressing the 
 that moves the center of the moving image to the current crosshair/navigator position in the render windows.
 The rotation component of the current transform is fully preserved; only the translation changes.\n\n
 Typical use:\n
-- Navigate the crosshair in the target image to a recognizable anatomical landmark.
+- Set the navigator position to a recognizable anatomical landmark in the target image.
 - Press <em>Translate moving center to navigator</em> to shift the moving image so its center overlaps that landmark.
 - Fine-tune the alignment using the sliders, spinboxes, or the mouse interaction tool (\ref MAP_REGMANIP_MouseInteraction).
 
@@ -108,13 +108,15 @@ restore the standard navigation behaviour.\n\n
 |---------|--------|
 | Shift + Drag | Translate the moving image in the current view plane |
 | Ctrl + Drag | Rotate the moving image around the current center of rotation, within the current view plane |
-| Left click (no modifier) | Move the navigator/crosshair to the clicked position |
+| Left click (no modifier) | Set the crosshair to the clicked position, as a plain click in that window does |
 
 \remark All drag gestures act relative to the plane of the render window in which you drag. Working in different 2D views
 therefore lets you constrain the manipulation to the desired anatomical plane.
 
 \remark The plain left-click gesture is convenient when the <em>Current navigator position</em> center mode is active:
-clicking sets the pivot for the next rotation in a single step, without having to leave the interaction tool.
+in the Standard Display, or in an MxN window whose crosshair is in Global, clicking sets the pivot for the next rotation
+in a single step, without having to leave the interaction tool. In an MxN window in another crosshair group, or in none,
+the click moves only that window's crosshair; the pivot stays at the navigator position.
 
 \remark The center of rotation used for Ctrl + Drag is exactly the one selected in the <em>Center of rotation</em>
 combo box. The yellow diamond-shaped indicator (\ref MAP_REGMANIP_CoRIndicator) always shows the current pivot

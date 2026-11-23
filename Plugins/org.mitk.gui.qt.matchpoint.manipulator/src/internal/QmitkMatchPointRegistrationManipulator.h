@@ -101,8 +101,9 @@ public:
   /** Reacts to a change of the center-of-rotation mode combo box. */
   void OnCenterTypeChanged(int);
 
-  /** Reacts to a slice/time change in the active render window part; relevant for
-   *  the "navigator position" center mode and for the evaluation node position. */
+  /** Re-reads the application's selected position (the global cursor) and time point from the
+   *  listener; runs on their change signals and when a session starts. Relevant for the
+   *  "navigator position" center mode and for the evaluation node position. */
   void OnSliceChanged();
 
   /** Toggles the mouse interaction tool: activates it if \p checked and a session

@@ -2178,7 +2178,7 @@
       "get": {
         "tags": ["Rendering"],
         "summary": "Get the global cursor and scene bounds",
-        "description": "Returns the application's global cursor (the point the user picked) in world coordinates, and the world-space AABB of the geometry the views are currently fitted to (TimeNavigationController input world time geometry). The global position is shared by the StdMultiWidget and every MxN window linked to the reserved group global; no editor needs to be open. If no input geometry is available, bounds.min_position and bounds.max_position are null. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
+        "description": "Returns the application's global cursor (the point the user picked) in world coordinates, and the world-space AABB of the geometry the views are currently fitted to (TimeNavigationController input world time geometry). The global position is shared by the StdMultiWidget and every MxN window linked to the reserved group global on slice or crosshair; no editor needs to be open. If no input geometry is available, bounds.min_position and bounds.max_position are null. Until the global position is first set (the first initialization of views to data, a click, or a PUT), position is [0, 0, 0] and bounds are null. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
         "operationId": "getRenderingSelectedPosition",
         "responses": {
           "200": {
@@ -2242,7 +2242,7 @@
       "put": {
         "tags": ["Rendering"],
         "summary": "Move the global position (cursor and slice position)",
-        "description": "Moves the application's global position (the cursor and the slice position) to the given 3D world position, as a click there would. The StdMultiWidget and every MxN window linked to the reserved group global, in every editor, follow; no editor needs to be open. No range checking: the global position keeps the point as given; a window whose stack does not reach it shows its edge slice instead. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
+        "description": "Moves the application's global position (the cursor and the slice position) to the given 3D world position, as a click there would. The StdMultiWidget and every MxN window linked to the reserved group global on slice or crosshair, in every editor, follow; no editor needs to be open. No range checking: the global position keeps the point as given; a window whose stack does not reach it shows its edge slice instead. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
         "operationId": "putRenderingSelectedPosition",
         "requestBody": {
           "required": true,
@@ -3245,7 +3245,7 @@
       "get": {
         "tags": ["Rendering"],
         "summary": "Get the cursor of an MxN cell's crosshair group",
-        "description": "Returns the cursor of the cell's crosshair group (the point the user picked there) plus scene bounds. Same shape as `GET /rendering/selected-position` but per-cell-scoped: for a window linked to the reserved group `global` on crosshair both report the global cursor; a window in a named crosshair group, or in none, may hold a different one. `bounds.min_position` / `bounds.max_position` are `null` when no geometry is loaded.",
+        "description": "Returns the cursor of the cell's crosshair group (the point the user picked there) plus scene bounds. Same shape as `GET /rendering/selected-position` but per-cell-scoped: for a window linked to the reserved group `global` on crosshair both report the global cursor; a window in a named crosshair group, or in none, may hold a different one; a window on `global` reports `[0, 0, 0]` with null bounds until the global position is first set. `bounds.min_position` / `bounds.max_position` are `null` when no geometry is loaded.",
         "operationId": "getRenderingMxnSelectedPosition",
         "parameters": [
           { "$ref": "#/components/parameters/MxNWindowName" }
@@ -3867,7 +3867,7 @@
       },
       "MxNLinks": {
         "type": "object",
-        "description": "The cell's data-selection link from the layout document. Carries only the `selection` key; the other links (time, pan, zoom, slice, crosshair, orientation, windowing, LUT) are in the layout document (`GET /rendering/editors/mxn/layout`), where `time` always targets the reserved group `global` that stands for the application's time. No user group is named `global`.",
+        "description": "The cell's data-selection link from the layout document. Carries only the `selection` key; the other links (time, pan, zoom, slice, crosshair, orientation, windowing, LUT) are in the layout document (`GET /rendering/editors/mxn/layout`), where `time` always targets the reserved group `global` (the application's time), and `slice` and `crosshair` may target it too (the application's position). No user group is named `global`.",
         "required": ["selection"],
         "properties": {
           "selection": {

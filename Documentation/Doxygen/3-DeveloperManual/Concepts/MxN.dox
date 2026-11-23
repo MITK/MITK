@@ -81,8 +81,8 @@ human-friendly walkthrough lives on a dedicated page:
 
 \section MxNConceptPage_PluginEditors Plugin-owned MxN editors
 
-A plugin can ship its own MxN editor, running next to the stock MxN display without
-sharing its state and without the generic MxN tooling taking it over. It does not
+A plugin can ship its own MxN editor, running next to the stock MxN display without the
+generic MxN tooling taking it over. It does not
 subclass anything: it declares a new editor ID for the stock editor class
 `QmitkMxNMultiWidgetEditor` and drives the editor's \ref QmitkMxNMultiWidget from its
 own view. The example plugin `org.mitk.example.gui.mxneditor`
@@ -200,7 +200,11 @@ keys of the editor node.
    work on the plugin's editor like on any other.
  - The REST API does not see a second MxN editor: its editor list and the
    `/rendering/editors/mxn/...` endpoints address the stock editor only.
- - A slice scroll in one editor re-renders the visible windows of the other one as well.
-   The state stays separate.
+ - All MxN editors share the application's time and, for their windows in Global on slice
+   and crosshair, the global position (slice position and cursor), as the Standard Display
+   does. New windows start in Global, so a scroll or click there moves the other editor's
+   windows in Global too. Groups other than Global, with their data selection, level/window
+   and colormap, stay per editor, and so does each window's camera. A layout that links its
+   windows to its own groups, or to none, navigates on its own, as the example's does.
 
 */

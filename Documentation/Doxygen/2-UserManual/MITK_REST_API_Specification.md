@@ -1636,9 +1636,9 @@ Content-Type: application/json
 
 #### GET /api/v1/rendering/selected-position
 
-Returns the application's global cursor, the point the user picked, and the world-space axis-aligned bounding box (AABB) of the geometry the views are currently fitted to (TimeNavigationController input world time geometry). The global position is shared by the StdMultiWidget and every MxN window linked to the reserved group `global`; no editor needs to be open.
+Returns the application's global cursor, the point the user picked, and the world-space axis-aligned bounding box (AABB) of the geometry the views are currently fitted to (TimeNavigationController input world time geometry). The global position is shared by the StdMultiWidget and every MxN window linked to the reserved group `global` on slice or crosshair; no editor needs to be open.
 
-Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise). If no input geometry is available, `bounds.min_position` and `bounds.max_position` are `null`.
+Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise). If no input geometry is available, `bounds.min_position` and `bounds.max_position` are `null`. Until the global position is first set (the first initialization of views to data, a click, or a PUT), `position` is `[0, 0, 0]` and `bounds` are `null`.
 
 **Response 200 (`application/json`):**
 
@@ -1663,7 +1663,7 @@ Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE
 
 #### PUT /api/v1/rendering/selected-position
 
-Moves the application's global position to the given 3D world position, as a click there would: the cursor and the slice position. Every window that follows the global position moves: the StdMultiWidget and every MxN window linked to the reserved group `global`, in every editor. No editor needs to be open.
+Moves the application's global position to the given 3D world position, as a click there would: the cursor and the slice position. Every window that follows the global position moves: the StdMultiWidget and every MxN window linked to the reserved group `global` on slice or crosshair, in every editor. No editor needs to be open.
 
 No range checking: the global position keeps the point as given; a window whose stack does not reach it shows its edge slice instead.
 
@@ -2166,7 +2166,7 @@ Returns the MxN editor's cells in pre-order traversal of the current layout. Eac
 | `name` | string | *Optional.* Human-readable display label. Mirrors the optional `name` field of the corresponding `window` leaf. Free-form, not unique. Omitted when the cell has no display name set. |
 | `kind` | string | `"2d"` (the only value today; `"3d"` reserved for forward-compat) |
 | `view_direction` | string | One of `"axial"`, `"sagittal"`, `"coronal"`, `"original"`. Persisted state from the layout document — *authoring intent*, not live orientation. Read live orientation from `/camera` if needed. |
-| `links` | object | The cell's data-selection link from the layout document. Carries only the `selection` key; the other links (time, pan, zoom, slice, crosshair, orientation, windowing, LUT) are in the layout document (`GET .../layout`), where `time` always targets the reserved group `global` that stands for the application's time. No user group is named `global`. |
+| `links` | object | The cell's data-selection link from the layout document. Carries only the `selection` key; the other links (time, pan, zoom, slice, crosshair, orientation, windowing, LUT) are in the layout document (`GET .../layout`), where `time` always targets the reserved group `global` (the application's time), and `slice` and `crosshair` may target it too (the application's position). No user group is named `global`. |
 
 Distinct from the StdMulti window list: MxN cells carry the persisted `view_direction` and `links` because they are part of the on-disk layout document; StdMulti has fixed window ids whose live anatomical mapping is dynamic (under crosshair rotation) and intentionally not asserted by `view_direction`.
 
@@ -2325,7 +2325,7 @@ Applies a layout document of version 3.0 or 2.0. **All existing cells are torn d
 
 | Status | Code | Description |
 |--------|------|-------------|
-| 400 | `INVALID_REQUEST` | Empty body; invalid JSON; schema / structural failure, e.g. version other than 2.0 or 3.0, duplicate window ids, unknown view direction, missing group reference in strict mode, a 3.0 window whose `links.time` is missing or targets anything but `global`, the reserved group `global` in any spelling as a `groups` key or as the target of any other link (also in 2.0 documents, which read only `links.selection`), type errors; the full rule set is in the schema descriptions. The `detail` field carries the engine's diagnostic message. |
+| 400 | `INVALID_REQUEST` | Empty body; invalid JSON; schema / structural failure, e.g. version other than 2.0 or 3.0, duplicate window ids, unknown view direction, missing group reference in strict mode, a 3.0 window whose `links.time` is missing or targets anything but `global`, the reserved group `global` in any spelling as a `groups` key or as the target of a link other than `time`, `slice` and `crosshair` (also in 2.0 documents, which read only `links.selection`), type errors; the full rule set is in the schema descriptions. The `detail` field carries the engine's diagnostic message. |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
 | 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No layout setter registered |
@@ -2456,7 +2456,7 @@ Returns the cell's selected-slice state: integer step, the live world position o
 
 Returns the cursor of the cell's crosshair group, the point the user picked there, plus scene bounds.
 
-This is **distinct** from the global `/rendering/selected-position` resource (see §8.3.1): for a window linked to the reserved group `global` on crosshair both report the global cursor; a window in a named crosshair group, or in none, may hold a different one.
+This is **distinct** from the global `/rendering/selected-position` resource (see §8.3.1): for a window linked to the reserved group `global` on crosshair both report the global cursor; a window in a named crosshair group, or in none, may hold a different one. A window on `global` reports the global cursor also before the global position is first set: `[0, 0, 0]` with `bounds` `null`.
 
 **Path parameter:** canonical fully-qualified MxN cell `id` from the layout document.
 

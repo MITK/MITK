@@ -157,8 +157,7 @@ public Q_SLOTS:
   * \brief "Align view to image": re-initializes the window to its renderer's interaction
   *        reference geometry without fitting the camera; the selected time step is kept.
   *
-  *   Which slice the window shows afterwards is up to the editor that owns it, which keeps
-  *   its slice position across such a re-initialization.
+  *   Which slice the window shows afterwards is up to the editor that owns it.
   */
   void OnResetGeometry();
 

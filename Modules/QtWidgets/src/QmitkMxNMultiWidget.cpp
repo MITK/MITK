@@ -7154,18 +7154,15 @@ void QmitkMxNMultiWidget::ProjectNavigation()
       cell->SetCrosshairPosition(cursor);
     }
 
-    // A slice-locked cell keeps its slice, as it does under every other slice navigation.
-    auto* controller = cell->GetSliceNavigationController();
-    const auto axis = this->SliceAxisOf(windowId);
-    const auto cutPoint = this->CutPointOf(windowId);
-    if (!axis.has_value() || !cutPoint.has_value() || controller->GetSliceLocked())
+    const auto projection = this->GetSliceProjection(windowId);
+    if (!projection.has_value())
     {
       continue;
     }
-    const auto projection = axis->Project(*cutPoint, this->SliceOffsetOf(windowId));
-    if (controller->GetStepper()->GetPos() != projection.stepperPosition)
+    auto* stepper = cell->GetSliceNavigationController()->GetStepper();
+    if (stepper->GetPos() != projection->stepperPosition)
     {
-      controller->GetStepper()->SetPos(projection.stepperPosition);
+      stepper->SetPos(projection->stepperPosition);
     }
   }
   emit GroupValuesProjected();
@@ -7869,9 +7866,11 @@ std::optional<mitk::MxNSliceProjection> QmitkMxNMultiWidget::GetSliceProjection(
   {
     mitkThrow() << "GetSliceProjection: unknown render window '" << windowId.toStdString() << "'.";
   }
+  // A slice-locked cell keeps its slice, as it does under every other slice navigation.
   const auto axis = this->SliceAxisOf(windowId);
   const auto cutPoint = this->CutPointOf(windowId);
-  if (!axis.has_value() || !cutPoint.has_value())
+  if (!axis.has_value() || !cutPoint.has_value()
+      || this->GetRenderWindowWidget(windowId)->GetSliceNavigationController()->GetSliceLocked())
   {
     return std::nullopt;
   }

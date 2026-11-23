@@ -160,7 +160,8 @@ namespace QmitkMxNTest
 
   /**
    * Every cell shows its groups' values: a cell that shows slices of its slice group is on the
-   * slice its projection selects (parked at an edge slice where it must), every cell's
+   * slice its projection selects (parked at an edge slice where it must; a slice-locked cell
+   * keeps its own), every cell's
    * crosshair point is its crosshair group's cursor, and every cell shows its zoom and pan
    * groups' values or, where a 2D cell cannot (its zoom-out limit, its panning range), the
    * nearest view it can.

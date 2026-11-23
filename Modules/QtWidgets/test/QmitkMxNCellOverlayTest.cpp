@@ -101,6 +101,7 @@ class QmitkMxNCellOverlayTestSuite : public mitk::TestFixture
   MITK_TEST(Title_RenameRepaintsAndResizes);
   MITK_TEST(LevelWindow_ActsOnTheImageUnderABinaryOverlay);
   MITK_TEST(OutOfRange_ParkedSlice_MarksTheCell);
+  MITK_TEST(OutOfRange_LockedSlice_WarnsOfNothing);
   MITK_TEST(OutOfRange_ZoomLimit_RaisesNoWarning);
   MITK_TEST(OutOfRange_CrosshairOutsideTheView_WarnsUnlessSwitchedOff);
   MITK_TEST(OutOfRange_PlateBadgeAndTooltip);
@@ -1140,6 +1141,26 @@ public:
                            !this->Overlay(1)->OutOfRangeChipRect().isValid()
                              && !this->Overlay(1)->WarningStackRect().isValid());
     CPPUNIT_ASSERT_MESSAGE("and so does the red", 0 == WarningRedPixels(back, this->HairlineRect(1)));
+  }
+
+  void OutOfRange_LockedSlice_WarnsOfNothing()
+  {
+    this->ShowEditor();
+    m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Axial);
+    m_Editor->SetViewDirection(CellId(1), mitk::AnatomicalPlane::Axial);
+    auto* lockedStepper = m_Editor->GetRenderWindowWidget(CellId(1))->GetSliceNavigationController()->GetStepper();
+    m_Editor->GetRenderWindowWidget(CellId(1))->GetSliceNavigationController()->SetSliceLocked(true);
+    const auto lockedSlice = lockedStepper->GetPos();
+    // Twenty slices on, the group's slice for cell 1 lies past the end of the eight-slice stack.
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "s");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "s", 20);
+    QmitkTestPopupProbe::Pump(100);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the locked cell keeps its slice", lockedSlice, lockedStepper->GetPos());
+
+    CPPUNIT_ASSERT_MESSAGE("A locked cell does not follow its group's cut point",
+                           !m_Editor->GetSliceProjection(CellId(1)).has_value());
+    CPPUNIT_ASSERT_MESSAGE("so it warns of no slice", !this->HasOutOfRange(1, QmitkMxNSyncAxis::Slice));
+    CPPUNIT_ASSERT_MESSAGE("and is not veiled", !this->IsVeiled(1));
   }
 
   void OutOfRange_ZoomLimit_RaisesNoWarning()

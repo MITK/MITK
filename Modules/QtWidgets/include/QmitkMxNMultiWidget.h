@@ -305,7 +305,9 @@ public:
 
   /**
    * \brief Where the cell shows its slice group's cut point, including whether it is parked;
-   *        empty for a cell that shows no slices of its group (3D, no geometry yet).
+   *        empty for a cell that does not follow its group's cut point: one that shows no
+   *        slices of its group (3D, no geometry yet) or a slice-locked one, which keeps its own
+   *        slice.
    *
    * \throws mitk::Exception for an unknown window.
    */
@@ -356,7 +358,8 @@ public:
    * \brief The axes on which the cell cannot show its group's value, in slot order: a parked
    *        slice, and a crosshair that is drawn, but nothing of it in the view (see
    *        mitk::CrosshairDisplay::IsOutsideView). A crosshair switched off for the cell warns
-   *        of nothing. A zoom or pan the cell cannot reach is no entry: the cell then shows the
+   *        of nothing, and a slice-locked cell, which keeps its own slice, warns of no slice.
+   *        A zoom or pan the cell cannot reach is no entry: the cell then shows the
    *        nearest view it can (see GetCameraProjection). Empty for an unknown window.
    */
   std::vector<OutOfRange> GetOutOfRange(const QString& windowId) const;

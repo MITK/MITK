@@ -693,9 +693,10 @@ public:
   *        `Orientation` group (if linked).
   *
   *   Members receive the plane through the silent programmatic path, so a
-  *   relayed change never re-triggers propagation. A flip changes no group
-  *   value: the affected cells show their `Slice`, `Zoom` and `Pan` groups'
-  *   values in the new plane. 'Free' keeps the camera of a 3D cell as it
+  *   relayed change never re-triggers propagation. A flip changes no slice
+  *   or zoom value; a pan value is kept while another 2D member of its group
+  *   still shows its plane (the flipped cells show it as is), otherwise the
+  *   group starts over from the fitted view. 'Free' keeps the camera of a 3D cell as it
   *   is; on an orientation-linked cell it turns every member of the group
   *   'Free' (they share one camera direction from then on).
   *
@@ -2084,7 +2085,8 @@ private:
   *   step, times its zoom factor, is the zoom group's value. A pan group holds
   *   plane coordinates, which a 3D camera cannot show: the other 3D members
   *   move by the focal point's world translation, and the group's value by
-  *   that translation's part in the plane of its first 2D member; no 2D
+  *   that translation's part in the plane its value was taken on, measured in
+  *   a 2D member that shows it; without such a member the value stays. No 2D
   *   member's camera is read back. The turn relays the camera direction and
   *   view-up.
   */
@@ -2513,8 +2515,9 @@ private:
   */
   std::optional<double> HalfHeightOf(const QString& windowId) const;
 
-  /** \brief The value of the pan group of 'windowId', as HalfHeightOf; empty for a group
-   *         without a 2D member with a camera. */
+  /** \brief The value of the pan group of 'windowId'. A group that has none stored yet starts
+   *         from the fitted camera position of its first 2D member, its offset taken out; empty
+   *         for a group without a 2D member with a camera. */
   std::optional<PanValue> PanValueOf(const QString& windowId) const;
 
   /** \brief The position of PanValueOf. */

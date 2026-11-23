@@ -117,6 +117,7 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(OrientationFlip_LoneCell_ShowsTheFittedPan);
   MITK_TEST(OrientationFlip_WholePanGroup_ReseedsFromTheFit);
   MITK_TEST(OrientationFlip_PartOfAMixedPanGroup_KeepsTheGroupValue);
+  MITK_TEST(OrientationFlip_PanGroupOneAfterAnother_ReseedsFromTheFit);
   MITK_TEST(RenderModeRoundTrip_KeepsTheGroupAndItsOtherMembers);
   MITK_TEST(ReinitWithoutFit_KeepsCutPointsAndCursors);
   MITK_TEST(NamedGroupOutsideTheNewGeometry_MovesOutsideCoordinatesToTheMiddle);
@@ -1263,6 +1264,35 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE("A member that keeps its plane keeps the group's pan",
                            (position - this->Position(0)).GetNorm() < 1e-6);
+  }
+
+  void OrientationFlip_PanGroupOneAfterAnother_ReseedsFromTheFit()
+  {
+    this->ShowTwoD(0);
+    this->ShowTwoD(1);
+    for (const std::size_t index : { 0, 1 })
+    {
+      this->Link(index, QmitkMxNSyncDimension::Pan, "p");
+      this->Link(index, QmitkMxNSyncDimension::Zoom, "z");
+    }
+    this->SetCamera(0, 0.25 * this->Scale(0), MakePlanePoint(5.0, 6.0));
+    const double zoomed = this->Scale(0);
+    const auto plane = this->OtherPlaneThan(0);
+
+    this->Direction(0, plane);
+    this->Invariant();
+    this->Direction(1, plane);
+    this->Invariant();
+
+    for (const std::size_t index : { 0, 1 })
+    {
+      const auto center = this->FittedCenter(index);
+      CPPUNIT_ASSERT_MESSAGE("Fixture: the new plane's center is not the old pan value",
+                             (center - MakePlanePoint(5.0, 6.0)).GetNorm() > 1.0);
+      CPPUNIT_ASSERT_MESSAGE("Window " + std::to_string(index) + " shows the new plane's fitted center",
+                             (center - this->Position(index)).GetNorm() < 1e-6);
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("A flip keeps the zoom", zoomed, this->Scale(index), 1e-9);
+    }
   }
 
   void RenderModeRoundTrip_KeepsTheGroupAndItsOtherMembers()

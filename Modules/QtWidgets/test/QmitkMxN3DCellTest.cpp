@@ -136,6 +136,7 @@ class QmitkMxN3DCellTestSuite : public mitk::TestFixture
   MITK_TEST(Relay_ThreeDToThreeD_WheelWithoutSteps);
   MITK_TEST(Relay_ThreeDToTwoD_PanFollowsInPlanePart);
   MITK_TEST(Relay_ThreeDToTwoD_PanMovesTheGroupValue_NotAClamp);
+  MITK_TEST(Relay_ThreeDToTwoD_MixedPlanes_StepsTheValueOnItsOwnPlane);
   MITK_TEST(Relay_ThreeDPanAndDollyInOneStep_ProjectsOnce);
   MITK_TEST(Relay_ThreeDToTwoD_DollyZoomsTwoD);
   MITK_TEST(Relay_TwoDToThreeD_PanTranslatesByWorldVector);
@@ -1466,6 +1467,46 @@ public:
                                          1e-6);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group's value moves by the gesture's in-plane step", inPlane[1], moved[1],
                                          1e-6);
+  }
+
+  void Relay_ThreeDToTwoD_MixedPlanes_StepsTheValueOnItsOwnPlane()
+  {
+    m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Sagittal);
+    m_Editor->SetViewDirection(CellId(2), mitk::AnatomicalPlane::Axial);
+    m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
+    for (const std::size_t index : { std::size_t(0), std::size_t(2) })
+    {
+      this->GiveDisplay(index);
+      // Zoomed in, so the cell can pan in both directions.
+      m_Editor->SetCamera(CellId(index), [](mitk::BaseRenderer* renderer)
+      { renderer->GetVtkRenderer()->GetActiveCamera()->SetParallelScale(2.0); });
+    }
+    // Cell 2 links first, so the group's value is taken on the axial plane; the sagittal cell 0
+    // comes first in the window order.
+    m_Editor->SetSyncLink(CellId(2), QmitkMxNSyncDimension::Pan, "nav");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "nav");
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, "nav");
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 0 comes first in the editor's window order",
+                           CellId(0) == m_Editor->GetRenderWindowWidgets().begin()->first);
+
+    auto* controller = this->Renderer(2)->GetCameraController();
+    const auto before = controller->GetCameraPositionOnPlane();
+    mitk::Vector2D inPlane;
+    inPlane[0] = 1.5;
+    inPlane[1] = -1.0;
+    const auto world = QmitkMxN3DCamera::PlaneToWorld(*this->Renderer(2)->GetCurrentWorldPlaneGeometry(), inPlane);
+
+    auto* sender = this->Renderer(1);
+    Gesture(sender, [&](vtkCamera*) { QmitkMxN3DCamera::Translate(sender->GetVtkRenderer(), world); });
+
+    const auto moved = controller->GetCameraPositionOnPlane() - before;
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The axial value moves by the gesture's axial step", inPlane[0], moved[0], 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The axial value moves by the gesture's axial step", inPlane[1], moved[1], 1e-6);
+
+    const auto stepped = controller->GetCameraPositionOnPlane();
+    m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Coronal);
+    CPPUNIT_ASSERT_MESSAGE("The value still belongs to the axial plane, which cell 2 shows",
+                           (stepped - controller->GetCameraPositionOnPlane()).GetNorm() < 1e-6);
   }
 
   void Relay_ThreeDPanAndDollyInOneStep_ProjectsOnce()

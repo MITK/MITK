@@ -30,6 +30,7 @@ class mitkCameraControllerTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkCameraControllerTestSuite);
   MITK_TEST(MaxParallelScale_IsTheScaleOfAFit);
+  MITK_TEST(FittedPosition_IsThePositionOfAFit);
   MITK_TEST(ConstrainedPosition_ClampsAFarPointOntoTheRangeEdge);
   MITK_TEST(ConstrainedPosition_KeepsAnInsidePoint);
   MITK_TEST(ConstrainedPosition_WithoutConstraints_KeepsThePoint);
@@ -110,6 +111,17 @@ public:
 
     CPPUNIT_ASSERT_DOUBLES_EQUAL(m_Renderer->GetVtkRenderer()->GetActiveCamera()->GetParallelScale(),
                                  this->Controller()->ComputeMaxParallelScale(), 1e-9);
+  }
+
+  void FittedPosition_IsThePositionOfAFit()
+  {
+    this->Controller()->Fit();
+
+    const auto position = this->Controller()->GetCameraPositionOnPlane();
+    const auto fitted = this->Controller()->ComputeFittedCameraPosition();
+    // The position on the plane is read back through the camera, as in the other position checks.
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(position[0], fitted[0], 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(position[1], fitted[1], 1e-6);
   }
 
   void ConstrainedPosition_ClampsAFarPointOntoTheRangeEdge()

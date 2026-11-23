@@ -119,12 +119,24 @@ namespace mitk
      *
      * Fit() sets it. While the renderer constrains zooming and panning
      * (BaseRenderer::GetConstrainZoomingAndPanning()) it is the zoom-out limit of a 2D
-     * renderer: Zoom() and MoveCameraToPoint() never leave the camera's parallel scale above it.
-     * Expects a renderer with a current world plane geometry.
+     * renderer: MoveCameraToPoint() lowers a larger parallel scale to it, and Zoom() never zooms
+     * out past it, but leaves a scale that is already above it (after the viewport changed shape,
+     * for example) unchanged on a zoom-out. Expects a renderer with a current world plane
+     * geometry.
      *
      * \return The maximum parallel scale value in mm.
      */
     ScalarType ComputeMaxParallelScale() const;
+
+    /**
+     * \brief Compute the camera position on the plane that Fit() moves a 2D renderer's camera
+     *        to: the center of the plane.
+     *
+     * Expects a renderer with a current world plane geometry.
+     *
+     * \return The camera position in plane coordinates (mm).
+     */
+    Point2D ComputeFittedCameraPosition() const;
 
     /**
      * \brief Compute the camera position on the plane that MoveCameraToPoint(planePoint) leaves

@@ -5351,11 +5351,13 @@ void QmitkMxNMultiWidget::OnThreeDCameraStep(const QString& windowId,
 
   // A pan group holds plane coordinates, which a 3D camera cannot show: the
   // other 3D members move by the step's world vector, and the group's value by
-  // its part in the plane of a 2D member. Zoom and pan are shown together, once.
+  // its part in the plane the value was taken on, measured in a 2D member that
+  // shows that plane. Zoom and pan are shown together, once.
   std::optional<PanValue> panValue;
   const auto worldPan = to.focalPoint - from.focalPoint;
   if (worldPan.GetNorm() > QmitkMxN3DCamera::Tolerance)
   {
+    const auto value = this->PanValueOf(windowId);
     for (const auto& memberId : this->ActiveGroupPeers(windowId, QmitkMxNSyncDimension::Pan))
     {
       const auto member = this->GetRenderWindowWidget(memberId);
@@ -5366,12 +5368,10 @@ void QmitkMxNMultiWidget::OnThreeDCameraStep(const QString& windowId,
         renderingManager->RequestUpdate(member->GetRenderWindow()->GetVtkRenderWindow());
       }
       else if (const auto* plane = memberRenderer->GetCurrentWorldPlaneGeometry();
-               !panValue.has_value() && nullptr != plane && this->HasRealizedCamera(memberId))
+               !panValue.has_value() && value.has_value() && nullptr != plane && this->HasRealizedCamera(memberId)
+               && this->PanPlaneOf(memberId) == value->plane)
       {
-        if (const auto value = this->CameraPositionOf(memberId); value.has_value())
-        {
-          panValue = PanValue{ *value + QmitkMxN3DCamera::WorldToPlane(*plane, worldPan), this->PanPlaneOf(memberId) };
-        }
+        panValue = PanValue{ value->position + QmitkMxN3DCamera::WorldToPlane(*plane, worldPan), value->plane };
       }
     }
   }
@@ -8030,12 +8030,15 @@ std::optional<QmitkMxNMultiWidget::PanValue> QmitkMxNMultiWidget::PanValueOf(con
     }
     members.push_back(windowId);
   }
-  // Only 2D members have a camera position on a plane.
+  // Only 2D members have a camera position on a plane. A group without a value starts from the
+  // fitted view, not from what a member shows: that may be a dropped value applied as is.
   for (const auto& memberId : members)
   {
     if (this->ConvergesOn(memberId, QmitkMxNSyncDimension::Pan) && this->HasRealizedCamera(memberId))
     {
-      return PanValue{ this->ShownCameraPosition(memberId) - this->PanOffsetOf(memberId), this->PanPlaneOf(memberId) };
+      const auto fitted =
+        RendererOf(this->GetRenderWindowWidget(memberId).get())->GetCameraController()->ComputeFittedCameraPosition();
+      return PanValue{ fitted - this->PanOffsetOf(memberId), this->PanPlaneOf(memberId) };
     }
   }
   return std::nullopt;
@@ -8044,7 +8047,8 @@ std::optional<QmitkMxNMultiWidget::PanValue> QmitkMxNMultiWidget::PanValueOf(con
 void QmitkMxNMultiWidget::EnsureCameraValues()
 {
   // A group whose 2D members partly show other planes applies its value to them as is (see
-  // SyncOffset); a group without a 2D member keeps its value for a member that returns to 2D.
+  // SyncOffset); a group without a 2D member keeps its value for a member that returns to 2D. A
+  // dropped value starts over from the fitted view (PanValueOf).
   const auto showsPlane = [this](const std::vector<QString>& candidates, mitk::AnatomicalPlane plane)
   {
     bool hasTwoDMember = false;

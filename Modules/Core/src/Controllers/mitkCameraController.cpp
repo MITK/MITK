@@ -52,6 +52,15 @@ mitk::ScalarType mitk::CameraController::ComputeMaxParallelScale() const
   return heightInMM * 0.5;
 }
 
+mitk::Point2D mitk::CameraController::ComputeFittedCameraPosition() const
+{
+  const auto* plane = this->GetRenderer()->GetCurrentWorldPlaneGeometry();
+  Point2D planePoint;
+  planePoint[0] = plane->GetExtentInMM(0) * 0.5;
+  planePoint[1] = plane->GetExtentInMM(1) * 0.5;
+  return planePoint;
+}
+
 mitk::Point2D mitk::CameraController::ComputeConstrainedCameraPosition(const mitk::Point2D &planePoint,
                                                                       ScalarType parallelScale) const
 {
@@ -339,10 +348,7 @@ void mitk::CameraController::Fit()
     // Reason for huge range: VTK seems to calculate the clipping planes wrong for small values. See VTK bug (id #7823)
     // in VTK bugtracker.
 
-    Point2D planePoint;
-    planePoint[0] = this->GetRenderer()->GetCurrentWorldPlaneGeometry()->GetExtentInMM(0) * 0.5;
-    planePoint[1] = this->GetRenderer()->GetCurrentWorldPlaneGeometry()->GetExtentInMM(1) * 0.5;
-    MoveCameraToPoint(planePoint);
+    MoveCameraToPoint(this->ComputeFittedCameraPosition());
   }
 }
 

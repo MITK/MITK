@@ -143,6 +143,7 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(Zoom_SenderBesideAMemberThatShowsMore_PansAsALoneWindow);
   MITK_TEST(Pan_PastTheSendersEdge_ComesBackAtOnce);
   MITK_TEST(CameraJoin_TakesTheGroupValue_LeaveKeepsTheCamera);
+  MITK_TEST(CameraLeave_AsThreeD_KeepsTheGroupsPanNotAnEarlierOne);
   MITK_TEST(SetCamera_SetsTheZoomAndPanGroups);
   MITK_TEST(Fit_SetsZoomAndPanFromAFittedTwoDMember);
   MITK_TEST(ReinitWithoutFit_KeepsZoomAndPan);
@@ -1874,6 +1875,29 @@ public:
     this->Zoom(0, 2.0);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: the group zoomed", 1.5, this->Scale(0), 1e-9);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The cell that left keeps its zoom", 3.0, this->Scale(1), 1e-9);
+  }
+
+  void CameraLeave_AsThreeD_KeepsTheGroupsPanNotAnEarlierOne()
+  {
+    this->ShowTwoD(0);
+    this->ShowTwoD(1);
+    // Cell 1's own pan before it joins the group.
+    this->SetCamera(1, 0.25 * this->Scale(1), MakePlanePoint(5.0, 6.0));
+    this->SetCamera(0, 0.25 * this->Scale(0), MakePlanePoint(20.0, 25.0));
+    const double zoomed = this->Scale(1);
+    this->Link(0, QmitkMxNSyncDimension::Pan, "p");
+    this->Link(1, QmitkMxNSyncDimension::Pan, "p");
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 1 shows the group's pan",
+                           (MakePlanePoint(20.0, 25.0) - this->Position(1)).GetNorm() < 1e-6);
+
+    m_Editor->SetRenderMode(Id(1), QmitkMxNMultiWidget::RenderMode::ThreeD);
+    m_Editor->ClearSyncLink(Id(1), QmitkMxNSyncDimension::Pan);
+    m_Editor->SetRenderMode(Id(1), QmitkMxNMultiWidget::RenderMode::TwoD);
+    this->Invariant();
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: cell 1 keeps its zoom", zoomed, this->Scale(1), 1e-9);
+    CPPUNIT_ASSERT_MESSAGE("Back in 2D, the cell shows the pan it had when it left, not an earlier one",
+                           (MakePlanePoint(20.0, 25.0) - this->Position(1)).GetNorm() < 1e-6);
   }
 
   void SetCamera_SetsTheZoomAndPanGroups()

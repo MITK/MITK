@@ -21,6 +21,7 @@ found in the LICENSE file.
 #include <mitkBaseRenderer.h>
 #include <mitkCameraController.h>
 #include <mitkDisplayActionEvents.h>
+#include <mitkException.h>
 #include <mitkImageGenerator.h>
 #include <mitkInteractionEvent.h>
 #include <mitkLevelWindow.h>
@@ -118,6 +119,7 @@ class QmitkMxN3DCellTestSuite : public mitk::TestFixture
   MITK_TEST(Gate_PanGroup_ThreeDNeverSeeds);
   MITK_TEST(Gate_PanLink_MovesNoCamera);
   MITK_TEST(Gate_SliceGroup_ThreeDNeverSeeds);
+  MITK_TEST(Gate_CrosshairGroup_ThreeDCarriesItsCursor);
   MITK_TEST(Routing_ThreeD_PrefersActiveThenFirst);
   MITK_TEST(Routing_Axial_PrefersTwoD);
   MITK_TEST(Routing_NoThreeDCell_ReturnsActive);
@@ -1041,15 +1043,45 @@ public:
     CPPUNIT_ASSERT((twoD - Renderer(0)->GetCameraController()->GetCameraPositionOnPlane()).GetNorm() < 1e-9);
   }
 
+  /** Off the image's centre in every coordinate, so a seed shows whichever way a cell cuts. */
+  static mitk::Point3D OffCentre()
+  {
+    mitk::Point3D point;
+    point[0] = 12.0;
+    point[1] = 2.0;
+    point[2] = 6.0;
+    return point;
+  }
+
   void Gate_SliceGroup_ThreeDNeverSeeds()
   {
     m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
-    Snc(1)->GetStepper()->SetPos(3);
-    Snc(0)->GetStepper()->SetPos(0);
-
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
+    CPPUNIT_ASSERT_THROW_MESSAGE("A 3D member gives the group no cut point", m_Editor->GetCutPoint(CellId(0)),
+                                 mitk::Exception);
+
+    m_Editor->SetSelectedPosition(OffCentre(), mitk::SelectedPositionScope::Window, CellId(1));
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
-    CPPUNIT_ASSERT_EQUAL(3u, Snc(1)->GetStepper()->GetPos());
+
+    CPPUNIT_ASSERT_MESSAGE("The first member that shows slices seeds the group",
+                           mitk::Equal(OffCentre(), m_Editor->GetCutPoint(CellId(1)), 1e-9, false));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The joiner keeps its slice", QmitkMxNTest::DisplayedSliceThrough(Renderer(1), OffCentre()),
+                                 QmitkMxNTest::ShownSlice(Renderer(1)));
+  }
+
+  void Gate_CrosshairGroup_ThreeDCarriesItsCursor()
+  {
+    m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
+    const auto cursor = m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(0));
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Crosshair, "cx");
+
+    m_Editor->SetSelectedPosition(OffCentre(), mitk::SelectedPositionScope::Window, CellId(1));
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
+
+    CPPUNIT_ASSERT_MESSAGE("A 3D cell takes its cursor into a new crosshair group",
+                           mitk::Equal(cursor, m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(0)),
+                                       1e-9, false));
   }
 
   QmitkRenderWindow* Window(std::size_t index) const

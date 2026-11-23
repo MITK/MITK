@@ -2376,18 +2376,41 @@ private:
   */
   void TakeFittedValues(const std::vector<QString>& windowIds);
 
+  /** \brief A pan value: a camera position in the coordinates of the plane it was taken on.
+   *         It means nothing on another plane, so it is dropped once no 2D member of its group
+   *         shows that plane (see EnsureCameraValues). */
+  struct PanValue
+  {
+    mitk::Point2D position;
+    mitk::AnatomicalPlane plane = mitk::AnatomicalPlane::Original;
+  };
+
+  /** \brief The navigation values a cell shows: its slice group's cut point (empty while no
+   *         member shows slices), its cursor, and its zoom and pan groups' values with its
+   *         offsets applied (empty while no member has a camera). */
+  struct ShownNavigationValues
+  {
+    std::optional<mitk::Point3D> cutPoint;
+    mitk::Point3D cursor;
+    std::optional<double> halfHeight;
+    std::optional<PanValue> pan;
+  };
+
+  /** \brief What 'windowId' shows; read before a link change, so the change can keep it. */
+  ShownNavigationValues NavigationValuesShownBy(const QString& windowId) const;
+
   /**
   * \brief Join or leave on a dimension that holds a navigation value (Slice, Crosshair, Zoom,
   *        Pan): called after the link of 'windowId' on 'dimension' changed from 'previousGroup'
-  *        (empty: the group of one). The cell keeps what it showed when it leaves; a group it
+  *        (empty: the group of one); 'previous' is what the cell showed before. The cell keeps
+  *        what it showed when it leaves, and drops a value of its own when it joins; a group it
   *        joins keeps its value, except that a named slice group takes the joiner's position along
   *        the directions none of its other members constrains; a new group starts from what the
-  *        cell showed, its offset taken out.
+  *        cell showed, its offset taken out. A cell that shows no slices seeds no slice group.
   */
   void UpdateNavigationValuesForLink(const QString& windowId, QmitkMxNSyncDimension dimension,
                                      const std::optional<std::string>& previousGroup,
-                                     const std::optional<mitk::Point3D>& previousCutPoint,
-                                     const mitk::Point3D& previousCursor);
+                                     const ShownNavigationValues& previous);
 
   /** \brief Forget the values of named groups no live cell links any more. */
   void PruneNavigationValues();
@@ -2458,15 +2481,6 @@ private:
   // show plane coordinates, so 3D members of a pan group are moved relatively
   // (see OnThreeDCameraStep). Zoom and pan have no 'global' group; a cell
   // without a link is a group of one.
-
-  /** \brief A pan value: a camera position in the coordinates of the plane it was taken on.
-   *         It means nothing on another plane, so it is dropped once no 2D member of its group
-   *         shows that plane (see EnsureCameraValues). */
-  struct PanValue
-  {
-    mitk::Point2D position;
-    mitk::AnatomicalPlane plane = mitk::AnatomicalPlane::Original;
-  };
 
   std::map<std::string, double> m_GroupHalfHeights;
   std::map<std::string, PanValue> m_GroupCameraPositions;

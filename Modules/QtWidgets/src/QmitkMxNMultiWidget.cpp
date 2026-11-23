@@ -1912,6 +1912,10 @@ QmitkAbstractMultiWidget::RenderWindowWidgetPointer QmitkMxNMultiWidget::CreateR
   {
     links.groups[DimensionIndex(dimension)] = this->GetRestSyncGroup(dimension);
   }
+  // On 'global' the cell shows the application's position and never moves it by joining; the
+  // values it started with as a group of one would come back stale if it left again.
+  m_CellCutPoints.erase(id);
+  m_CellCursors.erase(id);
   this->ProjectNavigation();
   return renderWindowWidget;
 }
@@ -4499,8 +4503,7 @@ void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
   // Slice, crosshair, zoom and pan groups hold values, which the cell takes or
   // keeps (UpdateNavigationValuesForLink); what it showed is read before the write.
   const auto previousGroup = this->NavigationGroupOf(windowId, dimension);
-  const auto previousCutPoint = this->CutPointOf(windowId);
-  const auto previousCursor = this->CursorOf(windowId);
+  const auto previous = this->NavigationValuesShownBy(windowId);
 
   // A cell joining an orientation group adopts the plane of the group's seed.
   const auto anchorId =
@@ -4567,7 +4570,7 @@ void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
   this->RegisterGroupForHue(group);
   if (HoldsNavigationValue(dimension))
   {
-    this->UpdateNavigationValuesForLink(windowId, dimension, previousGroup, previousCutPoint, previousCursor);
+    this->UpdateNavigationValuesForLink(windowId, dimension, previousGroup, previous);
     this->PruneNavigationValues();
   }
 
@@ -4641,13 +4644,12 @@ void QmitkMxNMultiWidget::ClearSyncLink(const QString& windowId, QmitkMxNSyncDim
   }
   NavigationWrite write(this);
   const auto previousGroup = this->NavigationGroupOf(windowId, dimension);
-  const auto previousCutPoint = this->CutPointOf(windowId);
-  const auto previousCursor = this->CursorOf(windowId);
+  const auto previous = this->NavigationValuesShownBy(windowId);
   auto& links = it->second;
   links.groups[DimensionIndex(dimension)].reset();
   if (HoldsNavigationValue(dimension))
   {
-    this->UpdateNavigationValuesForLink(windowId, dimension, previousGroup, previousCutPoint, previousCursor);
+    this->UpdateNavigationValuesForLink(windowId, dimension, previousGroup, previous);
     this->PruneNavigationValues();
     this->ProjectNavigation();
     this->ProjectCameras();
@@ -7326,11 +7328,26 @@ void QmitkMxNMultiWidget::TakeFittedValues(const std::vector<QString>& windowIds
   }
 }
 
+QmitkMxNMultiWidget::ShownNavigationValues QmitkMxNMultiWidget::NavigationValuesShownBy(const QString& windowId) const
+{
+  ShownNavigationValues shown;
+  shown.cutPoint = this->CutPointOf(windowId);
+  shown.cursor = this->CursorOf(windowId);
+  if (const auto halfHeight = this->HalfHeightOf(windowId); halfHeight.has_value())
+  {
+    shown.halfHeight = *halfHeight / this->ZoomFactorOf(windowId);
+  }
+  if (const auto pan = this->PanValueOf(windowId); pan.has_value())
+  {
+    shown.pan = PanValue{ pan->position + this->PanOffsetOf(windowId), pan->plane };
+  }
+  return shown;
+}
+
 void QmitkMxNMultiWidget::UpdateNavigationValuesForLink(const QString& windowId,
                                                         QmitkMxNSyncDimension dimension,
                                                         const std::optional<std::string>& previousGroup,
-                                                        const std::optional<mitk::Point3D>& previousCutPoint,
-                                                        const mitk::Point3D& previousCursor)
+                                                        const ShownNavigationValues& previous)
 {
   const auto group = this->NavigationGroupOf(windowId, dimension);
   // Only the offset changed: the cell shows the group's value with its new offset.
@@ -7339,12 +7356,44 @@ void QmitkMxNMultiWidget::UpdateNavigationValuesForLink(const QString& windowId,
     return;
   }
 
+  // As in EnsureNavigationValues: whether anybody chose the cursor the cell showed.
+  const bool hadCursor = IsGlobalGroup(previousGroup)
+                         || (previousGroup.has_value() ? 0 < m_GroupCursors.count(*previousGroup)
+                                                       : 0 < m_CellCursors.count(windowId));
+
+  // A cell has a value of its own only while it is unlinked; one it kept from before would come
+  // back stale when it leaves again.
+  if (group.has_value())
+  {
+    switch (dimension)
+    {
+      case QmitkMxNSyncDimension::Slice: m_CellCutPoints.erase(windowId); break;
+      case QmitkMxNSyncDimension::Crosshair: m_CellCursors.erase(windowId); break;
+      case QmitkMxNSyncDimension::Zoom: m_CellHalfHeights.erase(windowId); break;
+      case QmitkMxNSyncDimension::Pan: m_CellCameraPositions.erase(windowId); break;
+      default: break;
+    }
+  }
+
   // Zoom and pan: a cell that leaves keeps what it shows; a group it creates starts from what
   // it shows, with its offset taken out; a group with a value keeps it.
   if (QmitkMxNSyncDimension::Zoom == dimension || QmitkMxNSyncDimension::Pan == dimension)
   {
     if (!this->ConvergesOn(windowId, dimension) || !this->HasRealizedCamera(windowId))
     {
+      // A cell whose camera cannot be read (a 3D cell on pan, an unrealized camera) keeps what
+      // it would show: its group's value with its offset.
+      if (!group.has_value())
+      {
+        if (QmitkMxNSyncDimension::Zoom == dimension && previous.halfHeight.has_value())
+        {
+          m_CellHalfHeights[windowId] = *previous.halfHeight;
+        }
+        else if (QmitkMxNSyncDimension::Pan == dimension && previous.pan.has_value())
+        {
+          m_CellCameraPositions[windowId] = *previous.pan;
+        }
+      }
       return;
     }
     if (QmitkMxNSyncDimension::Zoom == dimension)
@@ -7376,30 +7425,29 @@ void QmitkMxNMultiWidget::UpdateNavigationValuesForLink(const QString& windowId,
 
   if (QmitkMxNSyncDimension::Crosshair == dimension)
   {
-    // As in EnsureNavigationValues: before the cell shows slices, nobody has chosen its cursor; the
-    // group starts at its cut point once it has one.
-    if (!previousCutPoint.has_value())
+    // A cursor nobody chose gives a group none; the group starts at its cut point once it has one.
+    if (!hadCursor)
     {
       return;
     }
     if (!group.has_value())
     {
-      m_CellCursors[windowId] = previousCursor;
+      m_CellCursors[windowId] = previous.cursor;
     }
     else if (!IsGlobalGroup(group) && 0 == m_GroupCursors.count(*group))
     {
-      m_GroupCursors[*group] = previousCursor;
+      m_GroupCursors[*group] = previous.cursor;
     }
     return;
   }
 
   // What the cell showed: its current slice, the other components from its previous cut point.
   const auto axis = this->SliceAxisOf(windowId);
-  std::optional<mitk::Point3D> shown = previousCutPoint;
-  if (axis.has_value() && previousCutPoint.has_value())
+  std::optional<mitk::Point3D> shown = previous.cutPoint;
+  if (axis.has_value() && previous.cutPoint.has_value())
   {
     shown = axis->CutPointForSlice(
-      *previousCutPoint, this->GetRenderWindowWidget(windowId)->GetSliceNavigationController()->GetStepper()->GetPos(), 0);
+      *previous.cutPoint, this->GetRenderWindowWidget(windowId)->GetSliceNavigationController()->GetStepper()->GetPos(), 0);
   }
 
   // A cell that leaves keeps what it showed.
@@ -7411,21 +7459,18 @@ void QmitkMxNMultiWidget::UpdateNavigationValuesForLink(const QString& windowId,
     }
     return;
   }
-  // Joining the global group never moves the application's position; the cell shows it.
-  if (IsGlobalGroup(group) || !shown.has_value())
+  // Joining the global group never moves the application's position; the cell shows it. A cell
+  // that shows no slices gives a group no cut point; the first member that shows slices does.
+  if (IsGlobalGroup(group) || !shown.has_value() || !axis.has_value())
   {
     return;
   }
 
-  const auto joiner = axis.has_value() ? axis->CutPointShowing(*shown, this->SliceOffsetOf(windowId)) : *shown;
+  const auto joiner = axis->CutPointShowing(*shown, this->SliceOffsetOf(windowId));
   const auto stored = m_GroupCutPoints.find(*group);
   if (stored == m_GroupCutPoints.end())
   {
     m_GroupCutPoints[*group] = joiner;
-    return;
-  }
-  if (!axis.has_value())
-  {
     return;
   }
 

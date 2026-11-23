@@ -1932,22 +1932,32 @@ public:
 
   void SetCamera_SetsTheZoomAndPanGroups()
   {
+    this->ShowTwoD(0);
+    this->ShowTwoD(1);
     this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
     this->Link(1, QmitkMxNSyncDimension::Zoom, "z", 2.0);
     this->Link(0, QmitkMxNSyncDimension::Pan, "p");
     this->Link(1, QmitkMxNSyncDimension::Pan, "p");
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the pan group is elsewhere",
+                           (this->Position(1) - MakePlanePoint(7.0, 9.0)).GetNorm() > 1.0);
 
     this->SetCamera(0, 2.0, MakePlanePoint(7.0, 9.0));
 
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The zoom group follows", 1.0, this->Scale(1), 1e-9);
-    CPPUNIT_ASSERT_MESSAGE("The pan group follows", (this->Position(0) - this->Position(1)).GetNorm() < 1e-6);
+    CPPUNIT_ASSERT_MESSAGE("The pan group takes the position",
+                           (this->Position(0) - MakePlanePoint(7.0, 9.0)).GetNorm() < 1e-6);
+    CPPUNIT_ASSERT_MESSAGE("The pan group follows", (this->Position(1) - MakePlanePoint(7.0, 9.0)).GetNorm() < 1e-6);
   }
 
   void Fit_SetsZoomAndPanFromAFittedTwoDMember()
   {
+    this->ShowTwoD(0);
+    this->ShowTwoD(1);
     this->Link(0, QmitkMxNSyncDimension::Zoom, "z");
     this->Link(1, QmitkMxNSyncDimension::Zoom, "z");
-    this->SetCamera(0, 1.5);
+    this->Link(0, QmitkMxNSyncDimension::Pan, "p");
+    this->Link(1, QmitkMxNSyncDimension::Pan, "p");
+    this->SetCamera(0, 1.5, MakePlanePoint(7.0, 9.0));
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: the group zoomed in", 1.5, this->Scale(1), 1e-9);
 
     m_Editor->SetActiveRenderWindowWidget(m_Editor->GetRenderWindowWidget(Id(0)));
@@ -1956,6 +1966,11 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE("The fit set the group's zoom", std::abs(this->Scale(0) - 1.5) > 1e-3);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The other member shows it", this->Scale(0), this->Scale(1), 1e-9);
+    for (const std::size_t index : { 0, 1 })
+    {
+      CPPUNIT_ASSERT_MESSAGE("The fit set the group's pan, shown by window " + std::to_string(index),
+                             (this->Position(index) - this->FittedCenter(index)).GetNorm() < 1e-6);
+    }
   }
 
   void ReinitWithoutFit_KeepsZoomAndPan()
@@ -1995,16 +2010,16 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The other member is untouched", 3.0, this->Scale(0), 1e-9);
   }
 
-  void ThrowOnGlobalPositionModified()
-  {
-    mitkThrow() << "A reader of the global position failed.";
-  }
-
   void Gestures_AThrowingPositionObserver_DoesNotReachTheBroadcast()
   {
     // A reader outside the editor that throws on the global position's notification.
-    auto command = itk::SimpleMemberCommand<QmitkMxNGroupStateTestSuite>::New();
-    command->SetCallbackFunction(this, &QmitkMxNGroupStateTestSuite::ThrowOnGlobalPositionModified);
+    unsigned int throws = 0;
+    auto command = itk::FunctionCommand::New();
+    command->SetCallback([&throws](const itk::EventObject&)
+    {
+      ++throws;
+      mitkThrow() << "A reader of the global position failed.";
+    });
     auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
     // The global position outlives the test: remove the observer even when an assert fails.
     struct ObserverRemoval
@@ -2017,8 +2032,10 @@ public:
 
     CPPUNIT_ASSERT_NO_THROW_MESSAGE("A click on a global cell",
       QmitkMxNTest::Fire<mitk::DisplaySetCrosshairEvent>(*m_Editor, this->Renderer(0), m_Inside));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The click reached the throwing reader", 1u, throws);
     CPPUNIT_ASSERT_NO_THROW_MESSAGE("A scroll on a global cell",
       QmitkMxNTest::Fire<mitk::DisplayScrollEvent>(*m_Editor, this->Renderer(0), 1, false));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The scroll reached it too", 2u, throws);
   }
 
   void Gestures_ThroughTheDispatcher_ReachTheEditor()
@@ -2026,12 +2043,18 @@ public:
     this->Direction(0, mitk::AnatomicalPlane::Axial);
     this->ShowTwoD(0);
     auto* renderer = this->Renderer(0);
+    // On the shown plane: a display point maps back to a world point on it.
+    const auto clicked = renderer->GetCurrentWorldPlaneGeometry()->ProjectPointOntoPlane(m_Inside);
     mitk::Point2D display;
-    renderer->WorldToDisplay(m_Inside, display);
+    renderer->WorldToDisplay(clicked, display);
 
     m_Notifications = 0;
     QmitkDispatcherTest::Click(renderer, display);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("A left click writes the global position once", 1u, m_Notifications);
+    CPPUNIT_ASSERT_MESSAGE("The click sets the cursor: " + ToString(clicked) + " vs " + ToString(this->Cursor(0)),
+                           mitk::Equal(clicked, this->Cursor(0), 1e-3, false));
+    CPPUNIT_ASSERT_MESSAGE("and the cut point: " + ToString(clicked) + " vs " + ToString(this->CutPoint(0)),
+                           mitk::Equal(clicked, this->CutPoint(0), 1e-3, false));
 
     const auto cutPoint = this->CutPoint(0);
     QmitkDispatcherTest::Wheel(renderer, display, 120);

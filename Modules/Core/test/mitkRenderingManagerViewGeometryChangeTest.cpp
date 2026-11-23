@@ -554,24 +554,12 @@ public:
                            mitk::Equal(grab, grabEvent->GetPositionInWorld(), 1e-3, false));
     CPPUNIT_ASSERT_MESSAGE("rotation not possible at the grab point", broadcast->CheckRotationPossible(grabEvent));
 
-    bool sliceChangedInsideScope = false;
-    unsigned int sliceChanges = 0;
-    auto command = itk::FunctionCommand::New();
-    command->SetCallback([&](const itk::EventObject&) {
-      ++sliceChanges;
-      sliceChangedInsideScope = renderingManager->IsChangingViewGeometry();
-    });
-    auto* sagittalStepper = Controller(m_Windows[1])->GetStepper();
-    const auto tag = sagittalStepper->AddObserver(itk::ModifiedEvent(), command);
-
     auto dragEvent = mitk::MouseMoveEvent::New(
       axial.renderer, dragOnDisplay, mitk::InteractionEvent::LeftMouseButton, mitk::InteractionEvent::NoKey);
-    broadcast->Rotate(nullptr, dragEvent);
+    const auto recorded = this->RecordScopeOnSliceChanges([&]() { broadcast->Rotate(nullptr, dragEvent); });
 
-    sagittalStepper->RemoveObserver(tag);
-
-    CPPUNIT_ASSERT_MESSAGE("the rotation moved no slice", sliceChanges > 0);
-    CPPUNIT_ASSERT(sliceChangedInsideScope);
+    CPPUNIT_ASSERT_MESSAGE("the rotation moved no slice", !recorded.empty());
+    CPPUNIT_ASSERT(std::all_of(recorded.cbegin(), recorded.cend(), [](bool inside) { return inside; }));
     CPPUNIT_ASSERT(!renderingManager->IsChangingViewGeometry());
 
     // The sender's plane never rotates; with linked planes (the default) the coronal one
@@ -583,6 +571,7 @@ public:
                          [&window](const auto& change) { return change.renderWindow == window.vtkWindow; });
     };
     CPPUNIT_ASSERT(names(m_Windows[1]));
+    CPPUNIT_ASSERT_MESSAGE("the coronal plane rotates along", names(m_Windows[2]));
     CPPUNIT_ASSERT(!names(axial));
     CPPUNIT_ASSERT(std::none_of(changes.cbegin(), changes.cend(), [](const auto& change) { return change.fitted; }));
   }

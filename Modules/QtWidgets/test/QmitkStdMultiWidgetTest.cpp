@@ -407,14 +407,20 @@ public:
 
   void Click_ThroughTheDispatcher_SetsTheGlobalPosition()
   {
-    const auto point = this->InsidePoint();
     auto* renderer = m_Widget->GetRenderWindow(0)->GetRenderer();
+    // On the shown plane: a display point maps back to a world point on it.
+    const auto point = renderer->GetCurrentWorldPlaneGeometry()->ProjectPointOntoPlane(this->InsidePoint());
     const auto display = this->DisplayPointOf(0, point);
     m_Notifications = 0;
 
     QmitkDispatcherTest::Click(renderer, display);
 
-    CPPUNIT_ASSERT_MESSAGE("A left click through the interaction chain writes the global position", 0 < m_Notifications);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A left click through the interaction chain writes the global position once", 1u,
+                                 m_Notifications);
+    CPPUNIT_ASSERT_MESSAGE(ToString(point) + " vs " + ToString(GlobalPosition()->GetCursor()),
+                           mitk::Equal(point, GlobalPosition()->GetCursor(), 1e-3, false));
+    CPPUNIT_ASSERT_MESSAGE(ToString(point) + " vs " + ToString(GlobalPosition()->GetCutPoint()),
+                           mitk::Equal(point, GlobalPosition()->GetCutPoint(), 1e-3, false));
   }
 
   void Scroll_ThroughTheDispatcher_MovesTheCutPoint()

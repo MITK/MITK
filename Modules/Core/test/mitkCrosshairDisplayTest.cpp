@@ -322,17 +322,13 @@ public:
   {
     // Zoomed in far, a line over the world extent is much longer than the viewport.
     const auto dashes = mitk::CrosshairDisplay::ComputeDashes(
-      MakeSegment(-50000.0, 50.0, 50000.0, 50.0), MakeSize(200.0, 100.0), 6.0, 4.0);
+      MakeSegment(-50000.0, 50.0, 50000.0, 50.0), MakeSize(205.0, 100.0), 6.0, 4.0);
 
-    // A dash starts every 10 units from -50000; those at 0, 10, ..., 200 reach the viewport.
-    CPPUNIT_ASSERT_MESSAGE("no dashes", !dashes.empty());
-    CPPUNIT_ASSERT_MESSAGE(std::to_string(dashes.size()) + " dashes", dashes.size() <= 21);
-    for (const auto& dash : dashes)
-    {
-      CPPUNIT_ASSERT_MESSAGE(ToString({ dash }),
-                             std::min(dash.start[0], dash.end[0]) <= 200.0 &&
-                               std::max(dash.start[0], dash.end[0]) >= 0.0);
-    }
+    // A dash starts every 10 units from -50000; those at 0, 10, ..., 200 reach the viewport, the
+    // last one kept whole past its right edge.
+    CPPUNIT_ASSERT_EQUAL_MESSAGE(ToString(dashes), std::size_t(21), dashes.size());
+    AssertSegments({ MakeSegment(0.0, 50.0, 6.0, 50.0), MakeSegment(200.0, 50.0, 206.0, 50.0) },
+                   { dashes.front(), dashes.back() });
   }
 
   void Dashes_PhaseFollowsTheSegmentStart()

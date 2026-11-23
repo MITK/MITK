@@ -16,15 +16,35 @@ found in the LICENSE file.
 #include <mitkImage.h>
 #include <mitkRenderingManager.h>
 
+// mitk gui common plugin
+#include <mitkWorkbenchUtil.h>
+
 #include <QWidget>
 
 // namespace that contains the concrete action
 namespace ResetGeometryAction
 {
-  /** A re-initialization without camera fit: the editors keep their slice position and show it
-   *  on the new geometry. It resets the global time navigation, so the time step is kept here. */
-  void Run(const mitk::TimeGeometry* referenceGeometry, mitk::BaseRenderer* baseRenderer)
+  /** The re-initialization resets the global time navigation; the time step selected before is
+   *  restored afterwards. */
+  void Run(berry::IWorkbenchPartSite::Pointer workbenchPartSite, const mitk::TimeGeometry* referenceGeometry,
+           mitk::BaseRenderer* baseRenderer)
   {
+    if (workbenchPartSite.IsNull())
+    {
+      return;
+    }
+
+    auto* renderWindowPart = mitk::WorkbenchUtil::GetRenderWindowPart(workbenchPartSite->GetPage(), mitk::WorkbenchUtil::NONE);
+    if (nullptr == renderWindowPart)
+    {
+      renderWindowPart = mitk::WorkbenchUtil::OpenRenderWindowPart(workbenchPartSite->GetPage(), false);
+      if (nullptr == renderWindowPart)
+      {
+        // no render window available
+        return;
+      }
+    }
+
     if (nullptr == referenceGeometry)
     {
       return;
@@ -87,5 +107,5 @@ void QmitkDataNodeResetGeometryAction::OnActionTriggered(bool /*checked*/)
     return;
   }
 
-  ResetGeometryAction::Run(selectedImage->GetTimeGeometry(), baseRenderer);
+  ResetGeometryAction::Run(workbenchPartSite, selectedImage->GetTimeGeometry(), baseRenderer);
 }

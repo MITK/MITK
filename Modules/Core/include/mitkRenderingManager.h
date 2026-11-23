@@ -364,6 +364,9 @@ namespace mitk
     /**
     * @brief Initialize the specified render window to the given geometry.
     *
+    * While the global position was never set, an initialization with a geometry also sets it
+    * (see GetGlobalPosition()); otherwise it leaves the global position as it is.
+    *
     * Throws an exception if bounding box has 0 extent due to exceeding double precision range.
     *
     * @param renderWindow          The specific render window to update
@@ -380,6 +383,9 @@ namespace mitk
 
     /**
     * @brief Initialize the specified render window to the given geometry.
+    *
+    * While the global position was never set, an initialization with a geometry also sets it
+    * (see GetGlobalPosition()); otherwise it leaves the global position as it is.
     *
     * Throws an exception if bounding box has 0 extent due to exceeding double precision range.
     *
@@ -417,10 +423,11 @@ namespace mitk
      * Initializations of all 2D windows set its cut point (see InitializeViews()): a fit moves it
      * to the point the centered windows show, a re-initialization without fit moves only the
      * coordinates the new geometry no longer contains to the geometry's middle
-     * (SliceNavigationHelper::MoveOutsideCoordinatesToMiddle). The cursor is kept, except while
-     * the position was never set (GlobalPosition::IsSet()): it then starts at the cut point.
-     * The position is set once, when the outermost view geometry change ends, just before
-     * ViewGeometryChangedEvent is sent.
+     * (SliceNavigationHelper::MoveOutsideCoordinatesToMiddle). The cursor is kept. A position
+     * never set (GlobalPosition::IsSet()) starts as a fit of the initialized geometry would set
+     * it, with the cursor on the cut point, also on the initialization of a single window or of
+     * the 3D windows. The position is set once, when the outermost view geometry change ends,
+     * just before ViewGeometryChangedEvent is sent.
      */
     GlobalPosition* GetGlobalPosition();
     const GlobalPosition* GetGlobalPosition() const;
@@ -683,10 +690,15 @@ namespace mitk
      * if either change fitted it. */
     void AddViewGeometryChange(const vtkRenderWindow* renderWindow, bool fitted);
 
-    /** Records the global cut point after an initialization of all 2D windows, to be set when the
-     * outermost view geometry change ends. 'fittedTwoDWindows' are the 2D windows the
-     * initialization centered; they are empty without a fit. */
+    /** Records the global cut point after an initialization of all 2D windows, or of any window
+     * while nobody chose the position yet, to be set when the outermost view geometry change ends.
+     * 'fittedTwoDWindows' are the 2D windows the initialization centered; they are empty without a
+     * fit. */
     void UpdatePendingGlobalCutPoint(bool fitted, const std::vector<BaseRenderer*>& fittedTwoDWindows);
+
+    /** Whether the global position was set, or an initialization of the current view geometry
+     * change will set it. */
+    bool IsGlobalPositionChosen() const;
 
     unsigned int m_ViewGeometryChangeDepth;
     std::vector<ViewGeometryChange> m_ViewGeometryChanges;

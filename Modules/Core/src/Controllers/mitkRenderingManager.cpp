@@ -535,7 +535,7 @@ namespace mitk
       }
     }
 
-    if (REQUEST_UPDATE_3DWINDOWS != type)
+    if (REQUEST_UPDATE_3DWINDOWS != type || !this->IsGlobalPositionChosen())
     {
       this->UpdatePendingGlobalCutPoint(fitted, fittedTwoDWindows);
     }
@@ -613,6 +613,12 @@ namespace mitk
 
     const int id = baseRenderer->GetMapperID();
     this->InternalViewInitialization(baseRenderer, modifiedGeometry, boundingBoxInitialized, id, resetCamera);
+
+    // A single window never moves a chosen position; one nobody chose starts here.
+    if (boundingBoxInitialized && !this->IsGlobalPositionChosen())
+    {
+      this->UpdatePendingGlobalCutPoint(true, {});
+    }
 
     this->RequestUpdate(renderWindow);
 
@@ -791,6 +797,11 @@ namespace mitk
     }
   }
 
+  bool RenderingManager::IsGlobalPositionChosen() const
+  {
+    return m_GlobalPosition->IsSet() || m_PendingGlobalCutPoint.has_value();
+  }
+
   void RenderingManager::UpdatePendingGlobalCutPoint(bool fitted, const std::vector<BaseRenderer*>& fittedTwoDWindows)
   {
     const auto* timeGeometry = m_TimeNavigationController->GetInputWorldTimeGeometry();
@@ -806,7 +817,8 @@ namespace mitk
       return;
     }
 
-    if (!fitted)
+    // A position nobody chose has nothing to keep: it starts where a fit would put it.
+    if (!fitted && this->IsGlobalPositionChosen())
     {
       m_PendingGlobalCutPoint = SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(
         geometry, m_PendingGlobalCutPoint.value_or(m_GlobalPosition->GetCutPoint()));

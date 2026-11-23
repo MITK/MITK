@@ -911,15 +911,9 @@ void QmitkStdMultiWidget::SetLayoutImpl()
   GetMultiWidgetLayoutManager()->SetLayoutDesign(QmitkMultiWidgetLayoutManager::LayoutDesign::DEFAULT);
 
   // Each window fitted itself to all data when it was created; a single window's initialization
-  // moves no value. So opening the widget changes neither other editors' windows nor the
-  // application's position: its windows show that position (ObserveGlobalPosition). Only a
-  // position nobody has set yet is initialized here, by the first initialization of all windows.
-  auto* renderingManager = mitk::RenderingManager::GetInstance();
-  if (!renderingManager->GetGlobalPosition()->IsSet())
-  {
-    auto geo = this->GetDataStorage()->ComputeBoundingGeometry3D(this->GetDataStorage()->GetAll());
-    renderingManager->InitializeViews(geo);
-  }
+  // moves no position anybody chose (one nobody chose starts there). So opening the widget changes
+  // neither other editors' windows nor the application's position: its windows show that position
+  // (ObserveGlobalPosition).
 }
 
 void QmitkStdMultiWidget::CreateRenderWindowWidgets()

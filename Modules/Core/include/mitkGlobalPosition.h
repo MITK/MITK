@@ -42,8 +42,9 @@ namespace mitk
    * the selected position) reads and writes the position directly, with any
    * editor or none; it reaches a window only if the window follows the
    * position. Until it is first set both points are the origin; the first
-   * initialization of all 2D windows then sets the cursor to the cut point,
-   * later ones keep it.
+   * initialization of views to a geometry (InitializeView or InitializeViews of
+   * the RenderingManager, of one window or all) sets the cut point where a fit
+   * would and the cursor on it; later initializations keep the cursor.
    *
    * Observers get itk::ModifiedEvent, sent only when a value changes.
    *

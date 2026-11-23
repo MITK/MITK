@@ -94,6 +94,8 @@ class mitkRenderingManagerViewGeometryChangeTestSuite : public mitk::TestFixture
   MITK_TEST(GlobalPosition_GlobalFitEvenSlices_CutPointOnTheCentredSlices);
   MITK_TEST(GlobalPosition_GlobalFit_KeepsCursorAndNotifiesOnce);
   MITK_TEST(GlobalPosition_FirstFit_UnsetCursorStartsAtCutPoint);
+  MITK_TEST(GlobalPosition_FirstSingleWindowFit_StartsTheUnsetPosition);
+  MITK_TEST(GlobalPosition_FirstInitWithoutFit_StartsWhereAFitWould);
   MITK_TEST(GlobalPosition_GlobalFitWithoutWindows_SameAsWithDefaultWindows);
   MITK_TEST(GlobalPosition_SetBeforeTheEvent);
   MITK_TEST(GlobalPosition_ReinitWithoutFit_OutsideCoordinatesToMiddle);
@@ -633,6 +635,50 @@ public:
     CPPUNIT_ASSERT(globalPosition->IsSet());
     CPPUNIT_ASSERT_MESSAGE(ToString(globalPosition->GetCursor()) + " vs " + ToString(globalPosition->GetCutPoint()),
                            globalPosition->GetCursor() == globalPosition->GetCutPoint());
+  }
+
+  /** The cut point a fit of all windows to 'geometry' starts an unset position at, on a
+   *  manager of its own without windows. */
+  static mitk::Point3D FirstFitCutPoint(const mitk::TimeGeometry* geometry)
+  {
+    auto renderingManager = mitk::RenderingManager::New();
+    renderingManager->InitializeViews(geometry, mitk::RenderingManager::REQUEST_UPDATE_ALL, true);
+    return renderingManager->GetGlobalPosition()->GetCutPoint();
+  }
+
+  void GlobalPosition_FirstSingleWindowFit_StartsTheUnsetPosition()
+  {
+    AddThreeTwoDWindows();
+    const auto geometry = MakeImageGeometry(8, 10, 6);
+    auto renderingManager = mitk::RenderingManager::New();
+    auto* globalPosition = renderingManager->GetGlobalPosition();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: unset", !globalPosition->IsSet());
+
+    renderingManager->InitializeView(m_Windows[0].vtkWindow, geometry, true);
+
+    CPPUNIT_ASSERT_MESSAGE("The first initialization with a geometry starts the position", globalPosition->IsSet());
+    CPPUNIT_ASSERT(globalPosition->GetCursor() == globalPosition->GetCutPoint());
+    const auto expected = FirstFitCutPoint(geometry);
+    CPPUNIT_ASSERT_MESSAGE(ToString(expected) + " vs " + ToString(globalPosition->GetCutPoint()),
+                           mitk::Equal(expected, globalPosition->GetCutPoint(), 1e-9, false));
+  }
+
+  void GlobalPosition_FirstInitWithoutFit_StartsWhereAFitWould()
+  {
+    // The geometry contains the origin, where an unset position lies.
+    const auto geometry = MakeImageGeometry(9, 11, 7);
+    auto renderingManager = mitk::RenderingManager::New();
+    auto* globalPosition = renderingManager->GetGlobalPosition();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: unset", !globalPosition->IsSet());
+
+    renderingManager->InitializeViews(geometry, mitk::RenderingManager::REQUEST_UPDATE_ALL, false);
+
+    CPPUNIT_ASSERT(globalPosition->IsSet());
+    const auto expected = FirstFitCutPoint(geometry);
+    CPPUNIT_ASSERT_MESSAGE("A position nobody set has nothing to keep: " + ToString(expected) + " vs "
+                             + ToString(globalPosition->GetCutPoint()),
+                           mitk::Equal(expected, globalPosition->GetCutPoint(), 1e-9, false));
+    CPPUNIT_ASSERT(globalPosition->GetCursor() == globalPosition->GetCutPoint());
   }
 
   void GlobalPosition_GlobalFitWithoutWindows_SameAsWithDefaultWindows()

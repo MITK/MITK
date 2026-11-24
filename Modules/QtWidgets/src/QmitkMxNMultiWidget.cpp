@@ -8150,18 +8150,24 @@ void QmitkMxNMultiWidget::ProjectCameras()
     auto* renderer = RendererOf(cell.get());
     auto* camera = renderer->GetVtkRenderer()->GetActiveCamera();
     const bool threeD = IsThreeD(renderer);
-    const auto halfHeight = this->ConvergesOn(windowId, QmitkMxNSyncDimension::Zoom) ? this->HalfHeightOf(windowId)
-                                                                                     : std::nullopt;
+    // Non-positive when the cell has no zoom value to take; the zoom is then left as it is.
+    double targetScale = 0.0;
+    if (this->ConvergesOn(windowId, QmitkMxNSyncDimension::Zoom))
+    {
+      if (const auto halfHeight = this->HalfHeightOf(windowId); halfHeight.has_value())
+      {
+        targetScale = *halfHeight / this->ZoomFactorOf(windowId);
+      }
+    }
     const auto position = this->ConvergesOn(windowId, QmitkMxNSyncDimension::Pan) ? this->CameraPositionOf(windowId)
                                                                                   : std::nullopt;
 
     if (threeD)
     {
       const double shown = QmitkMxN3DCamera::VisibleHalfHeight(camera);
-      const double target = halfHeight.has_value() ? *halfHeight / this->ZoomFactorOf(windowId) : shown;
-      if (shown > 0.0 && target > 0.0 && std::abs(shown - target) > 1e-9 * target)
+      if (shown > 0.0 && targetScale > 0.0 && std::abs(shown - targetScale) > 1e-9 * targetScale)
       {
-        QmitkMxN3DCamera::Zoom(renderer->GetVtkRenderer(), shown / target);
+        QmitkMxN3DCamera::Zoom(renderer->GetVtkRenderer(), shown / targetScale);
         mitk::RenderingManager::GetInstance()->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
       }
       continue;
@@ -8174,14 +8180,10 @@ void QmitkMxNMultiWidget::ProjectCameras()
     const double scaleBefore = camera->GetParallelScale();
     const auto positionBefore = controller->GetCameraPositionOnPlane();
     bool zoomSet = false;
-    if (halfHeight.has_value())
+    if (targetScale > 0.0 && std::abs(scaleBefore - targetScale) > 1e-9 * targetScale)
     {
-      const double target = *halfHeight / this->ZoomFactorOf(windowId);
-      if (target > 0.0 && std::abs(scaleBefore - target) > 1e-9 * target)
-      {
-        camera->SetParallelScale(target);
-        zoomSet = true;
-      }
+      camera->SetParallelScale(targetScale);
+      zoomSet = true;
     }
     if (position.has_value())
     {

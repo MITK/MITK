@@ -25,7 +25,6 @@ found in the LICENSE file.
 #include <mitkImageTimeSelector.h>
 #include <mitkLabelSetImage.h>
 #include <mitkLabelSetImageConverter.h>
-#include <mitkLexicalCast.h>
 #include <mitkLog.h>
 #include <mitkMAPAlgorithmCatalog.h>
 #include <mitkMAPAlgorithmHelper.h>
@@ -2184,6 +2183,7 @@ namespace
     const auto& value = object[key];
 
     if (!value.is_number_integer() || value.get<std::int64_t>() < minimum || value.get<std::int64_t>() > maximum)
+    const auto color = value.is_string() ? mitk::ParseRestColor(value.get<std::string>()) : std::nullopt;
     {
       AddValidationError(errors, key, rule);
       return std::nullopt;
@@ -2205,7 +2205,7 @@ namespace
     return point;
   }
 
-  /** Whether the components are in [0, 1] is for mitk::CheckRegVisSettings() to say. */
+  /** A color written as "#rrggbb", as every dedicated endpoint takes it; a validation error naming field otherwise. */
   std::optional<mitk::Color> GetColor(const nlohmann::json& object, const std::string& key, const std::string& field,
     nlohmann::json& errors)
   {
@@ -2214,25 +2214,10 @@ namespace
 
     const auto& value = object[key];
 
-    if (!value.is_array() || 3 != value.size() || !std::all_of(value.begin(), value.end(), [](const nlohmann::json& c) { return c.is_number(); }))
-    {
-      AddValidationError(errors, field, "Must be [r, g, b], three numbers from 0 to 1.");
-      return std::nullopt;
-    }
+    if (!color.has_value())
+      AddValidationError(errors, field, "Must be written like \"#ff8800\".");
 
-    mitk::Color color;
-    color.Set(value[0].get<float>(), value[1].get<float>(), value[2].get<float>());
     return color;
-  }
-
-  /** The shortest decimals that read back as the same floats: 0.7 instead of 0.699999988, and writing back what was read changes nothing. */
-  nlohmann::json ToJson(const mitk::Color& color)
-  {
-    const auto shortest = [](float component) {
-      return mitk::LexicalCast<double>(mitk::ToShortestString(component));
-    };
-
-    return { shortest(color[0]), shortest(color[1]), shortest(color[2]) };
   }
 
   /** The evaluation settings a POST or PATCH body gives. */
@@ -2726,7 +2711,7 @@ namespace
     auto bands = nlohmann::json::array();
 
     for (const auto& band : settings.m_MagnitudeColors)
-      bands.push_back({ { "magnitude_mm", band.m_Magnitude }, { "color", ToJson(band.m_Color) } });
+      bands.push_back({ { "magnitude_mm", band.m_Magnitude }, { "color", mitk::ToRestColor(band.m_Color) } });
 
     json["initialized"] = true;
 
@@ -2736,9 +2721,9 @@ namespace
     json["direction"] = ToJson(settings.m_Direction);
     json["grid_frequency"] = settings.m_GridFrequency;
     json["show_start_grid"] = settings.m_ShowStartGrid;
-    json["start_grid_color"] = ToJson(settings.m_StartGridColor);
+    json["start_grid_color"] = mitk::ToRestColor(settings.m_StartGridColor);
     json["color_style"] = mitk::RegVisColorStyle::Uniform == settings.m_ColorStyle ? "uniform" : "magnitude";
-    json["uniform_color"] = ToJson(settings.m_UniformColor);
+    json["uniform_color"] = mitk::ToRestColor(settings.m_UniformColor);
     json["magnitude_colors"] = bands;
     json["interpolate_colors"] = settings.m_InterpolateColors;
     json["fov"] = {
@@ -3842,7 +3827,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "undeformed grid; color_style: uniform, in uniform_color, or magnitude, coloured by the displacement in mm through "
     "magnitude_colors, four bands [{magnitude_mm, color}] from 0 mm on; interpolate_colors: whether colours blend "
     "between the bands; fov: {origin_mm, size_mm, spacing_mm}, the region drawn, along the world axes, with a grid "
-    "point or glyph every spacing_mm}. Colours are [r, g, b] from 0 to 1. Before initialized, all but initialized and "
+    "point or glyph every spacing_mm}. Colours are \"#rrggbb\". Before initialized, all but initialized and "
     "visible are null.";
 
   RestRoute getVisualization;

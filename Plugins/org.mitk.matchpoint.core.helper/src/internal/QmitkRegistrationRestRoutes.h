@@ -33,8 +33,9 @@ namespace mitk
  *        and whether the application is closing.
  *
  * Requests and runs still in flight hold a share, so the catalogue lives as long as they need it. Once
- * m_Stopped is set, work that ends no longer hands its result to the GUI thread, which processes no events
- * any more while the application closes; its job fails instead.
+ * m_Stopped is set, work that ends no longer touches server or storage, and its job fails instead: the
+ * closing GUI thread processes no events any more, and once the data storage service is gone, a result
+ * handed over would be stored in the worker's thread.
  */
 struct QmitkRegistrationRouteState
 {

@@ -947,27 +947,57 @@ namespace
   }
 
   /**
-   * Runs a task in the GUI thread for work that ended outside a request, like a job's worker.
-   *
-   * \return Why the task did not run, empty if it ran: a server that stops refuses it.
+   * Hands the end of work that ended outside a request, like a job's worker, to the GUI thread
+   * without waiting for it. complete stores what the work gave and ends the job; what it throws
+   * fails the job with failure and the description of the error. The worker needs no answer, so a
+   * stopping server can neither hold the worker nor discard its result, and the closing
+   * application cannot hold it.
    */
-  std::string DispatchOrRefusal(const mitk::IRestServerService& server, const std::function<void()>& task)
+  void PostCompletion(const std::shared_ptr<QmitkRegistrationRouteState>& state, const mitk::IRestServerService& server,
+    const std::shared_ptr<RestJob>& job, const std::string& failure, std::function<void()> complete)
   {
-    try
+    // The closing application processes no events any more: the job would read running until the process ends.
+    if (state->m_Stopped)
     {
-      server.Dispatch(task);
-      return std::string();
+      job->Fail(ClosingMessage);
+      return;
     }
-    catch (const RestException& e)
-    {
-      return e.what();
-    }
+
+    server.Post([state, job, failure, complete = std::move(complete)]() {
+      // Ended already: canceled through DELETE /api/v1/jobs/{id} meanwhile.
+      if (job->HasEnded())
+        return;
+
+      // Once the data storage service is gone, Post() runs this in the worker's thread.
+      if (state->m_Stopped)
+      {
+        job->Fail(ClosingMessage);
+        return;
+      }
+
+      try
+      {
+        complete();
+      }
+      catch (const mitk::Exception& e)
+      {
+        job->Fail(failure + e.GetDescription());
+      }
+      catch (const std::exception& e)
+      {
+        job->Fail(failure + e.what());
+      }
+      catch (...)
+      {
+        job->Fail(failure + "unknown error.");
+      }
+    });
   }
 
   /** Ends the REST job of a run once its registration job has finished. Runs in the registration job's thread. */
-  void FinishRun(const RegistrationRun& run, const QmitkRegistrationJob& job)
+  void FinishRun(const std::shared_ptr<RegistrationRun>& run, const QmitkRegistrationJob& job)
   {
-    auto& restJob = *run.m_Job;
+    auto& restJob = *run->m_Job;
 
     // Ended already: canceled through DELETE /api/v1/jobs/{id}. Whatever the run gave is discarded.
     if (restJob.HasEnded())
@@ -981,9 +1011,9 @@ namespace
       return;
     }
 
-    if (run.m_Result.IsNull())
+    if (run->m_Result.IsNull())
     {
-      restJob.Fail(run.m_Error.empty() ? "The algorithm gave no registration." : run.m_Error);
+      restJob.Fail(run->m_Error.empty() ? "The algorithm gave no registration." : run->m_Error);
       return;
     }
 
@@ -991,7 +1021,7 @@ namespace
     try
     {
       // The writer tags the registration with the algorithm UID only if the algorithm did not.
-      algorithm = DescribeAlgorithm(*run.m_State->m_Catalog, GetAlgorithmUID(*run.m_Result).value_or(run.m_AlgorithmUID));
+      algorithm = DescribeAlgorithm(*run->m_State->m_Catalog, GetAlgorithmUID(*run->m_Result).value_or(run->m_AlgorithmUID));
     }
     catch (const mitk::Exception& e)
     {
@@ -1005,67 +1035,40 @@ namespace
     }
 
     const auto stopCondition = job.GetStopCondition();
-    std::string error;
 
-    // The closing application waits for the thread pool without processing events, so the result cannot be
-    // handed to the GUI thread any more.
-    if (run.m_State->m_Stopped)
-    {
-      restJob.Fail(ClosingMessage);
-      return;
-    }
-
-    const auto refusal = DispatchOrRefusal(*run.m_Server, [&]() {
-      try
-      {
-        if (restJob.HasEnded())
-          return;
-
-        auto node = mitk::generateRegistrationResultNode(run.m_Name, run.m_Result, run.m_AlgorithmUID, run.m_MovingData, run.m_TargetData);
-        run.m_Storage->Add(node);
+    PostCompletion(run->m_State, *run->m_Server, run->m_Job, "Cannot store the registration: ",
+      [run, algorithm = std::move(algorithm), stopCondition]() {
+        auto& restJob = *run->m_Job;
+        auto node = mitk::generateRegistrationResultNode(run->m_Name, run->m_Result, run->m_AlgorithmUID, run->m_MovingData, run->m_TargetData);
+        run->m_Storage->Add(node);
 
         try
         {
-          auto registration = DescribeRegistration(node, *run.m_Result, ResolveRegistrationRelations(*run.m_Result, *run.m_Storage),
-            *run.m_Server, true).m_Json;
+          auto registration = DescribeRegistration(node, *run->m_Result, ResolveRegistrationRelations(*run->m_Result, *run->m_Storage),
+            *run->m_Server, true).m_Json;
           registration["algorithm"] = algorithm;
 
           restJob.Succeed({
-            { "node", { { "uid", registration["uid"] }, { "name", node->GetName() }, { "data_type", run.m_Result->GetNameOfClass() } } },
+            { "node", { { "uid", registration["uid"] }, { "name", node->GetName() }, { "data_type", run->m_Result->GetNameOfClass() } } },
             { "registration", registration },
-            { "time_steps", { { "moving", run.m_TimeSteps.m_Moving }, { "target", run.m_TimeSteps.m_Target } } },
+            { "time_steps", { { "moving", run->m_TimeSteps.m_Moving }, { "target", run->m_TimeSteps.m_Target } } },
             { "stop_condition", stopCondition.empty() ? nlohmann::json() : nlohmann::json(stopCondition) },
-            { "casted", run.m_Casted }
+            { "casted", run->m_Casted }
           });
         }
         catch (...)
         {
-          run.m_Storage->Remove(node);
+          run->m_Storage->Remove(node);
           throw;
         }
 
         // RestJob::Cancel() can end the job between the HasEnded() check and Succeed(), which then
         // changes nothing. A canceled job must not leave a result behind, so the node goes again.
         if (RestJob::State::Canceled == restJob.GetState())
-          run.m_Storage->Remove(node);
+          run->m_Storage->Remove(node);
 
         mitk::RenderingManager::GetInstance()->RequestUpdateAll();
-      }
-      catch (const mitk::Exception& e)
-      {
-        error = e.GetDescription();
-      }
-      catch (const std::exception& e)
-      {
-        error = e.what();
-      }
-    });
-
-    if (!refusal.empty())
-      error = refusal;
-
-    if (!error.empty())
-      restJob.Fail("Cannot store the registration: " + error);
+      });
   }
 
   /**
@@ -1125,7 +1128,7 @@ namespace
     QObject::connect(job, &QmitkRegistrationJob::RegResultIsAvailable,
       [run](MAPRegistrationWrapper::Pointer result, const QmitkRegistrationJob*) { run->m_Result = result; });
     QObject::connect(job, &QmitkRegistrationJob::Error, [run](QString error) { run->m_Error = error.toStdString(); });
-    QObject::connect(job, &QmitkRegistrationJob::Finished, [run, job]() { FinishRun(*run, *job); });
+    QObject::connect(job, &QmitkRegistrationJob::Finished, [run, job]() { FinishRun(run, *job); });
 
     QThreadPool::globalInstance()->start(job);
     return run->m_Job;
@@ -1461,74 +1464,46 @@ namespace
   };
 
   /** Ends the REST job of a mapping with its stored result. Runs in the mapping job's thread. */
-  void FinishMapping(const MappingRun& mapping, mitk::BaseData::Pointer mappedData)
+  void FinishMapping(const std::shared_ptr<MappingRun>& mapping, mitk::BaseData::Pointer mappedData)
   {
-    auto& restJob = *mapping.m_Job;
+    PostCompletion(mapping->m_State, *mapping->m_Server, mapping->m_Job, "Cannot store the mapped data: ", [mapping, mappedData]() {
+      auto node = mitk::generateMappedResultNode(mapping->m_Name, mappedData, mapping->m_Registration, mapping->m_InputData,
+        mapping->m_RefineGeometry, mapping->m_Interpolator);
+      mapping->m_Storage->Add(node);
 
-    // As for runs: the closing application cannot take the result in the GUI thread any more.
-    if (mapping.m_State->m_Stopped)
-    {
-      restJob.Fail(ClosingMessage);
-      return;
-    }
-
-    std::string error;
-
-    const auto refusal = DispatchOrRefusal(*mapping.m_Server, [&]() {
       try
       {
-        auto node = mitk::generateMappedResultNode(mapping.m_Name, mappedData, mapping.m_Registration, mapping.m_InputData,
-          mapping.m_RefineGeometry, mapping.m_Interpolator);
-        mapping.m_Storage->Add(node);
+        const auto& server = *mapping->m_Server;
+        nlohmann::json reference = nullptr;
 
-        try
+        if (nullptr != mapping->m_Reference)
         {
-          const auto& server = *mapping.m_Server;
-          nlohmann::json reference = nullptr;
-
-          if (nullptr != mapping.m_Reference)
-          {
-            const auto* referenceData = mapping.m_Reference->GetData();
-            reference = {
-              { "uid", server.GetNodeUid(mapping.m_Reference.get()) },
-              { "name", mapping.m_Reference->GetName() },
-              { "data_type", nullptr != referenceData ? nlohmann::json(referenceData->GetNameOfClass()) : nlohmann::json() }
-            };
-          }
-
-          restJob.Succeed({
-            { "node", { { "uid", server.GetNodeUid(node) }, { "name", node->GetName() }, { "data_type", mappedData->GetNameOfClass() } } },
-            { "input", DescribeNodeRef(mitk::ResolveRelationDestination(*mitk::MappingInputRelationRule::New(), mappedData, *mapping.m_Storage), server) },
-            { "registration", mapping.m_Registration.IsNull() ? nlohmann::json() : DescribeNodeRef(mitk::ResolveRelationDestination(
-              *mitk::MappingRegistrationRelationRule::New(), mappedData, *mapping.m_Storage), server) },
-            { "reference", reference },
-            { "interpolator", mapping.m_Interpolated ? nlohmann::json(mitk::DataMappingHelper::InterpolatorToName(mapping.m_Interpolator)) : nlohmann::json() },
-            { "refined_geometry", mapping.m_RefineGeometry }
-          });
-        }
-        catch (...)
-        {
-          mapping.m_Storage->Remove(node);
-          throw;
+          const auto* referenceData = mapping->m_Reference->GetData();
+          reference = {
+            { "uid", server.GetNodeUid(mapping->m_Reference.get()) },
+            { "name", mapping->m_Reference->GetName() },
+            { "data_type", nullptr != referenceData ? nlohmann::json(referenceData->GetNameOfClass()) : nlohmann::json() }
+          };
         }
 
-        mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+        mapping->m_Job->Succeed({
+          { "node", { { "uid", server.GetNodeUid(node) }, { "name", node->GetName() }, { "data_type", mappedData->GetNameOfClass() } } },
+          { "input", DescribeNodeRef(mitk::ResolveRelationDestination(*mitk::MappingInputRelationRule::New(), mappedData, *mapping->m_Storage), server) },
+          { "registration", mapping->m_Registration.IsNull() ? nlohmann::json() : DescribeNodeRef(mitk::ResolveRelationDestination(
+            *mitk::MappingRegistrationRelationRule::New(), mappedData, *mapping->m_Storage), server) },
+          { "reference", reference },
+          { "interpolator", mapping->m_Interpolated ? nlohmann::json(mitk::DataMappingHelper::InterpolatorToName(mapping->m_Interpolator)) : nlohmann::json() },
+          { "refined_geometry", mapping->m_RefineGeometry }
+        });
       }
-      catch (const mitk::Exception& e)
+      catch (...)
       {
-        error = e.GetDescription();
+        mapping->m_Storage->Remove(node);
+        throw;
       }
-      catch (const std::exception& e)
-      {
-        error = e.what();
-      }
+
+      mitk::RenderingManager::GetInstance()->RequestUpdateAll();
     });
-
-    if (!refusal.empty())
-      error = refusal;
-
-    if (!error.empty())
-      restJob.Fail("Cannot store the mapped data: " + error);
   }
 
   /** Checks the data of a mapping request against each other and starts the mapping. Call in the GUI thread. */
@@ -1709,7 +1684,7 @@ namespace
 
     // Without a context object, the handlers run directly in the job's thread, which has no event loop.
     QObject::connect(job, &QmitkMappingJob::MapResultIsAvailable,
-      [run](mitk::BaseData::Pointer mappedData, const QmitkMappingJob*) { FinishMapping(*run, mappedData); });
+      [run](mitk::BaseData::Pointer mappedData, const QmitkMappingJob*) { FinishMapping(run, mappedData); });
     QObject::connect(job, &QmitkMappingJob::Error, [run](QString error) { run->m_Job->Fail(error.toStdString()); });
 
     QThreadPool::globalInstance()->start(job);
@@ -2183,7 +2158,6 @@ namespace
     const auto& value = object[key];
 
     if (!value.is_number_integer() || value.get<std::int64_t>() < minimum || value.get<std::int64_t>() > maximum)
-    const auto color = value.is_string() ? mitk::ParseRestColor(value.get<std::string>()) : std::nullopt;
     {
       AddValidationError(errors, key, rule);
       return std::nullopt;
@@ -2209,6 +2183,7 @@ namespace
   std::optional<mitk::Color> GetColor(const nlohmann::json& object, const std::string& key, const std::string& field,
     nlohmann::json& errors)
   {
+    const auto color = value.is_string() ? mitk::ParseRestColor(value.get<std::string>()) : std::nullopt;
     if (!IsGiven(object, key))
       return std::nullopt;
 
@@ -3425,6 +3400,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     const auto node = mitk::FindRestNode(*server, uid, path);
 
     struct Target
+      std::optional<std::string> m_AlgorithmUID;
     {
       MAPRegistrationWrapper::Pointer m_Registration;
       std::optional<RegistrationDescription> m_Available;
@@ -3442,7 +3418,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       if (KernelStatus::Missing == status)
         ThrowKernelNotAvailable(uid, direction, status, path);
 
-      Target result{ registration, std::nullopt, "Precompute the " + ToJson(direction) + " mapping of '" + node->GetName() + "'" };
+      Target result{ registration, std::nullopt, "Precompute the " + ToJson(direction) + " mapping of '" + node->GetName() + "'",
+        GetAlgorithmUID(*registration) };
 
       if (KernelStatus::Available == status)
         result.m_Available = DescribeRegistration(node.get(), *registration, ResolveRegistrationRelations(*registration, *storage), *server, true);
@@ -3462,7 +3439,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     auto task = std::make_shared<mitk::ProgressTask>(description);
     auto job = server->CreateJob(description, task->GetId());
 
-    QThreadPool::globalInstance()->start([server, state, job, task = std::move(task), registration = target.m_Registration, node, storage, direction]() {
+    QThreadPool::globalInstance()->start([server, state, job, task = std::move(task), registration = target.m_Registration, node, storage, direction,
+      algorithmUID = target.m_AlgorithmUID]() {
       try
       {
         {
@@ -3477,18 +3455,15 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
 
         task->Finish();
 
-        // As for runs: the closing application cannot take the description in the GUI thread any more.
-        if (state->m_Stopped)
-        {
-          job->Fail(ClosingMessage);
-          return;
-        }
+        // Describing the algorithm can scan the catalogue, which is no work for the GUI thread.
+        auto algorithm = DescribeAlgorithm(*state->m_Catalog, algorithmUID);
 
-        const auto generated = mitk::CallInGuiThread(*server, [&]() {
-          return DescribeRegistration(node.get(), *registration, ResolveRegistrationRelations(*registration, *storage), *server, true);
-        });
-
-        job->Succeed({ { "registration", generated.Complete(*state->m_Catalog) } });
+        PostCompletion(state, *server, job, "The mapping was generated but cannot be described: ",
+          [server, job, registration, node, storage, algorithm = std::move(algorithm)]() {
+            auto generated = DescribeRegistration(node.get(), *registration, ResolveRegistrationRelations(*registration, *storage), *server, true).m_Json;
+            generated["algorithm"] = algorithm;
+            job->Succeed({ { "registration", generated } });
+          });
       }
       catch (const mitk::Exception& e)
       {

@@ -240,7 +240,8 @@ public:
   void DeriveRegVisFieldOfView_SinglePointHasPositiveSize()
   {
     // The updated geometry of a point set extends at least 1 mm along every axis, so that a
-    // single landmark gives a field of view that can be drawn.
+    // single landmark gives a field of view that can be drawn. Away from the origin: Core does not
+    // update the bounds of a point set whose points all lie at index (0, 0, 0).
     mitk::Point3D point;
     mitk::FillVector3D(point, 100.0, -50.0, 10.0);
 

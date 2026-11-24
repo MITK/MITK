@@ -53,8 +53,7 @@ namespace mitk
 
     /**
      * \brief When resampling: fill result pixels the registration cannot map with m_ErrorValue;
-     *        otherwise resampling fails there. Geometry refinement and point sets ignore it; points
-     *        the registration cannot map are kept unmapped and tagged as undefined.
+     *        otherwise resampling fails there. Geometry refinement and point sets ignore it.
      */
     bool m_AllowUnregisteredPixels = true;
 
@@ -108,7 +107,8 @@ namespace mitk
      *
      * Images and segmentations are resampled through the inverse kernel onto the reference
      * geometry, or, with DataMappingSettings::m_RefineGeometry, are copied with their geometry
-     * composed with the direct kernel. Point sets are mapped through the direct kernel. All time
+     * composed with the direct kernel. Point sets are mapped through the direct kernel;
+     * MatchPoint does not report points of a point set that the registration cannot map. All time
      * steps of the input are mapped.
      *
      * \param[in] input The data to map.

@@ -75,8 +75,8 @@ void MITKMATCHPOINTREGISTRATION_EXPORT InitializeRegVisProperties(mitk::DataNode
  * the reference's, coarsened so that no axis has more than 20 grid cells, which keeps the
  * visualization readable and fast to render. A reference without extent along an axis, such
  * as a flat surface, gives size 0 there, which CheckRegVisSettings() refuses. Pass the updated
- * geometry of the reference data (BaseData::GetUpdatedGeometry()), whose bounds follow its
- * current content; a point set's extend at least 1 mm along every axis.
+ * geometry of the reference data (BaseData::GetUpdatedGeometry()): the plain geometry of data
+ * that changed and was not rendered since can lag behind its content.
  *
  * \param[in] reference The geometry to cover.
  * \return The field of view.

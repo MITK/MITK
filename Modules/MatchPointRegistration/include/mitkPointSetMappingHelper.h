@@ -60,9 +60,11 @@ namespace mitk
      * \param[in] registration Pointer to the MatchPoint registration to use.
      * \param[in] timeStep The time step to map (TIMESTEP_INVALID, the default, maps all time steps).
      *            Other time steps are copied unmodified.
-     * \param[in] throwOnMappingError If true, throws an exception when a point cannot be mapped.
-     *            If false, unmappable points are transferred without mapping and tagged with \p errorPointValue.
-     * \param[in] errorPointValue Point data value assigned to unmappable points (when not throwing).
+     * \param[in] throwOnMappingError Passed on to MatchPoint's point-set mapping task.
+     * \param[in] errorPointValue Point data of points whose result from MatchPoint has no point
+     *            data or carries the task's error value; any other point keeps its point data.
+     *            MatchPoint's point-set mapping reports no unmappable points, so in practice no
+     *            point gets it.
      * \return Smart pointer to the resulting mapped point set.
      * \pre \p input must be valid.
      * \pre \p registration must be valid.

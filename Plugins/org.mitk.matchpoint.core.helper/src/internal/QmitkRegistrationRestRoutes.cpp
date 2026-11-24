@@ -1625,6 +1625,7 @@ namespace
     }
 
     auto settings = mitk::DataMappingHelper::GetDefaultSettings(inputData);
+    settings.m_RefineGeometry = request.m_RefineGeometry;
     settings.m_Interpolator = request.m_Interpolator.value_or(settings.m_Interpolator);
     settings.m_PaddingValue = request.m_PaddingValue.value_or(settings.m_PaddingValue);
     settings.m_ErrorValue = request.m_ErrorValue.value_or(settings.m_ErrorValue);
@@ -1656,12 +1657,7 @@ namespace
     job->setAutoDelete(true);
     job->m_spInputData = inputData;
     job->m_MappedName = run->m_Name;
-    job->m_doGeometryRefinement = request.m_RefineGeometry;
-    job->m_allowUndefPixels = settings.m_AllowUndefinedPixels;
-    job->m_paddingValue = settings.m_PaddingValue;
-    job->m_allowUnregPixels = settings.m_AllowUnregisteredPixels;
-    job->m_errorValue = settings.m_ErrorValue;
-    job->m_InterpolatorType = settings.m_Interpolator;
+    job->m_MappingSettings = settings;
 
     // The job reads only the registration of its node; a node of the storage must not die in the job's thread.
     job->m_spRegNode = mitk::DataNode::New();
@@ -2183,11 +2179,11 @@ namespace
   std::optional<mitk::Color> GetColor(const nlohmann::json& object, const std::string& key, const std::string& field,
     nlohmann::json& errors)
   {
-    const auto color = value.is_string() ? mitk::ParseRestColor(value.get<std::string>()) : std::nullopt;
     if (!IsGiven(object, key))
       return std::nullopt;
 
     const auto& value = object[key];
+    const auto color = value.is_string() ? mitk::ParseRestColor(value.get<std::string>()) : std::nullopt;
 
     if (!color.has_value())
       AddValidationError(errors, field, "Must be written like \"#ff8800\".");
@@ -3400,11 +3396,11 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     const auto node = mitk::FindRestNode(*server, uid, path);
 
     struct Target
-      std::optional<std::string> m_AlgorithmUID;
     {
       MAPRegistrationWrapper::Pointer m_Registration;
       std::optional<RegistrationDescription> m_Available;
       std::string m_Description;
+      std::optional<std::string> m_AlgorithmUID;
     };
 
     const auto target = mitk::CallInGuiThread(*server, [&]() {

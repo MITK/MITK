@@ -24,6 +24,7 @@ found in the LICENSE file.
 #include <mapRegistrationBase.h>
 
 // MITK
+#include <mitkDataMappingHelper.h>
 #include <mitkDataNode.h>
 #include <mitkImageMappingHelper.h>
 #include <mitkPointSet.h>
@@ -35,11 +36,8 @@ found in the LICENSE file.
 
 /**
  * \struct QmitkMappingJobSettings
- * \brief Settings structure controlling the behavior of a mapping (image, segmentation or point set transformation) job.
- *
- * Collects all parameters that influence how data is mapped using a registration:
- * interpolation type, handling of undefined and unregistered pixels, padding/error
- * values, and whether to perform geometry refinement instead of full mapping.
+ * \brief Settings of a mapping (image, segmentation or point set transformation) job: how the
+ *        data is mapped, and the name of the result.
  *
  * \sa QmitkMappingJob, QmitkFramesRegistrationJob, QmitkMapperSettingsWidget
  */
@@ -49,37 +47,8 @@ public:
   /** \brief Display name for the mapped result. */
   std::string m_MappedName;
 
-  /** \brief If true, the mapper refines the geometry of the image or segmentation instead of performing a full pixel-wise mapping. */
-  bool m_doGeometryRefinement;
-
-  /** \brief When resampling: fill result pixels outside the input, with m_paddingValue for images and
-   *  unlabeled (0) for segmentations. MatchPoint has no out-of-input check, so with false resampling
-   *  always fails, also if the input covers the result. Point sets and geometry refinement ignore it. */
-  bool m_allowUndefPixels;
-
-  /** \brief Value of image result pixels outside the input. Segmentations, point sets and geometry
-   *  refinement ignore it. */
-  double m_paddingValue;
-
-  /** \brief When resampling: fill result pixels the registration cannot map with m_errorValue;
-   *  otherwise resampling fails there. Point sets and geometry refinement ignore it. */
-  bool m_allowUnregPixels;
-
-  /** \brief Value of result pixels the registration cannot map when resampling; a label value for
-   *  segmentations. Point sets and geometry refinement ignore it. */
-  double m_errorValue;
-
-  /** \brief Interpolation method used for image mapping. Only relevant for images when
-   *  m_doGeometryRefinement is false. */
-  mitk::ImageMappingInterpolator::Type m_InterpolatorType;
-
-  /**
-   * \brief Constructs default mapping job settings.
-   *
-   * Defaults: no geometry refinement, undefined and unregistered pixels allowed,
-   * padding and error values set to 0, linear interpolation.
-   */
-  QmitkMappingJobSettings();
+  /** \brief How the data is mapped. */
+  mitk::DataMappingSettings m_MappingSettings;
 };
 
 /**
@@ -91,7 +60,7 @@ public:
  * mitk::MultiLabelSegmentation. The mapping behavior is controlled by the inherited
  * QmitkMappingJobSettings.
  *
- * When m_doGeometryRefinement is true, the job performs geometry refinement instead of
+ * When m_MappingSettings.m_RefineGeometry is true, the job performs geometry refinement instead of
  * full pixel-wise mapping (only applicable to images and segmentations; point sets are refused).
  *
  * The job emits MapResultIsAvailable with the transformed data upon success, or Error
@@ -136,7 +105,7 @@ public:
   /**
    * \brief Executes the mapping or geometry refinement operation.
    *
-   * Depending on m_doGeometryRefinement, either refines the geometry of the input image or
+   * Depending on m_MappingSettings.m_RefineGeometry, either refines the geometry of the input image or
    * segmentation, or maps the input data (image, point set, or multi-label segmentation) using
    * the stored registration.
    * Emits MapResultIsAvailable on success or Error on failure.

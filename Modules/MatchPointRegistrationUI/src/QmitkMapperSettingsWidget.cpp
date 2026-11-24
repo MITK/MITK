@@ -41,11 +41,11 @@ void QmitkMapperSettingsWidget::ConfigureJobSettings(QmitkMappingJobSettings *se
     return;
   }
 
-  settings->m_allowUndefPixels = m_Controls->m_groupAllowUndefPixels->isChecked();
-  settings->m_paddingValue = m_Controls->m_sbPaddingValue->value();
-  settings->m_allowUnregPixels = m_Controls->m_groupAllowUnregPixels->isChecked();
-  settings->m_errorValue = m_Controls->m_sbErrorValue->value();
-  settings->m_InterpolatorType =
+  settings->m_MappingSettings.m_AllowUndefinedPixels = m_Controls->m_groupAllowUndefPixels->isChecked();
+  settings->m_MappingSettings.m_PaddingValue = m_Controls->m_sbPaddingValue->value();
+  settings->m_MappingSettings.m_AllowUnregisteredPixels = m_Controls->m_groupAllowUnregPixels->isChecked();
+  settings->m_MappingSettings.m_ErrorValue = m_Controls->m_sbErrorValue->value();
+  settings->m_MappingSettings.m_Interpolator =
     mitk::DataMappingHelper::GetSelectableInterpolators().at(static_cast<std::size_t>(m_Controls->m_comboInterpolator->currentIndex()));
 }
 

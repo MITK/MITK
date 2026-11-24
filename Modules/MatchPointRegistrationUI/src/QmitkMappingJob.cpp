@@ -24,17 +24,6 @@ found in the LICENSE file.
 
 #include <mapEvents.h>
 
-QmitkMappingJobSettings::QmitkMappingJobSettings()
-{
-  m_doGeometryRefinement = false;
-  m_MappedName = "";
-  m_allowUndefPixels = true;
-  m_paddingValue = 0;
-  m_allowUnregPixels = true;
-  m_errorValue = 0;
-  m_InterpolatorType = mitk::ImageMappingInterpolator::Linear;
-};
-
 const mitk::Image *QmitkMappingJob::GetInputDataAsImage() const
 {
   return dynamic_cast<const mitk::Image *>(m_spInputData.GetPointer());
@@ -83,15 +72,9 @@ void QmitkMappingJob::run()
 {
   m_spMappedData = nullptr;
 
-  mitk::DataMappingSettings settings;
-  settings.m_RefineGeometry = m_doGeometryRefinement;
-  settings.m_AllowUndefinedPixels = m_allowUndefPixels;
-  settings.m_PaddingValue = m_paddingValue;
-  settings.m_AllowUnregisteredPixels = m_allowUnregPixels;
-  settings.m_ErrorValue = m_errorValue;
-  settings.m_Interpolator = m_InterpolatorType;
+  const auto& settings = this->m_MappingSettings;
 
-  const QString errorContext = m_doGeometryRefinement ? QString("refining the geometry") : QString("mapping data");
+  const QString errorContext = settings.m_RefineGeometry ? QString("refining the geometry") : QString("mapping data");
 
   const auto* wrapper = dynamic_cast<const mitk::MAPRegistrationWrapper *>(m_spRegNode->GetData());
 

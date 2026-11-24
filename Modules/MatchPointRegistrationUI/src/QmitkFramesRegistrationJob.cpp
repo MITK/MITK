@@ -194,11 +194,11 @@ void QmitkFramesRegistrationJob::run()
     m_helper->SetAlgorithm(this->m_spLoadedAlgorithm);
     m_helper->SetIgnoreList(this->m_IgnoreList);
 
-    m_helper->SetAllowUndefPixels(this->m_allowUndefPixels);
-    m_helper->SetAllowUnregPixels(this->m_allowUnregPixels);
-    m_helper->SetErrorValue(this->m_errorValue);
-    m_helper->SetPaddingValue(this->m_paddingValue);
-    m_helper->SetInterpolatorType(this->m_InterpolatorType);
+    m_helper->SetAllowUndefPixels(this->m_MappingSettings.m_AllowUndefinedPixels);
+    m_helper->SetAllowUnregPixels(this->m_MappingSettings.m_AllowUnregisteredPixels);
+    m_helper->SetErrorValue(this->m_MappingSettings.m_ErrorValue);
+    m_helper->SetPaddingValue(this->m_MappingSettings.m_PaddingValue);
+    m_helper->SetInterpolatorType(this->m_MappingSettings.m_Interpolator);
 
     m_helper->AddObserver(::map::events::AnyMatchPointEvent(), m_spCommand);
     m_helper->AddObserver(::itk::ProgressEvent(), m_spCommand);

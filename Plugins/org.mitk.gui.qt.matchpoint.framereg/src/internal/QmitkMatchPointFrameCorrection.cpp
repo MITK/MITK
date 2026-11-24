@@ -630,7 +630,7 @@ void QmitkMatchPointFrameCorrection::OnMapResultIsAvailable(mitk::Image::Pointer
 
   // The per-frame registrations are not stored, so there is no registration to relate to.
   mitk::DataNode::Pointer spResultNode = mitk::generateMappedResultNode(job->m_MappedName,
-                                         spMappedData.GetPointer(), nullptr, job->m_spTargetData, false, job->m_InterpolatorType);
+                                         spMappedData.GetPointer(), nullptr, job->m_spTargetData, false, job->m_MappingSettings.m_Interpolator);
 
   this->GetDataStorage()->Add(spResultNode, this->m_spSelectedTargetNode);
 

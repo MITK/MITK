@@ -483,15 +483,15 @@ void QmitkMatchPointRegistrationManipulator::OnStoreBtnPushed()
 
     pMapJob->m_spInputData = this->m_SelectedMovingNode->GetData();
     pMapJob->m_spRegNode = spResultRegistrationNode;
-    pMapJob->m_doGeometryRefinement = false;
+    pMapJob->m_MappingSettings.m_RefineGeometry = false;
     pMapJob->m_spRefGeometry = this->m_SelectedTargetNode->GetData()->GetGeometry()->Clone().GetPointer();
 
     pMapJob->m_MappedName = mappedName;
-    pMapJob->m_allowUndefPixels = true;
-    pMapJob->m_paddingValue = 100;
-    pMapJob->m_allowUnregPixels = true;
-    pMapJob->m_errorValue = 200;
-    pMapJob->m_InterpolatorType = mitk::ImageMappingInterpolator::Linear;
+    pMapJob->m_MappingSettings.m_AllowUndefinedPixels = true;
+    pMapJob->m_MappingSettings.m_PaddingValue = 100;
+    pMapJob->m_MappingSettings.m_AllowUnregisteredPixels = true;
+    pMapJob->m_MappingSettings.m_ErrorValue = 200;
+    pMapJob->m_MappingSettings.m_Interpolator = mitk::ImageMappingInterpolator::Linear;
 
     connect(pMapJob, SIGNAL(Error(QString)), this, SLOT(Error(QString)));
     connect(pMapJob, SIGNAL(MapResultIsAvailable(mitk::BaseData::Pointer, const QmitkMappingJob*)),
@@ -553,7 +553,7 @@ void QmitkMatchPointRegistrationManipulator::OnMapResultIsAvailable(mitk::BaseDa
 {
   mitk::DataNode::Pointer spMappedNode = mitk::generateMappedResultNode(job->m_MappedName,
     spMappedData, dynamic_cast<const mitk::MAPRegistrationWrapper*>(job->m_spRegNode->GetData()),
-    job->m_spInputData, job->m_doGeometryRefinement, job->m_InterpolatorType);
+    job->m_spInputData, job->m_MappingSettings.m_RefineGeometry, job->m_MappingSettings.m_Interpolator);
   this->GetDataStorage()->Add(spMappedNode);
 
   auto* renderWindowPart = this->GetRenderWindowPart();

@@ -469,7 +469,7 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
     pJob->m_spInputData = this->m_spSelectedInputNode->GetData();
     // The result node writer copies it into the deprecated legacy relation property.
     mitk::EnsureUID(this->m_spSelectedInputNode->GetData());
-    pJob->m_doGeometryRefinement = doGeometryRefinement;
+    pJob->m_MappingSettings.m_RefineGeometry = doGeometryRefinement;
 
     pJob->m_spRegNode = m_spSelectedRegNode;
     if (m_spSelectedRegNode.IsNull())
@@ -496,11 +496,11 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
     }
 
     pJob->m_MappedName = mappedName;
-    pJob->m_allowUndefPixels = m_Controls->m_groupAllowUndefPixels->isChecked();
-    pJob->m_paddingValue = m_Controls->m_sbPaddingValue->value();
-    pJob->m_allowUnregPixels = m_Controls->m_groupAllowUnregPixels->isChecked();
-    pJob->m_errorValue = m_Controls->m_sbErrorValue->value();
-    pJob->m_InterpolatorType = mitk::DataMappingHelper::GetSelectableInterpolators().at(
+    pJob->m_MappingSettings.m_AllowUndefinedPixels = m_Controls->m_groupAllowUndefPixels->isChecked();
+    pJob->m_MappingSettings.m_PaddingValue = m_Controls->m_sbPaddingValue->value();
+    pJob->m_MappingSettings.m_AllowUnregisteredPixels = m_Controls->m_groupAllowUnregPixels->isChecked();
+    pJob->m_MappingSettings.m_ErrorValue = m_Controls->m_sbErrorValue->value();
+    pJob->m_MappingSettings.m_Interpolator = mitk::DataMappingHelper::GetSelectableInterpolators().at(
       static_cast<std::size_t>(m_Controls->m_comboInterpolator->currentIndex()));
 
     // Decided now: a registration node removed while the job runs still did the mapping.
@@ -542,7 +542,7 @@ void QmitkMatchPointMapper::OnMapResultIsAvailable(mitk::BaseData::Pointer spMap
 
     mitk::DataNode::Pointer spMappedNode = mitk::generateMappedResultNode(job->m_MappedName,
         spMappedData, registration, job->m_spInputData,
-        job->m_doGeometryRefinement, job->m_InterpolatorType);
+        job->m_MappingSettings.m_RefineGeometry, job->m_MappingSettings.m_Interpolator);
     this->GetDataStorage()->Add(spMappedNode);
 
     auto* renderWindowPart = this->GetRenderWindowPart();

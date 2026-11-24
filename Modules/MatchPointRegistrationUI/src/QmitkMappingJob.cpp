@@ -22,6 +22,8 @@ found in the LICENSE file.
 // Qt
 #include <QThreadPool>
 
+#include <optional>
+
 #include <mapEvents.h>
 
 const mitk::Image *QmitkMappingJob::GetInputDataAsImage() const
@@ -81,12 +83,10 @@ void QmitkMappingJob::run()
   try
   {
     {
-      std::shared_lock<std::shared_mutex> useLock;
+      std::optional<mitk::MAPRegistrationWrapper::UseGuard> use;
 
       if (nullptr != wrapper)
-      {
-        useLock = std::shared_lock<std::shared_mutex>(wrapper->GetUseLock());
-      }
+        use = wrapper->AcquireUse();
 
       m_spMappedData = mitk::DataMappingHelper::Map(m_spInputData, this->GetRegistration(), m_spRefGeometry, settings);
     }

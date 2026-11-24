@@ -67,8 +67,8 @@ public:
  * with a description string upon failure.
  *
  * The job shows itself as an indeterminate, not cancelable mitk::ProgressTask from
- * construction to destruction. While it maps, it holds the use lock of the registration
- * (mitk::MAPRegistrationWrapper::GetUseLock()) shared.
+ * construction to destruction. While it maps, it holds a use guard of the registration
+ * (mitk::MAPRegistrationWrapper::AcquireUse()).
  *
  * \sa QmitkMappingJobSettings, QmitkRegistrationJob, QmitkFramesRegistrationJob
  */

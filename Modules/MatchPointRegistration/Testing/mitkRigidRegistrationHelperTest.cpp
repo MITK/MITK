@@ -886,12 +886,12 @@ public:
     const auto after = MakeParameters(MakeVector(0.0, 0.0, 45.0), MakeVector(0.0, 0.0, 0.0), MakePoint(0.0, 0.0, 0.0));
     auto wrapper = mitk::MAPRegistrationWrapper::New(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before));
 
-    // The shared lock is taken in another thread, as mapping jobs take it in theirs; a thread that
-    // holds it itself must not try to take it exclusively.
+    // The guard is held in another thread, as mapping jobs hold it in theirs; a thread that holds
+    // one itself must not replace the kernels.
     std::promise<void> locked;
     std::promise<void> release;
     std::thread reader([&wrapper, &locked, released = release.get_future()]() {
-      std::shared_lock<std::shared_mutex> lock(wrapper->GetUseLock());
+      const auto use = wrapper->AcquireUse();
       locked.set_value();
       released.wait();
     });

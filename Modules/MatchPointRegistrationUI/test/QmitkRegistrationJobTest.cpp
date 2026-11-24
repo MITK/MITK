@@ -27,6 +27,7 @@ found in the LICENSE file.
 #include <mitkMAPAlgorithmParameterHelper.h>
 #include <mitkPointSet.h>
 #include <mitkProperties.h>
+#include <mitkRigidRegistrationHelper.h>
 #include <mitkRigidClosedFormPointsDefaultRegistrationAlgorithm.h>
 #include <mitkMultiModalRigidDefaultRegistrationAlgorithm.h>
 #include <mitkMultiModalTransDefaultRegistrationAlgorithm.h>
@@ -156,15 +157,15 @@ class QmitkRegistrationJobTestSuite : public mitk::TestFixture
   MITK_TEST(RegistrationJob_DeletedWithoutRun);
   MITK_TEST(RegistrationJob_CancelStopsTheAlgorithm);
   MITK_TEST(RegistrationJob_CancelBeforeRunSkipsTheRun);
-  MITK_TEST(RegistrationJob_CancelAfterLastIterationDeliversNothing);
   MITK_TEST(RegistrationJob_CancelOriginNamesWhoCanceled);
+  MITK_TEST(RegistrationJob_CancelAfterLastIterationDeliversNothing);
   MITK_TEST(RegistrationJob_StoresTheParametersTheRunStartedWith);
   MITK_TEST(RegistrationJob_ReportsProgressAndStopCondition);
   MITK_TEST(RegistrationJob_ProgressNeverFallsBack);
   MITK_TEST(RegistrationJob_RegistersPointSetsInWorldCoordinates);
   MITK_TEST(FramesRegistrationJob_CountsAsRunAndShowsTask);
   MITK_TEST(MappingJob_TaskIsIndeterminateAndNotCancelable);
-  MITK_TEST(MappingJob_WaitsForExclusiveUseLock);
+  MITK_TEST(MappingJob_ReleasesItsUseWhenDone);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::IProgressService* m_Service = nullptr;
@@ -396,7 +397,6 @@ public:
     delete job;
   }
 
-  void RegistrationJob_CancelAfterLastIterationDeliversNothing()
   void RegistrationJob_CancelOriginNamesWhoCanceled()
   {
     auto algorithm = ImageAlgorithmType::New();
@@ -421,6 +421,7 @@ public:
     delete byClient;
   }
 
+  void RegistrationJob_CancelAfterLastIterationDeliversNothing()
   {
     auto algorithm = ImageAlgorithmType::New();
     auto* job = CreateShortImageJob(algorithm.GetPointer());
@@ -611,26 +612,21 @@ public:
     CPPUNIT_ASSERT(this->IsFinished(id));
   }
 
-  void MappingJob_WaitsForExclusiveUseLock()
+  void MappingJob_ReleasesItsUseWhenDone()
   {
-    auto* job = CreatePointSetMappingJob("locked");
-    const auto* wrapper = dynamic_cast<const mitk::MAPRegistrationWrapper*>(job->m_spRegNode->GetData());
+    auto* job = CreatePointSetMappingJob("releases its use");
+    auto* wrapper = dynamic_cast<mitk::MAPRegistrationWrapper*>(job->m_spRegNode->GetData());
 
-    std::atomic<bool> mapped = false;
+    bool mapped = false;
     QObject::connect(job, &QmitkMappingJob::MapResultIsAvailable,
                      [&mapped](mitk::BaseData::Pointer, const QmitkMappingJob*) { mapped = true; });
 
-    std::unique_lock<std::shared_mutex> exclusive(wrapper->GetUseLock());
     std::thread worker([job]() { job->run(); });
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    const bool mappedWhileLocked = mapped;
-
-    exclusive.unlock();
     worker.join();
-
-    CPPUNIT_ASSERT_MESSAGE("The mapping waits while the registration is locked exclusively", !mappedWhileLocked);
     CPPUNIT_ASSERT(mapped);
+
+    // A use guard the job kept would refuse this for as long as the registration exists.
+    CPPUNIT_ASSERT_NO_THROW(mitk::RigidRegistrationHelper::ReplaceTransform(*wrapper, mitk::RigidTransformParameters(), "a test"));
 
     delete job;
   }

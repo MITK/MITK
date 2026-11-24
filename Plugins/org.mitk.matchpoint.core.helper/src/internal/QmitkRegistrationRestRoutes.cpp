@@ -3487,7 +3487,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
       {
         {
           // Generating only reads the kernels, as a mapping does; whoever replaces them has to wait.
-          std::shared_lock<std::shared_mutex> lock(registration->GetUseLock());
+          const auto use = registration->AcquireUse();
 
           if (mitk::MappingDirection::Direct == direction)
             registration->PrecomputeDirectMapping();

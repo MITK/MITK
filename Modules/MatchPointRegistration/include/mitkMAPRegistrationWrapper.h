@@ -29,8 +29,17 @@ found in the LICENSE file.
 //MITK
 #include <MitkMatchPointRegistrationExports.h>
 
+#include <mitkExceptionMacro.h>
+
 namespace mitk
 {
+/** \brief Thrown for a registration whose kernels are read by running work, so that they cannot be replaced now. */
+class MITKMATCHPOINTREGISTRATION_EXPORT RegistrationInUseException : public Exception
+{
+public:
+  mitkExceptionClassMacro(RegistrationInUseException, Exception);
+};
+
 /**
  * \brief Wrapper class that adapts MatchPoint registration objects to the MITK data model.
  *
@@ -324,16 +333,48 @@ public:
    */
   void PrecomputeInverseMapping();
 
+  /** \brief Kernel type of the 3D registrations whose kernels ReplaceKernels() replaces. */
+  using Kernel3DType = ::map::core::RegistrationKernelBase<3, 3>;
+
   /**
-   * \brief Lock that tells whether work reads the kernels of the registration.
-   *
-   * Work that reads the kernels in the background, as mapping or precomputing, holds it
-   * shared for as long as it runs. Whoever replaces the kernels takes it exclusively, and
-   * only tries to, so that it never waits for the background. The lock tells this
-   * independently of how the work is tracked elsewhere: a job handle may already report a
-   * canceled job as ended while its worker still reads the kernels.
+   * \brief Tells, for as long as it exists, that work reads the kernels outside the rendering
+   *        thread; ReplaceKernels() refuses meanwhile. Move-only; see AcquireUse().
    */
-  std::shared_mutex& GetUseLock() const;
+  class UseGuard
+  {
+  public:
+    UseGuard(UseGuard&&) = default;
+    UseGuard& operator=(UseGuard&&) = default;
+
+  private:
+    friend class MAPRegistrationWrapper;
+    explicit UseGuard(std::shared_mutex& mutex) : m_Lock(mutex) {}
+
+    std::shared_lock<std::shared_mutex> m_Lock;
+  };
+
+  /**
+   * \brief Marks the kernels as in use until the guard is destroyed: for work that reads them
+   *        outside the rendering thread, as mapping or precomputing.
+   *
+   * Waits while ReplaceKernels() replaces them. The guard, not the job that runs the work, tells
+   * whether the kernels are in use: a job handle may already report a canceled job as ended while
+   * its worker still reads. Hold at most one guard per thread, and none in the thread that calls
+   * ReplaceKernels().
+   */
+  [[nodiscard]] UseGuard AcquireUse() const;
+
+  /**
+   * \brief Replaces both kernels of the registration in place, unless work holds a UseGuard; never
+   *        waits for it.
+   *
+   * Sets the AlgorithmUID tag of the registration and the property Prop_RegAlgUsed to
+   * algorithmUID; keeps the UID and the other tags. Call in the rendering thread.
+   *
+   * \throw RegistrationInUseException if a UseGuard exists; nothing changes then.
+   * \throw mitk::Exception if the wrapper holds no 3D registration.
+   */
+  void ReplaceKernels(Kernel3DType* direct, Kernel3DType* inverse, const std::string& algorithmUID);
 
   /**
    * \brief Returns a mutable pointer to the wrapped MatchPoint registration.
@@ -357,9 +398,8 @@ protected:
 
     ::map::core::RegistrationBase::Pointer m_spRegistration;
 
-    mutable std::shared_mutex m_UseLock;
-
 private:
+    mutable std::shared_mutex m_UseLock;
 
     MAPRegistrationWrapper& operator = (const MAPRegistrationWrapper&);
     MAPRegistrationWrapper(const MAPRegistrationWrapper&);

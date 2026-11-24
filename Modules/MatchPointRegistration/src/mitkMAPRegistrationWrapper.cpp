@@ -11,10 +11,14 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <mitkMAPRegistrationWrapper.h>
+#include <mitkMatchPointPropertyTags.h>
 #include <mitkRegistrationKernelHelper.h>
+#include <mitkStringProperty.h>
 
 #include <mapExceptionObjectMacros.h>
 #include <mapRegistrationManipulator.h>
+
+#include <mutex>
 
 namespace
 {
@@ -179,9 +183,34 @@ void mitk::MAPRegistrationWrapper::PrecomputeInverseMapping()
   Get3DRegistration(m_spRegistration).getInverseMapping().precomputeKernel();
 }
 
-std::shared_mutex& mitk::MAPRegistrationWrapper::GetUseLock() const
+mitk::MAPRegistrationWrapper::UseGuard mitk::MAPRegistrationWrapper::AcquireUse() const
 {
-  return m_UseLock;
+  return UseGuard(m_UseLock);
+}
+
+void mitk::MAPRegistrationWrapper::ReplaceKernels(Kernel3DType* direct, Kernel3DType* inverse, const std::string& algorithmUID)
+{
+  auto* registration = dynamic_cast<Registration3DType*>(m_spRegistration.GetPointer());
+
+  if (nullptr == registration)
+    mitkThrow() << "Only the kernels of a 3D registration can be replaced.";
+
+  std::unique_lock<std::shared_mutex> lock(m_UseLock, std::try_to_lock);
+
+  if (!lock.owns_lock())
+  {
+    mitkThrowException(RegistrationInUseException)
+      << "Running work, like a mapping, reads the registration; its kernels can be replaced once that has ended.";
+  }
+
+  ::map::core::RegistrationManipulator<Registration3DType> manipulator(registration);
+  manipulator.setDirectMapping(direct);
+  manipulator.setInverseMapping(inverse);
+
+  ::map::core::RegistrationBaseManipulator tagManipulator(registration);
+  tagManipulator.getTagValues()[::map::tags::AlgorithmUID] = algorithmUID;
+  this->SetProperty(Prop_RegAlgUsed, StringProperty::New(algorithmUID));
+  this->Modified();
 }
 
 map::core::RegistrationBase* mitk::MAPRegistrationWrapper::GetRegistration()

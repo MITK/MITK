@@ -104,12 +104,18 @@ namespace
     return !decomposition.has_value() || IsFinite(decomposition->m_Matrix, decomposition->m_Offset);
   }
 
+  struct KernelPair
+  {
+    mitk::MAPRegistrationWrapper::Kernel3DType::Pointer m_Direct;
+    mitk::MAPRegistrationWrapper::Kernel3DType::Pointer m_Inverse;
+  };
+
   /**
-   * Sets concrete kernels of the transform and of its inverse; throws before changing anything if
-   * the transform cannot be inverted or it or its inverse is not finite.
+   * Concrete kernels of the transform and of its inverse; throws if the transform cannot be
+   * inverted or it or its inverse is not finite.
    */
   template <typename TTransform>
-  void SetKernels(RegistrationType& registration, TTransform* directTransform)
+  KernelPair CreateKernels(TTransform* directTransform)
   {
     auto inverseTransform = TTransform::New();
 
@@ -123,12 +129,17 @@ namespace
         << "The transform or its inverse has a value that is not finite.";
     }
 
-    ::map::core::RegistrationManipulator<RegistrationType> manipulator(&registration);
-    manipulator.setDirectMapping(CreateKernel(directTransform));
-    manipulator.setInverseMapping(CreateKernel(inverseTransform));
+    return { CreateKernel(directTransform).GetPointer(), CreateKernel(inverseTransform).GetPointer() };
   }
 
-  void SetMatrixKernels(RegistrationType& registration, const MatrixType& matrix, const mitk::Vector3D& offset, const mitk::Point3D& center)
+  void SetKernels(RegistrationType& registration, const KernelPair& kernels)
+  {
+    ::map::core::RegistrationManipulator<RegistrationType> manipulator(&registration);
+    manipulator.setDirectMapping(kernels.m_Direct);
+    manipulator.setInverseMapping(kernels.m_Inverse);
+  }
+
+  KernelPair CreateMatrixKernels(const MatrixType& matrix, const mitk::Vector3D& offset, const mitk::Point3D& center)
   {
     MatrixOffsetTransformType::InputPointType transformCenter;
     MatrixOffsetTransformType::OutputVectorType transformOffset;
@@ -148,15 +159,14 @@ namespace
       euler->SetCenter(transformCenter);
       euler->SetMatrix(matrix, mitk::RigidRegistrationHelper::RigidityTolerance);
       euler->SetOffset(transformOffset);
-      SetKernels(registration, euler.GetPointer());
-      return;
+      return CreateKernels(euler.GetPointer());
     }
 
     auto affine = AffineTransformType::New();
     affine->SetCenter(transformCenter);
     affine->SetMatrix(matrix);
     affine->SetOffset(transformOffset);
-    SetKernels(registration, affine.GetPointer());
+    return CreateKernels(affine.GetPointer());
   }
 
   RegistrationType::Pointer CombineWithBase(RegistrationType::Pointer registration, const RegistrationType* baseRegistration)
@@ -178,29 +188,12 @@ namespace
     return combined;
   }
 
-  template <typename TSetKernels>
-  void ReplaceKernels(mitk::MAPRegistrationWrapper& wrapper, const std::string& algorithmUID, TSetKernels setKernels)
+  void ReplaceKernels(mitk::MAPRegistrationWrapper& wrapper, const KernelPair& kernels, const std::string& algorithmUID)
   {
-    auto* registration = dynamic_cast<RegistrationType*>(wrapper.GetRegistration());
+    wrapper.ReplaceKernels(kernels.m_Direct, kernels.m_Inverse, algorithmUID);
 
-    if (nullptr == registration)
-      mitkThrow() << "Only the transform of a 3D registration can be replaced.";
-
-    std::unique_lock<std::shared_mutex> lock(wrapper.GetUseLock(), std::try_to_lock);
-
-    if (!lock.owns_lock())
-    {
-      mitkThrowException(mitk::RegistrationInUseException)
-        << "Running work, like a mapping, reads the registration; its transform can be replaced once that has ended.";
-    }
-
-    setKernels(*registration);
-
-    wrapper.SetProperty(mitk::Prop_RegAlgUsed, mitk::StringProperty::New(algorithmUID));
-    ::map::core::RegistrationBaseManipulator manipulator(registration);
-    manipulator.getTagValues()[::map::tags::AlgorithmUID] = algorithmUID;
+    // Parameters of the algorithm that made the kernels before; they no longer describe them.
     mitk::MAPAlgorithmParameterHelper::SetStoredParameterValues(wrapper, {});
-    wrapper.Modified();
   }
 }
 
@@ -240,7 +233,7 @@ mitk::RigidRegistrationHelper::RegistrationType::Pointer mitk::RigidRegistration
   }
 
   auto registration = RegistrationType::New();
-  SetKernels(*registration, CreateEulerTransform(movingSpaceParameters).GetPointer());
+  SetKernels(*registration, CreateKernels(CreateEulerTransform(movingSpaceParameters).GetPointer()));
   return CombineWithBase(registration, baseRegistration);
 }
 
@@ -353,7 +346,7 @@ mitk::RigidRegistrationHelper::RegistrationType::Pointer mitk::RigidRegistration
   const RegistrationType* baseRegistration)
 {
   auto registration = RegistrationType::New();
-  SetMatrixKernels(*registration, matrix, offset, center);
+  SetKernels(*registration, CreateMatrixKernels(matrix, offset, center));
   return CombineWithBase(registration, baseRegistration);
 }
 
@@ -380,9 +373,7 @@ void mitk::RigidRegistrationHelper::ReplaceTransform(MAPRegistrationWrapper& reg
                                                      const RigidTransformParameters& parameters,
                                                      const std::string& algorithmUID)
 {
-  ReplaceKernels(registration, algorithmUID, [&parameters](RegistrationType& target) {
-    SetKernels(target, CreateEulerTransform(parameters).GetPointer());
-  });
+  ReplaceKernels(registration, CreateKernels(CreateEulerTransform(parameters).GetPointer()), algorithmUID);
 }
 
 void mitk::RigidRegistrationHelper::ReplaceTransform(MAPRegistrationWrapper& registration,
@@ -391,7 +382,5 @@ void mitk::RigidRegistrationHelper::ReplaceTransform(MAPRegistrationWrapper& reg
                                                      const Point3D& center,
                                                      const std::string& algorithmUID)
 {
-  ReplaceKernels(registration, algorithmUID, [&](RegistrationType& target) {
-    SetMatrixKernels(target, matrix, offset, center);
-  });
+  ReplaceKernels(registration, CreateMatrixKernels(matrix, offset, center), algorithmUID);
 }

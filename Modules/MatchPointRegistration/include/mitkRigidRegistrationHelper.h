@@ -96,13 +96,6 @@ namespace mitk
     RigidTransformCenterSpace m_CenterSpace = RigidTransformCenterSpace::Moving;
   };
 
-  /** \brief Thrown for a registration whose kernels are read by running work, so that they cannot be replaced now. */
-  class MITKMATCHPOINTREGISTRATION_EXPORT RegistrationInUseException : public Exception
-  {
-  public:
-    mitkExceptionClassMacro(RegistrationInUseException, Exception);
-  };
-
   /**
    * \brief Thrown for a transform whose matrix or offset, or whose inverse's matrix or offset, has a
    *        value that is not finite, so that it cannot be stored as registration kernels.
@@ -239,13 +232,15 @@ namespace mitk
      * R (p - c) + c + t, the inverse one maps back. The registration keeps its UID and its other
      * tags, so that relations to it hold. Its algorithm, Prop_RegAlgUsed and MatchPoint's
      * AlgorithmUID tag, becomes algorithmUID; the parameter values it stores of the former
-     * algorithm are removed. Takes the use lock exclusively while it replaces the kernels, without
-     * waiting for it. Call in the thread that renders the registration.
+     * algorithm are removed. The kernels are replaced through MAPRegistrationWrapper::ReplaceKernels(),
+     * which refuses while running work holds a use guard and never waits for it. The transform is
+     * checked first, so a singular or non-finite one is refused also then. Call in the thread that
+     * renders the registration.
      *
      * \param[in,out] registration The registration to change.
      * \param[in] parameters The new direct transform.
      * \param[in] algorithmUID What produced the new transform.
-     * \throw RegistrationInUseException if running work reads the kernels: the use lock is held.
+     * \throw RegistrationInUseException if running work reads the kernels (MAPRegistrationWrapper::AcquireUse()).
      * \throw NonFiniteTransformException if the transform or its inverse has a value that is not
      *        finite; the registration stays as it was.
      * \throw mitk::Exception if the wrapper holds no 3D registration.
@@ -260,7 +255,7 @@ namespace mitk
      * As the other overload, with the kernels GenerateMatrixRegistration() makes of matrix,
      * offset and center.
      *
-     * \throw RegistrationInUseException if running work reads the kernels: the use lock is held.
+     * \throw RegistrationInUseException if running work reads the kernels (MAPRegistrationWrapper::AcquireUse()).
      * \throw NonFiniteTransformException as GenerateMatrixRegistration(); the registration is not changed then.
      * \throw SingularTransformException as GenerateMatrixRegistration(); the registration is not changed then.
      * \throw mitk::Exception if the wrapper holds no 3D registration.

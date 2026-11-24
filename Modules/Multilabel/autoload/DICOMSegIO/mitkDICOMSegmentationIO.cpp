@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include <mitkDICOMSegmentationIO.h>
 
 #include <mitkDICOMSegIOMimeTypes.h>
+#include <mitkDICOMSegWriterChecks.h>
 #include <mitkDICOMSegmentationConstants.h>
 #include <mitkDICOMDCMTKTagScanner.h>
 #include <mitkDICOMIOHelper.h>
@@ -32,6 +33,7 @@ found in the LICENSE file.
 
 
 // itk
+#include <itkImageRegionConstIterator.h>
 #include <itkThresholdImageFilter.h>
 
 // dcmqi
@@ -56,6 +58,7 @@ found in the LICENSE file.
 #include <initializer_list>
 #include <iomanip>
 #include <limits>
+#include <set>
 #include <sstream>
 
 namespace
@@ -105,18 +108,26 @@ namespace
     return labelValues;
   }
 
-  // Whether the label values of a group are 1..N, which a round trip keeps if every label has
-  // voxels. The labelmap encoding then lets dcmqi take the values as segment numbers directly
-  // (useLabelIDAsSegmentNumber), which dcmqi allows only if the values present in the image are 1..N.
-  bool LabelsAreMonotonicOneToN(const mitk::MultiLabelSegmentation *seg, unsigned int layer)
+  // The values that occur in a group image as the writer hands it to dcmqi. The writer refuses values
+  // above 32767 before writing, so none turned negative in the cast to the image's short.
+  std::set<mitk::MultiLabelSegmentation::LabelValueType> GetValuesWithVoxels(
+    const mitk::DICOMSegmentationIO::itkInternalImageType &image)
   {
-    const auto labelValues = GetLabelValuesInSegmentOrder(seg, layer);
-    if (labelValues.empty())
-      return false;
-
-    for (size_t i = 0; i < labelValues.size(); ++i)
+    std::set<mitk::MultiLabelSegmentation::LabelValueType> values;
+    itk::ImageRegionConstIterator<mitk::DICOMSegmentationIO::itkInternalImageType> it(&image, image.GetBufferedRegion());
+    for (; !it.IsAtEnd(); ++it)
     {
-      if (labelValues[i] != static_cast<mitk::MultiLabelSegmentation::LabelValueType>(i + 1))
+      if (it.Get() != 0)
+        values.insert(static_cast<mitk::MultiLabelSegmentation::LabelValueType>(it.Get()));
+    }
+    return values;
+  }
+
+  bool AreOneToN(const mitk::MultiLabelSegmentation::LabelValueVectorType &values)
+  {
+    for (std::size_t i = 0; i < values.size(); ++i)
+    {
+      if (values[i] != static_cast<mitk::MultiLabelSegmentation::LabelValueType>(i + 1))
         return false;
     }
     return true;
@@ -1130,6 +1141,8 @@ namespace mitk
     for (unsigned int layer = 0; layer < input->GetNumberOfGroups(); ++layer)
     {
       std::vector<itkInternalImageType::ConstPointer> segmentations;
+      MultiLabelSegmentation::LabelValueVectorType segmentValues;
+      std::set<MultiLabelSegmentation::LabelValueType> valuesInImage;
       const auto labelSet = input->GetConstLabelsByValue(GetLabelValuesInSegmentOrder(input, layer));
 
       try
@@ -1145,6 +1158,7 @@ namespace mitk
 
         itkInternalImageType::Pointer itkLabelImage = castFilter->GetOutput();
         itkLabelImage->DisconnectPipeline();
+        valuesInImage = GetValuesWithVoxels(*itkLabelImage);
 
         for (const auto &label : labelSet)
         {
@@ -1158,6 +1172,7 @@ namespace mitk
           segmentImage->DisconnectPipeline();
 
           segmentations.push_back(segmentImage);
+          segmentValues.push_back(label->GetValue());
         }
       }
       catch (const itk::ExceptionObject &e)
@@ -1206,12 +1221,25 @@ namespace mitk
       for (const auto &item : sourceItems)
         rawSourceItems.push_back(item.get());
 
-      const bool labelsAreMonotonicOneToN = LabelsAreMonotonicOneToN(input, layer);
-      const bool useLabelIDAsSegmentNumber = wantLabelmap && labelsAreMonotonicOneToN;
+      MultiLabelSegmentation::LabelValueVectorType valuesWithVoxels;
+      MultiLabelSegmentation::ConstLabelVectorType labelsWithoutVoxels;
+      for (const auto &label : labelSet)
+      {
+        if (valuesInImage.contains(label->GetValue()))
+          valuesWithVoxels.push_back(label->GetValue());
+        else
+          labelsWithoutVoxels.push_back(label);
+      }
+      std::string list;
+      for (const auto &label : labelsWithoutVoxels)
+        list += (list.empty() ? "" : ", ") + std::to_string(label->GetValue()) + " (\"" + label->GetName() + "\")";
 
-      // Segment numbers run 1..N in ascending value order, so values other
-      // than 1..N become their rank within the group.
-      if (!labelsAreMonotonicOneToN)
+      // Labels without voxels get no segment from dcmqi, and segment numbers run 1..N over the
+      // labels with voxels in ascending value order, so other values become their rank.
+      if (!labelsWithoutVoxels.empty())
+        MITK_WARN << "DICOM SEG group " << layer << ": " << labelsWithoutVoxels.size()
+                  << " label(s) without voxels are not written: " << list << ".";
+      if (!valuesWithVoxels.empty() && !AreOneToN(valuesWithVoxels))
         MITK_WARN << "DICOM SEG group " << layer << ": label values will be "
                   << "renumbered to 1..N in ascending order in the written SEG "
                   << "and will not survive a round trip.";
@@ -1241,6 +1269,8 @@ namespace mitk
       MITK_INFO << "Writing DICOM SEG group " << layer << " to " << filePath;
       try
       {
+        DICOMSegWriterChecks::CheckSegmentOrder(segmentValues, layer);
+
         // doDicomValueChecks left at the dcmqi default (true): synthesis is
         // required to produce VR-valid values, enforced by a dedicated unit
         // test. There is no MITK-side dial for this.
@@ -1258,7 +1288,11 @@ namespace mitk
           segmentations,
           handler,
           /*skipEmptySlices=*/false,
-          /*useLabelIDAsSegmentNumber=*/useLabelIDAsSegmentNumber,
+          // The segment images come in ascending value order (checked above), so dcmqi's numbering
+          // by position already keeps label values 1..N. useLabelIDAsSegmentNumber would add only
+          // dcmqi's check that the values with voxels are 1..N, which refuses a label without
+          // voxels below one with voxels.
+          /*useLabelIDAsSegmentNumber=*/false,
           /*referencesGeometryCheck=*/true,
           /*doDicomValueChecks=*/true,
           /*outputLabelMap=*/wantLabelmap));

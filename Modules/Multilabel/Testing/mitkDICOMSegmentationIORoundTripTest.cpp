@@ -58,10 +58,11 @@ private:
     mitk::test::RichSegmentationOptions options;
     options.dynamic = false;
     options.dicomLegalNames = true;
-    // dcmqi writes no segment for a label without voxels and no SEG for a group without voxels;
-    // DICOMSegCapabilities models neither.
-    options.withEmptyLabel = false;
+    // The writer refuses a group without labels: a DICOM SEG holds at least one segment.
     options.withEmptyGroup = false;
+    // dcmqi writes no segment for a label without voxels, and neither DICOMSegCapabilities nor
+    // ExpectedSegmentSequence models that loss.
+    options.withEmptyLabel = false;
     return mitk::test::BuildRichSegmentation(options);
   }
 

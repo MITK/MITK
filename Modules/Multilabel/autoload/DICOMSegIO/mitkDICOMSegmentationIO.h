@@ -62,9 +62,9 @@ namespace mitk
      *
      * The segments of a group are numbered 1..N in ascending label value order. dcmqi writes no
      * segment for a label without voxels: such a label is lost, and only the labels with voxels
-     * count. These keep their values if they are 1..N; otherwise each gets its rank among them. In
-     * the labelmap encoding with values 1..N, a label without voxels below one with voxels makes
-     * dcmqi fail.
+     * count. These keep their values if they are 1..N; otherwise each gets its rank among them.
+     * The writer logs a warning naming the labels without voxels, and one when values are
+     * renumbered.
      *
      * The Segment Label is the label's name; for a label without a name it is the description, and
      * without either the meaning of the Segmented Property Type written. A name or description of

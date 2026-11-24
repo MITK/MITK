@@ -11,6 +11,7 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <mitkDICOMSegFileContentTestHelpers.h>
+#include <mitkDICOMSegWriterChecks.h>
 #include <mitkDICOMSegmentationPropertyHelper.h>
 #include <mitkIOUtil.h>
 #include <mitkImage.h>
@@ -40,6 +41,7 @@ found in the LICENSE file.
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
@@ -475,7 +477,7 @@ namespace
     label2->SetAlgorithmName("WorkflowTest");
     seg->AddLabel(label2, g1, true, true);
 
-    // The writer encodes every slice, and a group without voxels makes dcmqi produce no SEG.
+    // The writer encodes every slice, and a group without voxels makes dcmqi produce no binary SEG.
     {
       auto *g1Image = seg->GetGroupImage(g1);
       mitk::ImageWriteAccessor writeAccessor(g1Image);
@@ -526,6 +528,48 @@ namespace
   {
     const auto differences = mitk::test::CompareWrittenSegments(path, seg, group, labelmap);
     CPPUNIT_ASSERT_MESSAGE(path + " differs on the wire:" + mitk::test::JoinDifferences(differences), differences.empty());
+  }
+
+  // Segment Label by Segment Number. dcmqi names the Background segment 0 of a labelmap, so it is
+  // recorded without its label.
+  using SegmentLabels = std::map<Uint16, std::string>;
+
+  std::string FormatSegmentLabels(const SegmentLabels& segments)
+  {
+    std::string result;
+    for (const auto& [number, label] : segments)
+      result += " " + std::to_string(number) + " '" + label + "';";
+    return result;
+  }
+
+  void AssertSegmentLabels(const std::string& path, const SegmentLabels& expected)
+  {
+    SegmentLabels actual;
+    for (const auto& [number, label] : mitk::test::ReadSegmentSequence(path))
+      actual[number] = 0 == number ? std::string() : label->GetName();
+    CPPUNIT_ASSERT_MESSAGE(path + " has the segments" + FormatSegmentLabels(actual) + " instead of" +
+                             FormatSegmentLabels(expected),
+                           actual == expected);
+  }
+
+  // The warnings the writer logs about labels without voxels and about renumbered label values.
+  struct LabelLossWarnings
+  {
+    mitk::test::WarningRecorder withoutVoxels{"without voxels are not written"};
+    mitk::test::WarningRecorder renumbered{"renumbered"};
+  };
+
+  // Asserts one warning about labels without voxels that lists exactly the given ones, and the
+  // expected number of warnings about renumbered values.
+  void AssertLabelLossWarnings(const LabelLossWarnings& warnings,
+                               const std::string& labelsWithoutVoxels,
+                               std::size_t renumberingWarnings)
+  {
+    const auto& withoutVoxels = warnings.withoutVoxels.GetWarnings();
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Warnings about labels without voxels", std::size_t{1}, withoutVoxels.size());
+    CPPUNIT_ASSERT_MESSAGE("The warning lists exactly " + labelsWithoutVoxels + ": " + withoutVoxels.front(),
+                           withoutVoxels.front().find(": " + labelsWithoutVoxels + ".") != std::string::npos);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Warnings about renumbered values", renumberingWarnings, warnings.renumbered.GetWarnings().size());
   }
 
   bool FileExists(const std::string& path)
@@ -580,6 +624,14 @@ class mitkDICOMSegmentationIOWriterTestSuite : public mitk::TestFixture
   MITK_TEST(WriteEmitsContentCreatorAndClinicalTrialTagsWhenSet);
   MITK_TEST(WriteNumbersSegmentsByLabelValueInBinary);
   MITK_TEST(WriteNumbersSegmentsByLabelValueInLabelmap);
+  MITK_TEST(WriteSkipsMiddleLabelWithoutVoxelsInLabelmap);
+  MITK_TEST(WriteSkipsMiddleLabelWithoutVoxelsInBinary);
+  MITK_TEST(WriteGroupWithoutVoxelsInLabelmap);
+  MITK_TEST(WriteWarnsAboutLastLabelWithoutVoxels);
+  MITK_TEST(WriteGroupWithoutVoxelsAndOtherValuesInLabelmap);
+  MITK_TEST(CheckSegmentOrderAcceptsAscendingValues);
+  MITK_TEST(CheckSegmentOrderRefusesUnsortedValues);
+  MITK_TEST(CheckSegmentOrderRefusesRepeatedValues);
   MITK_TEST(WriteAcceptsLabelValue32767);
   MITK_TEST(WriteRefusesLabelValuesAbove32767);
   MITK_TEST(WriteTakesBodyPartExaminedFromProperty);
@@ -742,6 +794,45 @@ private:
     return message;
   }
 
+  // Label 2 has no voxels, so dcmqi writes no segment for it, and label 3 becomes segment 2.
+  void AssertWriteSkipsMiddleLabelWithoutVoxels(const std::string& encoding) const
+  {
+    auto seg = BuildSegWithLabels({{1, "One"}, {2, "Two"}, {3, "Three"}});
+    seg->EraseLabel(2);
+    mitk::IFileWriter::Options options;
+    options["Segmentation encoding"] = encoding;
+
+    LabelLossWarnings warnings;
+    const auto path = this->WriteSegToTempFileUnchecked(seg, options, "middle-without-voxels-" + encoding);
+
+    SegmentLabels expected = {{1, "One"}, {2, "Three"}};
+    if ("labelmap" == encoding)
+      expected[0] = "";
+    AssertSegmentLabels(path, expected);
+    AssertLabelLossWarnings(warnings, "2 (\"Two\")", 1);
+  }
+
+  // No label of the group has voxels, so the labelmap holds only dcmqi's Background segment, and no
+  // value is renumbered. That dcmqi writes this SEG at all is not decided behaviour: its
+  // empty-input check counts frames, and as the writer keeps empty slices, the labelmap encoding
+  // adds a frame per slice. #1051 decides the outcome, so a dcmqi update may turn both tests red.
+  void AssertLabelmapWriteOfGroupWithoutVoxels(const std::vector<std::pair<mitk::Label::PixelType, std::string>>& labels,
+                                               const std::string& labelsWithoutVoxels,
+                                               const std::string& nameHint) const
+  {
+    auto seg = BuildSegWithLabels(labels);
+    for (const auto& label : labels)
+      seg->EraseLabel(label.first);
+    mitk::IFileWriter::Options options;
+    options["Segmentation encoding"] = std::string("labelmap");
+
+    LabelLossWarnings warnings;
+    const auto path = this->WriteSegToTempFileUnchecked(seg, options, nameHint);
+
+    AssertSegmentLabels(path, {{0, ""}});
+    AssertLabelLossWarnings(warnings, labelsWithoutVoxels, 0);
+  }
+
 public:
   void setUp() override
   {
@@ -782,6 +873,80 @@ public:
 
     const auto segments = mitk::test::ReadSegmentSequence(path);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Segment 1 is the label with the lowest value", std::string("Three"), segments.at(1)->GetName());
+  }
+
+  void WriteSkipsMiddleLabelWithoutVoxelsInLabelmap()
+  {
+    this->AssertWriteSkipsMiddleLabelWithoutVoxels("labelmap");
+  }
+
+  void WriteSkipsMiddleLabelWithoutVoxelsInBinary()
+  {
+    this->AssertWriteSkipsMiddleLabelWithoutVoxels("binary");
+  }
+
+  void WriteGroupWithoutVoxelsInLabelmap()
+  {
+    this->AssertLabelmapWriteOfGroupWithoutVoxels(
+      {{1, "One"}, {2, "Two"}}, "1 (\"One\"), 2 (\"Two\")", "group-without-voxels-one-to-n");
+  }
+
+  // A label without voxels above all others shifts no segment number, so no value is renumbered.
+  void WriteWarnsAboutLastLabelWithoutVoxels()
+  {
+    for (const std::string encoding : {"binary", "labelmap"})
+    {
+      auto seg = BuildSegWithLabels({{1, "One"}, {2, "Two"}, {3, "Three"}});
+      seg->EraseLabel(3);
+      mitk::IFileWriter::Options options;
+      options["Segmentation encoding"] = encoding;
+
+      LabelLossWarnings warnings;
+      const auto path = this->WriteSegToTempFileUnchecked(seg, options, "last-without-voxels-" + encoding);
+
+      SegmentLabels expected = {{1, "One"}, {2, "Two"}};
+      if ("labelmap" == encoding)
+        expected[0] = "";
+      AssertSegmentLabels(path, expected);
+      AssertLabelLossWarnings(warnings, "3 (\"Three\")", 0);
+    }
+  }
+
+  void WriteGroupWithoutVoxelsAndOtherValuesInLabelmap()
+  {
+    this->AssertLabelmapWriteOfGroupWithoutVoxels(
+      {{2, "Two"}, {3, "Three"}}, "2 (\"Two\"), 3 (\"Three\")", "group-without-voxels-other-values");
+  }
+
+  void CheckSegmentOrderAcceptsAscendingValues()
+  {
+    const std::vector<mitk::MultiLabelSegmentation::LabelValueVectorType> cases = {{}, {1}, {1, 2, 5}};
+    for (const auto& labelValues : cases)
+      CPPUNIT_ASSERT_NO_THROW_MESSAGE(std::to_string(labelValues.size()) + " ascending values are accepted",
+                                      mitk::DICOMSegWriterChecks::CheckSegmentOrder(labelValues, 0));
+  }
+
+  void CheckSegmentOrderRefusesUnsortedValues()
+  {
+    try
+    {
+      mitk::DICOMSegWriterChecks::CheckSegmentOrder({2, 1}, 3);
+    }
+    catch (const mitk::DICOMSegWriterChecks::SegmentOrderException& e)
+    {
+      const std::string message = e.GetDescription();
+      CPPUNIT_ASSERT_MESSAGE("The refusal names the group: " + message, message.find("group 3") != std::string::npos);
+      CPPUNIT_ASSERT_MESSAGE("The refusal names the values out of order: " + message,
+                             message.find("2 before 1") != std::string::npos);
+      return;
+    }
+    CPPUNIT_FAIL("Values in descending order are accepted");
+  }
+
+  void CheckSegmentOrderRefusesRepeatedValues()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::DICOMSegWriterChecks::CheckSegmentOrder({1, 1}, 0),
+                         mitk::DICOMSegWriterChecks::SegmentOrderException);
   }
 
   // dcmqi takes label values as short, so 32767 is the largest value it can write.
@@ -1055,21 +1220,15 @@ public:
     }
   }
 
-  // dcmqi reports some failures by returning no SEG, here the documented one of the labelmap
-  // encoding with values 1..N: a label without voxels below one with voxels.
+  // dcmqi reports some failures by returning no SEG, here the one of the binary encoding for a group
+  // without voxels.
   void WriteTurnsDcmqiFailuresIntoExceptions()
   {
-    auto seg = BuildSegWithLabels({{1, "Without voxels"}, {2, "With voxels"}});
-    {
-      mitk::ImageWriteAccessor writeAccessor(seg->GetGroupImage(0));
-      auto* pixels = static_cast<mitk::Label::PixelType*>(writeAccessor.GetData());
-      const auto dims = seg->GetGroupImage(0)->GetDimensions();
-      const auto sliceSize = static_cast<std::size_t>(dims[0]) * dims[1];
-      for (unsigned int z = 0; z < dims[2]; ++z)
-        pixels[z * sliceSize] = mitk::MultiLabelSegmentation::UNLABELED_VALUE;
-    }
+    auto seg = BuildSegWithLabels({{1, "A"}, {2, "B"}});
+    seg->EraseLabel(1);
+    seg->EraseLabel(2);
     mitk::IFileWriter::Options options;
-    options["Segmentation encoding"] = std::string("labelmap");
+    options["Segmentation encoding"] = std::string("binary");
     this->AssertWriteRefused(seg, options, "dcmqi-failure", Refusal::Plain, {"dcmqi", "group 0"});
   }
 

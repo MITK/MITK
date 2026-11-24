@@ -1,3 +1,5 @@
+include_directories(../autoload/DICOMSegIO)
+
 MITK_CREATE_MODULE_TESTS(PACKAGE_DEPENDS DCMQI DCMTK|dcmseg+dcmsr)
 
 # The DICOM SEG regression tests pull their input straight out of dcmqi's

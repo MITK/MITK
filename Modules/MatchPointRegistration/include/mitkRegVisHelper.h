@@ -189,12 +189,16 @@ std::vector<RegVisSettingsViolation> MITKMATCHPOINTREGISTRATION_EXPORT CheckRegV
 /**
  * \brief Sets the visualization properties of a registration node to the settings.
  *
- * Disables the point style, which no view offers. Does not change the geometry of the
- * registration, which the Registration Visualizer view sets to the grid when it updates.
+ * Disables the point style, which no view offers. The registration's geometry becomes the grid
+ * the settings describe, so the registration mappers draw it from then on: drawing a lazy kernel
+ * generates it, so check the kernel of the shown direction first. A registration whose
+ * visualization was never set has no geometry and is not drawn.
  *
  * \param[in] regNode The data node of the registration.
  * \param[in] settings The settings to store.
- * \throw InvalidRegVisSettingsException if CheckRegVisSettings() refuses the settings; the node is not changed then.
+ * \throw mitk::Exception if the node holds no registration.
+ * \throw InvalidRegVisSettingsException if CheckRegVisSettings() refuses the settings.
+ * The node and the registration are not changed when it throws.
  */
 void MITKMATCHPOINTREGISTRATION_EXPORT SetRegVisSettings(mitk::DataNode* regNode, const RegVisSettings& settings);
 

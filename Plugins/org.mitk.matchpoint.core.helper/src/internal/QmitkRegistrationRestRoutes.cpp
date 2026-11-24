@@ -2877,12 +2877,6 @@ namespace
     if (request.m_Visible.has_value())
       node->SetVisibility(*request.m_Visible);
 
-    // As the visualizer view's update: the registration's geometry is the drawn grid.
-    mitk::Geometry3D::Pointer grid;
-    unsigned int gridFrequency = 0;
-    mitk::GetGridGeometryFromNode(node, grid, gridFrequency);
-    registration->SetGeometry(grid);
-
     mitk::RenderingManager::GetInstance()->RequestUpdateAll();
     return DescribeVisualization(node);
   }
@@ -3106,14 +3100,14 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     if (!body.is_object())
       throw RestException(ErrorResponse::InvalidRequest("The body must be a JSON object.", path));
 
-    runRequest.m_MovingUid = body["moving"].get<std::string>();
-    runRequest.m_TargetUid = body["target"].get<std::string>();
     if (!body.contains("algorithm") || !body["algorithm"].is_string())
       throw RestException(ErrorResponse::InvalidRequest("\"algorithm\" must be the id of an algorithm.", path));
 
     RunRequest runRequest;
     runRequest.m_MovingNode = FindNode(*server, body, "moving", "moving", path);
     runRequest.m_TargetNode = FindNode(*server, body, "target", "target", path);
+    runRequest.m_MovingUid = body["moving"].get<std::string>();
+    runRequest.m_TargetUid = body["target"].get<std::string>();
     runRequest.m_MovingMask = GetMaskRequest(*server, body, "moving_mask", path);
     runRequest.m_TargetMask = GetMaskRequest(*server, body, "target_mask", path);
     runRequest.m_MovingTimeStep = GetTimeStep(body, "moving_time_step", path);

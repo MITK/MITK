@@ -38,12 +38,9 @@ public:
     node->SetData(wrapper);
     mitk::InitializeRegVisProperties(node);
 
-    // As the visualizer view does: the registration's geometry is the drawn grid. Without
-    // it the registration has no time step, and no mapper draws it.
-    mitk::Geometry3D::Pointer grid;
-    unsigned int gridFrequency = 0;
-    mitk::GetGridGeometryFromNode(node, grid, gridFrequency);
-    wrapper->SetGeometry(grid);
+    // As the visualizer view does: setting the visualization makes the drawn grid the registration's
+    // geometry. Without it the registration has no time step, and no mapper draws it.
+    mitk::SetRegVisSettings(node, mitk::GetRegVisSettings(node));
 
     mitk::RenderingTestHelper renderingHelper(300, 300);
     renderingHelper.AddNodeToStorage(node);

@@ -15,6 +15,8 @@ found in the LICENSE file.
 
 #include <mitkColorProperty.h>
 #include <mitkGeometry3D.h>
+#include <mitkMAPAlgorithmHelper.h>
+#include <mitkMAPRegistrationWrapper.h>
 #include <mitkPointSet.h>
 #include <mitkProperties.h>
 #include <mitkRegVisColorStyleProperty.h>
@@ -41,6 +43,8 @@ class mitkRegVisHelperTestSuite : public mitk::TestFixture
   MITK_TEST(GetRegVisSettings_StyleFromGridAndGlyph);
   MITK_TEST(SetRegVisSettings_RoundTrip);
   MITK_TEST(SetRegVisSettings_RefusesAndLeavesNodeUnchanged);
+  MITK_TEST(SetRegVisSettings_SetsGridAsRegistrationGeometry);
+  MITK_TEST(SetRegVisSettings_ThrowsWithoutRegistration);
   MITK_TEST(CheckRegVisSettings_AcceptsDefaults);
   MITK_TEST(CheckRegVisSettings_AcceptsFlatAndFineFields);
   MITK_TEST(CheckRegVisSettings_RefusesEachRule);
@@ -51,6 +55,19 @@ class mitkRegVisHelperTestSuite : public mitk::TestFixture
     auto node = mitk::DataNode::New();
     mitk::InitializeRegVisProperties(node);
     return node;
+  }
+
+  /** A registration node as the visualization is set on: an identity registration that has no geometry yet. */
+  static mitk::DataNode::Pointer CreateRegistrationNode()
+  {
+    auto node = CreateInitializedNode();
+    node->SetData(mitk::GenerateIdentityRegistration3D());
+    return node;
+  }
+
+  static unsigned int CountRegistrationTimeSteps(const mitk::DataNode* node)
+  {
+    return node->GetData()->GetTimeGeometry()->CountTimeSteps();
   }
 
   static bool HasViolation(const mitk::RegVisSettings& settings, mitk::RegVisSetting setting)
@@ -361,7 +378,7 @@ public:
 
   void SetRegVisSettings_RoundTrip()
   {
-    auto node = CreateInitializedNode();
+    auto node = CreateRegistrationNode();
     node->SetBoolProperty(mitk::nodeProp_RegVisPoints, true);
 
     auto settings = mitk::GetRegVisSettings(node);
@@ -420,7 +437,7 @@ public:
 
   void SetRegVisSettings_RefusesAndLeavesNodeUnchanged()
   {
-    auto node = CreateInitializedNode();
+    auto node = CreateRegistrationNode();
     auto settings = mitk::GetRegVisSettings(node);
     settings.m_ShowStartGrid = true;
     settings.m_GridFrequency = 0;
@@ -430,6 +447,38 @@ public:
     const auto read = mitk::GetRegVisSettings(node);
     CPPUNIT_ASSERT_EQUAL(3, read.m_GridFrequency);
     CPPUNIT_ASSERT(!read.m_ShowStartGrid);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A refused setting leaves the registration undrawn", 0u, CountRegistrationTimeSteps(node));
+  }
+
+  void SetRegVisSettings_SetsGridAsRegistrationGeometry()
+  {
+    auto node = CreateRegistrationNode();
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: a registration without geometry is not drawn", 0u, CountRegistrationTimeSteps(node));
+
+    auto settings = mitk::GetRegVisSettings(node);
+    mitk::FillVector3D(settings.m_FieldOfView.m_Origin, -10.0, 20.0, 30.0);
+    mitk::FillVector3D(settings.m_FieldOfView.m_Size, 50.0, 60.0, 70.0);
+    mitk::FillVector3D(settings.m_FieldOfView.m_Spacing, 2.0, 3.0, 4.0);
+    mitk::SetRegVisSettings(node, settings);
+
+    // Checked first: without a time step there is no geometry to compare.
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The registration has the grid as its geometry", 1u, CountRegistrationTimeSteps(node));
+    CPPUNIT_ASSERT_MESSAGE("Drawn at every time point", node->GetData()->GetTimeGeometry()->IsValidTimePoint(5000.0));
+
+    mitk::Geometry3D::Pointer grid;
+    unsigned int frequency = 0;
+    mitk::GetGridGeometryFromNode(node, grid, frequency);
+    CPPUNIT_ASSERT(mitk::Equal(*grid, *node->GetData()->GetGeometry(), mitk::eps, true));
+  }
+
+  void SetRegVisSettings_ThrowsWithoutRegistration()
+  {
+    auto node = CreateInitializedNode();
+    auto settings = mitk::GetRegVisSettings(node);
+    settings.m_GridFrequency = 7;
+
+    CPPUNIT_ASSERT_THROW(mitk::SetRegVisSettings(node, settings), mitk::Exception);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A refused setting changes nothing", 3, mitk::GetRegVisSettings(node).m_GridFrequency);
   }
 
   void CheckRegVisSettings_AcceptsDefaults()

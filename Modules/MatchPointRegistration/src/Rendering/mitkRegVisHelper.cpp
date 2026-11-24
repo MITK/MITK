@@ -301,6 +301,11 @@ namespace mitk
     if (nullptr == regNode)
       mitkThrow() << "Cannot set the visualization settings: no registration node.";
 
+    auto* registration = dynamic_cast<mitk::MAPRegistrationWrapper*>(regNode->GetData());
+
+    if (nullptr == registration)
+      mitkThrow() << "Cannot set the visualization settings: the node holds no registration.";
+
     const auto violations = CheckRegVisSettings(settings);
 
     if (!violations.empty())
@@ -347,6 +352,11 @@ namespace mitk
       axis.SetVnlVector(fov.m_Orientation.GetVnlMatrix().get_row(row).as_ref());
       regNode->SetProperty(OrientationKeys[row], mitk::Vector3DProperty::New(axis));
     }
+
+    mitk::Geometry3D::Pointer grid;
+    unsigned int gridFrequency = 0;
+    GetGridGeometryFromNode(regNode, grid, gridFrequency);
+    registration->SetGeometry(grid);
   }
 
   void GetGridGeometryFromNode(const mitk::DataNode* regNode, mitk::Geometry3D::Pointer& gridDesc, unsigned int& gridFrequ)

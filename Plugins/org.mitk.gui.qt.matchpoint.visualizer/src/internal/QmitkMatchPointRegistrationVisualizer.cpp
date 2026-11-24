@@ -451,12 +451,6 @@ void QmitkMatchPointRegistrationVisualizer::OnUpdateBtnPushed()
         return;
     }
 
-    mitk::Geometry3D::Pointer gridDesc;
-    unsigned int gridFrequ = 5;
-
-    mitk::GetGridGeometryFromNode(this->m_spSelectedRegNode, gridDesc, gridFrequ);
-
-    this->GetCurrentRegistration()->SetGeometry(gridDesc);
     mitk::RenderingManager::GetInstance()->ForceImmediateUpdateAll();
 }
 

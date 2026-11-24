@@ -501,6 +501,22 @@ namespace
     return mitk::MappingDirection::Direct == direction ? registration.GetDirectKernelStatus() : registration.GetInverseKernelStatus();
   }
 
+  /** A node's UID as answers give it: null once the node is no longer in the data storage, where it has none. */
+  nlohmann::json UidOrNull(const mitk::IRestServerService& server, mitk::DataNode* node)
+  {
+    const auto uid = server.GetNodeUid(node);
+    return uid.empty() ? nlohmann::json() : nlohmann::json(uid);
+  }
+
+  /**
+   * How an error names a node: by the UID the request gave for it, which names it also once the user
+   * removed it meanwhile; a node the route found itself by its UID now.
+   */
+  std::string NameInError(const std::optional<std::string>& requestUid, mitk::DataNode* node, const mitk::IRestServerService& server)
+  {
+    return requestUid.has_value() ? *requestUid : server.GetNodeUid(node);
+  }
+
   /** \param uid The node uid of the registration, for the precompute endpoint a lazy kernel needs. */
   [[noreturn]] void ThrowKernelNotAvailable(const std::string& uid, mitk::MappingDirection direction, KernelStatus status,
     const std::string& path)
@@ -622,7 +638,7 @@ namespace
     const auto* data = node->GetData();
 
     return {
-      { "uid", server.GetNodeUid(node) },
+      { "uid", UidOrNull(server, node) },
       { "name", node->GetName() },
       { "data_type", nullptr != data ? nlohmann::json(data->GetNameOfClass()) : nlohmann::json() }
     };
@@ -650,7 +666,7 @@ namespace
         auto candidates = nlohmann::json::array();
 
         for (const auto& candidate : destination.candidates)
-          candidates.push_back({ { "uid", server.GetNodeUid(candidate) }, { "name", candidate->GetName() } });
+          candidates.push_back({ { "uid", UidOrNull(server, candidate) }, { "name", candidate->GetName() } });
 
         return { { "uid", nullptr }, { "ambiguous", true }, { "candidates", candidates } };
       }
@@ -800,7 +816,7 @@ namespace
     const RegistrationRelations& relations, const mitk::IRestServerService& server, bool complete)
   {
     nlohmann::json json = {
-      { "uid", server.GetNodeUid(node) },
+      { "uid", UidOrNull(server, node) },
       { "name", node->GetName() },
       { "moving", DescribeNodeRef(relations.m_Moving, server) },
       { "target", DescribeNodeRef(relations.m_Target, server) },
@@ -1146,6 +1162,8 @@ namespace
     MAPAlgorithmCatalog::AlgorithmType::Pointer m_Algorithm;
     mitk::DataNodeHandle m_MovingNode;
     mitk::DataNodeHandle m_TargetNode;
+    std::string m_MovingUid;
+    std::string m_TargetUid;
     std::optional<MaskRequest> m_MovingMask;
     std::optional<MaskRequest> m_TargetMask;
     std::optional<mitk::TimeStepType> m_MovingTimeStep;
@@ -1213,12 +1231,12 @@ namespace
     auto* movingData = request.m_MovingNode->GetData();
     auto* targetData = request.m_TargetNode->GetData();
 
-    for (const auto& node : { request.m_MovingNode, request.m_TargetNode })
+    for (const auto& [node, uid] : { std::pair(request.m_MovingNode, request.m_MovingUid), std::pair(request.m_TargetNode, request.m_TargetUid) })
     {
       const auto* data = node->GetData();
 
       if (nullptr == data)
-        throw RestException(ErrorResponse::NoData(run->m_Server->GetNodeUid(node.get()), path));
+        throw RestException(ErrorResponse::NoData(uid, path));
 
       if (nullptr == dynamic_cast<const mitk::Image*>(data) && nullptr == dynamic_cast<const mitk::PointSet*>(data))
       {
@@ -1352,8 +1370,10 @@ namespace
   struct MappingRequest
   {
     mitk::DataNodeHandle m_InputNode;
+    std::string m_InputUid;
     /** \brief nullptr for an identity mapping. */
     mitk::DataNodeHandle m_RegistrationNode;
+    std::optional<std::string> m_RegistrationUid;
     std::optional<std::string> m_ReferenceUid;
     std::optional<mitk::ImageMappingInterpolator::Type> m_Interpolator;
     bool m_RefineGeometry = false;
@@ -1381,9 +1401,11 @@ namespace
 
     MappingRequest request;
     request.m_InputNode = FindNode(server, body, "input", "input", path);
+    request.m_InputUid = body["input"].get<std::string>();
+    request.m_RegistrationUid = GetOptionalUid(body, "registration", path);
 
-    if (const auto uid = GetOptionalUid(body, "registration", path); uid.has_value())
-      request.m_RegistrationNode = mitk::FindRestNode(server, *uid, path);
+    if (request.m_RegistrationUid.has_value())
+      request.m_RegistrationNode = mitk::FindRestNode(server, *request.m_RegistrationUid, path);
 
     request.m_ReferenceUid = GetOptionalUid(body, "reference", path);
     request.m_Name = GetName(body, path);
@@ -1486,14 +1508,14 @@ namespace
         {
           const auto* referenceData = mapping->m_Reference->GetData();
           reference = {
-            { "uid", server.GetNodeUid(mapping->m_Reference.get()) },
+            { "uid", UidOrNull(server, mapping->m_Reference.get()) },
             { "name", mapping->m_Reference->GetName() },
             { "data_type", nullptr != referenceData ? nlohmann::json(referenceData->GetNameOfClass()) : nlohmann::json() }
           };
         }
 
         mapping->m_Job->Succeed({
-          { "node", { { "uid", server.GetNodeUid(node) }, { "name", node->GetName() }, { "data_type", mappedData->GetNameOfClass() } } },
+          { "node", { { "uid", UidOrNull(server, node) }, { "name", node->GetName() }, { "data_type", mappedData->GetNameOfClass() } } },
           { "input", DescribeNodeRef(mitk::ResolveRelationDestination(*mitk::MappingInputRelationRule::New(), mappedData, *mapping->m_Storage), server) },
           { "registration", mapping->m_Registration.IsNull() ? nlohmann::json() : DescribeNodeRef(mitk::ResolveRelationDestination(
             *mitk::MappingRegistrationRelationRule::New(), mappedData, *mapping->m_Storage), server) },
@@ -1520,7 +1542,7 @@ namespace
     auto* inputData = inputNode->GetData();
 
     if (nullptr == inputData)
-      throw RestException(ErrorResponse::NoData(server.GetNodeUid(inputNode.get()), path));
+      throw RestException(ErrorResponse::NoData(request.m_InputUid, path));
 
     mitk::DataMappingUse use;
 
@@ -1585,8 +1607,8 @@ namespace
       if (nullptr == Get3DRegistration(*registration))
         ThrowUnsupportedData("Only 3D registrations map data.", "wrong_dimension", path);
 
-      const auto uid = server.GetNodeUid(request.m_RegistrationNode.get());
-      RequireKernel(uid, *registration, use.m_Direction, path);
+      RequireKernel(NameInError(request.m_RegistrationUid, request.m_RegistrationNode.get(), server), *registration,
+        use.m_Direction, path);
 
       if (request.m_RefineGeometry &&
           !mitk::RigidRegistrationHelper::DecomposeMatrixKernel(Get3DRegistration(*registration)->getDirectMapping()).has_value())
@@ -1618,7 +1640,7 @@ namespace
       const auto* referenceData = run->m_Reference->GetData();
 
       if (nullptr == referenceData)
-        throw RestException(ErrorResponse::NoData(server.GetNodeUid(run->m_Reference.get()), path));
+        throw RestException(ErrorResponse::NoData(NameInError(request.m_ReferenceUid, run->m_Reference.get(), server), path));
 
       if (nullptr == dynamic_cast<const mitk::Image*>(referenceData) && nullptr == dynamic_cast<const mitk::MultiLabelSegmentation*>(referenceData))
       {
@@ -1830,12 +1852,12 @@ namespace
   }
 
   /** Refuses data a registration cannot relate: no images, segmentations or point sets, or not 3D. Call in the GUI thread. */
-  void RequireRegistrableData(mitk::DataNode* node, const mitk::IRestServerService& server, const std::string& path)
+  void RequireRegistrableData(mitk::DataNode* node, const std::string& uid, const std::string& path)
   {
     const auto* data = node->GetData();
 
     if (nullptr == data)
-      throw RestException(ErrorResponse::NoData(server.GetNodeUid(node), path));
+      throw RestException(ErrorResponse::NoData(uid, path));
 
     const bool isPointSet = nullptr != dynamic_cast<const mitk::PointSet*>(data);
 
@@ -1871,6 +1893,8 @@ namespace
     /** \brief nullptr: the target data of the base. */
     mitk::DataNodeHandle m_TargetNode;
     mitk::DataNodeHandle m_BaseNode;
+    std::optional<std::string> m_MovingUid;
+    std::optional<std::string> m_TargetUid;
     ManualStart m_Start = ManualStart::Centers;
     ManualCenter m_Center = ManualCenter::MovingCenter;
     TransformRequest m_Transform;
@@ -1928,6 +1952,9 @@ namespace
     if (!errors.empty())
       ThrowValidationErrors(errors, path);
 
+    request.m_MovingUid = movingUid;
+    request.m_TargetUid = targetUid;
+
     if (movingUid.has_value())
       request.m_MovingNode = mitk::FindRestNode(server, *movingUid, path);
 
@@ -1978,8 +2005,8 @@ namespace
       }
     }
 
-    RequireRegistrableData(movingNode, server, path);
-    RequireRegistrableData(targetNode, server, path);
+    RequireRegistrableData(movingNode, NameInError(request.m_MovingUid, movingNode, server), path);
+    RequireRegistrableData(targetNode, NameInError(request.m_TargetUid, targetNode, server), path);
 
     auto* movingData = movingNode->GetData();
     auto* targetData = targetNode->GetData();
@@ -2320,7 +2347,7 @@ namespace
       wipePositionJson = mitk::ToRestJson(wipePosition);
 
     return {
-      { "uid", server.GetNodeUid(node) },
+      { "uid", UidOrNull(server, node) },
       { "name", node->GetName() },
       { "registration", describe(registrationNode) },
       { "moving", describe(FindStorageNode(storage, evaluation.GetMovingNode())) },
@@ -2344,6 +2371,9 @@ namespace
     mitk::DataNodeHandle m_MovingNode;
     /** \brief nullptr: the target data of the registration. */
     mitk::DataNodeHandle m_TargetNode;
+    std::optional<std::string> m_RegistrationUid;
+    std::optional<std::string> m_MovingUid;
+    std::optional<std::string> m_TargetUid;
     EvaluationSettingsRequest m_Settings;
     bool m_Helper = false;
     std::optional<std::string> m_Name;
@@ -2371,6 +2401,10 @@ namespace
     if (!errors.empty())
       ThrowValidationErrors(errors, path);
 
+    request.m_RegistrationUid = registrationUid;
+    request.m_MovingUid = movingUid;
+    request.m_TargetUid = targetUid;
+
     if (registrationUid.has_value())
       request.m_RegistrationNode = mitk::FindRestNode(server, *registrationUid, path);
 
@@ -2384,12 +2418,12 @@ namespace
   }
 
   /** Refuses nodes without an image, the only data the evaluation mapper shows. */
-  void RequireImage(mitk::DataNode* node, const std::string& field, const mitk::IRestServerService& server, const std::string& path)
+  void RequireImage(mitk::DataNode* node, const std::string& field, const std::string& uid, const std::string& path)
   {
     const auto* data = node->GetData();
 
     if (nullptr == data)
-      throw RestException(ErrorResponse::NoData(server.GetNodeUid(node), path));
+      throw RestException(ErrorResponse::NoData(uid, path));
 
     if (nullptr == dynamic_cast<const mitk::Image*>(data))
     {
@@ -2452,11 +2486,14 @@ namespace
       }
     }
 
-    RequireImage(movingNode, "moving", server, path);
-    RequireImage(targetNode, "target", server, path);
+    RequireImage(movingNode, "moving", NameInError(request.m_MovingUid, movingNode, server), path);
+    RequireImage(targetNode, "target", NameInError(request.m_TargetUid, targetNode, server), path);
 
     if (registration.IsNotNull())
-      RequireKernel(server.GetNodeUid(request.m_RegistrationNode.get()), *registration, mitk::MappingDirection::Inverse, path);
+    {
+      RequireKernel(NameInError(request.m_RegistrationUid, request.m_RegistrationNode.get(), server), *registration,
+        mitk::MappingDirection::Inverse, path);
+    }
 
     std::string name;
 
@@ -2807,7 +2844,7 @@ namespace
       auto* data = fovNode->GetData();
 
       if (nullptr == data)
-        throw RestException(ErrorResponse::NoData(server.GetNodeUid(fovNode), path));
+        throw RestException(ErrorResponse::NoData(NameInError(request.m_FieldOfViewReference, fovNode, server), path));
 
       settings.m_FieldOfView = mitk::DeriveRegVisFieldOfView(data->GetUpdatedGeometry());
     }
@@ -3069,6 +3106,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     if (!body.is_object())
       throw RestException(ErrorResponse::InvalidRequest("The body must be a JSON object.", path));
 
+    runRequest.m_MovingUid = body["moving"].get<std::string>();
+    runRequest.m_TargetUid = body["target"].get<std::string>();
     if (!body.contains("algorithm") || !body["algorithm"].is_string())
       throw RestException(ErrorResponse::InvalidRequest("\"algorithm\" must be the id of an algorithm.", path));
 

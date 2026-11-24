@@ -63,9 +63,10 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(MatrixRegistration_PermutationAtGimbalMinus90);
   MITK_TEST(MatrixRegistration_SineJustAboveOneStaysFinite);
   MITK_TEST(MatrixRegistration_Affine);
-  MITK_TEST(MatrixRegistration_SingularRefused);
+  MITK_TEST(MatrixRegistration_Singular_Throws);
   MITK_TEST(GenerateMatrixRegistration_NonFiniteInverse_Throws);
   MITK_TEST(GenerateRigidRegistration_NonFiniteOffset_Throws);
+  MITK_TEST(BaseRegistration_NonFiniteCombination_Throws);
   MITK_TEST(ReplaceableTransform_MatrixRegistration);
   MITK_TEST(ReplaceableTransform_NotForFields);
   MITK_TEST(ReplaceTransform_KeepsIdentityChangesAlgorithm);
@@ -736,13 +737,23 @@ public:
     AssertPointsEqual(ToPoint(center), ToPoint(decomposition.m_Center));
   }
 
-  void MatrixRegistration_SingularRefused()
+  void MatrixRegistration_Singular_Throws()
   {
     MatrixType matrix;
     matrix.Fill(0.0);
+    const auto offset = MakeVector(0.0, 0.0, 0.0);
+    const auto center = ToMitkPoint(MakePoint(0.0, 0.0, 0.0));
 
-    CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::GenerateMatrixRegistration(matrix, MakeVector(0.0, 0.0, 0.0),
-      ToMitkPoint(MakePoint(0.0, 0.0, 0.0))), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::GenerateMatrixRegistration(matrix, offset, center),
+      mitk::SingularTransformException);
+
+    const auto before = CurrentParameters();
+    auto wrapper = mitk::MAPRegistrationWrapper::New(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before));
+
+    CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::ReplaceTransform(*wrapper, matrix, offset, center, "an external tool"),
+      mitk::SingularTransformException);
+    AssertMapsAlike(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before), Get3DRegistration(wrapper));
+    CPPUNIT_ASSERT(wrapper->GetConstProperty(mitk::Prop_RegAlgUsed).IsNull());
   }
 
   void GenerateMatrixRegistration_NonFiniteInverse_Throws()
@@ -780,6 +791,22 @@ public:
       mitk::NonFiniteTransformException);
     AssertMapsAlike(mitk::RigidRegistrationHelper::GenerateRigidRegistration(before), Get3DRegistration(wrapper));
     CPPUNIT_ASSERT(wrapper->GetConstProperty(mitk::Prop_RegAlgUsed).IsNull());
+  }
+
+  void BaseRegistration_NonFiniteCombination_Throws()
+  {
+    // Each translation is finite on its own; together they exceed the double range.
+    const auto huge = MakeParameters(MakeVector(0.0, 0.0, 0.0), MakeVector(1e308, 0.0, 0.0), MakePoint(0.0, 0.0, 0.0));
+    const auto base = mitk::RigidRegistrationHelper::GenerateRigidRegistration(huge);
+    CPPUNIT_ASSERT_NO_THROW(mitk::RigidRegistrationHelper::GenerateRigidRegistration(huge));
+
+    CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::GenerateRigidRegistration(
+      huge, MakeVector(0.0, 0.0, 0.0), mitk::RigidTransformCenterSpace::Moving, base), mitk::NonFiniteTransformException);
+
+    MatrixType identity;
+    identity.SetIdentity();
+    CPPUNIT_ASSERT_THROW(mitk::RigidRegistrationHelper::GenerateMatrixRegistration(
+      identity, MakeVector(1e308, 0.0, 0.0), ToMitkPoint(MakePoint(0.0, 0.0, 0.0)), base), mitk::NonFiniteTransformException);
   }
 
   void ReplaceableTransform_MatrixRegistration()

@@ -2046,7 +2046,13 @@ namespace
     }
     catch (const mitk::NonFiniteTransformException&)
     {
-      ThrowNonFiniteTransform(GetGivenTransformFields(transform, ""), nullptr != base ? "base" : "initialize", path);
+      // With a base, the values can be finite each and overflow only in their combination.
+      auto fields = GetGivenTransformFields(transform, "");
+
+      if (nullptr != base)
+        fields.push_back("base");
+
+      ThrowNonFiniteTransform(fields, "initialize", path);
     }
 
     // The writer copies these into the deprecated legacy relation properties, as for registrations of the views.

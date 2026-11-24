@@ -113,6 +113,13 @@ namespace mitk
     mitkExceptionClassMacro(NonFiniteTransformException, Exception);
   };
 
+  /** \brief Thrown for a transform whose matrix cannot be inverted: its determinant is 0. */
+  class MITKMATCHPOINTREGISTRATION_EXPORT SingularTransformException : public Exception
+  {
+  public:
+    mitkExceptionClassMacro(SingularTransformException, Exception);
+  };
+
   /**
    * \brief Creates rigid and matrix registrations from parameters, decomposes matrix kernels into
    *        them, and replaces the transform of a registration in place.
@@ -144,7 +151,9 @@ namespace mitk
      *            followed by the transform, so the transform acts in the base's target space.
      * \return The registration.
      * \throw NonFiniteTransformException if the transform or its inverse has a value that is not
-     *        finite, e.g. an offset that overflows for finite but huge parameters.
+     *        finite, e.g. an offset that overflows for finite but huge parameters; with a base
+     *        registration also if the combination does where it is a matrix and an offset (a
+     *        combination with a deformable base is not checked).
      */
     MITKMATCHPOINTREGISTRATION_EXPORT RegistrationType::Pointer GenerateRigidRegistration(
       const RigidTransformParameters& parameters,
@@ -200,8 +209,10 @@ namespace mitk
      *            followed by the transform, so the transform acts in the base's target space.
      * \return The registration.
      * \throw NonFiniteTransformException if the transform or its inverse has a value that is not
-     *        finite, e.g. the inverse of a matrix with a determinant close to 0.
-     * \throw mitk::Exception if the matrix cannot be inverted.
+     *        finite, e.g. the inverse of a matrix with a determinant close to 0; with a base
+     *        registration also if the combination does where it is a matrix and an offset (a
+     *        combination with a deformable base is not checked).
+     * \throw SingularTransformException if the matrix cannot be inverted.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT RegistrationType::Pointer GenerateMatrixRegistration(
       const MatrixType& matrix,
@@ -251,7 +262,8 @@ namespace mitk
      *
      * \throw RegistrationInUseException if running work reads the kernels: the use lock is held.
      * \throw NonFiniteTransformException as GenerateMatrixRegistration(); the registration is not changed then.
-     * \throw mitk::Exception if the wrapper holds no 3D registration, or the matrix cannot be inverted.
+     * \throw SingularTransformException as GenerateMatrixRegistration(); the registration is not changed then.
+     * \throw mitk::Exception if the wrapper holds no 3D registration.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT void ReplaceTransform(MAPRegistrationWrapper& registration,
                                                             const MatrixType& matrix,

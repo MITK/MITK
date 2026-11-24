@@ -74,11 +74,9 @@ namespace
     return kernel;
   }
 
-  bool IsFinite(const MatrixOffsetTransformType& transform)
+  template <typename TMatrix, typename TVector>
+  bool IsFinite(const TMatrix& matrix, const TVector& offset)
   {
-    const auto& matrix = transform.GetMatrix();
-    const auto& offset = transform.GetOffset();
-
     for (unsigned int row = 0; row < 3; ++row)
     {
       if (!std::isfinite(offset[row]))
@@ -94,6 +92,18 @@ namespace
     return true;
   }
 
+  bool IsFinite(const MatrixOffsetTransformType& transform)
+  {
+    return IsFinite(transform.GetMatrix(), transform.GetOffset());
+  }
+
+  /** A kernel that is no matrix and offset, like one of a field, is not generated for the check and counts as finite. */
+  bool IsFinite(const mitk::RigidRegistrationHelper::KernelBaseType& kernel)
+  {
+    const auto decomposition = mitk::RigidRegistrationHelper::DecomposeMatrixKernel(kernel);
+    return !decomposition.has_value() || IsFinite(decomposition->m_Matrix, decomposition->m_Offset);
+  }
+
   /**
    * Sets concrete kernels of the transform and of its inverse; throws before changing anything if
    * the transform cannot be inverted or it or its inverse is not finite.
@@ -104,7 +114,7 @@ namespace
     auto inverseTransform = TTransform::New();
 
     if (!directTransform->GetInverse(inverseTransform))
-      mitkThrow() << "The transform cannot be inverted: its matrix is singular.";
+      mitkThrowException(mitk::SingularTransformException) << "The transform cannot be inverted: its matrix is singular.";
 
     // A matrix with a determinant close to 0 inverts, but its inverse can exceed the range of double.
     if (!IsFinite(*directTransform) || !IsFinite(*inverseTransform))
@@ -156,7 +166,16 @@ namespace
 
     using CombinatorType = ::map::core::RegistrationCombinator<RegistrationType, RegistrationType>;
     auto combinator = CombinatorType::New();
-    return combinator->process(*baseRegistration, *registration);
+    auto combined = combinator->process(*baseRegistration, *registration);
+
+    // Base and transform are finite each, but their product can exceed the range of double.
+    if (!IsFinite(combined->getDirectMapping()) || !IsFinite(combined->getInverseMapping()))
+    {
+      mitkThrowException(mitk::NonFiniteTransformException)
+        << "Combined with the base, the transform or its inverse has a value that is not finite.";
+    }
+
+    return combined;
   }
 
   template <typename TSetKernels>

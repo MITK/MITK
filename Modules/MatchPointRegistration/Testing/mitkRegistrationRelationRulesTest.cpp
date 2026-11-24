@@ -41,6 +41,7 @@ class mitkRegistrationRelationRulesTestSuite : public mitk::TestFixture
   MITK_TEST(Connect_PartialSOPIdentity_IDLayerOnly);
   MITK_TEST(Connect_MovingAndTargetShareSequenceByPurpose);
   MITK_TEST(Disconnect_RemovesExtras);
+  MITK_TEST(Disconnect_DataLayerKeepsExtras);
   MITK_TEST(Disconnect_UnknownUIDKeepsLegacyProperty);
   MITK_TEST(Legacy_Detected);
   MITK_TEST(Legacy_NextToIDLayer_CountsOnce);
@@ -320,6 +321,26 @@ public:
       CPPUNIT_ASSERT_MESSAGE(key, !key.starts_with("MITK.Relations."));
       CPPUNIT_ASSERT_MESSAGE(key, !key.starts_with("DICOM.0008.2112."));
     }
+  }
+
+  void Disconnect_DataLayerKeepsExtras()
+  {
+    // An ID-only relation: the data layer to disconnect does not exist, and the series stays with the ID layer.
+    auto image = CreateImage();
+    SetDICOMIdentity(image, "1.2.3");
+    image->RemoveProperty(mitk::GeneratePropertyNameForDICOMTag(0x0008, 0x0016));
+    m_MovingRule->Connect(m_Registration, image);
+
+    m_MovingRule->Disconnect(m_Registration, image, RelationType::Data);
+
+    CPPUNIT_ASSERT(m_MovingRule->HasRelation(m_Registration, image, RelationType::ID));
+    CPPUNIT_ASSERT_EQUAL(std::string("1.2.3.series"),
+                         mitk::ResolveRelationDestination(*m_MovingRule, m_Registration, *m_Storage).reference.seriesInstanceUID);
+
+    m_MovingRule->Disconnect(m_Registration, image, RelationType::ID);
+
+    for (const auto& key : m_Registration->GetPropertyKeys())
+      CPPUNIT_ASSERT_MESSAGE(key, !key.starts_with("MITK.Relations."));
   }
 
   void Disconnect_UnknownUIDKeepsLegacyProperty()

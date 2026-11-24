@@ -182,16 +182,7 @@ void mitk::RegistrationDataRelationRuleBase::Connect_datalayer(IPropertyOwner* s
 void mitk::RegistrationDataRelationRuleBase::Disconnect_datalayer(IPropertyOwner* source,
                                                                   const RelationUIDType& relationUID) const
 {
-  // The instance ID is found through the relation properties the base removes, so the extras go first.
-  const auto instanceID = this->GetInstanceIDByRelationUID(source, relationUID);
-  if (!instanceID.empty())
-  {
-    for (const auto& extra : DICOM_EXTRAS)
-    {
-      source->RemoveProperty(MakeRelationScopedKey(instanceID, extra.name));
-    }
-  }
-
+  // The extras stay: they belong to the ID layer, whose disconnect removes them with the instance.
   Superclass::Disconnect_datalayer(source, relationUID);
 
   // A source has one relation per rule, which a legacy property next to it describes as well;

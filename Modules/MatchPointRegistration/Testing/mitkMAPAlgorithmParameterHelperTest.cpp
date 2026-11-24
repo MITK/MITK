@@ -139,6 +139,9 @@ class mitkMAPAlgorithmParameterHelperTestSuite : public mitk::TestFixture
   MITK_TEST(ConvertJson_WrongJsonType);
   MITK_TEST(ConvertJson_OutOfRange);
   MITK_TEST(TransformParameters_ReadAndSet);
+  MITK_TEST(SetParameterValue_ArrayOfOtherLength_Refused);
+  MITK_TEST(TransformParameters_OtherLength_Refused);
+  MITK_TEST(SetParameterValue_EmptyCurrentArray_AnyLength);
   MITK_TEST(GetParameterValues_ReadableSupportedParameters);
   MITK_TEST(GetParameterValues_LeavesOutValuesOutOfRange);
   MITK_TEST(GetParameterValues_LeavesOutValuesTheAlgorithmCannotGive);
@@ -218,7 +221,7 @@ public:
     this->Set("Factor", *mitk::FloatProperty::New(0.25f));
     this->Set("StepLength", *mitk::DoubleProperty::New(2.0));
     this->Set("Label", *mitk::StringProperty::New("affine"));
-    this->Set("Scales", *mitk::DoubleVectorProperty::New(std::vector<double>({1.0, 1000.0})));
+    this->Set("Scales", *mitk::DoubleVectorProperty::New(std::vector<double>({1.0, 1000.0, 0.5})));
 
     CPPUNIT_ASSERT_EQUAL(false, As<mitk::BoolProperty>(this->Get("Flag"))->GetValue());
     CPPUNIT_ASSERT_EQUAL(12, As<mitk::IntProperty>(this->Get("Count"))->GetValue());
@@ -228,19 +231,19 @@ public:
     CPPUNIT_ASSERT_EQUAL(0.25f, As<mitk::FloatProperty>(this->Get("Factor"))->GetValue());
     CPPUNIT_ASSERT_EQUAL(2.0, As<mitk::DoubleProperty>(this->Get("StepLength"))->GetValue());
     CPPUNIT_ASSERT_EQUAL(std::string("affine"), std::string(As<mitk::StringProperty>(this->Get("Label"))->GetValue()));
-    CPPUNIT_ASSERT(std::vector<double>({1.0, 1000.0}) == As<mitk::DoubleVectorProperty>(this->Get("Scales"))->GetValue());
+    CPPUNIT_ASSERT(std::vector<double>({1.0, 1000.0, 0.5}) == As<mitk::DoubleVectorProperty>(this->Get("Scales"))->GetValue());
   }
 
   void SetParameterValue_ReachesTheAlgorithm()
   {
     this->Set("Iterations", *mitk::UIntProperty::New(250));
     this->Set("StepLength", *mitk::DoubleProperty::New(2.0));
-    this->Set("Scales", *mitk::DoubleVectorProperty::New(std::vector<double>({1.0, 1000.0})));
+    this->Set("Scales", *mitk::DoubleVectorProperty::New(std::vector<double>({1.0, 1000.0, 0.5})));
     m_Algorithm.configureAlgorithmByMetaProperties();
 
     CPPUNIT_ASSERT_EQUAL(250ul, m_Algorithm.m_Iterations);
     CPPUNIT_ASSERT_EQUAL(2.0, m_Algorithm.m_StepLength);
-    CPPUNIT_ASSERT_EQUAL(2u, static_cast<unsigned int>(m_Algorithm.m_Scales.GetSize()));
+    CPPUNIT_ASSERT_EQUAL(3u, static_cast<unsigned int>(m_Algorithm.m_Scales.GetSize()));
     CPPUNIT_ASSERT_EQUAL(1000.0, m_Algorithm.m_Scales[1]);
   }
 
@@ -376,6 +379,47 @@ public:
     ParameterHelper::SetParameterValue(*algorithm, *info, *mitk::DoubleVectorProperty::New(parameters));
 
     CPPUNIT_ASSERT(parameters == As<mitk::DoubleVectorProperty>(ParameterHelper::GetParameterValue(*algorithm, *info))->GetValue());
+  }
+
+  void SetParameterValue_ArrayOfOtherLength_Refused()
+  {
+    for (const auto& values : { std::vector<double>({ 1.0, 2.0 }), std::vector<double>(), std::vector<double>({ 1.0, 2.0, 3.0, 4.0 }) })
+    {
+      CPPUNIT_ASSERT_THROW_MESSAGE("An array of " + std::to_string(values.size()) + " values for 3 is refused",
+                                   this->Set("Scales", *mitk::DoubleVectorProperty::New(values)),
+                                   mitk::MAPAlgorithmParameterException);
+    }
+
+    CPPUNIT_ASSERT_MESSAGE("A refused value leaves the parameter as it was",
+                           std::vector<double>({ 1.0, 1.0, 1.0 }) == As<mitk::DoubleVectorProperty>(this->Get("Scales"))->GetValue());
+  }
+
+  void TransformParameters_OtherLength_Refused()
+  {
+    // ITK's Euler transform reads six parameters without checking how many it got.
+    using RigidAlgorithmType =
+      mitk::MultiModalRigidDefaultRegistrationAlgorithm<::map::core::discrete::Elements<3>::InternalImageType>;
+    namespace ParameterHelper = mitk::MAPAlgorithmParameterHelper;
+
+    auto algorithm = RigidAlgorithmType::New();
+    const auto info = ParameterHelper::GetParameterInfo(*algorithm, "TransformParameters");
+
+    for (const auto& values : { std::vector<double>(), std::vector<double>({ 1.0, 2.0 }), std::vector<double>(7, 0.0) })
+    {
+      CPPUNIT_ASSERT_THROW_MESSAGE("Transform parameters of " + std::to_string(values.size()) + " values are refused",
+                                   ParameterHelper::SetParameterValue(*algorithm, *info, *mitk::DoubleVectorProperty::New(values)),
+                                   mitk::MAPAlgorithmParameterException);
+    }
+  }
+
+  void SetParameterValue_EmptyCurrentArray_AnyLength()
+  {
+    // An algorithm that has not sized an array yet names no length to hold a value to.
+    m_Algorithm.m_Scales.SetSize(0);
+
+    this->Set("Scales", *mitk::DoubleVectorProperty::New(std::vector<double>({ 1.0, 2.0 })));
+
+    CPPUNIT_ASSERT(std::vector<double>({ 1.0, 2.0 }) == As<mitk::DoubleVectorProperty>(this->Get("Scales"))->GetValue());
   }
 
   void GetParameterValues_ReadableSupportedParameters()

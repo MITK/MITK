@@ -30,6 +30,7 @@ found in the LICENSE file.
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace
@@ -44,6 +45,29 @@ namespace
   bool IsOptimizerParameters(const ParameterInfoType& info)
   {
     return info.getTypeInfo() == typeid(OptimizerParametersType);
+  }
+
+  /** The number of values an array parameter holds now; none if it holds none or cannot be read. */
+  std::optional<std::size_t> GetCurrentArrayLength(const mitk::MAPAlgorithmParameterHelper::AlgorithmType& algorithm,
+                                                   const ParameterInfoType& info)
+  {
+    if (!info.isReadable())
+      return std::nullopt;
+
+    try
+    {
+      const auto current = mitk::MAPAlgorithmParameterHelper::GetParameterValue(algorithm, info);
+      const auto* array = dynamic_cast<const mitk::DoubleVectorProperty*>(current.GetPointer());
+
+      if (nullptr == array || array->GetValue().empty())
+        return std::nullopt;
+
+      return array->GetValue().size();
+    }
+    catch (const mitk::MAPAlgorithmParameterException&)
+    {
+      return std::nullopt;
+    }
   }
 
   template <typename TArray>
@@ -363,6 +387,15 @@ void mitk::MAPAlgorithmParameterHelper::SetParameterValue(AlgorithmType& algorit
     case ParameterType::DoubleArray:
     {
       const auto& numbers = CastProperty<DoubleVectorProperty>(info, type, value).GetValue();
+
+      // MatchPoint passes arrays on as they are, and ITK's transforms read as many parameters as they
+      // have without checking how many they got.
+      if (const auto length = GetCurrentArrayLength(algorithm, info); length.has_value() && *length != numbers.size())
+      {
+        mitkThrowException(MAPAlgorithmParameterException) << "Parameter \"" << info.getName() << "\" takes "
+                                                            << *length << " values, not " << numbers.size() << ".";
+      }
+
       // MatchPoint unwraps a meta property by the exact type the parameter declares.
       metaProperty = IsOptimizerParameters(info) ? Wrap(MakeArray<OptimizerParametersType>(numbers))
                                                  : Wrap(MakeArray<DoubleArrayType>(numbers));

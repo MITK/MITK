@@ -34,8 +34,9 @@ namespace mitk
    * \brief Thrown when a value cannot be read from or set as an algorithm parameter.
    *
    * Reasons: the parameter is unknown, not readable or not writable, or of an unsupported
-   * type; or the value has the wrong type or lies outside the range the parameter or its
-   * MITK property can hold. The message names the parameter and the reason.
+   * type; or the value has the wrong type, lies outside the range the parameter or its MITK
+   * property can hold, or is an array of another length than the parameter holds. The message
+   * names the parameter and the reason.
    */
   class MITKMATCHPOINTREGISTRATION_EXPORT MAPAlgorithmParameterException : public Exception
   {
@@ -104,8 +105,9 @@ namespace mitk
     /**
      * \brief Sets a parameter to the value of a MITK property.
      * \throw MAPAlgorithmParameterException if the parameter is not writable or of an unsupported
-     *        type, if the property is not the one the parameter maps onto, or if the algorithm
-     *        refuses the value.
+     *        type, if the property is not the one the parameter maps onto, if an array has another
+     *        length than the parameter's current value (unless that is empty or cannot be read),
+     *        or if the algorithm refuses the value.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT void SetParameterValue(AlgorithmType& algorithm,
                                                              const ParameterInfoType& info,

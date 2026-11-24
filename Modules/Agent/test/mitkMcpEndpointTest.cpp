@@ -181,9 +181,11 @@ namespace
 
   /**
    * Lets a call wait up to 120 s for a job that never ends by itself, and
-   * calls \p interrupt once the job exists.
+   * calls \p interrupt once the job exists. With a \p taskId, the job is that
+   * of a progress task and has the task's number as its id.
    */
-  InterruptedWait InterruptWaitingCall(WaitingCall waitingCall, const std::function<void(mitk::McpEndpoint&)>& interrupt)
+  InterruptedWait InterruptWaitingCall(WaitingCall waitingCall, const std::function<void(mitk::McpEndpoint&)>& interrupt,
+                                       mitk::ProgressTaskId taskId = 0)
   {
     mitk::RestServer server;
     server.SetConfig(MakeConfig());
@@ -191,8 +193,8 @@ namespace
     std::promise<std::shared_ptr<mitk::RestJob>> started;
     std::atomic<bool> cancelHandlerRan = false;
 
-    const auto createJob = [&server, &cancelHandlerRan, waitingCall]() {
-      const auto job = server.CreateJob("Never ends by itself");
+    const auto createJob = [&server, &cancelHandlerRan, waitingCall, taskId]() {
+      const auto job = server.CreateJob("Never ends by itself", taskId);
       job->SetCancelHandler([&cancelHandlerRan]() { cancelHandlerRan = true; });
 
       if (waitingCall == WaitingCall::StartsJobWhoseCancelDiscardsMore)
@@ -407,13 +409,18 @@ public:
   {
     for (const auto waitingCall : { WaitingCall::StartsJob, WaitingCall::FollowsJob })
     {
-      const auto wait = InterruptWaitingCall(waitingCall, [](mitk::McpEndpoint& endpoint) { endpoint.RefuseCalls("You were stopped."); });
+      for (const mitk::ProgressTaskId taskId : { 0u, 17u })
+      {
+        const auto wait = InterruptWaitingCall(waitingCall, [](mitk::McpEndpoint& endpoint) { endpoint.RefuseCalls("You were stopped."); }, taskId);
+        const auto message = std::string(waitingCall == WaitingCall::StartsJob ? "starts" : "follows") +
+                             (0 == taskId ? " a job" : " the job of a progress task");
 
-      CPPUNIT_ASSERT(wait.Duration < std::chrono::seconds(60));
-      CPPUNIT_ASSERT(wait.JobState == mitk::RestJob::State::Canceled);
-      CPPUNIT_ASSERT(wait.CancelHandlerRan);
-      CPPUNIT_ASSERT(!wait.Answer["result"]["isError"].get<bool>());
-      CPPUNIT_ASSERT(GetText(wait.Answer).find("\"canceled\"") != std::string::npos);
+        CPPUNIT_ASSERT_MESSAGE(message, wait.Duration < std::chrono::seconds(60));
+        CPPUNIT_ASSERT_MESSAGE(message, wait.JobState == mitk::RestJob::State::Canceled);
+        CPPUNIT_ASSERT_MESSAGE(message, wait.CancelHandlerRan);
+        CPPUNIT_ASSERT_MESSAGE(message, !wait.Answer["result"]["isError"].get<bool>());
+        CPPUNIT_ASSERT_MESSAGE(message, GetText(wait.Answer).find("\"canceled\"") != std::string::npos);
+      }
     }
   }
 
@@ -688,13 +695,18 @@ public:
     mitk::RestServer server;
     server.SetConfig(MakeConfig());
 
-    for (const std::string state : { "failed", "canceled" })
+    // The jobs of progress tasks have the task's number as their id.
+    const std::vector<std::pair<std::string, mitk::ProgressTaskId>> routes = {
+      { "failed", 0 }, { "canceled", 0 }, { "failed", 17 }, { "canceled", 18 }
+    };
+
+    for (const auto& [state, taskId] : routes)
     {
       mitk::RestRoute route;
       route.Method = "GET";
-      route.Path = "/test/" + state;
-      route.Handler = [&server, state](const mitk::RestRequest& request) {
-        const auto job = server.CreateJob("test");
+      route.Path = "/test/" + state + (0 == taskId ? "" : "/task");
+      route.Handler = [&server, state, taskId](const mitk::RestRequest& request) {
+        const auto job = server.CreateJob("test", taskId);
 
         if (state == "failed")
           job->Fail("broken");
@@ -716,11 +728,15 @@ public:
 
     const auto failed = endpoint.HandleMessage(Call("api_get", { { "path", "/api/v1/test/failed" } }), mitk::RestRequest());
     const auto canceled = endpoint.HandleMessage(Call("api_get", { { "path", "/api/v1/test/canceled" } }), mitk::RestRequest());
+    const auto failedTask = endpoint.HandleMessage(Call("api_get", { { "path", "/api/v1/test/failed/task" } }), mitk::RestRequest());
+    const auto canceledTask = endpoint.HandleMessage(Call("api_get", { { "path", "/api/v1/test/canceled/task" } }), mitk::RestRequest());
 
     server.Stop();
 
     CPPUNIT_ASSERT(failed["result"]["isError"].get<bool>());
     CPPUNIT_ASSERT(!canceled["result"]["isError"].get<bool>());
+    CPPUNIT_ASSERT_MESSAGE("A failed job of a progress task", failedTask["result"]["isError"].get<bool>());
+    CPPUNIT_ASSERT_MESSAGE("A canceled job of a progress task", !canceledTask["result"]["isError"].get<bool>());
   }
 
   void TestRestApiToolsUseTheCallersToken()

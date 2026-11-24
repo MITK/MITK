@@ -137,6 +137,8 @@ An endpoint that starts a job answers with the job. It takes the query parameter
 | 200 | The job ended within `wait`; the body holds its outcome |
 | 202 | The job still runs; the `Location` header gives `/api/v1/jobs/{id}` |
 
+Every answer that is a job, from the endpoint that started it, `GET /api/v1/jobs/{id}` or `DELETE /api/v1/jobs/{id}`, names the job's resource in the `Content-Location` header, `/api/v1/jobs/{id}`. Clients can tell a job from other answers by it without knowing the form of job ids.
+
 At most half as many requests as the server has threads wait for jobs at the same time, rounded down (4 with the default 8 threads; the REST API preference Thread Pool Size sets them, at least 2), as each one occupies a thread of the server. A further request does not wait and answers as if its wait had run out.
 
 **Job:**

@@ -82,12 +82,17 @@ namespace
   }
 
   /**
-   * Whether the answer is a job in the given state. The search for the state
-   * spares parsing the many answers that are no job.
+   * Whether the answer is a job in the given state, and if so, its resource.
+   * The server names that resource in header Content-Location of every
+   * answer that is a job. The search for the state spares parsing the many
+   * answers that are no job.
    */
-  bool IsJobIn(const mitk::RestResponse& response, const std::string& state, std::string* id = nullptr)
+  bool IsJobIn(const mitk::RestResponse& response, const std::string& state, std::string* resource = nullptr)
   {
-    if (response.Status >= 400 || !response.HasJsonBody() || response.Body.find('"' + state + '"') == std::string::npos)
+    const auto location = response.Headers.find("Content-Location");
+
+    if (response.Status >= 400 || location == response.Headers.end() || !location->second.starts_with("/api/v1/jobs/") ||
+        !response.HasJsonBody() || response.Body.find('"' + state + '"') == std::string::npos)
       return false;
 
     const auto body = nlohmann::json::parse(response.Body, nullptr, false);
@@ -95,16 +100,13 @@ namespace
     if (!body.is_object() || !body.contains("data") || !body["data"].is_object())
       return false;
 
-    const auto& data = body["data"];
-    const auto stateEntry = data.find("state");
-    const auto idEntry = data.find("id");
+    const auto stateEntry = body["data"].find("state");
 
-    if (stateEntry == data.end() || !stateEntry->is_string() || *stateEntry != state ||
-        idEntry == data.end() || !idEntry->is_string() || 0 != idEntry->get<std::string>().compare(0, 4, "job_"))
+    if (stateEntry == body["data"].end() || !stateEntry->is_string() || *stateEntry != state)
       return false;
 
-    if (id != nullptr)
-      *id = idEntry->get<std::string>();
+    if (resource != nullptr)
+      *resource = location->second;
 
     return true;
   }
@@ -125,9 +127,9 @@ namespace
    */
   mitk::RestResponse CancelJobOfInterruptedCall(mitk::IRestServerService& server, const mitk::RestResponse& response, const mitk::RestRequest& call)
   {
-    std::string id;
+    std::string job;
 
-    if (call.WaitInterruption == nullptr || !call.WaitInterruption->IsInterrupted() || !IsJobIn(response, "running", &id))
+    if (call.WaitInterruption == nullptr || !call.WaitInterruption->IsInterrupted() || !IsJobIn(response, "running", &job))
       return response;
 
     // Of the form that IsJobIn() has checked.
@@ -135,15 +137,15 @@ namespace
 
     if (const auto discards = data.find("cancel_also_discards"); discards != data.end() && discards->is_string())
     {
-      MITK_INFO << "Agent: stopped, but its job " << id << " goes on, as canceling it would also discard "
+      MITK_INFO << "Agent: stopped, but its job " << job << " goes on, as canceling it would also discard "
                 << discards->get<std::string>();
 
       return response;
     }
 
-    const auto canceled = server.HandleRequest(MakeRequest("DELETE", "/api/v1/jobs/" + id, call));
+    const auto canceled = server.HandleRequest(MakeRequest("DELETE", job, call));
 
-    MITK_INFO << "Agent: stopped, so its job " << id
+    MITK_INFO << "Agent: stopped, so its job " << job
               << (canceled.Status == 200 ? " was canceled" : " could not be canceled and goes on");
 
     return canceled.Status == 200

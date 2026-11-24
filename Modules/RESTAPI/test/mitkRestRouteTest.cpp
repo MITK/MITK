@@ -272,6 +272,7 @@ class mitkRestRouteTestSuite : public mitk::TestFixture
   MITK_TEST(SecondStartKeepsTheRunningConfiguration);
   MITK_TEST(JobsCanBeCanceled);
   MITK_TEST(JobIdsComeFromTasks);
+  MITK_TEST(JobAnswersNameTheirJob);
   MITK_TEST(JobsReportProgressWhileTheyRun);
   MITK_TEST(StopEndsWaitsForJobs);
   MITK_TEST(InterruptionEndsOnlyTheWaitsOfItsRequests);
@@ -921,6 +922,37 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(200, found.Status);
     CPPUNIT_ASSERT_EQUAL(std::string("17"), nlohmann::json::parse(found.Body)["data"]["id"].get<std::string>());
+  }
+
+  void JobAnswersNameTheirJob()
+  {
+    mitk::RestServer server;
+    server.SetConfig(MakeConfig());
+
+    const auto running = server.CreateJob("Runs as a task", 17);
+    running->SetCancelHandler([]() {});
+    const auto ended = server.CreateJob("Has ended");
+    ended->Succeed();
+
+    CPPUNIT_ASSERT(server.Start());
+    const auto started = mitk::RestJob::Respond(MakeRequest("POST", "/api/v1/work"), running);
+    const auto endedAtOnce = mitk::RestJob::Respond(MakeRequest("POST", "/api/v1/work"), ended);
+    const auto found = server.HandleRequest(MakeRequest("GET", "/api/v1/jobs/17"));
+    const auto list = server.HandleRequest(MakeRequest("GET", "/api/v1/jobs"));
+    const auto canceled = server.HandleRequest(MakeRequest("DELETE", "/api/v1/jobs/17"));
+    server.Stop();
+
+    const auto contentLocation = [](const mitk::RestResponse& response) {
+      const auto header = response.Headers.find("Content-Location");
+      return header == response.Headers.end() ? std::string("(none)") : header->second;
+    };
+
+    CPPUNIT_ASSERT_EQUAL(202, started.Status);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A running job", std::string("/api/v1/jobs/17"), contentLocation(started));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A job that has ended", "/api/v1/jobs/" + ended->GetId(), contentLocation(endedAtOnce));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The job resource", std::string("/api/v1/jobs/17"), contentLocation(found));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A canceled job", std::string("/api/v1/jobs/17"), contentLocation(canceled));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A list of jobs is no job", std::string("(none)"), contentLocation(list));
   }
 
   void JobsReportProgressWhileTheyRun()

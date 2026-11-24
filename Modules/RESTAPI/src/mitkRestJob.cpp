@@ -306,9 +306,13 @@ mitk::RestResponse mitk::RestJob::Respond(const RestRequest& request, const std:
   }
 
   auto response = RestResponse::FromData(job->ToJson(), ended ? 200 : 202);
+  const auto resource = "/api/v1/jobs/" + job->GetId();
+
+  // Names the job the body describes, whatever form its id has.
+  response.Headers["Content-Location"] = resource;
 
   if (!ended)
-    response.Headers["Location"] = "/api/v1/jobs/" + job->GetId();
+    response.Headers["Location"] = resource;
 
   return response;
 }

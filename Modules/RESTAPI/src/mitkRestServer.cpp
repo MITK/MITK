@@ -1026,7 +1026,9 @@ RestResponse RestServer::HandleDELETE_job(const RestRequest& request)
       job->HasEnded() ? "The job has ended already." : "The job cannot be canceled.", 409, request.Path));
   }
 
-  return RestResponse::FromData(job->ToJson());
+  auto response = RestResponse::FromData(job->ToJson());
+  response.Headers["Content-Location"] = "/api/v1/jobs/" + job->GetId();
+  return response;
 }
 
 std::string RestServer::GetStartedBy() const

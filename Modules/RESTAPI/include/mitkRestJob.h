@@ -176,7 +176,9 @@ namespace mitk
      *
      * Waits up to the seconds that the query parameter "wait" of the request
      * gives (GetWait()). Then answers with the job: status 200 if it has
-     * ended, 202 and its location if it still runs.
+     * ended, 202 and its location if it still runs. Either way, header
+     * Content-Location names the job's resource, so clients can tell a job
+     * from other answers without knowing what form its id has.
      *
      * Only so many requests wait at the same time (see
      * SetMaxConcurrentWaits()), as each one occupies a thread of the server.

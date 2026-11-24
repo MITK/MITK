@@ -185,6 +185,7 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
 
   if ( targetInput.IsNull() || targetInput->IsInitialized() == false )
   {
+    this->SetToInvalidState(localStorage);
     return;
   }
 
@@ -192,6 +193,7 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
 
   if ( movingInput.IsNull() || movingInput->IsInitialized() == false )
   {
+    this->SetToInvalidState(localStorage);
     return;
   }
 
@@ -201,10 +203,14 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
   const PlaneGeometry *worldGeometry = renderer->GetCurrentWorldPlaneGeometry();
   if( ( worldGeometry == nullptr ) || ( !worldGeometry->IsValid() ) || ( !worldGeometry->HasReferenceGeometry() ))
   {
+    this->SetToInvalidState(localStorage);
     return;
   }
 
-  if(targetInput->GetMTime()>localStorage->m_LastUpdateTime
+  // Without a sliced target, the plane missed the target or the data was invalid when it was last
+  // checked; whatever changed since, the decision has to be made again before anything is mapped.
+  if(localStorage->m_slicedTargetImage.IsNull()
+    || targetInput->GetMTime()>localStorage->m_LastUpdateTime
     || (localStorage->m_LastUpdateTime < renderer->GetCurrentWorldPlaneGeometryUpdateTime()) //was the geometry modified?
     || (localStorage->m_LastUpdateTime < renderer->GetCurrentWorldPlaneGeometry()->GetMTime())
     || (localStorage->m_LastUpdateTimeStep != this->GetTimestep()))
@@ -808,6 +814,8 @@ void mitk::RegEvaluationMapper2D::SetToInvalidState(LocalStorage* localStorage)
   // see bug-13275
   localStorage->m_EvaluationImage = nullptr;
   localStorage->m_Mapper->SetInputData(localStorage->m_EmptyPolyData);
+  localStorage->m_slicedTargetImage = nullptr;
+  localStorage->m_slicedMappedImage = nullptr;
 }
 
 void mitk::RegEvaluationMapper2D::SetDefaultProperties(mitk::DataNode* node, mitk::BaseRenderer* renderer, bool overwrite)

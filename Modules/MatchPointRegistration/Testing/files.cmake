@@ -4,6 +4,7 @@ SET(MODULE_TESTS
   itkStitchImageFilterTest.cpp
   mitkRegPropertySerializerTest.cpp
   mitkRegEvaluationMapper2DTimeStepTest.cpp
+  mitkRegEvaluationMapper2DOutsideTargetTest.cpp
   mitkMAPAlgorithmHelperTest.cpp
   mitkMAPAlgorithmParameterHelperTest.cpp
   mitkMAPAlgorithmProfileTest.cpp

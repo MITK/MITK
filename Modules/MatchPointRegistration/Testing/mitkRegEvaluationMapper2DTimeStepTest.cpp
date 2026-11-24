@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include <mitkRegEvaluationMapper2D.h>
 #include <mitkRegEvaluationObject.h>
 #include <mitkRenderingManager.h>
+#include <mitkRigidRegistrationHelper.h>
 #include <mitkSliceNavigationController.h>
 #include <mitkTimeNavigationController.h>
 #include <mitkVtkPropRenderer.h>
@@ -23,6 +24,7 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <vtkImageData.h>
 #include <vtkPlaneSource.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkRenderWindow.h>
@@ -33,6 +35,9 @@ class mitkRegEvaluationMapper2DTimeStepTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(mitkRegEvaluationMapper2DTimeStepTestSuite);
   MITK_TEST(StaticTarget_LaterTimePoint_KeepsEvaluationSlice);
   MITK_TEST(DynamicTargetInMilliseconds_ReslicesTargetTimeStep);
+  MITK_TEST(RegistrationChangedInPlace_MapsNewTransform);
+  MITK_TEST(ScrolledOutOfTarget_RegistrationChange_ShowsNoSlice);
+  MITK_TEST(ScrolledOutOfTarget_PropertyChange_ShowsNoSlice);
   CPPUNIT_TEST_SUITE_END();
 
   vtkSmartPointer<vtkRenderWindow> m_RenderWindow;
@@ -41,7 +46,36 @@ class mitkRegEvaluationMapper2DTimeStepTestSuite : public mitk::TestFixture
   mitk::DataNode::Pointer m_TargetNode;
   mitk::DataNode::Pointer m_MovingNode;
   mitk::DataNode::Pointer m_EvaluationNode;
+  mitk::MAPRegistrationWrapper::Pointer m_Registration;
   mitk::RegEvaluationMapper2D::Pointer m_Mapper;
+
+  /** The slices of the tests' world lie at z = 0 to 7. A target of four slices covers z = 0 to 3. */
+  static constexpr double SliceInsideShortTarget = 1.0;
+  static constexpr double SliceOutsideShortTarget = 6.0;
+
+  /** By position, not by stepper index: the axial stepper counts from the top slice. */
+  void SelectSlice(double z)
+  {
+    mitk::Point3D point;
+    mitk::FillVector3D(point, 8.0, 8.0, z);
+    m_Renderer->GetSliceNavigationController()->SelectSliceByPoint(point);
+  }
+
+  /** The largest value of the mapped moving slice; 0 once the moving image maps from outside. */
+  double GetMappedSliceMaximum()
+  {
+    auto* localStorage = m_Mapper->GetLocalStorage(m_Renderer);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: a mapped slice", localStorage->m_slicedMappedImage.IsNotNull());
+    return localStorage->m_slicedMappedImage->GetVtkImageData()->GetScalarRange()[1];
+  }
+
+  /** Moves the registration in place far away, as a PATCH of its transform through REST does. */
+  void ShiftRegistrationInPlace()
+  {
+    mitk::RigidTransformParameters parameters;
+    parameters.m_Translation[0] = 1000.0;
+    mitk::RigidRegistrationHelper::ReplaceTransform(*m_Registration, parameters, "mitkRegEvaluationMapper2DTimeStepTest");
+  }
 
   static mitk::TimeNavigationController* GetTimeNavigationController()
   {
@@ -85,8 +119,10 @@ class mitkRegEvaluationMapper2DTimeStepTestSuite : public mitk::TestFixture
     m_MovingNode = mitk::DataNode::New();
     m_MovingNode->SetData(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 8));
 
+    m_Registration = mitk::GenerateIdentityRegistration3D();
+
     auto evaluationObject = mitk::RegEvaluationObject::New();
-    evaluationObject->SetRegistration(mitk::GenerateIdentityRegistration3D());
+    evaluationObject->SetRegistration(m_Registration);
     evaluationObject->SetTargetNode(m_TargetNode);
     evaluationObject->SetMovingNode(m_MovingNode);
 
@@ -122,6 +158,7 @@ public:
     GetTimeNavigationController()->SetInputWorldTimeGeometry(nullptr);
     SelectGlobalTimeStep(0);
     m_Mapper = nullptr;
+    m_Registration = nullptr;
     m_EvaluationNode = nullptr;
     m_MovingNode = nullptr;
     m_TargetNode = nullptr;
@@ -160,6 +197,57 @@ public:
     CPPUNIT_ASSERT_MESSAGE("An evaluation slice at time point 1000", this->ShowsEvaluationSlice());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The target's time step resliced", mitk::TimeStepType(1),
                                  m_Mapper->GetLocalStorage(m_Renderer)->m_Reslicer->GetTimeStep());
+  }
+
+  void RegistrationChangedInPlace_MapsNewTransform()
+  {
+    this->SetUpTime(1.0);
+    this->SelectSlice(SliceInsideShortTarget);
+    this->CreateUpdatedMapper(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 4));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: an evaluation slice inside the target", this->ShowsEvaluationSlice());
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the moving image maps onto the slice", this->GetMappedSliceMaximum() > 0.0);
+
+    this->ShiftRegistrationInPlace();
+    m_Mapper->Update(m_Renderer);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The moving image maps from outside after the in-place change", 0.0,
+                                 this->GetMappedSliceMaximum());
+  }
+
+  void ScrolledOutOfTarget_RegistrationChange_ShowsNoSlice()
+  {
+    this->SetUpTime(1.0);
+    this->SelectSlice(SliceInsideShortTarget);
+    this->CreateUpdatedMapper(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 4));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: an evaluation slice inside the target", this->ShowsEvaluationSlice());
+
+    this->SelectSlice(SliceOutsideShortTarget);
+    m_Mapper->Update(m_Renderer);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: no evaluation slice outside the target", !this->ShowsEvaluationSlice());
+
+    this->ShiftRegistrationInPlace();
+    m_Mapper->Update(m_Renderer);
+
+    CPPUNIT_ASSERT_MESSAGE("No evaluation slice outside the target after the registration changed",
+                           !this->ShowsEvaluationSlice());
+  }
+
+  void ScrolledOutOfTarget_PropertyChange_ShowsNoSlice()
+  {
+    this->SetUpTime(1.0);
+    this->SelectSlice(SliceInsideShortTarget);
+    this->CreateUpdatedMapper(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 4));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: an evaluation slice inside the target", this->ShowsEvaluationSlice());
+
+    this->SelectSlice(SliceOutsideShortTarget);
+    m_Mapper->Update(m_Renderer);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: no evaluation slice outside the target", !this->ShowsEvaluationSlice());
+
+    m_EvaluationNode->SetFloatProperty("opacity", 0.5f);
+    m_Mapper->Update(m_Renderer);
+
+    CPPUNIT_ASSERT_MESSAGE("No evaluation slice outside the target after a property changed",
+                           !this->ShowsEvaluationSlice());
   }
 };
 

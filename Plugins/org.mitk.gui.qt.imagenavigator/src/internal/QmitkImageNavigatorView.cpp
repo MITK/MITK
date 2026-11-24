@@ -60,8 +60,6 @@ QmitkImageNavigatorView::~QmitkImageNavigatorView()
 
 void QmitkImageNavigatorView::CreateQtPartControl(QWidget *parent)
 {
-  using Self = QmitkImageNavigatorView;
-
   m_Parent = parent;
   m_Ui->setupUi(parent);
 

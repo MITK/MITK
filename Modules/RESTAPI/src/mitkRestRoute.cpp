@@ -226,7 +226,7 @@ mitk::RestResponse mitk::RestResponse::FromDataWithMeta(const nlohmann::json& da
   RestResponse response;
   response.Status = status;
   response.ContentType = "application/json";
-  response.Body = nlohmann::json{ { "data", data }, { "meta", meta } }.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+  response.Body = DumpRestJson(nlohmann::json{ { "data", data }, { "meta", meta } });
   return response;
 }
 

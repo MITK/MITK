@@ -1444,6 +1444,12 @@ public:
     // Answers of routes take the same way.
     const auto response = mitk::RestResponse::FromData({ { "name", "Extremit\xE4ten" } });
     CPPUNIT_ASSERT_EQUAL(std::string("Extremit\xC3\xA4ten"), nlohmann::json::parse(response.Body)["data"]["name"].get<std::string>());
+
+    const auto withMeta = mitk::RestResponse::FromDataWithMeta({ { "name", "Extremit\xE4ten" } }, { { "location", "Stra\xDF" "e" } }, 201);
+    const auto withMetaBody = nlohmann::json::parse(withMeta.Body);
+    CPPUNIT_ASSERT_EQUAL(201, withMeta.Status);
+    CPPUNIT_ASSERT_EQUAL(std::string("Extremit\xC3\xA4ten"), withMetaBody["data"]["name"].get<std::string>());
+    CPPUNIT_ASSERT_EQUAL(std::string("Stra\xC3\x9F" "e"), withMetaBody["meta"]["location"].get<std::string>());
   }
 
   void RestColorsAreParsedAndFormatted()

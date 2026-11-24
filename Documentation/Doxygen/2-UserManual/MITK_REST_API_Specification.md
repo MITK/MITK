@@ -128,7 +128,7 @@ Long-running work of these endpoints, like running a model, is a job below `/api
 
 #### Jobs
 
-Experimental endpoints run work that takes longer than a request should, like computing a registration or running a segmentation model, as a job. The endpoints below `/api/v1/jobs` follow such jobs for all of them. They are experimental as well, and `GET /api/v1/endpoints` lists them so; they are described here because every endpoint that starts a job relies on them.
+Plugin endpoints run work that takes longer than a request should, like computing a registration or running a segmentation model, as a job. The endpoints below `/api/v1/jobs` follow such jobs for all of them. `GET /api/v1/endpoints` marks them as experimental like the plugin endpoints, but they are described here because every endpoint that starts a job relies on them.
 
 An endpoint that starts a job answers with the job. It takes the query parameter `wait`, the seconds to wait for the job to end (a number, at most 120, default 0):
 

@@ -114,6 +114,15 @@ public:
   bool IsCanceledBeforeResult() const;
 
   /**
+   * \brief Who asked the job's task to stop: the ActionOriginScope name of the requesting thread,
+   *        like the client of a REST request; empty for the user in the Workbench, and while no
+   *        cancel was requested or the job has no task.
+   *
+   * Safe to call from any thread.
+   */
+  std::string GetCancelOrigin() const;
+
+  /**
    * \brief The number of live registration runs of this process: instances of
    *        QmitkRegistrationJob and QmitkFramesRegistrationJob that are not deleted yet.
    */

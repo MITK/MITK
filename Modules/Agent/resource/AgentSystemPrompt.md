@@ -503,7 +503,8 @@ endpoints, tell the user that it is not available. Work in this order:
   and try again, or ask the user. Only runs of algorithms whose
   `capabilities.stoppable` is true can be canceled: their job says
   `cancelable: true`, and the user can cancel them on their progress
-  notification. A canceled job ends `canceled`, without a result. After
+  notification. A job you cancel ends `canceled`, without a result; one
+  the user cancels fails as canceled in the Workbench. After
   DELETE `/api/v1/jobs/{id}`, the `state` in the answer counts: a job that
   had already succeeded stays succeeded.
 - Masks (`moving_mask`, `target_mask`) limit where a run compares the

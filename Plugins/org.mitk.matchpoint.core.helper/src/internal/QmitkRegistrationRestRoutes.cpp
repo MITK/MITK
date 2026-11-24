@@ -1003,11 +1003,17 @@ namespace
     if (restJob.HasEnded())
       return;
 
-    // A cancel from the task card: the registration job delivers no registration then, also not one the
-    // algorithm completed, and the REST job ends as canceled.
+    // The registration job delivers no registration after a cancel, also not one the algorithm completed.
+    // Whether the job has ended cannot tell who canceled: RestJob::Cancel() requests the task's cancel
+    // before it ends the job. A cancel the user gave in the Workbench fails the job, as 984's routes do,
+    // so that a client does not take it for its own and start the work again.
     if (job.IsCanceledBeforeResult())
     {
-      restJob.Cancel();
+      if (job.GetCancelOrigin().empty())
+        restJob.Fail("The registration run was canceled in the Workbench. No registration was stored.");
+      else
+        restJob.Cancel();
+
       return;
     }
 
@@ -3041,7 +3047,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "a moment; retry then. The job's id is the id of the run's progress task, which GET "
     "/api/v1/workbench/tasks lists and the user sees as a card. progress is the share of resolution levels times "
     "iterations done, null if the algorithm tells no maximum; message names level and iteration. A run of a stoppable "
-    "algorithm is cancelable, with DELETE /api/v1/jobs/{id} or by the user on the card; a canceled run stores nothing. "
+    "algorithm is cancelable, with DELETE /api/v1/jobs/{id}, which ends the job canceled, or by the user on the card, which "
+    "fails it as canceled in the Workbench; a canceled run stores nothing. "
     "After DELETE, the state in the answer counts: a job that had succeeded already stays succeeded. On success the "
     "job's result is {node: {uid, name, data_type}, registration: as GET /api/v1/registration/registrations/{uid} "
     "gives it, time_steps: {moving, target}, stop_condition: why the algorithm stopped, or null, casted: whether images "

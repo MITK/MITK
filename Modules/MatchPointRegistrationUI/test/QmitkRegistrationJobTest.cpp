@@ -17,6 +17,7 @@ found in the LICENSE file.
 #include <QmitkMappingJob.h>
 #include <QmitkRegistrationJob.h>
 
+#include <mitkActionOriginScope.h>
 #include <mitkCoreServices.h>
 #include <mitkFastSymmetricForcesDemonsMultiResDefaultRegistrationAlgorithm.h>
 #include <mitkIProgressListener.h>
@@ -156,6 +157,7 @@ class QmitkRegistrationJobTestSuite : public mitk::TestFixture
   MITK_TEST(RegistrationJob_CancelStopsTheAlgorithm);
   MITK_TEST(RegistrationJob_CancelBeforeRunSkipsTheRun);
   MITK_TEST(RegistrationJob_CancelAfterLastIterationDeliversNothing);
+  MITK_TEST(RegistrationJob_CancelOriginNamesWhoCanceled);
   MITK_TEST(RegistrationJob_StoresTheParametersTheRunStartedWith);
   MITK_TEST(RegistrationJob_ReportsProgressAndStopCondition);
   MITK_TEST(RegistrationJob_ProgressNeverFallsBack);
@@ -395,6 +397,30 @@ public:
   }
 
   void RegistrationJob_CancelAfterLastIterationDeliversNothing()
+  void RegistrationJob_CancelOriginNamesWhoCanceled()
+  {
+    auto algorithm = ImageAlgorithmType::New();
+    auto* byUser = new QmitkRegistrationJob(algorithm, "canceled by the user");
+    auto* byClient = new QmitkRegistrationJob(algorithm, "canceled by a client");
+
+    CPPUNIT_ASSERT_MESSAGE("No origin while no cancel was requested", byUser->GetCancelOrigin().empty());
+
+    // As the progress notification does: a click in the Workbench sets no origin.
+    m_Service->RequestCancel(byUser->GetTaskId());
+
+    {
+      // As a REST request does for its client.
+      const mitk::ActionOriginScope scope("REST client");
+      m_Service->RequestCancel(byClient->GetTaskId());
+    }
+
+    CPPUNIT_ASSERT_EQUAL(std::string(), byUser->GetCancelOrigin());
+    CPPUNIT_ASSERT_EQUAL(std::string("REST client"), byClient->GetCancelOrigin());
+
+    delete byUser;
+    delete byClient;
+  }
+
   {
     auto algorithm = ImageAlgorithmType::New();
     auto* job = CreateShortImageJob(algorithm.GetPointer());

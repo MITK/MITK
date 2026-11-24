@@ -161,7 +161,7 @@ At most half as many requests as the server has threads wait for jobs at the sam
 |-------|-------------|
 | `id` | The job's id. Endpoints that say so in their description give their job the id of its progress task, written as decimal digits (`"17"`); `/api/v1/workbench/tasks` lists the task under the same number while it runs, and the user sees it as a progress notification. Other jobs have ids of the form `job_N`; take a job's id from the answer that started it. Ids are not reused while the Workbench runs |
 | `description` | What the job does, as the endpoint that started it names it |
-| `state` | `running`, `succeeded`, `failed` or `canceled` |
+| `state` | `running`, `succeeded`, `failed` or `canceled`. A job canceled through `DELETE /api/v1/jobs/{id}` ends `canceled`; work the user stops in the Workbench ends `failed`, with an error saying so |
 | `seconds` | Time since the job started, until it ended; tenths of a second |
 | `progress` | Only while running: the part of the work that is done, from 0 to 1, or `null` if unknown |
 | `message` | Only while running, optional: what the job is doing |

@@ -74,6 +74,11 @@ bool QmitkRegistrationJob::IsCanceledBeforeResult() const
   return m_CanceledBeforeResult;
 }
 
+std::string QmitkRegistrationJob::GetCancelOrigin() const
+{
+  return nullptr != m_Task ? m_Task->GetCancelOrigin() : std::string();
+}
+
 QmitkRegistrationJob::RunProgress QmitkRegistrationJob::GetRunProgress() const
 {
   std::lock_guard<std::mutex> lock(m_ReportMutex);

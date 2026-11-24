@@ -182,8 +182,16 @@ mitk::DataNode::Pointer QmitkMatchPointMapper::GetAutoRefNodeByReg()
             this->m_spSelectedRegNode, *this->GetDataStorage());
         // A preselection the user can change, so an ambiguous relation preselects a candidate too.
         spResult = mitk::RelationDestination::Status::Ambiguous == target.status ? target.candidates.front() : target.node;
+
+        // The reference gives the grid of the result, which the target of a point-set registration has none of.
+        const auto* referencePredicate = this->m_Controls->referenceNodeSelector->GetNodePredicate();
+        if (spResult.IsNotNull() && nullptr != referencePredicate && !referencePredicate->CheckNode(spResult))
+        {
+            spResult = nullptr;
+        }
     }
-    if (spResult.IsNull() && this->m_spSelectedInputNode.IsNotNull())
+    // A point set is mapped without a reference.
+    if (spResult.IsNull() && this->m_spSelectedInputNode.IsNotNull() && !this->IsPointSetInput())
     {
         //no really reference is available -> use the input as reference
         spResult = this->m_spSelectedInputNode;
@@ -316,6 +324,9 @@ void QmitkMatchPointMapper::CheckInputs()
             selection.append(this->m_spSelectedRefNode);
           }
           this->m_Controls->referenceNodeSelector->SetCurrentSelection(selection);
+
+          // The selector keeps only nodes its predicate accepts; the mapping uses what it shows.
+          this->m_spSelectedRefNode = this->m_Controls->referenceNodeSelector->GetSelectedNode();
         }
     }
 
@@ -330,7 +341,7 @@ void QmitkMatchPointMapper::CheckInputs()
 void QmitkMatchPointMapper::ConfigureMappingControls()
 {
     bool validInput = m_spSelectedInputNode.IsNotNull();
-    bool validRef = m_spSelectedRefNode.IsNotNull();
+    bool validRef = m_spSelectedRefNode.IsNotNull() || this->IsPointSetInput();
 
     this->m_Controls->referenceNodeSelector->setEnabled(this->m_Controls->m_cbManualRef->isChecked());
     this->m_Controls->m_pbMap->setEnabled(validInput  && validRef);
@@ -470,7 +481,7 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
           QStringLiteral("<font color='gray'><i>No registration selected. Performing mapping with identity transform</i></font>"));
     }
 
-    if (!doGeometryRefinement)
+    if (!doGeometryRefinement && m_spSelectedRefNode.IsNotNull())
     {
         pJob->m_spRefGeometry = m_spSelectedRefNode->GetData()->GetGeometry()->Clone().GetPointer();
 

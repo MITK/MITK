@@ -369,9 +369,9 @@ RestServer::RestServer()
     "Query parameter: wait (optional), seconds to wait for the job to end, at most 120. At most half as many "
     "requests as the server has threads (4 of the default 8) wait at the same time; a further one answers at "
     "once. Status 200 in either case: state tells whether the job still runs. Returns {data: job}, "
-    "a job being {id, description, state: running|succeeded|failed|canceled, seconds, and cancelable while it "
-    "runs, with cancel_also_discards if a cancel loses more than the work of the job, like a session, result once "
-    "it succeeded, error once it failed}.";
+    "a job being {id, description, state: running|succeeded|failed|canceled, seconds, and progress (0 to 1, or "
+    "null if unknown), message (if set) and cancelable while it runs, with cancel_also_discards if a cancel "
+    "loses more than the work of the job, like a session, result once it succeeded, error once it failed}.";
   job.Handler = [this](const RestRequest& request) { return this->HandleGET_job(request); };
   m_Router->Add(std::move(job));
 

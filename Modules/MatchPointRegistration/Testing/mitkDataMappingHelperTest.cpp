@@ -53,6 +53,9 @@ class mitkDataMappingHelperTestSuite : public mitk::TestFixture
   MITK_TEST(GetDataMappingUse_PointSet);
   MITK_TEST(GetDataMappingUse_UnmappableData);
   MITK_TEST(Map_SegmentationWithoutReference);
+  MITK_TEST(Map_SegmentationKeepsActiveLabel);
+  // Last: before the fix it fails with an access violation, which ends the run.
+  MITK_TEST(Map_SegmentationWithoutActiveLabel);
   CPPUNIT_TEST_SUITE_END();
 
   static mitk::Image::Pointer CreateImage()
@@ -428,6 +431,41 @@ public:
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The label moves with the translation",
       static_cast<LabelValueType>(3), accessor.GetPixelByIndex({ { 2, 2, 3 } }));
     CPPUNIT_ASSERT_EQUAL(mitk::Label::UNLABELED_VALUE, accessor.GetPixelByIndex({ { 1, 2, 3 } }));
+  }
+
+  void Map_SegmentationKeepsActiveLabel()
+  {
+    const auto segmentation = CreateSegmentation();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: label 3 is active",
+      nullptr != segmentation->GetActiveLabel() && 3 == segmentation->GetActiveLabel()->GetValue());
+
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+    const auto result = mitk::DataMappingHelper::Map(segmentation, registration->GetRegistration(), nullptr,
+                                                     mitk::DataMappingHelper::GetDefaultSettings(segmentation));
+
+    const auto* resultSegmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(result.GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("Mapping a segmentation gives a segmentation", nullptr != resultSegmentation);
+    CPPUNIT_ASSERT_MESSAGE("The result has the input's active label",
+      nullptr != resultSegmentation->GetActiveLabel() && 3 == resultSegmentation->GetActiveLabel()->GetValue());
+  }
+
+  void Map_SegmentationWithoutActiveLabel()
+  {
+    const auto segmentation = CreateSegmentation();
+    const auto remainingValue = segmentation->AddLabel("remaining", mitk::Color(1.0f), 0)->GetValue();
+
+    // As a DELETE of the active label through REST leaves it.
+    segmentation->RemoveLabel(3);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: no active label", nullptr == segmentation->GetActiveLabel());
+
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+    const auto result = mitk::DataMappingHelper::Map(segmentation, registration->GetRegistration(), nullptr,
+                                                     mitk::DataMappingHelper::GetDefaultSettings(segmentation));
+
+    const auto* resultSegmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(result.GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("Mapping a segmentation gives a segmentation", nullptr != resultSegmentation);
+    CPPUNIT_ASSERT_MESSAGE("The remaining label is mapped", resultSegmentation->ExistLabel(remainingValue));
+    CPPUNIT_ASSERT_MESSAGE("The result has no active label either", nullptr == resultSegmentation->GetActiveLabel());
   }
 
   void GetDataMappingUse_ResampleImage()

@@ -55,7 +55,9 @@ mitk::MultiLabelSegmentation::Pointer
     resultLabelSetImage->AddGroup(mappedGroupImage, input->GetConstLabelsByValue(input->GetLabelValuesByGroup(groupID)));
   }
 
-  resultLabelSetImage->SetActiveLabel(input->GetActiveLabel()->GetValue());
+  // A segmentation without an active label, as after its active label was removed, maps to one without either.
+  if (const auto* activeLabel = input->GetActiveLabel(); nullptr != activeLabel)
+    resultLabelSetImage->SetActiveLabel(activeLabel->GetValue());
 
   return resultLabelSetImage;
 }

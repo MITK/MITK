@@ -60,6 +60,10 @@ class mitkRegistrationRelationRulesTestSuite : public mitk::TestFixture
   MITK_TEST(Resolve_Unresolved_Reference);
   MITK_TEST(Resolve_LegacyUnresolved_Reference);
   MITK_TEST(Resolve_SkipsTheSource);
+  MITK_TEST(Resolve_SkipsDataMappedWithTheRegistration);
+  MITK_TEST(Resolve_ReloadedInputOverDataMappedWithTheRegistration);
+  MITK_TEST(Resolve_Legacy_SkipsDataMappedWithTheRegistration);
+  MITK_TEST(Resolve_KeepsDataMappedWithAnotherRegistration);
   MITK_TEST(Resolve_Zombie);
   MITK_TEST(Refers_ResolvedAndCandidates);
   MITK_TEST(FindSources_NoRelation);
@@ -656,6 +660,77 @@ public:
     const auto result = mitk::ResolveRelationDestination(*m_InputRule, mappedNode, *m_Storage);
 
     CPPUNIT_ASSERT(Status::Unresolved == result.status);
+  }
+
+  void Resolve_SkipsDataMappedWithTheRegistration()
+  {
+    // A refined result is a clone of its input and keeps its DICOM identity, but lives in the
+    // target space: with the input not loaded, it is no moving data of its registration.
+    auto input = CreateImage();
+    SetDICOMIdentity(input, "1.2.3");
+    m_MovingRule->Connect(m_Registration, input);
+    auto refined = input->Clone();
+    m_RegistrationRule->Connect(refined, m_Registration);
+    auto refinedNode = AddNode(m_Storage, refined, "refined");
+    auto registrationNode = AddNode(m_Storage, m_Registration, "registration");
+
+    const auto result = mitk::ResolveRelationDestination(*m_MovingRule, registrationNode, *m_Storage);
+
+    CPPUNIT_ASSERT(Status::Unresolved == result.status);
+    CPPUNIT_ASSERT(mitk::FindRelationSources(*m_MovingRule, refinedNode, *m_Storage).empty());
+  }
+
+  void Resolve_ReloadedInputOverDataMappedWithTheRegistration()
+  {
+    auto input = CreateImage();
+    SetDICOMIdentity(input, "1.2.3");
+    m_MovingRule->Connect(m_Registration, input);
+    auto refined = input->Clone();
+    m_RegistrationRule->Connect(refined, m_Registration);
+    AddNode(m_Storage, refined, "refined");
+
+    // Loaded again from DICOM: same DICOM identity, new data object.
+    auto reloaded = CreateImage();
+    SetDICOMIdentity(reloaded, "1.2.3");
+    auto reloadedNode = AddNode(m_Storage, reloaded, "moving reloaded");
+
+    const auto result = mitk::ResolveRelationDestination(*m_MovingRule, m_Registration, *m_Storage);
+
+    CPPUNIT_ASSERT(Status::Resolved == result.status);
+    CPPUNIT_ASSERT(reloadedNode == result.node);
+    CPPUNIT_ASSERT(mitk::RelationLayer::Data == result.layer);
+  }
+
+  void Resolve_Legacy_SkipsDataMappedWithTheRegistration()
+  {
+    // As saved before relation rules: the refined clone kept its input's data.UID.
+    auto refined = CreateImage();
+    refined->SetProperty(mitk::Prop_UID, mitk::StringProperty::New("legacy-moving"));
+    refined->SetProperty(mitk::Prop_RegUID, mitk::StringProperty::New(m_Registration->GetUID()));
+    AddNode(m_Storage, refined, "refined");
+    m_Registration->SetProperty(mitk::Prop_RegAlgMovingData, mitk::StringProperty::New("legacy-moving"));
+
+    const auto result = mitk::ResolveRelationDestination(*m_MovingRule, m_Registration, *m_Storage);
+
+    CPPUNIT_ASSERT(Status::Unresolved == result.status);
+  }
+
+  void Resolve_KeepsDataMappedWithAnotherRegistration()
+  {
+    // Data mapped with one registration can be the moving data of the next one.
+    auto mapped = CreateImage();
+    SetDICOMIdentity(mapped, "1.2.3");
+    m_RegistrationRule->Connect(mapped, m_Registration);
+    auto mappedNode = AddNode(m_Storage, mapped, "mapped");
+    auto next = mitk::GenerateIdentityRegistration3D();
+    m_MovingRule->Connect(next, mapped);
+    m_MovingRule->Disconnect(next, mapped, RelationType::ID);
+
+    const auto result = mitk::ResolveRelationDestination(*m_MovingRule, next, *m_Storage);
+
+    CPPUNIT_ASSERT(Status::Resolved == result.status);
+    CPPUNIT_ASSERT(mappedNode == result.node);
+    CPPUNIT_ASSERT(mitk::RelationLayer::Data == result.layer);
   }
 
   void Resolve_Zombie()

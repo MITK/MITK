@@ -151,6 +151,11 @@ mitk::RelationDestination mitk::ResolveRelationDestination(const PropertyRelatio
 
   std::vector<std::pair<DataNode::Pointer, RelationLayer>> matches;
 
+  // Data mapped with a registration is never one of its inputs, although a refined or point-set-mapped
+  // clone keeps its input's DICOM identity and, from scenes of older versions, its data.UID.
+  const auto mappingRegistrationRule = MappingRegistrationRelationRule::New();
+  const bool sourceIsRegistration = mappingRegistrationRule->IsDestinationCandidate(propertySource);
+
   const auto nodes = storage.GetAll();
   for (const auto& node : *nodes)
   {
@@ -158,8 +163,14 @@ mitk::RelationDestination mitk::ResolveRelationDestination(const PropertyRelatio
     if (nullptr == data || static_cast<const IPropertyProvider*>(data) == propertySource || !rule.IsDestinationCandidate(data))
       continue;
 
-    if (const auto layer = GetRelationLayer(rule, propertySource, data); layer.has_value())
-      matches.emplace_back(node, *layer);
+    const auto layer = GetRelationLayer(rule, propertySource, data);
+    if (!layer.has_value())
+      continue;
+
+    if (sourceIsRegistration && mappingRegistrationRule->HasRelation(data, propertySource))
+      continue;
+
+    matches.emplace_back(node, *layer);
   }
 
   const std::array<std::vector<RelationLayer>, 3> ranks = { {

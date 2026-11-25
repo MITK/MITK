@@ -70,7 +70,9 @@ namespace mitk
    * \brief Find the node that a relation of the source points to.
    *
    * Checks every node of the storage whose data qualifies as destination of the rule, except the
-   * source itself. Nodes related on the ID layer decide over nodes related only on the DICOM data
+   * source itself and, for a registration as source, data mapped with that registration: a refined
+   * result is a clone of its input with the input's DICOM identity, but lives in the target space.
+   * Nodes related on the ID layer decide over nodes related only on the DICOM data
    * layer, which decide over nodes related only on the legacy layer of the registration relation
    * rules (mitkRegistrationRelationRules.h). Several nodes on the deciding layer make the result
    * ambiguous; this happens on the data layers, e.g. for clones that share their DICOM UIDs or

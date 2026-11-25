@@ -345,8 +345,8 @@ recomputed by itself.
 - A segmentation replaced by another one is taken over: its points wait for
   verification and its masks for review again.
 - A timepoint's image or the case's task list replaced, data that is no
-  segmentation, or a lesion's label whose Tracking UID or value was changed
-  close the case with a message.
+  segmentation, or a lesion's label whose Tracking UID or value no longer
+  matches the lesion's other labels close the case with a message.
 - Labels added in another view keep their values: a new lesion takes the
   next free number. A label in the way of a lesion's number on another
   timepoint stops that lesion there, with a message.
@@ -392,6 +392,22 @@ the display or brings it to the front.
   point on its timepoint. Where the lesion has no point, a window goes to its
   last earlier point, as in the tracking display. As there, the windows are
   zoomed so that the lesion's masks on all timepoints fit.
+
+\section org_mitk_views_longitrack_Undo Undo
+
+Every LongiTrack action that changes lesions is one step of the Workbench's
+Undo (Ctrl+Z) and Redo, across all timepoints it writes: a prompt, a
+Propagate, a decision, an Unlock, a Delete, one Segment call. A drag of a
+point is one step.
+
+Undo and Redo change the case's data as another view would, and LongiTrack
+follows them as described above. A lesion they bring back, for example after
+a Delete, is taken up again if it starts with a prompt.
+
+What LongiTrack changes by itself in reaction to a change from outside is no
+step of its own. Undoing the removal of a lesion's start label in the
+Segmentation view brings the lesion back with its start, but not its later
+points, which LongiTrack removed with it: propagate the lesion again.
 
 \section org_mitk_views_longitrack_Shortcuts Keyboard shortcuts
 

@@ -350,6 +350,9 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
         {
           std::ostringstream errors;
 
+          // One Segment is one undo step, however many masks it transfers.
+          Case::UndoStep step(m_Case.get(), "LongiTrack: Segment");
+
           for (const auto& item : computed)
           {
             std::optional<TimepointMask> followup;
@@ -377,10 +380,12 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
             }
             catch (const std::exception& e)
             {
-              // Nothing may stop the other masks and the signals.
+              // Nothing may stop the other masks, the undo step and the signals.
               errors << "\n" << ToMessage(e);
             }
           }
+
+          step.Commit();
 
           for (const auto& [lesion, message] : rejected)
           {

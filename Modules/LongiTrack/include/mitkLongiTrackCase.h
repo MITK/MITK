@@ -27,6 +27,8 @@ found in the LICENSE file.
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace mitk::LongiTrack
@@ -132,12 +134,22 @@ namespace mitk::LongiTrack
    *   start was removed is deleted, and Notice() says so.
    * - A segmentation replaced by another one is taken over; every entry on
    *   it is handled as if unlocked, and its masks need review again.
+   * - A well-formed record of a lesion the case does not know, as an undo
+   *   brings it back, is taken over as that lesion if its first entry is
+   *   Prompted and no other lesion has its label value.
    * - Data of another type, a replaced image or task list, or a record that
    *   is malformed or no longer matches its lesion make the case invalid;
    *   see Invalidated(). It then emits nothing more.
    *
    * The handling waits while a backend call runs. The case reads only the
    * data it holds, so a node's replaced data is never misread meanwhile.
+   *
+   * \section LongiTrackCaseUndo Undo
+   * Every action that changes lesions is one step of the application's
+   * undo stack, across all segmentations it writes; consecutive moves of the
+   * same point join one step. Undo and redo are changes from outside, which
+   * the case handles as above. What the case writes in reaction to a change
+   * from outside is not on the stack.
    *
    * All methods are called on the UI thread.
    */
@@ -146,6 +158,34 @@ namespace mitk::LongiTrack
     Q_OBJECT
 
   public:
+    /** \brief Joins the case's actions into one step of the undo stack while it lives, as one Segment call of the
+     *  session is one step.
+     *
+     * The step is registered by Commit(), or at the latest on destruction.
+     * While one lives, another one joins it and registers nothing itself.
+     */
+    class MITKLONGITRACK_EXPORT UndoStep
+    {
+    public:
+      UndoStep(Case* aCase, const std::string& description);
+      ~UndoStep();
+
+      UndoStep(const UndoStep&) = delete;
+      UndoStep& operator=(const UndoStep&) = delete;
+
+      /** \brief Registers what the case wrote since the step began; later calls do nothing. */
+      void Commit();
+
+    private:
+      friend class Case;
+
+      /** A move of the point joins the step of the move before it, if that was the last step on the stack. */
+      UndoStep(Case* aCase, const std::string& description, const std::optional<std::pair<LesionUID, std::size_t>>& movedPoint);
+
+      Case* m_Case;
+      bool m_Owner;
+    };
+
     /** \brief Creates a case from 3D images with one time step each, in chain order.
      *
      * Adds the task list and one segmentation per image to the storage.
@@ -477,6 +517,15 @@ namespace mitk::LongiTrack
 
     std::set<LesionUID> GetLesionsOn(std::size_t timepoint) const;
     void RemoveLesionLabel(const LesionUID& lesion, std::size_t timepoint);
+
+    /** Keeps the timepoint's labels, and its voxels if the write changes them, for the running undo step. */
+    void SnapshotBeforeWrite(std::size_t timepoint, bool groupImage);
+
+    /** "L<n> on TP<k>" for undo step names. */
+    std::string DescribeEntry(const LesionUID& lesion, std::size_t timepoint) const;
+
+    /** Lesion numbers are not reused, also not those of lesions taken over from outside. */
+    void RaiseNextLesionNumber();
     void MarkLaterEntriesAsAfterUnlock(const LesionUID& lesion, std::size_t timepoint);
 
     /** Writes whether the mask is accepted into the label's description, if it differs. */
@@ -542,6 +591,19 @@ namespace mitk::LongiTrack
     };
 
     mutable std::map<const MultiLabelSegmentation*, ScanCacheEntry> m_ScanCache;
+
+    /** The snapshots of the undo step that runs, taken before each segmentation's first write. */
+    struct PendingUndo;
+    std::unique_ptr<PendingUndo> m_PendingUndo;
+
+    /** The point the last undo step moved, and the stack's object event ID right after it. */
+    struct LastMove
+    {
+      LesionUID Lesion;
+      std::size_t Timepoint;
+      int ObjectEventId;
+    };
+    std::optional<LastMove> m_LastMove;
   };
 }
 

@@ -16,9 +16,12 @@ found in the LICENSE file.
 
 #include <mitkIOUtil.h>
 #include <mitkITKEventObserverGuard.h>
+#include <mitkImageReadAccessor.h>
 #include <mitkImageWriteAccessor.h>
 #include <mitkProperties.h>
+#include <mitkSegChangeOperationApplier.h>
 #include <mitkStandaloneDataStorage.h>
+#include <mitkUndoController.h>
 
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
@@ -66,6 +69,18 @@ namespace
     std::fill_n(voxels, SizeX * SizeY * SizeZ, mitk::Label::PixelType(0));
     voxels[(3 * SizeY + 2) * SizeX + x] = 1;
     return mask;
+  }
+
+  std::vector<mitk::Label::PixelType> Voxels(const mitk::Image* image)
+  {
+    mitk::ImageReadAccessor accessor(image);
+    const auto* voxels = static_cast<const mitk::Label::PixelType*>(accessor.GetData());
+    return { voxels, voxels + SizeX * SizeY * SizeZ };
+  }
+
+  mitk::UndoModel* UndoStack()
+  {
+    return mitk::UndoController::GetCurrentUndoModel();
   }
 
   mitk::Point3D MakePoint(double x, double y, double z)
@@ -132,6 +147,11 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
   MITK_TEST(AReplacedImageInvalidatesTheCase);
   MITK_TEST(ABrokenRecordInvalidatesTheCase);
   MITK_TEST(OpeningAnUntouchedCaseKeepsItSaved);
+  MITK_TEST(UndoingAnOutsideDeleteOfTheStartKeepsTheCase);
+  MITK_TEST(UndoRevertsAResegmentBeforeAnEarlierPaint);
+  MITK_TEST(UndoAndRedoOfAPromptKeepTheCaseValid);
+  MITK_TEST(UndoRevertsTheLatestCaseAction);
+  MITK_TEST(ADragIsOneUndoStep);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
@@ -159,7 +179,7 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
     return lesion;
   }
 
-  void Segment(const mitk::LongiTrack::SegmentationRequest& request)
+  void Segment(const mitk::LongiTrack::SegmentationRequest& request, unsigned int x = 4)
   {
     if (m_Scans.empty())
     {
@@ -170,11 +190,11 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
     const mitk::LongiTrack::ScanBounds bounds = { { { 0, 1 }, { 0, 1 }, { 0, 1 } } };
     std::optional<mitk::LongiTrack::TimepointMask> followup;
     if (request.FollowupPoint.has_value())
-      followup = mitk::LongiTrack::TimepointMask{ BuildMask(4), bounds, m_Scans[request.Pair + 1].get() };
+      followup = mitk::LongiTrack::TimepointMask{ BuildMask(x), bounds, m_Scans[request.Pair + 1].get() };
 
     std::optional<mitk::LongiTrack::TimepointMask> baseline;
     if (request.SegmentBaseline)
-      baseline = mitk::LongiTrack::TimepointMask{ BuildMask(4), bounds, m_Scans[request.Pair].get() };
+      baseline = mitk::LongiTrack::TimepointMask{ BuildMask(x), bounds, m_Scans[request.Pair].get() };
 
     m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MakeMaskProvenance("", false));
   }
@@ -240,6 +260,11 @@ public:
   {
     static int argc = 0;
     m_App = new QCoreApplication(argc, nullptr);
+
+    // The undo stack is process-wide; the Workbench's interactors create it.
+    [[maybe_unused]] const mitk::UndoController undoController(mitk::UndoController::VERBOSE_LIMITEDLINEARUNDO);
+    UndoStack()->Clear();
+
     m_TempPath = mitk::IOUtil::CreateTemporaryDirectory("mitk-LongiTrackOutsideChangesTest-XXXXXX");
     m_Storage = mitk::StandaloneDataStorage::New();
 
@@ -267,6 +292,7 @@ public:
     std::error_code error;
     fs::remove_all(m_TempPath, error);
 
+    UndoStack()->Clear();
     delete m_App;
     m_App = nullptr;
   }
@@ -490,12 +516,16 @@ public:
     const auto lesion = this->TrackedLesion();
     this->ProcessEvents();
 
-    bool invalidated = false;
-    QObject::connect(m_Case.get(), &Case::Invalidated, [&invalidated]() { invalidated = true; });
+    QString reason;
+    QObject::connect(m_Case.get(), &Case::Invalidated, [&reason](const QString& why) { reason = why; });
 
+    // The label now names another lesion, which shares the value of the first.
+    const auto value = QString::number(m_Case->GetLesionNumber(lesion));
     this->LabelOf(lesion, 2)->SetTrackingUID("1.2.3");
     this->ProcessEvents();
-    CPPUNIT_ASSERT_MESSAGE("a changed Tracking UID", invalidated);
+    CPPUNIT_ASSERT_MESSAGE("a changed Tracking UID", !reason.isEmpty());
+    CPPUNIT_ASSERT_MESSAGE(reason.toStdString(), reason.contains("label value " + value));
+    CPPUNIT_ASSERT_MESSAGE(reason.toStdString(), !reason.contains("Tracking UID was changed"));
   }
 
   void OpeningAnUntouchedCaseKeepsItSaved()
@@ -510,6 +540,102 @@ public:
     CPPUNIT_ASSERT(!reopened->HasUnsavedChanges());
     CPPUNIT_ASSERT(reopened->IsMaskAccepted(lesion, 1));
     CPPUNIT_ASSERT(!reopened->IsMaskAccepted(lesion, 2));
+  }
+
+  void UndoingAnOutsideDeleteOfTheStartKeepsTheCase()
+  {
+    const auto lesion = this->TrackedLesion();
+    this->ProcessEvents();
+
+    // As the label inspector removes a label.
+    auto* segmentation = m_Case->GetSegmentation(0);
+    {
+      mitk::SegGroupModifyUndoRedoHelper undo(segmentation, { 0 }, true);
+      segmentation->RemoveLabels({ static_cast<mitk::Label::PixelType>(m_Case->GetLesionNumber(lesion)) });
+      undo.RegisterUndoRedoOperationEvent("Remove label");
+    }
+    this->ProcessEvents();
+    CPPUNIT_ASSERT(m_Case->GetLesions().empty());
+
+    UndoStack()->Undo();
+    this->ProcessEvents();
+
+    CPPUNIT_ASSERT_MESSAGE(m_Case->GetInvalidReason().toStdString(), m_Case->GetInvalidReason().isEmpty());
+    CPPUNIT_ASSERT(std::vector<LesionUID>{ lesion } == m_Case->GetLesions());
+    CPPUNIT_ASSERT(PointState::Prompted == m_Case->GetEntry(lesion, 0)->State);
+  }
+
+  void UndoRevertsAResegmentBeforeAnEarlierPaint()
+  {
+    const auto lesion = this->TrackedLesion();
+    this->ProcessEvents();
+
+    // As a Segmentation tool registers a stroke.
+    {
+      mitk::SegGroupModifyUndoRedoHelper undo(m_Case->GetSegmentation(1), { 0 }, false, 0, true, false, true);
+      this->PaintVoxel(1, lesion, 9);
+      undo.RegisterUndoRedoOperationEvent("Paint");
+    }
+    this->ProcessEvents();
+    const auto painted = Voxels(m_Case->GetSegmentation(1)->GetGroupImage(0));
+
+    this->Segment(m_Case->GetResegmentationRequest(lesion, 0), 5);
+    this->ProcessEvents();
+    CPPUNIT_ASSERT(painted != Voxels(m_Case->GetSegmentation(1)->GetGroupImage(0)));
+
+    UndoStack()->Undo();
+    this->ProcessEvents();
+    CPPUNIT_ASSERT_MESSAGE("the re-segment is undone, not the paint before it", painted == Voxels(m_Case->GetSegmentation(1)->GetGroupImage(0)));
+
+    UndoStack()->Redo();
+    this->ProcessEvents();
+    CPPUNIT_ASSERT_MESSAGE(m_Case->GetInvalidReason().toStdString(), m_Case->GetInvalidReason().isEmpty());
+    CPPUNIT_ASSERT_MESSAGE("the redone mask is the transferred one", !m_Case->IsEditedByHand(lesion, 1));
+  }
+
+  void UndoAndRedoOfAPromptKeepTheCaseValid()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    const auto number = m_Case->GetLesionNumber(lesion);
+
+    UndoStack()->Undo();
+    this->ProcessEvents();
+    CPPUNIT_ASSERT(m_Case->GetLesions().empty());
+
+    UndoStack()->Redo();
+    this->ProcessEvents();
+    CPPUNIT_ASSERT_MESSAGE(m_Case->GetInvalidReason().toStdString(), m_Case->GetInvalidReason().isEmpty());
+    CPPUNIT_ASSERT(std::vector<LesionUID>{ lesion } == m_Case->GetLesions());
+    CPPUNIT_ASSERT_EQUAL(number, m_Case->GetLesionNumber(lesion));
+  }
+
+  void UndoRevertsTheLatestCaseAction()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(3, 3, 13) } });
+    m_Case->Accept(lesion, 1);
+
+    UndoStack()->Undo();
+    this->ProcessEvents();
+    CPPUNIT_ASSERT(PointState::Proposed == m_Case->GetEntry(lesion, 1)->State);
+  }
+
+  void ADragIsOneUndoStep()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(3, 3, 13) } });
+
+    // A drag moves the point once per event loop pass.
+    for (const double x : { 4.0, 5.0, 6.0 })
+      m_Case->MovePoint(lesion, 1, MakePoint(x, 3, 13));
+
+    UndoStack()->Undo();
+    this->ProcessEvents();
+    CPPUNIT_ASSERT(MakePoint(3, 3, 13) == m_Case->GetEntry(lesion, 1)->Point.value());
+
+    UndoStack()->Undo();
+    this->ProcessEvents();
+    CPPUNIT_ASSERT_MESSAGE("the step before the drag is the propagation", !m_Case->GetEntry(lesion, 1).has_value());
   }
 };
 

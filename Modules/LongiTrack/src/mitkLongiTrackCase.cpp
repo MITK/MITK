@@ -20,13 +20,17 @@ found in the LICENSE file.
 #include <mitkIOUtil.h>
 #include <mitkImagePixelReadAccessor.h>
 #include <mitkLabelSetImageHelper.h>
+#include <mitkLog.h>
 #include <mitkNodePredicateDataProperty.h>
 #include <mitkNodePredicateDataType.h>
+#include <mitkOperationEvent.h>
 #include <mitkProperties.h>
 #include <mitkPropertyNameHelper.h>
 #include <mitkSceneIO.h>
+#include <mitkSegChangeOperationApplier.h>
 #include <mitkStandaloneDataStorage.h>
 #include <mitkStringProperty.h>
+#include <mitkUndoController.h>
 
 #include <QStringList>
 
@@ -374,6 +378,87 @@ std::vector<mitk::DataNode*> mitk::LongiTrack::Case::OrderByDate(std::vector<Dat
   }
 
   return imageNodes;
+}
+
+struct mitk::LongiTrack::Case::PendingUndo
+{
+  std::string Description;
+  bool JoinPrevious = false;
+  std::optional<std::pair<LesionUID, std::size_t>> MovedPoint;
+
+  /** Per timepoint: whether its labels and its group image are kept. */
+  std::map<std::size_t, std::pair<bool, bool>> Kept;
+
+  /** In the order taken; registered in that order. */
+  std::vector<std::unique_ptr<SegGroupModifyUndoRedoHelper>> Snapshots;
+};
+
+mitk::LongiTrack::Case::UndoStep::UndoStep(Case* aCase, const std::string& description)
+  : UndoStep(aCase, description, std::nullopt)
+{
+}
+
+mitk::LongiTrack::Case::UndoStep::UndoStep(Case* aCase, const std::string& description,
+  const std::optional<std::pair<LesionUID, std::size_t>>& movedPoint)
+  : m_Case(aCase),
+    m_Owner(nullptr == aCase->m_PendingUndo)
+{
+  if (!m_Owner)
+    return;
+
+  // The Workbench's interactors create the stack; a case without them must not register into nothing.
+  if (nullptr == UndoController::GetCurrentUndoModel())
+  {
+    [[maybe_unused]] const UndoController controller(UndoController::DEFAULTUNDOMODEL);
+  }
+
+  auto pending = std::make_unique<PendingUndo>();
+  pending->Description = description;
+  pending->MovedPoint = movedPoint;
+
+  const auto& last = m_Case->m_LastMove;
+  pending->JoinPrevious = movedPoint.has_value() && last.has_value() && last->Lesion == movedPoint->first &&
+    last->Timepoint == movedPoint->second && last->ObjectEventId == UndoStackItem::GetCurrObjectEventId();
+
+  m_Case->m_PendingUndo = std::move(pending);
+}
+
+mitk::LongiTrack::Case::UndoStep::~UndoStep()
+{
+  try
+  {
+    this->Commit();
+  }
+  catch (const std::exception& e)
+  {
+    MITK_WARN << "LongiTrack could not register an undo step: " << ToMessage(e);
+  }
+  catch (...)
+  {
+    MITK_WARN << "LongiTrack could not register an undo step.";
+  }
+}
+
+void mitk::LongiTrack::Case::UndoStep::Commit()
+{
+  if (!m_Owner || nullptr == m_Case->m_PendingUndo)
+    return;
+
+  const auto pending = std::move(m_Case->m_PendingUndo);
+  if (pending->Snapshots.empty())
+    return;
+
+  bool join = pending->JoinPrevious;
+  for (const auto& snapshot : pending->Snapshots)
+  {
+    snapshot->RegisterUndoRedoOperationEvent(pending->Description, join);
+    join = true;
+  }
+
+  if (pending->MovedPoint.has_value())
+    m_Case->m_LastMove = LastMove{ pending->MovedPoint->first, pending->MovedPoint->second, UndoStackItem::GetCurrObjectEventId() };
+  else
+    m_Case->m_LastMove.reset();
 }
 
 mitk::LongiTrack::Case::Case(DataStorage* storage, DataNode* taskListNode)
@@ -879,7 +964,10 @@ void mitk::LongiTrack::Case::AcceptMask(const LesionUID& lesion, std::size_t tim
     mitkThrowException(InvalidActionException) << "Only a current mask can be accepted.";
 
   entry.AcceptedMask = this->GetCurrentSnapshot(lesion, timepoint);
+
+  UndoStep step(this, "LongiTrack: Accept the mask of " + this->DescribeEntry(lesion, timepoint));
   this->SetEntry(lesion, timepoint, entry);
+  step.Commit();
   this->NotifyChanged();
 }
 
@@ -953,10 +1041,13 @@ mitk::LongiTrack::LesionUID mitk::LongiTrack::Case::Prompt(std::size_t pair, con
   entry.Point = point;
   WriteLesionEntry(entry, label);
 
+  UndoStep step(this, "LongiTrack: Prompt L" + std::to_string(number) + " on " + TaskName(pair));
+  this->SnapshotBeforeWrite(pair, false);
   this->GetSegmentation(pair)->AddLabel(label, LesionGroup, false, false);
   m_KnownEntries[pair].insert(label->GetTrackingUID());
   taskList->SetProperty(NextLesionNumberKey, IntProperty::New(number + 1));
 
+  step.Commit();
   this->NotifyChanged();
   return label->GetTrackingUID();
 }
@@ -966,9 +1057,11 @@ void mitk::LongiTrack::Case::DeleteLesion(const LesionUID& lesion)
   this->EnsureNotBusy();
   this->GetStart(lesion);
 
+  UndoStep step(this, "LongiTrack: Delete L" + std::to_string(this->GetLesionNumber(lesion)));
   for (std::size_t timepoint = 0; timepoint < m_SegmentationNodes.size(); ++timepoint)
     this->RemoveLesionLabel(lesion, timepoint);
 
+  step.Commit();
   this->NotifyChanged();
 }
 
@@ -1027,6 +1120,8 @@ void mitk::LongiTrack::Case::ApplyPropagation(std::size_t pair, const std::vecto
         << " was replaced during the call; propagate again.";
   }
 
+  UndoStep step(this, "LongiTrack: Propagate " + TaskName(pair) + " -> " + TaskName(pair + 1));
+
   for (const auto& outcome : outcomes)
   {
     const auto baseline = this->GetEntry(outcome.Lesion, pair);
@@ -1044,6 +1139,7 @@ void mitk::LongiTrack::Case::ApplyPropagation(std::size_t pair, const std::vecto
     this->MarkDerivedFromPointStale(outcome.Lesion, pair + 1);
   }
 
+  step.Commit();
   this->NotifyChanged();
 }
 
@@ -1084,7 +1180,9 @@ void mitk::LongiTrack::Case::Accept(const LesionUID& lesion, std::size_t timepoi
       "or an Accepted point under review can be accepted.";
   }
 
+  UndoStep step(this, "LongiTrack: Accept " + this->DescribeEntry(lesion, timepoint));
   this->SetEntry(lesion, timepoint, entry);
+  step.Commit();
   this->NotifyChanged();
 }
 
@@ -1112,9 +1210,12 @@ void mitk::LongiTrack::Case::MovePoint(const LesionUID& lesion, std::size_t time
   entry.PointStale = false;
   entry.Point = point;
 
+  // A drag moves the point once per event loop pass; the drag is one step.
+  UndoStep step(this, "LongiTrack: Move " + this->DescribeEntry(lesion, timepoint), std::make_pair(lesion, timepoint));
   this->SetEntry(lesion, timepoint, entry);
   this->MarkDerivedFromPointStale(lesion, timepoint);
 
+  step.Commit();
   this->NotifyChanged();
 }
 
@@ -1138,6 +1239,10 @@ void mitk::LongiTrack::Case::EndChain(const LesionUID& lesion, std::size_t timep
 
   const auto number = static_cast<Label::PixelType>(this->GetLesionNumber(lesion));
 
+  UndoStep step(this, std::string("LongiTrack: Mark ") + (PointState::Absent == state ? "absent " : "not assessable ") +
+    this->DescribeEntry(lesion, timepoint));
+  this->SnapshotBeforeWrite(timepoint, true);
+
   // Absent means volume 0 and NotAssessable no volume, so a mask left from
   // before an Unlock must not survive as a stale volume. Deciding is the
   // check a stale point asks for.
@@ -1154,6 +1259,7 @@ void mitk::LongiTrack::Case::EndChain(const LesionUID& lesion, std::size_t timep
     this->RemoveLesionLabel(lesion, later);
 
   this->MarkDerivedFromPointStale(lesion, timepoint);
+  step.Commit();
   this->NotifyChanged();
 }
 
@@ -1167,8 +1273,11 @@ void mitk::LongiTrack::Case::Unskip(const LesionUID& lesion, std::size_t timepoi
 
   entry.State = entry.Proposal.has_value() ? PointState::Proposed : PointState::NoProposal;
   entry.Point = entry.Proposal;
+
+  UndoStep step(this, "LongiTrack: Un-skip " + this->DescribeEntry(lesion, timepoint));
   this->SetEntry(lesion, timepoint, entry);
   this->MarkDerivedFromPointStale(lesion, timepoint);
+  step.Commit();
   this->NotifyChanged();
 }
 
@@ -1221,9 +1330,12 @@ void mitk::LongiTrack::Case::Unlock(const LesionUID& lesion, std::size_t timepoi
 
   // Stale only matters for a mask that exists; a missing one is "not segmented" anyway.
   entry.MaskStale = entry.Basis.has_value();
+
+  UndoStep step(this, "LongiTrack: Unlock " + this->DescribeEntry(lesion, timepoint));
   this->SetEntry(lesion, timepoint, entry);
   this->MarkLaterEntriesAsAfterUnlock(lesion, timepoint);
 
+  step.Commit();
   this->NotifyChanged();
 }
 
@@ -1364,6 +1476,9 @@ std::vector<std::size_t> mitk::LongiTrack::Case::ApplySegmentation(const Segment
 
   std::vector<std::size_t> kept;
 
+  // Within the session's step for the whole call, this joins it.
+  UndoStep step(this, "LongiTrack: Segment L" + std::to_string(this->GetLesionNumber(request.Lesion)));
+
   if (followup.has_value())
   {
     if (editedSince(request.Pair + 1, request.FollowupMaskBefore))
@@ -1380,6 +1495,7 @@ std::vector<std::size_t> mitk::LongiTrack::Case::ApplySegmentation(const Segment
       this->TransferAndRecord(request, request.Pair, *baseline, provenance);
   }
 
+  step.Commit();
   this->NotifyChanged();
   return kept;
 }
@@ -1393,6 +1509,7 @@ void mitk::LongiTrack::Case::TransferAndRecord(const SegmentationRequest& reques
   auto* segmentation = this->GetSegmentation(timepoint);
   const auto number = static_cast<Label::PixelType>(this->GetLesionNumber(request.Lesion));
 
+  this->SnapshotBeforeWrite(timepoint, true);
   TransferMask(mask.Mask, mask.Bounds, *mask.Scan, segmentation, number);
 
   // A new mask is not yet reviewed, even if it equals the accepted one.
@@ -1477,6 +1594,7 @@ mitk::LongiTrack::LesionEntry mitk::LongiTrack::Case::GetExistingEntry(const Les
 
 void mitk::LongiTrack::Case::SetEntry(const LesionUID& lesion, std::size_t timepoint, const LesionEntry& entry)
 {
+  this->SnapshotBeforeWrite(timepoint, false);
   auto* label = this->FindLabel(lesion, timepoint);
 
   if (nullptr == label)
@@ -1547,8 +1665,57 @@ void mitk::LongiTrack::Case::RemoveLesionLabel(const LesionUID& lesion, std::siz
   if (nullptr == label)
     return;
 
+  // Removing a label erases its voxels.
+  this->SnapshotBeforeWrite(timepoint, true);
   this->GetSegmentation(timepoint)->RemoveLabel(label->GetValue());
   m_SegmentationNodes[timepoint]->Modified();
+}
+
+void mitk::LongiTrack::Case::SnapshotBeforeWrite(std::size_t timepoint, bool groupImage)
+{
+  if (nullptr == m_PendingUndo)
+    return;
+
+  auto& [labels, image] = m_PendingUndo->Kept[timepoint];
+  auto* segmentation = this->GetSegmentation(timepoint);
+
+  if (!labels)
+  {
+    m_PendingUndo->Snapshots.push_back(std::make_unique<SegGroupModifyUndoRedoHelper>(segmentation,
+      SegGroupModifyUndoRedoHelper::GroupIndexSetType{ LesionGroup }, false, 0, false, !groupImage, true));
+    labels = true;
+    image = groupImage;
+  }
+  else if (groupImage && !image)
+  {
+    m_PendingUndo->Snapshots.push_back(std::make_unique<SegGroupModifyUndoRedoHelper>(segmentation,
+      SegGroupModifyUndoRedoHelper::GroupIndexSetType{ LesionGroup }, false, 0, true, false, true));
+    image = true;
+  }
+}
+
+std::string mitk::LongiTrack::Case::DescribeEntry(const LesionUID& lesion, std::size_t timepoint) const
+{
+  return "L" + std::to_string(this->GetLesionNumber(lesion)) + " on " + TaskName(timepoint);
+}
+
+void mitk::LongiTrack::Case::RaiseNextLesionNumber()
+{
+  int next = 0;
+  this->GetTaskList()->GetPropertyList()->GetIntProperty(NextLesionNumberKey.c_str(), next);
+
+  int highest = 0;
+  for (const auto& segmentation : m_Segmentations)
+  {
+    for (const auto& label : segmentation->GetLabels())
+    {
+      if (HasLesionEntry(label))
+        highest = std::max(highest, static_cast<int>(label->GetValue()));
+    }
+  }
+
+  if (highest > 0 && highest >= next)
+    this->GetTaskList()->SetProperty(NextLesionNumberKey, IntProperty::New(highest + 1));
 }
 
 void mitk::LongiTrack::Case::UpdateDescription(Label* label, const LesionEntry& entry, const LesionUID& lesion, std::size_t timepoint)
@@ -1716,6 +1883,7 @@ void mitk::LongiTrack::Case::Reconcile()
       this->AdoptSegmentation(timepoint);
 
     this->ValidateRecords();
+    this->RaiseNextLesionNumber();
 
     for (const auto timepoint : replaced)
     {
@@ -1773,6 +1941,7 @@ void mitk::LongiTrack::Case::ValidateRecords() const
     known.insert(lesions.begin(), lesions.end());
 
   std::map<LesionUID, Label::PixelType> values;
+  std::map<Label::PixelType, LesionUID> lesionsByValue;
 
   for (std::size_t timepoint = 0; timepoint < m_Segmentations.size(); ++timepoint)
   {
@@ -1783,9 +1952,10 @@ void mitk::LongiTrack::Case::ValidateRecords() const
 
       const auto where = this->GetTimepointLabel(timepoint) + ", label \"" + label->GetName() + "\"";
 
+      LesionEntry entry;
       try
       {
-        ReadLesionEntry(label);
+        entry = ReadLesionEntry(label);
       }
       catch (const mitk::LongiTrack::Exception& e)
       {
@@ -1793,12 +1963,18 @@ void mitk::LongiTrack::Case::ValidateRecords() const
       }
 
       const auto lesion = label->GetTrackingUID();
-      if (0 == known.count(lesion))
-        mitkThrowException(InvalidCaseException) << where << " carries a LongiTrack record of no lesion of the case; its Tracking UID was changed.";
-
-      const auto [value, inserted] = values.emplace(lesion, label->GetValue());
-      if (!inserted && value->second != label->GetValue())
+      const auto [value, first] = values.emplace(lesion, label->GetValue());
+      if (!first && value->second != label->GetValue())
         mitkThrowException(InvalidCaseException) << "The label value of " << where << " differs from its lesion's other labels.";
+
+      const auto [owner, unowned] = lesionsByValue.emplace(label->GetValue(), lesion);
+      if (!unowned && owner->second != lesion)
+        mitkThrowException(InvalidCaseException) << where << " has the label value " << label->GetValue() << " of another lesion.";
+
+      // A lesion the case does not know, as an undo brings back, is taken
+      // over if it has the shape of a lesion: it starts with a prompt.
+      if (first && 0 == known.count(lesion) && PointState::Prompted != entry.State)
+        mitkThrowException(InvalidCaseException) << where << " carries the LongiTrack record of an unknown lesion that does not start there.";
     }
   }
 }

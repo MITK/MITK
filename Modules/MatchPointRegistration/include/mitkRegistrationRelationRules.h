@@ -70,12 +70,13 @@ namespace mitk
      * \brief Connect a source to a destination of the rule.
      *
      * Hides SourceImageRelationRule::Connect(Image*, const Image*), which neither takes
-     * registrations, segmentations and point sets nor checks candidacy.
+     * registrations, segmentations and point sets nor checks candidacy. The source is data, not
+     * its node: readers find the relations of a node on its data.
      *
      * \return The UID of the relation.
      * \throw mitk::Exception if source or destination is no candidate of the rule.
      */
-    RelationUIDType Connect(IPropertyOwner* source, const IPropertyProvider* destination) const;
+    RelationUIDType Connect(BaseData* source, const IPropertyProvider* destination) const;
 
     /** \brief Images, segmentations and point sets qualify as destination. */
     bool IsDestinationCandidate(const IPropertyProvider* owner) const override;
@@ -212,10 +213,12 @@ namespace mitk
     /**
      * \brief Connect mapped data to the registration it was mapped with.
      *
+     * The source is data, not its node: readers find the relations of a node on its data.
+     *
      * \return The UID of the relation.
      * \throw mitk::Exception if source or destination is no candidate of the rule.
      */
-    RelationUIDType Connect(IPropertyOwner* source, const IPropertyProvider* destination) const;
+    RelationUIDType Connect(BaseData* source, const IPropertyProvider* destination) const;
 
   protected:
     MappingRegistrationRelationRule() = default;

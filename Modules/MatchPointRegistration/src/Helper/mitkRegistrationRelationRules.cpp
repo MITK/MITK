@@ -130,7 +130,7 @@ mitk::RegistrationDataRelationRuleBase::RegistrationDataRelationRuleBase(const R
 }
 
 mitk::RegistrationDataRelationRuleBase::RelationUIDType mitk::RegistrationDataRelationRuleBase::Connect(
-  IPropertyOwner* source, const IPropertyProvider* destination) const
+  BaseData* source, const IPropertyProvider* destination) const
 {
   // The base Connect checks no candidacy.
   if (!this->IsSourceCandidate(source))
@@ -297,7 +297,7 @@ bool mitk::MappingRegistrationRelationRule::IsDestinationCandidate(const IProper
 }
 
 mitk::MappingRegistrationRelationRule::RelationUIDType mitk::MappingRegistrationRelationRule::Connect(
-  IPropertyOwner* source, const IPropertyProvider* destination) const
+  BaseData* source, const IPropertyProvider* destination) const
 {
   if (!this->IsSourceCandidate(source))
     mitkThrow() << "Cannot connect by rule \"" << this->GetDisplayName() << "\": the source is no " << this->GetSourceRoleName() << " candidate.";

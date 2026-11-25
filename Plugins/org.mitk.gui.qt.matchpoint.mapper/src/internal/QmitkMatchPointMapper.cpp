@@ -33,6 +33,7 @@ found in the LICENSE file.
 #include <mitkNodePredicateAnd.h>
 #include <mitkRelationDestinationResolver.h>
 #include <mitkMultiLabelPredicateHelper.h>
+#include <mitkLabelSetImage.h>
 
 // Qmitk
 #include "QmitkMatchPointMapper.h"
@@ -110,7 +111,7 @@ void QmitkMatchPointMapper::CreateQtPartControl(QWidget* parent)
 
     this->m_Controls->inputNodeSelector->SetInvalidInfo("Select input data.");
     this->m_Controls->inputNodeSelector->SetPopUpTitel("Select input data.");
-    this->m_Controls->inputNodeSelector->SetPopUpHint("Select the input data for the mapping. (Images or point sets are supported so far).");
+    this->m_Controls->inputNodeSelector->SetPopUpHint("Select the input data for the mapping. (Images, segmentations or point sets are supported so far).");
     this->m_Controls->referenceNodeSelector->SetInvalidInfo("Select the reference image.");
     this->m_Controls->referenceNodeSelector->SetPopUpTitel("Select the reference image.");
     this->m_Controls->referenceNodeSelector->SetPopUpHint("Select the reference image that specifies the target geometry the input should be mapped into.");
@@ -205,21 +206,33 @@ mitk::DataNode::Pointer QmitkMatchPointMapper::GetAutoRefNodeByReg()
     return spResult;
 }
 
+namespace
+{
+  /** The dimension of an image or a segmentation, counted as Image::GetDimension() does; 0 for other data. */
+  unsigned int GetImageBasedDimension(const mitk::BaseData* data)
+  {
+    if (const auto* image = dynamic_cast<const mitk::Image*>(data); nullptr != image)
+      return image->GetDimension();
+
+    if (const auto* segmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(data); nullptr != segmentation)
+      return segmentation->GetDimension();
+
+    return 0;
+  }
+}
+
 void QmitkMatchPointMapper::ConfigureRegNodePredicate(const mitk::DataNode* input)
 {
   mitk::NodePredicateBase::ConstPointer nodePredicate = mitk::MITKRegistrationHelper::RegNodePredicate();
 
   if (input != nullptr)
   {
-    unsigned int dimension = 0;
+    unsigned int dimension = GetImageBasedDimension(input->GetData());
 
-    auto inputImage = dynamic_cast<mitk::Image*>(input->GetData());
     auto pointset = dynamic_cast<const mitk::PointSet*>(input->GetData());
-    if (inputImage)
+    if (0 != dimension)
     {
-      dimension = inputImage->GetDimension();
-
-      if (inputImage->GetTimeSteps() > 1)
+      if (input->GetData()->GetTimeSteps() > 1)
       {
         //images has multiple time steps -> remove one dimension.
         dimension -= 1;
@@ -248,11 +261,12 @@ std::function<bool(const mitk::DataNode *)> GenerateDimCheckLambda(unsigned int 
 {
   auto dimCheck = [dim](const mitk::DataNode * node)
   {
-    auto inputImage = dynamic_cast<mitk::Image*>(node->GetData());
+    const auto* data = node->GetData();
+    const auto dimension = GetImageBasedDimension(data);
 
-    return inputImage != nullptr &&
-      (inputImage->GetDimension() == dim ||
-      (inputImage->GetDimension() == dim + 1 && inputImage->GetTimeSteps()>1));
+    return 0 != dimension &&
+      (dimension == dim ||
+      (dimension == dim + 1 && data->GetTimeSteps()>1));
   };
 
   return dimCheck;

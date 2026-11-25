@@ -104,6 +104,7 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
   MITK_TEST(ALesionWithoutProposalWaitsForAPoint);
   MITK_TEST(AnUnlockedStartIsNotPending);
   MITK_TEST(CorrectNeedsACurrentMask);
+  MITK_TEST(HintOfALesionOutsideThePair);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::LongiTrack::LesionRow RowOf(const LesionUID& lesion, std::size_t pair) const
@@ -811,6 +812,16 @@ public:
     CPPUNIT_ASSERT(mitk::LongiTrack::GetActionTimepoints(*m_Case, lesion, 0, LesionAction::Correct).empty());
     CPPUNIT_ASSERT_THROW_MESSAGE("a corrected stale mask could not be accepted", m_Case->AcceptMask(lesion, 1),
       mitk::LongiTrack::InvalidActionException);
+  }
+
+  void HintOfALesionOutsideThePair()
+  {
+    const auto waiting = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    const auto later = m_Case->Prompt(1, MakePoint(3, 1, 10));
+
+    const auto hint = mitk::LongiTrack::GetHint(*m_Case, waiting, 1);
+    CPPUNIT_ASSERT_MESSAGE(hint, std::string::npos == hint.find("starts on the follow-up"));
+    CPPUNIT_ASSERT(std::string::npos != mitk::LongiTrack::GetHint(*m_Case, later, 0).find("starts on the follow-up"));
   }
 };
 

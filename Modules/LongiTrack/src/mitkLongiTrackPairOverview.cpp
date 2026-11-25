@@ -363,8 +363,10 @@ std::string mitk::LongiTrack::GetHint(const Case& aCase, const LesionUID& lesion
 
   const auto rows = GetLesionRows(aCase, pair);
   const auto row = std::find_if(rows.begin(), rows.end(), [&](const LesionRow& candidate) { return candidate.Lesion == lesion; });
+
+  // It waits in an earlier pair, ended before, or starts later.
   if (rows.end() == row)
-    return hint;
+    return "The lesion has no point in this pair.";
 
   if (!HasVerificationWork(*row))
   {

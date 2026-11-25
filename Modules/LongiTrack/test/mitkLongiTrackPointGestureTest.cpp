@@ -93,6 +93,8 @@ class mitkLongiTrackPointGestureTestSuite : public mitk::TestFixture
   MITK_TEST(HoveringAPointKeepsTheFocusMarker);
   MITK_TEST(DraggingAnotherLesionsPointKeepsDraggingIt);
   MITK_TEST(ADragWhileTheCaseIsBusyIsRefusedOnce);
+  MITK_TEST(ShiftClickAwayFromAHoveredPointSetsThePoint);
+  MITK_TEST(ShiftDragFromAPointReachedWithShiftMovesIt);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
@@ -133,6 +135,17 @@ class mitkLongiTrackPointGestureTestSuite : public mitk::TestFixture
     this->Send(column, mitk::MousePressEvent::New(m_Renderer, position, InteractionEvent::LeftMouseButton, modifiers,
       InteractionEvent::LeftMouseButton));
     this->Send(column, mitk::MouseReleaseEvent::New(m_Renderer, position, InteractionEvent::NoButton, modifiers,
+      InteractionEvent::LeftMouseButton));
+    Pump();
+  }
+
+  void Drag(Column column, const mitk::Point2D& from, const mitk::Point2D& to, InteractionEvent::ModifierKeys modifiers)
+  {
+    this->Hover(column, from, modifiers);
+    this->Send(column, mitk::MousePressEvent::New(m_Renderer, from, InteractionEvent::LeftMouseButton, modifiers,
+      InteractionEvent::LeftMouseButton));
+    this->Send(column, mitk::MouseMoveEvent::New(m_Renderer, to, InteractionEvent::LeftMouseButton, modifiers));
+    this->Send(column, mitk::MouseReleaseEvent::New(m_Renderer, to, InteractionEvent::NoButton, modifiers,
       InteractionEvent::LeftMouseButton));
     Pump();
   }
@@ -301,6 +314,37 @@ public:
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("a refused move ends the drag, so it is reported once", 1, failures);
     CPPUNIT_ASSERT(lesions.FocusedPoint == m_Case->GetEntry(lesions.Focused, 1)->Point.value());
+  }
+
+  void ShiftClickAwayFromAHoveredPointSetsThePoint()
+  {
+    const auto lesions = this->ProposeTwoLesions(false);
+    const auto target = this->DisplayAt(lesions.FocusedPoint);
+
+    // Shift is pressed only after the pointer has left the other lesion's point.
+    this->Hover(Column::Followup, this->DisplayAt(lesions.OtherPoint));
+    this->Hover(Column::Followup, target, InteractionEvent::ShiftKey);
+    this->Click(Column::Followup, target, InteractionEvent::ShiftKey);
+
+    const auto entry = m_Case->GetEntry(lesions.Focused, 1).value();
+    CPPUNIT_ASSERT_MESSAGE("the Shift+click sets the focused lesion's point", entry.Point.has_value());
+    CPPUNIT_ASSERT(entry.Point->EuclideanDistanceTo(this->WorldAt(target)) < 1e-3);
+    CPPUNIT_ASSERT(lesions.OtherPoint == m_Case->GetEntry(lesions.Other, 1)->Point.value());
+  }
+
+  void ShiftDragFromAPointReachedWithShiftMovesIt()
+  {
+    const auto lesions = this->ProposeTwoLesions(false);
+
+    // Shift is held before the pointer reaches the other lesion's point.
+    this->Hover(Column::Followup, this->DisplayAt(lesions.Empty));
+    const auto from = this->DisplayAt(lesions.OtherPoint);
+    const auto to = Offset(from, 0.0, -10.0);
+    this->Drag(Column::Followup, from, to, InteractionEvent::ShiftKey);
+
+    CPPUNIT_ASSERT_MESSAGE("the Shift-drag moves the point it starts on",
+      m_Case->GetEntry(lesions.Other, 1)->Point.value().EuclideanDistanceTo(this->WorldAt(to)) < 1e-3);
+    CPPUNIT_ASSERT_MESSAGE("and sets no point", !m_Case->GetEntry(lesions.Focused, 1)->Point.has_value());
   }
 };
 

@@ -94,6 +94,7 @@ class mitkLongiTrackWorkerBackendTestSuite : public mitk::TestFixture
   MITK_TEST(TrackOfOneTimepointHasNoBaseline);
   MITK_TEST(CancelEndsTheCallAndKeepsTheModel);
   MITK_TEST(CancelEndsAConnectWithoutAnswer);
+  MITK_TEST(CancelEndsACloseWithoutAnswer);
   MITK_TEST(ACancelledInitializeCountsAsDone);
   MITK_TEST(ACancelledReinitializeLoadsTheScansAgain);
   MITK_TEST(AnExpiredSessionIsReplayedWithoutInitialize);
@@ -356,6 +357,21 @@ public:
 
     this->SetOption("delays", nlohmann::json::object());
     CPPUNIT_ASSERT_NO_THROW(m_Backend->Connect({}));
+  }
+
+  void CancelEndsACloseWithoutAnswer()
+  {
+    m_Backend->Connect({});
+    this->SetOption("delays", { { "shutdown", 10 } });
+
+    // Best effort: a cancelled close ends without an error.
+    auto close = std::async(std::launch::async, [this]() { m_Backend->Close(); });
+    std::this_thread::sleep_for(500ms);
+    m_Backend->Cancel();
+
+    CPPUNIT_ASSERT_MESSAGE("the close ends at once", std::future_status::ready == close.wait_for(1s));
+    CPPUNIT_ASSERT_NO_THROW(close.get());
+    this->SetOption("delays", nlohmann::json::object());
   }
 
   void ACancelledInitializeCountsAsDone()

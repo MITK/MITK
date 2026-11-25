@@ -92,6 +92,7 @@ class BackendClient:
         _save(state)
 
     def shutdown(self):
+        time.sleep(_options().get('delays', {}).get('shutdown', 0))
         state = _load()
         state['calls'].append({'name': 'close_session'})
         if self._session in state['sessions']:

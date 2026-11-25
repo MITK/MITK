@@ -137,9 +137,9 @@ def connect(host, port, private_key, cache):
 
 @_public
 def close():
-    """Ends the session on the backend, best effort."""
+    """Ends the session on the backend, best effort; a cancel ends the wait for it."""
     if _client is not None:
-        _client.shutdown()
+        _run(_client, lambda progress: _client.shutdown())
 
     return _result()
 

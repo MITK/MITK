@@ -51,15 +51,18 @@ namespace mitk::LongiTrack
 
   /** \brief The LongiTrack backend through its Python client, which runs in a mitk::PythonWorker.
    *
-   * Connect() first. The backend's model is initialized before the first
-   * call that needs it, and again after SetModelLocation() changed the
-   * location, but never after a cancel: every initialize rebuilds the
-   * backend's engine and clears what all its clients had loaded.
+   * A call except ReleaseScan() starts a worker and connects it when there
+   * is none. Connect() does so up front, replacing a running worker, so that
+   * an unreachable or incompatible backend shows before the first call. The
+   * backend's model is initialized before the first call that needs it, and
+   * again after SetModelLocation() changed the location, but never after a
+   * cancel: every initialize rebuilds the backend's engine and clears what
+   * all its clients had loaded.
    *
    * A session the backend no longer knows, after an idle expiry or a server
    * restart, is opened anew once per call, and the call's scans are uploaded
-   * and loaded again. If the worker ended, the next call starts a new one,
-   * which connects and initializes anew.
+   * and loaded again. If the worker ended, the next call except ReleaseScan()
+   * starts a new one, which connects and initializes anew.
    *
    * To keep the backend's scan cache small, it holds the scans of the latest
    * preparation only, plus those a later call loads on demand.

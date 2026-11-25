@@ -342,6 +342,9 @@ mitk::LongiTrack::TrackResult mitk::LongiTrack::WorkerBackend::Track(const fs::p
 
 void mitk::LongiTrack::WorkerBackend::ReleaseScan(const fs::path& scan)
 {
+  if (nullptr == m_Impl->Worker)
+    return;
+
   m_Impl->Call("release", { { "scan", ToUtf8(scan) } }, {}, {});
 }
 

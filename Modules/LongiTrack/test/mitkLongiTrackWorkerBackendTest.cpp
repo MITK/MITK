@@ -99,6 +99,7 @@ class mitkLongiTrackWorkerBackendTestSuite : public mitk::TestFixture
   MITK_TEST(AServerRestartIsReplayedWithInitialize);
   MITK_TEST(ErrorsMapToTheirExceptions);
   MITK_TEST(ACrashedWorkerIsReplacedByTheNextCall);
+  MITK_TEST(ReleaseAfterAnEndedWorkerStartsNone);
   MITK_TEST(AbortEndsTheWorker);
   MITK_TEST(CheckClientComparesWithThePins);
   MITK_TEST(CheckClientReportsAMissingClient);
@@ -451,6 +452,19 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::size_t(27), CountOnes(result.Followup.Mask));
     CPPUNIT_ASSERT_EQUAL(std::size_t(2), this->GetCalls("connect_tcp").size());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("a new worker initializes", std::size_t(2), this->GetCalls("initialize").size());
+  }
+
+  void ReleaseAfterAnEndedWorkerStartsNone()
+  {
+    m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {});
+    this->SetOption("crash_on", "track");
+    CPPUNIT_ASSERT_THROW(this->TrackAB(), mitk::LongiTrack::WorkerExitedException);
+
+    const auto releases = this->GetCalls("release_scan").size();
+    CPPUNIT_ASSERT_NO_THROW(m_Backend->ReleaseScan(m_ScanA));
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("no worker is started to release nothing", std::size_t(1), this->GetCalls("connect_tcp").size());
+    CPPUNIT_ASSERT_EQUAL(releases, this->GetCalls("release_scan").size());
   }
 
   void AbortEndsTheWorker()

@@ -85,6 +85,22 @@ namespace
     PointsOf(node)->ExecuteOperation(&operation);
   }
 
+  /** Whether a node of the column shows the point selected, which is how the focused lesion's point is marked. */
+  bool IsMarked(const mitk::LongiTrack::PointSetInteraction& points, Column column, const mitk::Point3D& point)
+  {
+    for (auto* node : points.GetNodes(column))
+    {
+      const auto* pointSet = PointsOf(node);
+      for (auto iter = pointSet->Begin(); iter != pointSet->End(); ++iter)
+      {
+        if (pointSet->GetSelectInfo(iter->Index()) && iter->Value().EuclideanDistanceTo(point) < 1e-6)
+          return true;
+      }
+    }
+
+    return false;
+  }
+
   std::string LabelOf(mitk::DataNode* node)
   {
     return node->GetProperty("label")->GetValueAsString();
@@ -140,7 +156,7 @@ class mitkLongiTrackPointSetInteractionTestSuite : public mitk::TestFixture
   MITK_TEST(NodesAreHiddenHelperObjects);
   MITK_TEST(PointsAreRebuiltFromTheLabels);
   MITK_TEST(EveryPointReadsItsLesionNumber);
-  MITK_TEST(TheFocusedLesionsPointIsSelected);
+  MITK_TEST(TheFocusedLesionsPointIsMarked);
   MITK_TEST(PromptModeAddsALesion);
   MITK_TEST(ClicksOutsideAModeAreReverted);
   MITK_TEST(ShiftClickSetsTheFocusedLesionsEditablePoint);
@@ -235,18 +251,18 @@ public:
     CPPUNIT_ASSERT(PointsOf(Confirmed(Column::Baseline))->IndexExists(3));
   }
 
-  void TheFocusedLesionsPointIsSelected()
+  void TheFocusedLesionsPointIsMarked()
   {
     const auto first = m_Case->Prompt(0, MakePoint(3, 4, 2));
     const auto second = m_Case->Prompt(0, MakePoint(5, 4, 2));
 
     m_Points->SetFocusedLesion(second);
-    CPPUNIT_ASSERT(PointsOf(Confirmed(Column::Baseline))->GetSelectInfo(2));
-    CPPUNIT_ASSERT(!PointsOf(Confirmed(Column::Baseline))->GetSelectInfo(1));
+    CPPUNIT_ASSERT(IsMarked(*m_Points, Column::Baseline, MakePoint(5, 4, 2)));
+    CPPUNIT_ASSERT(!IsMarked(*m_Points, Column::Baseline, MakePoint(3, 4, 2)));
 
     m_Points->SetFocusedLesion(first);
-    CPPUNIT_ASSERT(PointsOf(Confirmed(Column::Baseline))->GetSelectInfo(1));
-    CPPUNIT_ASSERT(!PointsOf(Confirmed(Column::Baseline))->GetSelectInfo(2));
+    CPPUNIT_ASSERT(IsMarked(*m_Points, Column::Baseline, MakePoint(3, 4, 2)));
+    CPPUNIT_ASSERT(!IsMarked(*m_Points, Column::Baseline, MakePoint(5, 4, 2)));
   }
 
   void PromptModeAddsALesion()

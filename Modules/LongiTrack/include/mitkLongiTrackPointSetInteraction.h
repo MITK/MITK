@@ -33,17 +33,20 @@ namespace mitk::LongiTrack
    *
    * The points are display and interaction nodes only. They are rebuilt from
    * the case's labels whenever the case changes, so they are never saved.
-   * Each column has two point sets:
+   * Each column has two point sets and a focus marker:
    * - the confirmed set (yellow, no interaction): Prompted and Accepted points,
    *   except those a current mask covers, because the mask then shows the
    *   lesion;
    * - the editable set (cyan): Proposed points, points the user set for a
    *   NoProposal entry, unlocked Prompted points, and Accepted points under
-   *   review (see Case::IsUnderReview()), which can be dragged.
+   *   review (see Case::IsUnderReview()), which can be dragged;
+   * - the focus marker (no interaction): the focused lesion's point, selected,
+   *   while one of the sets shows it.
    *
-   * A point's id is its lesion's number, and every point reads "L<n>". The
-   * focused lesion's point is selected. Points are never removed by
-   * interaction.
+   * A point's id is its lesion's number, and every point of the two sets
+   * reads "L<n>". The editable set's selection belongs to its interactor,
+   * which selects the point under the pointer and drags the selected points,
+   * so nothing else writes it. Points are never removed by interaction.
    *
    * In Prompt mode a click on the baseline adds a lesion. The mode takes the
    * exclusive interaction slot, so arming a Segmentation tool ends it, and
@@ -81,7 +84,7 @@ namespace mitk::LongiTrack
     Mode GetMode() const;
     void SetMode(Mode mode);
 
-    /** \brief The confirmed and the editable set of a column. */
+    /** \brief The confirmed set, the editable set and the focus marker of a column, in this order. */
     std::vector<DataNode*> GetNodes(Column column) const;
 
     /** \brief Rebuilds the points from the case. */
@@ -104,6 +107,7 @@ namespace mitk::LongiTrack
     {
       DataNode::Pointer Confirmed;
       DataNode::Pointer Editable;
+      DataNode::Pointer Focus;
       PointSetDataInteractor::Pointer Interactor;
       std::string EventConfig;
       unsigned long Observer = 0;

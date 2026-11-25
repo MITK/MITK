@@ -1691,7 +1691,7 @@ void QmitkLongiTrackView::RefreshDecisionPlate()
 
   // Shown exactly where the point mapper draws the point.
   float visibleDistance = 4.0f;
-  points->GetNodes(column).back()->GetFloatProperty("Pointset.2D.distance to plane", visibleDistance);
+  points->GetNodes(column)[1]->GetFloatProperty("Pointset.2D.distance to plane", visibleDistance);
   decision.VisibleDistance = visibleDistance;
 
   m_DecisionPlates->SetGhostOpacity(QmitkLongiTrackPreferences::GetPlateGhostOpacity());

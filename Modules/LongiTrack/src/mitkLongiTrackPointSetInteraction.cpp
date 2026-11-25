@@ -59,7 +59,7 @@ namespace
     return true;
   }
 
-  void SetPoints(mitk::DataNode* node, const PointMap& points, std::optional<unsigned int> selected)
+  void SetPoints(mitk::DataNode* node, const PointMap& points)
   {
     auto* pointSet = static_cast<mitk::PointSet*>(node->GetData());
 
@@ -70,17 +70,25 @@ namespace
         pointSet->InsertPoint(id, point);
     }
 
-    for (auto iter = pointSet->Begin(); iter != pointSet->End(); ++iter)
-    {
-      const bool select = selected.has_value() && iter->Index() == *selected;
-      if (pointSet->GetSelectInfo(iter->Index()) != select)
-        pointSet->SetSelectInfo(iter->Index(), select);
-    }
-
     // The 2D mapper appends a point's id to the label only when the set holds
     // several points; a single point needs the full name.
     const std::string label = 1 == points.size() ? "L" + std::to_string(points.begin()->first) : "L";
     node->SetProperty("label", mitk::StringProperty::New(label));
+  }
+
+  /** The mapper draws a selected point in the selection colour, which marks the focus. */
+  void SetFocusPoint(mitk::DataNode* node, const PointMap& point)
+  {
+    auto* pointSet = static_cast<mitk::PointSet*>(node->GetData());
+    if (SamePoints(PointsOf(pointSet), point))
+      return;
+
+    pointSet->Clear();
+    for (const auto& [id, position] : point)
+    {
+      pointSet->InsertPoint(id, position);
+      pointSet->SetSelectInfo(id, true);
+    }
   }
 
   /** Forwards every point set event of one column. */
@@ -133,6 +141,7 @@ mitk::LongiTrack::PointSetInteraction::~PointSetInteraction()
     auto* storage = m_Case->GetDataStorage();
     storage->Remove(column.Confirmed);
     storage->Remove(column.Editable);
+    storage->Remove(column.Focus);
   }
 }
 
@@ -159,6 +168,12 @@ void mitk::LongiTrack::PointSetInteraction::CreateColumn(Column column)
   auto& sets = m_Columns[IndexOf(column)];
   sets.Confirmed = makeNode("LongiTrack " + columnName + " points (confirmed)", 1.0f, 1.0f, 0.0f);
   sets.Editable = makeNode("LongiTrack " + columnName + " points (editable)", 0.0f, 1.0f, 1.0f);
+  sets.Focus = makeNode("LongiTrack " + columnName + " point (focus)", 1.0f, 0.0f, 0.0f);
+
+  // Over the sets' points; the renderer puts a node without a layer on layer 1.
+  int layer = 1;
+  sets.Editable->GetIntProperty("layer", layer);
+  sets.Focus->SetIntProperty("layer", layer + 1);
 
   auto* module = us::GetModuleContext()->GetModule();
   sets.Interactor = PointSetDataInteractor::New();
@@ -297,7 +312,7 @@ void mitk::LongiTrack::PointSetInteraction::SetMode(Mode mode)
 std::vector<mitk::DataNode*> mitk::LongiTrack::PointSetInteraction::GetNodes(Column column) const
 {
   const auto& sets = m_Columns[IndexOf(column)];
-  return { sets.Confirmed, sets.Editable };
+  return { sets.Confirmed, sets.Editable, sets.Focus };
 }
 
 void mitk::LongiTrack::PointSetInteraction::Update()
@@ -312,7 +327,7 @@ void mitk::LongiTrack::PointSetInteraction::Update()
     const auto timepoint = this->TimepointOf(column);
     PointMap confirmed;
     PointMap editable;
-    std::optional<unsigned int> focused;
+    PointMap focus;
 
     for (const auto& lesion : m_Case->GetLesions())
     {
@@ -320,19 +335,26 @@ void mitk::LongiTrack::PointSetInteraction::Update()
       if (!entry.has_value() || !entry->Point.has_value())
         continue;
 
+      PointMap* shownIn = &editable;
+      if (entry->IsConfirmed() && !m_Case->IsUnderReview(lesion, timepoint))
+      {
+        if (m_Case->IsPointCoveredByMask(lesion, timepoint))
+          continue;
+
+        shownIn = &confirmed;
+      }
+
       const auto number = m_Case->GetLesionNumber(lesion);
-      if (!entry->IsConfirmed() || m_Case->IsUnderReview(lesion, timepoint))
-        editable[number] = *entry->Point;
-      else if (!m_Case->IsPointCoveredByMask(lesion, timepoint))
-        confirmed[number] = *entry->Point;
+      (*shownIn)[number] = *entry->Point;
 
       if (m_FocusedLesion == lesion)
-        focused = number;
+        focus[number] = *entry->Point;
     }
 
     const auto& sets = m_Columns[IndexOf(column)];
-    SetPoints(sets.Confirmed, confirmed, focused);
-    SetPoints(sets.Editable, editable, focused);
+    SetPoints(sets.Confirmed, confirmed);
+    SetPoints(sets.Editable, editable);
+    SetFocusPoint(sets.Focus, focus);
   }
 
   this->ConfigureInteractors();

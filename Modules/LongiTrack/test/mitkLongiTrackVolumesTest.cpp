@@ -15,7 +15,11 @@ found in the LICENSE file.
 
 #include <mitkIOUtil.h>
 #include <mitkImageStatisticsContainer.h>
+#include <mitkImageStatisticsContainerManager.h>
 #include <mitkImageWriteAccessor.h>
+#include <mitkProperties.h>
+#include <mitkStatisticsToImageRelationRule.h>
+#include <mitkStatisticsToMaskRelationRule.h>
 #include <mitkStandaloneDataStorage.h>
 
 #include <mitkTestFixture.h>
@@ -107,6 +111,8 @@ class mitkLongiTrackVolumesTestSuite : public mitk::TestFixture
   MITK_TEST(SegmentedLesionGetsItsVolume);
   MITK_TEST(VolumeFollowsAMaskChange);
   MITK_TEST(OnlyVoxelChangesOutdateTheVolume);
+  MITK_TEST(AVoxelChangeEndsInTheNewValue);
+  MITK_TEST(FailureReasonComesFromTheResult);
   MITK_TEST(StatesWithoutComputation);
   MITK_TEST(SegmentedButEmptyIsZero);
   MITK_TEST(LabelOnlyChangesKeepTheVolume);
@@ -197,7 +203,6 @@ public:
 
     CPPUNIT_ASSERT(WaitFor(volumes, [&]() { return Kind::Value == volumes.Get(lesion, 1).State; }));
     CPPUNIT_ASSERT_DOUBLES_EQUAL(12 * VoxelMilliliters, volumes.Get(lesion, 1).Milliliters, 1e-9);
-    CPPUNIT_ASSERT(!volumes.Get(lesion, 1).Outdated);
 
     CPPUNIT_ASSERT(WaitFor(volumes, [&]() { return Kind::Value == volumes.Get(lesion, 0).State; }));
     CPPUNIT_ASSERT_DOUBLES_EQUAL(12 * VoxelMilliliters, volumes.Get(lesion, 0).Milliliters, 1e-9);
@@ -215,7 +220,7 @@ public:
     CPPUNIT_ASSERT(WaitFor(volumes, [&]()
       {
         const auto cell = volumes.Get(lesion, 1);
-        return Kind::Value == cell.State && !cell.Outdated && std::abs(cell.Milliliters - 30 * VoxelMilliliters) < 1e-9;
+        return Kind::Value == cell.State && std::abs(cell.Milliliters - 30 * VoxelMilliliters) < 1e-9;
       }));
   }
 
@@ -229,12 +234,12 @@ public:
     CPPUNIT_ASSERT(WaitFor(volumes, [&]()
       {
         const auto cell = volumes.Get(lesion, 1);
-        return Kind::Value == cell.State && !cell.Outdated;
+        return Kind::Value == cell.State;
       }));
 
     // Focusing a lesion makes its label the active one, which changes no voxel.
     mitk::LongiTrack::ActivateLesionLabels(*m_Case, other);
-    CPPUNIT_ASSERT_MESSAGE("a focus change keeps the volume current", !volumes.Get(lesion, 1).Outdated);
+    CPPUNIT_ASSERT_MESSAGE("a focus change keeps the volume", Kind::Value == volumes.Get(lesion, 1).State);
 
     auto* groupImage = m_Case->GetSegmentation(1)->GetGroupImage(0);
     {
@@ -242,7 +247,62 @@ public:
       static_cast<mitk::Label::PixelType*>(accessor.GetData())[0] = 1;
     }
     groupImage->Modified();
-    CPPUNIT_ASSERT_MESSAGE("a voxel change outdates the volume until the next computation", volumes.Get(lesion, 1).Outdated);
+    const auto cell = volumes.Get(lesion, 1);
+    CPPUNIT_ASSERT_MESSAGE("a voxel change hides the volume until the next computation", Kind::Pending == cell.State);
+    CPPUNIT_ASSERT_EQUAL(0.0, cell.Milliliters);
+  }
+
+  /** A hidden volume must come back: the change that hides it also starts its computation. */
+  void AVoxelChangeEndsInTheNewValue()
+  {
+    mitk::LongiTrack::Volumes volumes(m_Case.get());
+    const auto lesion = this->SegmentedLesion(12);
+    CPPUNIT_ASSERT(WaitFor(volumes, [&]() { return Kind::Value == volumes.Get(lesion, 1).State; }));
+
+    // As a Segmentation tool paints: the group image changes, and so does the node.
+    auto* groupImage = m_Case->GetSegmentation(1)->GetGroupImage(0);
+    {
+      mitk::ImageWriteAccessor accessor(groupImage);
+      static_cast<mitk::Label::PixelType*>(accessor.GetData())[20] = static_cast<mitk::Label::PixelType>(m_Case->GetLesionNumber(lesion));
+    }
+    groupImage->Modified();
+    m_Case->GetSegmentationNode(1)->Modified();
+    CPPUNIT_ASSERT(Kind::Pending == volumes.Get(lesion, 1).State);
+
+    CPPUNIT_ASSERT(WaitFor(volumes, [&]()
+      {
+        const auto cell = volumes.Get(lesion, 1);
+        return Kind::Value == cell.State && std::abs(cell.Milliliters - 13 * VoxelMilliliters) < 1e-9;
+      }));
+  }
+
+  /** As another generator, e.g. the Image Statistics view's, leaves a failed computation behind. */
+  void FailureReasonComesFromTheResult()
+  {
+    mitk::LongiTrack::Volumes volumes(m_Case.get());
+    const auto lesion = this->SegmentedLesion(12);
+    CPPUNIT_ASSERT(WaitFor(volumes, [&]() { return Kind::Value == volumes.Get(lesion, 1).State; }));
+
+    auto failed = mitk::ImageStatisticsContainer::New();
+    failed->SetTimeGeometry(m_Case->GetImage(1)->GetTimeGeometry()->Clone());
+    mitk::StatisticsToImageRelationRule::New()->Connect(failed, m_Case->GetImage(1));
+    mitk::StatisticsToMaskRelationRule::New()->Connect(failed, m_Case->GetSegmentation(1));
+    failed->SetProperty(mitk::STATS_HISTOGRAM_BIN_PROPERTY_NAME.c_str(), mitk::UIntProperty::New(100));
+    failed->SetProperty(mitk::STATS_IGNORE_ZERO_VOXEL_PROPERTY_NAME.c_str(), mitk::BoolProperty::New(false));
+    failed->SetProperty(mitk::STATS_GENERATION_STATUS_PROPERTY_NAME.c_str(), mitk::StringProperty::New(mitk::STATS_GENERATION_STATUS_VALUE_FAILED));
+    failed->SetProperty(mitk::STATS_GENERATION_FAILURE_REASON_PROPERTY_NAME.c_str(), mitk::StringProperty::New("test reason"));
+
+    auto node = mitk::DataNode::New();
+    node->SetData(failed);
+    node->SetBoolProperty("helper object", true);
+    m_Storage->Add(node);
+
+    // Before the event loop, so that no generator removes the result first.
+    const auto cell = volumes.Get(lesion, 1);
+    m_Storage->Remove(node);
+
+    CPPUNIT_ASSERT(Kind::Failed == cell.State);
+    CPPUNIT_ASSERT_EQUAL(std::string("test reason"), cell.Error);
   }
 
   void StatesWithoutComputation()
@@ -280,7 +340,6 @@ public:
     auto cell = volumes.Get(lesion, 1);
     CPPUNIT_ASSERT_MESSAGE("a change without voxels keeps the last volume", Kind::Value == cell.State);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(12 * VoxelMilliliters, cell.Milliliters, 1e-9);
-    CPPUNIT_ASSERT_MESSAGE("and keeps it current", !cell.Outdated);
   }
 
   void SegmentedButEmptyIsZero()

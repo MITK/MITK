@@ -308,10 +308,10 @@ plate offers the decisions again, the current one marked "as before".
 \section org_mitk_views_longitrack_Volumes Volumes and corrections
 
 The volumes come from MITK's image statistics, computed in the background for
-each timepoint's segmentation; "..." means the volume is being computed. A
-volume in italics is outdated: the lesion's mask changed since it was
-computed, and the next computation updates it. The Image Statistics view shows
-the same results, together with further statistics of the lesions.
+each timepoint's segmentation; "..." means the volume is being computed. After
+a mask changes, its volume shows "..." until the new one is computed: a volume
+of an earlier mask is never shown. The Image Statistics view shows the same
+results, together with further statistics of the lesions.
 
 <i>Correct</i> hands a lesion's mask to the Segmentation view: it opens that
 view with the timepoint's image and segmentation and selects the lesion's

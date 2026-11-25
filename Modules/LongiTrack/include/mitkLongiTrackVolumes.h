@@ -49,7 +49,9 @@ namespace mitk::LongiTrack
       {
         /** No volume: no entry, not segmented, or NotAssessable. */
         None,
-        /** Being computed. */
+        /** Being computed. A value computed before the voxels or the image last changed is never shown; the
+         *  computation that the change started replaces it. A change of a lesion's record, or of the active
+         *  label, changes no voxel and keeps the value. */
         Pending,
         /** Computing failed; see Error. */
         Failed,
@@ -58,12 +60,6 @@ namespace mitk::LongiTrack
 
       Kind State = Kind::None;
       double Milliliters = 0.0;
-
-      /** A Value computed before the lesion's voxels last changed: it stays
-       *  shown, marked as outdated, until the next computation replaces it.
-       *  A change of a lesion's record, or of the active label, changes no
-       *  voxel and leaves the value current. */
-      bool Outdated = false;
       std::string Error;
     };
 
@@ -85,13 +81,12 @@ namespace mitk::LongiTrack
     std::vector<DataNode*> GetResultNodes() const;
 
   signals:
-    /** \brief A result arrived or a computation failed. */
+    /** \brief A result arrived, a computation failed, or all computations settled. */
     void Changed();
 
   private:
     Case* m_Case;
     std::map<const DataNode*, std::unique_ptr<QmitkImageStatisticsDataGenerator>> m_Generators;
-    std::map<const DataNode*, std::string> m_Errors;
   };
 }
 

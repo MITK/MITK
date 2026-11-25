@@ -67,9 +67,6 @@ namespace mitk::LongiTrack
     /** For Volume, and 0 for Absent. */
     double Milliliters = 0.0;
 
-    /** A Volume computed before the segmentation last changed; see Volumes::Cell::Outdated. */
-    bool Outdated = false;
-
     /** For Volume: the mask waits for the user's review, so the value is provisional; see Case::IsMaskAccepted(). */
     bool Unreviewed = false;
 

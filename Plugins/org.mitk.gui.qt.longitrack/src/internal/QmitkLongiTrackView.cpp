@@ -265,9 +265,9 @@ namespace
   }
 
   /** The Next / result cell: the lesion's next step, with the hint as tooltip. Once the masks are computed, its
-   *  values, "<baseline> -> <follow-up> ml (<change>%)": "..." while computing, the failure as tooltip, in italics while
-   *  a side is outdated, and an asterisk after a side whose mask was edited by hand. While masks wait for review, the
-   *  row is not green and the hint leads the tooltip. */
+   *  values, "<baseline> -> <follow-up> ml (<change>%)": "..." while computing, the failure as tooltip, and an asterisk
+   *  after a side whose mask was edited by hand. While masks wait for review, the row is not green and the hint leads
+   *  the tooltip. */
   QTableWidgetItem* NextItem(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionRow& row, std::size_t pair,
     const mitk::LongiTrack::Volumes::Cell& baseline, const mitk::LongiTrack::Volumes::Cell& followup)
   {
@@ -313,16 +313,6 @@ namespace
         notes << QObject::tr("The %1 volume is being computed.").arg(side);
       else if (Kind::Failed == cell->State)
         notes << QObject::tr("The %1 volume failed: %2").arg(side, QString::fromStdString(cell->Error));
-      else if (Kind::Value == cell->State && cell->Outdated)
-        notes << QObject::tr("The %1 volume is outdated: the mask changed since it was computed. "
-          "It is updated with the next computation.").arg(side);
-    }
-
-    if ((Kind::Value == baseline.State && baseline.Outdated) || (Kind::Value == followup.State && followup.Outdated))
-    {
-      auto font = item->font();
-      font.setItalic(true);
-      item->setFont(font);
     }
 
     item->setToolTip(notes.join("\n"));

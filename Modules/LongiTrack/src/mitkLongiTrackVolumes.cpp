@@ -66,16 +66,11 @@ void mitk::LongiTrack::Volumes::Update()
     generator->SetImageNodes(QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType{ m_Case->GetImageNode(timepoint) });
     generator->SetROINodes(QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType{ segmentationNode });
 
-    connect(generator.get(), &QmitkDataGeneratorBase::NewDataAvailable, this, [this, segmentationNode]()
-      {
-        m_Errors.erase(segmentationNode);
-        emit Changed();
-      });
-    connect(generator.get(), &QmitkDataGeneratorBase::JobError, this, [this, segmentationNode](QString error)
-      {
-        m_Errors[segmentationNode] = error.toStdString();
-        emit Changed();
-      });
+    // The results carry their state, also those of the Image Statistics
+    // view's generator, which reach this one only as a finished generation.
+    connect(generator.get(), &QmitkDataGeneratorBase::NewDataAvailable, this, &Volumes::Changed);
+    connect(generator.get(), &QmitkDataGeneratorBase::JobError, this, &Volumes::Changed);
+    connect(generator.get(), &QmitkDataGeneratorBase::GenerationFinished, this, &Volumes::Changed);
 
     generator->SetAutoUpdate(true);
     generator->Generate();
@@ -90,7 +85,6 @@ void mitk::LongiTrack::Volumes::Update()
     }
     else
     {
-      m_Errors.erase(iter->first);
       iter = m_Generators.erase(iter);
     }
   }
@@ -118,55 +112,42 @@ mitk::LongiTrack::Volumes::Cell mitk::LongiTrack::Volumes::Get(const LesionUID& 
   if (m_Generators.end() == generator)
     return cell;
 
+  // The newest result, a computation's placeholder included, tells whether
+  // one runs or failed; it may also be the Image Statistics view's.
   const auto* imageNode = m_Case->GetImageNode(timepoint);
   const auto result = generator->second->GetLatestResult(imageNode, segmentationNode, false, false);
+  const auto* statistics = result.IsNotNull() ? dynamic_cast<const ImageStatisticsContainer*>(result->GetData()) : nullptr;
 
-  if (result.IsNull())
+  if (nullptr != statistics && statistics->IsFailed())
   {
-    cell.State = Cell::Kind::Pending;
+    const auto reason = statistics->GetFailureReason();
+    cell.State = Cell::Kind::Failed;
+    cell.Error = reason.empty() ? "Computing the volume failed." : reason;
     return cell;
   }
 
-  std::string status;
-  if (result->GetStringProperty(STATS_GENERATION_STATUS_PROPERTY_NAME.c_str(), status))
-  {
-    if (STATS_GENERATION_STATUS_VALUE_FAILED == status)
-    {
-      const auto error = m_Errors.find(segmentationNode);
-      cell.State = Cell::Kind::Failed;
-      cell.Error = m_Errors.end() != error ? error->second : "Computing the volume failed.";
-    }
-    else
-    {
-      cell.State = Cell::Kind::Pending;
-    }
-
+  cell.State = Cell::Kind::Pending;
+  if (nullptr == statistics || statistics->IsWIP())
     return cell;
-  }
-
-  const auto* statistics = dynamic_cast<const ImageStatisticsContainer*>(result->GetData());
-  if (nullptr == statistics)
-  {
-    cell.State = Cell::Kind::Pending;
-    return cell;
-  }
-
-  cell.State = Cell::Kind::Value;
 
   // Only voxels change a volume, so the lesion's group image, not the
   // segmentation, decides whether the result is outdated. The segmentation's
   // own MTime, which the statistics test, also moves with label records and
-  // with the active label, which the lesion focus sets; every volume would
-  // read outdated then, with no computation to follow. Once #999 takes the
-  // active label out of the segmentation, this can go back to the statistics'
-  // own test, at the price of outdated marks after label-only changes.
+  // with the active label, which the lesion focus sets; no volume would show
+  // then, with no computation to follow. Once #999 takes the active label out
+  // of the segmentation, this can go back to the statistics' own test.
   const auto* segmentation = m_Case->GetSegmentation(timepoint);
   const auto value = static_cast<Label::PixelType>(m_Case->GetLesionNumber(lesion));
   const auto voxelsTime = segmentation->ExistLabel(value)
     ? segmentation->GetGroupImage(segmentation->GetGroupIndexOfLabel(value))->GetMTime()
     : segmentation->GetMTime();
   const auto resultTime = statistics->GetMTime();
-  cell.Outdated = !(imageNode->GetData()->GetMTime() < resultTime && voxelsTime < resultTime);
+
+  // An outdated value is never shown: the change also started its computation.
+  if (!(imageNode->GetData()->GetMTime() < resultTime && voxelsTime < resultTime))
+    return cell;
+
+  cell.State = Cell::Kind::Value;
 
   // A label without voxels gets no statistics at all.
   const auto number = static_cast<ImageStatisticsContainer::LabelValueType>(m_Case->GetLesionNumber(lesion));

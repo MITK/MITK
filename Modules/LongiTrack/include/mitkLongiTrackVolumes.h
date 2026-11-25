@@ -63,7 +63,7 @@ namespace mitk::LongiTrack
       std::string Error;
     };
 
-    explicit Volumes(Case* aCase, QObject* parent = nullptr);
+    explicit Volumes(const Case* aCase, QObject* parent = nullptr);
     ~Volumes() override;
 
     /** \brief Absent counts as 0 ml without computation; a segmented lesion without voxels has 0 ml, too. */
@@ -85,7 +85,7 @@ namespace mitk::LongiTrack
     void Changed();
 
   private:
-    Case* m_Case;
+    const Case* m_Case;
     std::map<const DataNode*, std::unique_ptr<QmitkImageStatisticsDataGenerator>> m_Generators;
   };
 }

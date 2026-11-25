@@ -37,7 +37,7 @@ std::vector<mitk::DataNode*> mitk::LongiTrack::Volumes::GetResultNodes() const
   return nodes;
 }
 
-mitk::LongiTrack::Volumes::Volumes(Case* aCase, QObject* parent)
+mitk::LongiTrack::Volumes::Volumes(const Case* aCase, QObject* parent)
   : QObject(parent),
     m_Case(aCase)
 {

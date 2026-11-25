@@ -17,6 +17,7 @@ found in the LICENSE file.
 #include <mitkIDataStorageService.h>
 #include <mitkLog.h>
 #include <mitkMultiLabelSurfaceNetsExtractor.h>
+#include <mitkProgressTask.h>
 #include <mitkRenderingManager.h>
 #include <mitkStorageThreadDispatcherBase.h>
 
@@ -134,21 +135,27 @@ namespace
     return pins;
   }
 
-  vtkSmartPointer<vtkPolyData> Extract(mitk::MultiLabelSurfaceNetsExtractor& extractor, const Job& job)
+  Scheduler::Result Extract(mitk::MultiLabelSurfaceNetsExtractor& extractor, const Job& job)
   {
     // An exception must not escape the worker, and a result, even an empty one, lets
     // the group settle instead of being requested over and over.
     try
     {
       extractor.SetSmoothing(job.m_Stamp.m_Smoothed);
-      return extractor.Extract(job.m_Pins.m_View, job.m_LabelValues);
+      const auto [surface, numberOfTriangles] =
+        extractor.Extract(job.m_Pins.m_View, job.m_LabelValues, job.m_Stamp.m_MaxNumberOfTriangles);
+
+      if (nullptr == surface)
+        return { vtkSmartPointer<vtkPolyData>::New(), job.m_Stamp, numberOfTriangles, true };
+
+      return { surface, job.m_Stamp, numberOfTriangles, false };
     }
     catch (const std::exception& e)
     {
       MITK_ERROR << "Extracting the surface of a segmentation group failed: " << e.what();
     }
 
-    return vtkSmartPointer<vtkPolyData>::New();
+    return { vtkSmartPointer<vtkPolyData>::New(), job.m_Stamp, 0, false };
   }
 }
 
@@ -196,7 +203,11 @@ void mitk::MultiLabelSurfaceExtractionScheduler::Shared::Work(Shared* shared)
 
     lock.unlock();
 
-    const auto surface = Extract(extractor, job);
+    auto result = [&extractor, &job]()
+    {
+      ProgressTask task("Computing 3D segmentation surface");
+      return Extract(extractor, job);
+    }();
 
     lock.lock();
 
@@ -206,7 +217,7 @@ void mitk::MultiLabelSurfaceExtractionScheduler::Shared::Work(Shared* shared)
       found != shared->m_Groups.end() && found->second.m_Running.has_value() && found->second.m_Running->m_Id == job.m_Id)
     {
       found->second.m_Running.reset();
-      found->second.Store(Result{ surface, job.m_Stamp });
+      found->second.Store(std::move(result));
     }
 
     lock.unlock();
@@ -235,9 +246,9 @@ std::optional<Job> mitk::MultiLabelSurfaceExtractionScheduler::Shared::Unqueue(c
 }
 
 mitk::MultiLabelSurfaceExtractionScheduler::Stamp mitk::MultiLabelSurfaceExtractionScheduler::Stamp::Of(
-  const Image* groupImage, TimeStepType timeStep, bool smoothed)
+  const Image* groupImage, TimeStepType timeStep, bool smoothed, std::optional<vtkIdType> maxNumberOfTriangles)
 {
-  return { std::max(groupImage->GetMTime(), groupImage->GetPipelineMTime()), timeStep, smoothed };
+  return { std::max(groupImage->GetMTime(), groupImage->GetPipelineMTime()), timeStep, smoothed, maxNumberOfTriangles };
 }
 
 mitk::MultiLabelSurfaceExtractionScheduler::MultiLabelSurfaceExtractionScheduler()
@@ -266,12 +277,12 @@ mitk::MultiLabelSurfaceExtractionScheduler::~MultiLabelSurfaceExtractionSchedule
 }
 
 void mitk::MultiLabelSurfaceExtractionScheduler::Request(const Image* groupImage, TimeStepType timeStep, bool smoothed,
-  const std::vector<LabelValueType>& labelValues)
+  std::optional<vtkIdType> maxNumberOfTriangles, const std::vector<LabelValueType>& labelValues)
 {
   if (nullptr == groupImage)
     mitkThrow() << "Cannot extract the surface of a group image. Passed image is nullptr.";
 
-  const auto stamp = Stamp::Of(groupImage, timeStep, smoothed);
+  const auto stamp = Stamp::Of(groupImage, timeStep, smoothed, maxNumberOfTriangles);
 
   // Released outside the lock.
   std::optional<Job> replaced;
@@ -301,7 +312,7 @@ void mitk::MultiLabelSurfaceExtractionScheduler::Request(const Image* groupImage
   if (!HasStorageThread())
   {
     MultiLabelSurfaceNetsExtractor extractor;
-    auto surface = Extract(extractor, job);
+    auto result = Extract(extractor, job);
 
     std::lock_guard lock(m_Shared->m_Mutex);
 
@@ -310,7 +321,7 @@ void mitk::MultiLabelSurfaceExtractionScheduler::Request(const Image* groupImage
 
     // Newer than whatever may still be running.
     group.m_Running.reset();
-    group.Store(Result{ surface, stamp });
+    group.Store(std::move(result));
 
     return;
   }

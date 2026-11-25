@@ -24,9 +24,9 @@ found in the LICENSE file.
 #include <cmath>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <map>
 #include <mutex>
-#include <thread>
 
 namespace mitk::LongiTrack::Test
 {
@@ -35,7 +35,8 @@ namespace mitk::LongiTrack::Test
    * Propagate maps each point through ProposalFor, the identity by default,
    * so a point keeps its voxel index. Track returns a box of 3x3x3 voxels
    * around each point, clipped to the scan, as a patch with its bounds.
-   * Calls can be delayed; a delayed call ends early when cancelled.
+   * Calls can be delayed; a delayed call ends early when cancelled. A call
+   * can be made to fail.
    */
   class StubBackend : public Backend
   {
@@ -96,6 +97,13 @@ namespace mitk::LongiTrack::Test
       m_ProgressMessage = message;
     }
 
+    /** \brief Makes the nth call of the method, counted from 1, throw through the thrower once it is recorded. */
+    void FailCall(const std::string& method, std::size_t nth, std::function<void()> thrower)
+    {
+      std::lock_guard<std::mutex> lock(m_Mutex);
+      m_Failures[{ method, nth }] = std::move(thrower);
+    }
+
     void PrepareScans(const std::vector<fs::path>& scans, const ProgressCallback& progress) override
     {
       this->Record({ "PrepareScans", scans });
@@ -135,20 +143,6 @@ namespace mitk::LongiTrack::Test
       return result;
     }
 
-    /** \brief Gives every mask a storage, whose release is recorded. */
-    void SetStorageWithMasks(bool storage)
-    {
-      std::lock_guard<std::mutex> lock(m_Mutex);
-      m_StorageWithMasks = storage;
-    }
-
-    /** \brief The threads on which mask storages were released, in order. */
-    std::vector<std::thread::id> GetStorageReleaseThreads() const
-    {
-      std::lock_guard<std::mutex> lock(m_StorageReleases->Mutex);
-      return m_StorageReleases->Threads;
-    }
-
     void ReleaseScan(const fs::path& scan) override
     {
       this->Record({ "ReleaseScan", { scan } });
@@ -165,12 +159,26 @@ namespace mitk::LongiTrack::Test
   private:
     void Record(const Call& call)
     {
+      std::function<void()> failure;
+
       {
         std::lock_guard<std::mutex> lock(m_Mutex);
         m_Calls.push_back(call);
+
+        const auto count = static_cast<std::size_t>(std::count_if(m_Calls.begin(), m_Calls.end(),
+          [&call](const Call& recorded) { return recorded.Method == call.Method; }));
+
+        if (const auto iter = m_Failures.find({ call.Method, count }); m_Failures.end() != iter)
+        {
+          failure = std::move(iter->second);
+          m_Failures.erase(iter);
+        }
       }
 
       m_Condition.notify_all();
+
+      if (failure)
+        failure();
     }
 
     void Wait(const std::string& method, const ProgressCallback& progress)
@@ -193,12 +201,6 @@ namespace mitk::LongiTrack::Test
         mitkThrowException(CancelledException) << "Cancelled.";
       }
     }
-
-    struct StorageReleases
-    {
-      std::mutex Mutex;
-      std::vector<std::thread::id> Threads;
-    };
 
     MaskResult BoxAround(const fs::path& scan, const ScanIndex& point)
     {
@@ -225,17 +227,6 @@ namespace mitk::LongiTrack::Test
         std::fill_n(static_cast<Label::PixelType*>(accessor.GetData()), result.Voxels, Label::PixelType(1));
       }
 
-      std::lock_guard<std::mutex> lock(m_Mutex);
-      if (m_StorageWithMasks)
-      {
-        result.Storage = std::shared_ptr<void>(new int(0), [releases = m_StorageReleases](void* storage)
-          {
-            delete static_cast<int*>(storage);
-            std::lock_guard<std::mutex> releasesLock(releases->Mutex);
-            releases->Threads.push_back(std::this_thread::get_id());
-          });
-      }
-
       return result;
     }
 
@@ -243,12 +234,9 @@ namespace mitk::LongiTrack::Test
     mutable std::condition_variable m_Condition;
     std::vector<Call> m_Calls;
     std::map<std::string, std::deque<std::chrono::milliseconds>> m_Delays;
+    std::map<std::pair<std::string, std::size_t>, std::function<void()>> m_Failures;
     std::string m_ProgressMessage;
     bool m_Cancelled = false;
-    bool m_StorageWithMasks = false;
-
-    // Shared with the storages, which can outlive the stub.
-    std::shared_ptr<StorageReleases> m_StorageReleases = std::make_shared<StorageReleases>();
   };
 }
 

@@ -14,37 +14,19 @@ found in the LICENSE file.
 
 #include "mitkLongiTrackWorkerModule.h"
 
-#include <mitkGeometry3D.h>
+#include <mitkImageWriteAccessor.h>
 #include <mitkLabel.h>
 #include <mitkLog.h>
-#include <mitkProportionalTimeGeometry.h>
 #include <mitkSharedBuffer.h>
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 
 namespace
 {
-  /** A plain grid of the shape. The transfer puts the mask onto the segmentation's geometry. */
-  mitk::TimeGeometry::Pointer MakeGrid(const mitk::LongiTrack::ScanShape& shape)
-  {
-    mitk::BoundingBox::BoundsArrayType bounds;
-    bounds.Fill(0.0);
-    bounds[1] = shape[2];
-    bounds[3] = shape[1];
-    bounds[5] = shape[0];
-
-    auto geometry = mitk::Geometry3D::New();
-    geometry->SetImageGeometry(true);
-    geometry->SetBounds(bounds);
-
-    auto timeGeometry = mitk::ProportionalTimeGeometry::New();
-    timeGeometry->Initialize(geometry, 1);
-    return timeGeometry.GetPointer();
-  }
-
   std::shared_ptr<mitk::SharedBuffer> MakeMaskBuffer(const mitk::LongiTrack::ScanShape& shape)
   {
     return std::make_shared<mitk::SharedBuffer>(mitk::MakeScalarPixelType<mitk::Label::PixelType>(),
@@ -59,15 +41,55 @@ namespace
     return 0 == description.rfind(prefix, 0) ? description.substr(prefix.size()) : description;
   }
 
-  mitk::LongiTrack::MaskResult ToMaskResult(const nlohmann::json& entry, std::shared_ptr<mitk::SharedBuffer> buffer,
+  /** The box of the bounds, (z,y,x) and half-open, out of the full-grid buffer. */
+  mitk::Image::Pointer CopyBox(const mitk::SharedBuffer& buffer, const mitk::LongiTrack::ScanShape& shape,
+    const mitk::LongiTrack::ScanBounds& bounds)
+  {
+    for (unsigned int d = 0; d < 3; ++d)
+    {
+      const auto& [begin, end] = bounds[d];
+      if (begin < 0 || end > static_cast<long long>(shape[d]) || end <= begin)
+        mitkThrowException(mitk::LongiTrack::BackendRequestException) << "The LongiTrack backend returned a mask outside its scan.";
+    }
+
+    const auto& [zBegin, zEnd] = bounds[0];
+    const auto& [yBegin, yEnd] = bounds[1];
+    const auto& [xBegin, xEnd] = bounds[2];
+    unsigned int size[3] = { static_cast<unsigned int>(xEnd - xBegin), static_cast<unsigned int>(yEnd - yBegin),
+      static_cast<unsigned int>(zEnd - zBegin) };
+
+    auto box = mitk::Image::New();
+    box->Initialize(mitk::MakeScalarPixelType<mitk::Label::PixelType>(), 3, size);
+
+    mitk::ImageWriteAccessor accessor(box);
+    auto* target = static_cast<mitk::Label::PixelType*>(accessor.GetData());
+    const auto* source = static_cast<const mitk::Label::PixelType*>(buffer.GetData());
+
+    for (auto z = zBegin; z < zEnd; ++z)
+    {
+      for (auto y = yBegin; y < yEnd; ++y)
+      {
+        const auto* row = source + (static_cast<std::size_t>(z) * shape[1] + y) * shape[2] + xBegin;
+        target = std::copy(row, row + size[0], target);
+      }
+    }
+
+    return box;
+  }
+
+  /** The mask's box only: the full grid would hold the shared memory of every mask of a call until the
+   *  transfer, and make the transfer run over the whole scan. The buffer is released by the caller. */
+  mitk::LongiTrack::MaskResult ToMaskResult(const nlohmann::json& entry, const mitk::SharedBuffer& buffer,
     const mitk::LongiTrack::ScanShape& shape)
   {
     mitk::LongiTrack::MaskResult result;
-    result.Mask = buffer->AsImage(*MakeGrid(shape));
-    result.Bounds = entry.at("bounds").get<mitk::LongiTrack::ScanBounds>();
     result.Voxels = entry.at("voxels").get<unsigned long long>();
     result.Notes = entry.at("notes").get<std::string>();
-    result.Storage = std::move(buffer);
+
+    // An empty mask clears the lesion as well when it is one empty voxel.
+    result.Bounds = 0 != result.Voxels ? entry.at("bounds").get<mitk::LongiTrack::ScanBounds>()
+                                       : mitk::LongiTrack::ScanBounds{ { { 0, 1 }, { 0, 1 }, { 0, 1 } } };
+    result.Mask = CopyBox(buffer, shape, result.Bounds);
     return result;
   }
 }
@@ -310,10 +332,10 @@ mitk::LongiTrack::TrackResult mitk::LongiTrack::WorkerBackend::Track(const fs::p
     buffers, progress);
 
   TrackResult trackResult;
-  trackResult.Followup = ToMaskResult(result.at("followup"), std::move(followupBuffer), followupShape);
+  trackResult.Followup = ToMaskResult(result.at("followup"), *followupBuffer, followupShape);
 
   if (segmentBaseline)
-    trackResult.Baseline = ToMaskResult(result.at("baseline"), std::move(baselineBuffer), baselineShape);
+    trackResult.Baseline = ToMaskResult(result.at("baseline"), *baselineBuffer, baselineShape);
 
   return trackResult;
 }

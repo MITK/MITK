@@ -104,6 +104,7 @@ class mitkLongiTrackMaskTransferTestSuite : public mitk::TestFixture
   MITK_TEST(AMaskWithoutImageGeometryLandsInPlace);
   MITK_TEST(OtherLesionsStayUnchangedWhileUnlocked);
   MITK_TEST(ReplaceClearsThePreviousMask);
+  MITK_TEST(AnEmptyMaskClearsTheLesion);
   MITK_TEST(GridMismatchThrows);
   MITK_TEST(MaskOfWrongSizeThrows);
   MITK_TEST(SnapshotsCountAndHashPositions);
@@ -186,6 +187,21 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(1), VoxelAt(m_Segmentation, 11, 9, 7));
     CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(0), VoxelAt(m_Segmentation, 0, 0, 0));
+  }
+
+  void AnEmptyMaskClearsTheLesion()
+  {
+    SetVoxel(m_Segmentation, 5, 3, 2, 1);
+    SetVoxel(m_Segmentation, 11, 9, 7, 1);
+    SetVoxel(m_Segmentation, 6, 4, 1, 3);
+
+    // What the worker backend returns when the backend found no voxel: one empty voxel at the scan's start.
+    const ScanBounds bounds = { { { 0, 1 }, { 0, 1 }, { 0, 1 } } };
+    mitk::LongiTrack::TransferMask(BuildMask({ 1, 1, 1 }, { 0, 0, 0 }, { 0, 0, 0 }), bounds, *m_Scan, m_Segmentation, 1);
+
+    CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(0), VoxelAt(m_Segmentation, 5, 3, 2));
+    CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(0), VoxelAt(m_Segmentation, 11, 9, 7));
+    CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(3), VoxelAt(m_Segmentation, 6, 4, 1));
   }
 
   void OtherLesionsStayUnchangedWhileUnlocked()

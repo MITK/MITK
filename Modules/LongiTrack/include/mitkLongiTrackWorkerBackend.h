@@ -103,7 +103,8 @@ namespace mitk::LongiTrack
       const std::vector<ScanIndex>& points, const ScanShape& followupShape, std::optional<unsigned int> refinementSteps,
       const ProgressCallback& progress) override;
 
-    /** \brief Each mask covers its scan's full grid; its Storage holds the shared memory. */
+    /** \brief The worker writes each mask into shared memory of its scan's full grid; the result holds the box
+     *  of its bounds, copied out on the calling thread, which also releases the shared memory. */
     TrackResult Track(const fs::path& baseline, const ScanShape& baselineShape, const ScanIndex& baselinePoint,
       const fs::path& followup, const ScanShape& followupShape, const ScanIndex& followupPoint, bool segmentBaseline,
       bool disableTestTimeAugmentation, const ProgressCallback& progress) override;

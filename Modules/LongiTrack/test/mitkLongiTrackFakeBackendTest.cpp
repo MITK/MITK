@@ -444,17 +444,19 @@ public:
     const auto followupPoint = proposals.front().FollowupIndex.value();
     const auto result = this->Track(followupPoint);
 
-    for (const auto& [mask, scan, point] : { std::tuple(&result.Followup, m_Followup.get(), followupPoint),
-           std::tuple(&result.Baseline.value(), m_Baseline.get(), m_BaselinePoint) })
+    for (const auto& [mask, point] : { std::pair(&result.Followup, followupPoint), std::pair(&result.Baseline.value(), m_BaselinePoint) })
     {
-      const auto shape = scan->GetShape();
-      CPPUNIT_ASSERT_EQUAL(shape[2], mask->Mask->GetDimension(0));
-      CPPUNIT_ASSERT_EQUAL(shape[1], mask->Mask->GetDimension(1));
-      CPPUNIT_ASSERT_EQUAL(shape[0], mask->Mask->GetDimension(2));
+      // The mask covers exactly its bounds, (z,y,x) and half-open.
+      const auto& bounds = mask->Bounds;
+      CPPUNIT_ASSERT_EQUAL(static_cast<unsigned int>(bounds[2][1] - bounds[2][0]), mask->Mask->GetDimension(0));
+      CPPUNIT_ASSERT_EQUAL(static_cast<unsigned int>(bounds[1][1] - bounds[1][0]), mask->Mask->GetDimension(1));
+      CPPUNIT_ASSERT_EQUAL(static_cast<unsigned int>(bounds[0][1] - bounds[0][0]), mask->Mask->GetDimension(2));
       CPPUNIT_ASSERT(mask->Voxels > 0);
       CPPUNIT_ASSERT_EQUAL(static_cast<std::size_t>(mask->Voxels), CountOnes(mask->Mask));
-      CPPUNIT_ASSERT_MESSAGE("the mask lies around its point", Contains(mask->Bounds, point));
-      CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(1), VoxelAt(mask->Mask, point));
+      CPPUNIT_ASSERT_MESSAGE("the mask lies around its point", Contains(bounds, point));
+
+      const ScanIndex inBox = { point[0] - bounds[0][0], point[1] - bounds[1][0], point[2] - bounds[2][0] };
+      CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(1), VoxelAt(mask->Mask, inBox));
     }
 
     auto segmentation = mitk::MultiLabelSegmentation::New();

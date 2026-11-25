@@ -106,6 +106,8 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   MITK_TEST(CaseRefusesChangesDuringACall);
   MITK_TEST(CancelEndsTheBusyStateQuickly);
   MITK_TEST(SegmentationAppliesMasksComputedBeforeCancel);
+  MITK_TEST(SegmentKeepsMasksComputedBeforeAFailure);
+  MITK_TEST(SegmentGoesOnPastARejectedLesion);
   MITK_TEST(NodeRemovedDuringACallDiscardsTheResult);
   MITK_TEST(NodeRemovedWhileIdleClosesTheSession);
   MITK_TEST(PairSwitchReleasesScansThatLeave);
@@ -120,7 +122,6 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   MITK_TEST(WritesEveryTimepointAheadWithoutACall);
   MITK_TEST(AnAppendedTimepointIsWrittenAheadAfterTheRest);
   MITK_TEST(ACancelBeforeTheBackendEndsTheCall);
-  MITK_TEST(MaskStorageIsReleasedOnTheSessionThread);
   MITK_TEST(SegmentPassesTheScanShapes);
   MITK_TEST(SessionEndCancelsARunningRelease);
   CPPUNIT_TEST_SUITE_END();
@@ -400,6 +401,45 @@ public:
     CPPUNIT_ASSERT(!this->GetCase()->GetEntry(second, 1)->Basis.has_value());
   }
 
+  void SegmentKeepsMasksComputedBeforeAFailure()
+  {
+    const auto first = this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    const auto second = this->PromptProposeAccept(0, MakePoint(9, 8, 6));
+
+    QStringList failures;
+    int segmented = 0;
+    QObject::connect(m_Session.get(), &Session::Failed, [&failures](const QString& message) { failures << message; });
+    QObject::connect(m_Session.get(), &Session::Segmented, [&segmented]() { ++segmented; });
+
+    m_Backend->FailCall("Track", 2, []() { mitkThrowException(mitk::LongiTrack::WorkerExitedException) << "gone"; });
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    CPPUNIT_ASSERT_MESSAGE("computed before the failure", this->GetCase()->GetEntry(first, 1)->Basis.has_value());
+    CPPUNIT_ASSERT(!this->GetCase()->GetEntry(second, 1)->Basis.has_value());
+    CPPUNIT_ASSERT_EQUAL(1, segmented);
+    CPPUNIT_ASSERT_EQUAL(qsizetype(1), failures.size());
+    CPPUNIT_ASSERT_MESSAGE(failures.front().toStdString(), failures.front().contains("gone"));
+  }
+
+  void SegmentGoesOnPastARejectedLesion()
+  {
+    const auto first = this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    const auto second = this->PromptProposeAccept(0, MakePoint(9, 8, 6));
+
+    QStringList failures;
+    QObject::connect(m_Session.get(), &Session::Failed, [&failures](const QString& message) { failures << message; });
+
+    m_Backend->FailCall("Track", 1, []() { mitkThrowException(mitk::LongiTrack::BackendRequestException) << "no lesion"; });
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    CPPUNIT_ASSERT(!this->GetCase()->GetEntry(first, 1)->Basis.has_value());
+    CPPUNIT_ASSERT_MESSAGE("a rejection concerns its lesion alone", this->GetCase()->GetEntry(second, 1)->Basis.has_value());
+    CPPUNIT_ASSERT_EQUAL(qsizetype(1), failures.size());
+    CPPUNIT_ASSERT_MESSAGE(failures.front().toStdString(), failures.front().contains("L1: no lesion"));
+  }
+
   void NodeRemovedDuringACallDiscardsTheResult()
   {
     const auto lesion = this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
@@ -623,25 +663,6 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(prepared, m_Backend->GetCalls("PrepareScans").size());
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Backend->GetCalls("Propagate").size());
-  }
-
-  void MaskStorageIsReleasedOnTheSessionThread()
-  {
-    m_Backend->SetStorageWithMasks(true);
-    this->PromptProposeAccept(0, MakePoint(4, 5, 3));
-    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
-    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
-
-    // The release is queued behind the call's end.
-    QElapsedTimer timer;
-    timer.start();
-    while (m_Backend->GetStorageReleaseThreads().size() < 2 && timer.elapsed() < 10000)
-      QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-
-    const auto threads = m_Backend->GetStorageReleaseThreads();
-    CPPUNIT_ASSERT_EQUAL(std::size_t(2), threads.size());
-    for (const auto& thread : threads)
-      CPPUNIT_ASSERT_MESSAGE("not on the UI thread", thread != std::this_thread::get_id());
   }
 
   void SegmentPassesTheScanShapes()

@@ -75,21 +75,17 @@ namespace mitk::LongiTrack
   /** \brief A lesion mask on one scan. */
   struct MaskResult
   {
-    /** Voxels of mitk::Label::PixelType, 1 inside, covering the scan's full grid or exactly Bounds.
+    /** Voxels of mitk::Label::PixelType, 1 inside, covering exactly Bounds.
      *  Its geometry is not meaningful; TransferMask() assigns it. */
     Image::Pointer Mask;
 
+    /** Without lesion voxels, the scan's first voxel, which the mask holds empty. */
     ScanBounds Bounds;
 
     /** 0 means the backend found no lesion voxel. */
     unsigned long long Voxels = 0;
 
     std::string Notes;
-
-    /** What holds the mask's memory besides the image, if anything.
-     *  Releasing it can take as long as the transfer, so the session destroys
-     *  it on its own thread, after the image is gone. */
-    std::shared_ptr<void> Storage;
   };
 
   /** \brief The masks of one lesion in one pair. */

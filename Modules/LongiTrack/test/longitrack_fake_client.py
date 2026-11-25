@@ -159,6 +159,9 @@ class BackendClient:
         self._work('track', progress, 'Segmenting...')
 
         def box(point):
+            if _options().get('empty_masks'):
+                return {'mask': None, 'bounds': None, 'voxels': 0, 'volume_ml': 0.0}
+
             bounds = [[int(round(c)) - 1, int(round(c)) + 2] for c in point]
             return {'mask': np.ones((3, 3, 3), dtype=np.uint8), 'bounds': bounds, 'voxels': 27, 'volume_ml': 0.027}
 

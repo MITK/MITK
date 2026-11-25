@@ -89,7 +89,8 @@ class mitkLongiTrackWorkerBackendTestSuite : public mitk::TestFixture
   MITK_TEST(PreparingReleasesTheOtherScans);
   MITK_TEST(ACallLoadsReleasedScansAgain);
   MITK_TEST(ProgressIsForwarded);
-  MITK_TEST(TrackWritesFullSizeMasks);
+  MITK_TEST(TrackCropsMasksToTheirBounds);
+  MITK_TEST(AnEmptyMaskIsOneEmptyVoxel);
   MITK_TEST(TrackOfOneTimepointHasNoBaseline);
   MITK_TEST(CancelEndsTheCallAndKeepsTheModel);
   MITK_TEST(CancelEndsAConnectWithoutAnswer);
@@ -268,29 +269,45 @@ public:
     CPPUNIT_ASSERT_EQUAL(10, this->GetCalls("propagate").back().at("refinement_steps").get<int>());
   }
 
-  void TrackWritesFullSizeMasks()
+  void TrackCropsMasksToTheirBounds()
   {
     const auto result = this->TrackAB();
 
     for (const auto* mask : { &result.Followup, &result.Baseline.value() })
     {
-      CPPUNIT_ASSERT(nullptr != mask->Storage);
-      CPPUNIT_ASSERT_EQUAL(14u, mask->Mask->GetDimension(0));
-      CPPUNIT_ASSERT_EQUAL(12u, mask->Mask->GetDimension(1));
-      CPPUNIT_ASSERT_EQUAL(10u, mask->Mask->GetDimension(2));
+      CPPUNIT_ASSERT_EQUAL(3u, mask->Mask->GetDimension(0));
+      CPPUNIT_ASSERT_EQUAL(3u, mask->Mask->GetDimension(1));
+      CPPUNIT_ASSERT_EQUAL(3u, mask->Mask->GetDimension(2));
       CPPUNIT_ASSERT_EQUAL(27ull, mask->Voxels);
       CPPUNIT_ASSERT_EQUAL(std::size_t(27), CountOnes(mask->Mask));
       CPPUNIT_ASSERT_EQUAL(std::string("A fake mask."), mask->Notes);
     }
 
     // The fake's box spans one voxel around the point, in (z,y,x).
-    const mitk::LongiTrack::ScanBounds expected = { { { 4, 7 }, { 4, 7 }, { 5, 8 } } };
-    CPPUNIT_ASSERT(expected == result.Followup.Bounds);
-    CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(1), VoxelAt(result.Followup.Mask, 6, 5, 5));
-    CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(0), VoxelAt(result.Followup.Mask, 6, 5, 3));
-    CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(1), VoxelAt(result.Baseline->Mask, 6, 5, 3));
+    const mitk::LongiTrack::ScanBounds followup = { { { 4, 7 }, { 4, 7 }, { 5, 8 } } };
+    const mitk::LongiTrack::ScanBounds baseline = { { { 3, 6 }, { 4, 7 }, { 5, 8 } } };
+    CPPUNIT_ASSERT(followup == result.Followup.Bounds);
+    CPPUNIT_ASSERT(baseline == result.Baseline->Bounds);
 
     CPPUNIT_ASSERT(this->GetCalls("track").back().at("disable_tta").get<bool>());
+  }
+
+  void AnEmptyMaskIsOneEmptyVoxel()
+  {
+    this->SetOption("empty_masks", true);
+    const auto result = this->TrackAB();
+
+    for (const auto* mask : { &result.Followup, &result.Baseline.value() })
+    {
+      CPPUNIT_ASSERT_EQUAL(0ull, mask->Voxels);
+      CPPUNIT_ASSERT_EQUAL(1u, mask->Mask->GetDimension(0));
+      CPPUNIT_ASSERT_EQUAL(1u, mask->Mask->GetDimension(1));
+      CPPUNIT_ASSERT_EQUAL(1u, mask->Mask->GetDimension(2));
+      CPPUNIT_ASSERT_EQUAL(mitk::Label::PixelType(0), VoxelAt(mask->Mask, 0, 0, 0));
+
+      const mitk::LongiTrack::ScanBounds first = { { { 0, 1 }, { 0, 1 }, { 0, 1 } } };
+      CPPUNIT_ASSERT(first == mask->Bounds);
+    }
   }
 
   void TrackOfOneTimepointHasNoBaseline()

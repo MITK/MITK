@@ -289,7 +289,10 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
       };
 
       std::vector<Computed> computed;
+      std::vector<std::pair<LesionUID, std::string>> rejected;
+      std::string failure;
 
+      // The masks computed so far stay valid however the loop ends.
       try
       {
         for (std::size_t i = 0; i < requests.size(); ++i)
@@ -299,44 +302,55 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
           const auto baseline = cache->Get(scans[i].Baseline, progress);
           this->ThrowIfCancelled();
 
-          if (!request.FollowupPoint.has_value())
+          std::shared_ptr<const ScanFile> followup;
+          if (request.FollowupPoint.has_value())
+          {
+            followup = cache->Get(scans[i].Followup, progress);
+            this->ThrowIfCancelled();
+            cache->Prepare(*backend, { { scans[i].Baseline.Node, baseline.get() }, { scans[i].Followup.Node, followup.get() } }, progress);
+          }
+          else
           {
             cache->Prepare(*backend, { { scans[i].Baseline.Node, baseline.get() } }, progress);
-
-            // The backend's engine segments a single timepoint by pairing the
-            // scan with itself (TrackingEngine.segment_baseline); its protocol
-            // reaches that computation only through track.
-            const auto point = baseline->WorldToIndex(request.BaselinePoint);
-            this->ThrowIfCancelled();
-            auto result = backend->Track(baseline->GetPath(), baseline->GetShape(), point, baseline->GetPath(), baseline->GetShape(), point,
-              false, !testTimeAugmentation, progress);
-
-            computed.push_back({ request, std::move(result), baseline, nullptr });
-            continue;
           }
 
-          const auto followup = cache->Get(scans[i].Followup, progress);
-          this->ThrowIfCancelled();
-          cache->Prepare(*backend, { { scans[i].Baseline.Node, baseline.get() }, { scans[i].Followup.Node, followup.get() } }, progress);
           this->ThrowIfCancelled();
 
-          auto result = backend->Track(baseline->GetPath(), baseline->GetShape(), baseline->WorldToIndex(request.BaselinePoint),
-            followup->GetPath(), followup->GetShape(), followup->WorldToIndex(*request.FollowupPoint), request.SegmentBaseline,
-            !testTimeAugmentation, progress);
+          // The backend's engine segments a single timepoint by pairing the
+          // scan with itself (TrackingEngine.segment_baseline); its protocol
+          // reaches that computation only through track.
+          const auto& second = nullptr != followup ? *followup : *baseline;
+          const auto secondPoint = request.FollowupPoint.value_or(request.BaselinePoint);
 
-          computed.push_back({ request, std::move(result), baseline, followup });
+          try
+          {
+            auto result = backend->Track(baseline->GetPath(), baseline->GetShape(), baseline->WorldToIndex(request.BaselinePoint),
+              second.GetPath(), second.GetShape(), second.WorldToIndex(secondPoint), nullptr != followup && request.SegmentBaseline,
+              !testTimeAugmentation, progress);
+
+            computed.push_back({ request, std::move(result), baseline, followup });
+          }
+          catch (const BackendRequestException& e)
+          {
+            // A rejection concerns this lesion alone, as a point Propagate cannot place.
+            rejected.emplace_back(request.Lesion, e.GetDescription());
+          }
         }
       }
       catch (const CancelledException&)
       {
-        // The masks computed so far are still valid.
+      }
+      catch (const std::exception& e)
+      {
+        // Any other failure is the connection's or the client's; going on would repeat it.
+        failure = ToMessage(e);
       }
 
-      return [this, computed = std::move(computed), provenance]() mutable
+      return [this, computed = std::move(computed), rejected = std::move(rejected), failure, provenance]()
         {
           std::ostringstream errors;
 
-          for (auto& item : computed)
+          for (const auto& item : computed)
           {
             std::optional<TimepointMask> followup;
             std::optional<TimepointMask> baseline;
@@ -361,37 +375,29 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
                   << ": the mask was edited during the call and was kept. Segment again to overwrite it.";
               }
             }
-            catch (const Exception& e)
+            catch (const std::exception& e)
             {
-              errors << "\n" << e.GetDescription();
+              // Nothing may stop the other masks and the signals.
+              errors << "\n" << ToMessage(e);
             }
           }
 
-          // Whoever drops the last reference to a mask's memory pays its
-          // release, about as long as the transfer. The images go here, so
-          // that the storages are the last references and go on the
-          // session thread.
-          std::vector<std::shared_ptr<void>> storages;
-          for (auto& item : computed)
+          for (const auto& [lesion, message] : rejected)
           {
-            for (auto* mask : { &item.Result.Followup, item.Result.Baseline.has_value() ? &*item.Result.Baseline : nullptr })
-            {
-              if (nullptr == mask)
-                continue;
-
-              mask->Mask = nullptr;
-              if (nullptr != mask->Storage)
-                storages.push_back(std::move(mask->Storage));
-            }
+            // The lesion may have been removed from outside meanwhile.
+            const auto lesions = m_Case->GetLesions();
+            if (std::find(lesions.begin(), lesions.end(), lesion) != lesions.end())
+              errors << "\nL" << m_Case->GetLesionNumber(lesion) << ": " << message;
+            else
+              errors << "\n" << message;
           }
-
-          if (!storages.empty())
-            this->Post([storages = std::move(storages)]() mutable { storages.clear(); });
 
           emit Segmented();
 
-          if (!errors.str().empty())
-            emit Failed(QString::fromStdString("Not every mask could be transferred:" + errors.str()));
+          if (!failure.empty())
+            emit Failed(QString::fromStdString("Segmentation stopped: " + failure + errors.str()));
+          else if (!errors.str().empty())
+            emit Failed(QString::fromStdString("Not every lesion could be segmented:" + errors.str()));
         };
     });
 }

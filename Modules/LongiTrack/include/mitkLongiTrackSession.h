@@ -87,8 +87,10 @@ namespace mitk::LongiTrack
 
     /** \brief Segments the requests one after another.
      *
-     * Confirming overwrites of manual edits is up to the caller. After a
-     * cancel, the masks computed so far are applied.
+     * Confirming overwrites of manual edits is up to the caller. A request
+     * the backend rejects is skipped, and the others go on. After a cancel or
+     * any other failure, the masks computed so far are applied; Failed()
+     * reports the rejections and the failure.
      */
     void Segment(const std::vector<SegmentationRequest>& requests);
 

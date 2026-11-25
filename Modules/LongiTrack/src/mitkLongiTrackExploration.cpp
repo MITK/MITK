@@ -64,11 +64,13 @@ namespace
 
     switch (entry->State)
     {
+      // A decision made near an earlier point that changed since waits for
+      // verification, also behind a start that is still unlocked.
       case PointState::Absent:
-        return Plain(Kind::Absent);
+        return entry->PointStale ? Open(OpenWork::Stale) : Plain(Kind::Absent);
 
       case PointState::NotAssessable:
-        return Plain(Kind::NotAssessable);
+        return entry->PointStale ? Open(OpenWork::Stale) : Plain(Kind::NotAssessable);
 
       case PointState::NoProposal:
         return Open(OpenWork::NoProposal);

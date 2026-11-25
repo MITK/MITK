@@ -114,6 +114,7 @@ class mitkLongiTrackExplorationTestSuite : public mitk::TestFixture
   MITK_TEST(OpenWorkIsNamed);
   MITK_TEST(ComputingAndFailedAreTransient);
   MITK_TEST(OpenCellsAreCountedPerTimepoint);
+  MITK_TEST(ADecisionUnderReviewIsOpen);
   MITK_TEST(ChartSeriesFollowTheCells);
   MITK_TEST(ChartSeriesInPercentSinceFirst);
   MITK_TEST(DatesOnlyWhenEveryImageHasOne);
@@ -315,6 +316,29 @@ public:
     const auto rows = mitk::LongiTrack::GetExplorationRows(*m_Case, ComputedVolume);
     const auto counts = mitk::LongiTrack::GetOpenCounts(rows, m_Case->GetNumberOfTimepoints());
     CPPUNIT_ASSERT(std::vector<unsigned int>({ 1, 1, 2, 2 }) == counts);
+  }
+
+  void ADecisionUnderReviewIsOpen()
+  {
+    const auto absent = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    const auto notAssessable = m_Case->Prompt(0, MakePoint(6, 3, 3));
+    m_Case->ApplyPropagation(0, { { absent, std::nullopt }, { notAssessable, std::nullopt } });
+    m_Case->MarkAbsent(absent, 1);
+    m_Case->MarkNotAssessable(notAssessable, 1);
+
+    for (const auto& lesion : { absent, notAssessable })
+    {
+      m_Case->Unlock(lesion, 0);
+      CheckOpen(this->RowOf(lesion).Cells[1], OpenWork::Stale, "an ending behind an unlocked start is open");
+
+      m_Case->MovePoint(lesion, 0, MakePoint(m_Case->GetEntry(lesion, 0)->Point.value()[0], 4, 3));
+      m_Case->Accept(lesion, 0);
+      CPPUNIT_ASSERT(m_Case->IsUnderReview(lesion, 1));
+      CheckOpen(this->RowOf(lesion).Cells[1], OpenWork::Stale, "an ending under review is open");
+    }
+
+    const auto rows = mitk::LongiTrack::GetExplorationRows(*m_Case, ComputedVolume);
+    CPPUNIT_ASSERT_EQUAL(2u, mitk::LongiTrack::GetOpenCounts(rows, m_Case->GetNumberOfTimepoints())[1]);
   }
 
   void ChartSeriesFollowTheCells()

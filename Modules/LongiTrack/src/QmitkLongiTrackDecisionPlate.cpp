@@ -289,7 +289,8 @@ void QmitkLongiTrackDecisionPlate::UpdatePlacement()
     {
       const bool onSlice = anchor->PlaneDistance < m_VisibleDistance;
 
-      if (onSlice && area.contains(anchor->Position.toPoint()))
+      // A point under the furniture is still in view; only the plate keeps clear of it.
+      if (onSlice && m_RenderWindow->rect().contains(anchor->Position.toPoint()))
       {
         // During a point drag the plate stays on its side while that fits, rather than hop across the point.
         const bool preferLeft = m_DragOnLeft.value_or(false);

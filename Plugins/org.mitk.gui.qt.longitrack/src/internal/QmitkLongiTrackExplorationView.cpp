@@ -554,7 +554,7 @@ void QmitkLongiTrackExplorationView::OnPlotClicked(const QPointF& position)
     this->Focus(nearest->Lesion);
 }
 
-void QmitkLongiTrackExplorationView::Focus(const mitk::LongiTrack::LesionUID& lesion)
+void QmitkLongiTrackExplorationView::Focus(mitk::LongiTrack::LesionUID lesion)
 {
   this->ShowExplorationDisplay();
   m_ActiveCase->SetFocusedLesion(lesion);

@@ -52,6 +52,7 @@ found in the LICENSE file.
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QShortcut>
@@ -2012,13 +2013,16 @@ void QmitkLongiTrackView::RefreshSaveState()
 
 bool QmitkLongiTrackView::ChooseWorkingDirectory()
 {
-  auto* aCase = m_ActiveCase->GetCase();
-  if (nullptr == aCase)
+  // The dialog can close the case.
+  const QPointer<mitk::LongiTrack::Session> session = m_ActiveCase->GetSession();
+  if (session.isNull())
     return false;
 
   const auto directory = QFileDialog::getExistingDirectory(m_Parent, tr("Choose a new or empty folder for the case"));
-  if (directory.isEmpty())
+  if (directory.isEmpty() || session.isNull())
     return false;
+
+  auto* aCase = session->GetCase();
 
   QString error;
 
@@ -2284,12 +2288,15 @@ void QmitkLongiTrackView::OnPairSelected(int index)
 
 void QmitkLongiTrackView::OnPromptModeToggled(bool checked)
 {
-  auto* points = m_ActiveCase->GetPointSets();
-  if (m_Refreshing || nullptr == points)
+  const QPointer<mitk::LongiTrack::PointSetInteraction> points = m_ActiveCase->GetPointSets();
+  if (m_Refreshing || points.isNull())
     return;
 
   if (checked)
     this->ShowTrackingDisplay();
+
+  if (points.isNull())
+    return;
 
   this->Run([&]() { points->SetMode(checked ? mitk::LongiTrack::PointSetInteraction::Mode::Prompt : mitk::LongiTrack::PointSetInteraction::Mode::None); });
 }
@@ -2307,8 +2314,8 @@ void QmitkLongiTrackView::OnPropagate()
 
 void QmitkLongiTrackView::OnSegmentAccepted()
 {
-  auto* session = m_ActiveCase->GetSession();
-  if (nullptr == session)
+  const QPointer<mitk::LongiTrack::Session> session = m_ActiveCase->GetSession();
+  if (session.isNull())
     return;
 
   this->LeavePromptMode();
@@ -2327,7 +2334,7 @@ void QmitkLongiTrackView::OnSegmentAccepted()
       tr("The masks of %1 were edited by hand. Overwrite them?").arg(edited.join(", ")),
       QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::No);
 
-    if (QMessageBox::Cancel == answer)
+    if (QMessageBox::Cancel == answer || session.isNull())
       return;
 
     if (QMessageBox::No == answer)
@@ -2352,8 +2359,9 @@ void QmitkLongiTrackView::OnLesionSelected()
   const auto row = selected.front().row();
   if (row >= 0 && row < static_cast<int>(m_Rows.size()))
   {
+    const auto lesion = m_Rows[row].Lesion;
     this->ShowTrackingDisplay();
-    m_ActiveCase->SetFocusedLesion(m_Rows[row].Lesion);
+    m_ActiveCase->SetFocusedLesion(lesion);
   }
 }
 
@@ -2384,12 +2392,14 @@ void QmitkLongiTrackView::OnFocusStep(int delta, bool openWorkOnly)
 
 void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_t> chosenTimepoint)
 {
-  auto* aCase = m_ActiveCase->GetCase();
-  auto* session = m_ActiveCase->GetSession();
+  // The menu and the questions below can close the case. The session owns the case, so aCase lives while the
+  // session does.
+  const QPointer<mitk::LongiTrack::Session> session = m_ActiveCase->GetSession();
   const auto focused = m_ActiveCase->GetFocusedLesion();
-  if (nullptr == aCase || !focused.has_value())
+  if (session.isNull() || !focused.has_value())
     return;
 
+  auto* aCase = session->GetCase();
   const auto lesion = *focused;
   const auto pair = m_ActiveCase->GetPair();
 
@@ -2420,7 +2430,7 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
     }
 
     const auto* chosen = menu.exec(QCursor::pos());
-    if (nullptr == chosen)
+    if (nullptr == chosen || session.isNull())
       return;
 
     timepoint = static_cast<std::size_t>(chosen->data().toULongLong());
@@ -2451,6 +2461,9 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
           .arg(this->LesionName(lesion)).arg(later)))
         return;
 
+      if (session.isNull())
+        return;
+
       if (LesionAction::Absent == action)
         done = this->Run([&]() { aCase->MarkAbsent(lesion, timepoint); });
       else
@@ -2467,7 +2480,8 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
       break;
 
     case LesionAction::Repropagate:
-      if (this->Confirm(tr("Propagate %1 again? Its decision on the follow-up is replaced by the new proposal.").arg(this->LesionName(lesion))))
+      if (this->Confirm(tr("Propagate %1 again? Its decision on the follow-up is replaced by the new proposal.").arg(this->LesionName(lesion)))
+          && !session.isNull())
       {
         this->LeavePromptMode();
         this->Run([&]() { session->Repropagate(lesion); });
@@ -2481,7 +2495,7 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
         ? tr("%1 has a mask edited by hand. Segment it again and overwrite its masks of this pair?")
         : tr("Segment %1 again? This replaces its masks of this pair.");
 
-      if (this->Confirm(question.arg(this->LesionName(lesion))))
+      if (this->Confirm(question.arg(this->LesionName(lesion))) && !session.isNull())
       {
         this->LeavePromptMode();
         if (this->Run([&]() { session->Segment({ request }); }))
@@ -2504,7 +2518,7 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
       break;
 
     case LesionAction::Delete:
-      if (this->Confirm(tr("Delete %1 on all timepoints?").arg(this->LesionName(lesion))))
+      if (this->Confirm(tr("Delete %1 on all timepoints?").arg(this->LesionName(lesion))) && !session.isNull())
         this->Run([&]() { aCase->DeleteLesion(lesion); });
       break;
   }
@@ -2523,8 +2537,15 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
 
 void QmitkLongiTrackView::Correct(const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint)
 {
-  auto* aCase = m_ActiveCase->GetCase();
+  const QPointer<mitk::LongiTrack::Session> session = m_ActiveCase->GetSession();
+  if (session.isNull())
+    return;
+
   this->ShowTrackingDisplay();
+  if (session.isNull())
+    return;
+
+  auto* aCase = session->GetCase();
   m_ActiveCase->SetFocusedLesion(lesion);
   m_Correction = Correction{ lesion, timepoint };
 
@@ -2532,6 +2553,8 @@ void QmitkLongiTrackView::Correct(const mitk::LongiTrack::LesionUID& lesion, std
 
   // The Segmentation view listens on these channels only once it exists.
   this->GetSite()->GetPage()->ShowView(SegmentationViewId);
+  if (session.isNull())
+    return;
 
   auto* selectionService = mitk::CoreServices::GetNodeSelectionService();
   selectionService->SendSelection("org.mitk.views.segmentation/referenceNode", { aCase->GetImageNode(timepoint) });

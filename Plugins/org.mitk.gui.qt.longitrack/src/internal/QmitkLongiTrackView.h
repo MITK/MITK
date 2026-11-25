@@ -72,7 +72,11 @@ public:
   /** \brief Offers to save the active case, and keeps the application open on Cancel. */
   bool PreShutdown(berry::IWorkbench* workbench, bool forced) override;
 
-  /** \brief Opens the tracking display, or brings it to the front, if a case is active. */
+  /** \brief Opens the tracking display, or brings it to the front, if a case is active.
+   *
+   *  Opening it can run queued calls, among them the close of the case, which destroys the session, the case and the
+   *  point sets, and a refresh, which rebuilds the lesion rows. Callers hold what they use afterwards in a QPointer or
+   *  by value. */
   void ShowTrackingDisplay();
 
 private:
@@ -206,6 +210,7 @@ private:
   template <class TAction>
   bool Run(TAction action);
 
+  /** \brief Asks a yes/no question in a modal box. The case can close while it is open; see ShowTrackingDisplay(). */
   bool Confirm(const QString& question);
   QString LesionName(const mitk::LongiTrack::LesionUID& lesion) const;
 

@@ -56,7 +56,9 @@ public:
   void PartVisible(const berry::IWorkbenchPartReference::Pointer& partRef) override;
   void PartHidden(const berry::IWorkbenchPartReference::Pointer& partRef) override;
 
-  /** \brief Opens the exploration display, or brings it to the front, if a case is active. */
+  /** \brief Opens the exploration display, or brings it to the front, if a case is active.
+   *
+   *  Opening it can run queued calls, among them a refresh, which rebuilds the rows and the plotted points. */
   void ShowExplorationDisplay();
 
 private:
@@ -74,7 +76,9 @@ private:
   void RefreshChart();
   void OnRowSelected();
   void OnPlotClicked(const QPointF& position);
-  void Focus(const mitk::LongiTrack::LesionUID& lesion);
+  /** \brief By value: callers pass a lesion out of the rows or the plotted points, which ShowExplorationDisplay() can
+   *  rebuild. */
+  void Focus(mitk::LongiTrack::LesionUID lesion);
   void RefreshDisplayOverlay();
 
   QmitkLongiTrackActiveCase* m_ActiveCase;

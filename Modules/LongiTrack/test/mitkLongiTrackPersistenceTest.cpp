@@ -11,6 +11,7 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <mitkLongiTrackCase.h>
+#include <mitkLongiTrackDisplay.h>
 #include <mitkLongiTrackExceptions.h>
 #include <mitkLongiTrackScanFile.h>
 
@@ -161,6 +162,8 @@ class mitkLongiTrackPersistenceTestSuite : public mitk::TestFixture
   MITK_TEST(AppendAndReorderReachTheCaseFile);
   MITK_TEST(EveryChangeIsUnsavedUntilSaved);
   MITK_TEST(SavingLeavesTheSegmentationsAlone);
+  MITK_TEST(FocusingALesionKeepsTheCaseSaved);
+  MITK_TEST(ABoundingBoxUpdateLeavesTheCaseSaved);
   MITK_TEST(OpeningLeavesNothingUnsaved);
   MITK_TEST(ACaseFileOpensOnlyOnce);
   MITK_TEST(OwnNodesLeaveThePickedImagesOut);
@@ -444,6 +447,37 @@ public:
         groupImage->Modified();
       });
     expectUnsaved("AppendTimepoint", [&]() { m_Case->AppendTimepoint(AddImage(m_Storage, "TP D", 30.0)); });
+  }
+
+  void FocusingALesionKeepsTheCaseSaved()
+  {
+    // Two lesions, so that the focus changes the active label.
+    const auto first = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    const auto second = m_Case->Prompt(0, MakePoint(6, 5, 3));
+    m_Case->SetWorkingDirectory(this->CaseFolder());
+    CPPUNIT_ASSERT(!m_Case->HasUnsavedChanges());
+
+    mitk::LongiTrack::ActivateLesionLabels(*m_Case, first);
+    mitk::LongiTrack::ActivateLesionLabels(*m_Case, second);
+    CPPUNIT_ASSERT_MESSAGE("the active label is not saved", !m_Case->HasUnsavedChanges());
+  }
+
+  void ABoundingBoxUpdateLeavesTheCaseSaved()
+  {
+    m_Case->Prompt(0, MakePoint(3, 3, 3));
+    m_Case->SetWorkingDirectory(this->CaseFolder());
+
+    // A loaded segmentation's time geometry lags its step geometry until
+    // something updates the bounding box.
+    mitk::StandaloneDataStorage::Pointer storage;
+    const auto reopened = this->Reopen(storage);
+    CPPUNIT_ASSERT(!reopened->HasUnsavedChanges());
+
+    // What the 2D mapper does before it renders.
+    for (std::size_t timepoint = 0; timepoint < reopened->GetNumberOfTimepoints(); ++timepoint)
+      reopened->GetSegmentation(timepoint)->UpdateOutputInformation();
+
+    CPPUNIT_ASSERT_MESSAGE("the bounding box is not saved", !reopened->HasUnsavedChanges());
   }
 
   void SavingLeavesTheSegmentationsAlone()

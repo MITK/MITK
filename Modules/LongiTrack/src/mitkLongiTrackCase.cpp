@@ -686,21 +686,43 @@ bool mitk::LongiTrack::Case::HasUnsavedChanges() const
   return false;
 }
 
-itk::ModifiedTimeType mitk::LongiTrack::Case::GetModificationStamp(std::size_t timepoint) const
+mitk::LongiTrack::Case::ModificationStamp mitk::LongiTrack::Case::GetModificationStamp(std::size_t timepoint) const
 {
+  // Not the segmentation's own time, nor its time geometry's: they also move
+  // for what the file does not hold, such as the active label, or the
+  // bounding box that rendering brings up to date after a load. The step
+  // geometries hold the saved origin, spacing and direction.
+  const auto stepTime = [](const BaseData* data)
+    {
+      itk::ModifiedTimeType time = 0;
+      const auto* timeGeometry = data->GetTimeGeometry();
+      for (TimeStepType step = 0; step < timeGeometry->CountTimeSteps(); ++step)
+        time = std::max(time, timeGeometry->GetGeometryForTimeStep(step)->GetMTime());
+
+      return time;
+    };
+
+  const auto* segmentation = this->GetSegmentation(timepoint);
+  ModificationStamp stamp;
+  stamp.Time = stepTime(segmentation);
+
+  for (MultiLabelSegmentation::GroupIndexType group = 0; group < segmentation->GetNumberOfGroups(); ++group)
+  {
+    const auto* groupImage = segmentation->GetGroupImage(group);
+    stamp.Time = std::max({ stamp.Time, groupImage->itk::Object::GetMTime(), stepTime(groupImage) });
+    stamp.Groups.emplace_back(segmentation->GetGroupName(group), segmentation->GetLabelValuesByGroup(group));
+  }
+
   // Not Label::GetMTime(): PropertyList::GetMTime() catches the label up with
   // a property changed without it, such as the centre of mass, by modifying
   // the label, which modifies the segmentation and makes the case handle a
   // change. The label's own time and its properties' times give the same
   // stamp without writing.
-  const auto* segmentation = this->GetSegmentation(timepoint);
-  itk::ModifiedTimeType stamp = segmentation->GetMTime();
-
   for (const auto& label : segmentation->GetLabels())
   {
-    stamp = std::max(stamp, label->itk::Object::GetMTime());
+    stamp.Time = std::max(stamp.Time, label->itk::Object::GetMTime());
     for (const auto& [key, property] : *label->GetMap())
-      stamp = std::max(stamp, property->GetMTime());
+      stamp.Time = std::max(stamp.Time, property->GetMTime());
   }
 
   return stamp;

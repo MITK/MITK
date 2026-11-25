@@ -494,7 +494,19 @@ namespace mitk::LongiTrack
     void EnsurePair(std::size_t pair) const;
     void AddTimepoint(DataNode* imageNode);
     void UpdateTaskIndices();
-    itk::ModifiedTimeType GetModificationStamp(std::size_t timepoint) const;
+
+    /** What a timepoint's result file holds, in a form that tells whether it changed since. */
+    struct ModificationStamp
+    {
+      itk::ModifiedTimeType Time = 0;
+
+      /** Each group's name and label values. */
+      std::vector<std::pair<std::string, MultiLabelSegmentation::LabelValueVectorType>> Groups;
+
+      bool operator==(const ModificationStamp&) const = default;
+    };
+
+    ModificationStamp GetModificationStamp(std::size_t timepoint) const;
     void MarkSaved();
 
     void Observe();
@@ -582,7 +594,7 @@ namespace mitk::LongiTrack
     std::vector<std::set<LesionUID>> m_KnownEntries;
 
     /** Each timepoint's segmentation node and modification stamp when the case was last saved or opened, in chain order. */
-    std::vector<std::pair<const DataNode*, itk::ModifiedTimeType>> m_SavedState;
+    std::vector<std::pair<const DataNode*, ModificationStamp>> m_SavedState;
 
     struct ScanCacheEntry
     {

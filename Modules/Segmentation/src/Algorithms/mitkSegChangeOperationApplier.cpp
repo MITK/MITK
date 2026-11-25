@@ -163,13 +163,17 @@ mitk::SegGroupModifyUndoRedoHelper::~SegGroupModifyUndoRedoHelper()
   delete m_UndoOperation;
 };
 
-void mitk::SegGroupModifyUndoRedoHelper::RegisterUndoRedoOperationEvent(const std::string& description)
+void mitk::SegGroupModifyUndoRedoHelper::RegisterUndoRedoOperationEvent(const std::string& description, bool joinPreviousStep)
 {
   if (nullptr == m_UndoOperation)
     mitkThrow() << "Invalid usage of SegGroupModifyUndoRedoHelper. You can only call RegisterUndoRedoOperationEvent once.";
 
-  UndoStackItem::IncCurrGroupEventId();
-  UndoStackItem::IncCurrObjectEventId();
+  // The undo stack undoes all operations of an event ID in one step.
+  if (!joinPreviousStep)
+  {
+    UndoStackItem::IncCurrGroupEventId();
+    UndoStackItem::IncCurrObjectEventId();
+  }
 
   auto redoOperation =
     SegGroupModifyOperation::CreatFromSegmentation(m_Segmentation, m_RelevantGroupIDs, m_CoverAllTimeSteps, m_TimeStep,

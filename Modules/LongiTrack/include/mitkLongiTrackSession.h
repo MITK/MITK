@@ -41,8 +41,8 @@ namespace mitk::LongiTrack
    * that would change the case throws mitk::LongiTrack::CaseBusyException,
    * including a pair switch. Navigation stays possible. If a node of the case
    * leaves the data storage, or the case becomes invalid, during a call, the
-   * call's result is discarded on return and the session closes; without a
-   * call it closes at once.
+   * call is cancelled, its result is discarded and the session closes when it
+   * returns; without a call it closes at once.
    *
    * All methods are called on the UI thread.
    */

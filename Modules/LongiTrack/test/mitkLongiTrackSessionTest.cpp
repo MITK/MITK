@@ -109,6 +109,7 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   MITK_TEST(SegmentKeepsMasksComputedBeforeAFailure);
   MITK_TEST(SegmentGoesOnPastARejectedLesion);
   MITK_TEST(NodeRemovedDuringACallDiscardsTheResult);
+  MITK_TEST(NodeRemovedDuringACallEndsTheCallQuickly);
   MITK_TEST(NodeRemovedWhileIdleClosesTheSession);
   MITK_TEST(PairSwitchReleasesScansThatLeave);
   MITK_TEST(ProgressIsForwarded);
@@ -456,6 +457,24 @@ public:
     CPPUNIT_ASSERT(closedReason.contains("removed"));
     CPPUNIT_ASSERT_MESSAGE("the result was discarded", !this->GetCase()->GetEntry(lesion, 1).has_value());
     CPPUNIT_ASSERT_THROW(m_Session->Propagate(), mitk::LongiTrack::Exception);
+  }
+
+  void NodeRemovedDuringACallEndsTheCallQuickly()
+  {
+    const auto lesion = this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+
+    m_Backend->AddDelay("Propagate", 30000ms);
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(m_Backend->WaitForCall("Propagate"));
+
+    QElapsedTimer timer;
+    timer.start();
+    m_Storage->Remove(this->GetCase()->GetSegmentationNode(2));
+
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get(), 5000));
+    CPPUNIT_ASSERT_MESSAGE("the busy state ends within 1 s of the removal", timer.elapsed() < 1000);
+    CPPUNIT_ASSERT(m_Session->IsClosed());
+    CPPUNIT_ASSERT(!this->GetCase()->GetEntry(lesion, 1).has_value());
   }
 
   void NodeRemovedWhileIdleClosesTheSession()

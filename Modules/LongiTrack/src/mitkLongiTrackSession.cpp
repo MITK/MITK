@@ -587,9 +587,16 @@ void mitk::LongiTrack::Session::CloseOrDiscard(const QString& reason)
     return;
 
   if (m_Busy)
+  {
+    // Nothing of the call's result will be applied, so it need not finish.
     m_DiscardReason = reason;
+    this->Cancel();
+    m_ScanCache->Stop();
+  }
   else
+  {
     this->Close(reason);
+  }
 }
 
 mitk::LongiTrack::ProgressCallback mitk::LongiTrack::Session::MakeProgressCallback()

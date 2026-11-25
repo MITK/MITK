@@ -79,8 +79,8 @@ The case opens in the LongiTrack tracking display, an MxN display of its own.
 It shows one pair of timepoints: the pair's baseline in the left column and its
 follow-up in the right column. Each column has a large primary window over
 two smaller ones. By default the primary window is axial, the lower ones
-sagittal and coronal; see 
-ef org_mitk_views_longitrack_Settings for the
+sagittal and coronal; see
+\ref org_mitk_views_longitrack_Settings for the
 choice of planes and 3D windows. A 3D window shows its timepoint's image as a
 volume rendering only if that is switched on there. An image without transfer
 function gets the one the Volume Visualization view would start it with;
@@ -88,16 +88,20 @@ change it there.
 
 - The crosshair is linked within a column only, because each column shows
   another timepoint.
-- Zoom is shared by all four 2D windows: zooming one zooms the other window
-  of its column and both windows of the other timepoint. They then show the
-  same height in millimetres, so the smaller lower windows show a lesion
-  smaller than the primary ones. The 3D windows share their zoom, too.
+- Zoom is shared by all 2D windows of both columns: zooming one zooms the
+  other 2D windows of its column and those of the other timepoint. They then
+  show the same height in millimetres, so the smaller lower windows show a
+  lesion smaller than the primary ones. The 3D windows share their zoom, too.
+- Window and level are linked across the 2D windows of both timepoints:
+  changing them in one 2D window by dragging changes all 2D windows of both
+  columns by the same amount. A window that had another window and level
+  keeps that difference.
 - Panning is each window's own.
 - The layout is locked, so it cannot be changed by accident. Its preferences
   are on the <i>LongiTrack > Tracking Display</i> page.
 - Selecting a lesion in the table puts each column's crosshair on that
   lesion's point on its timepoint and centres the column's 2D windows on
-  it. The four 2D windows are zoomed so that the lesion's masks on both
+  it. The 2D windows are zoomed so that the lesion's masks on both
   timepoints fit with about 3 cm around them: at least 8 cm across, at most
   the whole image. Both columns show the same height in millimetres, so a
   change in size stays visible. The 3D orientation is kept. Placing a point
@@ -411,8 +415,11 @@ points, which LongiTrack removed with it: propagate the lesion again.
 
 \section org_mitk_views_longitrack_Shortcuts Keyboard shortcuts
 
-The shortcuts work while the LongiTrack view is open. Where an action means
-the same as in the Segmentation Task List view, it uses the same keys.
+The Ctrl shortcuts and Escape work while the LongiTrack view is shown, not
+while it is in a background tab, for example after Correct has brought the
+Segmentation view to the front. The plate keys work while the plate shows
+them and the display or the LongiTrack view has the focus. Where an action
+means the same as in the Segmentation Task List view, it uses the same keys.
 
 <table>
 <tr><th>Action</th><th>Keys</th></tr>
@@ -422,6 +429,7 @@ the same as in the Segmentation Task List view, it uses the same keys.
 <tr><td>Next / previous lesion</td><td>Ctrl+Alt+N / Ctrl+Alt+P</td></tr>
 <tr><td>Next / previous lesion with work left</td><td>Ctrl+Shift+N / Ctrl+Shift+P</td></tr>
 <tr><td>Leave Prompt mode</td><td>Escape</td></tr>
+<tr><td>Save case</td><td>Ctrl+Alt+S</td></tr>
 <tr><td>Set the selected lesion's point</td><td>Shift+click</td></tr>
 <tr><td>Accept / Absent / Not assessable / New proposal on the plate</td><td>A / Q / X / W, while they show on the plate</td></tr>
 <tr><td>Accept / Correct / Re-segment a mask on the plate</td><td>A / E / W, while they show on the plate</td></tr>
@@ -501,7 +509,8 @@ becomes a timepoint of a new case, or is appended:
 - <i>MITK default (as loaded)</i>: the window the image came with.
 - <i>Custom</i>: a width and level of your own.
 
-Opening a saved case keeps the windows it was saved with.
+Opening a saved case does not apply this window: its images show the window
+they load with.
 
 Under <i>Decision plate</i>, <i>Ghost opacity (Shift held, point dragged)</i>
 sets how far the plate in the display fades while Shift is held or the point
@@ -546,7 +555,6 @@ every request to the backend takes about 2 s longer.
 - New lesions cannot be prompted on the last timepoint.
 - Selecting a lesion counts as a change of the case, because it makes the
   lesion's label the active label of each segmentation.
-- Window and level are shared only within a column.
 - Jumps of other views, such as "go to label" in the Segmentation view or the
   Image Navigator, move every window of the tracking display to the same
   point, although its columns show different timepoints.

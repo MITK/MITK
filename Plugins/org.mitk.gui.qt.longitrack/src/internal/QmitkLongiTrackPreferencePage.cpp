@@ -116,7 +116,7 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
     static_cast<int>(QmitkLongiTrackPreferences::InitialWindow::CTSoftTissueLesion));
   m_InitialWindow->addItem(tr("Custom"), static_cast<int>(QmitkLongiTrackPreferences::InitialWindow::Custom));
   m_InitialWindow->setToolTip(tr("The window an image gets when it becomes a timepoint of a new case or is appended. "
-    "Opening a saved case keeps its windows."));
+    "Opening a saved case does not apply it."));
   connect(m_InitialWindow, qOverload<int>(&QComboBox::currentIndexChanged), this, &QmitkLongiTrackPreferencePage::OnInitialWindowSelected);
   m_WindowForm->addRow(tr("Window"), m_InitialWindow);
 

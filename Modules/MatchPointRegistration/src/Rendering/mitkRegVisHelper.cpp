@@ -39,6 +39,7 @@ found in the LICENSE file.
 
 #include <cmath>
 #include <sstream>
+#include <typeinfo>
 
 namespace
 {
@@ -89,6 +90,45 @@ namespace
     }
 
     return true;
+  }
+
+  /**
+   * DataNode::SetProperty() keeps a stored property of another type, which a node of an old scene
+   * can have. Replacing only then keeps the modification time of unchanged properties.
+   */
+  void SetRegVisProperty(mitk::DataNode* regNode, const char* key, mitk::BaseProperty* property)
+  {
+    const auto* stored = regNode->GetPropertyList()->GetProperty(key);
+
+    if (nullptr != stored)
+    {
+      const auto& storedProperty = *stored;
+      const auto& newProperty = *property;
+
+      if (typeid(storedProperty) != typeid(newProperty))
+      {
+        regNode->ReplaceProperty(key, property);
+        return;
+      }
+    }
+
+    regNode->SetProperty(key, property);
+  }
+
+  mitk::Geometry3D::Pointer CreateGridGeometry(const mitk::Point3D& origin, const mitk::Vector3D& size, const mitk::Vector3D& spacing)
+  {
+    auto grid = mitk::Geometry3D::New();
+    mitk::Geometry3D::BoundsArrayType bounds = grid->GetBounds();
+    bounds[0] = 0;
+    bounds[1] = size[0] / spacing[0];
+    bounds[2] = 0;
+    bounds[3] = size[1] / spacing[1];
+    bounds[4] = 0;
+    bounds[5] = size[2] / spacing[2];
+    grid->SetBounds(bounds);
+    grid->SetSpacing(spacing);
+    grid->SetOrigin(origin);
+    return grid;
   }
 }
 
@@ -318,44 +358,47 @@ namespace mitk
       mitkThrowException(InvalidRegVisSettingsException) << message.str();
     }
 
-    regNode->SetBoolProperty(mitk::nodeProp_RegVisGrid, RegVisStyle::Grid == *settings.m_Style);
-    regNode->SetBoolProperty(mitk::nodeProp_RegVisGlyph, RegVisStyle::Glyph == *settings.m_Style);
-    regNode->SetBoolProperty(mitk::nodeProp_RegVisPoints, false);
-    regNode->SetProperty(mitk::nodeProp_RegVisDirection,
+    const auto& fov = settings.m_FieldOfView;
+    const auto grid = CreateGridGeometry(fov.m_Origin, fov.m_Size, fov.m_Spacing);
+
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisGrid, mitk::BoolProperty::New(RegVisStyle::Grid == *settings.m_Style));
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisGlyph, mitk::BoolProperty::New(RegVisStyle::Glyph == *settings.m_Style));
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisPoints, mitk::BoolProperty::New(false));
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisDirection,
       mitk::RegVisDirectionProperty::New(MappingDirection::Direct == settings.m_Direction ? 0 : 1));
-    regNode->SetIntProperty(mitk::nodeProp_RegVisGridFrequence, settings.m_GridFrequency);
-    regNode->SetBoolProperty(mitk::nodeProp_RegVisGridShowStart, settings.m_ShowStartGrid);
-    regNode->SetProperty(mitk::nodeProp_RegVisGridStartColor, mitk::ColorProperty::New(settings.m_StartGridColor));
-    regNode->SetProperty(mitk::nodeProp_RegVisColorStyle,
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisGridFrequence, mitk::IntProperty::New(settings.m_GridFrequency));
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisGridShowStart, mitk::BoolProperty::New(settings.m_ShowStartGrid));
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisGridStartColor, mitk::ColorProperty::New(settings.m_StartGridColor));
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisColorStyle,
       mitk::RegVisColorStyleProperty::New(RegVisColorStyle::Uniform == settings.m_ColorStyle ? 0 : 1));
-    regNode->SetProperty(mitk::nodeProp_RegVisColorUni, mitk::ColorProperty::New(settings.m_UniformColor));
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisColorUni, mitk::ColorProperty::New(settings.m_UniformColor));
 
     for (std::size_t band = 0; band < settings.m_MagnitudeColors.size(); ++band)
     {
-      regNode->SetProperty(MagnitudeColorKeys[band], mitk::ColorProperty::New(settings.m_MagnitudeColors[band].m_Color));
+      SetRegVisProperty(regNode, MagnitudeColorKeys[band], mitk::ColorProperty::New(settings.m_MagnitudeColors[band].m_Color));
 
       if (nullptr != MagnitudeKeys[band])
-        regNode->SetProperty(MagnitudeKeys[band], mitk::DoubleProperty::New(settings.m_MagnitudeColors[band].m_Magnitude));
+        SetRegVisProperty(regNode, MagnitudeKeys[band], mitk::DoubleProperty::New(settings.m_MagnitudeColors[band].m_Magnitude));
     }
 
-    regNode->SetBoolProperty(mitk::nodeProp_RegVisColorInterpolate, settings.m_InterpolateColors);
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisColorInterpolate, mitk::BoolProperty::New(settings.m_InterpolateColors));
 
-    const auto& fov = settings.m_FieldOfView;
-    regNode->SetProperty(mitk::nodeProp_RegVisFOVOrigin, mitk::Point3dProperty::New(fov.m_Origin));
-    regNode->SetProperty(mitk::nodeProp_RegVisFOVSize, mitk::Vector3DProperty::New(fov.m_Size));
-    regNode->SetProperty(mitk::nodeProp_RegVisFOVSpacing, mitk::Vector3DProperty::New(fov.m_Spacing));
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisFOVOrigin, mitk::Point3dProperty::New(fov.m_Origin));
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisFOVSize, mitk::Vector3DProperty::New(fov.m_Size));
+    SetRegVisProperty(regNode, mitk::nodeProp_RegVisFOVSpacing, mitk::Vector3DProperty::New(fov.m_Spacing));
 
     for (unsigned int row = 0; row < 3; ++row)
     {
       mitk::Vector3D axis;
       axis.SetVnlVector(fov.m_Orientation.GetVnlMatrix().get_row(row).as_ref());
-      regNode->SetProperty(OrientationKeys[row], mitk::Vector3DProperty::New(axis));
+      SetRegVisProperty(regNode, OrientationKeys[row], mitk::Vector3DProperty::New(axis));
     }
 
-    mitk::Geometry3D::Pointer grid;
-    unsigned int gridFrequency = 0;
-    GetGridGeometryFromNode(regNode, grid, gridFrequency);
-    registration->SetGeometry(grid);
+    // A new geometry modifies the registration, and its mappers and evaluations then map again.
+    const auto* current = registration->GetGeometry();
+
+    if (nullptr == current || !mitk::Equal(*grid, *current, mitk::eps, false))
+      registration->SetGeometry(grid);
   }
 
   void GetGridGeometryFromNode(const mitk::DataNode* regNode, mitk::Geometry3D::Pointer& gridDesc, unsigned int& gridFrequ)
@@ -401,17 +444,7 @@ namespace mitk
       mitkThrow() << "Cannot configure node correctly. Node property "<<mitk::nodeProp_RegVisFOVOrigin<<" is not correctly defined.";
     }
 
-    gridDesc = mitk::Geometry3D::New();
-    mitk::Geometry3D::BoundsArrayType bounds = gridDesc->GetBounds();
-    bounds[0] = 0;
-    bounds[1] = size[0]/spacing[0];
-    bounds[2] = 0;
-    bounds[3] = size[1]/spacing[1];
-    bounds[4] = 0;
-    bounds[5] = size[2]/spacing[2];
-    gridDesc->SetBounds(bounds);
-    gridDesc->SetSpacing(spacing);
-    gridDesc->SetOrigin(origin);
+    gridDesc = CreateGridGeometry(origin, size, spacing);
 
     gridFrequ = internalFrequ;
   }

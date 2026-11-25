@@ -23,6 +23,7 @@ found in the LICENSE file.
 #include <mitkRegVisDirectionProperty.h>
 #include <mitkRegVisHelper.h>
 #include <mitkRegVisPropertyTags.h>
+#include <mitkStringProperty.h>
 
 #include <algorithm>
 
@@ -45,6 +46,9 @@ class mitkRegVisHelperTestSuite : public mitk::TestFixture
   MITK_TEST(SetRegVisSettings_RefusesAndLeavesNodeUnchanged);
   MITK_TEST(SetRegVisSettings_SetsGridAsRegistrationGeometry);
   MITK_TEST(SetRegVisSettings_ThrowsWithoutRegistration);
+  MITK_TEST(SetRegVisSettings_ReplacesMistypedGridProperty);
+  MITK_TEST(SetRegVisSettings_ReplacesMistypedColorProperty);
+  MITK_TEST(SetRegVisSettings_ModifiesRegistrationOnlyForGridChange);
   MITK_TEST(CheckRegVisSettings_AcceptsDefaults);
   MITK_TEST(CheckRegVisSettings_AcceptsFlatAndFineFields);
   MITK_TEST(CheckRegVisSettings_RefusesEachRule);
@@ -479,6 +483,58 @@ public:
 
     CPPUNIT_ASSERT_THROW(mitk::SetRegVisSettings(node, settings), mitk::Exception);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("A refused setting changes nothing", 3, mitk::GetRegVisSettings(node).m_GridFrequency);
+  }
+
+  void SetRegVisSettings_ReplacesMistypedGridProperty()
+  {
+    auto node = CreateRegistrationNode();
+    auto settings = mitk::GetRegVisSettings(node);
+    settings.m_GridFrequency = 7;
+    node->ReplaceProperty(mitk::nodeProp_RegVisGridFrequence, mitk::DoubleProperty::New(3.0));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: a mistyped property leaves the node uninitialized", !mitk::HasRegVisProperties(node));
+
+    CPPUNIT_ASSERT_NO_THROW(mitk::SetRegVisSettings(node, settings));
+    CPPUNIT_ASSERT(mitk::HasRegVisProperties(node));
+    CPPUNIT_ASSERT_EQUAL(7, mitk::GetRegVisSettings(node).m_GridFrequency);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The registration has the grid as its geometry", 1u, CountRegistrationTimeSteps(node));
+  }
+
+  void SetRegVisSettings_ReplacesMistypedColorProperty()
+  {
+    auto node = CreateRegistrationNode();
+    auto settings = mitk::GetRegVisSettings(node);
+    settings.m_UniformColor = MakeColor(0.4f, 0.5f, 0.6f);
+    node->ReplaceProperty(mitk::nodeProp_RegVisColorUni, mitk::StringProperty::New("green"));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: a mistyped property leaves the node uninitialized", !mitk::HasRegVisProperties(node));
+
+    CPPUNIT_ASSERT_NO_THROW(mitk::SetRegVisSettings(node, settings));
+    CPPUNIT_ASSERT(mitk::HasRegVisProperties(node));
+    CPPUNIT_ASSERT(settings.m_UniformColor == mitk::GetRegVisSettings(node).m_UniformColor);
+  }
+
+  void SetRegVisSettings_ModifiesRegistrationOnlyForGridChange()
+  {
+    auto node = CreateRegistrationNode();
+    auto settings = mitk::GetRegVisSettings(node);
+    mitk::SetRegVisSettings(node, settings);
+    const auto configured = node->GetData()->GetMTime();
+    itk::TimeStamp drawn;
+    drawn.Modified();
+
+    // The registration mappers and evaluations map again whenever the registration is modified.
+    settings.m_UniformColor = MakeColor(0.4f, 0.5f, 0.6f);
+    mitk::SetRegVisSettings(node, settings);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A colour change leaves the registration unmodified", configured, node->GetData()->GetMTime());
+    CPPUNIT_ASSERT_MESSAGE("A colour change leaves the grid properties unmodified", !mitk::GridIsOutdated(node, drawn));
+
+    settings.m_FieldOfView.m_Spacing[0] *= 2.0;
+    mitk::SetRegVisSettings(node, settings);
+    CPPUNIT_ASSERT_MESSAGE("A grid change modifies the registration", configured < node->GetData()->GetMTime());
+
+    mitk::Geometry3D::Pointer grid;
+    unsigned int frequency = 0;
+    mitk::GetGridGeometryFromNode(node, grid, frequency);
+    CPPUNIT_ASSERT(mitk::Equal(*grid, *node->GetData()->GetGeometry(), mitk::eps, true));
   }
 
   void CheckRegVisSettings_AcceptsDefaults()

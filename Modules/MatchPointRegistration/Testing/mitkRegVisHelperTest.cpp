@@ -32,10 +32,12 @@ class mitkRegVisHelperTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(mitkRegVisHelperTestSuite);
   MITK_TEST(InitializeRegVisProperties_Defaults);
   MITK_TEST(InitializeRegVisProperties_KeepsExistingValues);
+  MITK_TEST(InitializeRegVisProperties_ThrowsWithoutNode);
   MITK_TEST(DeriveRegVisFieldOfView_CoversReference);
   MITK_TEST(DeriveRegVisFieldOfView_CapsGridCells);
   MITK_TEST(DeriveRegVisFieldOfView_CoversBoundsNotAtZero);
   MITK_TEST(DeriveRegVisFieldOfView_SinglePointHasPositiveSize);
+  MITK_TEST(DeriveRegVisFieldOfView_ThrowsWithoutGeometry);
   MITK_TEST(HasRegVisProperties_OnlyAfterInitialization);
   MITK_TEST(HasRegVisProperties_FalseWithoutPointStyle);
   MITK_TEST(HasRegVisProperties_FalseWithoutGlyphStyle);
@@ -199,6 +201,11 @@ public:
     CPPUNIT_ASSERT(node->GetBoolProperty(mitk::nodeProp_RegVisGlyph, glyph) && glyph);
   }
 
+  void InitializeRegVisProperties_ThrowsWithoutNode()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::InitializeRegVisProperties(nullptr), mitk::Exception);
+  }
+
   void DeriveRegVisFieldOfView_CoversReference()
   {
     mitk::Vector3D cells;
@@ -284,6 +291,15 @@ public:
     auto settings = mitk::GetRegVisSettings(CreateInitializedNode());
     settings.m_FieldOfView = fov;
     CPPUNIT_ASSERT(mitk::CheckRegVisSettings(settings).empty());
+  }
+
+  void DeriveRegVisFieldOfView_ThrowsWithoutGeometry()
+  {
+    auto registration = mitk::GenerateIdentityRegistration3D();
+    const auto* geometry = registration->GetUpdatedGeometry();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: data without a time step has no geometry", nullptr == geometry);
+
+    CPPUNIT_ASSERT_THROW(mitk::DeriveRegVisFieldOfView(geometry), mitk::Exception);
   }
 
   void HasRegVisProperties_OnlyAfterInitialization()

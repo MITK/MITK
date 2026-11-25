@@ -64,6 +64,7 @@ struct MITKMATCHPOINTREGISTRATION_EXPORT RegVisFieldOfView
  * spacing and identity orientation.
  *
  * \param[in] regNode The data node of the registration.
+ * \throw mitk::Exception if regNode is null.
  */
 void MITKMATCHPOINTREGISTRATION_EXPORT InitializeRegVisProperties(mitk::DataNode* regNode);
 
@@ -80,6 +81,8 @@ void MITKMATCHPOINTREGISTRATION_EXPORT InitializeRegVisProperties(mitk::DataNode
  *
  * \param[in] reference The geometry to cover.
  * \return The field of view.
+ * \throw mitk::Exception if reference is null, as the geometry of data without a time step is,
+ *        like a registration whose visualization was never set.
  */
 RegVisFieldOfView MITKMATCHPOINTREGISTRATION_EXPORT DeriveRegVisFieldOfView(const mitk::BaseGeometry* reference);
 

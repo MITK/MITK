@@ -2849,7 +2849,16 @@ namespace
       if (nullptr == data)
         throw RestException(ErrorResponse::NoData(NameInError(request.m_FieldOfViewReference, fovNode, server), path));
 
-      settings.m_FieldOfView = mitk::DeriveRegVisFieldOfView(data->GetUpdatedGeometry());
+      const auto* geometry = data->GetUpdatedGeometry();
+
+      if (nullptr == geometry)
+      {
+        ThrowUnsupportedData("The node \"" + fovNode->GetName() + "\" holds a " + data->GetNameOfClass() + " without "
+          "geometry, which gives no fov; give fov as data with a geometry, or as origin_mm, size_mm and spacing_mm.",
+          "unsupported_type", path);
+      }
+
+      settings.m_FieldOfView = mitk::DeriveRegVisFieldOfView(geometry);
     }
 
     auto errors = nlohmann::json::array();
@@ -3875,10 +3884,10 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "Path parameter: the uid of a registration node. Body, all optional: {visible, style, direction, grid_frequency "
     "(at least 1), show_start_grid, start_grid_color, color_style, uniform_color, magnitude_colors (all four bands, "
     "the first at magnitude_mm 0, the others strictly ascending), interpolate_colors, fov: {reference: uid of data "
-    "whose geometry gives origin, size and spacing, the spacing coarsened to at most 20 grid cells per axis} or "
-    "{origin_mm, size_mm, spacing_mm}}. The first PATCH initializes the settings with the defaults of the view: grid, "
-    "inverse, grid_frequency 3, magnitude colours with bands at 0, 1, 5 and 15 mm, and fov from the moving data for "
-    "direct, the target data for inverse, unless the PATCH gives fov; later PATCHes keep fov, also when direction "
+    "with a geometry, which gives origin, size and spacing, the spacing coarsened to at most 20 grid cells per axis} "
+    "or {origin_mm, size_mm, spacing_mm}}. The first PATCH initializes the settings with the defaults of the view: "
+    "grid, inverse, grid_frequency 3, magnitude colours with bands at 0, 1, 5 and 15 mm, and fov from the moving data "
+    "for direct, the target data for inverse, unless the PATCH gives fov; later PATCHes keep fov, also when direction "
     "changes. Magnitude colours make deformable registrations plausible at a glance. Drawing reads the registration's "
     "direct or inverse direction: while the node is visible after the PATCH, a lazy one answers 409 "
     "KERNEL_NOT_AVAILABLE, whose details.precompute names the endpoint that generates it; hiding is always possible. "
@@ -3890,7 +3899,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "points, ceil(size_mm / spacing_mm) + 1 per axis, as fov.spacing_mm); 404 NODE_NOT_FOUND, NO_DATA, "
     "REGISTRATION_NOT_FOUND (the node holds no registration); 409 KERNEL_NOT_AVAILABLE, RELATION_UNRESOLVED (the data "
     "giving the default fov is not loaded, ambiguous or not recorded: give fov; details is its NodeRef); 422 "
-    "UNSUPPORTED_DATA (wrong_dimension) for a registration that is not 3D; 503 DATASTORAGE_NOT_AVAILABLE.";
+    "UNSUPPORTED_DATA (details.reason wrong_dimension for a registration that is not 3D, unsupported_type for a fov "
+    "reference without geometry, like a registration that was never drawn); 503 DATASTORAGE_NOT_AVAILABLE.";
   patchVisualization.Handler = [server](const RestRequest& request) {
     const auto& path = request.Path;
     const auto storage = GetDataStorage(*server, path);

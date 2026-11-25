@@ -137,6 +137,9 @@ namespace mitk
 
   void InitializeRegVisProperties(mitk::DataNode* regNode)
   {
+    if (nullptr == regNode)
+      mitkThrow() << "Cannot initialize the visualization settings: no registration node.";
+
     regNode->AddProperty(mitk::nodeProp_RegVisGrid, mitk::BoolProperty::New(true));
     regNode->AddProperty(mitk::nodeProp_RegVisGlyph, mitk::BoolProperty::New(false));
     regNode->AddProperty(mitk::nodeProp_RegVisPoints, mitk::BoolProperty::New(false));
@@ -174,6 +177,9 @@ namespace mitk
 
   RegVisFieldOfView DeriveRegVisFieldOfView(const mitk::BaseGeometry* reference)
   {
+    if (nullptr == reference)
+      mitkThrow() << "Cannot derive a field of view: no reference geometry.";
+
     constexpr mitk::ScalarType maxGridCells = 20;
 
     const auto spacing = reference->GetSpacing();

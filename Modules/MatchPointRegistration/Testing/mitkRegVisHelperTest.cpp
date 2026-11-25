@@ -33,6 +33,8 @@ class mitkRegVisHelperTestSuite : public mitk::TestFixture
   MITK_TEST(InitializeRegVisProperties_Defaults);
   MITK_TEST(InitializeRegVisProperties_KeepsExistingValues);
   MITK_TEST(InitializeRegVisProperties_ThrowsWithoutNode);
+  MITK_TEST(InitializeRegVisProperties_ReplacesMistypedProperty);
+  MITK_TEST(InitializeRegVisProperties_KeepsSettingsOfClonedProperties);
   MITK_TEST(DeriveRegVisFieldOfView_CoversReference);
   MITK_TEST(DeriveRegVisFieldOfView_CapsGridCells);
   MITK_TEST(DeriveRegVisFieldOfView_CoversBoundsNotAtZero);
@@ -41,6 +43,7 @@ class mitkRegVisHelperTestSuite : public mitk::TestFixture
   MITK_TEST(HasRegVisProperties_OnlyAfterInitialization);
   MITK_TEST(HasRegVisProperties_FalseWithoutPointStyle);
   MITK_TEST(HasRegVisProperties_FalseWithoutGlyphStyle);
+  MITK_TEST(HasRegVisFieldOfView_OnlyWithTypedFieldOfView);
   MITK_TEST(GetRegVisSettings_ReadsDefaults);
   MITK_TEST(GetRegVisSettings_ThrowsWithoutProperties);
   MITK_TEST(GetRegVisSettings_StyleFromGridAndGlyph);
@@ -206,6 +209,45 @@ public:
     CPPUNIT_ASSERT_THROW(mitk::InitializeRegVisProperties(nullptr), mitk::Exception);
   }
 
+  void InitializeRegVisProperties_ReplacesMistypedProperty()
+  {
+    auto node = mitk::DataNode::New();
+    node->SetIntProperty(mitk::nodeProp_RegVisGridFrequence, 7);
+    node->SetBoolProperty(mitk::nodeProp_RegVisGlyph, true);
+    node->SetProperty(mitk::nodeProp_RegVisColorUni, mitk::StringProperty::New("green"));
+
+    mitk::InitializeRegVisProperties(node);
+
+    CPPUNIT_ASSERT_MESSAGE("The node has all visualization settings", mitk::HasRegVisProperties(node));
+    CPPUNIT_ASSERT_MESSAGE("The mistyped color has its default", MakeColor(0.f, 0.5f, 0.f) == GetColor(node, mitk::nodeProp_RegVisColorUni));
+
+    int frequency = 0;
+    CPPUNIT_ASSERT(node->GetIntProperty(mitk::nodeProp_RegVisGridFrequence, frequency));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Readable values are kept", 7, frequency);
+
+    bool glyph = false;
+    CPPUNIT_ASSERT_MESSAGE("Readable values are kept", node->GetBoolProperty(mitk::nodeProp_RegVisGlyph, glyph) && glyph);
+  }
+
+  void InitializeRegVisProperties_KeepsSettingsOfClonedProperties()
+  {
+    auto node = CreateRegistrationNode();
+    auto settings = mitk::GetRegVisSettings(node);
+    settings.m_Style = mitk::RegVisStyle::Glyph;
+    settings.m_Direction = mitk::MappingDirection::Direct;
+    settings.m_ColorStyle = mitk::RegVisColorStyle::Uniform;
+    mitk::SetRegVisSettings(node, settings);
+
+    auto copy = mitk::DataNode::New();
+    copy->ConcatenatePropertyList(node->GetPropertyList()->Clone());
+    mitk::InitializeRegVisProperties(copy);
+
+    const auto copied = mitk::GetRegVisSettings(copy);
+    CPPUNIT_ASSERT(copied.m_Style.has_value() && mitk::RegVisStyle::Glyph == *copied.m_Style);
+    CPPUNIT_ASSERT_MESSAGE("The direction is kept", mitk::MappingDirection::Direct == copied.m_Direction);
+    CPPUNIT_ASSERT_MESSAGE("The color style is kept", mitk::RegVisColorStyle::Uniform == copied.m_ColorStyle);
+  }
+
   void DeriveRegVisFieldOfView_CoversReference()
   {
     mitk::Vector3D cells;
@@ -330,6 +372,22 @@ public:
 
     CPPUNIT_ASSERT(!mitk::HasRegVisProperties(node));
     CPPUNIT_ASSERT_THROW(mitk::GetRegVisSettings(node), mitk::Exception);
+  }
+
+  void HasRegVisFieldOfView_OnlyWithTypedFieldOfView()
+  {
+    CPPUNIT_ASSERT(!mitk::HasRegVisFieldOfView(nullptr));
+    CPPUNIT_ASSERT(!mitk::HasRegVisFieldOfView(mitk::DataNode::New()));
+
+    auto node = CreateInitializedNode();
+    CPPUNIT_ASSERT(mitk::HasRegVisFieldOfView(node));
+
+    node->GetPropertyList()->DeleteProperty(mitk::nodeProp_RegVisColorUni);
+    CPPUNIT_ASSERT_MESSAGE("Settings outside the field of view do not count",
+      !mitk::HasRegVisProperties(node) && mitk::HasRegVisFieldOfView(node));
+
+    node->ReplaceProperty(mitk::nodeProp_RegVisFOVSpacing, mitk::StringProperty::New("5"));
+    CPPUNIT_ASSERT_MESSAGE("A mistyped spacing is no field of view", !mitk::HasRegVisFieldOfView(node));
   }
 
   void GetRegVisSettings_ReadsDefaults()

@@ -304,14 +304,6 @@ void QmitkMatchPointRegistrationVisualizer::LoadStateFromNode()
         return;
     }
 
-    if (!mitk::HasRegVisProperties(this->m_spSelectedRegNode))
-    {
-        m_FOVRefOrientation.SetIdentity();
-        this->UpdateOrientationMatrixWidget();
-        this->Error(QStringLiteral("Cannot configure plugin controls correctly. The visualization properties of the registration node are not correctly defined."));
-        return;
-    }
-
     const auto settings = mitk::GetRegVisSettings(this->m_spSelectedRegNode);
     const auto toQColor = [](const mitk::Color& color)
     {

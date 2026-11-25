@@ -57,7 +57,8 @@ struct MITKMATCHPOINTREGISTRATION_EXPORT RegVisFieldOfView
 
 /**
  * \brief Set the default visualization properties on a registration node, for each
- * property the node does not have yet.
+ * property the node does not have yet or has with another type, which a node of an old scene
+ * can have. The other properties keep their values.
  *
  * Defaults: grid style, inverse direction, color coding by vector magnitude with the bands
  * 0, 1, 5 and 15 mm, grid frequency 3, a 100 mm field of view at the world origin with 5 mm
@@ -168,6 +169,14 @@ public:
  * \param[in] regNode The data node of the registration.
  */
 bool MITKMATCHPOINTREGISTRATION_EXPORT HasRegVisProperties(const mitk::DataNode* regNode);
+
+/**
+ * \brief Whether a registration node has the field of view properties the grid is built from
+ *        (origin, size and spacing), with the expected type. Their values are not checked.
+ *
+ * \param[in] regNode The data node of the registration.
+ */
+bool MITKMATCHPOINTREGISTRATION_EXPORT HasRegVisFieldOfView(const mitk::DataNode* regNode);
 
 /**
  * \brief The visualization settings of a registration node.

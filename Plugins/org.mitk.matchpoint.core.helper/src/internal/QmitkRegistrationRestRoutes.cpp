@@ -2791,20 +2791,11 @@ namespace
       return DescribeVisualization(node);
     }
 
-    const bool initialize = !mitk::HasRegVisProperties(node);
-    mitk::RegVisSettings settings;
-
-    if (initialize)
-    {
-      // The defaults the visualizer view initializes, taken from a scratch node, so that a refused PATCH leaves the node as it is.
-      auto defaults = mitk::DataNode::New();
-      mitk::InitializeRegVisProperties(defaults);
-      settings = mitk::GetRegVisSettings(defaults);
-    }
-    else
-    {
-      settings = mitk::GetRegVisSettings(node);
-    }
+    // Missing or mistyped settings get the view's defaults, on a copy, so that a refused PATCH leaves the node as it is.
+    auto current = mitk::DataNode::New();
+    current->ConcatenatePropertyList(node->GetPropertyList()->Clone());
+    mitk::InitializeRegVisProperties(current);
+    auto settings = mitk::GetRegVisSettings(current);
 
     if (request.m_Style.has_value())
       settings.m_Style = *request.m_Style;
@@ -2833,7 +2824,7 @@ namespace
       settings.m_FieldOfView.m_Size = request.m_FieldOfView->m_Size;
       settings.m_FieldOfView.m_Spacing = request.m_FieldOfView->m_Spacing;
     }
-    else if (fovNode.IsNull() && initialize)
+    else if (fovNode.IsNull() && !mitk::HasRegVisFieldOfView(node))
     {
       // As the visualizer view: the data the drawn direction maps from; later direction changes keep the field of view.
       const auto relations = ResolveRegistrationRelations(*registration, storage);
@@ -3844,15 +3835,15 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   routes.push_back(patchEvaluation);
 
   const std::string visualizationDescription =
-    "Visualization: {initialized: whether the registration has visualization settings yet (the first PATCH or the "
-    "Registration Visualizer view sets them); visible: the node's visibility; style: grid or glyph; direction: direct, "
-    "the moving to target mapping, drawn over the moving data, or inverse, the target to moving mapping, drawn over the "
-    "target data; grid_frequency: every how many grid cells a line is drawn; show_start_grid, start_grid_color: the "
-    "undeformed grid; color_style: uniform, in uniform_color, or magnitude, coloured by the displacement in mm through "
-    "magnitude_colors, four bands [{magnitude_mm, color}] from 0 mm on; interpolate_colors: whether colours blend "
-    "between the bands; fov: {origin_mm, size_mm, spacing_mm}, the region drawn, along the world axes, with a grid "
-    "point or glyph every spacing_mm}. Colours are \"#rrggbb\". Before initialized, all but initialized and "
-    "visible are null.";
+    "Visualization: {initialized: whether the registration has all visualization settings, each with its expected "
+    "type (a PATCH or the Registration Visualizer view completes them); visible: the node's visibility; style: grid or "
+    "glyph; direction: direct, the moving to target mapping, drawn over the moving data, or inverse, the target to "
+    "moving mapping, drawn over the target data; grid_frequency: every how many grid cells a line is drawn; "
+    "show_start_grid, start_grid_color: the undeformed grid; color_style: uniform, in uniform_color, or magnitude, "
+    "coloured by the displacement in mm through magnitude_colors, four bands [{magnitude_mm, color}] from 0 mm on; "
+    "interpolate_colors: whether colours blend between the bands; fov: {origin_mm, size_mm, spacing_mm}, the region "
+    "drawn, along the world axes, with a grid point or glyph every spacing_mm}. Colours are \"#rrggbb\". Before "
+    "initialized, all but initialized and visible are null.";
 
   RestRoute getVisualization;
   getVisualization.Method = "GET";
@@ -3888,9 +3879,11 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "or {origin_mm, size_mm, spacing_mm}}. The first PATCH initializes the settings with the defaults of the view: "
     "grid, inverse, grid_frequency 3, magnitude colours with bands at 0, 1, 5 and 15 mm, and fov from the moving data "
     "for direct, the target data for inverse, unless the PATCH gives fov; later PATCHes keep fov, also when direction "
-    "changes. Magnitude colours make deformable registrations plausible at a glance. Drawing reads the registration's "
-    "direct or inverse direction: while the node is visible after the PATCH, a lazy one answers 409 "
-    "KERNEL_NOT_AVAILABLE, whose details.precompute names the endpoint that generates it; hiding is always possible. "
+    "changes. A registration with only some settings, or some of another type as older scenes can have them, keeps "
+    "the readable ones, a stored fov included, and gets the defaults for the others. Magnitude colours make "
+    "deformable registrations plausible at a glance. Drawing reads the registration's direct or inverse direction: "
+    "while the node is visible after the PATCH, a lazy one answers 409 KERNEL_NOT_AVAILABLE, whose details.precompute "
+    "names the endpoint that generates it; hiding is always possible. "
     "A PATCH that only hides, {visible: false}, changes no settings, also before the first initialization. "
     "The drawing follows changes of the registration, like a PATCH of its transform, at once. A 2D window grids its "
     "whole plane at the fov spacing and draws nothing where that gives more than 1000000 grid points. Returns {data: "

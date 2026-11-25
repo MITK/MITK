@@ -92,27 +92,34 @@ namespace
     return true;
   }
 
+  bool HasOwnPropertyOfType(const mitk::DataNode* regNode, const char* key, const mitk::BaseProperty* property)
+  {
+    const auto* stored = regNode->GetPropertyList()->GetProperty(key);
+
+    if (nullptr == stored)
+      return false;
+
+    const auto& storedProperty = *stored;
+    const auto& typedProperty = *property;
+    return typeid(storedProperty) == typeid(typedProperty);
+  }
+
   /**
    * DataNode::SetProperty() keeps a stored property of another type, which a node of an old scene
    * can have. Replacing only then keeps the modification time of unchanged properties.
    */
   void SetRegVisProperty(mitk::DataNode* regNode, const char* key, mitk::BaseProperty* property)
   {
-    const auto* stored = regNode->GetPropertyList()->GetProperty(key);
+    if (HasOwnPropertyOfType(regNode, key, property))
+      regNode->SetProperty(key, property);
+    else
+      regNode->ReplaceProperty(key, property);
+  }
 
-    if (nullptr != stored)
-    {
-      const auto& storedProperty = *stored;
-      const auto& newProperty = *property;
-
-      if (typeid(storedProperty) != typeid(newProperty))
-      {
-        regNode->ReplaceProperty(key, property);
-        return;
-      }
-    }
-
-    regNode->SetProperty(key, property);
+  void InitializeRegVisProperty(mitk::DataNode* regNode, const char* key, mitk::BaseProperty* property)
+  {
+    if (!HasOwnPropertyOfType(regNode, key, property))
+      regNode->ReplaceProperty(key, property);
   }
 
   mitk::Geometry3D::Pointer CreateGridGeometry(const mitk::Point3D& origin, const mitk::Vector3D& size, const mitk::Vector3D& spacing)
@@ -140,39 +147,39 @@ namespace mitk
     if (nullptr == regNode)
       mitkThrow() << "Cannot initialize the visualization settings: no registration node.";
 
-    regNode->AddProperty(mitk::nodeProp_RegVisGrid, mitk::BoolProperty::New(true));
-    regNode->AddProperty(mitk::nodeProp_RegVisGlyph, mitk::BoolProperty::New(false));
-    regNode->AddProperty(mitk::nodeProp_RegVisPoints, mitk::BoolProperty::New(false));
-    regNode->AddProperty(mitk::nodeProp_RegVisDirection, mitk::RegVisDirectionProperty::New());
-    regNode->AddProperty(mitk::nodeProp_RegVisColorStyle, mitk::RegVisColorStyleProperty::New(1));
-    regNode->AddProperty(mitk::nodeProp_RegVisColorUni, mitk::ColorProperty::New(0.f, 0.5f, 0.f));
-    regNode->AddProperty(mitk::nodeProp_RegVisGridFrequence, mitk::IntProperty::New(3));
-    regNode->AddProperty(mitk::nodeProp_RegVisGridShowStart, mitk::BoolProperty::New(false));
-    regNode->AddProperty(mitk::nodeProp_RegVisGridStartColor, mitk::ColorProperty::New(0.5f, 0.f, 0.f));
-    regNode->AddProperty(mitk::nodeProp_RegVisFOVSize, mitk::Vector3DProperty::New(mitk::Vector3D(100.0)));
-    regNode->AddProperty(mitk::nodeProp_RegVisFOVSpacing, mitk::Vector3DProperty::New(mitk::Vector3D(5.0)));
-    regNode->AddProperty(mitk::nodeProp_RegVisColor1Value, mitk::ColorProperty::New(0.f, 0.f, 0.5f));
-    regNode->AddProperty(mitk::nodeProp_RegVisColor2Value, mitk::ColorProperty::New(0.f, 0.7f, 0.f));
-    regNode->AddProperty(mitk::nodeProp_RegVisColor2Magnitude, mitk::DoubleProperty::New(1));
-    regNode->AddProperty(mitk::nodeProp_RegVisColor3Value, mitk::ColorProperty::New(1.f, 1.f, 0.f));
-    regNode->AddProperty(mitk::nodeProp_RegVisColor3Magnitude, mitk::DoubleProperty::New(5));
-    regNode->AddProperty(mitk::nodeProp_RegVisColor4Value, mitk::ColorProperty::New(1.f, 0.f, 0.f));
-    regNode->AddProperty(mitk::nodeProp_RegVisColor4Magnitude, mitk::DoubleProperty::New(15));
-    regNode->AddProperty(mitk::nodeProp_RegVisColorInterpolate, mitk::BoolProperty::New(true));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisGrid, mitk::BoolProperty::New(true));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisGlyph, mitk::BoolProperty::New(false));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisPoints, mitk::BoolProperty::New(false));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisDirection, mitk::RegVisDirectionProperty::New());
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisColorStyle, mitk::RegVisColorStyleProperty::New(1));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisColorUni, mitk::ColorProperty::New(0.f, 0.5f, 0.f));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisGridFrequence, mitk::IntProperty::New(3));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisGridShowStart, mitk::BoolProperty::New(false));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisGridStartColor, mitk::ColorProperty::New(0.5f, 0.f, 0.f));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisFOVSize, mitk::Vector3DProperty::New(mitk::Vector3D(100.0)));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisFOVSpacing, mitk::Vector3DProperty::New(mitk::Vector3D(5.0)));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisColor1Value, mitk::ColorProperty::New(0.f, 0.f, 0.5f));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisColor2Value, mitk::ColorProperty::New(0.f, 0.7f, 0.f));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisColor2Magnitude, mitk::DoubleProperty::New(1));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisColor3Value, mitk::ColorProperty::New(1.f, 1.f, 0.f));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisColor3Magnitude, mitk::DoubleProperty::New(5));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisColor4Value, mitk::ColorProperty::New(1.f, 0.f, 0.f));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisColor4Magnitude, mitk::DoubleProperty::New(15));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisColorInterpolate, mitk::BoolProperty::New(true));
 
     mitk::Point3D origin;
     origin.Fill(0.0);
-    regNode->AddProperty(mitk::nodeProp_RegVisFOVOrigin, mitk::Point3dProperty::New(origin));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisFOVOrigin, mitk::Point3dProperty::New(origin));
 
     mitk::Vector3D axis(0.0);
     axis.SetElement(0, 1.0);
-    regNode->AddProperty(mitk::nodeProp_RegVisFOVOrientation1, mitk::Vector3DProperty::New(axis));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisFOVOrientation1, mitk::Vector3DProperty::New(axis));
     axis.Fill(0.0);
     axis.SetElement(1, 1.0);
-    regNode->AddProperty(mitk::nodeProp_RegVisFOVOrientation2, mitk::Vector3DProperty::New(axis));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisFOVOrientation2, mitk::Vector3DProperty::New(axis));
     axis.Fill(0.0);
     axis.SetElement(2, 1.0);
-    regNode->AddProperty(mitk::nodeProp_RegVisFOVOrientation3, mitk::Vector3DProperty::New(axis));
+    InitializeRegVisProperty(regNode, mitk::nodeProp_RegVisFOVOrientation3, mitk::Vector3DProperty::New(axis));
   }
 
   RegVisFieldOfView DeriveRegVisFieldOfView(const mitk::BaseGeometry* reference)
@@ -220,6 +227,14 @@ namespace mitk
     {
       return false;
     }
+  }
+
+  bool HasRegVisFieldOfView(const mitk::DataNode* regNode)
+  {
+    return nullptr != regNode
+      && nullptr != dynamic_cast<const mitk::Point3dProperty*>(regNode->GetProperty(mitk::nodeProp_RegVisFOVOrigin))
+      && nullptr != dynamic_cast<const mitk::Vector3DProperty*>(regNode->GetProperty(mitk::nodeProp_RegVisFOVSize))
+      && nullptr != dynamic_cast<const mitk::Vector3DProperty*>(regNode->GetProperty(mitk::nodeProp_RegVisFOVSpacing));
   }
 
   RegVisSettings GetRegVisSettings(const mitk::DataNode* regNode)

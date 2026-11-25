@@ -149,6 +149,7 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   MITK_TEST(EndingAChainUnderReviewMakesTheStartMaskStale);
   MITK_TEST(MovingAPointUnderReviewMakesTheLaterEntriesWait);
   MITK_TEST(MovingAStaleProposalKeepsTheUsersPoint);
+  MITK_TEST(ErrorsNameLesionsByNumber);
   MITK_TEST(AcceptMaskTakesTheCurrentMask);
   MITK_TEST(AcceptanceEndsWithEveryNewOrStaleMask);
   MITK_TEST(AVoxelChangeUnacceptsTheMask);
@@ -1185,6 +1186,26 @@ public:
     m_Case->MovePoint(lesion, 1, MakePoint(5, 4, 13));
     CPPUNIT_ASSERT_MESSAGE("the user's point is newer than the start's move", !m_Case->GetEntry(lesion, 1)->PointStale);
     CPPUNIT_ASSERT_MESSAGE("Propagate would replace the user's point", m_Case->GetPropagationInputs(0).empty());
+  }
+
+  void ErrorsNameLesionsByNumber()
+  {
+    const auto lesion = this->PromptAndAccept(0);
+    const auto request = m_Case->GetSegmentationRequests(0).front();
+    m_Case->Unlock(lesion, 0);
+    m_Case->MovePoint(lesion, 0, MakePoint(3, 4, 3));
+
+    try
+    {
+      this->Segment(request);
+      CPPUNIT_FAIL("A request for a changed lesion must be refused.");
+    }
+    catch (const mitk::LongiTrack::InvalidActionException& e)
+    {
+      const std::string description = e.GetDescription();
+      CPPUNIT_ASSERT_MESSAGE(description, std::string::npos != description.find("L1"));
+      CPPUNIT_ASSERT_MESSAGE(description, std::string::npos == description.find(lesion));
+    }
   }
 
   void AcceptMaskTakesTheCurrentMask()

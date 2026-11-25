@@ -536,6 +536,9 @@ namespace mitk::LongiTrack
     /** "L<n> on TP<k>" for undo step names. */
     std::string DescribeEntry(const LesionUID& lesion, std::size_t timepoint) const;
 
+    /** "L<n>" for messages to the user, or what is left to say of a lesion that no longer has a label. */
+    std::string DescribeLesion(const LesionUID& lesion) const;
+
     /** Lesion numbers are not reused, also not those of lesions taken over from outside. */
     void RaiseNextLesionNumber();
     void MarkLaterEntriesAsAfterUnlock(const LesionUID& lesion, std::size_t timepoint);

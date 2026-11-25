@@ -907,7 +907,7 @@ std::size_t mitk::LongiTrack::Case::GetStart(const LesionUID& lesion) const
       return timepoint;
   }
 
-  mitkThrowException(InvalidActionException) << "The case has no lesion " << lesion << ".";
+  mitkThrowException(InvalidActionException) << "The lesion no longer exists in the case.";
 }
 
 std::size_t mitk::LongiTrack::Case::GetNumberOfLaterEntries(const LesionUID& lesion, std::size_t timepoint) const
@@ -1148,7 +1148,7 @@ void mitk::LongiTrack::Case::ApplyPropagation(std::size_t pair, const std::vecto
   {
     const auto baseline = this->GetEntry(outcome.Lesion, pair);
     if (!baseline.has_value() || !baseline->IsConfirmed())
-      mitkThrowException(InvalidActionException) << "Lesion " << outcome.Lesion << " is no longer confirmed on the pair's baseline.";
+      mitkThrowException(InvalidActionException) << "On the pair's baseline, " << this->DescribeLesion(outcome.Lesion) << " is no longer confirmed.";
 
     auto followup = this->GetEntry(outcome.Lesion, pair + 1).value_or(LesionEntry{});
     followup.State = outcome.Proposal.has_value() ? PointState::Proposed : PointState::NoProposal;
@@ -1485,7 +1485,8 @@ std::vector<std::size_t> mitk::LongiTrack::Case::ApplySegmentation(const Segment
   const bool segmentationsHeld = 0 == m_ReplacedSegmentations.count(request.Pair) && 0 == m_ReplacedSegmentations.count(request.Pair + 1);
 
   if (!baselineEntry.has_value() || !baselineEntry->IsConfirmed() || !followupAsRequested || !pointsAsRequested || !segmentationsHeld)
-    mitkThrowException(InvalidActionException) << "Lesion " << request.Lesion << " changed since its segmentation was requested.";
+    mitkThrowException(InvalidActionException) << "The segmentation request of " << this->DescribeLesion(request.Lesion)
+      << " no longer applies: the lesion changed since.";
 
   if (request.SegmentBaseline != baseline.has_value() || request.FollowupPoint.has_value() != followup.has_value())
     mitkThrowException(InvalidActionException) << "The masks do not match the request.";
@@ -1609,7 +1610,7 @@ mitk::LongiTrack::LesionEntry mitk::LongiTrack::Case::GetExistingEntry(const Les
 {
   const auto entry = this->GetEntry(lesion, timepoint);
   if (!entry.has_value())
-    mitkThrowException(InvalidActionException) << "Lesion " << lesion << " has no entry on timepoint " << timepoint << ".";
+    mitkThrowException(InvalidActionException) << "There is no entry of " << this->DescribeLesion(lesion) << " on " << this->GetTimepointLabel(timepoint) << ".";
 
   return *entry;
 }
@@ -1719,6 +1720,17 @@ void mitk::LongiTrack::Case::SnapshotBeforeWrite(std::size_t timepoint, bool gro
 std::string mitk::LongiTrack::Case::DescribeEntry(const LesionUID& lesion, std::size_t timepoint) const
 {
   return "L" + std::to_string(this->GetLesionNumber(lesion)) + " on " + TaskName(timepoint);
+}
+
+std::string mitk::LongiTrack::Case::DescribeLesion(const LesionUID& lesion) const
+{
+  for (std::size_t timepoint = 0; timepoint < m_Segmentations.size(); ++timepoint)
+  {
+    if (const auto* label = this->FindLabel(lesion, timepoint); nullptr != label)
+      return "L" + std::to_string(label->GetValue());
+  }
+
+  return "a lesion that no longer exists";
 }
 
 void mitk::LongiTrack::Case::RaiseNextLesionNumber()

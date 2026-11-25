@@ -12,23 +12,59 @@ found in the LICENSE file.
 
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkRegVisHelper.h>
+#include <mitkRegVisPropertyTags.h>
 #include <mitkRegistrationWrapperMapper3D.h>
 #include <mitkRenderingTestHelper.h>
 #include <mitkRigidRegistrationHelper.h>
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
+#include <mitkVectorProperty.h>
 
 #include <vtkPolyData.h>
 
 #include <cmath>
+#include <string>
 
 class mitkRegistrationWrapperMapper3DTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkRegistrationWrapperMapper3DTestSuite);
   MITK_TEST(InPlaceTransformChange_RegeneratesGrid);
+  MITK_TEST(FieldOfViewWrittenAsProperties_IsBounded);
   CPPUNIT_TEST_SUITE_END();
 
 public:
+  void FieldOfViewWrittenAsProperties_IsBounded()
+  {
+    auto wrapper = mitk::MAPRegistrationWrapper::New(
+      mitk::RigidRegistrationHelper::GenerateRigidRegistration(mitk::RigidTransformParameters()));
+
+    auto node = mitk::DataNode::New();
+    node->SetData(wrapper);
+    mitk::InitializeRegVisProperties(node);
+    mitk::SetRegVisSettings(node, mitk::GetRegVisSettings(node));
+
+    // Written as properties, as generic property clients do, the field of view skips the settings
+    // check: 121 x 121 x 121 points.
+    node->SetProperty(mitk::nodeProp_RegVisFOVSize, mitk::Vector3DProperty::New(mitk::Vector3D(60.0)));
+    node->SetProperty(mitk::nodeProp_RegVisFOVSpacing, mitk::Vector3DProperty::New(mitk::Vector3D(0.5)));
+
+    mitk::RenderingTestHelper renderingHelper(300, 300);
+    renderingHelper.AddNodeToStorage(node);
+    renderingHelper.SetMapperIDToRender3D();
+
+    auto* mapper = dynamic_cast<mitk::MITKRegistrationWrapperMapper3D*>(node->GetMapper(mitk::BaseRenderer::Standard3D));
+    CPPUNIT_ASSERT(nullptr != mapper);
+
+    renderingHelper.Render();
+
+    auto* renderer = mitk::BaseRenderer::GetInstance(renderingHelper.GetVtkRenderWindow());
+    auto* storage = mapper->m_LSH.GetLocalStorage(renderer);
+    CPPUNIT_ASSERT_MESSAGE("The mapper generated its data", nullptr != storage->m_DeformedGridData);
+
+    const auto points = storage->m_DeformedGridData->GetNumberOfPoints();
+    CPPUNIT_ASSERT_MESSAGE("The mapper drew " + std::to_string(points) + " grid points", points <= 1'000'000);
+  }
+
   void InPlaceTransformChange_RegeneratesGrid()
   {
     auto wrapper = mitk::MAPRegistrationWrapper::New(

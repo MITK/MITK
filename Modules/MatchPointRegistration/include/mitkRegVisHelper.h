@@ -176,13 +176,20 @@ bool MITKMATCHPOINTREGISTRATION_EXPORT HasRegVisProperties(const mitk::DataNode*
 RegVisSettings MITKMATCHPOINTREGISTRATION_EXPORT GetRegVisSettings(const mitk::DataNode* regNode);
 
 /**
+ * \brief The most grid points the registration mappers draw; they map every point through the
+ *        registration.
+ */
+constexpr double RegVisMaxGridPoints = 1'000'000;
+
+/**
  * \brief The settings the mappers cannot draw, empty if they can draw all.
  *
  * Refused are: no style; a grid frequency below 1; colors with components outside [0, 1];
  * magnitude bands whose first does not start at 0 mm or that do not ascend strictly; a field of
- * view with a size or spacing that is not positive, or with more than 1000000 grid points
- * (ceil(size / spacing) + 1 per axis), reported as RegVisSetting::FieldOfViewSpacing: the 3D
- * mapper maps every grid point through the registration.
+ * view with a size or spacing that is not positive, or with more than RegVisMaxGridPoints grid
+ * points (ceil(size / spacing) + 1 per axis), reported as RegVisSetting::FieldOfViewSpacing.
+ * The mappers apply the bound to the grid they draw as well: the 2D mapper grids the renderer's
+ * whole plane at the field of view's spacing, and does not draw a grid with more points.
  */
 std::vector<RegVisSettingsViolation> MITKMATCHPOINTREGISTRATION_EXPORT CheckRegVisSettings(const RegVisSettings& settings);
 
@@ -224,6 +231,12 @@ void MITKMATCHPOINTREGISTRATION_EXPORT GetGridGeometryFromNode(const mitk::DataN
  * \return VTK poly data representing the deformation grid.
  */
 vtkSmartPointer<vtkPolyData> MITKMATCHPOINTREGISTRATION_EXPORT Generate3DDeformationGrid(const mitk::BaseGeometry* gridDesc, unsigned int gridFrequence, const map::core::RegistrationKernelBase<3,3>* regKernel = nullptr);
+
+/**
+ * \brief The number of points Generate3DDeformationGrid() creates for a grid geometry;
+ *        Generate3DDeformationGlyph() creates no more.
+ */
+double MITKMATCHPOINTREGISTRATION_EXPORT CountRegVisGridPoints(const mitk::BaseGeometry& gridDesc);
 
 /**
  * \brief Generate a 3D glyph representation of a registration kernel.

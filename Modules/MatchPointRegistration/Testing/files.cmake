@@ -21,5 +21,6 @@ SET(MODULE_TESTS
 )
 
 SET(MODULE_RENDERING_TESTS
+  mitkRegistrationWrapperMapper2DTest.cpp
   mitkRegistrationWrapperMapper3DTest.cpp
 )

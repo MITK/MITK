@@ -114,7 +114,19 @@ void mitk::MITKRegistrationWrapperMapperBase::GenerateDataForRenderer( mitk::Bas
               return;
             };
 
-            if(isGridActive)
+            // The 2D mapper grids the renderer's whole plane, and field-of-view properties written
+            // without CheckRegVisSettings() are unchecked: only here is every grid seen.
+            if (const double gridPoints = mitk::CountRegVisGridPoints(*gridDesc); !(gridPoints <= mitk::RegVisMaxGridPoints))
+            {
+              MITK_WARN << "The registration \"" << node->GetName() << "\" is not drawn in " << renderer->GetName()
+                << ": its grid would have " << gridPoints << " points, more than " << mitk::RegVisMaxGridPoints
+                << ". A coarser field of view spacing is needed.";
+              localStorage->m_DeformedGridData = vtkSmartPointer<vtkPolyData>::New();
+              localStorage->m_StartGridData = vtkSmartPointer<vtkPolyData>::New();
+              localStorage->m_DeformedGridMapper->SetInputData(localStorage->m_DeformedGridData);
+              localStorage->m_StartGridMapper->SetInputData(localStorage->m_StartGridData);
+            }
+            else if(isGridActive)
             {
               localStorage->m_DeformedGridData = mitk::Generate3DDeformationGrid(gridDesc, gridFrequ, regKernel);
               localStorage->m_StartGridData = mitk::Generate3DDeformationGrid(gridDesc,gridFrequ);

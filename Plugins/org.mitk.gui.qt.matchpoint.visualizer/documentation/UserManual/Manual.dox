@@ -56,7 +56,7 @@ The field of view defines the area of space (grid) that should be used for the v
 
 (13) <b>Origin</b>: Origin of the FOV in mm.\n\n
 
-(14) <b>Spacing</b>: Spacing of the FOV in mm. This directly impact the visualization's level of detail. IMPORTANT: Please be careful with setting small spacings, as it can lead to computational very expensive visualizations.\n\n
+(14) <b>Spacing</b>: Spacing of the FOV in mm. This directly impact the visualization's level of detail. IMPORTANT: Please be careful with setting small spacings, as it can lead to computational very expensive visualizations. A grid of more than 1000000 points is not drawn; the 2D views grid their whole plane with the spacing of the FOV, so they may show nothing where the 3D view shows the grid.\n\n
 
 (15) <b>Orientation</b>: Orientation matrix of the FOV (only readable).\n\n
 

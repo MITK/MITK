@@ -280,13 +280,12 @@ namespace mitk
     else if (IsPositive(settings.m_FieldOfView.m_Size))
     {
       // The 3D mapper maps every point of the grid through the kernel, ceil(size / spacing) + 1 per axis.
-      constexpr double MaxGridPoints = 1'000'000;
       double gridPoints = 1.0;
 
       for (unsigned int i = 0; i < 3; ++i)
         gridPoints *= std::ceil(settings.m_FieldOfView.m_Size[i] / settings.m_FieldOfView.m_Spacing[i]) + 1.0;
 
-      if (!(gridPoints <= MaxGridPoints))
+      if (!(gridPoints <= RegVisMaxGridPoints))
       {
         violations.push_back({ RegVisSetting::FieldOfViewSpacing,
           "Gives more than 1000000 grid points; a coarser spacing or a smaller size is needed." });
@@ -622,6 +621,15 @@ namespace mitk
     return input;
   }
 
+  double CountRegVisGridPoints(const mitk::BaseGeometry& gridDesc)
+  {
+    double points = 1.0;
+
+    for (unsigned int i = 0; i < 3; ++i)
+      points *= std::ceil(gridDesc.GetExtent(i)) + 1.0;
+
+    return points;
+  }
 
   bool GridIsOutdated(const mitk::DataNode* regNode, const itk::TimeStamp& reference)
   {

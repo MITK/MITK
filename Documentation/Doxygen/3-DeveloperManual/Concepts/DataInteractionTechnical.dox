@@ -25,7 +25,8 @@ Each mitk::BaseRenderer creates a mitk::BindDispatcherInteractor object which en
 the mitk::Dispatcher, and thereby allowing a mitk::DataInteractor to register with a mitk::Dispatcher when only knowing the mitk::DataNode.
 
 mitk::BindDispatcherInteractor creates a new mitk::Dispatcher object and registers for mitk::DataNode events at the mitk::DataStorage, as a callback function the
-dispatchers AddDataInteractor() and RemoveDataInteractor() functions are set.
+dispatchers AddDataInteractor() and RemoveDataInteractor() functions are set. Nodes that already carry a mitk::DataInteractor when the DataStorage is set are
+registered right away.
 
 \dot
 digraph {

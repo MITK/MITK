@@ -12,6 +12,8 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackSession.h>
 
+#include "mitkLongiTrackErrorMessage.h"
+
 #include <mitkLongiTrackScanCache.h>
 
 #include <mitkLog.h>
@@ -22,14 +24,6 @@ found in the LICENSE file.
 
 namespace
 {
-  QString ToMessage(const std::exception& e)
-  {
-    if (const auto* mitkException = dynamic_cast<const mitk::Exception*>(&e))
-      return QString::fromStdString(mitkException->GetDescription());
-
-    return QString::fromStdString(e.what());
-  }
-
   mitk::LongiTrack::ScanCache::Timepoint MakeTimepoint(const mitk::LongiTrack::Case& aCase, std::size_t timepoint)
   {
     auto* const node = aCase.GetImageNode(timepoint);
@@ -470,7 +464,7 @@ void mitk::LongiTrack::Session::Post(std::function<void()> job)
       }
       catch (const std::exception& e)
       {
-        MITK_WARN << "A background job of the LongiTrack session failed: " << ToMessage(e).toStdString();
+        MITK_WARN << "A background job of the LongiTrack session failed: " << ToMessage(e);
       }
       catch (...)
       {
@@ -536,7 +530,7 @@ void mitk::LongiTrack::Session::Finish(const Finisher& finisher, std::exception_
     }
     catch (const std::exception& e)
     {
-      emit Failed(ToMessage(e));
+      emit Failed(QString::fromStdString(ToMessage(e)));
     }
   }
   else if (finisher)
@@ -547,7 +541,7 @@ void mitk::LongiTrack::Session::Finish(const Finisher& finisher, std::exception_
     }
     catch (const std::exception& e)
     {
-      emit Failed(ToMessage(e));
+      emit Failed(QString::fromStdString(ToMessage(e)));
     }
   }
 

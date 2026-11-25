@@ -14,6 +14,8 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackExceptions.h>
 
+#include "mitkLongiTrackErrorMessage.h"
+
 #include <mitkDICOMSegmentationPropertyHelper.h>
 #include <mitkIOUtil.h>
 #include <mitkImagePixelReadAccessor.h>
@@ -549,7 +551,7 @@ void mitk::LongiTrack::Case::SetWorkingDirectory(const fs::path& directory)
       fs::remove_all(directory, error);
     }
 
-    mitkThrowException(Exception) << "The case could not be written to " << directory.string() << ": " << e.what();
+    mitkThrowException(Exception) << "The case could not be written to " << directory.string() << ": " << ToMessage(e);
   }
 
   written->SetProperty(CaseUIDKey, this->GetTaskList()->GetProperty(CaseUIDKey.c_str()));
@@ -1709,10 +1711,10 @@ void mitk::LongiTrack::Case::Reconcile()
         this->UpdateDescription(this->FindLabel(lesion, timepoint), this->GetExistingEntry(lesion, timepoint), lesion, timepoint);
     }
   }
-  catch (const Exception& e)
+  catch (const std::exception& e)
   {
     m_Reconciling = false;
-    this->Invalidate(QString::fromStdString(e.GetDescription()));
+    this->Invalidate(QString::fromStdString(ToMessage(e)));
     return;
   }
 
@@ -1751,7 +1753,7 @@ void mitk::LongiTrack::Case::ValidateRecords() const
       {
         ReadLesionEntry(label);
       }
-      catch (const Exception& e)
+      catch (const mitk::LongiTrack::Exception& e)
       {
         mitkThrowException(InvalidCaseException) << "The LongiTrack record of " << where << " is malformed: " << e.GetDescription();
       }

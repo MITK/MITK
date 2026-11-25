@@ -14,6 +14,8 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackExceptions.h>
 
+#include "mitkLongiTrackErrorMessage.h"
+
 #include <mitkRenderingManager.h>
 #include <mitkStringProperty.h>
 
@@ -378,9 +380,9 @@ void mitk::LongiTrack::PointSetInteraction::OnPointAdded(Column column)
           return;
         }
       }
-      catch (const Exception& e)
+      catch (const std::exception& e)
       {
-        emit ActionFailed(QString::fromStdString(e.GetDescription()));
+        emit ActionFailed(QString::fromStdString(ToMessage(e)));
       }
 
       this->Update();
@@ -426,9 +428,9 @@ void mitk::LongiTrack::PointSetInteraction::FlushMoves()
     {
       m_Case->MovePoint(*lesion, timepoint, point);
     }
-    catch (const Exception& e)
+    catch (const std::exception& e)
     {
-      emit ActionFailed(QString::fromStdString(e.GetDescription()));
+      emit ActionFailed(QString::fromStdString(ToMessage(e)));
       this->Update();
     }
   }

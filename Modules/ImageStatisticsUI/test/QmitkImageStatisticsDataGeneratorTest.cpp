@@ -135,7 +135,7 @@ public:
     m_PFNode->SetData(m_PF);
     m_DataStorage->Add(m_PFNode);
 
-    int argc = 0;
+    static int argc = 0;
     char** argv = nullptr;
     m_TestApp = new QCoreApplication(argc, argv);
   }

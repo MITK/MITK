@@ -174,7 +174,7 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
 public:
   void setUp() override
   {
-    int argc = 0;
+    static int argc = 0;
     m_App = new QCoreApplication(argc, nullptr);
 
     // Before the session, whose thread logs from its first job on.

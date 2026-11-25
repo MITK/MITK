@@ -136,7 +136,7 @@ class QmitkImageStatisticsSharedResultTestSuite : public mitk::TestFixture
 public:
   void setUp() override
   {
-    int argc = 0;
+    static int argc = 0;
     m_App = new QCoreApplication(argc, nullptr);
 
     m_Storage = mitk::StandaloneDataStorage::New();

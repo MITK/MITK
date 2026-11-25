@@ -235,7 +235,7 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
 public:
   void setUp() override
   {
-    int argc = 0;
+    static int argc = 0;
     m_App = new QCoreApplication(argc, nullptr);
     m_TempPath = mitk::IOUtil::CreateTemporaryDirectory("mitk-LongiTrackOutsideChangesTest-XXXXXX");
     m_Storage = mitk::StandaloneDataStorage::New();

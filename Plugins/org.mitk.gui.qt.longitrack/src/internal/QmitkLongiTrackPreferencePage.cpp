@@ -266,6 +266,10 @@ void QmitkLongiTrackPreferencePage::OnTestConnection()
         {
           return QString::fromStdString(e.GetDescription());
         }
+        catch (const std::exception& e)
+        {
+          return QString::fromStdString(e.what());
+        }
       },
       [backend]() { backend->Cancel(); });
   }

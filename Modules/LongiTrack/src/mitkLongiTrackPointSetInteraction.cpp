@@ -179,11 +179,6 @@ void mitk::LongiTrack::PointSetInteraction::CreateColumn(Column column)
   sets.Editable = makeNode("LongiTrack " + columnName + " points (editable)", 0.0f, 1.0f, 1.0f);
   sets.Focus = makeNode("LongiTrack " + columnName + " point (focus)", 1.0f, 0.0f, 0.0f);
 
-  // Over the sets' points; the renderer puts a node without a layer on layer 1.
-  int layer = 1;
-  sets.Editable->GetIntProperty("layer", layer);
-  sets.Focus->SetIntProperty("layer", layer + 1);
-
   auto* module = us::GetModuleContext()->GetModule();
   sets.Interactor = PointSetDataInteractor::New();
   sets.Interactor->LoadStateMachine("LongiTrackPointSet.xml", module);

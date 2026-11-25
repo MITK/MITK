@@ -121,7 +121,8 @@ namespace mitk::LongiTrack
     /** The column's selection group, which carries the timepoint's display name. */
     std::string SelectionGroup;
 
-    /** Nodes only this column shows, e.g. interaction point sets. */
+    /** Nodes only this column shows, e.g. interaction point sets, over the segmentation in this order: the last on
+     *  top. */
     std::vector<DataNode*> ExtraNodes;
 
     /** Whether the column's 3D cells volume-render its image. */
@@ -136,6 +137,10 @@ namespace mitk::LongiTrack
    *
    * The binding writes the renderer-specific "visible" of the case's nodes
    * and the extra nodes of all columns, for every cell of every column. It
+   * also writes the renderer-specific "layer" of what a cell shows: the
+   * segmentation over the image, the extra nodes over both. The global
+   * layers do not matter there, as a cell keeps the layer it copied when it
+   * first saw a node. It
    * does not go through the cells' selection model: switching a pair then
    * only flips properties, and a refit of a cell sees the same visibility as
    * its rendering. A cell rebuilt by ApplyLayout or a reopened editor has

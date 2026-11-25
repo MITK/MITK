@@ -334,9 +334,9 @@ void mitk::LongiTrack::BindColumns(QmitkMxNMultiWidget* widget, const Case& aCas
   for (const auto& column : columns)
   {
     auto* imageNode = aCase.GetImageNode(column.Timepoint);
-    std::set<const DataNode*> shown(column.ExtraNodes.begin(), column.ExtraNodes.end());
-    shown.insert(imageNode);
-    shown.insert(aCase.GetSegmentationNode(column.Timepoint));
+    std::vector<DataNode*> stack = { imageNode, aCase.GetSegmentationNode(column.Timepoint) };
+    stack.insert(stack.end(), column.ExtraNodes.begin(), column.ExtraNodes.end());
+    const std::set<const DataNode*> shown(stack.begin(), stack.end());
 
     for (const auto& windowId : column.WindowIds)
     {
@@ -346,6 +346,13 @@ void mitk::LongiTrack::BindColumns(QmitkMxNMultiWidget* widget, const Case& aCas
 
       for (auto* node : boundNodes)
         node->SetVisibility(shown.count(node) > 0, renderer);
+
+      // A cell copies a node's global layer when it first sees the node and
+      // keeps that copy, so the global order of a later moment, such as the
+      // Segmentation view putting its segmentation over the image, never
+      // reaches it.
+      for (std::size_t layer = 0; layer < stack.size(); ++layer)
+        stack[layer]->SetIntProperty("layer", static_cast<int>(layer), renderer);
 
       if (BaseRenderer::Standard3D == renderer->GetMapperID())
       {

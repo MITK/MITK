@@ -122,6 +122,34 @@ namespace
     return state;
   }
 
+  /** Gives the nodes the layers a cell copies from the global ones when it first sees them: the segmentation under
+   *  its image. The global layers put it over the image, as the Segmentation view does. */
+  void CopyLayersWithTheSegmentationUnderItsImage(mitk::DataNode* image, mitk::DataNode* segmentation, const QString& windowId)
+  {
+    auto* renderer = mitk::BaseRenderer::GetByName(windowId.toStdString());
+    image->SetIntProperty("layer", 8);
+    segmentation->SetIntProperty("layer", 9);
+    image->SetIntProperty("layer", 8, renderer);
+    segmentation->SetIntProperty("layer", 1, renderer);
+  }
+
+  /** Fails unless each node lies over the one before it in the cell. */
+  void CheckStacked(const QString& windowId, const std::vector<mitk::DataNode*>& stack)
+  {
+    auto* renderer = mitk::BaseRenderer::GetByName(windowId.toStdString());
+    std::optional<int> below;
+
+    for (const auto* node : stack)
+    {
+      int layer = 0;
+      CPPUNIT_ASSERT_MESSAGE(windowId.toStdString() + ": " + node->GetName() + " has a layer",
+        node->GetIntProperty("layer", layer, renderer));
+      if (below.has_value())
+        CPPUNIT_ASSERT_MESSAGE(windowId.toStdString() + ": " + node->GetName() + " lies over the node before it", layer > *below);
+      below = layer;
+    }
+  }
+
   mitk::BaseRenderer* RendererOf(Column column, CellRole role)
   {
     return mitk::BaseRenderer::GetByName(mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, role).toStdString());
@@ -193,6 +221,8 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   MITK_TEST(BindingShowsEachColumnItsTimepoint);
   MITK_TEST(PairSwitchFlipsTheBinding);
   MITK_TEST(PointSetsAreShownOnlyInTheirColumn);
+  MITK_TEST(BindingStacksSegmentationAndPointsOverTheImage);
+  MITK_TEST(ExplorationBindingStacksTheSegmentationOverTheImage);
   MITK_TEST(BindingLeavesGlobalPropertiesAndOtherEditorsAlone);
   MITK_TEST(BindingMustBeRepeatedAfterApplyLayout);
   MITK_TEST(BindingMustBeRepeatedForAReopenedEditor);
@@ -444,6 +474,61 @@ public:
     {
       bool visible = true;
       CPPUNIT_ASSERT(node->GetBoolProperty("visible", visible) && !visible);
+    }
+  }
+
+  /** A cell keeps the layer it copied when it first saw a node; global layers changed later do not reach it. */
+  void BindingStacksSegmentationAndPointsOverTheImage()
+  {
+    mitk::LongiTrack::PointSetInteraction points(m_Case.get());
+    const auto columns = mitk::LongiTrack::GetTrackingColumns(WidgetName, 1, WithThreeD);
+
+    for (const auto& column : columns)
+    {
+      for (const auto& id : column.WindowIds)
+        CopyLayersWithTheSegmentationUnderItsImage(m_Case->GetImageNode(column.Timepoint), m_Case->GetSegmentationNode(column.Timepoint), id);
+    }
+
+    this->Bind(1, points.GetNodes(Column::Baseline), points.GetNodes(Column::Followup));
+
+    // Moved in the Data Manager after the binding.
+    for (std::size_t timepoint = 0; timepoint < m_Case->GetNumberOfTimepoints(); ++timepoint)
+    {
+      m_Case->GetImageNode(timepoint)->SetIntProperty("layer", 30);
+      m_Case->GetSegmentationNode(timepoint)->SetIntProperty("layer", 0);
+    }
+
+    for (const auto column : { Column::Baseline, Column::Followup })
+    {
+      const auto& displayColumn = columns[Column::Baseline == column ? 0 : 1];
+      std::vector<mitk::DataNode*> stack = {
+        m_Case->GetImageNode(displayColumn.Timepoint), m_Case->GetSegmentationNode(displayColumn.Timepoint) };
+      const auto pointSets = points.GetNodes(column);
+      stack.insert(stack.end(), pointSets.begin(), pointSets.end());
+
+      for (const auto& id : displayColumn.WindowIds)
+        CheckStacked(id, stack);
+    }
+  }
+
+  void ExplorationBindingStacksTheSegmentationOverTheImage()
+  {
+    const QString name = "org.mitk.editors.longitrack.exploration";
+    const auto widget = this->MakeWidget(name, mitk::LongiTrack::CreateExplorationLayout(name.toStdString(), 3));
+    const auto columns = mitk::LongiTrack::GetExplorationColumns(name, 3);
+
+    for (const auto& column : columns)
+    {
+      for (const auto& id : column.WindowIds)
+        CopyLayersWithTheSegmentationUnderItsImage(m_Case->GetImageNode(column.Timepoint), m_Case->GetSegmentationNode(column.Timepoint), id);
+    }
+
+    mitk::LongiTrack::BindColumns(widget.get(), *m_Case, columns);
+
+    for (const auto& column : columns)
+    {
+      for (const auto& id : column.WindowIds)
+        CheckStacked(id, { m_Case->GetImageNode(column.Timepoint), m_Case->GetSegmentationNode(column.Timepoint) });
     }
   }
 

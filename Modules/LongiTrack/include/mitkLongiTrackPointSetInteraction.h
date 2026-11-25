@@ -86,7 +86,8 @@ namespace mitk::LongiTrack
     Mode GetMode() const;
     void SetMode(Mode mode);
 
-    /** \brief The confirmed set, the editable set and the focus marker of a column, in this order. */
+    /** \brief The confirmed set, the editable set and the focus marker of a column, in this order, which is also the
+     *  order they stack in the display: the focus marker on top. */
     std::vector<DataNode*> GetNodes(Column column) const;
 
     /** \brief Rebuilds the points from the case. */

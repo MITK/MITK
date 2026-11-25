@@ -81,10 +81,13 @@ protected:
    */
   void AddTypes();
 
+  RegVisDirectionProperty(const RegVisDirectionProperty& other) = default;
+
+  mitkCloneMacro(Self);
+
 private:
 
   // purposely not implemented
-  RegVisDirectionProperty(const RegVisDirectionProperty&);
   RegVisDirectionProperty& operator=(const RegVisDirectionProperty&);
 };
 

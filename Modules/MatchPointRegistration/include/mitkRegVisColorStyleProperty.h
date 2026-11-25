@@ -81,10 +81,13 @@ protected:
    */
   void AddTypes();
 
+  RegVisColorStyleProperty(const RegVisColorStyleProperty& other) = default;
+
+  mitkCloneMacro(Self);
+
 private:
 
   // purposely not implemented
-  RegVisColorStyleProperty(const RegVisColorStyleProperty&);
   RegVisColorStyleProperty& operator=(const RegVisColorStyleProperty&);
 };
 

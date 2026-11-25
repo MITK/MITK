@@ -85,10 +85,13 @@ protected:
    */
   void AddTypes();
 
+  RegEvalStyleProperty(const RegEvalStyleProperty& other) = default;
+
+  mitkCloneMacro(Self);
+
 private:
 
   // purposely not implemented
-  RegEvalStyleProperty(const RegEvalStyleProperty&);
   RegEvalStyleProperty& operator=(const RegEvalStyleProperty&);
 };
 

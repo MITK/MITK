@@ -82,10 +82,13 @@ protected:
    */
   void AddTypes();
 
+  RegVisStyleProperty(const RegVisStyleProperty& other) = default;
+
+  mitkCloneMacro(Self);
+
 private:
 
   // purposely not implemented
-  RegVisStyleProperty(const RegVisStyleProperty&);
   RegVisStyleProperty& operator=(const RegVisStyleProperty&);
 };
 

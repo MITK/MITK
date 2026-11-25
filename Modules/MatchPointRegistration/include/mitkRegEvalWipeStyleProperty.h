@@ -82,10 +82,13 @@ protected:
    */
   void AddTypes();
 
+  RegEvalWipeStyleProperty(const RegEvalWipeStyleProperty& other) = default;
+
+  mitkCloneMacro(Self);
+
 private:
 
   // purposely not implemented
-  RegEvalWipeStyleProperty(const RegEvalWipeStyleProperty&);
   RegEvalWipeStyleProperty& operator=(const RegEvalWipeStyleProperty&);
 };
 

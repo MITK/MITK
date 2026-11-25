@@ -1477,9 +1477,11 @@ std::vector<std::size_t> mitk::LongiTrack::Case::ApplySegmentation(const Segment
   const bool followupAsRequested = followupEntry.has_value() &&
     (request.FollowupPoint.has_value() ? PointState::Accepted == followupEntry->State : followupEntry->EndsChain());
 
-  // The user can move the points while the backend computes; masks from the
-  // old points would no longer match them. A segmentation replaced from
-  // outside meanwhile is taken over only after the call.
+  // A lesion's labels can change outside LongiTrack while the backend
+  // computes, for example removed, or restored by undo with an older
+  // record; masks from the old points would no longer match them. A
+  // segmentation replaced from outside meanwhile is taken over only after
+  // the call.
   const bool pointsAsRequested = baselineEntry.has_value() && baselineEntry->Point == request.BaselinePoint &&
     (!request.FollowupPoint.has_value() || (followupEntry.has_value() && followupEntry->Point == request.FollowupPoint));
   const bool segmentationsHeld = 0 == m_ReplacedSegmentations.count(request.Pair) && 0 == m_ReplacedSegmentations.count(request.Pair + 1);

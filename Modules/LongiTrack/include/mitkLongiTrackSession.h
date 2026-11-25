@@ -59,7 +59,12 @@ namespace mitk::LongiTrack
   public:
     explicit Session(std::unique_ptr<Case> aCase, QObject* parent = nullptr);
 
-    /** \brief Cancels a running call and waits for it to return. */
+    /** \brief Ends a running call through Backend::Abort() and waits for the session's thread to end.
+     *
+     * Between calls, a release the backend may still run is cancelled
+     * instead. A scan file being written is finished first; no further one
+     * is started.
+     */
     ~Session() override;
 
     Case* GetCase() const;

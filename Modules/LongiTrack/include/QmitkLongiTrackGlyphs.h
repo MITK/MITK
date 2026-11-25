@@ -36,11 +36,11 @@ namespace QmitkLongiTrackGlyphs
   MITKLONGITRACK_EXPORT QIcon GetIcon(mitk::LongiTrack::EntryGlyph glyph, const QColor& ink);
 
   /** \brief Paints the glyph of a pair step's button into the box: Prompt a point with a plus, Propagate a point with
-   *  an arrow, Segment a filled lesion outline. None is a circle, so none reads as a point's state. Nothing for Verify
-   *  and Review, which are work on single lesions and have no button. */
+   *  an arrow, Segment a filled lesion outline. None of them is a circle, so none reads as a point's state. Nothing for
+   *  Verify, Review and Done, which have no button. */
   MITKLONGITRACK_EXPORT void PaintStep(QPainter* painter, const QRectF& box, mitk::LongiTrack::Phase step, const QColor& ink);
 
-  /** \brief The step's glyph as an icon like GetIcon(); a null icon for Verify and Review. */
+  /** \brief The step's glyph as an icon like GetIcon(); a null icon for Verify, Review and Done. */
   MITKLONGITRACK_EXPORT QIcon GetStepIcon(mitk::LongiTrack::Phase step, const QColor& ink);
 
   /** \brief The state an action on the decision plate leads to: Accept, Accept mask, Absent and Not assessable their

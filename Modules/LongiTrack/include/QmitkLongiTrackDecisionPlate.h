@@ -47,7 +47,8 @@ class vtkRenderWindow;
  * - Panel: while the point is drawn, beside it; without a point, in the
  *   window's top left corner. Each option shows its key, the glyph of the
  *   state it leads to, and its label. The note under the options wraps at
- *   the width the title and the options need, so it never widens the plate.
+ *   the width the title and the options need; only a single word wider
+ *   than that widens the plate.
  * - Compact: where the panel does not fit, a row of the options' keys and
  *   glyphs, with the labels in their tooltips.
  * - Chip: while the point is on another slice or outside the view, a small

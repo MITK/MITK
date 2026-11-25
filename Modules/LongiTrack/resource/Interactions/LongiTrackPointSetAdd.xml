@@ -1,4 +1,4 @@
-<!-- Editable LongiTrack points in Prompt and Place mode: a click away from a point adds one, dragging a point moves it. -->
+<!-- Editable LongiTrack points of the baseline in Prompt mode: a click away from a point adds one, dragging a point moves it. -->
 <config>
   <event_variant class="MousePressEvent" name="AddPointClick">
     <attribute name="EventButton" value="LeftMouseButton"/>

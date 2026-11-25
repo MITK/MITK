@@ -104,8 +104,9 @@ namespace mitk::LongiTrack
    * of its own under \c images/, each segmentation as its task's result
    * under \c results/, and the task list as CaseFileName. The task list
    * holds nothing beyond the format's own fields. The case's UID is minted
-   * whenever the case is created or opened, and only links its nodes within
-   * a session.
+   * by Create() and OpenFile(); it is not part of CaseFileName. A saved
+   * project keeps it, which is how Open() finds the case's segmentations
+   * again.
    *
    * \section LongiTrackCaseLesions Lesions
    * A lesion has one label per timepoint where it has a state, all with the
@@ -190,8 +191,9 @@ namespace mitk::LongiTrack
      *
      * Adds the task list and one segmentation per image to the storage.
      *
-     * \throw mitk::LongiTrack::InvalidCaseException for fewer than two images,
-     *        images that are not 3D with one time step, or an image given twice.
+     * \throw mitk::LongiTrack::InvalidCaseException without a storage, for fewer
+     *        than two images, images that are not 3D with one time step, an
+     *        image given twice, or an image that is not in the storage.
      */
     static std::unique_ptr<Case> Create(DataStorage* storage, const std::vector<DataNode*>& imageNodes, const std::string& name);
 
@@ -205,8 +207,10 @@ namespace mitk::LongiTrack
      * Every task must name a scene with a 3D image with one time step. A
      * result file that does not exist yet gives an empty segmentation.
      *
-     * \throw mitk::LongiTrack::InvalidCaseException if the file is no case
-     *        file, or the storage holds a case opened from it already.
+     * \throw mitk::LongiTrack::InvalidCaseException without a storage, if the
+     *        file is no case file, or the storage holds a case opened from it
+     *        already.
+     * \throw mitk::Exception if a scene or result file of the case cannot be read.
      */
     static std::unique_ptr<Case> OpenFile(DataStorage* storage, const fs::path& caseFile);
 
@@ -267,6 +271,7 @@ namespace mitk::LongiTrack
      *
      * \throw mitk::LongiTrack::InvalidActionException if the case has a working
      *        directory already, or the folder exists and is not empty.
+     * \throw mitk::LongiTrack::Exception if writing the case fails.
      */
     void SetWorkingDirectory(const fs::path& directory);
 
@@ -330,7 +335,7 @@ namespace mitk::LongiTrack
     bool IsMaskEmpty(const LesionUID& lesion, std::size_t timepoint) const;
 
     /** \brief The smallest region of the timepoint's segmentation, in its index space, that holds every voxel of the
-     *  lesion's label; none if the lesion has no voxels there.
+     *  lesion's label; none if the lesion has no label or no voxels there.
      *
      * Any voxels count, current or stale. They are read with the masks'
      * snapshots, see IsEditedByHand().
@@ -360,7 +365,8 @@ namespace mitk::LongiTrack
      */
     std::vector<PropagationInput> GetPropagationInputs(std::size_t pair) const;
 
-    /** \brief Whether the follow-up entry is Accepted, Absent or NotAssessable with a stale point. */
+    /** \brief Whether the follow-up entry is Accepted, Absent or NotAssessable with a stale point, and the baseline
+     *  entry is confirmed. */
     bool CanRepropagate(const LesionUID& lesion, std::size_t pair) const;
     PropagationInput GetRepropagationInput(const LesionUID& lesion, std::size_t pair) const;
 
@@ -458,7 +464,11 @@ namespace mitk::LongiTrack
      * the baseline. A mask that changed since the request was made is kept.
      *
      * \return The timepoints whose mask was kept.
-     * \throw mitk::LongiTrack::InvalidActionException if the lesion's state or a point of the request changed since.
+     * \throw mitk::LongiTrack::InvalidActionException if the request segments
+     *        nothing, the lesion's state or a point of the request changed
+     *        since, a segmentation of the pair was replaced meanwhile, or the
+     *        masks do not match the request.
+     * \throw mitk::Exception if a mask cannot be transferred.
      */
     std::vector<std::size_t> ApplySegmentation(const SegmentationRequest& request, const std::optional<TimepointMask>& followup,
       const std::optional<TimepointMask>& baseline, const MaskProvenance& provenance);
@@ -475,7 +485,8 @@ namespace mitk::LongiTrack
     /** \brief Emitted after every change of the case's timepoints or lesions, also from outside. */
     void Changed();
 
-    /** \brief The case's data no longer forms the case. Emitted once, from within the change that caused it. */
+    /** \brief The case's data no longer forms the case. Emitted once: from within the change when a node's data is
+     *  replaced, otherwise on a later pass of the event loop, where the case handles changes of its data. */
     void Invalidated(const QString& reason);
 
     /** \brief The case handled a change from outside in a way the user should learn about. */

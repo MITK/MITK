@@ -102,7 +102,8 @@ namespace
     return counts;
   }
 
-  /** Everything a case is made of, in a form two cases can be compared by. */
+  /** The timepoints' images and voxels and each lesion's colour, point record, tracking IDs and mask basis, in a form
+   *  two cases can be compared by. Acceptance, opacity, description and provenance are not part of it. */
   std::string Describe(const Case& aCase)
   {
     std::ostringstream out;

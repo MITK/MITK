@@ -1018,6 +1018,15 @@ void mitk::LongiTrack::Case::ApplyPropagation(std::size_t pair, const std::vecto
   this->EnsureNotBusy();
   this->EnsurePair(pair);
 
+  // The outcomes also write the start's entry on the baseline; the
+  // replacement is taken over only after the call, without them.
+  for (const auto timepoint : { pair, pair + 1 })
+  {
+    if (0 != m_ReplacedSegmentations.count(timepoint))
+      mitkThrowException(SegmentationReplacedException) << "The segmentation of " << this->GetShortTimepointLabel(timepoint)
+        << " was replaced during the call; propagate again.";
+  }
+
   for (const auto& outcome : outcomes)
   {
     const auto baseline = this->GetEntry(outcome.Lesion, pair);

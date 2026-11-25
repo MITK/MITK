@@ -328,6 +328,9 @@ namespace mitk::LongiTrack
      *
      * A mask computed with the entry's old point turns stale, and so do the
      * lesion's later points.
+     *
+     * \throw mitk::LongiTrack::SegmentationReplacedException if a segmentation
+     *        of the pair was replaced from outside during the call.
      */
     void ApplyPropagation(std::size_t pair, const std::vector<PropagationOutcome>& outcomes);
 

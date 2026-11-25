@@ -48,6 +48,13 @@ namespace mitk::LongiTrack
     mitkExceptionClassMacro(InvalidActionException, Exception);
   };
 
+  /** \brief A segmentation the call's results belong to was replaced from outside while the call ran. */
+  class MITKLONGITRACK_EXPORT SegmentationReplacedException : public InvalidActionException
+  {
+  public:
+    mitkExceptionClassMacro(SegmentationReplacedException, InvalidActionException);
+  };
+
   /** \brief An action would change the case while a backend call runs. */
   class MITKLONGITRACK_EXPORT CaseBusyException : public Exception
   {

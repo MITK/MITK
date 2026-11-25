@@ -127,6 +127,7 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
   MITK_TEST(ARemovedStartDeletesTheLesion);
   MITK_TEST(AReplacedSegmentationIsTakenOver);
   MITK_TEST(RepropagatingAReplacedFollowupMakesItsOldMaskStale);
+  MITK_TEST(AProposalIntoASegmentationReplacedDuringTheCallIsRefused);
   MITK_TEST(DataOfAnotherKindInvalidatesTheCase);
   MITK_TEST(AReplacedImageInvalidatesTheCase);
   MITK_TEST(ABrokenRecordInvalidatesTheCase);
@@ -434,6 +435,29 @@ public:
     m_Case->Accept(lesion, 1);
     const auto requests = m_Case->GetSegmentationRequests(0);
     CPPUNIT_ASSERT(std::any_of(requests.begin(), requests.end(), [&lesion](const auto& request) { return request.Lesion == lesion; }));
+  }
+
+  void AProposalIntoASegmentationReplacedDuringTheCallIsRefused()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    QStringList notices;
+    QObject::connect(m_Case.get(), &Case::Notice, [&notices](const QString& notice) { notices << notice; });
+
+    m_Case->SetBusy(true);
+    auto replacement = m_Case->GetSegmentation(1)->Clone();
+    m_Case->GetSegmentationNode(1)->SetData(replacement);
+    this->ProcessEvents();
+    m_Case->SetBusy(false);
+
+    // As the session's finisher does: right after the call, before the deferred handling runs.
+    CPPUNIT_ASSERT_THROW(m_Case->ApplyPropagation(0, { { lesion, MakePoint(3, 3, 13) } }), mitk::LongiTrack::InvalidActionException);
+    this->ProcessEvents();
+
+    CPPUNIT_ASSERT(replacement.GetPointer() == m_Case->GetSegmentation(1));
+    CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 1).has_value());
+    const auto inputs = m_Case->GetPropagationInputs(0);
+    CPPUNIT_ASSERT(std::any_of(inputs.begin(), inputs.end(), [&lesion](const auto& input) { return input.Lesion == lesion; }));
+    CPPUNIT_ASSERT(notices.isEmpty());
   }
 
   void DataOfAnotherKindInvalidatesTheCase()

@@ -16,6 +16,8 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackScanCache.h>
 
+#include <mitkCoreServices.h>
+#include <mitkIProgressService.h>
 #include <mitkLog.h>
 
 #include <algorithm>
@@ -58,6 +60,14 @@ mitk::LongiTrack::Session::Session(std::unique_ptr<Case> aCase, QObject* parent)
     mitkThrowException(Exception) << "A session needs a case.";
 
   connect(m_Case.get(), &Case::TimepointsChanged, this, [this]() { this->ScheduleWritingAhead(false); });
+
+  // A cancel from the task's card goes the way of the view's.
+  m_CancelPoll.setInterval(100);
+  connect(&m_CancelPoll, &QTimer::timeout, this, [this]()
+    {
+      if (m_Task.has_value() && m_Task->IsCancelRequested() && !m_CancelRequested)
+        this->Cancel();
+    });
 
   m_Worker->moveToThread(&m_Thread);
   connect(&m_Thread, &QThread::finished, m_Worker, &QObject::deleteLater);
@@ -202,7 +212,8 @@ void mitk::LongiTrack::Session::StartPropagation(const std::vector<PropagationIn
   const auto followupTimepoint = MakeTimepoint(*m_Case, pair + 1);
   const auto refinementSteps = GetRefinementSteps(m_Quality);
 
-  this->Start([this, backend = m_Backend, cache = m_ScanCache, progress = this->MakeProgressCallback(), pair, inputs,
+  this->Start(announce ? "Propagating lesions" : "Propagating a lesion",
+    [this, backend = m_Backend, cache = m_ScanCache, progress = this->MakeProgressCallback(), pair, inputs,
                 baselineTimepoint, followupTimepoint, refinementSteps, announce]() -> Finisher
     {
       const auto baseline = cache->Get(baselineTimepoint, progress);
@@ -277,7 +288,8 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
   const bool testTimeAugmentation = UsesTestTimeAugmentation(m_Quality);
   const auto provenance = MakeMaskProvenance(m_ModelLocation, testTimeAugmentation);
 
-  this->Start([this, backend = m_Backend, cache = m_ScanCache, progress = this->MakeProgressCallback(), requests, scans,
+  this->Start("Segmenting lesions",
+    [this, backend = m_Backend, cache = m_ScanCache, progress = this->MakeProgressCallback(), requests, scans,
                 testTimeAugmentation, provenance]() -> Finisher
     {
       struct Computed
@@ -416,6 +428,16 @@ void mitk::LongiTrack::Session::Cancel()
 
   if (nullptr != m_Backend)
     m_Backend->Cancel();
+
+  // The card shows the cancel, too, whichever side it came from.
+  if (m_Task.has_value())
+  {
+    if (auto* service = CoreServices::GetProgressService(); nullptr != service)
+    {
+      service->RequestCancel(m_Task->GetId());
+      CoreServices::Unget(service);
+    }
+  }
 }
 
 void mitk::LongiTrack::Session::EnsureUsable() const
@@ -430,7 +452,7 @@ void mitk::LongiTrack::Session::EnsureBackend() const
     mitkThrowException(Exception) << "No LongiTrack backend is connected.";
 }
 
-void mitk::LongiTrack::Session::Start(Job job)
+void mitk::LongiTrack::Session::Start(const std::string& name, Job job)
 {
   if (m_Busy)
     mitkThrowException(CaseBusyException) << "A backend call is already running.";
@@ -438,6 +460,8 @@ void mitk::LongiTrack::Session::Start(Job job)
   m_Busy = true;
   m_Case->SetBusy(true);
   m_CancelRequested = false;
+  m_Task.emplace("LongiTrack: " + name, ProgressTask::Indeterminate, true);
+  m_CancelPoll.start();
   emit BusyChanged(true);
 
   QMetaObject::invokeMethod(m_Worker, [this, job]()
@@ -556,6 +580,9 @@ void mitk::LongiTrack::Session::Finish(const Finisher& finisher, std::exception_
     }
   }
 
+  // The card and the busy state end together.
+  m_CancelPoll.stop();
+  m_Task.reset();
   emit BusyChanged(false);
 }
 
@@ -603,6 +630,12 @@ mitk::LongiTrack::ProgressCallback mitk::LongiTrack::Session::MakeProgressCallba
 {
   return [this](const std::string& message)
     {
-      QMetaObject::invokeMethod(this, [this, message]() { emit Progress(QString::fromStdString(message)); }, Qt::QueuedConnection);
+      QMetaObject::invokeMethod(this, [this, message]()
+        {
+          if (m_Task.has_value())
+            m_Task->SetName("LongiTrack: " + message);
+
+          emit Progress(QString::fromStdString(message));
+        }, Qt::QueuedConnection);
     };
 }

@@ -17,12 +17,16 @@ found in the LICENSE file.
 #include <mitkLongiTrackCase.h>
 #include <mitkLongiTrackQuality.h>
 
+#include <mitkProgressTask.h>
+
 #include <QObject>
 #include <QThread>
+#include <QTimer>
 
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace mitk::LongiTrack
 {
@@ -35,7 +39,9 @@ namespace mitk::LongiTrack
    * them: once a backend is set, all files are written ahead, one per job
    * between calls, if the temp drive has room, active pair first;
    * otherwise a call writes the files it needs. Results are applied to
-   * the case on the UI thread when the call returns.
+   * the case on the UI thread when the call returns. Each call shows as a
+   * cancelable mitk::ProgressTask, named by its latest progress message;
+   * cancelling the task is a Cancel().
    *
    * While a call runs, the session is busy, and so is its case: every action
    * that would change the case throws mitk::LongiTrack::CaseBusyException,
@@ -128,7 +134,9 @@ namespace mitk::LongiTrack
 
     void EnsureUsable() const;
     void EnsureBackend() const;
-    void Start(Job job);
+
+    /** Makes the session busy and shows the call as a cancelable task named "LongiTrack: <name>". */
+    void Start(const std::string& name, Job job);
 
     /** Runs a job on the session thread that is not a call: it makes nothing busy and has no finisher. */
     void Post(std::function<void()> job);
@@ -165,6 +173,12 @@ namespace mitk::LongiTrack
     // it for the rest of the call, e.g. while the call waits behind a file
     // being written ahead.
     std::atomic<bool> m_CancelRequested{ false };
+
+    /** The running call as the Workbench shows it. Touched on the UI thread only. */
+    std::optional<ProgressTask> m_Task;
+
+    /** A task's cancel is a flag nobody pushes; this polls it while a call runs. */
+    QTimer m_CancelPoll;
 
     QThread m_Thread;
     QObject* m_Worker;

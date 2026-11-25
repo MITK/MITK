@@ -15,6 +15,9 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackSession.h>
 
+#include <mitkCoreServices.h>
+#include <mitkIProgressListener.h>
+#include <mitkIProgressService.h>
 #include <mitkImagePixelReadAccessor.h>
 #include <mitkStandaloneDataStorage.h>
 
@@ -27,6 +30,8 @@ found in the LICENSE file.
 #include <QStringList>
 #include <QTimer>
 
+#include <mutex>
+
 namespace
 {
   using mitk::LongiTrack::Case;
@@ -34,6 +39,49 @@ namespace
   using mitk::LongiTrack::Session;
   using mitk::LongiTrack::Test::StubBackend;
   using namespace std::chrono_literals;
+
+  /** Records every snapshot of every task, as the Workbench's progress cards see them. */
+  class RecordingListener : public mitk::IProgressListener
+  {
+  public:
+    void OnTaskUpdated(const mitk::ProgressTaskInfo& info) override
+    {
+      std::scoped_lock lock(m_Mutex);
+      m_Snapshots.push_back(info);
+    }
+
+    std::vector<mitk::ProgressTaskInfo> GetSnapshots(mitk::ProgressTaskId id) const
+    {
+      std::scoped_lock lock(m_Mutex);
+
+      std::vector<mitk::ProgressTaskInfo> snapshots;
+      for (const auto& info : m_Snapshots)
+      {
+        if (info.Id == id)
+          snapshots.push_back(info);
+      }
+
+      return snapshots;
+    }
+
+    /** The id of a running, cancelable LongiTrack task, or 0. */
+    mitk::ProgressTaskId FindRunningCall() const
+    {
+      std::scoped_lock lock(m_Mutex);
+
+      for (const auto& info : m_Snapshots)
+      {
+        if (info.Cancelable && !info.Finished && 0 == info.Name.rfind("LongiTrack:", 0))
+          return info.Id;
+      }
+
+      return 0;
+    }
+
+  private:
+    mutable std::mutex m_Mutex;
+    std::vector<mitk::ProgressTaskInfo> m_Snapshots;
+  };
 
   constexpr unsigned int SizeX = 12;
   constexpr unsigned int SizeY = 10;
@@ -125,9 +173,13 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   MITK_TEST(ACancelBeforeTheBackendEndsTheCall);
   MITK_TEST(SegmentPassesTheScanShapes);
   MITK_TEST(SessionEndCancelsARunningRelease);
+  MITK_TEST(ACancelOfTheTaskEndsTheCall);
+  MITK_TEST(CancelFromTheViewMarksTheTask);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
+  mitk::IProgressService* m_ProgressService = nullptr;
+  std::unique_ptr<RecordingListener> m_Tasks;
   std::unique_ptr<mitk::LongiTrack::Test::LogCapture> m_Log;
   mitk::StandaloneDataStorage::Pointer m_Storage;
   std::vector<mitk::DataNode::Pointer> m_ImageNodes;
@@ -179,6 +231,11 @@ public:
     static int argc = 0;
     m_App = new QCoreApplication(argc, nullptr);
 
+    m_ProgressService = mitk::CoreServices::GetProgressService();
+    CPPUNIT_ASSERT(nullptr != m_ProgressService);
+    m_Tasks = std::make_unique<RecordingListener>();
+    m_ProgressService->AddListener(m_Tasks.get());
+
     // Before the session, whose thread logs from its first job on.
     m_Log = std::make_unique<mitk::LongiTrack::Test::LogCapture>();
 
@@ -196,8 +253,63 @@ public:
     m_Backend.reset();
     m_ImageNodes.clear();
     m_Storage = nullptr;
+
+    // tearDown also runs when setUp failed before the service was found.
+    if (nullptr != m_ProgressService)
+    {
+      m_ProgressService->RemoveListener(m_Tasks.get());
+      mitk::CoreServices::Unget(m_ProgressService);
+      m_ProgressService = nullptr;
+    }
+    m_Tasks.reset();
+
     delete m_App;
     m_App = nullptr;
+  }
+
+  /** Starts a Propagate that waits for 30 s and returns its task's id once the task shows. */
+  mitk::ProgressTaskId StartALongPropagate()
+  {
+    this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Backend->AddDelay("Propagate", 30000ms);
+    m_Session->Propagate();
+
+    QElapsedTimer timer;
+    timer.start();
+    while (0 == m_Tasks->FindRunningCall() && timer.elapsed() < 5000)
+      m_App->processEvents(QEventLoop::AllEvents, 10);
+
+    return m_Tasks->FindRunningCall();
+  }
+
+  void ACancelOfTheTaskEndsTheCall()
+  {
+    const auto id = this->StartALongPropagate();
+    CPPUNIT_ASSERT_MESSAGE("the call shows as a cancelable task", 0 != id);
+    CPPUNIT_ASSERT(m_Backend->WaitForCall("Propagate"));
+
+    QElapsedTimer timer;
+    timer.start();
+    m_ProgressService->RequestCancel(id);
+
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get(), 5000));
+    CPPUNIT_ASSERT_MESSAGE("the busy state ends within 1 s of the cancel", timer.elapsed() < 1000);
+    CPPUNIT_ASSERT(!this->GetCase()->GetEntry(this->GetCase()->GetLesions().front(), 1).has_value());
+    CPPUNIT_ASSERT(m_Tasks->GetSnapshots(id).back().Finished);
+  }
+
+  void CancelFromTheViewMarksTheTask()
+  {
+    const auto id = this->StartALongPropagate();
+    CPPUNIT_ASSERT_MESSAGE("the call shows as a cancelable task", 0 != id);
+    CPPUNIT_ASSERT(m_Backend->WaitForCall("Propagate"));
+
+    m_Session->Cancel();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get(), 5000));
+
+    const auto snapshots = m_Tasks->GetSnapshots(id);
+    CPPUNIT_ASSERT(snapshots.back().Finished);
+    CPPUNIT_ASSERT(std::any_of(snapshots.begin(), snapshots.end(), [](const auto& snapshot) { return snapshot.CancelRequested; }));
   }
 
   void PropagateConvertsThroughTheScanFiles()

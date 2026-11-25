@@ -26,6 +26,7 @@ found in the LICENSE file.
 #include <QCoreApplication>
 #include <QEventLoop>
 
+#include <algorithm>
 #include <memory>
 
 namespace
@@ -125,6 +126,7 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
   MITK_TEST(ARemovedEntryMakesTheLaterEntriesWait);
   MITK_TEST(ARemovedStartDeletesTheLesion);
   MITK_TEST(AReplacedSegmentationIsTakenOver);
+  MITK_TEST(RepropagatingAReplacedFollowupMakesItsOldMaskStale);
   MITK_TEST(DataOfAnotherKindInvalidatesTheCase);
   MITK_TEST(AReplacedImageInvalidatesTheCase);
   MITK_TEST(ABrokenRecordInvalidatesTheCase);
@@ -341,6 +343,9 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::string("LongiTrack: mask not reviewed"), this->LabelOf(lesion, 1)->GetDescription());
     CPPUNIT_ASSERT_MESSAGE("the acceptance is kept, so the review knows the mask changed after it",
       m_Case->IsMaskChangedSinceAcceptance(lesion, 1));
+
+    for (std::size_t timepoint = 0; timepoint < 3; ++timepoint)
+      CPPUNIT_ASSERT_MESSAGE("the edit may be the correction itself, so no mask turns stale", !m_Case->GetEntry(lesion, timepoint)->MaskStale);
   }
 
   void HandlingAChangeAgainWritesNothing()
@@ -412,6 +417,23 @@ public:
 
     // The case is found again from its nodes.
     CPPUNIT_ASSERT_NO_THROW(Case::Open(m_Storage, m_Case->GetTaskListNode()));
+  }
+
+  void RepropagatingAReplacedFollowupMakesItsOldMaskStale()
+  {
+    const auto lesion = this->TrackedLesion();
+    m_Case->GetSegmentationNode(1)->SetData(m_Case->GetSegmentation(1)->Clone());
+    this->ProcessEvents();
+
+    CPPUNIT_ASSERT(m_Case->CanRepropagate(lesion, 0));
+    CPPUNIT_ASSERT_MESSAGE("the replacement may hold the corrected mask", !m_Case->GetEntry(lesion, 1)->MaskStale);
+
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(4, 3, 13) } });
+    CPPUNIT_ASSERT_MESSAGE("the mask was computed with the old point", m_Case->GetEntry(lesion, 1)->MaskStale);
+
+    m_Case->Accept(lesion, 1);
+    const auto requests = m_Case->GetSegmentationRequests(0);
+    CPPUNIT_ASSERT(std::any_of(requests.begin(), requests.end(), [&lesion](const auto& request) { return request.Lesion == lesion; }));
   }
 
   void DataOfAnotherKindInvalidatesTheCase()

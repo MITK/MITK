@@ -324,16 +324,25 @@ namespace mitk::LongiTrack
     bool CanRepropagate(const LesionUID& lesion, std::size_t pair) const;
     PropagationInput GetRepropagationInput(const LesionUID& lesion, std::size_t pair) const;
 
-    /** \brief Turns each outcome into a Proposed or NoProposal entry on the pair's follow-up. */
+    /** \brief Turns each outcome into a Proposed or NoProposal entry on the pair's follow-up.
+     *
+     * A mask computed with the entry's old point turns stale, and so do the
+     * lesion's later points.
+     */
     void ApplyPropagation(std::size_t pair, const std::vector<PropagationOutcome>& outcomes);
 
     /** \brief Whether a decided entry waits to be verified again: it is Accepted, Absent or NotAssessable, an
-     *  earlier point of the lesion changed since, and the entry before it is confirmed again.
+     *  earlier point of the lesion changed since it was decided, and the entry before it is confirmed (Prompted and
+     *  locked, or Accepted, even if that entry waits for verification itself).
      *
      * The decision was made while the lesion was looked for near the old
-     * point. Accept, MarkAbsent, MarkNotAssessable and MovePoint take such an
-     * entry as they take a proposal, and Accept, Absent and Not assessable
-     * on the same decision keep it.
+     * point. MarkAbsent, MarkNotAssessable and MovePoint take such an entry as
+     * they take a proposal; Accept takes it only if it is Accepted, and Unskip
+     * takes it if it ends the chain. Accepting it, or marking it Absent or Not
+     * assessable as it is, keeps the decision. Whatever was derived from the
+     * entry's point turns stale again if an earlier point changes later, so a
+     * decision kept before the entry before it is verified is reopened if that
+     * entry moves.
      */
     bool IsUnderReview(const LesionUID& lesion, std::size_t timepoint) const;
 
@@ -346,17 +355,23 @@ namespace mitk::LongiTrack
      * For an entry under review it reopens the decision: the entry becomes
      * Proposed, or NoProposal if the backend never proposed a point, and
      * waits for Accept.
+     *
+     * The moved point is the user's, so it is not stale. Every mask computed
+     * with the old point turns stale, and the lesion's later points wait for
+     * verification again.
      */
     void MovePoint(const LesionUID& lesion, std::size_t timepoint, const Point3D& point);
 
     /** \brief Ends the chain with volume 0. Removes the lesion's entries on later timepoints.
      *
-     * Takes a Proposed or NoProposal entry, or one under review. */
+     * Takes a Proposed or NoProposal entry, or one under review. A mask of the
+     * lesion's start computed with this point as context turns stale. */
     void MarkAbsent(const LesionUID& lesion, std::size_t timepoint);
 
     /** \brief Ends the chain without a statement. Removes the lesion's entries on later timepoints.
      *
-     * Takes a Proposed or NoProposal entry, or one under review. */
+     * Takes a Proposed or NoProposal entry, or one under review. A mask of the
+     * lesion's start computed with this point as context turns stale. */
     void MarkNotAssessable(const LesionUID& lesion, std::size_t timepoint);
 
     /** \brief Reverts Absent or NotAssessable to Proposed if there is a proposal, else to NoProposal.
@@ -475,9 +490,13 @@ namespace mitk::LongiTrack
     Label* AddLesionLabel(const LesionUID& lesion, std::size_t timepoint, const LesionEntry& entry);
     void EndChain(const LesionUID& lesion, std::size_t timepoint, PointState state);
 
-    /** \brief Marks the start's mask stale if it was computed from the start alone, for a chain that goes on at
-     *  the timepoint after the start. */
-    void MarkStartMaskStaleIfComputedAlone(const LesionUID& lesion, std::size_t timepoint);
+    /** \brief After the entry's point or state changed: marks every mask computed with its old point stale, its own
+     *  and the start's if the start was computed with it as context, and makes the later entries wait for
+     *  verification again. Writes only flags that change. */
+    void MarkDerivedFromPointStale(const LesionUID& lesion, std::size_t timepoint);
+
+    /** \brief Marks the lesion's points after the timepoint and their masks stale. */
+    void MarkLaterEntriesStale(const LesionUID& lesion, std::size_t timepoint);
 
     void TransferAndRecord(const SegmentationRequest& request, std::size_t timepoint, const TimepointMask& mask,
       const MaskProvenance& provenance);

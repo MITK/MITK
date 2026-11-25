@@ -1032,9 +1032,7 @@ void mitk::LongiTrack::Case::ApplyPropagation(std::size_t pair, const std::vecto
     followup.PointStale = false;
 
     this->SetEntry(outcome.Lesion, pair + 1, followup);
-
-    // Re-propagate can reopen a chain that ended on this follow-up.
-    this->MarkStartMaskStaleIfComputedAlone(outcome.Lesion, pair + 1);
+    this->MarkDerivedFromPointStale(outcome.Lesion, pair + 1);
   }
 
   this->NotifyChanged();
@@ -1099,16 +1097,14 @@ void mitk::LongiTrack::Case::MovePoint(const LesionUID& lesion, std::size_t time
       entry.State = entry.Proposal.has_value() ? PointState::Proposed : PointState::NoProposal;
     else
       entry.State = PointState::Proposed;
-
-    entry.MaskStale = entry.Basis.has_value();
-    entry.PointStale = false;
   }
 
+  // The point the user set is newer than any earlier point that changed.
+  entry.PointStale = false;
   entry.Point = point;
-  this->SetEntry(lesion, timepoint, entry);
 
-  if (underReview)
-    this->MarkStartMaskStaleIfComputedAlone(lesion, timepoint);
+  this->SetEntry(lesion, timepoint, entry);
+  this->MarkDerivedFromPointStale(lesion, timepoint);
 
   this->NotifyChanged();
 }
@@ -1148,6 +1144,7 @@ void mitk::LongiTrack::Case::EndChain(const LesionUID& lesion, std::size_t timep
   for (auto later = timepoint + 1; later < m_SegmentationNodes.size(); ++later)
     this->RemoveLesionLabel(lesion, later);
 
+  this->MarkDerivedFromPointStale(lesion, timepoint);
   this->NotifyChanged();
 }
 
@@ -1162,21 +1159,42 @@ void mitk::LongiTrack::Case::Unskip(const LesionUID& lesion, std::size_t timepoi
   entry.State = entry.Proposal.has_value() ? PointState::Proposed : PointState::NoProposal;
   entry.Point = entry.Proposal;
   this->SetEntry(lesion, timepoint, entry);
-  this->MarkStartMaskStaleIfComputedAlone(lesion, timepoint);
+  this->MarkDerivedFromPointStale(lesion, timepoint);
   this->NotifyChanged();
 }
 
-void mitk::LongiTrack::Case::MarkStartMaskStaleIfComputedAlone(const LesionUID& lesion, std::size_t timepoint)
+void mitk::LongiTrack::Case::MarkDerivedFromPointStale(const LesionUID& lesion, std::size_t timepoint)
 {
-  if (0 == timepoint || this->GetStart(lesion) != timepoint - 1)
-    return;
+  const auto entry = this->GetExistingEntry(lesion, timepoint);
 
-  auto start = this->GetExistingEntry(lesion, timepoint - 1);
-  if (start.Basis.has_value() && !start.Basis->FollowupPoint.has_value() && !start.MaskStale)
+  if (entry.Basis.has_value() && !entry.MaskStale)
   {
-    start.MaskStale = true;
-    this->SetEntry(lesion, timepoint - 1, start);
+    auto changed = entry;
+    changed.MaskStale = true;
+    this->SetEntry(lesion, timepoint, changed);
   }
+
+  // A lesion's mask on its first timepoint is predicted with the next
+  // timepoint as context: the follow-up's point, or none where the chain
+  // ends there.
+  if (timepoint > 0 && this->GetStart(lesion) == timepoint - 1)
+  {
+    auto start = this->GetExistingEntry(lesion, timepoint - 1);
+    if (start.Basis.has_value() && !start.MaskStale)
+    {
+      const bool contextHolds = entry.EndsChain()
+        ? !start.Basis->FollowupPoint.has_value()
+        : start.Basis->FollowupPoint.has_value() && *start.Basis->FollowupPoint == entry.Point;
+
+      if (!contextHolds)
+      {
+        start.MaskStale = true;
+        this->SetEntry(lesion, timepoint - 1, start);
+      }
+    }
+  }
+
+  this->MarkLaterEntriesStale(lesion, timepoint);
 }
 
 void mitk::LongiTrack::Case::Unlock(const LesionUID& lesion, std::size_t timepoint)
@@ -1202,25 +1220,32 @@ void mitk::LongiTrack::Case::Unlock(const LesionUID& lesion, std::size_t timepoi
 
 void mitk::LongiTrack::Case::MarkLaterEntriesAsAfterUnlock(const LesionUID& lesion, std::size_t timepoint)
 {
-  const auto markMaskStale = [](LesionEntry& target) { target.MaskStale = target.Basis.has_value(); };
-
   // A lesion's mask on its first timepoint is predicted with the next
   // timepoint as context, so it depends on the point of this timepoint.
   if (timepoint > 0 && this->GetStart(lesion) == timepoint - 1)
   {
     auto previous = this->GetExistingEntry(lesion, timepoint - 1);
-    markMaskStale(previous);
+    previous.MaskStale = previous.Basis.has_value();
     this->SetEntry(lesion, timepoint - 1, previous);
   }
 
+  this->MarkLaterEntriesStale(lesion, timepoint);
+}
+
+void mitk::LongiTrack::Case::MarkLaterEntriesStale(const LesionUID& lesion, std::size_t timepoint)
+{
   for (auto later = timepoint + 1; later < m_SegmentationNodes.size(); ++later)
   {
     if (nullptr == this->FindLabel(lesion, later))
       continue;
 
     auto laterEntry = this->GetExistingEntry(lesion, later);
+    const bool maskStale = laterEntry.Basis.has_value();
+    if (laterEntry.PointStale && maskStale == laterEntry.MaskStale)
+      continue;
+
     laterEntry.PointStale = true;
-    markMaskStale(laterEntry);
+    laterEntry.MaskStale = maskStale;
     this->SetEntry(lesion, later, laterEntry);
   }
 }

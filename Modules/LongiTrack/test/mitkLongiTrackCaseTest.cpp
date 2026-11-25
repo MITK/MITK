@@ -145,6 +145,10 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   MITK_TEST(ADecisionClearsTheStalePoint);
   MITK_TEST(ADecisionUnderReviewIsKeptOrChanged);
   MITK_TEST(MovingAPointUnderReviewReopensTheDecision);
+  MITK_TEST(MovingAPointUnderReviewMakesTheStartMaskStale);
+  MITK_TEST(EndingAChainUnderReviewMakesTheStartMaskStale);
+  MITK_TEST(MovingAPointUnderReviewMakesTheLaterEntriesWait);
+  MITK_TEST(MovingAStaleProposalKeepsTheUsersPoint);
   MITK_TEST(AcceptMaskTakesTheCurrentMask);
   MITK_TEST(AcceptanceEndsWithEveryNewOrStaleMask);
   MITK_TEST(AVoxelChangeUnacceptsTheMask);
@@ -1109,6 +1113,78 @@ public:
 
     m_Case->Accept(absent, 1);
     CPPUNIT_ASSERT(PointState::Accepted == m_Case->GetEntry(absent, 1)->State);
+  }
+
+  /** A lesion whose start was segmented with the follow-up under review, after the start moved. */
+  LesionUID SegmentedUnderReview()
+  {
+    const auto lesion = this->PromptAndAccept(0);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    this->MoveTheStart(lesion);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+
+    const auto start = m_Case->GetEntry(lesion, 0).value();
+    CPPUNIT_ASSERT(start.Basis.has_value() && start.Basis->FollowupPoint.has_value());
+    CPPUNIT_ASSERT(!start.MaskStale);
+    return lesion;
+  }
+
+  void MovingAPointUnderReviewMakesTheStartMaskStale()
+  {
+    const auto lesion = this->SegmentedUnderReview();
+
+    m_Case->MovePoint(lesion, 1, MakePoint(6, 5, 14));
+    CPPUNIT_ASSERT_MESSAGE("the start's mask was computed with the old follow-up point", m_Case->GetEntry(lesion, 0)->MaskStale);
+
+    m_Case->Accept(lesion, 1);
+    const auto requests = m_Case->GetSegmentationRequests(0);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), requests.size());
+    CPPUNIT_ASSERT(requests.front().SegmentBaseline);
+  }
+
+  void EndingAChainUnderReviewMakesTheStartMaskStale()
+  {
+    const auto lesion = this->SegmentedUnderReview();
+
+    m_Case->MarkAbsent(lesion, 1);
+    CPPUNIT_ASSERT_MESSAGE("the start's mask was computed with a point now absent", m_Case->GetEntry(lesion, 0)->MaskStale);
+
+    const auto requests = m_Case->GetSegmentationRequests(0);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), requests.size());
+    CPPUNIT_ASSERT(!requests.front().FollowupPoint.has_value());
+    CPPUNIT_ASSERT(requests.front().SegmentBaseline);
+  }
+
+  void MovingAPointUnderReviewMakesTheLaterEntriesWait()
+  {
+    const auto lesion = this->PromptAndAccept(0);
+    m_Case->ApplyPropagation(1, { { lesion, MakePoint(4, 4, 24) } });
+    m_Case->Accept(lesion, 2);
+    this->MoveTheStart(lesion);
+    CPPUNIT_ASSERT(m_Case->IsUnderReview(lesion, 2));
+
+    m_Case->Accept(lesion, 2);
+    CPPUNIT_ASSERT_MESSAGE("kept early", !m_Case->GetEntry(lesion, 2)->PointStale);
+
+    m_Case->MovePoint(lesion, 1, MakePoint(6, 4, 14));
+    CPPUNIT_ASSERT_MESSAGE("derived from the point that moved", m_Case->GetEntry(lesion, 2)->PointStale);
+
+    m_Case->Accept(lesion, 1);
+    CPPUNIT_ASSERT(m_Case->IsUnderReview(lesion, 2));
+  }
+
+  void MovingAStaleProposalKeepsTheUsersPoint()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(4, 4, 13) } });
+    m_Case->Unlock(lesion, 0);
+    m_Case->MovePoint(lesion, 0, MakePoint(3, 4, 3));
+    m_Case->Accept(lesion, 0);
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 1)->PointStale);
+
+    m_Case->MovePoint(lesion, 1, MakePoint(5, 4, 13));
+    CPPUNIT_ASSERT_MESSAGE("the user's point is newer than the start's move", !m_Case->GetEntry(lesion, 1)->PointStale);
+    CPPUNIT_ASSERT_MESSAGE("Propagate would replace the user's point", m_Case->GetPropagationInputs(0).empty());
   }
 
   void AcceptMaskTakesTheCurrentMask()

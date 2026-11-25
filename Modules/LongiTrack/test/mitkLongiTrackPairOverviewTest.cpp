@@ -432,6 +432,10 @@ public:
     const auto hint = mitk::LongiTrack::GetHint(*m_Case, lesion, 0);
     CPPUNIT_ASSERT_MESSAGE(hint, hint.find("Propagate") != std::string::npos);
     CPPUNIT_ASSERT_MESSAGE(hint, hint.find("Re-propagate") == std::string::npos);
+
+    // A point the user moves after the start moved is no longer stale.
+    m_Case->MovePoint(lesion, 1, MakePoint(3, 1, 10));
+    CPPUNIT_ASSERT(mitk::LongiTrack::NextStep::VerifyPoint == mitk::LongiTrack::GetNextStep(this->RowOf(lesion, 0)));
   }
 
   void StaleEndedHintOffersToKeepTheDecision()

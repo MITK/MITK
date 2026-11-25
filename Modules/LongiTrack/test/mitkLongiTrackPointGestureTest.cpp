@@ -92,6 +92,7 @@ class mitkLongiTrackPointGestureTestSuite : public mitk::TestFixture
   MITK_TEST(PointGesturesStayOffTheUndoStack);
   MITK_TEST(HoveringAPointKeepsTheFocusMarker);
   MITK_TEST(DraggingAnotherLesionsPointKeepsDraggingIt);
+  MITK_TEST(ADragWhileTheCaseIsBusyIsRefusedOnce);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
@@ -284,6 +285,22 @@ public:
     CPPUNIT_ASSERT_MESSAGE("the focused lesion's point stays", lesions.FocusedPoint == m_Case->GetEntry(lesions.Focused, 1)->Point.value());
     CPPUNIT_ASSERT_MESSAGE("the dragged point follows the whole drag",
       m_Case->GetEntry(lesions.Other, 1)->Point.value().EuclideanDistanceTo(this->WorldAt(end)) < 1e-3);
+  }
+
+  void ADragWhileTheCaseIsBusyIsRefusedOnce()
+  {
+    const auto lesions = this->ProposeTwoLesions();
+
+    int failures = 0;
+    QObject::connect(m_Points.get(), &mitk::LongiTrack::PointSetInteraction::ActionFailed, [&failures]() { ++failures; });
+
+    m_Case->SetBusy(true);
+    const auto from = this->DisplayAt(lesions.FocusedPoint);
+    this->SteppedDrag(Column::Followup, from, { Offset(from, 10.0, 0.0), Offset(from, 20.0, 0.0), Offset(from, 30.0, 0.0) });
+    m_Case->SetBusy(false);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("a refused move ends the drag, so it is reported once", 1, failures);
+    CPPUNIT_ASSERT(lesions.FocusedPoint == m_Case->GetEntry(lesions.Focused, 1)->Point.value());
   }
 };
 

@@ -91,6 +91,15 @@ namespace
     }
   }
 
+  void UnselectAll(mitk::PointSet* pointSet)
+  {
+    for (auto iter = pointSet->Begin(); iter != pointSet->End(); ++iter)
+    {
+      if (pointSet->GetSelectInfo(iter->Index()))
+        pointSet->SetSelectInfo(iter->Index(), false);
+    }
+  }
+
   /** Forwards every point set event of one column. */
   class PointSetObserver : public itk::Command
   {
@@ -453,6 +462,8 @@ void mitk::LongiTrack::PointSetInteraction::FlushMoves()
     }
     catch (const std::exception& e)
     {
+      // A refused move ends the drag: the interactor moves only selected points.
+      UnselectAll(static_cast<PointSet*>(m_Columns[IndexOf(column)].Editable->GetData()));
       emit ActionFailed(QString::fromStdString(ToMessage(e)));
       this->Update();
     }

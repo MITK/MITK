@@ -576,6 +576,12 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
   this->OnCaseChanged();
   this->CheckClient();
 
+  // Preference changes reach the session and the backend only through this view's listener, so those made while the
+  // view was closed apply now.
+  if (auto* session = m_ActiveCase->GetSession(); nullptr != session)
+    session->SetQuality(QmitkLongiTrackPreferences::GetQuality());
+  m_ActiveCase->ApplyBackendPreferences();
+
   // The backend outlives this view, so a reopened view finds it connected.
   if (nullptr == m_ActiveCase->GetBackend() && QmitkLongiTrackPreferences::ConnectsOnItsOwn())
     this->Connect(true);

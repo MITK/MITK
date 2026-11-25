@@ -97,7 +97,8 @@ namespace mitk::LongiTrack
     /** \brief Empty means the backend's default; applies from the next call on. May be called from any thread. */
     void SetModelLocation(const std::string& location);
 
-    /** \brief The model of the latest initialize; empty before. May be called from any thread. */
+    /** \brief The model of the latest initialize; empty before, and after one that was cancelled or ran in a worker
+     *  that has ended. May be called from any thread. */
     std::optional<ModelInfo> GetModelInfo() const;
 
     void PrepareScans(const std::vector<fs::path>& scans, const ProgressCallback& progress) override;

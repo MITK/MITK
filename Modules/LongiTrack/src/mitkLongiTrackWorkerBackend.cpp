@@ -201,11 +201,15 @@ struct mitk::LongiTrack::WorkerBackend::Impl
       mitkThrowException(WorkerExitedException) << e.GetDescription();
     }
 
-    if (const auto model = result.find("model"); model != result.end() && model->is_object())
+    if (const auto model = result.find("model"); model != result.end())
     {
       std::lock_guard<std::mutex> lock(Mutex);
-      Model = ModelInfo{ model->at("name").get<std::string>(), model->at("folder").get<std::string>(),
-        model->at("device").get<std::string>() };
+
+      // None while the worker's engine is rebuilt with a model not known yet.
+      if (model->is_object())
+        Model = ModelInfo{ model->at("name").get<std::string>(), model->at("folder").get<std::string>(), model->at("device").get<std::string>() };
+      else if (model->is_null())
+        Model.reset();
     }
 
     return result;

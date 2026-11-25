@@ -95,6 +95,7 @@ class mitkLongiTrackWorkerBackendTestSuite : public mitk::TestFixture
   MITK_TEST(CancelEndsTheCallAndKeepsTheModel);
   MITK_TEST(CancelEndsAConnectWithoutAnswer);
   MITK_TEST(ACancelledInitializeCountsAsDone);
+  MITK_TEST(ACancelledReinitializeLoadsTheScansAgain);
   MITK_TEST(AnExpiredSessionIsReplayedWithoutInitialize);
   MITK_TEST(APairSwitchInAnExpiredSessionReleasesTheLeavingScan);
   MITK_TEST(AReleaseInAnExpiredSessionIsReplayed);
@@ -369,6 +370,28 @@ public:
     this->SetOption("delays", nlohmann::json::object());
     CPPUNIT_ASSERT_NO_THROW(m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {}));
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), this->GetCalls("initialize").size());
+  }
+
+  void ACancelledReinitializeLoadsTheScansAgain()
+  {
+    m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {});
+    CPPUNIT_ASSERT(m_Backend->GetModelInfo().has_value());
+
+    m_Backend->SetModelLocation("owner/model@1.1");
+    this->SetOption("delays", { { "initialize", 20 } });
+
+    auto call = std::async(std::launch::async, [this]() { this->TrackAB(); });
+    std::this_thread::sleep_for(500ms);
+    m_Backend->Cancel();
+    CPPUNIT_ASSERT_THROW(call.get(), mitk::LongiTrack::CancelledException);
+
+    this->SetOption("delays", nlohmann::json::object());
+    CPPUNIT_ASSERT_NO_THROW(this->TrackAB());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("a cancelled initialize counts as done", std::size_t(2), this->GetCalls("initialize").size());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("the rebuilt engine gets the scans again", std::size_t(2), this->GetCalls("load_scans").size());
+
+    // The cancelled call returns nothing; the next one says that no model is known.
+    CPPUNIT_ASSERT_MESSAGE("no model is known until an initialize completes", !m_Backend->GetModelInfo().has_value());
   }
 
   /** The backend's path of the scan whose file name it is. */

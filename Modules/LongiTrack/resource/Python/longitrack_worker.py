@@ -322,6 +322,12 @@ def _initialize():
     # says so and _with_backend initializes again.
     _initialized_location = location
 
+    # The engine is rebuilt from here on, so it holds no scan; which model it
+    # loads is known only once the initialize returns.
+    _loaded.clear()
+    _stale.clear()
+    _model = None
+
     try:
         info = _request(lambda progress: _client.initialize(location or None, None, progress=progress))
     except Cancelled:
@@ -329,10 +335,6 @@ def _initialize():
     except BaseException:
         _initialized_location = None
         raise
-
-    # The new engine holds no scan.
-    _loaded.clear()
-    _stale.clear()
 
     _model = {
         'name': str(info.get('dataset') or ''),

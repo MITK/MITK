@@ -200,9 +200,10 @@ def track(baseline_scan, baseline_point, followup_scan, followup_point, segment_
 def release(scan):
     scan = str(scan)
 
-    if scan in _loaded:
+    # Forgotten only once the backend released it; otherwise the next
+    # preparation, or a reconnect, releases it.
+    if scan in _loaded and _release(_uploaded[scan]):
         _loaded.discard(scan)
-        _release(_uploaded[scan])
 
     return _result()
 
@@ -383,9 +384,11 @@ def _prepare(scans):
     after their session has ended.
     """
     for scan in [scan for scan in _loaded if scan not in scans]:
-        _loaded.discard(scan)
-        _release(_uploaded[scan])
+        if _release(_uploaded[scan]):
+            _loaded.discard(scan)
 
+    # A stale path whose release fails is dropped: kept, it would be retried
+    # forever while the session is expired.
     while _stale:
         _release(_stale.pop())
 
@@ -411,13 +414,15 @@ def _ensure(scans):
 
 
 def _release(path):
+    """Returns whether the backend released the scan."""
     try:
         _request(lambda progress: _client.release_scan(path))
+        return True
     except Cancelled:
         raise
     except Exception as error:
-        # It stays in the backend's scan cache until the next initialize.
         print(f'LongiTrack: could not release {path} on the backend: {_describe(error)}', file=sys.stderr)
+        return False
 
 
 def _write_mask(entry, target, notes):

@@ -96,6 +96,8 @@ class mitkLongiTrackWorkerBackendTestSuite : public mitk::TestFixture
   MITK_TEST(CancelEndsAConnectWithoutAnswer);
   MITK_TEST(ACancelledInitializeCountsAsDone);
   MITK_TEST(AnExpiredSessionIsReplayedWithoutInitialize);
+  MITK_TEST(APairSwitchInAnExpiredSessionReleasesTheLeavingScan);
+  MITK_TEST(AReleaseInAnExpiredSessionIsReplayed);
   MITK_TEST(AServerRestartIsReplayedWithInitialize);
   MITK_TEST(ErrorsMapToTheirExceptions);
   MITK_TEST(ACrashedWorkerIsReplacedByTheNextCall);
@@ -367,6 +369,56 @@ public:
     this->SetOption("delays", nlohmann::json::object());
     CPPUNIT_ASSERT_NO_THROW(m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {}));
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), this->GetCalls("initialize").size());
+  }
+
+  /** The backend's path of the scan whose file name it is. */
+  std::string EnginePathOf(const std::string& fileName) const
+  {
+    // Bound first: a range-for over a member of the temporary would dangle.
+    const auto state = this->ReadState();
+
+    for (const auto& path : state.at("engine"))
+    {
+      const auto value = path.get<std::string>();
+      if (value.size() >= fileName.size() && 0 == value.compare(value.size() - fileName.size(), fileName.size(), fileName))
+        return value;
+    }
+
+    CPPUNIT_FAIL("The backend holds no " + fileName + ".");
+    return {};
+  }
+
+  void CheckEngineHoldsOnly(const std::string& released) const
+  {
+    const auto state = this->ReadState();
+
+    std::vector<std::string> engine;
+    for (const auto& path : state.at("engine"))
+      engine.push_back(path.get<std::string>());
+
+    CPPUNIT_ASSERT_MESSAGE("the leaving scan is released", std::find(engine.begin(), engine.end(), released) == engine.end());
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), engine.size());
+  }
+
+  void APairSwitchInAnExpiredSessionReleasesTheLeavingScan()
+  {
+    m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {});
+    const auto leaving = this->EnginePathOf("a.nrrd");
+    this->SetOption("expire_next", true);
+
+    m_Backend->PrepareScans({ m_ScanB, m_ScanC }, {});
+    this->CheckEngineHoldsOnly(leaving);
+  }
+
+  void AReleaseInAnExpiredSessionIsReplayed()
+  {
+    m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {});
+    const auto leaving = this->EnginePathOf("a.nrrd");
+    this->SetOption("expire_next", true);
+
+    CPPUNIT_ASSERT_NO_THROW(m_Backend->ReleaseScan(m_ScanA));
+    m_Backend->PrepareScans({ m_ScanB, m_ScanC }, {});
+    this->CheckEngineHoldsOnly(leaving);
   }
 
   void AnExpiredSessionIsReplayedWithoutInitialize()

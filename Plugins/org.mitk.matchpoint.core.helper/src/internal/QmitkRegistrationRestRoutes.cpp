@@ -1021,8 +1021,8 @@ namespace
 
     // The registration job delivers no registration after a cancel, also not one the algorithm completed.
     // Whether the job has ended cannot tell who canceled: RestJob::Cancel() requests the task's cancel
-    // before it ends the job. A cancel the user gave in the Workbench fails the job, as 984's routes do,
-    // so that a client does not take it for its own and start the work again.
+    // before it ends the job. A cancel the user gave in the Workbench fails the job, as the segmentation
+    // routes do, so that a client does not take it for its own and start the work again.
     if (job.IsCanceledBeforeResult())
     {
       if (job.GetCancelOrigin().empty())

@@ -54,7 +54,7 @@ class mitkDataMappingHelperTestSuite : public mitk::TestFixture
   MITK_TEST(GetDataMappingUse_UnmappableData);
   MITK_TEST(Map_SegmentationWithoutReference);
   MITK_TEST(Map_SegmentationKeepsActiveLabel);
-  // Last: before the fix it fails with an access violation, which ends the run.
+  // Last: a failure here is an access violation, which ends the run and would hide the results of the tests after it.
   MITK_TEST(Map_SegmentationWithoutActiveLabel);
   CPPUNIT_TEST_SUITE_END();
 

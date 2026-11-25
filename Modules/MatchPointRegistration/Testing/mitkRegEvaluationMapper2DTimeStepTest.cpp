@@ -42,9 +42,9 @@ class mitkRegEvaluationMapper2DTimeStepTestSuite : public mitk::TestFixture
 
   vtkSmartPointer<vtkRenderWindow> m_RenderWindow;
   mitk::VtkPropRenderer::Pointer m_Renderer;
-  /** The evaluation object and the mapper refer to their nodes without owning them. */
   mitk::DataNode::Pointer m_TargetNode;
   mitk::DataNode::Pointer m_MovingNode;
+  /** The mapper refers to its node without owning it. */
   mitk::DataNode::Pointer m_EvaluationNode;
   mitk::MAPRegistrationWrapper::Pointer m_Registration;
   mitk::RegEvaluationMapper2D::Pointer m_Mapper;

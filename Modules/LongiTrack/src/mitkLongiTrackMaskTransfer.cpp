@@ -23,7 +23,8 @@ found in the LICENSE file.
 
 namespace
 {
-  /** The voxel box of the mask in the segmentation's (x,y,z) index space. */
+  /** The index of the mask's first voxel in the segmentation's (x,y,z) index space; the mask covers the full scan or
+   *  exactly its bounds. */
   std::array<long long, 3> MaskOffset(const mitk::Image* mask, const mitk::LongiTrack::ScanBounds& bounds,
     const mitk::LongiTrack::ScanShape& shape)
   {

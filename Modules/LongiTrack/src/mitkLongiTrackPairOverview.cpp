@@ -34,6 +34,28 @@ namespace
     return entry.has_value() && (PointState::Accepted == entry->State || entry->EndsChain());
   }
 
+  /** The phase of an active lesion's next step. */
+  mitk::LongiTrack::Phase PhaseOf(mitk::LongiTrack::NextStep step)
+  {
+    using mitk::LongiTrack::NextStep;
+    using mitk::LongiTrack::Phase;
+
+    switch (step)
+    {
+      case NextStep::Propagate:
+        return Phase::Propagate;
+      case NextStep::Segment:
+        return Phase::Segment;
+      case NextStep::ReviewMask:
+        return Phase::Review;
+      case NextStep::None:
+        return Phase::Done;
+      default:
+        // Every other step of an active lesion is about its points.
+        return Phase::Verify;
+    }
+  }
+
   /** The owned masks that are current and not accepted, in walk order. */
   std::vector<std::size_t> MasksToReview(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionUID& lesion, std::size_t pair)
   {
@@ -189,7 +211,7 @@ mitk::LongiTrack::PairProgress mitk::LongiTrack::GetPairProgress(const Case& aCa
     if (HasVerificationWork(row))
       ++progress.ToVerify;
 
-    if (aCase.IsPending(row.Lesion, pair))
+    if (NextStep::Pending == GetNextStep(row))
     {
       ++progress.Pending;
       continue;
@@ -198,7 +220,7 @@ mitk::LongiTrack::PairProgress mitk::LongiTrack::GetPairProgress(const Case& aCa
     if (row.Inactive)
       continue;
 
-    if (IsDecided(row.Followup) && !row.FollowupUnderReview)
+    if (IsDecided(row.Followup) && !HasVerificationWork(row))
       ++progress.Verified;
 
     if (Is(row.Followup, PointState::Accepted) && HasCurrentMask(row.Followup))
@@ -213,26 +235,21 @@ mitk::LongiTrack::PairProgress mitk::LongiTrack::GetPairProgress(const Case& aCa
 
 mitk::LongiTrack::Phase mitk::LongiTrack::GetPhase(const Case& aCase, std::size_t pair)
 {
-  if (!aCase.GetPropagationInputs(pair).empty())
-    return Phase::Propagate;
+  // Phase lists the steps in work order, so the pair is in the earliest one
+  // of its active lesions.
+  std::optional<Phase> phase;
 
-  const auto rows = GetLesionRows(aCase, pair);
-  const bool verifying = std::any_of(rows.begin(), rows.end(), [](const LesionRow& row)
-    {
-      return !row.Inactive && (Is(row.Followup, PointState::Proposed) || Is(row.Followup, PointState::NoProposal) || row.FollowupUnderReview);
-    });
+  for (const auto& row : GetLesionRows(aCase, pair))
+  {
+    if (row.Inactive)
+      continue;
 
-  if (verifying)
-    return Phase::Verify;
+    const auto rowPhase = PhaseOf(GetNextStep(row));
+    if (!phase.has_value() || rowPhase < *phase)
+      phase = rowPhase;
+  }
 
-  if (!aCase.GetSegmentationRequests(pair).empty())
-    return Phase::Segment;
-
-  if (std::any_of(rows.begin(), rows.end(), [](const LesionRow& row) { return HasReviewWork(row); }))
-    return Phase::Review;
-
-  const bool hasActive = std::any_of(rows.begin(), rows.end(), [](const LesionRow& row) { return !row.Inactive; });
-  return hasActive ? Phase::Done : Phase::Prompt;
+  return phase.value_or(Phase::Prompt);
 }
 
 std::vector<std::size_t> mitk::LongiTrack::GetOwnedMasks(const Case& aCase, const LesionUID& lesion, std::size_t pair)

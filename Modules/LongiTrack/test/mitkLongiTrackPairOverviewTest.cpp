@@ -99,6 +99,9 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
   MITK_TEST(MasksAreReviewedInThePairThatOwnsThem);
   MITK_TEST(ReviewIsCountedPerMask);
   MITK_TEST(VolumesShowFromTheReviewOn);
+  MITK_TEST(PhaseWaitsForAnUnlockedStart);
+  MITK_TEST(ALesionWithoutProposalWaitsForAPoint);
+  MITK_TEST(AnUnlockedStartIsNotPending);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::LongiTrack::LesionRow RowOf(const LesionUID& lesion, std::size_t pair) const
@@ -753,6 +756,45 @@ public:
 
     m_Case->Unlock(lesion, 1);
     CPPUNIT_ASSERT(!mitk::LongiTrack::ShowsVolumes(this->RowOf(lesion, 0)));
+  }
+
+  void PhaseWaitsForAnUnlockedStart()
+  {
+    const auto lesion = this->Accepted(0, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    this->AcceptMasks(lesion, 0);
+    CPPUNIT_ASSERT(Phase::Done == mitk::LongiTrack::GetPhase(*m_Case, 0));
+
+    m_Case->Unlock(lesion, 0);
+    CPPUNIT_ASSERT(mitk::LongiTrack::NextStep::AcceptStart == mitk::LongiTrack::GetNextStep(this->RowOf(lesion, 0)));
+    CPPUNIT_ASSERT_MESSAGE("the stale masks are no finished Segment step", Phase::Verify == mitk::LongiTrack::GetPhase(*m_Case, 0));
+  }
+
+  void ALesionWithoutProposalWaitsForAPoint()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
+    CPPUNIT_ASSERT(mitk::LongiTrack::NextStep::SetPoint == mitk::LongiTrack::GetNextStep(this->RowOf(lesion, 0)));
+    CPPUNIT_ASSERT_MESSAGE("Propagate would find nothing again", Phase::Verify == mitk::LongiTrack::GetPhase(*m_Case, 0));
+
+    // Once the start moved, the backend may find the lesion.
+    m_Case->Unlock(lesion, 0);
+    m_Case->MovePoint(lesion, 0, MakePoint(2, 1, 0));
+    m_Case->Accept(lesion, 0);
+    CPPUNIT_ASSERT(mitk::LongiTrack::NextStep::Propagate == mitk::LongiTrack::GetNextStep(this->RowOf(lesion, 0)));
+    CPPUNIT_ASSERT(Phase::Propagate == mitk::LongiTrack::GetPhase(*m_Case, 0));
+  }
+
+  void AnUnlockedStartIsNotPending()
+  {
+    const auto lesion = this->Accepted(0, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+    m_Case->Unlock(lesion, 0);
+
+    const auto progress = mitk::LongiTrack::GetPairProgress(*m_Case, 0);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("pair 0 has no previous pair to wait in", std::size_t(0), progress.Pending);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), progress.ToVerify);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("a decision behind an unlocked start is not verified", std::size_t(0), progress.Verified);
   }
 };
 

@@ -135,7 +135,8 @@ namespace mitk::LongiTrack
   /** \brief Counts for the pair's progress line. */
   struct PairProgress
   {
-    /** Follow-up entries the user decided: Accepted, Absent or NotAssessable. */
+    /** Follow-up entries the user decided (Accepted, Absent or NotAssessable) with no verification work left: not
+     *  under review, and not behind an unlocked start; see HasVerificationWork(). */
     std::size_t Verified = 0;
 
     /** Accepted follow-up entries with a current mask. */
@@ -161,7 +162,7 @@ namespace mitk::LongiTrack
   MITKLONGITRACK_EXPORT PairProgress GetPairProgress(const Case& aCase, std::size_t pair);
 
   /** \brief The first step with work left: Propagate, Verify, Segment, Review; Prompt for a pair without active lesions,
-   *  otherwise Done. */
+   *  otherwise Done. It is the earliest next step of the pair's active lesions, see GetNextStep(). */
   MITKLONGITRACK_EXPORT Phase GetPhase(const Case& aCase, std::size_t pair);
 
   /** \brief The timepoints of the pair whose mask of the lesion the pair computes and the user reviews in it, baseline

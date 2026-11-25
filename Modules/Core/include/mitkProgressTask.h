@@ -43,7 +43,8 @@ namespace mitk
    * Tasks are independent of each other, so concurrent operations report
    * without interfering. A handle belongs to a single thread; it is move-only
    * and must not be shared, but different threads may each own one. Only
-   * IsCancelRequested() may be called from another thread, see there.
+   * IsCancelRequested() and GetCancelOrigin() may be called from another
+   * thread, see there.
    *
    * Reporting is silently skipped when no IProgressService is available, which
    * is the normal situation in command-line tools and tests.
@@ -136,6 +137,10 @@ namespace mitk
      *
      * \return The ActionOriginScope name of the thread that requested the
      *         cancellation; empty for the user, and while none was requested.
+     *
+     * Another thread may call it under the same condition as
+     * IsCancelRequested(): the origin is written once, before the request
+     * becomes visible.
      * \sa IsCancelRequested()
      */
     std::string GetCancelOrigin() const;

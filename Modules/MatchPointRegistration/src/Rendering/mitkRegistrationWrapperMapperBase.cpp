@@ -118,9 +118,13 @@ void mitk::MITKRegistrationWrapperMapperBase::GenerateDataForRenderer( mitk::Bas
             // without CheckRegVisSettings() are unchecked: only here is every grid seen.
             if (const double gridPoints = mitk::CountRegVisGridPoints(*gridDesc); !(gridPoints <= mitk::RegVisMaxGridPoints))
             {
-              MITK_WARN << "The registration \"" << node->GetName() << "\" is not drawn in " << renderer->GetName()
-                << ": its grid would have " << gridPoints << " points, more than " << mitk::RegVisMaxGridPoints
-                << ". A coarser field of view spacing is needed.";
+              if (!localStorage->m_GridNotDrawn)
+              {
+                MITK_WARN << "The registration \"" << node->GetName() << "\" is not drawn in " << renderer->GetName()
+                  << ": its grid would have " << gridPoints << " points, more than " << mitk::RegVisMaxGridPoints
+                  << ". A coarser field of view spacing is needed.";
+                localStorage->m_GridNotDrawn = true;
+              }
               localStorage->m_DeformedGridData = vtkSmartPointer<vtkPolyData>::New();
               localStorage->m_StartGridData = vtkSmartPointer<vtkPolyData>::New();
               localStorage->m_DeformedGridMapper->SetInputData(localStorage->m_DeformedGridData);
@@ -128,6 +132,7 @@ void mitk::MITKRegistrationWrapperMapperBase::GenerateDataForRenderer( mitk::Bas
             }
             else if(isGridActive)
             {
+              localStorage->m_GridNotDrawn = false;
               localStorage->m_DeformedGridData = mitk::Generate3DDeformationGrid(gridDesc, gridFrequ, regKernel);
               localStorage->m_StartGridData = mitk::Generate3DDeformationGrid(gridDesc,gridFrequ);
               localStorage->m_DeformedGridMapper->SetInputData(localStorage->m_DeformedGridData);
@@ -135,6 +140,7 @@ void mitk::MITKRegistrationWrapperMapperBase::GenerateDataForRenderer( mitk::Bas
             }
             else if (isGlyphActive)
             {
+              localStorage->m_GridNotDrawn = false;
               localStorage->m_DeformedGridData = mitk::Generate3DDeformationGlyph(gridDesc, regKernel);
               localStorage->m_StartGridData = nullptr;
               localStorage->m_DeformedGridMapper->SetInputData(localStorage->m_DeformedGridData);

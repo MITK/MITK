@@ -10,12 +10,15 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include <mitkLog.h>
+#include <mitkLogBackendBase.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkPointSet.h>
 #include <mitkRegVisHelper.h>
 #include <mitkRegistrationWrapperMapper2D.h>
 #include <mitkRenderingTestHelper.h>
 #include <mitkRigidRegistrationHelper.h>
+#include <mitkSliceNavigationController.h>
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
@@ -23,18 +26,40 @@ found in the LICENSE file.
 
 #include <string>
 
+namespace
+{
+  /** Counts the warnings that name a node while registered. */
+  class NodeWarningCounter : public mitk::LogBackendBase
+  {
+  public:
+    explicit NodeWarningCounter(const std::string& nodeName) : m_NodeName(nodeName) {}
+
+    void ProcessMessage(const mitk::LogMessage& message) override
+    {
+      if (mitk::LogLevel::Warn == message.Level && std::string::npos != message.Message.find(m_NodeName))
+        ++m_Count;
+    }
+
+    OutputType GetOutputType() const override { return OutputType::Other; }
+
+    unsigned int GetCount() const { return m_Count; }
+
+  private:
+    std::string m_NodeName;
+    unsigned int m_Count = 0;
+  };
+}
+
 class mitkRegistrationWrapperMapper2DTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkRegistrationWrapperMapper2DTestSuite);
   MITK_TEST(FinePlaneGrid_IsBounded);
   MITK_TEST(CoarsePlaneGrid_IsDrawn);
+  MITK_TEST(OverBoundGrid_WarnsOncePerWindow);
   CPPUNIT_TEST_SUITE_END();
 
-  /**
-   * The number of grid points the 2D mapper draws for a field of view of 1 mm at the given spacing.
-   * The scene is 200 mm wide, because the 2D mapper grids the renderer's whole plane.
-   */
-  static vtkIdType CountDrawnGridPoints(double spacing)
+  /** A registration node with a field of view of 1 mm at the given spacing. */
+  static mitk::DataNode::Pointer CreateRegistrationNode(double spacing)
   {
     auto wrapper = mitk::MAPRegistrationWrapper::New(
       mitk::RigidRegistrationHelper::GenerateRigidRegistration(mitk::RigidTransformParameters()));
@@ -49,6 +74,12 @@ class mitkRegistrationWrapperMapper2DTestSuite : public mitk::TestFixture
     settings.m_FieldOfView.m_Spacing.Fill(spacing);
     mitk::SetRegVisSettings(node, settings);
 
+    return node;
+  }
+
+  /** A scene 200 mm wide: the 2D mapper grids the renderer's whole plane. */
+  static mitk::DataNode::Pointer CreateSceneNode()
+  {
     auto points = mitk::PointSet::New();
     mitk::Point3D corner;
     mitk::FillVector3D(corner, 0.0, 0.0, 0.0);
@@ -58,9 +89,16 @@ class mitkRegistrationWrapperMapper2DTestSuite : public mitk::TestFixture
 
     auto pointsNode = mitk::DataNode::New();
     pointsNode->SetData(points);
+    return pointsNode;
+  }
+
+  /** The number of grid points the 2D mapper draws for a field of view of 1 mm at the given spacing. */
+  static vtkIdType CountDrawnGridPoints(double spacing)
+  {
+    auto node = CreateRegistrationNode(spacing);
 
     mitk::RenderingTestHelper renderingHelper(300, 300);
-    renderingHelper.AddNodeToStorage(pointsNode);
+    renderingHelper.AddNodeToStorage(CreateSceneNode());
     renderingHelper.AddNodeToStorage(node);
 
     auto* mapper = dynamic_cast<mitk::MITKRegistrationWrapperMapper2D*>(node->GetMapper(mitk::BaseRenderer::Standard2D));
@@ -88,6 +126,34 @@ public:
   void CoarsePlaneGrid_IsDrawn()
   {
     CPPUNIT_ASSERT(CountDrawnGridPoints(2.0) > 0);
+  }
+
+  void OverBoundGrid_WarnsOncePerWindow()
+  {
+    auto node = CreateRegistrationNode(0.2);
+    node->SetName("over-bound registration");
+
+    mitk::RenderingTestHelper renderingHelper(300, 300);
+    renderingHelper.AddNodeToStorage(CreateSceneNode());
+    renderingHelper.AddNodeToStorage(node);
+
+    NodeWarningCounter firstRender(node->GetName());
+    mitk::RegisterBackend(&firstRender);
+    renderingHelper.Render();
+    mitk::UnregisterBackend(&firstRender);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the grid is over the bound and not drawn", firstRender.GetCount() >= 1u);
+
+    auto* renderer = mitk::BaseRenderer::GetInstance(renderingHelper.GetVtkRenderWindow());
+    const auto planeUpdateTime = renderer->GetCurrentWorldPlaneGeometryUpdateTime();
+    renderer->GetSliceNavigationController()->GetStepper()->Next();
+
+    NodeWarningCounter nextSlice(node->GetName());
+    mitk::RegisterBackend(&nextSlice);
+    renderingHelper.Render();
+    mitk::UnregisterBackend(&nextSlice);
+
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the step changed the plane", planeUpdateTime != renderer->GetCurrentWorldPlaneGeometryUpdateTime());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A slice change does not repeat the warning", 0u, nextSlice.GetCount());
   }
 };
 

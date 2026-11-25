@@ -42,6 +42,7 @@ class mitkLongiTrackLesionEntryTestSuite : public mitk::TestFixture
   MITK_TEST(EntryRoundTripsThroughNrrd);
   MITK_TEST(EmptyOptionalsRemoveTheirProperties);
   MITK_TEST(IncompleteBasisIsRejected);
+  MITK_TEST(AMissingFlagMakesTheRecordMalformed);
   MITK_TEST(BasisFromItsOwnTimepointHasNoFollowupPoint);
   MITK_TEST(StateNamesRoundTrip);
   MITK_TEST(ProvenanceSplitsTheVersion);
@@ -155,6 +156,26 @@ public:
     mitk::LongiTrack::WriteLesionEntry({}, halfAccepted);
     halfAccepted->SetProperty("org.mitk.longitrack.acceptedMask.voxels", mitk::UIntProperty::New(1u));
     CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadLesionEntry(halfAccepted), mitk::LongiTrack::Exception);
+  }
+
+  void AMissingFlagMakesTheRecordMalformed()
+  {
+    for (const std::string flag : { "proposalOutOfBounds", "pointStale", "maskStale", "unlocked" })
+    {
+      auto label = mitk::Label::New(1, "Lesion 1");
+      mitk::LongiTrack::WriteLesionEntry({}, label);
+      label->RemoveProperty("org.mitk.longitrack." + flag);
+
+      CPPUNIT_ASSERT_THROW_MESSAGE(flag, mitk::LongiTrack::ReadLesionEntry(label), mitk::LongiTrack::Exception);
+    }
+
+    auto label = mitk::Label::New(1, "Lesion 1");
+    mitk::LongiTrack::WriteMaskProvenance(mitk::LongiTrack::MakeMaskProvenance("/srv/models/lt@1.0", true), label);
+    label->RemoveProperty("org.mitk.longitrack.provenance.testTimeAugmentation");
+    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadMaskProvenance(label), mitk::LongiTrack::Exception);
+
+    auto withoutProvenance = mitk::Label::New(2, "Lesion 2");
+    CPPUNIT_ASSERT(!mitk::LongiTrack::ReadMaskProvenance(withoutProvenance).has_value());
   }
 
   void BasisFromItsOwnTimepointHasNoFollowupPoint()

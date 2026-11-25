@@ -105,6 +105,9 @@ namespace mitk::LongiTrack
   MITKLONGITRACK_EXPORT MaskProvenance MakeMaskProvenance(const std::string& modelLocation, bool testTimeAugmentation);
 
   MITKLONGITRACK_EXPORT void WriteMaskProvenance(const MaskProvenance& provenance, Label* label);
+
+  /** \brief The label's provenance; none if it has no model location and version.
+   *  \throw mitk::LongiTrack::Exception if it has them but lacks the test-time augmentation flag. */
   MITKLONGITRACK_EXPORT std::optional<MaskProvenance> ReadMaskProvenance(const Label* label);
 }
 

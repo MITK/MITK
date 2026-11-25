@@ -65,10 +65,13 @@ namespace
     return nullptr != property ? std::optional<mitk::Point3D>(property->GetValue()) : std::nullopt;
   }
 
-  bool GetFlag(const mitk::Label* label, const std::string& key)
+  bool GetRequiredFlag(const mitk::Label* label, const std::string& key)
   {
     const auto* property = GetTyped<mitk::BoolProperty>(label, key);
-    return nullptr != property && property->GetValue();
+    if (nullptr == property)
+      mitkThrowException(mitk::LongiTrack::Exception) << "The label's record lacks " << key << ".";
+
+    return property->GetValue();
   }
 
   std::optional<mitk::LongiTrack::MaskSnapshot> GetSnapshot(const mitk::Label* label, const std::string& voxelsKey,
@@ -141,10 +144,10 @@ mitk::LongiTrack::LesionEntry mitk::LongiTrack::ReadLesionEntry(const Label* lab
   entry.State = PointStateFromString(label->GetConstProperty(StateKey)->GetValueAsString());
   entry.Point = GetPoint(label, PointKey);
   entry.Proposal = GetPoint(label, ProposalKey);
-  entry.ProposalOutOfBounds = GetFlag(label, ProposalOutOfBoundsKey);
-  entry.PointStale = GetFlag(label, PointStaleKey);
-  entry.MaskStale = GetFlag(label, MaskStaleKey);
-  entry.Unlocked = GetFlag(label, UnlockedKey);
+  entry.ProposalOutOfBounds = GetRequiredFlag(label, ProposalOutOfBoundsKey);
+  entry.PointStale = GetRequiredFlag(label, PointStaleKey);
+  entry.MaskStale = GetRequiredFlag(label, MaskStaleKey);
+  entry.Unlocked = GetRequiredFlag(label, UnlockedKey);
 
   if (const auto* opacity = GetTyped<FloatProperty>(label, OpacityBeforeStaleKey); nullptr != opacity)
     entry.OpacityBeforeStale = opacity->GetValue();
@@ -239,5 +242,5 @@ std::optional<mitk::LongiTrack::MaskProvenance> mitk::LongiTrack::ReadMaskProven
   if (nullptr == location || nullptr == version)
     return std::nullopt;
 
-  return MaskProvenance{ location->GetValue(), version->GetValue(), GetFlag(label, TTAKey) };
+  return MaskProvenance{ location->GetValue(), version->GetValue(), GetRequiredFlag(label, TTAKey) };
 }

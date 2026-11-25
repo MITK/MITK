@@ -51,7 +51,9 @@ namespace mitk::LongiTrack
    * In Prompt mode a click on the baseline adds a lesion. The mode takes the
    * exclusive interaction slot, so arming a Segmentation tool ends it, and
    * starting it disarms the tool; like a tool, it keeps left clicks from
-   * moving the crosshair. Outside a mode, a Shift+click in a column whose
+   * moving the crosshair. If the armed tool keeps the slot, for example
+   * because the user keeps its unconfirmed results, the mode stays None.
+   * Outside a mode, a Shift+click in a column whose
    * timepoint holds an editable point of the focused lesion moves that point
    * to the click, so plain clicks keep navigating.
    *

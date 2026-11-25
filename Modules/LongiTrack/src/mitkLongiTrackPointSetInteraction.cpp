@@ -291,8 +291,6 @@ void mitk::LongiTrack::PointSetInteraction::SetMode(Mode mode)
   if (mode == m_Mode)
     return;
 
-  m_Mode = mode;
-
   if (Mode::None == mode)
   {
     m_Claim.Reset();
@@ -302,18 +300,24 @@ void mitk::LongiTrack::PointSetInteraction::SetMode(Mode mode)
   {
     if (!m_Claim.IsActive())
     {
-      m_Claim = ExclusiveInteraction::Acquire([this]()
+      auto claim = ExclusiveInteraction::Acquire([this]()
         {
           // Another tool was armed: give the slot up and leave the mode.
           m_Claim.Reset();
           QMetaObject::invokeMethod(this, [this]() { this->SetMode(Mode::None); }, Qt::QueuedConnection);
           return true;
         });
+
+      if (!claim.IsActive())
+        return;
+
+      m_Claim = std::move(claim);
     }
 
     m_LeftButtonBlock = DisplayActionEventBroadcast::BlockLeftButton();
   }
 
+  m_Mode = mode;
   this->ConfigureInteractors();
   emit ModeChanged(m_Mode);
 }

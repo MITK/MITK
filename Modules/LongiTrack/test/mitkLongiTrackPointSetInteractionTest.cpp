@@ -166,6 +166,7 @@ class mitkLongiTrackPointSetInteractionTestSuite : public mitk::TestFixture
   MITK_TEST(PointsCoveredByACurrentMaskAreHidden);
   MITK_TEST(DraggingAnEditablePointMovesTheCasePoint);
   MITK_TEST(ArmingAnotherToolEndsTheMode);
+  MITK_TEST(ARefusedClaimLeavesTheModeOff);
   MITK_TEST(OnlyTheActivePairIsShown);
   MITK_TEST(NodesLeaveTheStorageWithTheInteraction);
   CPPUNIT_TEST_SUITE_END();
@@ -442,6 +443,25 @@ public:
 
     m_Points->SetMode(Mode::Prompt);
     CPPUNIT_ASSERT_MESSAGE("a mode disarms the other tool", !other.IsActive());
+  }
+
+  void ARefusedClaimLeavesTheModeOff()
+  {
+    // An armed tool whose user keeps its unconfirmed results refuses to give up the slot.
+    auto holder = mitk::ExclusiveInteraction::Acquire([]() { return false; });
+    auto broadcast = CountingBroadcast::New();
+
+    m_Points->SetMode(Mode::Prompt);
+
+    CPPUNIT_ASSERT(Mode::None == m_Points->GetMode());
+    CPPUNIT_ASSERT_MESSAGE("the tool keeps its slot", holder.IsActive());
+    CPPUNIT_ASSERT_MESSAGE("left clicks still reach the display", PassesLeftPress(broadcast));
+
+    Interact(Editable(Column::Baseline), mitk::OpINSERT, 0, MakePoint(6, 7, 4));
+    Pump();
+    CPPUNIT_ASSERT_MESSAGE("a click adds no lesion", m_Case->GetLesions().empty());
+
+    holder.Reset();
   }
 
   void OnlyTheActivePairIsShown()

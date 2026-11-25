@@ -18,6 +18,8 @@ found in the LICENSE file.
 #include "QmitkLongiTrackExplorationView.h"
 #include "QmitkLongiTrackPreferences.h"
 #include "QmitkLongiTrackTimepointsDialog.h"
+#include "QmitkLongiTrackViewIcons.h"
+#include "QmitkLongiTrackViewSwitch.h"
 #include "mitkPluginActivator.h"
 
 #include <QmitkButtonOverlayWidget.h>
@@ -471,6 +473,16 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
 {
   m_Parent = parent;
   auto* layout = new QVBoxLayout(parent);
+
+  auto* viewSwitch = new QmitkLongiTrackViewSwitch(QmitkLongiTrackViewSwitch::View::Tracking, parent);
+  connect(viewSwitch, &QmitkLongiTrackViewSwitch::OtherViewRequested, this, [this]()
+    {
+      const auto view = this->GetSite()->GetPage()->ShowView(QString::fromStdString(QmitkLongiTrackExplorationView::VIEW_ID));
+      if (auto* exploration = dynamic_cast<QmitkLongiTrackExplorationView*>(view.GetPointer()); nullptr != exploration)
+        exploration->ShowExplorationDisplay();
+    });
+  layout->addWidget(viewSwitch, 0, Qt::AlignRight);
+
   layout->addWidget(this->CreateCaseGroup());
   layout->addWidget(this->CreateBackendGroup());
 
@@ -481,22 +493,12 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
   pairLayout->addWidget(this->CreateLesionGroup(), 1);
   layout->addWidget(pairArea, 1);
 
-  auto* openExploration = new QPushButton(tr("Open exploration"), parent);
-  openExploration->setToolTip(tr("Opens the LongiTrack Exploration view and its display: every timepoint and its lesions together"));
-  connect(openExploration, &QPushButton::clicked, this, [this]()
-    {
-      const auto view = this->GetSite()->GetPage()->ShowView(QString::fromStdString(QmitkLongiTrackExplorationView::VIEW_ID));
-      if (auto* exploration = dynamic_cast<QmitkLongiTrackExplorationView*>(view.GetPointer()); nullptr != exploration)
-        exploration->ShowExplorationDisplay();
-    });
-  layout->addWidget(openExploration, 0, Qt::AlignRight);
-
   // The pair's work happens in the tracking display; without it, these
-  // controls would act on what nobody sees. The case and the backend stay
-  // usable. The overlay's parent is never disabled, which would disable
-  // its button, too.
+  // controls would act on what nobody sees. The view switch, the case and
+  // the backend stay usable. The overlay's parent is never disabled, which
+  // would disable its button, too.
   m_DisplayOverlay = new QmitkButtonOverlayWidget(pairArea);
-  m_DisplayOverlay->SetButtonIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/mwLayout.svg")));
+  m_DisplayOverlay->SetButtonIcon(QmitkLongiTrackViewIcons::Get(VIEW_ID));
   m_DisplayOverlay->setOpacity(200);
   m_DisplayOverlay->setVisible(false);
   connect(m_DisplayOverlay, &QmitkButtonOverlayWidget::Clicked, this, &QmitkLongiTrackView::ShowTrackingDisplay);

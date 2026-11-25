@@ -18,9 +18,9 @@ The backend runs on a Linux server with a GPU. LongiTrack connects to it over
 the network through the LongiTrack client, which MITK installs for it; see
 \ref org_mitk_views_longitrack_Client and \ref org_mitk_views_longitrack_Settings.
 
-<i>Open exploration</i> at the bottom of the LongiTrack view shows the whole
-case at once, every timepoint with its lesions' volumes; see
-\subpage org_mitk_views_longitrack_exploration.
+<i>Exploration</i>, in the switch at the top right of the LongiTrack view,
+shows the whole case at once, every timepoint with its lesions' volumes;
+see \subpage org_mitk_views_longitrack_exploration.
 
 \section org_mitk_views_longitrack_Case Creating a case
 

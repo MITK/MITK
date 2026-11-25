@@ -27,13 +27,15 @@
     <view id="org.mitk.views.longitrack"
           name="LongiTrack"
           category="Segmentation"
-          class="QmitkLongiTrackView">
+          class="QmitkLongiTrackView"
+          icon="resources/TrackingView.svg">
       <description>Tracks lesions across the timepoints of one patient with the LongiTrack backend.</description>
     </view>
     <view id="org.mitk.views.longitrack.exploration"
           name="LongiTrack Exploration"
           category="Segmentation"
-          class="QmitkLongiTrackExplorationView">
+          class="QmitkLongiTrackExplorationView"
+          icon="resources/ExplorationView.svg">
       <description>Shows every timepoint of a LongiTrack case and its lesions together, as a table and a volume chart.</description>
     </view>
   </extension>

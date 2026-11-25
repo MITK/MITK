@@ -15,10 +15,11 @@ found in the LICENSE file.
 #include "QmitkLongiTrackActiveCase.h"
 #include "QmitkLongiTrackDisplays.h"
 #include "QmitkLongiTrackView.h"
+#include "QmitkLongiTrackViewIcons.h"
+#include "QmitkLongiTrackViewSwitch.h"
 #include "mitkPluginActivator.h"
 
 #include <QmitkButtonOverlayWidget.h>
-#include <QmitkIconTheme.h>
 #include <QmitkPlotWidget.h>
 
 #include <berryIWorkbenchPage.h>
@@ -42,7 +43,6 @@ found in the LICENSE file.
 #include <QHeaderView>
 #include <QLabel>
 #include <QMessageBox>
-#include <QPushButton>
 #include <QStackedWidget>
 #include <QTableWidget>
 #include <QToolButton>
@@ -161,6 +161,15 @@ void QmitkLongiTrackExplorationView::CreateQtPartControl(QWidget* parent)
   m_Parent = parent;
   auto* layout = new QVBoxLayout(parent);
 
+  auto* viewSwitch = new QmitkLongiTrackViewSwitch(QmitkLongiTrackViewSwitch::View::Exploration, parent);
+  connect(viewSwitch, &QmitkLongiTrackViewSwitch::OtherViewRequested, this, [this]()
+    {
+      const auto view = this->GetSite()->GetPage()->ShowView(QString::fromStdString(QmitkLongiTrackView::VIEW_ID));
+      if (auto* tracking = dynamic_cast<QmitkLongiTrackView*>(view.GetPointer()); nullptr != tracking)
+        tracking->ShowTrackingDisplay();
+    });
+  layout->addWidget(viewSwitch, 0, Qt::AlignRight);
+
   auto* header = new QHBoxLayout;
   m_CaseName = new QLabel(parent);
   auto font = m_CaseName->font();
@@ -178,19 +187,9 @@ void QmitkLongiTrackExplorationView::CreateQtPartControl(QWidget* parent)
   m_PageButtons->addButton(tableButton, 0);
   m_PageButtons->addButton(chartButton, 1);
 
-  auto* openTracking = new QPushButton(tr("Open tracking"), parent);
-  openTracking->setToolTip(tr("Opens the LongiTrack view and its display, which work the case pair by pair"));
-  connect(openTracking, &QPushButton::clicked, this, [this]()
-    {
-      const auto view = this->GetSite()->GetPage()->ShowView(QString::fromStdString(QmitkLongiTrackView::VIEW_ID));
-      if (auto* tracking = dynamic_cast<QmitkLongiTrackView*>(view.GetPointer()); nullptr != tracking)
-        tracking->ShowTrackingDisplay();
-    });
-
   header->addWidget(m_CaseName, 1);
   header->addWidget(tableButton);
   header->addWidget(chartButton);
-  header->addWidget(openTracking);
   layout->addLayout(header);
 
   m_Pages = new QStackedWidget(parent);
@@ -233,9 +232,10 @@ void QmitkLongiTrackExplorationView::CreateQtPartControl(QWidget* parent)
   layout->addWidget(pagesArea, 1);
 
   // Selecting a lesion jumps the exploration display; without it, the table
-  // and the chart would act on what nobody sees. The header stays usable.
+  // and the chart would act on what nobody sees. The view switch and the
+  // header stay usable.
   m_DisplayOverlay = new QmitkButtonOverlayWidget(pagesArea);
-  m_DisplayOverlay->SetButtonIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/mwLayout.svg")));
+  m_DisplayOverlay->SetButtonIcon(QmitkLongiTrackViewIcons::Get(VIEW_ID));
   m_DisplayOverlay->setOpacity(200);
   m_DisplayOverlay->setVisible(false);
   connect(m_DisplayOverlay, &QmitkButtonOverlayWidget::Clicked, this, &QmitkLongiTrackExplorationView::ShowExplorationDisplay);

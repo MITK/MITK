@@ -12,6 +12,8 @@ set(INTERNAL_CPP_FILES
   QmitkLongiTrackTimepointsDialog.cpp
   QmitkLongiTrackTrackingDisplayPreferencePage.cpp
   QmitkLongiTrackView.cpp
+  QmitkLongiTrackViewIcons.cpp
+  QmitkLongiTrackViewSwitch.cpp
 )
 
 set(MOC_H_FILES
@@ -22,12 +24,15 @@ set(MOC_H_FILES
   src/internal/QmitkLongiTrackTimepointsDialog.h
   src/internal/QmitkLongiTrackTrackingDisplayPreferencePage.h
   src/internal/QmitkLongiTrackView.h
+  src/internal/QmitkLongiTrackViewSwitch.h
 )
 
 set(CACHED_RESOURCE_FILES
   plugin.xml
+  resources/ExplorationView.svg
   resources/LongiTrackExploration.json
   resources/LongiTrackTracking.json
+  resources/TrackingView.svg
 )
 
 set(QRC_FILES

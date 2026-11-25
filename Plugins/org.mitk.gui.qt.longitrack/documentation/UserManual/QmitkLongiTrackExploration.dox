@@ -1,10 +1,12 @@
 /**
 \page org_mitk_views_longitrack_exploration LongiTrack Exploration
 
-<i>Open exploration</i> at the bottom of the LongiTrack view opens the
+Both LongiTrack views have the same switch at their top right,
+<i>Tracking</i> and <i>Exploration</i>, with the current view's segment
+checked. <i>Exploration</i> in the LongiTrack view opens the
 <i>LongiTrack Exploration</i> view and its display, or brings them to the
 front. They show every timepoint of the active case and its lesions
-together; <i>Open tracking</i> leads back to the LongiTrack view and the
+together; <i>Tracking</i> leads back to the LongiTrack view and the
 tracking display. While the exploration display is closed or behind another
 display, the view covers its table and chart; the button on the cover opens
 the display or brings it to the front.

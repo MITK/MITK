@@ -1932,8 +1932,8 @@ void QmitkLongiTrackView::OnNewCase()
 
   const auto nodes = mitk::LongiTrack::Case::OrderByDate(PickTimepointImages(m_Parent, this->GetDataStorage(),
     tr("New LongiTrack case"),
-    tr("Choose the images of all timepoints. If every image has a DICOM Study Date, the case orders them by it. "
-       "Until the first lesion is prompted, Up and Down change the order."),
+    tr("Choose the images of all timepoints. If every image has a date (DICOM Study, Series, Acquisition or Content "
+       "Date), the case orders them by it. Until the first lesion is prompted, Up and Down change the order."),
     2, {}));
   if (nodes.empty())
     return;

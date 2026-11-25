@@ -452,7 +452,7 @@ void QmitkLongiTrackExplorationView::RefreshChart()
     plot->setAxisScaleDraw(QwtPlot::xBottom, new QwtDateScaleDraw);
     plot->setAxisScaleEngine(QwtPlot::xBottom, new QwtDateScaleEngine);
     plot->setAxisAutoScale(QwtPlot::xBottom);
-    m_Plot->SetAxisTitle(QwtPlot::xBottom, tr("Study date").toUtf8().constData());
+    m_Plot->SetAxisTitle(QwtPlot::xBottom, tr("Date").toUtf8().constData());
   }
 
   m_Plot->SetAxisTitle(QwtPlot::yLeft, m_Axis->currentText().toUtf8().constData());

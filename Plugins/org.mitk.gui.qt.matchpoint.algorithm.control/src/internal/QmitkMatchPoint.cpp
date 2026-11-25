@@ -46,6 +46,8 @@ found in the LICENSE file.
 #include <QFileDialog>
 #include <QErrorMessage>
 #include <QThreadPool>
+
+#include <memory>
 #include <QDateTime>
 
 // MatchPoint
@@ -585,7 +587,7 @@ void QmitkMatchPoint::OnStartRegBtnPushed()
   /////////////////////////
   //create job and put it into the thread pool
   const std::string jobName = m_Controls->m_leRegJobName->text().toStdString();
-  QmitkRegistrationJob* pJob = new QmitkRegistrationJob(m_LoadedAlgorithm,
+  auto pJob = std::make_unique<QmitkRegistrationJob>(m_LoadedAlgorithm,
     "Register '" + m_spSelectedMovingNode->GetName() + "' onto '" + m_spSelectedTargetNode->GetName() + "' as '" + jobName + "'");
   pJob->setAutoDelete(true);
 
@@ -611,23 +613,23 @@ void QmitkMatchPoint::OnStartRegBtnPushed()
 
   pJob->m_StoreReg = true;
 
-  connect(pJob, SIGNAL(Error(QString)), this, SLOT(OnRegJobError(QString)));
-  connect(pJob, SIGNAL(Finished()), this, SLOT(OnRegJobFinished()));
-  connect(pJob, SIGNAL(RegResultIsAvailable(mitk::MAPRegistrationWrapper::Pointer,
+  connect(pJob.get(), SIGNAL(Error(QString)), this, SLOT(OnRegJobError(QString)));
+  connect(pJob.get(), SIGNAL(Finished()), this, SLOT(OnRegJobFinished()));
+  connect(pJob.get(), SIGNAL(RegResultIsAvailable(mitk::MAPRegistrationWrapper::Pointer,
                        const QmitkRegistrationJob*)), this,
           SLOT(OnRegResultIsAvailable(mitk::MAPRegistrationWrapper::Pointer, const QmitkRegistrationJob*)),
           Qt::BlockingQueuedConnection);
 
-  connect(pJob, SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnAlgorithmInfo(QString)));
-  connect(pJob, SIGNAL(AlgorithmStatusChanged(QString)), this,
+  connect(pJob.get(), SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnAlgorithmInfo(QString)));
+  connect(pJob.get(), SIGNAL(AlgorithmStatusChanged(QString)), this,
           SLOT(OnAlgorithmStatusChanged(QString)));
-  connect(pJob, SIGNAL(AlgorithmIterated(QString, bool, unsigned long)), this,
+  connect(pJob.get(), SIGNAL(AlgorithmIterated(QString, bool, unsigned long)), this,
           SLOT(OnAlgorithmIterated(QString, bool, unsigned long)));
-  connect(pJob, SIGNAL(LevelChanged(QString, bool, unsigned long)), this, SLOT(OnLevelChanged(QString,
+  connect(pJob.get(), SIGNAL(LevelChanged(QString, bool, unsigned long)), this, SLOT(OnLevelChanged(QString,
           bool, unsigned long)));
 
   QThreadPool* threadPool = QThreadPool::globalInstance();
-  threadPool->start(pJob);
+  threadPool->start(pJob.release());
 }
 
 void QmitkMatchPoint::OnStopRegBtnPushed()

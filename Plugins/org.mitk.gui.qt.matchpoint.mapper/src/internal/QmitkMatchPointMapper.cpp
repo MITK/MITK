@@ -44,6 +44,8 @@ found in the LICENSE file.
 #include <QErrorMessage>
 #include <QThreadPool>
 
+#include <memory>
+
 #include <ui_QmitkMatchPointMapper.h>
 
 #include <algorithm>
@@ -476,7 +478,7 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
     /////////////////////////
     //create job and put it into the thread pool
     const std::string mappedName = m_Controls->m_leMappedName->text().toStdString();
-    QmitkMappingJob* pJob = new QmitkMappingJob(
+    auto pJob = std::make_unique<QmitkMappingJob>(
       "Map '" + this->m_spSelectedInputNode->GetName() + "' as '" + mappedName + "'");
     pJob->setAutoDelete(true);
 
@@ -520,19 +522,19 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
     // Decided now: a registration node removed while the job runs still did the mapping.
     const bool relateRegistration = m_spSelectedRegNode.IsNotNull();
 
-    connect(pJob, SIGNAL(Error(QString)), this, SLOT(OnMapJobError(QString)));
-    connect(pJob, &QmitkMappingJob::MapResultIsAvailable, this,
+    connect(pJob.get(), SIGNAL(Error(QString)), this, SLOT(OnMapJobError(QString)));
+    connect(pJob.get(), &QmitkMappingJob::MapResultIsAvailable, this,
         [this, relateRegistration](mitk::BaseData::Pointer spMappedData, const QmitkMappingJob* job) {
           this->OnMapResultIsAvailable(spMappedData, job, relateRegistration);
         },
         Qt::BlockingQueuedConnection);
-    connect(pJob, SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnMappingInfo(QString)));
+    connect(pJob.get(), SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnMappingInfo(QString)));
 
     m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Started mapping job. Name: ") +
         m_Controls->m_leMappedName->text() + QStringLiteral("</font></b>"));
 
     QThreadPool* threadPool = QThreadPool::globalInstance();
-    threadPool->start(pJob);
+    threadPool->start(pJob.release());
 }
 
 

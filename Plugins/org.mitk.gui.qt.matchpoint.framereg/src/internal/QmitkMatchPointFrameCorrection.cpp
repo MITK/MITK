@@ -44,6 +44,8 @@ found in the LICENSE file.
 #include <QFileDialog>
 #include <QErrorMessage>
 #include <QThreadPool>
+
+#include <memory>
 #include <QDateTime>
 
 // MatchPoint
@@ -530,7 +532,7 @@ void QmitkMatchPointFrameCorrection::OnStartRegBtnPushed()
 
   /////////////////////////
   //create job and put it into the thread pool
-  QmitkFramesRegistrationJob* pJob = new QmitkFramesRegistrationJob(m_LoadedAlgorithm,
+  auto pJob = std::make_unique<QmitkFramesRegistrationJob>(m_LoadedAlgorithm,
     "Register frames of '" + m_spSelectedTargetNode->GetName() + "'");
   pJob->setAutoDelete(true);
 
@@ -547,27 +549,27 @@ void QmitkMatchPointFrameCorrection::OnStartRegBtnPushed()
 
   pJob->m_MappedName = m_Controls->m_leRegJobName->text().toStdString();
 
-  m_Controls->m_mapperSettings->ConfigureJobSettings(pJob);
+  m_Controls->m_mapperSettings->ConfigureJobSettings(pJob.get());
 
-  connect(pJob, SIGNAL(Error(QString)), this, SLOT(OnRegJobError(QString)));
-  connect(pJob, SIGNAL(Finished()), this, SLOT(OnRegJobFinished()));
-  connect(pJob, SIGNAL(ResultIsAvailable(mitk::Image::Pointer, const QmitkFramesRegistrationJob*)),
+  connect(pJob.get(), SIGNAL(Error(QString)), this, SLOT(OnRegJobError(QString)));
+  connect(pJob.get(), SIGNAL(Finished()), this, SLOT(OnRegJobFinished()));
+  connect(pJob.get(), SIGNAL(ResultIsAvailable(mitk::Image::Pointer, const QmitkFramesRegistrationJob*)),
           this, SLOT(OnMapResultIsAvailable(mitk::Image::Pointer, const QmitkFramesRegistrationJob*)),
           Qt::BlockingQueuedConnection);
 
-  connect(pJob, SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnAlgorithmInfo(QString)));
-  connect(pJob, SIGNAL(AlgorithmStatusChanged(QString)), this,
+  connect(pJob.get(), SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnAlgorithmInfo(QString)));
+  connect(pJob.get(), SIGNAL(AlgorithmStatusChanged(QString)), this,
           SLOT(OnAlgorithmStatusChanged(QString)));
-  connect(pJob, SIGNAL(AlgorithmIterated(QString, bool, unsigned long)), this,
+  connect(pJob.get(), SIGNAL(AlgorithmIterated(QString, bool, unsigned long)), this,
           SLOT(OnAlgorithmIterated(QString, bool, unsigned long)));
-  connect(pJob, SIGNAL(LevelChanged(QString, bool, unsigned long)), this, SLOT(OnLevelChanged(QString,
+  connect(pJob.get(), SIGNAL(LevelChanged(QString, bool, unsigned long)), this, SLOT(OnLevelChanged(QString,
           bool, unsigned long)));
-  connect(pJob, SIGNAL(FrameRegistered(double)), this, SLOT(OnFrameRegistered(double)));
-  connect(pJob, SIGNAL(FrameMapped(double)), this, SLOT(OnFrameMapped(double)));
-  connect(pJob, SIGNAL(FrameProcessed(double)), this, SLOT(OnFrameProcessed(double)));
+  connect(pJob.get(), SIGNAL(FrameRegistered(double)), this, SLOT(OnFrameRegistered(double)));
+  connect(pJob.get(), SIGNAL(FrameMapped(double)), this, SLOT(OnFrameMapped(double)));
+  connect(pJob.get(), SIGNAL(FrameProcessed(double)), this, SLOT(OnFrameProcessed(double)));
 
   QThreadPool* threadPool = QThreadPool::globalInstance();
-  threadPool->start(pJob);
+  threadPool->start(pJob.release());
 }
 
 void QmitkMatchPointFrameCorrection::OnSaveLogBtnPushed()

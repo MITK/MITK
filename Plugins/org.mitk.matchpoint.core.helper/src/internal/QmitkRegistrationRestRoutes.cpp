@@ -1112,47 +1112,42 @@ namespace
     mitk::EnsureUID(run->m_MovingData);
     mitk::EnsureUID(run->m_TargetData);
 
-    // From here on the job is either started or deleted, so that it never keeps the run count up.
-    auto* job = new QmitkRegistrationJob(algorithm, description);
+    const bool stoppable = mitk::MAPAlgorithmCapabilities::Get(*algorithm).m_Stoppable;
 
-    try
-    {
-      run->m_Job = run->m_Server->CreateJob(description, job->GetTaskId());
-    }
-    catch (...)
-    {
-      delete job;
-      throw;
-    }
-
-    job->setAutoDelete(true);
+    // A constructed job counts as a live run until it is deleted, so it is held until it is started.
+    auto job = std::make_unique<QmitkRegistrationJob>(algorithm, description);
     job->m_spMovingData = movingInput;
     job->m_spTargetData = targetInput;
     job->m_spMovingMask = movingMask;
     job->m_spTargetMask = targetMask;
     job->m_JobName = run->m_Name;
 
-    // Captures only the task id: RestJob calls the handler also after the job object has deleted itself.
-    if (const auto taskId = job->GetTaskId(); 0 != taskId && mitk::MAPAlgorithmCapabilities::Get(*algorithm).m_Stoppable)
-      run->m_Job->SetCancelHandler([taskId]() { mitk::CoreServices::GetProgressService()->RequestCancel(taskId); });
-
     // Without a context object, the handlers run directly in the job's thread, which has no event loop.
-    const auto reportProgress = [run, job]() {
-      const auto progress = job->GetRunProgress();
+    auto* const pJob = job.get();
+    const auto reportProgress = [run, pJob]() {
+      const auto progress = pJob->GetRunProgress();
       run->m_Fraction = progress.m_Fraction.value_or(-1.0);
       run->m_Job->SetProgress(run->m_Fraction, DescribeProgress(progress));
     };
 
-    QObject::connect(job, &QmitkRegistrationJob::AlgorithmIterated, reportProgress);
-    QObject::connect(job, &QmitkRegistrationJob::LevelChanged, reportProgress);
-    QObject::connect(job, &QmitkRegistrationJob::AlgorithmStatusChanged,
+    QObject::connect(pJob, &QmitkRegistrationJob::AlgorithmIterated, reportProgress);
+    QObject::connect(pJob, &QmitkRegistrationJob::LevelChanged, reportProgress);
+    QObject::connect(pJob, &QmitkRegistrationJob::AlgorithmStatusChanged,
       [run](QString status) { run->m_Job->SetProgress(run->m_Fraction, status.toStdString()); });
-    QObject::connect(job, &QmitkRegistrationJob::RegResultIsAvailable,
+    QObject::connect(pJob, &QmitkRegistrationJob::RegResultIsAvailable,
       [run](MAPRegistrationWrapper::Pointer result, const QmitkRegistrationJob*) { run->m_Result = result; });
-    QObject::connect(job, &QmitkRegistrationJob::Error, [run](QString error) { run->m_Error = error.toStdString(); });
-    QObject::connect(job, &QmitkRegistrationJob::Finished, [run, job]() { FinishRun(run, *job); });
+    QObject::connect(pJob, &QmitkRegistrationJob::Error, [run](QString error) { run->m_Error = error.toStdString(); });
+    QObject::connect(pJob, &QmitkRegistrationJob::Finished, [run, pJob]() { FinishRun(run, *pJob); });
 
-    QThreadPool::globalInstance()->start(job);
+    // The REST job comes last: once it exists, only the started job ends it.
+    run->m_Job = run->m_Server->CreateJob(description, job->GetTaskId());
+
+    // Captures only the task id: RestJob calls the handler also after the job object has deleted itself.
+    if (const auto taskId = job->GetTaskId(); 0 != taskId && stoppable)
+      run->m_Job->SetCancelHandler([taskId]() { mitk::CoreServices::GetProgressService()->RequestCancel(taskId); });
+
+    job->setAutoDelete(true);
+    QThreadPool::globalInstance()->start(job.release());
     return run->m_Job;
   }
 
@@ -1680,48 +1675,46 @@ namespace
     mitk::EnsureUID(inputData);
 
     const auto description = "Map '" + inputNode->GetName() + "' as '" + run->m_Name + "'";
-    auto* job = new QmitkMappingJob(description);
-
-    try
-    {
-      run->m_Job = server.CreateJob(description, job->GetTaskId());
-    }
-    catch (...)
-    {
-      delete job;
-      throw;
-    }
-
-    job->setAutoDelete(true);
-    job->m_spInputData = inputData;
-    job->m_MappedName = run->m_Name;
-    job->m_MappingSettings = settings;
 
     // The job reads only the registration of its node; a node of the storage must not die in the job's thread.
-    job->m_spRegNode = mitk::DataNode::New();
+    auto regNode = mitk::DataNode::New();
 
     if (nullptr != registration)
-      job->m_spRegNode->SetData(registration);
+      regNode->SetData(registration);
     else
-      job->m_spRegNode->SetData(mitk::GenerateIdentityRegistration3D());
+      regNode->SetData(mitk::GenerateIdentityRegistration3D());
+
+    mitk::BaseGeometry::Pointer refGeometry;
 
     if (nullptr != run->m_Reference)
     {
-      job->m_spRefGeometry = run->m_Reference->GetData()->GetGeometry()->Clone().GetPointer();
+      refGeometry = run->m_Reference->GetData()->GetGeometry()->Clone().GetPointer();
 
       if (request.m_SuperSampling.has_value())
       {
         const auto& factors = *request.m_SuperSampling;
-        job->m_spRefGeometry = mitk::ImageMappingHelper::GenerateSuperSampledGeometry(job->m_spRefGeometry, factors[0], factors[1], factors[2]);
+        refGeometry = mitk::ImageMappingHelper::GenerateSuperSampledGeometry(refGeometry, factors[0], factors[1], factors[2]);
       }
     }
 
-    // Without a context object, the handlers run directly in the job's thread, which has no event loop.
-    QObject::connect(job, &QmitkMappingJob::MapResultIsAvailable,
-      [run](mitk::BaseData::Pointer mappedData, const QmitkMappingJob*) { FinishMapping(run, mappedData); });
-    QObject::connect(job, &QmitkMappingJob::Error, [run](QString error) { run->m_Job->Fail(error.toStdString()); });
+    // A constructed job shows a task card until it is deleted, so it is held until it is started.
+    auto job = std::make_unique<QmitkMappingJob>(description);
+    job->m_spInputData = inputData;
+    job->m_MappedName = run->m_Name;
+    job->m_MappingSettings = settings;
+    job->m_spRegNode = regNode;
+    job->m_spRefGeometry = refGeometry;
 
-    QThreadPool::globalInstance()->start(job);
+    // Without a context object, the handlers run directly in the job's thread, which has no event loop.
+    QObject::connect(job.get(), &QmitkMappingJob::MapResultIsAvailable,
+      [run](mitk::BaseData::Pointer mappedData, const QmitkMappingJob*) { FinishMapping(run, mappedData); });
+    QObject::connect(job.get(), &QmitkMappingJob::Error, [run](QString error) { run->m_Job->Fail(error.toStdString()); });
+
+    // The REST job comes last: once it exists, only the started job ends it.
+    run->m_Job = server.CreateJob(description, job->GetTaskId());
+
+    job->setAutoDelete(true);
+    QThreadPool::globalInstance()->start(job.release());
     return run->m_Job;
   }
 

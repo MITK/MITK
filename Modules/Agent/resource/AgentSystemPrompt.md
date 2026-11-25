@@ -492,7 +492,9 @@ endpoints, tell the user that it is not available. Work in this order:
    `/api/v1/registration/mappings?wait=120` with `{"input": uid,
    "registration": uid}` maps an image, segmentation or point set of the
    moving data onto the target; images and segmentations get the grid of
-   the target image. Points of the moving data reach target
+   the target image. A registration of point sets has no target grid:
+   add `"reference": uid` of an image in target space. Points of the
+   moving data reach target
    space with POST `/api/v1/registration/registrations/{uid}/map-points` and
    `"direction": "moving_to_target"`.
 5. Remove the evaluations you created when you are done (DELETE

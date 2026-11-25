@@ -1620,6 +1620,9 @@ namespace
 
     if (use.m_ReferenceGeometry)
     {
+      // Empty if the client named the reference.
+      std::string defaultOrigin;
+
       if (request.m_ReferenceUid.has_value())
       {
         run->m_Reference = mitk::FindRestNode(server, *request.m_ReferenceUid, path);
@@ -1631,10 +1634,10 @@ namespace
       }
       else
       {
+        defaultOrigin = "The target data of the registration \"" + request.m_RegistrationNode->GetName() + "\" gives the default reference";
         run->m_Reference = server.HoldNode(GetResolvedDefault(
           mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(), registration, *run->m_Storage),
-          "The target data of the registration \"" + request.m_RegistrationNode->GetName() + "\" gives the default reference",
-          "Name the reference explicitly.", server, path));
+          defaultOrigin, "Name the reference explicitly.", server, path));
       }
 
       const auto* referenceData = run->m_Reference->GetData();
@@ -1642,14 +1645,21 @@ namespace
       if (nullptr == referenceData)
         throw RestException(ErrorResponse::NoData(NameInError(request.m_ReferenceUid, run->m_Reference.get(), server), path));
 
+      // A client that named no reference learns where the refused one came from and what to do instead.
+      const auto describeRefusal = [&defaultOrigin, &run](const std::string& what) {
+        const auto name = "\"" + run->m_Reference->GetName() + "\"";
+        return defaultOrigin.empty() ? "The reference " + name + " " + what + "."
+          : defaultOrigin + ", but " + name + " " + what + ". Name the reference explicitly: an image or segmentation in target space.";
+      };
+
       if (nullptr == dynamic_cast<const mitk::Image*>(referenceData) && nullptr == dynamic_cast<const mitk::MultiLabelSegmentation*>(referenceData))
       {
-        ThrowUnsupportedData("The reference \"" + run->m_Reference->GetName() + "\" holds a " + referenceData->GetNameOfClass() +
-          "; references are images or segmentations.", "unsupported_type", path);
+        ThrowUnsupportedData(describeRefusal(std::string("holds a ") + referenceData->GetNameOfClass() +
+          "; references are images or segmentations"), "unsupported_type", path);
       }
 
       if (!IsSpatially3D(*referenceData))
-        ThrowUnsupportedData("The reference \"" + run->m_Reference->GetName() + "\" holds no 3D data.", "wrong_dimension", path);
+        ThrowUnsupportedData(describeRefusal("holds no 3D data"), "wrong_dimension", path);
     }
 
     auto settings = mitk::DataMappingHelper::GetDefaultSettings(inputData);
@@ -3591,7 +3601,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "job is not cancelable; its id is the id of its progress task. Body: {input: uid of an image, segmentation or "
     "point set; registration (optional): uid of a registration, without it the identity, which resamples input onto "
     "the grid of reference; reference (optional): uid of an image or segmentation whose grid (of its first time step) "
-    "the result gets, default the registration's target data, required without registration; refine_geometry "
+    "the result gets, default the registration's target data (refused as reference if that is a point set: name an "
+    "image then), required without registration; refine_geometry "
     "(optional, default false): instead of resampling, copy the input (image or segmentation) and compose its geometry "
     "with the registration's direct kernel, which has to be a matrix (rigid or affine); needs a registration; "
     "interpolator (optional, images only): nearest, linear (default), bspline3, wsinc_hamming or wsinc_welch; "

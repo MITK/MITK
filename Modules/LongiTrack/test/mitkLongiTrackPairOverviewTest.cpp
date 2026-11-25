@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include <mitkLongiTrackExceptions.h>
 #include <mitkLongiTrackPairOverview.h>
 
 #include <mitkIOUtil.h>
@@ -102,6 +103,7 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
   MITK_TEST(PhaseWaitsForAnUnlockedStart);
   MITK_TEST(ALesionWithoutProposalWaitsForAPoint);
   MITK_TEST(AnUnlockedStartIsNotPending);
+  MITK_TEST(CorrectNeedsACurrentMask);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::LongiTrack::LesionRow RowOf(const LesionUID& lesion, std::size_t pair) const
@@ -795,6 +797,20 @@ public:
     CPPUNIT_ASSERT_EQUAL_MESSAGE("pair 0 has no previous pair to wait in", std::size_t(0), progress.Pending);
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), progress.ToVerify);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("a decision behind an unlocked start is not verified", std::size_t(0), progress.Verified);
+  }
+
+  void CorrectNeedsACurrentMask()
+  {
+    const auto lesion = this->Accepted(0, 1);
+    this->Segment(m_Case->GetSegmentationRequests(0).front());
+
+    // Both masks turn stale: the follow-up's by its Unlock, the start's as computed with the follow-up's point.
+    m_Case->Unlock(lesion, 1);
+    m_Case->Accept(lesion, 1);
+
+    CPPUNIT_ASSERT(mitk::LongiTrack::GetActionTimepoints(*m_Case, lesion, 0, LesionAction::Correct).empty());
+    CPPUNIT_ASSERT_THROW_MESSAGE("a corrected stale mask could not be accepted", m_Case->AcceptMask(lesion, 1),
+      mitk::LongiTrack::InvalidActionException);
   }
 };
 

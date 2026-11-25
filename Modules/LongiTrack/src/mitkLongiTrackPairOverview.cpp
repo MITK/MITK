@@ -334,10 +334,11 @@ std::vector<std::size_t> mitk::LongiTrack::GetActionTimepoints(const Case& aCase
         timepoints.push_back(baselineTimepoint);
       break;
 
+    // A stale mask is recomputed, not corrected: only a current one can be accepted.
     case LesionAction::Correct:
-      if (baseline.has_value() && baseline->Basis.has_value())
+      if (HasCurrentMask(baseline))
         timepoints.push_back(baselineTimepoint);
-      if (followup.has_value() && followup->Basis.has_value())
+      if (HasCurrentMask(followup))
         timepoints.push_back(followupTimepoint);
       break;
 

@@ -168,6 +168,7 @@ void mitk::LongiTrack::PointSetInteraction::CreateColumn(Column column)
   sets.EventConfig = "LongiTrackPointSetMove.xml";
   sets.Interactor->SetEventConfig(sets.EventConfig, module);
   sets.Interactor->EnableRemoval(false);
+  sets.Interactor->EnableUndo(false);
 
   // The columns' 3D cells show the points, too, but a point picked on a
   // rendered surface is no reliable lesion position.

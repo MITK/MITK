@@ -1938,7 +1938,7 @@ void QmitkLongiTrackView::OnNewCase()
   if (nodes.empty())
     return;
 
-  const auto patient = PatientName(nodes.front());
+  const auto patient = FormatPersonName(PatientName(nodes.front()));
   const auto name = patient.isEmpty() ? tr("LongiTrack case") : tr("LongiTrack %1").arg(patient);
 
   try

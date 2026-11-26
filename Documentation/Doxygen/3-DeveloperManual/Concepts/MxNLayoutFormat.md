@@ -327,7 +327,10 @@ the selected position (Pixel Value and others) follow it too.
 - Every window starts in `global` on `slice` and `crosshair`; a window
   without the key in a document is independent on it.
 - It is never a user group: the id is reserved in every spelling (`Global`,
-  `GLOBAL`, ...), in `"2.0"` documents as well.
+  `GLOBAL`, ...), in `"2.0"` documents as well. As a link target it is
+  written `global`, the only spelling the v3.0 schema accepts there; the
+  loader also reads any other spelling as `global`, and a save writes it
+  canonically.
 - Its display name is "Global". Its color is the gray `#c7c7c7` (the Dark
   style's icon color) on the barcodes, plates and arrange-mode frames, which
   are dark in every style, and the current style's icon color on the

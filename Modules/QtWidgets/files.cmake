@@ -83,6 +83,7 @@ set(CPP_FILES
   QmitkMxNMultiWidget.cpp
   QmitkMxNPresets.cpp
   QmitkMxNSyncBarcodeWidget.cpp
+  QmitkVeil.cpp
   QmitkDataStorageComboBoxWithSelectNone.cpp
   QmitkDataStorageFilterProxyModel.cpp
   QmitkPropertyItem.cpp

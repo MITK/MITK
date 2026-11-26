@@ -20,6 +20,7 @@ found in the LICENSE file.
 #include <QmitkRenderWindow.h>
 #include <QmitkRenderWindowUtilityWidget.h>
 #include <QmitkRenderWindowWidget.h>
+#include <QmitkVeil.h>
 
 #include <mitkAnatomicalPlanes.h>
 #include <mitkBaseRenderer.h>
@@ -110,7 +111,6 @@ namespace
 
   // Out of range: a parked image is veiled and named by a chip under the title;
   // every axis the cell cannot show stands in the warning stack.
-  const QColor OutOfRangeVeil(255, 255, 255, 36);
   const QColor ChipFill(7, 9, 11, 190);
   constexpr int ChipPadX = 8;
   constexpr int ChipPadY = 4;
@@ -288,7 +288,7 @@ namespace
       if (!m_RenderWindow.isNull())
       {
         QPainter painter(this);
-        painter.fillRect(m_RenderWindow->geometry(), OutOfRangeVeil);
+        QmitkPaintVeil(painter, m_RenderWindow->geometry());
       }
     }
 

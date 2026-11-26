@@ -128,9 +128,9 @@
 	lies outside, and the group's windows are fitted. A window that cannot zoom out or pan as far as its group is not
 	marked: it shows the image as well as it can, and there is nothing to correct. A slice or
 	a crosshair it cannot show is marked in red. A window whose slice lies beyond the end of its
-	slice range shows its first or last slice: the image is veiled lightly, a note under the
-	title says how far the group's position lies outside the image, and the slice number,
-	the navigator knob and the tick on the bottom hairline turn red; the knob's chevron
+	slice range shows its first or last slice under a grey veil, strongest at the window's
+	edges. A note under the title says how far the group's position lies outside the image,
+	and the slice number, the navigator knob and the tick on the bottom hairline turn red; the knob's chevron
 	points to where the group is, and dragging the knob brings the group back. Every axis the
 	window cannot follow stands as a red glyph at the lower left, above the navigator, and
 	says what is off once the furniture reveals; the sync barcode and the window plate mark

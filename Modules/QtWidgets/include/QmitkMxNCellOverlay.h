@@ -81,7 +81,7 @@ class vtkRenderWindow;
  * warning red (QmitkMxNWarningColor): every such axis stands as a red glyph in
  * the warning stack above the navigator band, with its reason once the frame
  * reveals. A parked slice, where the image itself is not at the group's
- * position, adds a light veil, a chip under the title, and a red slice number,
+ * position, adds the veil (QmitkPaintVeil), a chip under the title, and a red slice number,
  * navigator knob and hairline tick. The
  * veil is the one piece painted outside this overlay, on a layer under it that
  * never takes input: it covers the whole image, which the input mask described
@@ -392,7 +392,7 @@ public:
 
   /**
   * \brief The chip under the title that says the image is not at its slice
-  *        group's position: the cell is parked on an edge slice. A light
+  *        group's position: the cell is parked on an edge slice. The
   *        veil over the image goes with it, and the slice number, the
   *        navigator knob and the hairline tick turn red. Invalid while the
   *        cell is not parked and in clean view. Exposed for verification.

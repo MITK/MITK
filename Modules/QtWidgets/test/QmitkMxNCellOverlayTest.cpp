@@ -1061,6 +1061,14 @@ public:
     return m_Editor->GetRenderWindowWidget(CellId(index))->findChild<QWidget*>(QStringLiteral("mxnOutOfRangeVeil"));
   }
 
+  /** The opacity the veil of cell 'index' paints at 'position', in the cell's coordinates. */
+  int VeilAlpha(std::size_t index, const QPoint& position) const
+  {
+    const QImage image = this->Veil(index)->grab().toImage();
+    const QRect device = ToDevice(image, QRect(position, QSize(1, 1)));
+    return image.pixelColor(device.topLeft()).alpha();
+  }
+
   /** Whether the veil of cell 'index' shows and paints over the middle of its image. */
   bool IsVeiled(std::size_t index) const
   {
@@ -1069,9 +1077,7 @@ public:
     {
       return false;
     }
-    const QImage image = veil->grab().toImage();
-    const QRect device = ToDevice(image, QRect(this->RenderArea(index).center(), QSize(1, 1)));
-    return image.pixelColor(device.topLeft()).alpha() > 0;
+    return this->VeilAlpha(index, this->RenderArea(index).center()) > 0;
   }
 
   bool HasOutOfRange(std::size_t index, QmitkMxNSyncAxis axis) const
@@ -1123,6 +1129,10 @@ public:
     CPPUNIT_ASSERT_MESSAGE("The slice glyph stands in the warning stack",
                            stack.isValid() && WarningRedPixels(parked, stack) > 0);
     CPPUNIT_ASSERT_MESSAGE("A veil lies over the parked image", this->IsVeiled(1));
+    const QRect veiled = this->RenderArea(1);
+    CPPUNIT_ASSERT_MESSAGE("stronger at the image's edges than over its middle",
+                           this->VeilAlpha(1, QPoint(veiled.left(), veiled.center().y()))
+                             > this->VeilAlpha(1, veiled.center()));
     CPPUNIT_ASSERT_MESSAGE("and none over the image at the group's position", !this->IsVeiled(0));
 
     CPPUNIT_ASSERT_MESSAGE("The cell that shows the group's slice has no red number",

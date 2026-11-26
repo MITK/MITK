@@ -97,6 +97,7 @@ class mitkMAPRegistrationWrapperIOTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(mitkMAPRegistrationWrapperIOTestSuite);
   MITK_TEST(RoundTrip_RelationsAndTypedParameters);
   MITK_TEST(RoundTrip_TagMapHoldsNoPropertyTags);
+  MITK_TEST(RoundTrip_ParameterNamesWithDotsAndUnderscores);
   MITK_TEST(Write_LeavesTagMapUnchanged);
   MITK_TEST(Write_SkipsPropertiesWithoutPersistence);
   MITK_TEST(OldFile_Loads);
@@ -236,6 +237,25 @@ public:
     auto loaded = this->SaveAndLoad(m_Registration);
 
     CPPUNIT_ASSERT(m_Registration->GetTags() == loaded->GetTags());
+  }
+
+  void RoundTrip_ParameterNamesWithDotsAndUnderscores()
+  {
+    // As the multi-resolution algorithms name their per-level parameters.
+    m_Registration->SetProperty(ParameterName("Alpha.1"), mitk::DoubleProperty::New(0.5));
+    m_Registration->SetProperty(ParameterName("EnableStage_0"), mitk::BoolProperty::New(true));
+
+    auto loaded = this->SaveAndLoad(m_Registration);
+
+    const auto* alpha = dynamic_cast<const mitk::DoubleProperty*>(loaded->GetConstProperty(ParameterName("Alpha.1")).GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("A parameter name with a dot is kept", nullptr != alpha);
+    CPPUNIT_ASSERT_EQUAL(0.5, alpha->GetValue());
+
+    const auto* enableStage = dynamic_cast<const mitk::BoolProperty*>(loaded->GetConstProperty(ParameterName("EnableStage_0")).GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("A parameter name with an underscore is kept", nullptr != enableStage);
+    CPPUNIT_ASSERT(enableStage->GetValue());
+
+    CPPUNIT_ASSERT_MESSAGE("Their tags are read back as properties", m_Registration->GetTags() == loaded->GetTags());
   }
 
   void Write_LeavesTagMapUnchanged()

@@ -44,15 +44,20 @@ public:
 
 private:
 
-  /** The run parameters stored on registrations keep their property type in files. */
+  /**
+   * The run parameters stored on registrations keep their property type in files. The parameter
+   * name is everything after the prefix: MatchPoint parameter names can contain dots and
+   * underscores (the multi-resolution algorithms name their levels "Alpha.1"), which an
+   * AnyElement of a PropertyKeyPath does not match.
+   */
   static void RegisterAlgorithmParameterPersistence()
   {
-    const auto path = PropertyNameToPropertyKeyPath(Prop_RegAlgParameters).AddAnyElement();
-    const auto nameRegEx = PropertyKeyPathToPropertyRegEx(path);
+    const auto prefix = PropertyNameToPropertyKeyPath(Prop_RegAlgParameters);
+    const auto nameRegEx = PropertyKeyPathToPropertyRegEx(prefix) + "\\.(.+)";
 
     auto info = PropertyPersistenceInfo::New();
-    info->UseRegEx(nameRegEx, PropertyKeyPathToPersistenceNameTemplate(path),
-      PropertyKeyPathToPersistenceKeyRegEx(path), PropertyKeyPathToPersistenceKeyTemplate(path));
+    info->UseRegEx(nameRegEx, PropertyKeyPathToPersistenceNameTemplate(prefix) + ".$1",
+      PropertyKeyPathToPersistenceKeyRegEx(prefix) + "_(.+)", PropertyKeyPathToPersistenceKeyTemplate(prefix) + "_$1");
     info->SetSerializationFunction([](const BaseProperty* property)
       { return ConvertPropertyToSelfContainedJson(property).dump(); });
     info->SetDeserializationFunction([](const std::string& value)

@@ -68,6 +68,10 @@ class QmitkMxNNavigatorTestSuite : public mitk::TestFixture
   MITK_TEST(NavigatorDepthLabel_OmitsRedundantOrientation);
   MITK_TEST(NavigatorSlice_DrivesStepperAndGroup);
   MITK_TEST(NavigatorSlice_LockedCellMovesNoGroup);
+  MITK_TEST(NavigatorSlice_RemovedCellDoesNotThrow);
+  MITK_TEST(NavigatorCrosshair_RemovedCellDoesNotThrow);
+  MITK_TEST(NavigatorInPlaneMove_RemovedCellDoesNotThrow);
+  MITK_TEST(NavigatorSlice_ThreeDCellMovesNothing);
   MITK_TEST(NavigatorSlice_FollowsImageIndexDirection);
   MITK_TEST(NavigatorInPlaneMove_MapsToLocalAxes);
   MITK_TEST(NavigatorVoxelIndex_SetsCrosshair);
@@ -265,6 +269,69 @@ public:
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The locked cell stays", 4u, this->SliceStepper(0)->GetPos());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Its slice group stays", 4u, this->SliceStepper(1)->GetPos());
+  }
+
+  /** Removes cell 0 from the editor while the returned pointer keeps it alive, as during a layout
+   *  replacement: its overlay still handles input, but the editor no longer knows the cell. The
+   *  caller must drop the pointer before tearDown destroys the editor. */
+  QmitkAbstractMultiWidget::RenderWindowWidgetPointer RemoveCellZero(QmitkMxNCellOverlay*& overlay)
+  {
+    auto held = m_Editor->GetRenderWindowWidget(CellId(0));
+    overlay = this->Overlay(0);
+    m_Editor->RemoveRenderWindowWidget(CellId(0));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the editor no longer knows the cell",
+                           nullptr == m_Editor->GetRenderWindowWidget(CellId(0)));
+    return held;
+  }
+
+  void NavigatorSlice_RemovedCellDoesNotThrow()
+  {
+    QmitkMxNCellOverlay* overlay = nullptr;
+    const auto held = this->RemoveCellZero(overlay);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the overlay's own checks pass for slice 2",
+                           held->GetSliceNavigationController()->GetStepper()->GetSteps() > 2
+                             && !held->GetSliceNavigationController()->GetSliceLocked());
+
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("A slice the editor refuses does not leave the navigator",
+                                    overlay->NavigatorSetSlice(2));
+  }
+
+  void NavigatorCrosshair_RemovedCellDoesNotThrow()
+  {
+    QmitkMxNCellOverlay* overlay = nullptr;
+    const auto held = this->RemoveCellZero(overlay);
+    mitk::Point3D inside;
+    inside.Fill(5.0);
+
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("A position the editor refuses does not leave the navigator",
+                                    overlay->NavigatorSetCrosshair(inside));
+  }
+
+  void NavigatorInPlaneMove_RemovedCellDoesNotThrow()
+  {
+    QmitkMxNCellOverlay* overlay = nullptr;
+    const auto held = this->RemoveCellZero(overlay);
+
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("A cursor the editor refuses does not leave the navigator",
+                                    overlay->NavigatorMoveInPlane(1.0, 0.0));
+  }
+
+  void NavigatorSlice_ThreeDCellMovesNothing()
+  {
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
+    m_Editor->SetRenderMode(CellId(0), QmitkMxNMultiWidget::RenderMode::ThreeD);
+    auto* controller = this->Renderer(0)->GetSliceNavigationController();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the 3D cell's stepper still offers slice 2",
+                           controller->GetStepper()->GetSteps() > 2 && !controller->GetSliceLocked());
+    const auto before1 = this->SliceStepper(1)->GetPos();
+    const auto before2 = this->SliceStepper(2)->GetPos();
+
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("The navigator of a 3D cell does not throw",
+                                    this->Overlay(0)->NavigatorSetSlice(2));
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Its slice group stays", before1, this->SliceStepper(1)->GetPos());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("An unlinked cell stays", before2, this->SliceStepper(2)->GetPos());
   }
 
   void NavigatorSlice_FollowsImageIndexDirection()

@@ -1473,13 +1473,27 @@ void QmitkMxNCellOverlay::NavigatorSetSlice(int position)
   }
   // Absolute: the cell's slice group moves so that the cell shows the slice, also when it was
   // parked at that edge slice.
-  m_Editor->SetShownSlice(m_Cell->GetWidgetName(), static_cast<unsigned int>(position));
+  try
+  {
+    m_Editor->SetShownSlice(m_Cell->GetWidgetName(), static_cast<unsigned int>(position));
+  }
+  catch (const mitk::Exception& e)
+  {
+    MITK_WARN << "Navigator slice ignored: " << e.GetDescription();
+  }
 }
 
 void QmitkMxNCellOverlay::NavigatorSetCrosshair(const mitk::Point3D& worldPosition)
 {
   // As a click in the cell: its crosshair and slice groups follow, offsets kept.
-  m_Editor->SetSelectedPosition(worldPosition, mitk::SelectedPositionScope::Window, m_Cell->GetWidgetName());
+  try
+  {
+    m_Editor->SetSelectedPosition(worldPosition, mitk::SelectedPositionScope::Window, m_Cell->GetWidgetName());
+  }
+  catch (const mitk::Exception& e)
+  {
+    MITK_WARN << "Navigator crosshair ignored: " << e.GetDescription();
+  }
 }
 
 void QmitkMxNCellOverlay::NavigatorSetVoxelIndex(const mitk::Point3D& voxelIndex)
@@ -1519,7 +1533,14 @@ void QmitkMxNCellOverlay::NavigatorMoveInPlane(double rightMm, double upMm)
   {
     world[axis] += rightMm * rightUnit[axis] + upMm * upUnit[axis];
   }
-  m_Editor->SetCursor(m_Cell->GetWidgetName(), world);
+  try
+  {
+    m_Editor->SetCursor(m_Cell->GetWidgetName(), world);
+  }
+  catch (const mitk::Exception& e)
+  {
+    MITK_WARN << "Navigator in-plane move ignored: " << e.GetDescription();
+  }
 }
 
 void QmitkMxNCellOverlay::ApplyNavigatorRow(const NavRow& row, double normalized)

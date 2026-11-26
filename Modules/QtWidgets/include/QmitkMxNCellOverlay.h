@@ -208,7 +208,9 @@ public:
    *        also back from a parked edge); NavigatorSetCrosshair and
    *        NavigatorSetVoxelIndex act as a click at the point;
    *        NavigatorMoveInPlane moves the cursor within the shown slice. A
-   *        linked cell moves its groups, an unlinked cell moves alone. Exposed
+   *        linked cell moves its groups, an unlinked cell moves alone. A move
+   *        the editor refuses (a cell it no longer knows, a cell that shows
+   *        no slices) moves nothing and is logged as a warning. Exposed
    *        for headless verification.
    *
    *        NavigatorSetSlice takes the displayed slice index, which follows

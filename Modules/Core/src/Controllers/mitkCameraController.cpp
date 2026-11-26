@@ -348,7 +348,7 @@ void mitk::CameraController::Fit()
     // Reason for huge range: VTK seems to calculate the clipping planes wrong for small values. See VTK bug (id #7823)
     // in VTK bugtracker.
 
-    MoveCameraToPoint(this->ComputeFittedCameraPosition());
+    this->MoveCameraToPoint(this->ComputeFittedCameraPosition());
   }
 }
 

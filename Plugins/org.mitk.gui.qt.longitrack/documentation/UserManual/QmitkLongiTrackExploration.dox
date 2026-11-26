@@ -41,4 +41,19 @@ the display or brings it to the front.
   point on its timepoint. Where the lesion has no point, a window goes to its
   last earlier point, as in the tracking display. As there, the windows are
   zoomed so that the lesion's masks on all timepoints fit.
+- A window that does not show the lesion at a point of its own says why in
+  its top-left corner:
+  - the lesion has not started yet;
+  - its chain has ended, Absent or Not assessable; where the LongiTrack view
+    offers <i>Un-skip</i> on that timepoint, the line names it as the way
+    back;
+  - it has not been propagated to the timepoint yet;
+  - the window shows an earlier timepoint's position;
+  - no position lies in this scan.
+
+  Where the lesion has no state on a timepoint at all, before its start or
+  after its chain ended, a grey veil lies over the window, strongest at its
+  edges. Scrolling,
+  panning, zooming, windowing and the crosshair work through the veil and
+  the line.
 */

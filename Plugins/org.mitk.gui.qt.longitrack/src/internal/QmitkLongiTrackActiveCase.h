@@ -21,12 +21,15 @@ found in the LICENSE file.
 
 #include <QObject>
 #include <QPointer>
+#include <QString>
 
 #include <memory>
 #include <optional>
+#include <utility>
 
 class QThread;
 
+class QmitkLongiTrackCellNotices;
 class QmitkMxNMultiWidget;
 
 /** \brief The case the LongiTrack views work on, and what they share about it.
@@ -38,6 +41,12 @@ class QmitkMxNMultiWidget;
  * again, its cells are refitted, and the display jumps to the focused lesion.
  * The refit comes first, because it puts the crosshair back on the plane's
  * centre.
+ *
+ * A window of either display that does not show the focused lesion at a
+ * point of its own says why, see mitk::LongiTrack::GetCellNotice(). The
+ * exploration display also veils the windows where the lesion has no state;
+ * the tracking display never does, as the pair's work, such as prompting
+ * new lesions, goes on in its windows.
  */
 class QmitkLongiTrackActiveCase : public QObject
 {
@@ -117,6 +126,15 @@ public:
    *  changed. */
   void Rebind();
 
+  /** \brief The lesion and timepoint of the decision plate the tracking display shows, or none. The tracking
+   *  display then shows no notice for that lesion in that timepoint's column, as the plate carries its line, see
+   *  GetPlateNoticeLine(). The subject stays until the next call; a changed one refreshes the notices. */
+  void SetPlateSubject(const std::optional<std::pair<mitk::LongiTrack::LesionUID, std::size_t>>& subject);
+
+  /** \brief The focused lesion's notice on the timepoint as a line under the decision plate's note; empty without a
+   *  notice, and for kinds without a plate line (BeforeStart, AfterEnd, NotPropagated), which never meet a plate. */
+  QString GetPlateNoticeLine(std::size_t timepoint) const;
+
 signals:
   /** \brief Another case is active, or none. */
   void CaseChanged();
@@ -143,6 +161,13 @@ private:
   std::vector<mitk::LongiTrack::DisplayColumn> GetExplorationColumns() const;
   void RebindExploration();
 
+  /** \brief Puts the focused lesion's notices into the open displays, or clears them. Never throws: the case
+   *  changes while the focus still names a lesion that is gone. */
+  void RefreshNotices();
+
+  /** \brief The focused lesion's notice in the window of the timepoint. */
+  QString GetNoticeText(const mitk::LongiTrack::CellNotice& notice, std::size_t timepoint) const;
+
   std::unique_ptr<mitk::LongiTrack::Session> m_Session;
   std::unique_ptr<mitk::LongiTrack::PointSetInteraction> m_PointSets;
   std::unique_ptr<mitk::LongiTrack::Volumes> m_Volumes;
@@ -162,6 +187,10 @@ private:
   QMetaObject::Connection m_LayoutConnection;
   QPointer<QmitkMxNMultiWidget> m_ExplorationDisplay;
   QMetaObject::Connection m_ExplorationLayoutConnection;
+
+  std::unique_ptr<QmitkLongiTrackCellNotices> m_TrackingNotices;
+  std::unique_ptr<QmitkLongiTrackCellNotices> m_ExplorationNotices;
+  std::optional<std::pair<mitk::LongiTrack::LesionUID, std::size_t>> m_PlateSubject;
 };
 
 #endif

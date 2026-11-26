@@ -15,15 +15,25 @@ found in the LICENSE file.
 #include "QmitkLongiTrackMockBackend.h"
 #include "QmitkLongiTrackPreferences.h"
 
+#include <QmitkLongiTrackCellNotices.h>
 #include <QmitkMxNMultiWidget.h>
 
 #include <mitkLog.h>
 #include <mitkLongiTrackClient.h>
+#include <mitkLongiTrackPairOverview.h>
 
 #include <QScopeGuard>
 #include <QThread>
 
 #include <algorithm>
+
+namespace
+{
+  QString TimepointName(std::size_t timepoint)
+  {
+    return QString("TP%1").arg(timepoint + 1);
+  }
+}
 
 QmitkLongiTrackActiveCase::QmitkLongiTrackActiveCase() = default;
 
@@ -69,12 +79,15 @@ void QmitkLongiTrackActiveCase::Open(std::unique_ptr<mitk::LongiTrack::Case> aCa
 
   connect(m_Session->GetCase(), &mitk::LongiTrack::Case::Changed, this, [this]()
     {
-      if (!m_FocusedLesion.has_value())
-        return;
+      if (m_FocusedLesion.has_value())
+      {
+        const auto lesions = m_Session->GetCase()->GetLesions();
+        if (std::find(lesions.begin(), lesions.end(), *m_FocusedLesion) == lesions.end())
+          this->SetFocusedLesion(std::nullopt);
+      }
 
-      const auto lesions = m_Session->GetCase()->GetLesions();
-      if (std::find(lesions.begin(), lesions.end(), *m_FocusedLesion) == lesions.end())
-        this->SetFocusedLesion(std::nullopt);
+      // A decision can end the focused lesion's chain or reopen it.
+      this->RefreshNotices();
     });
 
   // A reorder changes the images of the active pair, and an append the
@@ -104,6 +117,7 @@ void QmitkLongiTrackActiveCase::Close()
   m_Session.reset();
   m_FocusedLesion.reset();
   m_Pair = 0;
+  this->RefreshNotices();
 
   emit CaseChanged();
 }
@@ -349,10 +363,13 @@ void QmitkLongiTrackActiveCase::SetTrackingDisplay(QmitkMxNMultiWidget* display)
     return;
 
   disconnect(m_LayoutConnection);
+  m_TrackingNotices.reset();
   m_Display = display;
 
   if (nullptr != display)
   {
+    m_TrackingNotices = std::make_unique<QmitkLongiTrackCellNotices>(display);
+
     // ApplyLayout rebuilds every cell, and a rebuilt cell has forgotten the binding.
     m_LayoutConnection = connect(display, &QmitkMxNMultiWidget::LayoutChanged, this, &QmitkLongiTrackActiveCase::Rebind);
     this->Rebind();
@@ -372,10 +389,12 @@ void QmitkLongiTrackActiveCase::SetExplorationDisplay(QmitkMxNMultiWidget* displ
     return;
 
   disconnect(m_ExplorationLayoutConnection);
+  m_ExplorationNotices.reset();
   m_ExplorationDisplay = display;
 
   if (nullptr != display)
   {
+    m_ExplorationNotices = std::make_unique<QmitkLongiTrackCellNotices>(display);
     m_ExplorationLayoutConnection = connect(display, &QmitkMxNMultiWidget::LayoutChanged, this, &QmitkLongiTrackActiveCase::RebindExploration);
     this->RebindExploration();
   }
@@ -425,6 +444,8 @@ void QmitkLongiTrackActiveCase::RebindExploration()
 
   if (m_FocusedLesion.has_value())
     mitk::LongiTrack::JumpToLesion(m_ExplorationDisplay, *aCase, this->GetExplorationColumns(), *m_FocusedLesion);
+
+  this->RefreshNotices();
 }
 
 std::vector<mitk::LongiTrack::DisplayColumn> QmitkLongiTrackActiveCase::GetColumns() const
@@ -474,12 +495,164 @@ void QmitkLongiTrackActiveCase::Rebind()
 
 void QmitkLongiTrackActiveCase::JumpToFocusedLesion(mitk::LongiTrack::JumpMode mode)
 {
-  if (nullptr == m_Session || !m_FocusedLesion.has_value())
+  if (nullptr != m_Session && m_FocusedLesion.has_value())
+  {
+    if (nullptr != m_Display)
+      mitk::LongiTrack::JumpToLesion(m_Display, *m_Session->GetCase(), this->GetColumns(), *m_FocusedLesion, mode);
+
+    if (nullptr != m_ExplorationDisplay)
+      mitk::LongiTrack::JumpToLesion(m_ExplorationDisplay, *m_Session->GetCase(), this->GetExplorationColumns(), *m_FocusedLesion, mode);
+  }
+
+  // Also without a focused lesion: the notices of the one before must go.
+  this->RefreshNotices();
+}
+
+void QmitkLongiTrackActiveCase::SetPlateSubject(const std::optional<std::pair<mitk::LongiTrack::LesionUID, std::size_t>>& subject)
+{
+  // The view sets the subject on every change of the case, during a drag, too.
+  if (subject == m_PlateSubject)
     return;
 
-  if (nullptr != m_Display)
-    mitk::LongiTrack::JumpToLesion(m_Display, *m_Session->GetCase(), this->GetColumns(), *m_FocusedLesion, mode);
+  m_PlateSubject = subject;
+  this->RefreshNotices();
+}
 
-  if (nullptr != m_ExplorationDisplay)
-    mitk::LongiTrack::JumpToLesion(m_ExplorationDisplay, *m_Session->GetCase(), this->GetExplorationColumns(), *m_FocusedLesion, mode);
+QString QmitkLongiTrackActiveCase::GetPlateNoticeLine(std::size_t timepoint) const
+{
+  const auto* aCase = this->GetCase();
+  if (nullptr == aCase || !m_FocusedLesion.has_value())
+    return {};
+
+  const auto notice = mitk::LongiTrack::GetCellNotice(*aCase, *m_FocusedLesion, timepoint);
+  if (!notice.has_value())
+    return {};
+
+  switch (notice->Kind)
+  {
+    case mitk::LongiTrack::CellNoticeKind::BorrowedPosition:
+      return tr("Shown at %1's position").arg(TimepointName(*notice->Timepoint));
+
+    case mitk::LongiTrack::CellNoticeKind::NoPosition:
+      if (!notice->Timepoint.has_value())
+        return tr("No earlier position to show");
+
+      if (timepoint == *notice->Timepoint)
+        return tr("The point lies outside this scan");
+
+      return tr("%1's position lies outside this scan").arg(TimepointName(*notice->Timepoint));
+
+    default:
+      return {};
+  }
+}
+
+void QmitkLongiTrackActiveCase::RefreshNotices()
+{
+  std::vector<QmitkLongiTrackCellNotices::WindowNotice> tracking;
+  std::vector<QmitkLongiTrackCellNotices::WindowNotice> exploration;
+
+  try
+  {
+    const auto* aCase = this->GetCase();
+    const auto lesions = nullptr != aCase ? aCase->GetLesions() : std::vector<mitk::LongiTrack::LesionUID>();
+
+    if (m_FocusedLesion.has_value() && std::find(lesions.begin(), lesions.end(), *m_FocusedLesion) != lesions.end())
+    {
+      const auto& lesion = *m_FocusedLesion;
+      const auto color = aCase->GetLesionColor(lesion);
+
+      const auto noticesOf = [&](const std::vector<mitk::LongiTrack::DisplayColumn>& columns, bool veils,
+        const std::optional<std::size_t>& plateTimepoint)
+        {
+          std::vector<QmitkLongiTrackCellNotices::WindowNotice> notices;
+
+          for (const auto& column : columns)
+          {
+            // The decision plate carries the notice's line under its own note.
+            if (plateTimepoint == column.Timepoint)
+              continue;
+
+            const auto notice = mitk::LongiTrack::GetCellNotice(*aCase, lesion, column.Timepoint);
+            if (!notice.has_value())
+              continue;
+
+            notices.push_back({ column.CrosshairWindowId, this->GetNoticeText(*notice, column.Timepoint),
+              QColor::fromRgbF(color.GetRed(), color.GetGreen(), color.GetBlue()), veils && notice->IsVeiled() });
+          }
+
+          return notices;
+        };
+
+      if (nullptr != m_TrackingNotices && nullptr != m_Display)
+      {
+        const auto plateTimepoint = m_PlateSubject.has_value() && lesion == m_PlateSubject->first
+          ? std::optional<std::size_t>(m_PlateSubject->second)
+          : std::nullopt;
+
+        // No veil here: the focus survives a pair step, so a veil would cover
+        // the windows where the user prompts the pair's new lesions.
+        tracking = noticesOf(this->GetColumns(), false, plateTimepoint);
+      }
+
+      if (nullptr != m_ExplorationNotices && nullptr != m_ExplorationDisplay)
+        exploration = noticesOf(this->GetExplorationColumns(), true, std::nullopt);
+    }
+  }
+  catch (const mitk::Exception& e)
+  {
+    MITK_ERROR << "The LongiTrack displays could not say why they do not show the focused lesion: " << e.GetDescription();
+    tracking.clear();
+    exploration.clear();
+  }
+
+  if (nullptr != m_TrackingNotices)
+    m_TrackingNotices->SetNotices(tracking);
+
+  if (nullptr != m_ExplorationNotices)
+    m_ExplorationNotices->SetNotices(exploration);
+}
+
+QString QmitkLongiTrackActiveCase::GetNoticeText(const mitk::LongiTrack::CellNotice& notice, std::size_t timepoint) const
+{
+  const auto& aCase = *m_Session->GetCase();
+  const auto& lesion = *m_FocusedLesion;
+  const auto name = QString("L%1").arg(aCase.GetLesionNumber(lesion));
+  const auto here = TimepointName(timepoint);
+
+  switch (notice.Kind)
+  {
+    case mitk::LongiTrack::CellNoticeKind::BeforeStart:
+      return tr("%1 starts on %2").arg(name, TimepointName(*notice.Timepoint));
+
+    case mitk::LongiTrack::CellNoticeKind::AfterEnd:
+    {
+      const auto end = *notice.Timepoint;
+      const auto state = mitk::LongiTrack::PointState::Absent == notice.EndState ? tr("absent") : tr("not assessable");
+      const auto ended = tr("%1 ended on %2: %3").arg(name, TimepointName(end), state);
+
+      // Only where the LongiTrack view offers Un-skip: not while the pair's
+      // baseline is unlocked, for example. A chain never ends on its start,
+      // so the end has a pair before it.
+      if (mitk::LongiTrack::GetActionTimepoints(aCase, lesion, end - 1, mitk::LongiTrack::LesionAction::Unskip).empty())
+        return ended;
+
+      return tr("%1\nUn-skip it there to go on").arg(ended);
+    }
+
+    case mitk::LongiTrack::CellNoticeKind::NotPropagated:
+      return tr("%1 not propagated to %2 yet").arg(name, here);
+
+    case mitk::LongiTrack::CellNoticeKind::BorrowedPosition:
+      return tr("%1 has no point on %2\nShown at %3's position").arg(name, here, TimepointName(*notice.Timepoint));
+
+    default:
+      if (!notice.Timepoint.has_value())
+        return tr("%1 has no point on %2\nNo earlier position to show").arg(name, here);
+
+      if (timepoint == *notice.Timepoint)
+        return tr("%1's point on %2\nlies outside this scan").arg(name, here);
+
+      return tr("%1 has no point on %2\n%3's position lies outside this scan").arg(name, here, TimepointName(*notice.Timepoint));
+  }
 }

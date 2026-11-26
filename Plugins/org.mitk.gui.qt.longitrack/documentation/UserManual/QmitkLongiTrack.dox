@@ -117,6 +117,14 @@ change it there.
   same position, if that timepoint's scan contains it. This finds the lesion
   only if the scans share a frame, as scans of one scanner without
   repositioning do. Otherwise the column stays where it is.
+- A primary window that does not show the lesion at a point of its own says
+  why in its top-left corner: the lesion starts later, its chain has ended,
+  it has not been propagated to that timepoint yet, the window shows an
+  earlier timepoint's position, or no position lies in this scan, which
+  includes a point of the lesion's own outside it. Where the decision plate
+  stands in that window, its note carries the line instead. The tracking
+  display never greys a window out, so prompting new lesions works as usual
+  while such a lesion has the focus.
 - While the tracking display is closed or behind another display, the view
   covers its pair and lesion controls; the button on the cover opens the
   display or brings it to the front.

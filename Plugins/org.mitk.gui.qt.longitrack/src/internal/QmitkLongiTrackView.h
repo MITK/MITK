@@ -176,6 +176,9 @@ private:
   /** \brief The plate's decision on the focused lesion's mask: the first one to review, or the one being corrected. */
   std::optional<QmitkLongiTrackDecisionPlates::Decision> GetMaskDecision() const;
 
+  /** \brief Puts the window's notice line under the decision's note, as the plate stands where the notice would. */
+  void AppendNoticeLine(QmitkLongiTrackDecisionPlates::Decision& decision) const;
+
   /** \brief "12.34 ml (+5.2% since TP1)", or the state of the computation. */
   QString GetVolumeLine(const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint) const;
 

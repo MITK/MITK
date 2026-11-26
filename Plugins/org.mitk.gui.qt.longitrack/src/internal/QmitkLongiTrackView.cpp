@@ -467,6 +467,11 @@ QmitkLongiTrackView::~QmitkLongiTrackView()
 
   for (const auto& connection : m_CaseConnections)
     QObject::disconnect(connection);
+
+  // The plate goes with the view, so the column's notice must show again.
+  // Not through m_ActiveCase: at shutdown, the active case goes before the views.
+  if (auto* activeCase = mitk::PluginActivator::GetActiveCase(); nullptr != activeCase)
+    activeCase->SetPlateSubject(std::nullopt);
 }
 
 void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
@@ -1609,8 +1614,12 @@ void QmitkLongiTrackView::OnTrackingDisplayChanged()
 
 void QmitkLongiTrackView::RefreshDecisionPlate()
 {
+  // Without a plate, the column's notice shows.
   if (nullptr == m_DecisionPlates)
+  {
+    m_ActiveCase->SetPlateSubject(std::nullopt);
     return;
+  }
 
   const auto* aCase = m_ActiveCase->GetCase();
   const auto* points = m_ActiveCase->GetPointSets();
@@ -1644,8 +1653,19 @@ void QmitkLongiTrackView::RefreshDecisionPlate()
 
   if (options.empty())
   {
+    auto maskDecision = this->GetMaskDecision();
+    if (maskDecision.has_value())
+    {
+      this->AppendNoticeLine(*maskDecision);
+      m_ActiveCase->SetPlateSubject(std::make_pair(*focused, maskDecision->Timepoint));
+    }
+    else
+    {
+      m_ActiveCase->SetPlateSubject(std::nullopt);
+    }
+
     m_DecisionPlates->SetGhostOpacity(QmitkLongiTrackPreferences::GetPlateGhostOpacity());
-    m_DecisionPlates->SetDecision(this->GetMaskDecision());
+    m_DecisionPlates->SetDecision(maskDecision);
     return;
   }
 
@@ -1703,8 +1723,19 @@ void QmitkLongiTrackView::RefreshDecisionPlate()
   points->GetNodes(column)[1]->GetFloatProperty("Pointset.2D.distance to plane", visibleDistance);
   decision.VisibleDistance = visibleDistance;
 
+  this->AppendNoticeLine(decision);
+  m_ActiveCase->SetPlateSubject(std::make_pair(lesion, *timepoint));
+
   m_DecisionPlates->SetGhostOpacity(QmitkLongiTrackPreferences::GetPlateGhostOpacity());
   m_DecisionPlates->SetDecision(decision);
+}
+
+void QmitkLongiTrackView::AppendNoticeLine(QmitkLongiTrackDecisionPlates::Decision& decision) const
+{
+  // Under the note, which keeps the instruction the user acts on.
+  const auto line = m_ActiveCase->GetPlateNoticeLine(decision.Timepoint);
+  if (!line.isEmpty())
+    decision.Note = decision.Note.isEmpty() ? line : decision.Note + '\n' + line;
 }
 
 std::optional<QmitkLongiTrackDecisionPlates::Decision> QmitkLongiTrackView::GetMaskDecision() const

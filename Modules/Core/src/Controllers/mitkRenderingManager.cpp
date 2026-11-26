@@ -647,7 +647,9 @@ namespace mitk
   void RenderingManager::InternalViewInitialization(BaseRenderer *baseRenderer, const TimeGeometry *geometry,
                                                     bool boundingBoxInitialized, int mapperID, bool resetCamera)
   {
-    this->AddViewGeometryChange(baseRenderer->GetRenderWindow(), boundingBoxInitialized && resetCamera);
+    this->AddViewGeometryChange(baseRenderer->GetRenderWindow(), boundingBoxInitialized && resetCamera
+                                                                   ? ViewGeometryChange::Kind::Fitted
+                                                                   : ViewGeometryChange::Kind::Kept);
 
     SliceNavigationController *nc = baseRenderer->GetSliceNavigationController();
     nc->SetViewDirectionToDefault();
@@ -782,18 +784,18 @@ namespace mitk
     this->InvokeEvent(ViewGeometryChangedEvent(std::move(changes)));
   }
 
-  void RenderingManager::AddViewGeometryChange(const vtkRenderWindow* renderWindow, bool fitted)
+  void RenderingManager::AddViewGeometryChange(const vtkRenderWindow* renderWindow, ViewGeometryChange::Kind kind)
   {
     auto change = std::find_if(m_ViewGeometryChanges.begin(), m_ViewGeometryChanges.end(),
       [renderWindow](const ViewGeometryChange& candidate) { return candidate.renderWindow == renderWindow; });
 
     if (m_ViewGeometryChanges.end() == change)
     {
-      m_ViewGeometryChanges.push_back({ renderWindow, fitted });
+      m_ViewGeometryChanges.push_back({ renderWindow, kind });
     }
-    else
+    else if (ViewGeometryChange::Kind::Fitted == kind || ViewGeometryChange::Kind::Turned == change->kind)
     {
-      change->fitted = change->fitted || fitted;
+      change->kind = kind;
     }
   }
 
@@ -1177,9 +1179,9 @@ namespace mitk
     m_RenderingManager->EndViewGeometryChange(std::uncaught_exceptions() <= m_UncaughtExceptions);
   }
 
-  void ViewGeometryChangeScope::AddWindow(const vtkRenderWindow* renderWindow, bool fitted)
+  void ViewGeometryChangeScope::AddWindow(const vtkRenderWindow* renderWindow, ViewGeometryChange::Kind kind)
   {
-    m_RenderingManager->AddViewGeometryChange(renderWindow, fitted);
+    m_RenderingManager->AddViewGeometryChange(renderWindow, kind);
   }
 
   // Create and register generic RenderingManagerFactory.

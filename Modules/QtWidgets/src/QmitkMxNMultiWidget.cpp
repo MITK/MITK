@@ -7184,6 +7184,66 @@ std::vector<QString> QmitkMxNMultiWidget::SliceGroupMembers(const QString& windo
   return members;
 }
 
+void QmitkMxNMultiWidget::TakeTurnedValues(const std::vector<QString>& windowIds)
+{
+  struct Turn
+  {
+    QString windowId;
+    mitk::Point3D oldCutPoint;
+    mitk::Point3D newCutPoint;
+  };
+
+  std::vector<Turn> turns;
+  for (const auto& windowId : windowIds)
+  {
+    const auto widget = this->GetRenderWindowWidget(windowId);
+    const auto axis = this->SliceAxisOf(windowId);
+    const auto cutPoint = this->CutPointOf(windowId);
+    if (nullptr == widget || widget->GetSliceNavigationController()->GetSliceLocked() || !axis.has_value()
+        || !cutPoint.has_value())
+    {
+      continue;
+    }
+
+    const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Slice);
+    auto turn = std::find_if(turns.begin(), turns.end(), [this, &group](const Turn& candidate)
+    {
+      return group.has_value() && this->NavigationGroupOf(candidate.windowId, QmitkMxNSyncDimension::Slice) == group;
+    });
+    if (turns.end() == turn)
+    {
+      turn = turns.insert(turns.end(), Turn{ windowId, *cutPoint, *cutPoint });
+    }
+
+    const auto offset = this->SliceOffsetOf(windowId);
+    const auto shown = widget->GetSliceNavigationController()->GetStepper()->GetPos();
+    if (axis->Project(turn->newCutPoint, offset).stepperPosition != shown)
+    {
+      turn->newCutPoint = axis->CutPointForSlice(turn->newCutPoint, shown, offset);
+    }
+  }
+
+  for (const auto& turn : turns)
+  {
+    if (turn.newCutPoint == turn.oldCutPoint)
+    {
+      continue;
+    }
+    std::vector<const mitk::PlaneGeometry*> planes;
+    for (const auto& memberId : this->SliceGroupMembers(turn.windowId))
+    {
+      auto* controller = this->GetRenderWindowWidget(memberId)->GetSliceNavigationController();
+      if (const auto* plane = controller->GetCurrentPlaneGeometry(); !controller->GetSliceLocked() && nullptr != plane)
+      {
+        planes.push_back(plane);
+      }
+    }
+    this->WriteNavigationValues(turn.windowId, turn.newCutPoint,
+                                mitk::SliceNavigationHelper::DragCursor(this->CursorOf(turn.windowId), turn.oldCutPoint,
+                                                                        turn.newCutPoint, planes));
+  }
+}
+
 void QmitkMxNMultiWidget::MoveSliceGroup(const QString& windowId, long fromPosition, long toPosition)
 {
   const auto axis = this->SliceAxisOf(windowId);
@@ -7571,6 +7631,7 @@ void QmitkMxNMultiWidget::OnViewGeometryChanged(const itk::EventObject& event)
 
   std::vector<QString> fitted;
   std::vector<QString> kept;
+  std::vector<QString> turned;
   for (const auto& change : changedEvent->GetChanges())
   {
     if (0 < ownInitialized.count(change.renderWindow))
@@ -7581,19 +7642,31 @@ void QmitkMxNMultiWidget::OnViewGeometryChanged(const itk::EventObject& event)
     {
       if (cell->GetRenderWindow()->GetVtkRenderWindow() == change.renderWindow)
       {
-        (change.fitted ? fitted : kept).push_back(windowId);
+        switch (change.kind)
+        {
+          case mitk::ViewGeometryChange::Kind::Fitted:
+            fitted.push_back(windowId);
+            break;
+          case mitk::ViewGeometryChange::Kind::Kept:
+            kept.push_back(windowId);
+            break;
+          case mitk::ViewGeometryChange::Kind::Turned:
+            turned.push_back(windowId);
+            break;
+        }
       }
     }
   }
-  if (fitted.empty() && kept.empty())
+  if (fitted.empty() && kept.empty() && turned.empty())
   {
     return;
   }
 
-  // Called on behalf of whatever initialized the views, which must not see this editor's errors.
+  // Called on behalf of whatever changed the views, which must not see this editor's errors.
   try
   {
     NavigationWrite write(this);
+    this->TakeTurnedValues(turned);
     this->TakeFittedValues(fitted);
     this->TakeFittedCameraValues(fitted);
     this->MoveCutPointsOntoTheData(kept);
@@ -7684,7 +7757,8 @@ void QmitkMxNMultiWidget::OnCellSliceChanged(const QString& windowId)
     m_SliceChangesDuringWrite.insert(windowId);
     return;
   }
-  // Initializations and rotations write steppers too; they keep the values (see OnViewGeometryChanged).
+  // Initializations and rotations write steppers too; they are taken once the change ends (see
+  // OnViewGeometryChanged).
   if (mitk::RenderingManager::GetInstance()->IsChangingViewGeometry())
   {
     return;

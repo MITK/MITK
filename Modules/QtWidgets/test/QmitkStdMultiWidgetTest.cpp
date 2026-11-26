@@ -11,6 +11,7 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include "QmitkDispatcherTestSupport.h"
+#include "QmitkRotationTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkRenderWindow.h>
@@ -42,20 +43,11 @@ found in the LICENSE file.
 #include <array>
 #include <memory>
 #include <sstream>
+#include <string>
+#include <vector>
 
 namespace
 {
-  /** Exposes the rotation actions, which the state machine normally calls. */
-  class RotatingBroadcast : public mitk::DisplayActionEventBroadcast
-  {
-  public:
-    mitkClassMacro(RotatingBroadcast, mitk::DisplayActionEventBroadcast);
-    itkFactorylessNewMacro(Self);
-
-    using Superclass::CheckRotationPossible;
-    using Superclass::Rotate;
-  };
-
   mitk::Point3D MakePoint(double x, double y, double z)
   {
     mitk::Point3D point;
@@ -76,8 +68,9 @@ namespace
 /**
  * The StdMultiWidget as one member of the application's global position: it
  * follows the global cut point, writes it on a click, a scroll or any other
- * slice change of its windows, keeps it on rotations and re-initializations
- * without fit, and takes the fitted center on a fit.
+ * slice change of its windows, keeps it on re-initializations without fit,
+ * takes the fitted center on a fit, and moves it to where its planes cross
+ * when a rotation turns a window off it.
  */
 class QmitkStdMultiWidgetTestSuite : public mitk::TestFixture
 {
@@ -91,7 +84,8 @@ class QmitkStdMultiWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(GlobalFit_NotifiesOnce_KeepsTheCursor);
   MITK_TEST(GlobalReinitWithoutFit_KeepsAndShowsTheCutPoint);
   MITK_TEST(InitializeViewsWithoutFit_KeepsAndShowsTheCutPoint);
-  MITK_TEST(Rotation_MovesNoCutPoint);
+  MITK_TEST(Rotation_TurnedLineKeepsTheRotationCentre);
+  MITK_TEST(CoupledRotation_TurnedLinesKeepTheRotationCentre);
   MITK_TEST(SelectedPosition_EveryScopeIsTheGlobalPosition);
   MITK_TEST(SelectedPosition_InvalidArgumentsThrow);
   MITK_TEST(NewWidget_ShowsTheGlobalPosition_MovesNothing);
@@ -333,41 +327,83 @@ public:
     this->AssertPlanesShow(cutPoint);
   }
 
-  void Rotation_MovesNoCutPoint()
+  void Rotation_TurnedLineKeepsTheRotationCentre()
   {
-    // Off the slice centers, as after a click.
-    auto cutPoint = this->InsidePoint();
-    cutPoint[0] += 0.3;
-    cutPoint[1] += 0.7;
-    cutPoint[2] += 1.1;
-    this->Click(0, cutPoint);
+    this->AssertRotationKeepsTheCentre(false);
+  }
+
+  void CoupledRotation_TurnedLinesKeepTheRotationCentre()
+  {
+    this->AssertRotationKeepsTheCentre(true);
+  }
+
+  /**
+   * Drags the sagittal line in the axial window in four steps to about 50 degrees, after a click off the slice
+   * centres. The line turns around the crossing the windows draw, every turned window keeps the slice through
+   * it, and no other window moves: the cut point moves to the crossing once, the cursor with it.
+   */
+  void AssertRotationKeepsTheCentre(bool coupled)
+  {
+    // The windows cross at the centre of this voxel. The click lies 0.45, 0.45 and 0.4 voxels off it, so in
+    // the turned stack the slice nearest to the click is a neighbour of the one through the centre.
+    const auto centre = this->InsidePoint();
+    auto click = centre;
+    click[0] += 0.45;
+    click[1] += 0.9;
+    click[2] += 1.2;
+    this->Click(0, click);
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Fixture: window " + std::to_string(i) + " shows the slice through the centre",
+                             QmitkRotationTest::DistanceFromShownPlane(this->Controller(i), centre) < 1e-6);
+    }
+    const auto axialSlice = this->Controller(0)->GetStepper()->GetPos();
+    const auto coronalSlice = this->Controller(2)->GetStepper()->GetPos();
+    const auto sagittalNormal = this->Controller(1)->GetCurrentPlaneGeometry()->GetNormal();
     m_Notifications = 0;
 
-    auto* axialRenderer = m_Widget->GetRenderWindow(0)->GetRenderer();
-    // Far from the coronal line, on the sagittal one (Core's threshold is 12 slice thicknesses).
-    auto grab = cutPoint;
+    // On the sagittal line, far from the coronal one (Core's threshold is 12 slice thicknesses).
+    auto grab = centre;
     grab[1] += 50.0;
-    auto drag = grab;
-    drag[0] += 50.0;
-    mitk::Point2D grabOnDisplay;
-    mitk::Point2D dragOnDisplay;
-    axialRenderer->WorldToDisplay(grab, grabOnDisplay);
-    axialRenderer->WorldToDisplay(drag, dragOnDisplay);
+    std::vector<mitk::Point3D> drags;
+    for (int step = 1; step <= 4; ++step)
+    {
+      auto drag = grab;
+      drag[0] -= 15.0 * step;
+      drags.push_back(drag);
+    }
 
-    auto broadcast = RotatingBroadcast::New();
-    auto grabEvent = mitk::MouseMoveEvent::New(
-      axialRenderer, grabOnDisplay, mitk::InteractionEvent::LeftMouseButton, mitk::InteractionEvent::NoKey);
-    CPPUNIT_ASSERT_MESSAGE("rotation not possible at the grab point", broadcast->CheckRotationPossible(grabEvent));
-    const auto sagittalNormalBefore = this->Controller(1)->GetCurrentPlaneGeometry()->GetNormal();
+    auto* axialRenderer = m_Widget->GetRenderWindow(0)->GetRenderer();
+    axialRenderer->PrepareRender();
+    auto broadcast = QmitkRotationTest::MakeRotatingBroadcast(coupled);
+    QmitkRotationTest::DragRotation(broadcast, axialRenderer, grab, drags,
+                                    [&](const std::string& where)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Fixture: the sagittal line turned" + where,
+                             !mitk::Equal(sagittalNormal, this->Controller(1)->GetCurrentPlaneGeometry()->GetNormal(),
+                                          1e-3, false));
+      CPPUNIT_ASSERT_MESSAGE("The turned sagittal window keeps the slice through the rotation centre" + where,
+                             QmitkRotationTest::DistanceFromShownPlane(this->Controller(1), centre) < 1e-6);
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("The axial window keeps its slice" + where, axialSlice,
+                                   this->Controller(0)->GetStepper()->GetPos());
+      if (coupled)
+      {
+        CPPUNIT_ASSERT_MESSAGE("The turned coronal window keeps the slice through the rotation centre" + where,
+                               QmitkRotationTest::DistanceFromShownPlane(this->Controller(2), centre) < 1e-6);
+      }
+      else
+      {
+        CPPUNIT_ASSERT_EQUAL_MESSAGE("The coronal window keeps its slice" + where, coronalSlice,
+                                     this->Controller(2)->GetStepper()->GetPos());
+      }
+      this->AssertPlanesShow(GlobalPosition()->GetCutPoint());
+    });
 
-    auto dragEvent = mitk::MouseMoveEvent::New(
-      axialRenderer, dragOnDisplay, mitk::InteractionEvent::LeftMouseButton, mitk::InteractionEvent::NoKey);
-    broadcast->Rotate(nullptr, dragEvent);
-
-    CPPUNIT_ASSERT_MESSAGE("the sagittal plane did not rotate",
-                           !mitk::Equal(sagittalNormalBefore, this->Controller(1)->GetCurrentPlaneGeometry()->GetNormal(), 1e-3, false));
-    CPPUNIT_ASSERT_EQUAL(0u, m_Notifications);
-    CPPUNIT_ASSERT(cutPoint == GlobalPosition()->GetCutPoint());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The cut point moved once", 1u, m_Notifications);
+    CPPUNIT_ASSERT_MESSAGE("The cut point moved to the rotation centre: " + ToString(GlobalPosition()->GetCutPoint()),
+                           mitk::Equal(centre, GlobalPosition()->GetCutPoint(), 1e-6, false));
+    CPPUNIT_ASSERT_MESSAGE("The cursor moved with it: " + ToString(GlobalPosition()->GetCursor()),
+                           mitk::Equal(GlobalPosition()->GetCutPoint(), GlobalPosition()->GetCursor(), 1e-6, false));
   }
 
   void SelectedPosition_EveryScopeIsTheGlobalPosition()

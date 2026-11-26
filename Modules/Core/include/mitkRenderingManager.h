@@ -47,8 +47,16 @@ namespace mitk
   /** \brief A window whose view geometry changed, as reported by ViewGeometryChangedEvent. */
   struct ViewGeometryChange
   {
+    /** \brief What gave the window its new geometry. */
+    enum class Kind
+    {
+      Kept,   /**< an initialization without fit, or without a valid geometry: the positions are kept */
+      Fitted, /**< an initialization that centered the slices and fitted the camera */
+      Turned  /**< a rotation of the window's plane by the user: the slice it shows now is chosen */
+    };
+
     const vtkRenderWindow* renderWindow;
-    bool fitted; /**< slices centered and camera fitted (resetCamera with a valid geometry) */
+    Kind kind;
   };
 
   /**
@@ -686,9 +694,10 @@ namespace mitk
      * ViewGeometryChangedEvent, unless 'notify' is false (the change ends by an exception). */
     void EndViewGeometryChange(bool notify);
 
-    /** Records a window of the open view geometry change; a window recorded twice stays fitted
-     * if either change fitted it. */
-    void AddViewGeometryChange(const vtkRenderWindow* renderWindow, bool fitted);
+    /** Records a window of the open view geometry change. A window recorded twice counts as fitted if
+     * either change fitted it, else as kept if either initialized it: an initialization resets a
+     * turned plane. */
+    void AddViewGeometryChange(const vtkRenderWindow* renderWindow, ViewGeometryChange::Kind kind);
 
     /** Records the global cut point after an initialization of all 2D windows, or of any window
      * while nobody chose the position yet, to be set when the outermost view geometry change ends.
@@ -778,14 +787,14 @@ namespace mitk
   /**
    * \brief Sent when the outermost view geometry change ends (see ViewGeometryChangeScope).
    *
-   * Names every window whose view geometry changed in that span, once, and whether it was
-   * fitted. A global re-initialization with nested re-initializations (for example by observers of
-   * RenderingManagerViewsInitializedEvent, which is still sent at the end of each initialization,
-   * inside the span) therefore ends in one event.
+   * Names every window whose view geometry changed in that span, once, and what changed it (see
+   * ViewGeometryChange::Kind). A global re-initialization with nested re-initializations (for
+   * example by observers of RenderingManagerViewsInitializedEvent, which is still sent at the end of
+   * each initialization, inside the span) therefore ends in one event.
    *
-   * Initializations without a geometry or with an invalid bounding box name their windows as not
-   * fitted: they still reset the view direction and the slice stepper. Rotated windows are named
-   * as not fitted.
+   * Initializations without a geometry or with an invalid bounding box name their windows as kept:
+   * they still reset the view direction and the slice stepper. Windows whose plane the rotation drag
+   * turned are named as turned: each shows the slice through the point it was turned around.
    *
    * When an initialization of all 2D windows set the global position, it is already set when this
    * event is sent.
@@ -837,9 +846,8 @@ namespace mitk
     ViewGeometryChangeScope(const ViewGeometryChangeScope&) = delete;
     ViewGeometryChangeScope& operator=(const ViewGeometryChangeScope&) = delete;
 
-    /** \brief Records a window whose geometry this change set; 'fitted' if its slices were centered
-     *         and its camera fitted. */
-    void AddWindow(const vtkRenderWindow* renderWindow, bool fitted);
+    /** \brief Records a window whose geometry this change set, and what set it. */
+    void AddWindow(const vtkRenderWindow* renderWindow, ViewGeometryChange::Kind kind);
 
   private:
     itk::SmartPointer<RenderingManager> m_RenderingManager;

@@ -37,6 +37,8 @@ found in the LICENSE file.
 
 namespace
 {
+  using Kind = mitk::ViewGeometryChange::Kind;
+
   /** Exposes the rotation actions, which the state machine normally calls. */
   class RotatingBroadcast : public mitk::DisplayActionEventBroadcast
   {
@@ -89,7 +91,8 @@ class mitkRenderingManagerViewGeometryChangeTestSuite : public mitk::TestFixture
   MITK_TEST(Event_NestedReinitFromViewsInitializedObserver_OneEvent);
   MITK_TEST(Event_ScopeOutsideRenderingManager_OneEventAtOutermostClose);
   MITK_TEST(Event_ObserverThrows_ReachesCallerAndClosesScope);
-  MITK_TEST(Rotation_InsideScope_RotatedWindowsNamedNotFitted);
+  MITK_TEST(Event_WindowRecordedTwice_FitOverInitializationOverTurn);
+  MITK_TEST(Rotation_InsideScope_RotatedWindowsNamedTurned);
   MITK_TEST(GlobalPosition_GlobalFitOddSlices_CutPointOnTheCentredSlices);
   MITK_TEST(GlobalPosition_GlobalFitEvenSlices_CutPointOnTheCentredSlices);
   MITK_TEST(GlobalPosition_GlobalFit_KeepsCursorAndNotifiesOnce);
@@ -260,7 +263,7 @@ public:
 
   static void AssertNamesExactly(const std::vector<mitk::ViewGeometryChangedEvent::Change>& changes,
                                  const std::vector<const Window*>& windows,
-                                 bool fitted)
+                                 Kind kind)
   {
     CPPUNIT_ASSERT_EQUAL(windows.size(), changes.size());
     for (const auto* window : windows)
@@ -269,7 +272,7 @@ public:
         return candidate.renderWindow == window->vtkWindow;
       });
       CPPUNIT_ASSERT_MESSAGE(window->renderer->GetName(), change != changes.cend());
-      CPPUNIT_ASSERT_EQUAL_MESSAGE(window->renderer->GetName(), fitted, change->fitted);
+      CPPUNIT_ASSERT_MESSAGE(window->renderer->GetName(), kind == change->kind);
     }
   }
 
@@ -376,7 +379,7 @@ public:
       MakeImageGeometry(9, 10, 7), mitk::RenderingManager::REQUEST_UPDATE_ALL, true);
 
     CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
-    AssertNamesExactly(m_Events.front(), AllWindows(), true);
+    AssertNamesExactly(m_Events.front(), AllWindows(), Kind::Fitted);
   }
 
   void Event_GlobalReinitWithoutFit_NamesEveryWindowNotFitted()
@@ -388,7 +391,7 @@ public:
       MakeImageGeometry(9, 10, 7), mitk::RenderingManager::REQUEST_UPDATE_ALL, false);
 
     CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
-    AssertNamesExactly(m_Events.front(), AllWindows(), false);
+    AssertNamesExactly(m_Events.front(), AllWindows(), Kind::Kept);
   }
 
   void Event_ReinitWithoutGeometry_NamesWindowsNotFitted()
@@ -401,7 +404,7 @@ public:
     renderingManager->InitializeViews(mitk::RenderingManager::REQUEST_UPDATE_ALL);
 
     CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
-    AssertNamesExactly(m_Events.front(), AllWindows(), false);
+    AssertNamesExactly(m_Events.front(), AllWindows(), Kind::Kept);
   }
 
   void Event_InvalidBoundingBox_NamesWindowsNotFitted()
@@ -417,7 +420,7 @@ public:
       emptyGeometry, mitk::RenderingManager::REQUEST_UPDATE_ALL, true);
 
     CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
-    AssertNamesExactly(m_Events.front(), AllWindows(), false);
+    AssertNamesExactly(m_Events.front(), AllWindows(), Kind::Kept);
   }
 
   void Event_TwoDWindowsRequest_NamesOnlyTwoDWindows()
@@ -429,7 +432,7 @@ public:
       MakeImageGeometry(9, 10, 7), mitk::RenderingManager::REQUEST_UPDATE_2DWINDOWS, true);
 
     CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
-    AssertNamesExactly(m_Events.front(), { &m_Windows[0], &m_Windows[1], &m_Windows[2] }, true);
+    AssertNamesExactly(m_Events.front(), { &m_Windows[0], &m_Windows[1], &m_Windows[2] }, Kind::Fitted);
   }
 
   void Event_SingleWindowFit_NamesOnlyThatWindow()
@@ -439,7 +442,7 @@ public:
     mitk::RenderingManager::GetInstance()->InitializeView(m_Windows[1].vtkWindow, MakeImageGeometry(9, 10, 7), true);
 
     CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
-    AssertNamesExactly(m_Events.front(), { &m_Windows[1] }, true);
+    AssertNamesExactly(m_Events.front(), { &m_Windows[1] }, Kind::Fitted);
   }
 
   void Event_SingleWindowWithoutGeometry_NotFitted()
@@ -449,7 +452,7 @@ public:
     mitk::RenderingManager::GetInstance()->InitializeView(m_Windows[1].vtkWindow);
 
     CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
-    AssertNamesExactly(m_Events.front(), { &m_Windows[1] }, false);
+    AssertNamesExactly(m_Events.front(), { &m_Windows[1] }, Kind::Kept);
   }
 
   void Event_NestedReinitFromViewsInitializedObserver_OneEvent()
@@ -472,9 +475,9 @@ public:
     CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
     CPPUNIT_ASSERT_EQUAL(size_t(4), m_Events.front().size());
     AssertNamesExactly({ m_Events.front()[0], m_Events.front()[1], m_Events.front()[2] },
-                       { &m_Windows[0], &m_Windows[1], &m_Windows[2] }, true);
+                       { &m_Windows[0], &m_Windows[1], &m_Windows[2] }, Kind::Fitted);
     CPPUNIT_ASSERT(threeD.vtkWindow == m_Events.front()[3].renderWindow);
-    CPPUNIT_ASSERT(!m_Events.front()[3].fitted);
+    CPPUNIT_ASSERT(Kind::Kept == m_Events.front()[3].kind);
   }
 
   void Event_ScopeOutsideRenderingManager_OneEventAtOutermostClose()
@@ -486,7 +489,7 @@ public:
     {
       mitk::ViewGeometryChangeScope scope;
       CPPUNIT_ASSERT(renderingManager->IsChangingViewGeometry());
-      scope.AddWindow(m_Windows[2].vtkWindow, false);
+      scope.AddWindow(m_Windows[2].vtkWindow, Kind::Kept);
 
       renderingManager->InitializeView(m_Windows[0].vtkWindow, geometry, true);
 
@@ -498,9 +501,9 @@ public:
     CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
     CPPUNIT_ASSERT_EQUAL(size_t(2), m_Events.front().size());
     CPPUNIT_ASSERT(m_Windows[2].vtkWindow == m_Events.front()[0].renderWindow);
-    CPPUNIT_ASSERT(!m_Events.front()[0].fitted);
+    CPPUNIT_ASSERT(Kind::Kept == m_Events.front()[0].kind);
     CPPUNIT_ASSERT(m_Windows[0].vtkWindow == m_Events.front()[1].renderWindow);
-    CPPUNIT_ASSERT(m_Events.front()[1].fitted);
+    CPPUNIT_ASSERT(Kind::Fitted == m_Events.front()[1].kind);
   }
 
   void Event_ObserverThrows_ReachesCallerAndClosesScope()
@@ -522,10 +525,10 @@ public:
     renderingManager->InitializeViews(geometry, mitk::RenderingManager::REQUEST_UPDATE_ALL, false);
 
     CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
-    AssertNamesExactly(m_Events.front(), this->AllWindows(), false);
+    AssertNamesExactly(m_Events.front(), this->AllWindows(), Kind::Kept);
   }
 
-  void Rotation_InsideScope_RotatedWindowsNamedNotFitted()
+  void Rotation_InsideScope_RotatedWindowsNamedTurned()
   {
     AddThreeTwoDWindows();
     auto* renderingManager = mitk::RenderingManager::GetInstance();
@@ -573,7 +576,27 @@ public:
     CPPUNIT_ASSERT(names(m_Windows[1]));
     CPPUNIT_ASSERT_MESSAGE("the coronal plane rotates along", names(m_Windows[2]));
     CPPUNIT_ASSERT(!names(axial));
-    CPPUNIT_ASSERT(std::none_of(changes.cbegin(), changes.cend(), [](const auto& change) { return change.fitted; }));
+    CPPUNIT_ASSERT(std::all_of(changes.cbegin(), changes.cend(), [](const auto& change) { return Kind::Turned == change.kind; }));
+  }
+
+  void Event_WindowRecordedTwice_FitOverInitializationOverTurn()
+  {
+    AddThreeTwoDWindows();
+    {
+      mitk::ViewGeometryChangeScope scope;
+      scope.AddWindow(m_Windows[0].vtkWindow, Kind::Turned);
+      scope.AddWindow(m_Windows[0].vtkWindow, Kind::Kept);
+      scope.AddWindow(m_Windows[1].vtkWindow, Kind::Kept);
+      scope.AddWindow(m_Windows[1].vtkWindow, Kind::Turned);
+      scope.AddWindow(m_Windows[2].vtkWindow, Kind::Fitted);
+      scope.AddWindow(m_Windows[2].vtkWindow, Kind::Kept);
+    }
+
+    CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
+    CPPUNIT_ASSERT_EQUAL(size_t(3), m_Events.front().size());
+    CPPUNIT_ASSERT_MESSAGE("An initialization after a turn decides", Kind::Kept == m_Events.front()[0].kind);
+    CPPUNIT_ASSERT_MESSAGE("A turn after an initialization does not", Kind::Kept == m_Events.front()[1].kind);
+    CPPUNIT_ASSERT_MESSAGE("A fit decides over everything", Kind::Fitted == m_Events.front()[2].kind);
   }
 
   void AssertGlobalFitCutPoint(unsigned int x, unsigned int y, unsigned int z)

@@ -2381,6 +2381,16 @@ private:
   */
   void TakeFittedValues(const std::vector<QString>& windowIds);
 
+  /**
+  * \brief The cells 'windowIds' were turned by a rotation: as on a slice gesture, each keeps the
+  *        slice it shows now, the one through the rotation centre. A slice group whose cut point
+  *        a turned member no longer shows takes it onto that slice, along the member's normal;
+  *        each group is written once, after all its turned members are taken into account,
+  *        since a write re-projects the members not taken yet. The cursor follows as on a
+  *        scroll (see mitk::SliceNavigationHelper::DragCursor).
+  */
+  void TakeTurnedValues(const std::vector<QString>& windowIds);
+
   /** \brief A pan value: a camera position in the coordinates of the plane it was taken on.
    *         It means nothing on another plane, so it is dropped once no 2D member of its group
    *         shows that plane (see EnsureCameraValues). */

@@ -52,7 +52,9 @@ found in the LICENSE file.
 
 // c++
 #include <algorithm>
+#include <array>
 #include <iomanip>
+#include <optional>
 #include <vector>
 
 namespace
@@ -109,6 +111,22 @@ namespace
   private:
     unsigned int& m_Depth;
   };
+
+  /** Where the planes the controllers show cross; empty unless they cross in exactly one point. */
+  std::optional<mitk::Point3D> CrossingOf(const std::array<mitk::SliceNavigationController*, 3>& controllers)
+  {
+    const auto* first = controllers[0]->GetCurrentPlaneGeometry();
+    const auto* second = controllers[1]->GetCurrentPlaneGeometry();
+    const auto* third = controllers[2]->GetCurrentPlaneGeometry();
+    mitk::Line3D line;
+    mitk::Point3D crossing;
+    if (nullptr == first || nullptr == second || nullptr == third || !first->IntersectionLine(second, line)
+        || !third->IntersectionPoint(line, crossing))
+    {
+      return std::nullopt;
+    }
+    return crossing;
+  }
 }
 
 QmitkStdMultiWidget::QmitkStdMultiWidget(QWidget *parent,
@@ -353,6 +371,7 @@ void QmitkStdMultiWidget::OnViewGeometryChanged(const itk::EventObject& event)
 
   const auto controllers = this->TwoDControllers();
   bool changed = false;
+  bool turned = false;
   std::vector<mitk::SliceNavigationController*> fitted;
 
   for (const auto& change : viewGeometryEvent->GetChanges())
@@ -362,9 +381,13 @@ void QmitkStdMultiWidget::OnViewGeometryChanged(const itk::EventObject& event)
       if (controller->GetRenderer()->GetRenderWindow() == change.renderWindow)
       {
         changed = true;
-        if (change.fitted)
+        if (mitk::ViewGeometryChange::Kind::Fitted == change.kind)
         {
           fitted.push_back(controller);
+        }
+        else if (mitk::ViewGeometryChange::Kind::Turned == change.kind)
+        {
+          turned = true;
         }
       }
     }
@@ -398,6 +421,31 @@ void QmitkStdMultiWidget::OnViewGeometryChanged(const itk::EventObject& event)
     if (fittedCutPoint != cutPoint)
     {
       globalPosition->Set(fittedCutPoint, globalPosition->GetCursor());
+      return;
+    }
+  }
+
+  // Turning a window is a gesture in it: the window keeps the slice through the point it was
+  // turned around, where the planes cross. Following the cut point would select the slice nearest
+  // to it instead, up to half a slice off, and the turned line would hop. So when a window no
+  // longer shows the cut point, the cut point moves to the crossing, which lies on every plane.
+  const bool turnMissesCutPoint = turned
+    && std::any_of(controllers.cbegin(), controllers.cend(), [&cutPoint](auto* controller) {
+         return nullptr != controller->GetCreatedWorldGeometry()
+                && controller->GetStepper()->GetPos() != mitk::SliceNavigationHelper::ProjectedSlice(controller, cutPoint);
+       });
+
+  if (turnMissesCutPoint)
+  {
+    if (const auto crossing = CrossingOf(controllers); crossing.has_value())
+    {
+      std::vector<const mitk::PlaneGeometry*> planes;
+      for (auto* controller : controllers)
+      {
+        planes.push_back(controller->GetCurrentPlaneGeometry());
+      }
+      globalPosition->Set(*crossing,
+                          mitk::SliceNavigationHelper::DragCursor(globalPosition->GetCursor(), cutPoint, *crossing, planes));
       return;
     }
   }

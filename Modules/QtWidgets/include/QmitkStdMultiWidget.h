@@ -38,9 +38,11 @@ namespace mitk
 * click sets the global position, cursor and cut point alike; a slice change of one of its windows,
 * by scrolling or by any other code that moves a slice stepper, moves the cut point along that
 * window's normal. After a geometry change the windows show the cut point on their new geometry.
-* Rotations and initializations without fit keep it, except that an initialization of all windows
-* moves its coordinates outside the new geometry to the middle; a fit moves it to the fitted
-* center, unless the fitted windows already show it.
+* Initializations without fit keep it, except that an initialization of all windows moves its
+* coordinates outside the new geometry to the middle; a fit moves it to the fitted center, unless
+* the fitted windows already show it. A rotation is a gesture in the turned windows: each keeps the
+* slice through the point it was turned around, and when a window no longer shows the cut point,
+* the cut point moves to where the three planes cross, the cursor along as on a scroll.
 */
 class MITKQTWIDGETS_EXPORT QmitkStdMultiWidget : public QmitkAbstractMultiWidget
 {

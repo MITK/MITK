@@ -636,7 +636,8 @@ void mitk::DisplayActionEventBroadcast::Rotate(StateMachineAction* /*stateMachin
   RotationOperation rotationOperation(OpROTATE, m_CenterOfRotation, axisOfRotation, angle);
 
   // The rotation moves the steppers in mid-operation (the sliced geometry selects the slice
-  // through the center); the scope marks that as a geometry change, not a slice gesture.
+  // through the center). The scope reports the turned windows once, after all of them turned, so
+  // that their editors do not take a half-done rotation for single slice gestures.
   ViewGeometryChangeScope viewGeometryChange;
 
   // iterate the OTHER slice navigation controllers
@@ -655,7 +656,7 @@ void mitk::DisplayActionEventBroadcast::Rotate(StateMachineAction* /*stateMachin
     const auto* renderer = (*iter)->GetRenderer();
     if (nullptr != renderer)
     {
-      viewGeometryChange.AddWindow(renderer->GetRenderWindow(), false);
+      viewGeometryChange.AddWindow(renderer->GetRenderWindow(), ViewGeometryChange::Kind::Turned);
     }
   }
 

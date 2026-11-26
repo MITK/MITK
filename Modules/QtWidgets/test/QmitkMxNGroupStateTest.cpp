@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include "QmitkDispatcherTestSupport.h"
 #include "QmitkMxNTestSupport.h"
+#include "QmitkRotationTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxN3DCamera.h>
@@ -55,6 +56,8 @@ found in the LICENSE file.
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -108,6 +111,9 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(ExternalStepperChange_MovesTheGroup_DragsTheCursor);
   MITK_TEST(Echoes_MoveNoCutPoint);
   MITK_TEST(GeometryChange_MovesNoCutPoint);
+  MITK_TEST(StdRotation_StdFirst_TurnedGlobalCellKeepsTheRotationCentre);
+  MITK_TEST(StdRotation_MxNFirst_TurnedGlobalCellKeepsTheRotationCentre);
+  MITK_TEST(Rotation_NamedGroup_TurnedCellKeepsTheRotationCentre);
   MITK_TEST(GlobalFit_KeepsCursors_CentresGroups_NotifiesOnce);
   MITK_TEST(SingleWindowFit_ChangesOnlyThatWindowsGroups);
   MITK_TEST(SingleWindowFit_CentresEveryMemberOnTheFittedGeometry);
@@ -1034,15 +1040,175 @@ public:
     const auto shown = this->Stepper(0)->GetPos();
 
     {
-      // As a rotation does: steppers move inside a view geometry change.
+      // As an initialization without fit does: steppers move inside a view geometry change.
       mitk::ViewGeometryChangeScope scope;
-      scope.AddWindow(this->Window(0), false);
+      scope.AddWindow(this->Window(0), mitk::ViewGeometryChange::Kind::Kept);
       this->Stepper(0)->SetPos(shown + 4);
     }
 
     AssertSamePoint("A geometry change moves no cut point", cutPoint, this->CutPoint(0));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The changed window shows the cut point again", shown, this->Stepper(0)->GetPos());
     this->Invariant();
+  }
+
+  /** m_Inside, the centre of voxel (5, 5, 3), plus 0.45, 0.45 and 0.4 voxels: a click there leaves the cut point
+   *  off every shown plane, so in a turned stack its nearest slice is a neighbour of the one through m_Inside. */
+  mitk::Point3D OffTheSliceCentres() const
+  {
+    auto point = m_Inside;
+    point[0] += 0.45;
+    point[1] += 0.9;
+    point[2] += 1.2;
+    return point;
+  }
+
+  /** Four drag points that turn a line grabbed at m_Inside + 50 mm in y to about 50 degrees. */
+  std::pair<mitk::Point3D, std::vector<mitk::Point3D>> GrabAndDrags() const
+  {
+    auto grab = m_Inside;
+    grab[1] += 50.0;
+    std::vector<mitk::Point3D> drags;
+    for (int step = 1; step <= 4; ++step)
+    {
+      auto drag = grab;
+      drag[0] -= 15.0 * step;
+      drags.push_back(drag);
+    }
+    return { grab, drags };
+  }
+
+  /** The editor again, created after everything that exists now: it observes the rendering manager last. */
+  void RecreateEditorLast()
+  {
+    m_Editor.reset();
+    m_Editor = std::make_unique<QmitkMxNMultiWidget>();
+    m_Editor->SetDataStorage(m_DataStorage);
+    m_Editor->InitializeMultiWidget();
+    m_Editor->SetLayout(1, 3);
+    QmitkMxNTest::SetGlobalPositionInto(m_Image->GetGeometry());
+  }
+
+  /**
+   * The StdMultiWidget's sagittal line, dragged in its axial window after a click there off the slice centres,
+   * turns MxN cell 0, a sagittal member of 'global' showing the same plane. Every turned window keeps the slice
+   * through the rotation centre, and no other window of either editor moves.
+   */
+  void AssertStdRotationOfAGlobalCellKeepsTheCentre()
+  {
+    this->Direction(0, mitk::AnatomicalPlane::Sagittal);
+    this->Direction(1, mitk::AnatomicalPlane::Axial);
+    this->Direction(2, mitk::AnatomicalPlane::Coronal);
+    const auto link = m_Editor->GetSyncLink(Id(0), QmitkMxNSyncDimension::Slice);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 0 is in 'global'", link.has_value() && QmitkMxNGlobalGroupId == link->group);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      auto* renderWindow = m_Editor->GetRenderWindowWidget(Id(i))->GetRenderWindow();
+      renderWindow->GetVtkRenderWindow()->SetSize(200, 200);
+      renderWindow->GetRenderer()->Resize(200, 200);
+      renderWindow->GetRenderer()->PrepareRender();
+    }
+
+    auto* stdAxial = m_Std->GetRenderWindow1();
+    stdAxial->GetVtkRenderWindow()->SetSize(200, 200);
+    stdAxial->GetRenderer()->Resize(200, 200);
+    stdAxial->GetRenderer()->PrepareRender();
+    m_Std->GetInteractionEventHandler()->InvokeEvent(
+      mitk::DisplaySetCrosshairEvent(mitk::InteractionEvent::New(stdAxial->GetRenderer()), this->OffTheSliceCentres()));
+
+    const std::vector<mitk::SliceNavigationController*> stdControllers = {
+      m_Std->GetRenderWindow1()->GetSliceNavigationController(), m_Std->GetRenderWindow2()->GetSliceNavigationController(),
+      m_Std->GetRenderWindow3()->GetSliceNavigationController() };
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Fixture: Std window " + std::to_string(i) + " shows the slice through the centre",
+                             QmitkRotationTest::DistanceFromShownPlane(stdControllers[i], m_Inside) < 1e-6);
+      CPPUNIT_ASSERT_MESSAGE("Fixture: cell " + std::to_string(i) + " shows the slice through the centre",
+                             QmitkRotationTest::DistanceFromShownPlane(
+                               this->Renderer(i)->GetSliceNavigationController(), m_Inside) < 1e-6);
+    }
+    const auto stdAxialSlice = stdControllers[0]->GetStepper()->GetPos();
+    const auto stdCoronalSlice = stdControllers[2]->GetStepper()->GetPos();
+    const auto axialCellSlice = this->Stepper(1)->GetPos();
+    const auto coronalCellSlice = this->Stepper(2)->GetPos();
+    const auto cellNormal = this->Renderer(0)->GetCurrentWorldPlaneGeometry()->GetNormal();
+
+    const auto [grab, drags] = this->GrabAndDrags();
+    auto broadcast = QmitkRotationTest::MakeRotatingBroadcast(false);
+    QmitkRotationTest::DragRotation(broadcast, stdAxial->GetRenderer(), grab, drags, [&](const std::string& where)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Fixture: the rotation turned cell 0 along" + where,
+                             !mitk::Equal(cellNormal, this->Renderer(0)->GetCurrentWorldPlaneGeometry()->GetNormal(),
+                                          1e-3, false));
+      CPPUNIT_ASSERT_MESSAGE("The turned Std window keeps the slice through the rotation centre" + where,
+                             QmitkRotationTest::DistanceFromShownPlane(stdControllers[1], m_Inside) < 1e-6);
+      CPPUNIT_ASSERT_MESSAGE("The turned cell keeps the slice through the rotation centre" + where,
+                             QmitkRotationTest::DistanceFromShownPlane(
+                               this->Renderer(0)->GetSliceNavigationController(), m_Inside) < 1e-6);
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("The Std axial window stays" + where, stdAxialSlice, stdControllers[0]->GetStepper()->GetPos());
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("The Std coronal window stays" + where, stdCoronalSlice,
+                                   stdControllers[2]->GetStepper()->GetPos());
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("The axial cell stays" + where, axialCellSlice, this->Stepper(1)->GetPos());
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("The coronal cell stays" + where, coronalCellSlice, this->Stepper(2)->GetPos());
+      this->Invariant();
+    });
+  }
+
+  void StdRotation_StdFirst_TurnedGlobalCellKeepsTheRotationCentre()
+  {
+    m_Std = this->MakeStdMultiWidget();
+    this->RecreateEditorLast();
+    this->AssertStdRotationOfAGlobalCellKeepsTheCentre();
+    AssertSamePoint("The cut point moved to where the Std widget's planes cross", m_Inside,
+                    mitk::RenderingManager::GetInstance()->GetGlobalPosition()->GetCutPoint());
+  }
+
+  void StdRotation_MxNFirst_TurnedGlobalCellKeepsTheRotationCentre()
+  {
+    m_Std = this->MakeStdMultiWidget();
+    this->AssertStdRotationOfAGlobalCellKeepsTheCentre();
+  }
+
+  /**
+   * A rotation in MxN cell 0 of a named group turns cell 1 of the same group: the turned cell keeps the slice
+   * through the rotation centre, and the group's other member does not move.
+   */
+  void Rotation_NamedGroup_TurnedCellKeepsTheRotationCentre()
+  {
+    QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
+    this->Direction(0, mitk::AnatomicalPlane::Axial);
+    this->Direction(1, mitk::AnatomicalPlane::Sagittal);
+    this->Direction(2, mitk::AnatomicalPlane::Coronal);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      this->Link(i, QmitkMxNSyncDimension::Slice, "g");
+      this->Link(i, QmitkMxNSyncDimension::Crosshair, "g");
+      this->ShowTwoD(i);
+    }
+    this->Click(0, this->OffTheSliceCentres());
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Fixture: cell " + std::to_string(i) + " shows the slice through the centre",
+                             QmitkRotationTest::DistanceFromShownPlane(
+                               this->Renderer(i)->GetSliceNavigationController(), m_Inside) < 1e-6);
+    }
+    const auto axialSlice = this->Stepper(0)->GetPos();
+    const auto coronalSlice = this->Stepper(2)->GetPos();
+    const auto sagittalNormal = this->Renderer(1)->GetCurrentWorldPlaneGeometry()->GetNormal();
+
+    const auto [grab, drags] = this->GrabAndDrags();
+    auto broadcast = QmitkRotationTest::MakeRotatingBroadcast(false);
+    QmitkRotationTest::DragRotation(broadcast, this->Renderer(0), grab, drags, [&](const std::string& where)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Fixture: the sagittal cell turned" + where,
+                             !mitk::Equal(sagittalNormal, this->Renderer(1)->GetCurrentWorldPlaneGeometry()->GetNormal(),
+                                          1e-3, false));
+      CPPUNIT_ASSERT_MESSAGE("The turned cell keeps the slice through the rotation centre" + where,
+                             QmitkRotationTest::DistanceFromShownPlane(
+                               this->Renderer(1)->GetSliceNavigationController(), m_Inside) < 1e-6);
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("The axial cell stays" + where, axialSlice, this->Stepper(0)->GetPos());
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("The coronal cell stays" + where, coronalSlice, this->Stepper(2)->GetPos());
+      this->Invariant();
+    });
   }
 
   void GlobalFit_KeepsCursors_CentresGroups_NotifiesOnce()

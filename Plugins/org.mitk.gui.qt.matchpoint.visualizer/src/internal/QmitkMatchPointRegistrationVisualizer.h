@@ -115,7 +115,8 @@ private:
     mitk::DataNode::Pointer GetSelectedDataNode();
 
     /**
-     * Checks for mandatory node properties and defines them with default values if they are missing.*/
+     * Applies mitk::InitializeRegVisProperties() to the selected registration node, if one is
+     * selected, so that LoadStateFromNode() can read its visualization settings.*/
     void InitRegNode();
 
     /**

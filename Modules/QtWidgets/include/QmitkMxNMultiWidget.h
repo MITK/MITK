@@ -2376,8 +2376,9 @@ private:
   /**
   * \brief The cells 'windowIds' were fitted: their slice groups take the point the fitted
   *        cells show (the geometry's center, on the centered slice of every member that slices
-  *        that geometry). A 'global' group is written only when the fitted cells do not show the
-  *        global cut point already.
+  *        that geometry). A 'global' group is written only when the global position was set and
+  *        the fitted cells do not show its cut point already; Core starts a position nobody has
+  *        set (see mitk::RenderingManager::GetGlobalPosition).
   */
   void TakeFittedValues(const std::vector<QString>& windowIds);
 

@@ -18,6 +18,7 @@ set(MODULE_CUSTOM_TESTS
   QmitkLineCompletionTextEditTest.cpp
   QmitkMxN3DCellTest.cpp
   QmitkMxNExplicitNameTest.cpp
+  QmitkMxNFirstInitializationTest.cpp
   QmitkMxNGeometryAuthorityTest.cpp
   QmitkMxNLayoutV2Test.cpp
   QmitkMxNLayoutV3Test.cpp

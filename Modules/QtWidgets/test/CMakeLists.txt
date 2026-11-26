@@ -101,6 +101,10 @@ mitkAddCustomModuleTest(QmitkMxNGroupStateTest QmitkMxNGroupStateTest
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkMxNFirstInitializationTest QmitkMxNFirstInitializationTest
+  -platform minimal
+)
+
 mitkAddCustomModuleTest(mitkMxNSliceAxisTest mitkMxNSliceAxisTest
   -platform minimal
 )

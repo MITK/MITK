@@ -7366,14 +7366,15 @@ void QmitkMxNMultiWidget::TakeFittedValues(const std::vector<QString>& windowIds
     }
   }
 
-  if (globalMembers.empty())
+  // Core moves the global cut point on a fit of all 2D windows, and starts a position nobody has
+  // set yet on any first fit, with the cursor on it, when the view geometry change ends; writing it
+  // here too, with other rounding, would notify twice. A fit of single windows that leaves them
+  // off it is a gesture in the global group.
+  auto* globalPosition = TheGlobalPosition();
+  if (globalMembers.empty() || !globalPosition->IsSet())
   {
     return;
   }
-  // A fit of all 2D windows has moved the global cut point already (Core does so), and writing
-  // it again with other rounding would notify twice. A fit of single windows that leaves them off
-  // it is a gesture in the global group.
-  auto* globalPosition = TheGlobalPosition();
   const bool missed = std::any_of(globalMembers.begin(), globalMembers.end(), [this, globalPosition](const QString& id)
   {
     const auto axis = this->SliceAxisOf(id);
@@ -7383,7 +7384,7 @@ void QmitkMxNMultiWidget::TakeFittedValues(const std::vector<QString>& windowIds
   {
     if (const auto centre = fittedCentre(globalMembers); centre.has_value())
     {
-      globalPosition->Set(*centre, globalPosition->IsSet() ? globalPosition->GetCursor() : *centre);
+      globalPosition->Set(*centre, globalPosition->GetCursor());
     }
   }
 }

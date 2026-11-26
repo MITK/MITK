@@ -21,6 +21,7 @@ found in the LICENSE file.
 #include <mitkStatisticsToImageRelationRule.h>
 #include <mitkStatisticsToMaskRelationRule.h>
 #include <mitkStandaloneDataStorage.h>
+#include <mitkUndoController.h>
 
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
@@ -110,6 +111,7 @@ class mitkLongiTrackVolumesTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(mitkLongiTrackVolumesTestSuite);
   MITK_TEST(SegmentedLesionGetsItsVolume);
   MITK_TEST(VolumeFollowsAMaskChange);
+  MITK_TEST(AnUndoneDeleteGetsItsVolumesBack);
   MITK_TEST(OnlyVoxelChangesOutdateTheVolume);
   MITK_TEST(AVoxelChangeEndsInTheNewValue);
   MITK_TEST(FailureReasonComesFromTheResult);
@@ -206,6 +208,42 @@ public:
 
     CPPUNIT_ASSERT(WaitFor(volumes, [&]() { return Kind::Value == volumes.Get(lesion, 0).State; }));
     CPPUNIT_ASSERT_DOUBLES_EQUAL(12 * VoxelMilliliters, volumes.Get(lesion, 0).Milliliters, 1e-9);
+  }
+
+  void AnUndoneDeleteGetsItsVolumesBack()
+  {
+    mitk::LongiTrack::Volumes volumes(m_Case.get());
+    const auto lesion = this->SegmentedLesion(12);
+    const auto bothValues = [&]()
+      {
+        return Kind::Value == volumes.Get(lesion, 0).State && Kind::Value == volumes.Get(lesion, 1).State;
+      };
+    CPPUNIT_ASSERT(WaitFor(volumes, bothValues));
+
+    m_Case->DeleteLesion(lesion);
+    m_App->processEvents();
+    CPPUNIT_ASSERT(m_Case->GetLesions().empty());
+
+    // As in the Workbench: the computation the delete started ends before the undo.
+    CPPUNIT_ASSERT(WaitFor(volumes, [this]()
+      {
+        for (std::size_t timepoint = 0; timepoint < m_Case->GetNumberOfTimepoints(); ++timepoint)
+        {
+          if (mitk::ImageStatisticsContainerManager::GetImageStatistics(m_Storage, m_Case->GetImageNode(timepoint)->GetData(),
+                m_Case->GetSegmentationNode(timepoint)->GetData()).IsNull())
+            return false;
+        }
+
+        return true;
+      }));
+
+    // The undo restores the voxels without modifying the segmentation's node.
+    mitk::UndoController::GetCurrentUndoModel()->Undo();
+    m_App->processEvents();
+    CPPUNIT_ASSERT(std::vector<mitk::LongiTrack::LesionUID>{ lesion } == m_Case->GetLesions());
+
+    CPPUNIT_ASSERT_MESSAGE("the restored voxels are computed again", WaitFor(volumes, bothValues, 5000));
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(12 * VoxelMilliliters, volumes.Get(lesion, 1).Milliliters, 1e-9);
   }
 
   void VolumeFollowsAMaskChange()

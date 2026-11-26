@@ -12,6 +12,8 @@ found in the LICENSE file.
 
 #include <QmitkLongiTrackDecisionPlate.h>
 
+#include "QmitkLongiTrackPlateStyle.h"
+
 #include <QmitkLongiTrackGlyphs.h>
 #include <mitkLongiTrackDisplay.h>
 
@@ -35,23 +37,19 @@ found in the LICENSE file.
 
 namespace
 {
-  // The cell's viewport furniture sits along the window's edges: the
-  // auto-hidden toolbar at the top, the readouts and the navigator at the
-  // bottom, the colorbar with its tick scale on the right. Its input regions
-  // forward presses to the render window itself, past the plate, so the
-  // plate keeps out of them.
-  constexpr int InsetTop = 32;
+  using QmitkLongiTrackPlateStyle::InsetLeft;
+  using QmitkLongiTrackPlateStyle::InsetRight;
+  using QmitkLongiTrackPlateStyle::InsetTop;
+  using QmitkLongiTrackPlateStyle::Padding;
+  using QmitkLongiTrackPlateStyle::RestingAlpha;
+
+  // Clear of the readouts and the navigator at the window's bottom.
   constexpr int InsetBottom = 64;
   constexpr int InsetBottomExpandedNavigator = 132;
-  constexpr int InsetRight = 52;
-  constexpr int InsetLeft = 8;
 
   constexpr int ChipGap = 4;
 
-  constexpr int Padding = 6;
   constexpr int RowPadding = 4;
-  constexpr int Radius = 5;
-  constexpr int RestingAlpha = 185;
   constexpr int HoveredAlpha = 235;
   constexpr int KeyFadeMs = 150;
 }
@@ -418,31 +416,7 @@ QStringList QmitkLongiTrackDecisionPlate::NoteLines() const
   if (m_Note.isEmpty())
     return {};
 
-  const auto metrics = this->fontMetrics();
-  const int width = this->ContentWidth();
-  QStringList lines;
-
-  for (const auto& paragraph : m_Note.split('\n'))
-  {
-    QString line;
-    for (const auto& word : paragraph.split(' ', Qt::SkipEmptyParts))
-    {
-      const auto longer = line.isEmpty() ? word : line + ' ' + word;
-      if (!line.isEmpty() && metrics.horizontalAdvance(longer) > width)
-      {
-        lines << line;
-        line = word;
-      }
-      else
-      {
-        line = longer;
-      }
-    }
-
-    lines << line;
-  }
-
-  return lines;
+  return QmitkLongiTrackPlateStyle::WrapLines(m_Note, this->fontMetrics(), this->ContentWidth());
 }
 
 QSize QmitkLongiTrackDecisionPlate::PanelSize() const
@@ -587,15 +561,6 @@ bool QmitkLongiTrackDecisionPlate::event(QEvent* event)
   return QWidget::event(event);
 }
 
-void QmitkLongiTrackDecisionPlate::PaintSwatchAndText(QPainter& painter, const QRect& line, const QString& text) const
-{
-  const auto metrics = this->fontMetrics();
-  const int swatch = metrics.height() - 4;
-  const QRect swatchRect(line.left(), line.top() + (line.height() - swatch) / 2, swatch, swatch);
-  painter.fillRect(swatchRect, m_Color);
-  painter.drawText(QRect(swatchRect.right() + Padding, line.top(), line.width(), line.height()), Qt::AlignLeft | Qt::AlignVCenter, text);
-}
-
 void QmitkLongiTrackDecisionPlate::PaintKeyAndGlyph(QPainter& painter, const QRect& cell, const Option& option, qreal opacity) const
 {
   const auto text = this->palette().color(QPalette::WindowText);
@@ -630,19 +595,17 @@ void QmitkLongiTrackDecisionPlate::paintEvent(QPaintEvent*)
   painter.setOpacity(opacity);
 
   const auto& palette = this->palette();
-  auto background = palette.color(QPalette::Window);
-  background.setAlpha(this->underMouse() ? HoveredAlpha : RestingAlpha);
-
-  painter.setPen(QPen(palette.color(QPalette::Highlight), 1.0));
-  painter.setBrush(background);
-  painter.drawRoundedRect(QRectF(this->rect()).adjusted(0.5, 0.5, -0.5, -0.5), Radius, Radius);
+  auto surface = palette.color(QPalette::Window);
+  surface.setAlpha(this->underMouse() ? HoveredAlpha : RestingAlpha);
+  QmitkLongiTrackPlateStyle::PaintBox(painter, this->rect(), surface, palette.color(QPalette::Highlight));
 
   const auto text = palette.color(QPalette::WindowText);
   painter.setPen(text);
 
   if (Form::Chip == m_Form)
   {
-    this->PaintSwatchAndText(painter, this->rect().adjusted(Padding, 0, -Padding, 0), m_ChipText);
+    QmitkLongiTrackPlateStyle::PaintSwatchAndText(painter, this->rect().adjusted(Padding, 0, -Padding, 0), m_Color, m_ChipText,
+      this->fontMetrics());
     return;
   }
 
@@ -661,7 +624,8 @@ void QmitkLongiTrackDecisionPlate::paintEvent(QPaintEvent*)
 
   if (Form::Compact == m_Form)
   {
-    this->PaintSwatchAndText(painter, QRect(Padding, 1, this->CompactNameWidth(), this->RowHeight()), m_Lesion);
+    QmitkLongiTrackPlateStyle::PaintSwatchAndText(painter, QRect(Padding, 1, this->CompactNameWidth(), this->RowHeight()), m_Color, m_Lesion,
+      this->fontMetrics());
 
     for (std::size_t index = 0; index < m_Options.size(); ++index)
     {
@@ -676,7 +640,8 @@ void QmitkLongiTrackDecisionPlate::paintEvent(QPaintEvent*)
   auto bold = this->font();
   bold.setBold(true);
   painter.setFont(bold);
-  this->PaintSwatchAndText(painter, QRect(Padding, Padding, this->width() - 2 * Padding, this->TitleHeight()), m_Title);
+  QmitkLongiTrackPlateStyle::PaintSwatchAndText(painter, QRect(Padding, Padding, this->width() - 2 * Padding, this->TitleHeight()), m_Color,
+    m_Title, this->fontMetrics());
   painter.setFont(this->font());
 
   const auto metrics = this->fontMetrics();

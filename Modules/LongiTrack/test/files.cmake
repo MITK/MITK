@@ -30,6 +30,7 @@ set(MODULE_RENDERING_TESTS
 )
 
 set(MODULE_CUSTOM_TESTS
+  QmitkLongiTrackCellNoticesTest.cpp
   QmitkLongiTrackDecisionPlatesTest.cpp
   QmitkLongiTrackGlyphsTest.cpp
   mitkLongiTrackDICOMSegTest.cpp

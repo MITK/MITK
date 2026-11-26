@@ -21,9 +21,12 @@ set(CPP_FILES
   mitkLongiTrackSession.cpp
   mitkLongiTrackVolumes.cpp
   mitkLongiTrackWorkerBackend.cpp
+  QmitkLongiTrackCellNotice.cpp
+  QmitkLongiTrackCellNotices.cpp
   QmitkLongiTrackDecisionPlate.cpp
   QmitkLongiTrackDecisionPlates.cpp
   QmitkLongiTrackGlyphs.cpp
+  QmitkLongiTrackPlateStyle.cpp
 )
 
 set(RESOURCE_FILES

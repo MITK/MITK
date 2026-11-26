@@ -11,7 +11,9 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <mitkLongiTrackCase.h>
+#include <mitkLongiTrackDisplay.h>
 #include <mitkLongiTrackExceptions.h>
+#include <mitkLongiTrackExploration.h>
 #include <mitkLongiTrackPairOverview.h>
 
 #include <mitkIOUtil.h>
@@ -139,6 +141,7 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
   MITK_TEST(TheDescriptionFollowsAnOutsideEdit);
   MITK_TEST(HandlingAChangeAgainWritesNothing);
   MITK_TEST(ARemovedEntryMakesTheLaterEntriesWait);
+  MITK_TEST(AGapLeftFromOutsideIsNotPropagated);
   MITK_TEST(ARemovedStartDeletesTheLesion);
   MITK_TEST(AReplacedSegmentationIsTakenOver);
   MITK_TEST(RepropagatingAReplacedFollowupMakesItsOldMaskStale);
@@ -409,6 +412,40 @@ public:
     CPPUNIT_ASSERT(later.PointStale);
     CPPUNIT_ASSERT(later.MaskStale);
     CPPUNIT_ASSERT_MESSAGE("the start's mask was predicted with the removed entry", m_Case->GetEntry(lesion, 0)->MaskStale);
+  }
+
+  void AGapLeftFromOutsideIsNotPropagated()
+  {
+    using Kind = mitk::LongiTrack::ExplorationCell::Kind;
+    using OpenWork = mitk::LongiTrack::ExplorationCell::OpenWork;
+    using mitk::LongiTrack::CellNoticeKind;
+
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(3, 3, 13) } });
+    m_Case->Accept(lesion, 1);
+    m_Case->ApplyPropagation(1, { { lesion, MakePoint(3, 3, 23) } });
+    m_Case->MarkAbsent(lesion, 2);
+
+    this->RemoveLabel(1, lesion);
+    this->ProcessEvents();
+    CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 1).has_value());
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 2).has_value());
+
+    const auto rows = mitk::LongiTrack::GetExplorationRows(*m_Case, [](const LesionUID&, std::size_t)
+      {
+        return mitk::LongiTrack::Volumes::Cell();
+      });
+    const auto& gap = rows.front().Cells[1];
+    CPPUNIT_ASSERT_MESSAGE("the chain goes on past the gap, so Propagate fills it",
+      Kind::Open == gap.State && OpenWork::NotPropagated == gap.Work);
+    CPPUNIT_ASSERT_EQUAL(1u, mitk::LongiTrack::GetOpenCounts(rows, m_Case->GetNumberOfTimepoints())[1]);
+
+    const auto gapNotice = mitk::LongiTrack::GetCellNotice(*m_Case, lesion, 1);
+    CPPUNIT_ASSERT(gapNotice.has_value() && CellNoticeKind::NotPropagated == gapNotice->Kind);
+
+    const auto afterGap = mitk::LongiTrack::GetCellNotice(*m_Case, lesion, 2);
+    CPPUNIT_ASSERT_MESSAGE("no earlier position across the gap",
+      afterGap.has_value() && CellNoticeKind::NoPosition == afterGap->Kind && !afterGap->Timepoint.has_value());
   }
 
   void ARemovedStartDeletesTheLesion()

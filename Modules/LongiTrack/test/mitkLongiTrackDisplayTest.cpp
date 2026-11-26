@@ -43,9 +43,11 @@ found in the LICENSE file.
 
 #include <cmath>
 #include <fstream>
+#include <set>
 
 namespace
 {
+  using mitk::LongiTrack::CellNoticeKind;
   using mitk::LongiTrack::CellRole;
   using mitk::LongiTrack::CellView;
 
@@ -245,6 +247,14 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   MITK_TEST(JumpTargetWithoutAPointIsTheLastEarlierPoint);
   MITK_TEST(JumpWithoutAPointFindsTheLesionInAScanOfTheSameFrame);
   MITK_TEST(JumpLeavesAColumnWhoseScanMissesTheTarget);
+  MITK_TEST(CellNoticeBeforeTheStart);
+  MITK_TEST(CellNoticeAfterTheChainEnds);
+  MITK_TEST(CellNoticeNotPropagatedYet);
+  MITK_TEST(CellNoticeBorrowsTheEarlierPoint);
+  MITK_TEST(CellNoticeWithoutAPositionInTheScan);
+  MITK_TEST(CellNoticeForAnOwnPointOutsideTheScan);
+  MITK_TEST(NoCellNoticeForAnOwnPoint);
+  MITK_TEST(CellNoticeAgreesWithTheJumpTarget);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::StandaloneDataStorage::Pointer m_Storage;
@@ -1011,6 +1021,159 @@ public:
 
     CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(columns[0].CrosshairWindowId).EuclideanDistanceTo(start) < 1.01);
     CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(columns[1].CrosshairWindowId).EuclideanDistanceTo(untouched) < 1e-6);
+  }
+
+  /** Three scans of one frame: the same world position is the same place in the body. */
+  std::unique_ptr<mitk::LongiTrack::Case> MakeFrameCase()
+  {
+    return mitk::LongiTrack::Case::Create(m_Storage,
+      { AddImage(m_Storage, "frame A", 0.0), AddImage(m_Storage, "frame B", 0.0), AddImage(m_Storage, "frame C", 0.0) }, "frame");
+  }
+
+  static void CheckNotice(const std::optional<mitk::LongiTrack::CellNotice>& notice, CellNoticeKind kind,
+    const std::optional<std::size_t>& timepoint, bool veiled, const std::string& message)
+  {
+    CPPUNIT_ASSERT_MESSAGE(message + ": a notice", notice.has_value());
+    CPPUNIT_ASSERT_MESSAGE(message + ": its kind", kind == notice->Kind);
+    CPPUNIT_ASSERT_MESSAGE(message + ": the timepoint it names", timepoint == notice->Timepoint);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE(message + ": veiled", veiled, notice->IsVeiled());
+
+    if (CellNoticeKind::AfterEnd != kind)
+      CPPUNIT_ASSERT_MESSAGE(message + ": no end state", !notice->EndState.has_value());
+  }
+
+  void CellNoticeBeforeTheStart()
+  {
+    const auto lesion = m_Case->Prompt(1, MakePoint(10.0, 20.0, 108.0));
+
+    CheckNotice(mitk::LongiTrack::GetCellNotice(*m_Case, lesion, 0), CellNoticeKind::BeforeStart, 1, true, "TP1 before a start on TP2");
+  }
+
+  void CellNoticeAfterTheChainEnds()
+  {
+    const auto absent = m_Case->Prompt(0, MakePoint(10.0, 20.0, 8.0));
+    const auto notAssessable = m_Case->Prompt(0, MakePoint(5.0, 5.0, 8.0));
+    m_Case->ApplyPropagation(0, { { absent, MakePoint(10.0, 20.0, 108.0) }, { notAssessable, MakePoint(5.0, 5.0, 108.0) } });
+    m_Case->MarkAbsent(absent, 1);
+    m_Case->MarkNotAssessable(notAssessable, 1);
+
+    const auto afterAbsent = mitk::LongiTrack::GetCellNotice(*m_Case, absent, 2);
+    CheckNotice(afterAbsent, CellNoticeKind::AfterEnd, 1, true, "TP3 after Absent on TP2");
+    CPPUNIT_ASSERT(mitk::LongiTrack::PointState::Absent == afterAbsent->EndState);
+
+    const auto afterNotAssessable = mitk::LongiTrack::GetCellNotice(*m_Case, notAssessable, 2);
+    CheckNotice(afterNotAssessable, CellNoticeKind::AfterEnd, 1, true, "TP3 after Not assessable on TP2");
+    CPPUNIT_ASSERT(mitk::LongiTrack::PointState::NotAssessable == afterNotAssessable->EndState);
+
+    m_Case->Unskip(absent, 1);
+    CheckNotice(mitk::LongiTrack::GetCellNotice(*m_Case, absent, 2), CellNoticeKind::NotPropagated, std::nullopt, false,
+      "TP3 after Un-skip on TP2");
+  }
+
+  void CellNoticeNotPropagatedYet()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(10.0, 20.0, 8.0));
+
+    CheckNotice(mitk::LongiTrack::GetCellNotice(*m_Case, lesion, 1), CellNoticeKind::NotPropagated, std::nullopt, false, "TP2");
+    CheckNotice(mitk::LongiTrack::GetCellNotice(*m_Case, lesion, 2), CellNoticeKind::NotPropagated, std::nullopt, false,
+      "TP3, two timepoints after the last entry");
+  }
+
+  void CellNoticeBorrowsTheEarlierPoint()
+  {
+    const auto frame = this->MakeFrameCase();
+    const auto lesion = frame->Prompt(0, MakePoint(10.0, 20.0, 8.0));
+    frame->ApplyPropagation(0, { { lesion, std::nullopt } });
+
+    CheckNotice(mitk::LongiTrack::GetCellNotice(*frame, lesion, 1), CellNoticeKind::BorrowedPosition, 0, false, "NoProposal on TP2");
+
+    frame->MarkAbsent(lesion, 1);
+    CheckNotice(mitk::LongiTrack::GetCellNotice(*frame, lesion, 1), CellNoticeKind::BorrowedPosition, 0, false, "Absent on TP2");
+  }
+
+  void CellNoticeWithoutAPositionInTheScan()
+  {
+    // TP B of the fixture lies 100 mm above TP A, so TP A's point is outside it.
+    const auto lesion = m_Case->Prompt(0, MakePoint(10.0, 20.0, 8.0));
+    m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
+
+    CheckNotice(mitk::LongiTrack::GetCellNotice(*m_Case, lesion, 1), CellNoticeKind::NoPosition, 0, false, "NoProposal on TP2");
+  }
+
+  void CellNoticeForAnOwnPointOutsideTheScan()
+  {
+    const auto frame = this->MakeFrameCase();
+    const auto lesion = frame->Prompt(0, MakePoint(10.0, 20.0, 8.0));
+    frame->ApplyPropagation(0, { { lesion, std::nullopt } });
+    frame->MovePoint(lesion, 1, MakePoint(10.0, 20.0, 500.0));
+
+    CheckNotice(mitk::LongiTrack::GetCellNotice(*frame, lesion, 1), CellNoticeKind::NoPosition, 1, false, "TP2's own point");
+    CPPUNIT_ASSERT_MESSAGE("the window does not jump there", !mitk::LongiTrack::GetJumpTarget(*frame, lesion, 1).has_value());
+  }
+
+  void NoCellNoticeForAnOwnPoint()
+  {
+    const auto frame = this->MakeFrameCase();
+    const auto proposed = frame->Prompt(0, MakePoint(10.0, 20.0, 8.0));
+    const auto placed = frame->Prompt(0, MakePoint(5.0, 5.0, 8.0));
+    frame->ApplyPropagation(0, { { proposed, MakePoint(11.0, 20.0, 8.0) }, { placed, std::nullopt } });
+    frame->MovePoint(placed, 1, MakePoint(6.0, 5.0, 8.0));
+
+    CPPUNIT_ASSERT_MESSAGE("a Prompted start", !mitk::LongiTrack::GetCellNotice(*frame, proposed, 0).has_value());
+    CPPUNIT_ASSERT_MESSAGE("a Proposed follow-up", !mitk::LongiTrack::GetCellNotice(*frame, proposed, 1).has_value());
+    CPPUNIT_ASSERT_MESSAGE("a NoProposal follow-up with the user's point", !mitk::LongiTrack::GetCellNotice(*frame, placed, 1).has_value());
+
+    CheckNotice(mitk::LongiTrack::GetCellNotice(*frame, proposed, 2), CellNoticeKind::NotPropagated, std::nullopt, false,
+      "the next timepoint");
+  }
+
+  /** On three timepoints with their image origins at the given heights: a lesion starting on TP2, one Absent on TP2,
+   *  one NoProposal on TP2, one whose own point on TP2 lies outside the scan, one Proposed on TP2. */
+  static std::vector<mitk::LongiTrack::LesionUID> AddEveryKind(mitk::LongiTrack::Case& aCase, const std::array<double, 3>& originZ)
+  {
+    const auto at = [&originZ](double x, std::size_t timepoint) { return MakePoint(x, 20.0, originZ[timepoint] + 8.0); };
+
+    const auto late = aCase.Prompt(1, at(2.0, 1));
+    const auto absent = aCase.Prompt(0, at(6.0, 0));
+    const auto noProposal = aCase.Prompt(0, at(10.0, 0));
+    const auto outside = aCase.Prompt(0, at(14.0, 0));
+    const auto proposed = aCase.Prompt(0, at(18.0, 0));
+
+    aCase.ApplyPropagation(0, { { absent, at(6.0, 1) }, { noProposal, std::nullopt }, { outside, std::nullopt }, { proposed, at(18.0, 1) } });
+    aCase.MarkAbsent(absent, 1);
+    aCase.MovePoint(outside, 1, MakePoint(14.0, 20.0, 500.0));
+
+    return { late, absent, noProposal, outside, proposed };
+  }
+
+  void CellNoticeAgreesWithTheJumpTarget()
+  {
+    const auto frame = this->MakeFrameCase();
+    const std::vector<std::pair<mitk::LongiTrack::Case*, std::array<double, 3>>> cases = {
+      { frame.get(), { 0.0, 0.0, 0.0 } },
+      { m_Case.get(), { 0.0, 100.0, 200.0 } }
+    };
+
+    std::set<std::optional<CellNoticeKind>> seen;
+
+    for (const auto& [aCase, originZ] : cases)
+    {
+      for (const auto& lesion : AddEveryKind(*aCase, originZ))
+      {
+        for (std::size_t timepoint = 0; timepoint < aCase->GetNumberOfTimepoints(); ++timepoint)
+        {
+          const auto notice = mitk::LongiTrack::GetCellNotice(*aCase, lesion, timepoint);
+          const auto kind = notice.has_value() ? std::optional<CellNoticeKind>(notice->Kind) : std::nullopt;
+          seen.insert(kind);
+
+          const bool shown = !kind.has_value() || CellNoticeKind::BorrowedPosition == *kind;
+          CPPUNIT_ASSERT_EQUAL_MESSAGE("L" + std::to_string(aCase->GetLesionNumber(lesion)) + " on TP" + std::to_string(timepoint + 1),
+            shown, mitk::LongiTrack::GetJumpTarget(*aCase, lesion, timepoint).has_value());
+        }
+      }
+    }
+
+    CPPUNIT_ASSERT_MESSAGE("every kind and none are covered", 6 == seen.size());
   }
 };
 

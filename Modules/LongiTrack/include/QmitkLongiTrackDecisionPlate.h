@@ -166,7 +166,6 @@ private:
   int RowAt(const QPoint& position) const;
   bool IsArmed() const;
   void Trigger(int index);
-  void PaintSwatchAndText(QPainter& painter, const QRect& line, const QString& text) const;
   void PaintKeyAndGlyph(QPainter& painter, const QRect& cell, const Option& option, qreal opacity) const;
 
   static void OnRenderEnd(vtkObject* caller, unsigned long eventId, void* clientData, void* callData);

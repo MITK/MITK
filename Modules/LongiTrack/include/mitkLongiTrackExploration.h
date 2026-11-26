@@ -55,7 +55,7 @@ namespace mitk::LongiTrack
       NoProposal,
       NotSegmented,
       Stale,
-      /** No entry yet, after the lesion's last one, while its chain goes on. */
+      /** No entry, and the lesion's nearest earlier entry does not end its chain. */
       NotPropagated
     };
 

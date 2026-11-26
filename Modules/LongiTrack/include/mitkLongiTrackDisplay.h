@@ -204,9 +204,59 @@ namespace mitk::LongiTrack
    * assessable) it is the lesion's last earlier point at the same world
    * position, which finds the lesion only if the scans share a frame. None
    * without an entry, or if the timepoint's image does not contain the
-   * position.
+   * position. There is a target exactly where GetCellNotice() gives none or
+   * CellNoticeKind::BorrowedPosition.
    */
   MITKLONGITRACK_EXPORT std::optional<Point3D> GetJumpTarget(const Case& aCase, const LesionUID& lesion, std::size_t timepoint);
+
+  /** \brief Why a display window does not show the focused lesion at a point of its own on the window's timepoint. */
+  enum class CellNoticeKind
+  {
+    /** No entry; the timepoint lies before the lesion's start. */
+    BeforeStart,
+
+    /** No entry; the lesion's nearest earlier entry ends its chain: Absent or Not assessable. */
+    AfterEnd,
+
+    /** No entry; the lesion's nearest earlier entry does not end its chain, so it was not propagated here yet. */
+    NotPropagated,
+
+    /** An entry without a point of its own; the window shows an earlier entry's point, see GetJumpTarget(). */
+    BorrowedPosition,
+
+    /** An entry, and no point the window could show: the entry's own point lies outside the timepoint's scan, or it
+     *  has none and the earlier point found lies outside, or there is none. */
+    NoPosition
+  };
+
+  /** \brief Why a window does not show the lesion at a point of its own, see GetCellNotice(). */
+  struct MITKLONGITRACK_EXPORT CellNotice
+  {
+    CellNoticeKind Kind = CellNoticeKind::NotPropagated;
+
+    /** BeforeStart: the lesion's start. AfterEnd: the timepoint whose entry ends the chain. BorrowedPosition: the
+     *  timepoint whose point the window shows. NoPosition: the timepoint whose point lies outside the scan, the
+     *  window's own for an own point; none if no entry with a point is reachable. NotPropagated: none. */
+    std::optional<std::size_t> Timepoint;
+
+    /** AfterEnd only: PointState::Absent or PointState::NotAssessable. */
+    std::optional<PointState> EndState;
+
+    /** BeforeStart and AfterEnd: the lesion has no state on the timepoint at all. */
+    bool IsVeiled() const;
+  };
+
+  /** \brief Why the window of the timepoint does not show the lesion at a point of its own; none where it does.
+   *
+   * GetJumpTarget() gives a target exactly where this gives none or
+   * BorrowedPosition. The exploration table classifies timepoints without an
+   * entry through this function: BeforeStart and AfterEnd are its Blank
+   * cells, NotPropagated its open NotPropagated cells.
+   *
+   * \throw mitk::LongiTrack::InvalidActionException if the lesion is not in the case.
+   * \throw mitk::LongiTrack::Exception if the timepoint is not one of the case's.
+   */
+  MITKLONGITRACK_EXPORT std::optional<CellNotice> GetCellNotice(const Case& aCase, const LesionUID& lesion, std::size_t timepoint);
 
   /** \brief The corners of a region of the geometry's index space, at the outer edges of its voxels, in world
    *  coordinates. */
@@ -241,14 +291,15 @@ namespace mitk::LongiTrack
    * height keeps the timepoints comparable, and MxN's zoom link relates the
    * cells by it.
    *
-   * Every 2D cell gets the height, a column's without jump target, too.
-   * Cells without a size neither count nor change. Without any jump target
-   * nothing changes. The cameras keep their position.
+   * Every 2D cell gets the height, a column's without jump target, too; see
+   * GetCellNotice() for why such a column has none. Cells without a size
+   * neither count nor change. Without any jump target nothing changes. The
+   * cameras keep their position.
    */
   MITKLONGITRACK_EXPORT void ZoomToLesion(const Case& aCase, const std::vector<DisplayColumn>& columns, const LesionUID& lesion);
 
   /** \brief Jumps each column to the lesion's jump target on its timepoint, see GetJumpTarget(); a column without one
-   *  stays where it is.
+   *  stays where it is, see GetCellNotice() for why.
    *
    * With JumpMode::Centre the cells are zoomed by ZoomToLesion() first, so
    * that the centring is clamped at the new zoom, not the old.

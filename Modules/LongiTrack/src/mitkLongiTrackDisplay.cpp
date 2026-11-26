@@ -60,6 +60,40 @@ namespace
   // Beyond the mask's edge, so that its outline stays visible beside the plate.
   constexpr double PlateBoxClearanceMillimeters = 4.0;
 
+  /** A point a window shows the lesion at, and the timepoint whose entry has it. */
+  struct ShownPoint
+  {
+    mitk::Point3D Point;
+    std::size_t Timepoint = 0;
+  };
+
+  /** The entry's own point; without one, the nearest earlier entry's, over entries without a point, but not past a
+   *  timepoint without entry. */
+  std::optional<ShownPoint> FindShownPoint(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionUID& lesion,
+    std::size_t timepoint, const mitk::LongiTrack::LesionEntry& entry)
+  {
+    if (entry.Point.has_value())
+      return ShownPoint{ *entry.Point, timepoint };
+
+    for (auto earlier = timepoint; earlier-- > 0;)
+    {
+      const auto previous = aCase.GetEntry(lesion, earlier);
+      if (!previous.has_value())
+        break;
+
+      if (previous->Point.has_value())
+        return ShownPoint{ *previous->Point, earlier };
+    }
+
+    return std::nullopt;
+  }
+
+  /** The case's own image, not its node's data: that can be replaced from outside before the case is closed. */
+  bool IsInScan(const mitk::LongiTrack::Case& aCase, std::size_t timepoint, const mitk::Point3D& point)
+  {
+    return aCase.GetImage(timepoint)->GetGeometry()->IsInside(point);
+  }
+
   std::string GroupOf(Column column)
   {
     return Column::Baseline == column ? "bl" : "fu";
@@ -447,22 +481,57 @@ std::optional<mitk::Point3D> mitk::LongiTrack::GetJumpTarget(const Case& aCase, 
   if (!entry.has_value())
     return std::nullopt;
 
-  auto target = entry->Point;
-
-  for (auto earlier = timepoint; !target.has_value() && earlier-- > 0;)
-  {
-    const auto previous = aCase.GetEntry(lesion, earlier);
-    if (!previous.has_value())
-      break;
-
-    target = previous->Point;
-  }
-
   // A borrowed position lies outside the scan when the scans do not share a frame.
-  if (target.has_value() && !aCase.GetImageNode(timepoint)->GetData()->GetGeometry()->IsInside(*target))
+  const auto shown = FindShownPoint(aCase, lesion, timepoint, *entry);
+  if (!shown.has_value() || !IsInScan(aCase, timepoint, shown->Point))
     return std::nullopt;
 
-  return target;
+  return shown->Point;
+}
+
+bool mitk::LongiTrack::CellNotice::IsVeiled() const
+{
+  return CellNoticeKind::BeforeStart == Kind || CellNoticeKind::AfterEnd == Kind;
+}
+
+std::optional<mitk::LongiTrack::CellNotice> mitk::LongiTrack::GetCellNotice(const Case& aCase, const LesionUID& lesion, std::size_t timepoint)
+{
+  const auto entry = aCase.GetEntry(lesion, timepoint);
+
+  if (!entry.has_value())
+  {
+    const auto start = aCase.GetStart(lesion);
+    if (timepoint < start)
+      return CellNotice{ CellNoticeKind::BeforeStart, start };
+
+    // The nearest earlier entry decides: a gap left by an entry removed from
+    // outside is open, as the chain goes on past it and Propagate fills it.
+    for (auto earlier = timepoint; earlier-- > start;)
+    {
+      const auto previous = aCase.GetEntry(lesion, earlier);
+      if (!previous.has_value())
+        continue;
+
+      if (previous->EndsChain())
+        return CellNotice{ CellNoticeKind::AfterEnd, earlier, previous->State };
+
+      break;
+    }
+
+    return CellNotice{ CellNoticeKind::NotPropagated };
+  }
+
+  const auto shown = FindShownPoint(aCase, lesion, timepoint, *entry);
+  if (!shown.has_value())
+    return CellNotice{ CellNoticeKind::NoPosition };
+
+  if (!IsInScan(aCase, timepoint, shown->Point))
+    return CellNotice{ CellNoticeKind::NoPosition, shown->Timepoint };
+
+  if (timepoint == shown->Timepoint)
+    return std::nullopt;
+
+  return CellNotice{ CellNoticeKind::BorrowedPosition, shown->Timepoint };
 }
 
 std::array<mitk::Point3D, 8> mitk::LongiTrack::GetRegionCorners(const BaseGeometry& geometry, const itk::ImageRegion<3>& region)

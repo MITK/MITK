@@ -12,6 +12,8 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackExploration.h>
 
+#include <mitkLongiTrackDisplay.h>
+
 #include <algorithm>
 
 namespace
@@ -36,30 +38,16 @@ namespace
     return cell;
   }
 
-  /** The timepoint of the lesion's last entry. */
-  std::size_t LastEntry(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionUID& lesion)
-  {
-    std::size_t last = aCase.GetStart(lesion);
-    for (auto timepoint = last; timepoint < aCase.GetNumberOfTimepoints(); ++timepoint)
-    {
-      if (aCase.GetEntry(lesion, timepoint).has_value())
-        last = timepoint;
-    }
-
-    return last;
-  }
-
   ExplorationCell CellOf(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint,
     const mitk::LongiTrack::VolumeLookup& volume)
   {
     const auto entry = aCase.GetEntry(lesion, timepoint);
 
+    // Without an entry, the display's notice decides, so the table and the display agree.
     if (!entry.has_value())
     {
-      if (timepoint < aCase.GetStart(lesion))
-        return Plain(Kind::Blank);
-
-      return aCase.GetEntry(lesion, LastEntry(aCase, lesion))->EndsChain() ? Plain(Kind::Blank) : Open(OpenWork::NotPropagated);
+      const auto notice = mitk::LongiTrack::GetCellNotice(aCase, lesion, timepoint).value();
+      return mitk::LongiTrack::CellNoticeKind::NotPropagated == notice.Kind ? Open(OpenWork::NotPropagated) : Plain(Kind::Blank);
     }
 
     switch (entry->State)

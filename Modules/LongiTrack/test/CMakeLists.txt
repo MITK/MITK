@@ -21,6 +21,10 @@ mitkAddCustomModuleTest(mitkLongiTrackPointSetInteractionTest mitkLongiTrackPoin
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkLongiTrackCellNoticesTest QmitkLongiTrackCellNoticesTest
+  -platform minimal
+)
+
 mitkAddCustomModuleTest(QmitkLongiTrackDecisionPlatesTest QmitkLongiTrackDecisionPlatesTest
   -platform minimal
 )

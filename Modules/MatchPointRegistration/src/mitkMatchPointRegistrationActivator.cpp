@@ -75,25 +75,19 @@ namespace mitk
 
       CoreServicePointer<IPropertyRelations> relations(CoreServices::GetPropertyRelations(context));
       for (const auto& rule : rules)
-      {
-        if (relations->AddRule(rule))
-          m_RuleIDs.push_back(rule->GetRuleID());
-      }
+        relations->AddRule(rule);
     }
 
-    void Unload(us::ModuleContext *context) override
+    void Unload(us::ModuleContext *) override
     {
-      CoreServicePointer<IPropertyRelations> relations(CoreServices::GetPropertyRelations(context));
-      for (const auto& ruleID : m_RuleIDs)
-        relations->RemoveRule(ruleID);
-      m_RuleIDs.clear();
-
+      // The relation rules are not removed: on macOS, MitkCore is stopped
+      // before the modules it autoloaded, so its IPropertyRelations service
+      // is already gone here. The rules are released with that service.
       m_MapperProviders.clear();
     }
 
   private:
     std::vector<std::unique_ptr<IMapperProvider>> m_MapperProviders;
-    std::vector<PropertyRelationRuleBase::RuleIDType> m_RuleIDs;
   };
 }
 

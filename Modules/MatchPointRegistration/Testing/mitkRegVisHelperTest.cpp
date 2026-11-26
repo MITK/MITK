@@ -57,6 +57,7 @@ class mitkRegVisHelperTestSuite : public mitk::TestFixture
   MITK_TEST(CheckRegVisSettings_AcceptsDefaults);
   MITK_TEST(CheckRegVisSettings_AcceptsFlatAndFineFields);
   MITK_TEST(CheckRegVisSettings_RefusesEachRule);
+  MITK_TEST(Generate3DDeformationGrid_ThrowsForFrequencyZero);
   CPPUNIT_TEST_SUITE_END();
 
   static mitk::DataNode::Pointer CreateInitializedNode()
@@ -682,6 +683,15 @@ public:
     settings.m_FieldOfView.m_Size = mitk::Vector3D(500.0);
     settings.m_FieldOfView.m_Spacing = mitk::Vector3D(0.5);
     CPPUNIT_ASSERT(HasViolation(settings, mitk::RegVisSetting::FieldOfViewSpacing));
+  }
+
+  void Generate3DDeformationGrid_ThrowsForFrequencyZero()
+  {
+    mitk::Geometry3D::Pointer grid;
+    unsigned int frequency = 0;
+    mitk::GetGridGeometryFromNode(CreateInitializedNode(), grid, frequency);
+
+    CPPUNIT_ASSERT_THROW(mitk::Generate3DDeformationGrid(grid, 0), mitk::InvalidRegVisSettingsException);
   }
 };
 

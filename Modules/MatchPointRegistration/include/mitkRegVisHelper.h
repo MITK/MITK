@@ -201,7 +201,8 @@ constexpr double RegVisMaxGridPoints = 1'000'000;
  * view with a size or spacing that is not positive, or with more than RegVisMaxGridPoints grid
  * points (ceil(size / spacing) + 1 per axis), reported as RegVisSetting::FieldOfViewSpacing.
  * The mappers apply the bound to the grid they draw as well: the 2D mapper grids the renderer's
- * whole plane at the field of view's spacing, and does not draw a grid with more points.
+ * whole plane at the field of view's spacing, and does not draw a grid with more points. Neither
+ * do they draw a grid with a frequency below 1, as properties written without this check can hold.
  */
 std::vector<RegVisSettingsViolation> MITKMATCHPOINTREGISTRATION_EXPORT CheckRegVisSettings(const RegVisSettings& settings);
 
@@ -242,6 +243,7 @@ void MITKMATCHPOINTREGISTRATION_EXPORT GetGridGeometryFromNode(const mitk::DataN
  * \param[in] gridFrequence The grid sampling frequency.
  * \param[in] regKernel Optional registration kernel to deform the grid; nullptr for an undeformed grid.
  * \return VTK poly data representing the deformation grid.
+ * \throw InvalidRegVisSettingsException if gridFrequence is 0.
  */
 vtkSmartPointer<vtkPolyData> MITKMATCHPOINTREGISTRATION_EXPORT Generate3DDeformationGrid(const mitk::BaseGeometry* gridDesc, unsigned int gridFrequence, const map::core::RegistrationKernelBase<3,3>* regKernel = nullptr);
 

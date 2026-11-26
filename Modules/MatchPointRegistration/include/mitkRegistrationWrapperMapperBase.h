@@ -66,8 +66,9 @@ public:
         /** \brief Timestamp of last update of stored data. */
         itk::TimeStamp m_LastUpdateTime;
         /**
-         * \brief Whether the grid is not drawn for having too many points. The 2D mapper regenerates on
-         *        every plane change, and the warning is logged only when the grid stops being drawn.
+         * \brief Whether the grid is not drawn for having too many points or a grid frequency below 1.
+         *        The 2D mapper regenerates on every plane change, and the warning is logged only when
+         *        the grid stops being drawn.
          */
         bool m_GridNotDrawn = false;
         /** \brief Constructor of the local storage. Do as much actions as possible in here to avoid double executions. */

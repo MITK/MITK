@@ -560,6 +560,11 @@ namespace mitk
   {
     assert(gridDesc);
 
+    if (0 == gridFrequence)
+    {
+      mitkThrowException(InvalidRegVisSettingsException) << "Cannot generate a deformation grid with grid frequency 0.";
+    }
+
     vtkSmartPointer<vtkPoints>  points = vtkSmartPointer<vtkPoints>::New();
     vtkSmartPointer<vtkFloatArray> vectors = vtkSmartPointer<vtkFloatArray>::New();
     vectors->SetNumberOfComponents(3);

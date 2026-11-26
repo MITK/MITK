@@ -114,15 +114,21 @@ void mitk::MITKRegistrationWrapperMapperBase::GenerateDataForRenderer( mitk::Bas
               return;
             };
 
-            // The 2D mapper grids the renderer's whole plane, and field-of-view properties written
-            // without CheckRegVisSettings() are unchecked: only here is every grid seen.
-            if (const double gridPoints = mitk::CountRegVisGridPoints(*gridDesc); !(gridPoints <= mitk::RegVisMaxGridPoints))
+            // The 2D mapper grids the renderer's whole plane, and visualization properties written
+            // without CheckRegVisSettings() are unchecked: only here is every grid seen. The
+            // frequency is read signed, because gridFrequ has turned a negative one into a large one.
+            const double gridPoints = mitk::CountRegVisGridPoints(*gridDesc);
+            int storedFrequency = 0;
+            node->GetIntProperty(mitk::nodeProp_RegVisGridFrequence, storedFrequency);
+
+            if (!(gridPoints <= mitk::RegVisMaxGridPoints) || (isGridActive && storedFrequency < 1))
             {
               if (!localStorage->m_GridNotDrawn)
               {
                 MITK_WARN << "The registration \"" << node->GetName() << "\" is not drawn in " << renderer->GetName()
-                  << ": its grid would have " << gridPoints << " points, more than " << mitk::RegVisMaxGridPoints
-                  << ". A coarser field of view spacing is needed.";
+                  << ". A grid is drawn with at most " << mitk::RegVisMaxGridPoints << " points and a grid frequency of "
+                  << "at least 1; this one would have " << gridPoints << " points at grid frequency " << storedFrequency
+                  << ". A coarser field of view spacing gives fewer points.";
                 localStorage->m_GridNotDrawn = true;
               }
               localStorage->m_DeformedGridData = vtkSmartPointer<vtkPolyData>::New();

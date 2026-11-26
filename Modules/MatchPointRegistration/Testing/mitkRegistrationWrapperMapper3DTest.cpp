@@ -30,6 +30,7 @@ class mitkRegistrationWrapperMapper3DTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(mitkRegistrationWrapperMapper3DTestSuite);
   MITK_TEST(InPlaceTransformChange_RegeneratesGrid);
   MITK_TEST(FieldOfViewWrittenAsProperties_IsBounded);
+  MITK_TEST(GridFrequencyZeroWrittenAsProperty_IsNotDrawn);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -63,6 +64,34 @@ public:
 
     const auto points = storage->m_DeformedGridData->GetNumberOfPoints();
     CPPUNIT_ASSERT_MESSAGE("The mapper drew " + std::to_string(points) + " grid points", points <= 1'000'000);
+  }
+
+  void GridFrequencyZeroWrittenAsProperty_IsNotDrawn()
+  {
+    auto wrapper = mitk::MAPRegistrationWrapper::New(
+      mitk::RigidRegistrationHelper::GenerateRigidRegistration(mitk::RigidTransformParameters()));
+
+    auto node = mitk::DataNode::New();
+    node->SetData(wrapper);
+    mitk::InitializeRegVisProperties(node);
+    mitk::SetRegVisSettings(node, mitk::GetRegVisSettings(node));
+
+    // Written as a property, as generic property clients do, the frequency skips the settings check.
+    node->SetIntProperty(mitk::nodeProp_RegVisGridFrequence, 0);
+
+    mitk::RenderingTestHelper renderingHelper(300, 300);
+    renderingHelper.AddNodeToStorage(node);
+    renderingHelper.SetMapperIDToRender3D();
+
+    auto* mapper = dynamic_cast<mitk::MITKRegistrationWrapperMapper3D*>(node->GetMapper(mitk::BaseRenderer::Standard3D));
+    CPPUNIT_ASSERT(nullptr != mapper);
+
+    renderingHelper.Render();
+
+    auto* renderer = mitk::BaseRenderer::GetInstance(renderingHelper.GetVtkRenderWindow());
+    auto* storage = mapper->m_LSH.GetLocalStorage(renderer);
+    CPPUNIT_ASSERT_MESSAGE("The mapper generated its data", nullptr != storage->m_DeformedGridData);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("No grid is drawn", vtkIdType(0), storage->m_DeformedGridData->GetNumberOfPoints());
   }
 
   void InPlaceTransformChange_RegeneratesGrid()

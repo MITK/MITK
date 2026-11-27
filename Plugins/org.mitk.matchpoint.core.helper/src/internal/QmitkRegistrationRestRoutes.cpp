@@ -1980,13 +1980,14 @@ namespace
   RegistrationDescription CreateManualRegistration(const ManualRequest& request, const mitk::IRestServerService& server,
     mitk::DataStorage& storage, const std::string& path)
   {
+    const MAPRegistrationWrapper* baseRegistration = nullptr;
     const Registration3DType* base = nullptr;
     mitk::DataNode::Pointer movingNode = request.m_MovingNode.get();
     mitk::DataNode::Pointer targetNode = request.m_TargetNode.get();
 
     if (nullptr != request.m_BaseNode)
     {
-      const auto* baseRegistration = GetBodyRegistration(request.m_BaseNode.get(), "base", path);
+      baseRegistration = GetBodyRegistration(request.m_BaseNode.get(), "base", path);
       base = Get3DRegistration(*baseRegistration);
 
       if (nullptr == base)
@@ -2026,6 +2027,21 @@ namespace
     else if (ManualCenter::MovingCenter == request.m_Center)
     {
       center = movingData->GetTimeGeometry()->GetCenterInWorld();
+
+      // The transform acts in the base's target space: a rotation around the unplaced center would also shift the data.
+      if (nullptr != base && transform.m_Rigid.m_RotationDeg.has_value())
+      {
+        RequireKernel(server.GetNodeUid(request.m_BaseNode.get()), *baseRegistration, mitk::MappingDirection::Direct, path);
+        const auto placed = mitk::RigidRegistrationHelper::MapThroughBase(center, *base);
+
+        if (!placed.has_value())
+        {
+          ThrowUnsupportedData("The base \"" + request.m_BaseNode->GetName() + "\" cannot map the center of the moving data, "
+            "which is the default center of rotation. Give center_mm or center: world_origin.", "center_not_mapped", path);
+        }
+
+        center = *placed;
+      }
     }
 
     mitk::RigidRegistrationHelper::RegistrationType::Pointer generated;
@@ -3262,7 +3278,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   RestRoute createManual;
   createManual.Method = "POST";
   createManual.Path = RegistrationsPath + "/manual";
-  createManual.Summary = "Create a rigid registration from a translation and rotation, as the Registration Manipulator view does";
+  createManual.Summary = "Create a rigid registration from a translation and rotation";
   createManual.Description =
     "For initial alignment where algorithms fail (data far apart or flipped), corrections of a result by a few mm or "
     "degrees, and transforms known from elsewhere. Synchronous. Body: {moving, target: uids of the images, "
@@ -3275,8 +3291,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "added to the start; center_mm: [x, y, z], the center of rotation in moving space (with base: in the base's target "
     "space), or center_target_mm: a point in target space, like one read off a screenshot of the aligned data, moved "
     "into moving space by the start; center (optional, instead of these two): moving_center (default), the center of "
-    "the moving data's own geometry, or world_origin; matrix: [[3 rows of 3 numbers]] with offset_mm: [x, y, z], the "
-    "direct transform p -> matrix p + offset_mm, as GET reports direct.affine, instead of rotation_deg, translation_mm "
+    "the moving data's own geometry, with base and rotation_deg where the base places it, or world_origin; matrix: "
+    "[[3 rows of 3 numbers]] with offset_mm: [x, y, z], the direct transform p -> matrix p + offset_mm, as GET reports "
+    "direct.affine, instead of rotation_deg, translation_mm "
     "and the center fields, must be a rotation; center then gives the center of rotation the registration reports; "
     "name (optional, default \"ManualRegistration\", with base \"<base name> manual refined\")}. " +
     rigidTransformDescription + " Without base and matrix, t is the start offset plus translation_mm, and GET reports "
@@ -3287,9 +3304,12 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "moving or target missing without base; with validation_errors [{field, message}] for invalid values, matrix "
     "combined with the other transform fields, options that do not apply); 404 NODE_NOT_FOUND, NO_DATA; 409 "
     "RELATION_UNRESOLVED (with base and without moving or target: the base's moving or target data is not loaded, "
-    "ambiguous or not recorded; details is its NodeRef); 422 NOT_A_REGISTRATION (base), UNSUPPORTED_DATA "
-    "(details.reason not_rigid for a matrix that is no rotation, wrong_dimension for data or a base that is not 3D, "
-    "unsupported_type); 503 DATASTORAGE_NOT_AVAILABLE.";
+    "ambiguous or not recorded; details is its NodeRef), KERNEL_NOT_AVAILABLE (moving_center with base and "
+    "rotation_deg while the base's direct mapping is not generated yet or missing; details as map-points gives them, "
+    "precompute naming the base; or give center_mm or center: world_origin); 422 NOT_A_REGISTRATION (base), "
+    "UNSUPPORTED_DATA (details.reason not_rigid for a matrix that is no rotation, wrong_dimension for data or a base "
+    "that is not 3D, unsupported_type, center_not_mapped if the base cannot map the center of the moving data); 503 "
+    "DATASTORAGE_NOT_AVAILABLE.";
   createManual.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;
     const auto storage = GetDataStorage(*server, path);

@@ -237,6 +237,32 @@ mitk::RigidRegistrationHelper::RegistrationType::Pointer mitk::RigidRegistration
   return CombineWithBase(registration, baseRegistration);
 }
 
+std::optional<mitk::Point3D> mitk::RigidRegistrationHelper::MapThroughBase(const Point3D& point,
+                                                                         const RegistrationType& baseRegistration)
+{
+  const auto& kernel = baseRegistration.getDirectMapping();
+
+  // Mapping with a lazy kernel would generate it, which can take minutes for a field.
+  if (MAPRegistrationWrapper::KernelStatus::Available != RegistrationKernelHelper::GetKernelStatus(kernel))
+    return std::nullopt;
+
+  KernelBaseType::InputPointType input;
+  KernelBaseType::OutputPointType output;
+
+  for (unsigned int i = 0; i < 3; ++i)
+    input[i] = point[i];
+
+  if (!kernel.mapPoint(input, output))
+    return std::nullopt;
+
+  Point3D result;
+
+  for (unsigned int i = 0; i < 3; ++i)
+    result[i] = output[i];
+
+  return result;
+}
+
 std::optional<mitk::MatrixKernelDecomposition> mitk::RigidRegistrationHelper::DecomposeMatrixKernel(
   const KernelBaseType& kernel)
 {

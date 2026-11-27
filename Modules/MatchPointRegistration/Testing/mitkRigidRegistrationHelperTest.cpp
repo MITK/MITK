@@ -16,9 +16,12 @@ found in the LICENSE file.
 #include <mitkMAPAlgorithmParameterHelper.h>
 #include <mitkMatchPointPropertyTags.h>
 #include <mitkProperties.h>
+#include <mitkRegistrationKernelHelper.h>
 #include <mitkRigidRegistrationHelper.h>
 #include <mitkStringProperty.h>
 
+#include <mapDefaultKernelInverter.h>
+#include <mapFieldRepresentationDescriptor.h>
 #include <mapGenericVectorFieldTransform.h>
 #include <mapNullRegistrationKernel.h>
 #include <mapPreCachedRegistrationKernel.h>
@@ -50,6 +53,9 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(Decomposition_NearlyRigidForeignKernelExactAtCenter);
   MITK_TEST(Decomposition_NoMatrixKernel);
   MITK_TEST(BaseRegistration_CopyOfAffineMapsAsBase);
+  MITK_TEST(MapThroughBase_RotationAroundThePlacedCenterKeepsItInPlace);
+  MITK_TEST(MapThroughBase_NothingForALazyKernelWhichStaysLazy);
+  MITK_TEST(MapThroughBase_NothingForAMissingKernel);
   MITK_TEST(IsRigid_OnlyRotations);
   MITK_TEST(ChangeRigidTransform_RotationKeepsCenterAndTranslation);
   MITK_TEST(ChangeRigidTransform_CenterKeepsMapping);
@@ -244,12 +250,12 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
     return kernel;
   }
 
-  /** A displacement field of 3 x 3 x 3 samples, all displaced by (1, 0, 0). */
-  static ::map::core::PreCachedRegistrationKernel<3, 3>::Pointer CreateFieldKernel()
-  {
-    using FieldTransformType = ::itk::GenericVectorFieldTransform<::map::core::continuous::ScalarType, 3, 3>;
-    using FieldType = FieldTransformType::GenericVectorFieldType;
+  using FieldTransformType = ::itk::GenericVectorFieldTransform<::map::core::continuous::ScalarType, 3, 3>;
+  using FieldType = FieldTransformType::GenericVectorFieldType;
 
+  /** A displacement field of 3 x 3 x 3 samples from the origin, spacing 1, all displaced by (1, 0, 0). */
+  static FieldType::Pointer CreateField()
+  {
     auto field = FieldType::New();
     FieldType::SizeType size;
     size.Fill(3);
@@ -259,9 +265,14 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
     displacement.Fill(0.0);
     displacement[0] = 1.0;
     field->FillBuffer(displacement);
+    return field;
+  }
 
+  /** A kernel of CreateField(). */
+  static ::map::core::PreCachedRegistrationKernel<3, 3>::Pointer CreateFieldKernel()
+  {
     auto transform = FieldTransformType::New();
-    transform->SetDisplacementField(field);
+    transform->SetDisplacementField(CreateField());
 
     auto kernel = ::map::core::PreCachedRegistrationKernel<3, 3>::New();
     kernel->setTransformModel(transform);
@@ -535,6 +546,49 @@ public:
     AssertMapsAlike(base, copy);
     CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::DecomposeMatrixKernel(copy->getDirectMapping()).has_value());
     CPPUNIT_ASSERT(mitk::RigidRegistrationHelper::DecomposeMatrixKernel(copy->getInverseMapping()).has_value());
+  }
+
+  void MapThroughBase_RotationAroundThePlacedCenterKeepsItInPlace()
+  {
+    // A refinement of a base that moves the moving data by 100 mm: a rotation around the unplaced
+    // center would shift the data by 2 * 100 mm * sin(2.5 deg), about 8.7 mm.
+    mitk::RigidTransformParameters baseParameters;
+    baseParameters.m_Translation = MakeVector(100.0, 0.0, 0.0);
+    const auto base = mitk::RigidRegistrationHelper::GenerateRigidRegistration(baseParameters);
+    const auto movingCenter = MakePoint(10.0, 20.0, 30.0);
+
+    const auto placed = mitk::RigidRegistrationHelper::MapThroughBase(ToMitkPoint(movingCenter), *base);
+    CPPUNIT_ASSERT(placed.has_value());
+    AssertPointsEqual(MakePoint(110.0, 20.0, 30.0), ToPoint(*placed));
+
+    mitk::RigidTransformParameters parameters;
+    parameters.m_RotationDeg = MakeVector(0.0, 0.0, 5.0);
+    parameters.m_Center = *placed;
+    const auto refined = mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters, MakeVector(0.0, 0.0, 0.0),
+      mitk::RigidTransformCenterSpace::Moving, base);
+
+    AssertPointsEqual(MakePoint(110.0, 20.0, 30.0), MapDirect(refined, movingCenter));
+  }
+
+  void MapThroughBase_NothingForALazyKernelWhichStaysLazy()
+  {
+    const auto fieldKernel = CreateFieldKernel();
+    const auto representation = ::map::core::createFieldRepresentation(*CreateField());
+    const auto lazyKernel = ::map::core::DefaultKernelInverter<3, 3>::New()->invertKernel(*fieldKernel, representation, representation);
+    const auto base = CreateRegistration(lazyKernel, fieldKernel);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: a lazy direct kernel", mitk::MAPRegistrationWrapper::KernelStatus::Lazy ==
+      mitk::RegistrationKernelHelper::GetKernelStatus(base->getDirectMapping()));
+
+    CPPUNIT_ASSERT(!mitk::RigidRegistrationHelper::MapThroughBase(ToMitkPoint(MakePoint(1.0, 1.0, 1.0)), *base).has_value());
+    CPPUNIT_ASSERT_MESSAGE("The kernel was not generated", mitk::MAPRegistrationWrapper::KernelStatus::Lazy ==
+      mitk::RegistrationKernelHelper::GetKernelStatus(base->getDirectMapping()));
+  }
+
+  void MapThroughBase_NothingForAMissingKernel()
+  {
+    const auto base = CreateRegistration(::map::core::NullRegistrationKernel<3, 3>::New(), CreateEulerKernel());
+
+    CPPUNIT_ASSERT(!mitk::RigidRegistrationHelper::MapThroughBase(ToMitkPoint(MakePoint(1.0, 1.0, 1.0)), *base).has_value());
   }
 
   void IsRigid_OnlyRotations()

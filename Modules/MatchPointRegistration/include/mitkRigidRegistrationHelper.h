@@ -155,6 +155,22 @@ namespace mitk
       const RegistrationType* baseRegistration = nullptr);
 
     /**
+     * \brief Where a base registration places a point of its moving space: the point mapped by
+     *        its direct kernel.
+     *
+     * A transform that GenerateRigidRegistration() builds on a base acts in the base's target
+     * space, so a center of rotation meant as a point of the moving data has to be placed there
+     * first; rotating around the unplaced point would also shift the data.
+     *
+     * Never generates a lazy kernel.
+     *
+     * \return The placed point, or nothing if the direct kernel is missing, lazy and not generated
+     *         yet, or reports that it cannot map the point.
+     */
+    MITKMATCHPOINTREGISTRATION_EXPORT std::optional<Point3D> MapThroughBase(const Point3D& point,
+                                                                            const RegistrationType& baseRegistration);
+
+    /**
      * \brief Decomposes a kernel into matrix and offset, and into the parameters of a rigid
      *        transform if the matrix is a rotation.
      *

@@ -40,16 +40,18 @@ namespace mitk
   /**
    * \brief Return the ITK pixel type name for the given pixel type.
    *
-   * The default implementation returns an empty string. Specializations
-   * may provide meaningful names for compound pixel types.
+   * It is ITK's name of the pixel type that MapPixelType assigns to
+   * \a PixelT, so that a pixel type has the same name whether it was made
+   * from a C++ type or from an itk::ImageIOBase.
    *
    * \tparam PixelT The pixel type.
-   * \return A string describing the pixel type, or empty for primitive types.
+   * \return A string such as "scalar", "rgb" or "vector", and "unknown" for
+   *         pixel types without a mapping.
    */
   template <typename PixelT>
   std::string PixelTypeToString()
   {
-    return std::string();
+    return itk::ImageIOBase::GetPixelTypeAsString(MapPixelType<PixelT, isPrimitiveType<PixelT>::value>::IOPixelType);
   }
 
   /**

@@ -473,7 +473,9 @@ X-MITK-Transfer-Mode: file-reference
     "dimensions": [512, 512, 256],
     "spacing": [0.5, 0.5, 1.0],
     "origin": [0.0, 0.0, 0.0],
-    "pixel_type": "int16"
+    "pixel_type": "scalar",
+    "component_type": "short",
+    "number_of_components": 1
   }
 }
 ```
@@ -503,7 +505,7 @@ All JSON data transfer responses follow the same structure with two clearly sepa
 
 The `transfer` section varies by mode. The `data_metadata` section is consistent across all modes but its contents depend on the data type:
 
-- **Images**: `dimensions`, `spacing`, `origin`, `pixel_type`
+- **Images**: `dimensions`, `spacing`, `origin`, `pixel_type` (the kind of the pixels, like `scalar`, `rgb` or `vector`), `component_type` (the type of each component, like `short` or `float`), `number_of_components`
 - **Surfaces**: `points_count`, `cells_count`, `bounds`
 - **Point Sets**: `points_count`, `bounds`
 

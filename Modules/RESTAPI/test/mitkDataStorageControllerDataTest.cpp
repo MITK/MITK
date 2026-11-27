@@ -737,11 +737,10 @@ public:
       CPPUNIT_ASSERT_DOUBLES_EQUAL(0.0, metadata["origin"][1].get<double>(), 1e-6);
       CPPUNIT_ASSERT_DOUBLES_EQUAL(0.0, metadata["origin"][2].get<double>(), 1e-6);
 
-      // Verify pixel type (unsigned char)
-      CPPUNIT_ASSERT(metadata.contains("pixel_type"));
-      const std::string pixelType = metadata["pixel_type"].get<std::string>();
-      // Pixel type string should contain "unsigned char" or similar representation
-      CPPUNIT_ASSERT(!pixelType.empty());
+      // Verify the pixel type by ITK's names: a gray value image of unsigned chars
+      CPPUNIT_ASSERT_EQUAL(std::string("scalar"), metadata["pixel_type"].get<std::string>());
+      CPPUNIT_ASSERT_EQUAL(std::string("unsigned_char"), metadata["component_type"].get<std::string>());
+      CPPUNIT_ASSERT_EQUAL(1, metadata["number_of_components"].get<int>());
     }
     else if (res.status == 415)
     {

@@ -546,9 +546,11 @@ nlohmann::json DataStorageController::BuildDataMetadata(const mitk::BaseData* da
       metadata["origin"] = {origin[0], origin[1], origin[2]};
     }
 
-    // Pixel type
-    auto pixelType = image->GetPixelType();
-    metadata["pixel_type"] = pixelType.GetComponentTypeAsString();
+    // Pixel type, with ITK's names
+    const auto pixelType = image->GetPixelType();
+    metadata["pixel_type"] = pixelType.GetPixelTypeAsString();
+    metadata["component_type"] = pixelType.GetComponentTypeAsString();
+    metadata["number_of_components"] = pixelType.GetNumberOfComponents();
   }
   // Handle Surface data
   else if (auto* surface = dynamic_cast<const mitk::Surface*>(data))

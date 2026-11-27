@@ -389,9 +389,10 @@ QmitkMxNCellOverlay::QmitkMxNCellOverlay(QmitkRenderWindowWidget* cell,
   connect(proximity, &QmitkRenderWindowProximity::StateChanged,
           this, &QmitkMxNCellOverlay::OnProximityStateChanged);
 
-  // The colorbar's level-marker hue is resolved live from the group state at
-  // paint time, but a grouping change in the layout editor need not trigger a
-  // render - so repaint on the editor's link-change signal to keep it current.
+  // The plate and the peek line read the cell's barcode slots, and a 3D plane
+  // label its orientation lock, from the group state at paint time, but a
+  // grouping change in the layout editor need not trigger a render - so
+  // refresh on the editor's link-change signal to keep them current.
   connect(m_Editor, &QmitkMxNMultiWidget::SyncLinksChanged, this, [this]()
   {
     // A render-mode switch is announced here too, and changes which readouts
@@ -1780,7 +1781,7 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
 
   // Value tick scale left of the widened bar: labels on a few evenly-spaced
   // ticks (count scaled to the bar height), dimmed at rest and opaque under
-  // the pointer like the W/L readout; the level marked in the windowing hue.
+  // the pointer like the W/L readout.
   if (m_RevealProgress > 0.0 && m_HasLevelWindow && ribbon.height() > 1)
   {
     const double upper = m_LevelWindow.GetUpperWindowBound();
@@ -1814,24 +1815,6 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
         painter.drawText(QRect(labelRight - TickScaleWidth, labelTop, TickScaleWidth, metrics.height()),
                          Qt::AlignRight | Qt::AlignVCenter, FormatValue(upper - t * span));
       }
-
-      QColor levelColor = Faded(ActiveText, m_RevealProgress);
-      const auto windowingLink =
-        m_Editor->GetSyncLink(m_Cell->GetWidgetName(), QmitkMxNSyncDimension::Windowing);
-      if (windowingLink.has_value())
-      {
-        try
-        {
-          levelColor = Faded(m_Editor->GetSyncGroupColor(windowingLink->group), m_RevealProgress);
-        }
-        catch (const mitk::Exception&)
-        {
-        }
-      }
-      const int levelY =
-        ribbon.top() + qRound((upper - m_LevelWindow.GetLevel()) / span * (ribbon.height() - 1));
-      painter.setPen(QPen(levelColor, 2));
-      painter.drawLine(ribbon.left() - 7 - slideX, levelY, ribbon.right(), levelY);
     }
   }
 

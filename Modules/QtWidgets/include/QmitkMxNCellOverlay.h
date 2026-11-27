@@ -67,12 +67,12 @@ class vtkRenderWindow;
  *     data, the Time axis glyph and `t n/m`.
  *   - Intensity lives on the right edge and bottom-right: the colorbar (the
  *     cell's actual LUT) is a 2 px passive strip that widens into a legend +
- *     control on reveal (a value tick scale with the level marked in hue, an
- *     on-bar colormap picker), and the `W <window> L <level>` readout sits
- *     bottom-right beside it. Dragging the colorbar body shifts the level and
- *     dragging its ends moves the window bounds, routed through the editor's
- *     synchronized per-renderer level-window path so group members follow;
- *     clicking the readout opens numeric entry (the by-value setter).
+ *     control on reveal (a value tick scale, an on-bar colormap picker), and
+ *     the `W <window> L <level>` readout sits bottom-right beside it.
+ *     Dragging the colorbar body shifts the level and dragging its ends moves
+ *     the window bounds, routed through the editor's synchronized
+ *     per-renderer level-window path so group members follow; clicking the
+ *     readout opens numeric entry (the by-value setter).
  *   - The bottom hairline carries the slice-position tick (a solid bar); for
  *     time-resolved data the time-step position rides the same hairline as a
  *     distinct triangle marker.

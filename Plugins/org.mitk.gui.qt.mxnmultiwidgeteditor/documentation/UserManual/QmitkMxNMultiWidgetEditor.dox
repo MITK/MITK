@@ -528,8 +528,8 @@
 			instead. It highlights under the pointer; click it to open numeric level/window
 			entry.
 		<li> The colorbar along the right edge shows the image's actual colormap as a thin
-			strip. On reveal it widens into a legend with a value tick scale (the current
-			level marked in the windowing group's hue) and gains a colormap picker chip.
+			strip. On reveal it widens into a legend with a value tick scale and gains a
+			colormap picker chip.
 			Drag the bar's body to shift the level and its ends to move the window bounds.
 	</ul>
 	For a window in a windowing or LUT group - which every new window is, through the default

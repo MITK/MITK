@@ -148,6 +148,8 @@
 	dynamic layouts without aligned datasets. Positions chosen in other views - a label in the
 	Segmentation view, a figure in the Measurement view, a point in a point list - act as a
 	click in the active window, so they move Global only when that window is in Global.
+	Global shares a position, not an orientation: rotating the planes in the Standard Display
+	turns its windows only, and windows in Global keep their planes and show the moved position.
 
 	Slice and orientation links also decide which windows share a reference geometry: every
 	window connected to another through a shared slice or orientation group other than

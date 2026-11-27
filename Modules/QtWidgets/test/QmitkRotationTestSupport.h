@@ -14,9 +14,12 @@ found in the LICENSE file.
 #define QmitkRotationTestSupport_h
 
 #include <mitkBaseRenderer.h>
+#include <mitkDispatcher.h>
 #include <mitkDisplayActionEventBroadcast.h>
 #include <mitkInteractionEvent.h>
 #include <mitkMouseMoveEvent.h>
+#include <mitkMousePressEvent.h>
+#include <mitkMouseReleaseEvent.h>
 #include <mitkPlaneGeometry.h>
 #include <mitkSliceNavigationController.h>
 
@@ -26,9 +29,9 @@ found in the LICENSE file.
 #include <vector>
 
 /**
- * The rotation drag of Core's display interaction, driven through its actions on a broadcast of its own, as the
- * editors' rotation modes configure it. The rotation reaches every registered window, so a test sees how the
- * editors take a turned window.
+ * The rotation drag of Core's display interaction, driven either through its actions on a broadcast of its own
+ * (DragRotation; such a broadcast belongs to no editor and reaches every registered window) or through a
+ * renderer's dispatcher (DispatchRotation), where every editor's broadcast reacts in its own interaction scheme.
  */
 namespace QmitkRotationTest
 {
@@ -79,6 +82,39 @@ namespace QmitkRotationTest
       broadcast->Rotate(nullptr, MoveTo(sender, drags[step]));
       afterEachStep(" after drag step " + std::to_string(step + 1));
     }
+  }
+
+  /**
+   * The same drag sent through the dispatcher of 'sender', as the application sends it: the pointer rests on
+   * 'grab', the left button goes down there, moves to each of 'drags' in turn and is released. 'afterEachStep'
+   * is called after each move with a description of the step.
+   */
+  template <typename Check>
+  void DispatchRotation(mitk::BaseRenderer* sender, const mitk::Point3D& grab, const std::vector<mitk::Point3D>& drags,
+                        Check afterEachStep)
+  {
+    const auto display = [sender](const mitk::Point3D& world)
+    {
+      mitk::Point2D point;
+      sender->WorldToDisplay(world, point);
+      return point;
+    };
+    auto* dispatcher = sender->GetDispatcher().GetPointer();
+    dispatcher->ProcessEvent(mitk::MouseMoveEvent::New(sender, display(grab), mitk::InteractionEvent::NoButton,
+                                                       mitk::InteractionEvent::NoKey));
+    dispatcher->ProcessEvent(mitk::MousePressEvent::New(sender, display(grab), mitk::InteractionEvent::LeftMouseButton,
+                                                        mitk::InteractionEvent::NoKey,
+                                                        mitk::InteractionEvent::LeftMouseButton));
+    for (std::size_t step = 0; step < drags.size(); ++step)
+    {
+      dispatcher->ProcessEvent(mitk::MouseMoveEvent::New(sender, display(drags[step]),
+                                                         mitk::InteractionEvent::LeftMouseButton,
+                                                         mitk::InteractionEvent::NoKey));
+      afterEachStep(" after drag step " + std::to_string(step + 1));
+    }
+    dispatcher->ProcessEvent(mitk::MouseReleaseEvent::New(sender, display(drags.back()),
+                                                          mitk::InteractionEvent::NoButton, mitk::InteractionEvent::NoKey,
+                                                          mitk::InteractionEvent::LeftMouseButton));
   }
 
   /** The distance of 'point' from the plane 'controller' shows. */

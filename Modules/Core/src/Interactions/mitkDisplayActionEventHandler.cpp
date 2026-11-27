@@ -104,6 +104,7 @@ void mitk::DisplayActionEventHandler::InitActions(std::string prefixFilter /* = 
   }
   m_ObserverTags.clear();
 
+  observableBroadcast->SetPrefixFilter(prefixFilter);
   InitActionsImpl(prefixFilter);
 }
 

@@ -99,6 +99,19 @@ namespace mitk
      */
     void Notify(InteractionEvent* interactionEvent, bool isHandled) override;
 
+    /**
+     * \brief Restricts the broadcast to the render windows of one editor.
+     *
+     * With a prefix, the broadcast reacts only to events of renderers whose name starts with it:
+     * a key or gesture in another editor's window neither steps the time nor reaches the
+     * observers, and a rotation offers lines of, takes its centre from and turns only these
+     * renderers' planes. Every editor has a broadcast of its own and all receive each event, so
+     * without the restriction an action the broadcast carries out itself, such as a time step,
+     * would run once per editor. An empty prefix, the default, serves every 2D renderer.
+     * DisplayActionEventHandler::InitActions() sets the prefix its actions filter by.
+     */
+    void SetPrefixFilter(const std::string& prefixFilter);
+
   protected:
 
     /** \brief Constructor. Connects actions and registers as a MicroService. */
@@ -124,7 +137,8 @@ namespace mitk
      *
      * \param interactionEvent The event whose sender is checked.
      * \param dataNode         Ignored in this implementation.
-     * \return \c true if the sender is valid and uses a 2D renderer, \c false otherwise.
+     * \return \c true if the sender is valid, uses a 2D renderer and its name starts with the
+     *         prefix filter (see SetPrefixFilter()), \c false otherwise.
      */
     bool FilterEvents(InteractionEvent* interactionEvent, DataNode* dataNode) override;
 
@@ -242,6 +256,9 @@ namespace mitk
 
     Point3D m_LastCursorPosition;
     Point3D m_CenterOfRotation;
+
+    /** \brief The start of the names of the renderers the broadcast is restricted to; empty for all. */
+    std::string m_PrefixFilter;
   };
 } // end namespace
 

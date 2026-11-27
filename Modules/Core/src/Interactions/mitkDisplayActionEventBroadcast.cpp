@@ -28,6 +28,7 @@ found in the LICENSE file.
 
 #include <rotate_cursor.xpm>
 
+#include <string_view>
 #include <utility>
 
 namespace
@@ -41,6 +42,11 @@ namespace
 
     const auto* pressEvent = dynamic_cast<const mitk::MousePressEvent*>(interactionEvent);
     return pressEvent != nullptr && pressEvent->GetEventButton() == mitk::InteractionEvent::LeftMouseButton;
+  }
+
+  bool NameStartsWith(const mitk::BaseRenderer* renderer, const std::string& prefix)
+  {
+    return std::string_view(renderer->GetName()).starts_with(prefix);
   }
 }
 
@@ -234,7 +240,7 @@ bool mitk::DisplayActionEventBroadcast::FilterEvents(InteractionEvent* interacti
     return false;
   }
 
-  return true;
+  return NameStartsWith(sendingRenderer, m_PrefixFilter);
 }
 
 bool mitk::DisplayActionEventBroadcast::CheckPositionEvent(const InteractionEvent *interactionEvent)
@@ -246,6 +252,11 @@ bool mitk::DisplayActionEventBroadcast::CheckPositionEvent(const InteractionEven
   }
 
   return true;
+}
+
+void mitk::DisplayActionEventBroadcast::SetPrefixFilter(const std::string& prefixFilter)
+{
+  m_PrefixFilter = prefixFilter;
 }
 
 bool mitk::DisplayActionEventBroadcast::CheckRotationPossible(const InteractionEvent *interactionEvent)
@@ -277,7 +288,7 @@ bool mitk::DisplayActionEventBroadcast::CheckRotationPossible(const InteractionE
   }
 
   BaseRenderer* renderer = positionEvent->GetSender();
-  if (nullptr == renderer)
+  if (nullptr == renderer || !NameStartsWith(renderer, m_PrefixFilter))
   {
     return false;
   }
@@ -302,10 +313,18 @@ bool mitk::DisplayActionEventBroadcast::CheckRotationPossible(const InteractionE
   auto allRenderWindows = RenderingManager::GetInstance()->GetAllRegisteredRenderWindows();
   for (auto renderWindow : allRenderWindows)
   {
-    SliceNavigationController* snc = BaseRenderer::GetInstance(renderWindow)->GetSliceNavigationController();
+    auto* candidate = BaseRenderer::GetInstance(renderWindow);
+    SliceNavigationController* snc = candidate->GetSliceNavigationController();
 
     // If the mouse cursor is in 3D Renderwindow, do not check for intersecting planes.
-    if (BaseRenderer::Standard3D == BaseRenderer::GetInstance(renderWindow)->GetMapperID())
+    if (BaseRenderer::Standard3D == candidate->GetMapperID())
+    {
+      continue;
+    }
+
+    // Another editor's windows offer no line, give no centre and are not turned: the rotation belongs to the
+    // editor the prefix names, like the actions its handler carries out.
+    if (!NameStartsWith(candidate, m_PrefixFilter))
     {
       continue;
     }

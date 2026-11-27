@@ -12,12 +12,20 @@ found in the LICENSE file.
 
 #include <mitkDisplayActionEventBroadcast.h>
 
+#include <mitkInteractionKeyEvent.h>
 #include <mitkMouseMoveEvent.h>
 #include <mitkMousePressEvent.h>
 #include <mitkMouseReleaseEvent.h>
+#include <mitkRenderingManager.h>
+#include <mitkStepper.h>
+#include <mitkTimeNavigationController.h>
+#include <mitkVtkPropRenderer.h>
 
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
+
+#include <vtkRenderWindow.h>
+#include <vtkSmartPointer.h>
 
 #include <utility>
 
@@ -68,6 +76,16 @@ namespace
   {
     return mitk::MouseReleaseEvent::New(nullptr, Origin(), mitk::InteractionEvent::NoButton, mitk::InteractionEvent::NoKey, button).GetPointer();
   }
+
+  /** The broadcast an editor sets up, scoped by the prefix its handler filters by. */
+  mitk::DisplayActionEventBroadcast::Pointer MakeEditorBroadcast(const std::string& prefixFilter)
+  {
+    auto broadcast = mitk::DisplayActionEventBroadcast::New();
+    broadcast->LoadStateMachine("DisplayInteraction.xml");
+    broadcast->SetEventConfig("DisplayConfigMITKBase.xml");
+    broadcast->SetPrefixFilter(prefixFilter);
+    return broadcast;
+  }
 }
 
 class mitkDisplayActionEventBroadcastTestSuite : public mitk::TestFixture
@@ -84,6 +102,7 @@ class mitkDisplayActionEventBroadcastTestSuite : public mitk::TestFixture
   MITK_TEST(Block_DefaultConstructed_IsInactive);
   MITK_TEST(Block_Move_TransfersBlock);
   MITK_TEST(Block_MoveAssignment_ReleasesPreviousBlock);
+  MITK_TEST(PrefixFilter_TimeStepKey_StepsOnlyInTheSendersEditor);
   CPPUNIT_TEST_SUITE_END();
 
 private:
@@ -225,6 +244,35 @@ public:
     block.Reset();
 
     CPPUNIT_ASSERT(!this->IsLeftButtonPressBlocked());
+  }
+
+  void PrefixFilter_TimeStepKey_StepsOnlyInTheSendersEditor()
+  {
+    const auto vtkWindow = vtkSmartPointer<vtkRenderWindow>::New();
+    const auto renderer = mitk::VtkPropRenderer::New("a.axial", vtkWindow);
+    renderer->SetMapperID(mitk::BaseRenderer::Standard2D);
+
+    auto* stepper = mitk::RenderingManager::GetInstance()->GetTimeNavigationController()->GetStepper();
+    const auto steps = stepper->GetSteps();
+    const auto pos = stepper->GetPos();
+    const auto autoRepeat = stepper->GetAutoRepeat();
+    stepper->SetSteps(3);
+    stepper->SetPos(0);
+
+    const auto sendersEditor = MakeEditorBroadcast("a.");
+    const auto otherEditor = MakeEditorBroadcast("b.");
+    const auto arrowRight = mitk::InteractionKeyEvent::New(renderer, mitk::InteractionEvent::KeyArrowRight,
+                                                           mitk::InteractionEvent::NoKey);
+    // The dispatcher hands every key to each registered broadcast.
+    sendersEditor->Notify(arrowRight, false);
+    otherEditor->Notify(arrowRight, false);
+    const auto stepped = stepper->GetPos();
+
+    stepper->SetSteps(steps);
+    stepper->SetPos(pos);
+    stepper->SetAutoRepeat(autoRepeat);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("One key press steps the time once", 1u, stepped);
   }
 };
 

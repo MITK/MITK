@@ -97,8 +97,9 @@ namespace mitk
     /**
      * \brief Initialize pre-defined display actions and connect them to the broadcast.
      *
-     * Removes all currently connected observers, then calls InitActionsImpl()
-     * to let sub-classes define their specific set of actions.
+     * Removes all currently connected observers, restricts the broadcast to the
+     * same renderers (DisplayActionEventBroadcast::SetPrefixFilter()),
+     * then calls InitActionsImpl() to let sub-classes define their specific set of actions.
      *
      * \pre The observable broadcast must have been set.
      * \throw mitk::Exception if the observable is null.

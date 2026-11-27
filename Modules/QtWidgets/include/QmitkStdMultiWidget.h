@@ -40,9 +40,11 @@ namespace mitk
 * window's normal. After a geometry change the windows show the cut point on their new geometry.
 * Initializations without fit keep it, except that an initialization of all windows moves its
 * coordinates outside the new geometry to the middle; a fit moves it to the fitted center, unless
-* the fitted windows already show it. A rotation is a gesture in the turned windows: each keeps the
-* slice through the point it was turned around, and when a window no longer shows the cut point,
-* the cut point moves to where the three planes cross, the cursor along as on a scroll.
+* the fitted windows already show it. A rotation in its rotation modes turns its own windows only,
+* around where its three planes cross; other editors' windows keep their planes and follow the cut
+* point like after any other gesture. The rotation is a gesture in the turned windows: each keeps
+* the slice through that crossing, and when a window no longer shows the cut point, the cut point
+* moves to the crossing, the cursor along as on a scroll.
 */
 class MITKQTWIDGETS_EXPORT QmitkStdMultiWidget : public QmitkAbstractMultiWidget
 {

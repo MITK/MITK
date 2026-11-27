@@ -93,6 +93,7 @@ class mitkRenderingManagerViewGeometryChangeTestSuite : public mitk::TestFixture
   MITK_TEST(Event_ObserverThrows_ReachesCallerAndClosesScope);
   MITK_TEST(Event_WindowRecordedTwice_FitOverInitializationOverTurn);
   MITK_TEST(Rotation_InsideScope_RotatedWindowsNamedTurned);
+  MITK_TEST(Rotation_WithAPrefix_TurnsOnlyThatEditorsWindows);
   MITK_TEST(GlobalPosition_GlobalFitOddSlices_CutPointOnTheCentredSlices);
   MITK_TEST(GlobalPosition_GlobalFitEvenSlices_CutPointOnTheCentredSlices);
   MITK_TEST(GlobalPosition_GlobalFit_KeepsCursorAndNotifiesOnce);
@@ -577,6 +578,50 @@ public:
     CPPUNIT_ASSERT_MESSAGE("the coronal plane rotates along", names(m_Windows[2]));
     CPPUNIT_ASSERT(!names(axial));
     CPPUNIT_ASSERT(std::all_of(changes.cbegin(), changes.cend(), [](const auto& change) { return Kind::Turned == change.kind; }));
+  }
+
+  void Rotation_WithAPrefix_TurnsOnlyThatEditorsWindows()
+  {
+    AddWindow("a.axial", mitk::AnatomicalPlane::Axial);
+    AddWindow("a.sagittal", mitk::AnatomicalPlane::Sagittal);
+    AddWindow("a.coronal", mitk::AnatomicalPlane::Coronal);
+    AddWindow("b.axial", mitk::AnatomicalPlane::Axial);
+    AddWindow("b.sagittal", mitk::AnatomicalPlane::Sagittal);
+    auto* renderingManager = mitk::RenderingManager::GetInstance();
+    renderingManager->InitializeViews(MakeImageGeometry(40, 40, 40), mitk::RenderingManager::REQUEST_UPDATE_ALL, true);
+    m_Events.clear();
+
+    // On the sagittal line of both editors, far from the coronal one.
+    auto grab = renderingManager->GetGlobalPosition()->GetCutPoint();
+    grab[1] += 50.0;
+    auto drag = grab;
+    drag[0] += 10.0;
+    const auto moveTo = [](const Window& window, const mitk::Point3D& world)
+    {
+      mitk::Point2D display;
+      window.renderer->WorldToDisplay(world, display);
+      return mitk::MouseMoveEvent::New(window.renderer, display, mitk::InteractionEvent::LeftMouseButton,
+                                       mitk::InteractionEvent::NoKey);
+    };
+
+    auto broadcast = RotatingBroadcast::New();
+    broadcast->SetPrefixFilter("a.");
+    CPPUNIT_ASSERT_MESSAGE("A drag in another editor's window starts no rotation",
+                           !broadcast->CheckRotationPossible(moveTo(m_Windows[3], grab)));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: rotation possible at the grab point",
+                           broadcast->CheckRotationPossible(moveTo(m_Windows[0], grab)));
+    broadcast->Rotate(nullptr, moveTo(m_Windows[0], drag));
+
+    CPPUNIT_ASSERT_EQUAL(size_t(1), m_Events.size());
+    const auto& changes = m_Events.front();
+    const auto names = [&changes](const Window& window) {
+      return std::any_of(changes.cbegin(), changes.cend(),
+                         [&window](const auto& change) { return change.renderWindow == window.vtkWindow; });
+    };
+    CPPUNIT_ASSERT_MESSAGE("The grabbed sagittal plane turns", names(m_Windows[1]));
+    CPPUNIT_ASSERT_MESSAGE("The coronal plane turns along", names(m_Windows[2]));
+    CPPUNIT_ASSERT_MESSAGE("The other editor's sagittal plane on the same line does not turn", !names(m_Windows[4]));
+    CPPUNIT_ASSERT_EQUAL(size_t(2), changes.size());
   }
 
   void Event_WindowRecordedTwice_FitOverInitializationOverTurn()

@@ -426,9 +426,10 @@ void QmitkStdMultiWidget::OnViewGeometryChanged(const itk::EventObject& event)
   }
 
   // Turning a window is a gesture in it: the window keeps the slice through the point it was
-  // turned around, where the planes cross. Following the cut point would select the slice nearest
-  // to it instead, up to half a slice off, and the turned line would hop. So when a window no
-  // longer shows the cut point, the cut point moves to the crossing, which lies on every plane.
+  // turned around, where the planes cross (the widget's rotation takes its centre from its own
+  // planes). Following the cut point would select the slice nearest to it instead, up to half a
+  // slice off, and the turned line would hop. So when a window no longer shows the cut point, the
+  // cut point moves to the crossing, which lies on every plane.
   const bool turnMissesCutPoint = turned
     && std::any_of(controllers.cbegin(), controllers.cend(), [&cutPoint](auto* controller) {
          return nullptr != controller->GetCreatedWorldGeometry()

@@ -16,13 +16,14 @@ found in the LICENSE file.
 #include <mitkBaseRenderer.h>
 #include <mitkDispatcher.h>
 #include <mitkInteractionEvent.h>
+#include <mitkInteractionKeyEvent.h>
 #include <mitkMouseMoveEvent.h>
 #include <mitkMousePressEvent.h>
 #include <mitkMouseReleaseEvent.h>
 #include <mitkMouseWheelEvent.h>
 
 /**
- * Mouse input sent through a renderer's dispatcher, the way the application sends it, so the
+ * Mouse and key input sent through a renderer's dispatcher, the way the application sends it, so the
  * interaction configuration and the state machines of the observers are part of a test.
  * Positions are display coordinates of the renderer.
  */
@@ -79,6 +80,12 @@ namespace QmitkDispatcherTest
     }
     dispatcher->ProcessEvent(mitk::MouseReleaseEvent::New(renderer, at, mitk::InteractionEvent::NoButton,
                                                           mitk::InteractionEvent::NoKey, button));
+  }
+
+  /** A press of 'key' (an mitk::InteractionEvent key constant) while the renderer has the focus. */
+  inline void Key(mitk::BaseRenderer* renderer, const std::string& key)
+  {
+    renderer->GetDispatcher()->ProcessEvent(mitk::InteractionKeyEvent::New(renderer, key, mitk::InteractionEvent::NoKey));
   }
 }
 

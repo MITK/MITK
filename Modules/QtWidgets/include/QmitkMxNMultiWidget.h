@@ -2383,12 +2383,19 @@ private:
   void TakeFittedValues(const std::vector<QString>& windowIds);
 
   /**
-  * \brief The cells 'windowIds' were turned by a rotation: as on a slice gesture, each keeps the
-  *        slice it shows now, the one through the rotation centre. A slice group whose cut point
-  *        a turned member no longer shows takes it onto that slice, along the member's normal;
-  *        each group is written once, after all its turned members are taken into account,
-  *        since a write re-projects the members not taken yet. The cursor follows as on a
-  *        scroll (see mitk::SliceNavigationHelper::DragCursor).
+  * \brief The cells 'windowIds' were turned by this editor's own rotation (its rotation modes,
+  *        see SetWidgetPlaneMode; another editor's rotation turns no cell): as on a slice
+  *        gesture, each keeps the slice it shows now, the one through the rotation centre. A
+  *        slice group whose cut point a turned member no longer shows takes it onto that slice,
+  *        along the member's normal; each group is written once, after all its turned members
+  *        are taken into account, since a write re-projects the members not taken yet. The
+  *        cursor follows as on a scroll (see mitk::SliceNavigationHelper::DragCursor).
+  *
+  *        Two limits, since the rotation modes are not offered in the editor's UI: when a
+  *        coupled rotation turns several members of one group, the member taken last decides
+  *        the group's cut point and the others show it with their offsets, not the slice through
+  *        the centre; and Core takes the centre from the last far plane among the cells, which
+  *        can be one shown with a slice offset.
   */
   void TakeTurnedValues(const std::vector<QString>& windowIds);
 

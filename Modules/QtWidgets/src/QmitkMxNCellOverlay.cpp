@@ -100,11 +100,9 @@ namespace
   constexpr int NavKnobHotRadius = NavKnobRadius + 1;  // the hovered or dragged knob
   constexpr int NavLabelGap = 6;          // between a row's label and its knob travel
   constexpr int NavTrackThickness = 2;
-  // The active colorbar does not span the whole edge: it is inset top and
-  // bottom so the range labels never crowd the top chrome or the W/L readout,
-  // and so the colormap chip has room below it.
+  // The active colorbar does not span the whole edge: it is inset at the top so
+  // the range labels never crowd the top chrome; see ColorbarInsetBottom.
   constexpr int ColorbarInsetTop = 30;
-  constexpr int ColorbarInsetBottom = 46;
 
   const QColor IdleText(255, 255, 255, 140);    // 55 % white
   const QColor ActiveText(255, 255, 255, 216);  // 85 % white
@@ -242,6 +240,17 @@ namespace
     // Tabular numerals keep the readouts from jittering while values change.
     font.setFeature(QFont::Tag("tnum"), 1);
     return font;
+  }
+
+  /** \brief The room the active colorbar leaves beneath itself: two readout
+   *         lines, the W/L readout and the image name above it with the
+   *         colormap chip beside the name, and a margin, so the lowest range
+   *         label never runs into the name. Taken from the font, as the lines
+   *         are. */
+  int ColorbarInsetBottom(const QFont& base)
+  {
+    const int lineHeight = QFontMetrics(ReadoutFont(base)).height() + 4;
+    return ReadoutMargin + 2 * lineHeight + LineGap + ReadoutMargin;
   }
 
   /** \brief The peek plate's line, one step above the readouts: it is not read
@@ -625,10 +634,11 @@ QRect QmitkMxNCellOverlay::RibbonRect() const
 
   // The interactive colorbar (drag / tick scale / chip anchor) is the revealed
   // wide bar, inset top and bottom so its range labels clear the top chrome
-  // and the W/L readout and the colormap chip has room below it. The passive
-  // idle strip is painted separately by paintEvent as the reveal animates.
+  // and the readouts beneath it, and the colormap chip has room below. The
+  // passive idle strip is painted separately by paintEvent as the reveal
+  // animates.
   return QRect(area.right() - ActiveRibbonWidth + 1, area.top() + ColorbarInsetTop,
-               ActiveRibbonWidth, area.height() - ColorbarInsetTop - ColorbarInsetBottom);
+               ActiveRibbonWidth, area.height() - ColorbarInsetTop - ColorbarInsetBottom(this->font()));
 }
 
 QRect QmitkMxNCellOverlay::SliceReadoutRect() const
@@ -703,6 +713,43 @@ QRect QmitkMxNCellOverlay::WindowLevelRect() const
   return QRect(right - width, area.bottom() - ReadoutMargin - lineHeight, width, lineHeight);
 }
 
+QString QmitkMxNCellOverlay::ElidedImageName() const
+{
+  const QRect area = this->RenderWindowRect();
+  const QRect readout = this->WindowLevelRect();
+  if (!area.isValid() || !readout.isValid() || m_RevealProgress <= 0.0 || m_TopNodeName.isEmpty())
+  {
+    return QString();
+  }
+
+  // Half the window at most, and clear of the plane label, which shares the line.
+  const QRect plane = this->PlaneLabelRect();
+  const int left = std::max(area.right() - area.width() / 2,
+                            plane.isValid() ? plane.right() + 1 + ReadoutMargin : area.left());
+  const QFontMetrics metrics(ReadoutFont(this->font()));
+  const int budget = readout.right() + 1 - left - ReadoutMargin;
+  if (budget < TitleMinimumCharacters * metrics.averageCharWidth())
+  {
+    return QString();
+  }
+  return metrics.elidedText(m_TopNodeName, Qt::ElideMiddle, budget);
+}
+
+QRect QmitkMxNCellOverlay::ImageNameRect() const
+{
+  const QString name = this->ElidedImageName();
+  const QRect readout = this->WindowLevelRect();
+  if (name.isEmpty() || !readout.isValid())
+  {
+    return QRect();
+  }
+
+  // Line 1 of the intensity cluster, as the plane label is of the navigation one.
+  const QFontMetrics metrics(ReadoutFont(this->font()));
+  const int width = metrics.horizontalAdvance(name) + ReadoutMargin;
+  return QRect(readout.right() - width + 1, readout.top() - LineGap - readout.height(), width, readout.height());
+}
+
 QRect QmitkMxNCellOverlay::ColormapChipRect() const
 {
   const QRect ribbon = this->RibbonRect();
@@ -711,8 +758,9 @@ QRect QmitkMxNCellOverlay::ColormapChipRect() const
     return QRect();
   }
 
-  // In the room the bottom inset leaves beneath the shortened bar, so it never
-  // overlaps the range labels above or the W/L readout to its left.
+  // In the room the bottom inset leaves beneath the shortened bar, beside the
+  // image name, so it never overlaps the range labels above or the readouts
+  // to its left.
   return QRect(ribbon.left(), ribbon.bottom() + ReadoutMargin, ChipSize, ChipSize);
 }
 
@@ -793,6 +841,13 @@ void QmitkMxNCellOverlay::UpdateReveal()
     return;
   }
   m_FrameRevealed = revealed;
+
+  // Some readouts change without a render, such as the image name on a rename
+  // in the Data Manager; the reveal shows them current.
+  if (revealed)
+  {
+    this->RefreshValues();
+  }
 
   // The auto-hidden utility strip is part of the one frame: it reveals and
   // collapses together with the painted furniture, not on its own top-edge
@@ -1631,6 +1686,7 @@ void QmitkMxNCellOverlay::UpdateInteractivity()
   {
     mask += this->WindowLevelRect();
   }
+  mask += this->ImageNameRect();
   if (ribbon.isValid() && m_RevealProgress > 0.0)
   {
     // The value tick scale is painted left of the widened colorbar.
@@ -1757,12 +1813,12 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
 
   // ---- Right edge: the colorbar, widening and insetting with the reveal ----
   // At rest a thin full-height strip; on reveal it widens and pulls in top and
-  // bottom so its range labels clear the top chrome and the W/L readout, and
-  // the colormap chip has room below.
+  // bottom so its range labels clear the top chrome and the readouts beneath
+  // it, and the colormap chip has room below.
   const int ribbonWidth =
     PassiveRibbonWidth + qRound((ActiveRibbonWidth - PassiveRibbonWidth) * m_RevealProgress);
   const int insetTop = qRound(ColorbarInsetTop * m_RevealProgress);
-  const int insetBottom = qRound(ColorbarInsetBottom * m_RevealProgress);
+  const int insetBottom = qRound(ColorbarInsetBottom(this->font()) * m_RevealProgress);
   const QRect ribbon(area.right() - ribbonWidth + 1, area.top() + insetTop,
                      ribbonWidth, area.height() - insetTop - insetBottom);
   // No image plane in 3D, so no intensity scale; the rest of the cluster
@@ -1845,7 +1901,7 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
     painter.fillRect(QRect(ribbon.left(), ribbon.bottom() - 1, ribbon.width(), 2), ActiveText);
   }
 
-  // ---- Bottom-right: W/L readout beside the colorbar ----
+  // ---- Bottom-right: W/L readout and image name beside the colorbar ----
   if (m_HasLevelWindow && this->IsPassiveVisible(true))
   {
     painter.setFont(readoutFont);
@@ -1853,6 +1909,15 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
     painter.drawText(this->WindowLevelRect(), Qt::AlignRight | Qt::AlignVCenter,
                      QStringLiteral("W %1 L %2").arg(FormatValue(m_LevelWindow.GetWindow()),
                                                      FormatValue(m_LevelWindow.GetLevel())));
+  }
+
+  // Above it while revealed, the image these controls act on: with several
+  // images in a window, nothing else says which.
+  if (const QRect imageName = this->ImageNameRect(); imageName.isValid())
+  {
+    painter.setFont(readoutFont);
+    painter.setPen(Faded(IdleText, m_RevealProgress));
+    painter.drawText(imageName, Qt::AlignRight | Qt::AlignVCenter, this->ElidedImageName());
   }
 
   // ---- Bottom-left: navigation (plane label, slice + time) ----
@@ -3159,6 +3224,7 @@ void QmitkMxNCellOverlay::RefreshValues()
   // nodes still a level window; neither is shown in a 3D view.
   const bool threeD = mitk::BaseRenderer::Standard3D == renderer->GetMapperID();
   const auto node = threeD ? mitk::DataNode::Pointer() : this->ResolveTopImageNode();
+  const QString nodeName = node.IsNotNull() ? QString::fromStdString(node->GetName()) : QString();
 
   mitk::LevelWindow levelWindow;
   const bool hasLevelWindow = node.IsNotNull() && node->GetLevelWindow(levelWindow, renderer);
@@ -3221,7 +3287,8 @@ void QmitkMxNCellOverlay::RefreshValues()
   // stays on its edge slice while its group moves on.
   const bool outOfRangeChanged = outOfRange != m_OutOfRange || parkedSlice.has_value() != m_ParkedSlice.has_value();
 
-  const bool changed = threeD != m_ThreeD || node != m_TopNode || hasLevelWindow != m_HasLevelWindow
+  const bool changed = threeD != m_ThreeD || node != m_TopNode || nodeName != m_TopNodeName
+    || hasLevelWindow != m_HasLevelWindow
     || lutMTime != m_LutMTime
     || slicePosition != m_SlicePosition || sliceSteps != m_SliceSteps
     || timePosition != m_TimePosition || timeSteps != m_TimeSteps
@@ -3246,6 +3313,7 @@ void QmitkMxNCellOverlay::RefreshValues()
 
   m_ThreeD = threeD;
   m_TopNode = node;
+  m_TopNodeName = nodeName;
   m_HasLevelWindow = hasLevelWindow;
   if (hasLevelWindow)
   {

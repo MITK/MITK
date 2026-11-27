@@ -68,11 +68,12 @@ class vtkRenderWindow;
  *   - Intensity lives on the right edge and bottom-right: the colorbar (the
  *     cell's actual LUT) is a 2 px passive strip that widens into a legend +
  *     control on reveal (a value tick scale, an on-bar colormap picker), and
- *     the `W <window> L <level>` readout sits bottom-right beside it.
- *     Dragging the colorbar body shifts the level and dragging its ends moves
- *     the window bounds, routed through the editor's synchronized
- *     per-renderer level-window path so group members follow; clicking the
- *     readout opens numeric entry (the by-value setter).
+ *     the `W <window> L <level>` readout sits bottom-right beside it, with
+ *     the name of the image they act on above it while revealed. Dragging
+ *     the colorbar body shifts the level and dragging its ends moves the
+ *     window bounds, routed through the editor's synchronized per-renderer
+ *     level-window path so group members follow; clicking the W/L readout
+ *     opens numeric entry (the by-value setter).
  *   - The bottom hairline carries the slice-position tick (a solid bar); for
  *     time-resolved data the time-step position rides the same hairline as a
  *     distinct triangle marker.
@@ -374,6 +375,18 @@ public:
    *         it opens the direction picker. Exposed for verification. */
   QRect PlaneLabelRect() const;
 
+  /** \brief The `W <window> L <level>` readout, bottom-right beside the
+   *         colorbar. Exposed for verification. */
+  QRect WindowLevelRect() const;
+
+  /** \brief The name of the image the level/window furniture acts on (see
+   *         LevelWindowNode), directly above the W/L readout and right-aligned
+   *         with it, elided in the middle to at most half the window's width
+   *         and to the room right of the plane label on the same line.
+   *         Painted only while the furniture is revealed, and invalid
+   *         otherwise or without room. Exposed for verification. */
+  QRect ImageNameRect() const;
+
   /** \brief The `slice N/max` readout, followed by the Time glyph and the time
    *         readout when there is more than one time step; bottom-left line 2.
    *         A 3D cell has no slice, so it shows the time alone, and nothing
@@ -519,11 +532,11 @@ private:
    *         tick scale, and colormap-chip anchor. */
   QRect RibbonRect() const;
 
-  /** \brief The `W <window> L <level>` readout, bottom-right beside the colorbar. */
-  QRect WindowLevelRect() const;
+  /** \brief The text ImageNameRect holds; empty while it is invalid. */
+  QString ElidedImageName() const;
 
-  /** \brief The colormap picker chip on the colorbar (active layer only),
-   *         below the top strip so the two never overlap. */
+  /** \brief The colormap picker chip of the colorbar (active layer only),
+   *         beneath the shortened bar, beside the image name. */
   QRect ColormapChipRect() const;
 
   /** \brief Hot region along the cell's top edge revealing the toolbar. */
@@ -792,6 +805,7 @@ private:
   bool m_RefreshPending = false;
 
   mitk::DataNode::Pointer m_TopNode;
+  QString m_TopNodeName;
   mitk::LevelWindow m_LevelWindow;
   bool m_HasLevelWindow = false;
   QImage m_LutStrip;

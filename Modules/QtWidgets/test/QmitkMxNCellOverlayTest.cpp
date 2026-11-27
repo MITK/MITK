@@ -36,6 +36,9 @@ found in the LICENSE file.
 
 #include <nlohmann/json.hpp>
 
+#include <vtkCommand.h>
+#include <vtkRenderWindow.h>
+
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
@@ -100,6 +103,11 @@ class QmitkMxNCellOverlayTestSuite : public mitk::TestFixture
   MITK_TEST(Title_NarrowWindowHidesBothTitles);
   MITK_TEST(Title_RenameRepaintsAndResizes);
   MITK_TEST(LevelWindow_ActsOnTheImageUnderABinaryOverlay);
+  MITK_TEST(ImageName_ShownAboveTheReadoutOnlyWhileRevealed);
+  MITK_TEST(ImageName_FollowsTheImageTheColorbarActsOn);
+  MITK_TEST(ImageName_FollowsARename);
+  MITK_TEST(ImageName_RenameShowsOnTheNextReveal);
+  MITK_TEST(ImageName_LongNameIsElidedAndStaysClear);
   MITK_TEST(OutOfRange_ParkedSlice_MarksTheCell);
   MITK_TEST(OutOfRange_LockedSlice_WarnsOfNothing);
   MITK_TEST(OutOfRange_ZoomLimit_RaisesNoWarning);
@@ -1006,6 +1014,147 @@ public:
                              m_Editor->GetRenderWindowWidget(CellId(0))->GetRenderWindow()->GetVtkRenderWindow())));
     CPPUNIT_ASSERT_MESSAGE("The level/window furniture acts on the image, not on the mask",
                            m_ImageNode.GetPointer() == this->Overlay(0)->LevelWindowNode());
+  }
+
+  // --- Image name -----------------------------------------------------------
+
+  mitk::BaseRenderer* Renderer(std::size_t index) const
+  {
+    return mitk::BaseRenderer::GetInstance(
+      m_Editor->GetRenderWindowWidget(CellId(index))->GetRenderWindow()->GetVtkRenderWindow());
+  }
+
+  /** ShowEditor, wide enough that names of different lengths fit uncut beside
+   *  the plane label even in the minimal platform's wide font. */
+  void ShowWideEditor()
+  {
+    this->ShowEditor();
+    m_Editor->resize(1600, 480);
+    QmitkTestPopupProbe::Pump(200);
+  }
+
+  /** What the end of a render of cell 'index' does: its overlay refreshes its
+   *  values. VTK does not render on the minimal platform the tests run on, so
+   *  the end is announced here. */
+  void AnnounceRenderEnd(std::size_t index) const
+  {
+    m_Editor->GetRenderWindowWidget(CellId(index))->GetRenderWindow()->GetVtkRenderWindow()->InvokeEvent(
+      vtkCommand::EndEvent);
+    QmitkTestPopupProbe::Pump(200);
+  }
+
+  void ImageName_ShownAboveTheReadoutOnlyWhileRevealed()
+  {
+    this->ShowEditor();
+    auto* overlay = this->Overlay(0);
+
+    overlay->SetRevealProgress(0.0);
+    CPPUNIT_ASSERT_MESSAGE("At rest the name is not painted", !overlay->ImageNameRect().isValid());
+
+    overlay->SetRevealProgress(1.0);
+    const QRect name = overlay->ImageNameRect();
+    const QRect readout = overlay->WindowLevelRect();
+    CPPUNIT_ASSERT_MESSAGE("Revealed, the name is painted", name.isValid());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Right-aligned with the W/L readout", readout.right(), name.right());
+    CPPUNIT_ASSERT_MESSAGE("Directly above the W/L readout",
+                           name.bottom() < readout.top() && readout.top() - name.bottom() <= 2);
+    CheckClearOfTheBottomFurniture(*overlay, " (a short name)");
+  }
+
+  /** The image name shares the bottom of the window with the readouts, the
+   *  navigator band and the warning stack, and must not run into any of them. */
+  static void CheckClearOfTheBottomFurniture(const QmitkMxNCellOverlay& overlay, const std::string& where)
+  {
+    const QRect name = overlay.ImageNameRect();
+    const std::vector<std::pair<std::string, QRect>> others = {
+      { "the W/L readout", overlay.WindowLevelRect() },  { "the plane label", overlay.PlaneLabelRect() },
+      { "the slice readout", overlay.SliceReadoutRect() }, { "the navigator band", overlay.NavigatorBandRect() },
+      { "the warning stack", overlay.WarningStackRect() } };
+    for (const auto& [what, rect] : others)
+    {
+      CPPUNIT_ASSERT_MESSAGE("The name stays clear of " + what + where, !name.intersects(rect));
+    }
+  }
+
+  void ImageName_FollowsTheImageTheColorbarActsOn()
+  {
+    auto upperNode = mitk::DataNode::New();
+    upperNode->SetName("a second image with a longer name");
+    upperNode->SetData(mitk::ImageGenerator::GenerateGradientImage<short>(16, 16, 8, 1.0f, 1.0f, 1.0f));
+    upperNode->SetIntProperty("layer", 1);
+    m_DataStorage->Add(upperNode);
+    this->ShowWideEditor();
+    auto* overlay = this->Overlay(0);
+    overlay->SetRevealProgress(1.0);
+
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the colorbar acts on the upper image",
+                           upperNode.GetPointer() == overlay->LevelWindowNode());
+    const int upperWidth = overlay->ImageNameRect().width();
+
+    upperNode->SetVisibility(false, this->Renderer(0));
+    this->AnnounceRenderEnd(0);
+
+    CPPUNIT_ASSERT_MESSAGE("Hidden in this window, the colorbar acts on the image below",
+                           m_ImageNode.GetPointer() == overlay->LevelWindowNode());
+    CPPUNIT_ASSERT_MESSAGE("The name follows to the shorter one", overlay->ImageNameRect().width() < upperWidth);
+  }
+
+  void ImageName_FollowsARename()
+  {
+    this->ShowWideEditor();
+    auto* overlay = this->Overlay(0);
+    overlay->SetRevealProgress(1.0);
+    const int before = overlay->ImageNameRect().width();
+
+    m_ImageNode->SetName("a renamed image");
+    this->AnnounceRenderEnd(0);
+
+    CPPUNIT_ASSERT_MESSAGE("The name follows a rename", overlay->ImageNameRect().width() > before);
+  }
+
+  /** A rename in the Data Manager renders nothing, and the pointer leaves the window for it: the
+   *  name must be current when the pointer comes back, before anything renders the window. */
+  void ImageName_RenameShowsOnTheNextReveal()
+  {
+    this->ShowWideEditor();
+    auto* overlay = this->Overlay(0);
+    overlay->SetRevealProgress(1.0);
+    const int before = overlay->ImageNameRect().width();
+    overlay->SetRevealProgress(0.0);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: at rest the name is not shown", !overlay->ImageNameRect().isValid());
+
+    m_ImageNode->SetName("a renamed image");
+    QmitkTestPopupProbe::Pump(200);
+    this->Proximity(0)->HandlePointerMoved(this->BottomFurniturePoint(0));
+    QmitkTestPopupProbe::Pump(300);
+
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the pointer revealed the furniture", overlay->ImageNameRect().isValid());
+    CPPUNIT_ASSERT_MESSAGE("The renamed image shows on the next reveal", overlay->ImageNameRect().width() > before);
+  }
+
+  void ImageName_LongNameIsElidedAndStaysClear()
+  {
+    m_ImageNode->SetName(std::string(200, 'x'));
+    this->ShowWideEditor();
+    auto* overlay = this->Overlay(0);
+    overlay->SetRevealProgress(1.0);
+
+    const QRect name = overlay->ImageNameRect();
+    const QRect area = m_Editor->GetRenderWindowWidget(CellId(0))->GetRenderWindow()->geometry();
+    CPPUNIT_ASSERT_MESSAGE("A long name is still shown", name.isValid());
+    CPPUNIT_ASSERT_MESSAGE("in at most half the window", name.width() <= area.width() / 2);
+    CheckClearOfTheBottomFurniture(*overlay, " (a long name)");
+
+    // In a narrow window a long plane label leaves the name less than half the
+    // line. Where that starts depends on the font, so a range of widths is tried.
+    m_Editor->SetViewDirection(CellId(0), QmitkMxNMultiWidget::ViewDirection::Sagittal);
+    for (int width = 240; width <= 720; width += 20)
+    {
+      m_Editor->resize(width, 480);
+      QmitkTestPopupProbe::Pump(50);
+      overlay->SetRevealProgress(1.0);
+      CheckClearOfTheBottomFurniture(*overlay, " (a long name, the editor " + std::to_string(width) + " px wide)");
+    }
   }
 
   // --- Out of range ---------------------------------------------------------

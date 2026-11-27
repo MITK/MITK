@@ -520,8 +520,11 @@
 
 \subsubsection org_mitk_editors_mxnmultiwidget_WindowingOverlay Level/window and colormap overlay
 	The intensity of the topmost visible image is controlled from the right edge and the
-	bottom-right corner:
+	bottom-right corner; masks and segmentations are skipped.
 	<ul>
+		<li> On reveal, the name of that image shows above the level/window readout, so a
+			window with several images says which one these controls act on. To act on
+			another image, hide the images above it in this window.
 		<li> The <tt>W &lt;window&gt; L &lt;level&gt;</tt> readout sits bottom-right, beside
 			the colorbar. It is always visible by default; the preference
 			"Show level/window readout in render windows" switches it to proximity-revealed

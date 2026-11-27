@@ -69,7 +69,9 @@ class QmitkMxNPresetsTestSuite : public mitk::TestFixture
   MITK_TEST(DocumentFor_QualifiesTheWindowIds);
   MITK_TEST(Presets_MatchTheirSpecification_OnTheDefaultNamedEditor);
   MITK_TEST(Presets_MatchTheirSpecification_OnAnotherNamedEditor);
+  MITK_TEST(Presets_LinkTheOrientationWhereWindowsAssumeOnePlane);
   MITK_TEST(Lightbox_StartsOneSliceApartPerWindow);
+  MITK_TEST(Lightbox_TurnsAsOneSheet);
   MITK_TEST(OverviewDetail_StartsTheDetailAtFourTimesTheZoom);
 
   CPPUNIT_TEST_SUITE_END();
@@ -208,7 +210,8 @@ public:
     const auto look = [global](const char* name, ViewDirection direction, const char* selection, const char* column) {
       return Window{ name, direction, false, selection,
                      { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, column },
-                       { Dimension::Pan, column }, { Dimension::Windowing, selection }, { Dimension::Lut, selection } } };
+                       { Dimension::Pan, column }, { Dimension::Orientation, column },
+                       { Dimension::Windowing, selection }, { Dimension::Lut, selection } } };
     };
     const auto side = [](const char* name, ViewDirection direction) {
       return Window{ name, direction, true, "main", { { Dimension::Zoom, "main" }, { Dimension::Pan, "main" } } };
@@ -220,8 +223,8 @@ public:
     {
       lightbox.push_back({ QString(), ViewDirection::Axial, false, "main",
                            { { Dimension::Crosshair, global }, { Dimension::Slice, global, i - 4 },
-                             { Dimension::Zoom, "main" },
-                             { Dimension::Pan, "main" }, { Dimension::Windowing, "main" },
+                             { Dimension::Zoom, "main" }, { Dimension::Pan, "main" },
+                             { Dimension::Orientation, "main" }, { Dimension::Windowing, "main" },
                              { Dimension::Lut, "main" } } });
     }
 
@@ -249,13 +252,14 @@ public:
       { "Slice context",
         { { "Previous slice", ViewDirection::Axial, false, "main",
             { { Dimension::Crosshair, global }, { Dimension::Slice, global, -1 }, { Dimension::Zoom, "ctx" }, { Dimension::Pan, "ctx" },
-              { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
+              { Dimension::Orientation, "ctx" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           { "Working slice", ViewDirection::Axial, false, "main",
             { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "ctx" },
-              { Dimension::Pan, "ctx" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
+              { Dimension::Pan, "ctx" }, { Dimension::Orientation, "ctx" }, { Dimension::Windowing, "main" },
+              { Dimension::Lut, "main" } } },
           { "Next slice", ViewDirection::Axial, false, "main",
             { { Dimension::Crosshair, global }, { Dimension::Slice, global, 1 }, { Dimension::Zoom, "ctx" }, { Dimension::Pan, "ctx" },
-              { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
+              { Dimension::Orientation, "ctx" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           mpr("Context 1", ViewDirection::Sagittal), mpr("Context 2", ViewDirection::Coronal) },
         { { "main", "main" }, { "ctx", "Slice context" } } },
       { "2D | 3D",
@@ -271,10 +275,12 @@ public:
       { "Overview + detail",
         { { "Overview", ViewDirection::Axial, false, "main",
             { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "main" },
-              { Dimension::Pan, "main" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
+              { Dimension::Pan, "main" }, { Dimension::Orientation, "main" }, { Dimension::Windowing, "main" },
+              { Dimension::Lut, "main" } } },
           { "Detail", ViewDirection::Axial, false, "main",
             { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "main", 0, 4.0 },
-              { Dimension::Pan, "main" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } } },
+              { Dimension::Pan, "main" }, { Dimension::Orientation, "main" }, { Dimension::Windowing, "main" },
+              { Dimension::Lut, "main" } } } },
         mainOnly },
     };
   }
@@ -550,6 +556,58 @@ public:
     }
   }
 
+  /** The group 'id' is linked to on 'dimension'; empty when it is not linked. */
+  static std::string GroupOf(const QmitkMxNMultiWidget& editor, const QString& id, Dimension dimension)
+  {
+    const auto link = editor.GetSyncLink(id, dimension);
+    return link.has_value() ? link->group : std::string();
+  }
+
+  void Presets_LinkTheOrientationWhereWindowsAssumeOnePlane()
+  {
+    // A pan is applied in the axes of each 2D window's own plane, so 2D windows
+    // sharing a pan group only stay consistent while they show one plane. A
+    // slice offset counts the slices of each window's own plane: windows of
+    // one plane in one slice group at different offsets form a stack of
+    // neighbouring slices, which only stays one while they turn together.
+    for (const auto& preset : Specification())
+    {
+      ApplyPreset(*m_LayoutEditor, *m_Editor, preset.menuName);
+      const auto descriptors = m_Editor->ListWindowDescriptors();
+      for (std::size_t a = 0; a < descriptors.size(); ++a)
+      {
+        for (std::size_t b = a + 1; b < descriptors.size(); ++b)
+        {
+          const auto& idA = descriptors[a].id;
+          const auto& idB = descriptors[b].id;
+          if (QmitkMxNMultiWidget::RenderMode::TwoD != m_Editor->GetRenderMode(idA)
+              || QmitkMxNMultiWidget::RenderMode::TwoD != m_Editor->GetRenderMode(idB))
+          {
+            continue;
+          }
+
+          const auto panA = GroupOf(*m_Editor, idA, Dimension::Pan);
+          const bool sharePan = !panA.empty() && panA == GroupOf(*m_Editor, idB, Dimension::Pan);
+          const auto sliceA = m_Editor->GetSyncLink(idA, Dimension::Slice);
+          const auto sliceB = m_Editor->GetSyncLink(idB, Dimension::Slice);
+          const bool stacked = sliceA.has_value() && sliceB.has_value() && sliceA->group == sliceB->group
+                               && std::get<int>(sliceA->offset) != std::get<int>(sliceB->offset)
+                               && m_Editor->GetViewDirection(idA) == m_Editor->GetViewDirection(idB);
+          if (!sharePan && !stacked)
+          {
+            continue;
+          }
+
+          const auto orientationA = GroupOf(*m_Editor, idA, Dimension::Orientation);
+          CPPUNIT_ASSERT_MESSAGE("Windows " + std::to_string(a) + " and " + std::to_string(b) + " of '"
+                                   + preset.menuName.toStdString() + "' share one orientation group",
+                                 !orientationA.empty()
+                                   && orientationA == GroupOf(*m_Editor, idB, Dimension::Orientation));
+        }
+      }
+    }
+  }
+
   // --- The initial relative state ------------------------------------------
 
   mitk::BaseRenderer* Renderer(std::size_t index) const
@@ -576,6 +634,26 @@ public:
     for (std::size_t i = 1; i < 9; ++i)
     {
       CPPUNIT_ASSERT_EQUAL_MESSAGE("Window " + std::to_string(i) + " shows the slice after its predecessor's",
+                                   this->ShownSlice(i - 1) + 1, this->ShownSlice(i));
+    }
+  }
+
+  void Lightbox_TurnsAsOneSheet()
+  {
+    ApplyPreset(*m_LayoutEditor, *m_Editor, QStringLiteral("Lightbox 3x3"));
+
+    m_Editor->SetViewDirection(QStringLiteral("mxn__widget4"), ViewDirection::Sagittal);
+    Pump();
+
+    for (std::size_t i = 0; i < 9; ++i)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Window " + std::to_string(i) + " turned with the sheet",
+                             ViewDirection::Sagittal
+                               == m_Editor->GetViewDirection(QStringLiteral("mxn__widget") + QString::number(i)));
+    }
+    for (std::size_t i = 1; i < 9; ++i)
+    {
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Window " + std::to_string(i) + " still shows the slice after its predecessor's",
                                    this->ShownSlice(i - 1) + 1, this->ShownSlice(i));
     }
   }

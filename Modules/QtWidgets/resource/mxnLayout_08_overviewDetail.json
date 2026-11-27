@@ -22,6 +22,7 @@
           "slice": "global",
           "zoom": "main",
           "pan": "main",
+          "orientation": "main",
           "windowing": "main",
           "lut": "main"
         },
@@ -42,6 +43,7 @@
             "offset": 4.0
           },
           "pan": "main",
+          "orientation": "main",
           "windowing": "main",
           "lut": "main"
         },

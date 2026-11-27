@@ -40,6 +40,7 @@
               "slice": "global",
               "zoom": "ax",
               "pan": "ax",
+              "orientation": "ax",
               "windowing": "main",
               "lut": "main"
             }
@@ -56,6 +57,7 @@
               "slice": "global",
               "zoom": "sag",
               "pan": "sag",
+              "orientation": "sag",
               "windowing": "main",
               "lut": "main"
             }
@@ -72,6 +74,7 @@
               "slice": "global",
               "zoom": "cor",
               "pan": "cor",
+              "orientation": "cor",
               "windowing": "main",
               "lut": "main"
             }
@@ -94,6 +97,7 @@
               "slice": "global",
               "zoom": "ax",
               "pan": "ax",
+              "orientation": "ax",
               "windowing": "lookB",
               "lut": "lookB"
             }
@@ -110,6 +114,7 @@
               "slice": "global",
               "zoom": "sag",
               "pan": "sag",
+              "orientation": "sag",
               "windowing": "lookB",
               "lut": "lookB"
             }
@@ -126,6 +131,7 @@
               "slice": "global",
               "zoom": "cor",
               "pan": "cor",
+              "orientation": "cor",
               "windowing": "lookB",
               "lut": "lookB"
             }

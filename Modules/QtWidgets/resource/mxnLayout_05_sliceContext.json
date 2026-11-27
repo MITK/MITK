@@ -32,6 +32,7 @@
               },
               "zoom": "ctx",
               "pan": "ctx",
+              "orientation": "ctx",
               "windowing": "main",
               "lut": "main"
             },
@@ -49,6 +50,7 @@
               "slice": "global",
               "zoom": "ctx",
               "pan": "ctx",
+              "orientation": "ctx",
               "windowing": "main",
               "lut": "main"
             },
@@ -69,6 +71,7 @@
               },
               "zoom": "ctx",
               "pan": "ctx",
+              "orientation": "ctx",
               "windowing": "main",
               "lut": "main"
             },

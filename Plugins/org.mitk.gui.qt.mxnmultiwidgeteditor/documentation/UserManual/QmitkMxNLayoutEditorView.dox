@@ -89,8 +89,8 @@
 	\imageMacroEx{QmitkMxN_Preset_FocusContext.png, "The Focus + context preset", 16, 720px}
 
 	<b>Same data, two looks.</b> Two rows of axial, sagittal and coronal windows. All six
-	share the slice position and the crosshair, each column shares zoom and pan, and each row has a
-	level/window and colormap of its own ("Look A" and "Look B"). For the lung and the
+	share the slice position and the crosshair, each column shares zoom, pan and view direction, and
+	each row has a level/window and colormap of its own ("Look A" and "Look B"). For the lung and the
 	soft-tissue window of one CT side by side, or a parametric map in gray and in color.
 	Curating the data selection of the "Look B" group shows a second dataset below the
 	first.
@@ -98,16 +98,16 @@
 	\imageMacroEx{QmitkMxN_Preset_TwoLooks.png, "The Same data\, two looks preset", 16, 720px}
 
 	<b>Lightbox 3x3.</b> Nine axial windows that share the slice position, the crosshair,
-	zoom, pan, level/window and colormap and show nine consecutive slices: their slice offsets run
-	from -4 to +4 in reading order, so scrolling any of them moves the whole sheet, while a
-	click sets the crosshair and leaves the sheet where it is. "Ramp" in the <b>Advanced</b>
-	matrix sets larger steps. The
-	film sheet, for figures, quality control and teaching.
+	zoom, pan, view direction, level/window and colormap and show nine consecutive slices: their
+	slice offsets run from -4 to +4 in reading order, so scrolling any of them moves the whole
+	sheet, while a click sets the crosshair and leaves the sheet where it is. Turning any of them
+	to another plane turns the whole sheet. "Ramp" in the <b>Advanced</b> matrix sets larger
+	steps. The film sheet, for figures, quality control and teaching.
 
 	\imageMacroEx{QmitkMxN_Preset_Lightbox.png, "The Lightbox 3x3 preset", 16, 720px}
 
 	<b>Slice context.</b> The working slice with the previous and the next slice beside
-	it, all axial and sharing zoom and pan, above a sagittal and a coronal context window,
+	it, all axial and sharing zoom, pan and view direction, above a sagittal and a coronal context window,
 	all five on one slice position and crosshair. For manual segmentation and delineation: whether a structure
 	continues, splits or ends shows in the neighboring slices. A click in a context window
 	puts the working slice where the crosshair is, and the previous and next slices follow.
@@ -128,7 +128,7 @@
 	\imageMacroEx{QmitkMxN_Preset_3DThreeSides.png, "The 3D from three sides preset", 16, 720px}
 
 	<b>Overview + detail.</b> A narrow overview beside a wide detail window on the same
-	slice, crosshair and pan, with the detail zoomed four times as far: a live minimap for
+	slice, crosshair, pan and view direction, with the detail zoomed four times as far: a live minimap for
 	work on small structures.
 
 	\imageMacroEx{QmitkMxN_Preset_OverviewDetail.png, "The Overview + detail preset", 16, 720px}

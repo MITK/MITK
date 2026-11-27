@@ -21,23 +21,22 @@ found in the LICENSE file.
 #include <mitkCoreServices.h>
 #include <mitkIPreferences.h>
 #include <mitkIPreferencesService.h>
-#include <mitkPixelTypeMultiplex.h>
-#include <mitkImagePixelReadAccessor.h>
+#include <mitkImagePixelComponents.h>
 #include <mitkLabelSetImage.h>
 #include <mitkLookupTableProperty.h>
 #include <mitkRenderingModeProperty.h>
 #include <mitkTransferFunctionProperty.h>
 
-#include <itkRGBAPixel.h>
-#include <itkRGBPixel.h>
-
 #include <vtkLookupTable.h>
 #include <vtkSmartPointer.h>
 
 #include <QClipboard>
+#include <QFontMetrics>
 #include <QPainter>
+#include <QScreen>
 #include <QScrollBar>
 #include <QTimer>
+#include <QToolTip>
 #include <QTreeWidgetItem>
 
 #include <ui_QmitkPixelValueView.h>
@@ -113,7 +112,10 @@ namespace
 
   QString FormatValue(mitk::ScalarType value, bool isInteger)
   {
-    if (isInteger)
+    // Up to 2^53, every integer is a double. Beyond, a 64-bit integer is approximate, and is shown as such.
+    constexpr double exactIntegerLimit = 9007199254740992.0;
+
+    if (isInteger && std::fabs(value) <= exactIntegerLimit)
       return QString::number(static_cast<qlonglong>(value));
 
     std::ostringstream stream;
@@ -235,9 +237,10 @@ namespace
     return QIcon(pixmap);
   }
 
-  void AddRow(QTreeWidget* treeWidget, const mitk::DataNode* node, const QString& name, const QString& value, std::optional<QColor> color)
+  void AddRow(QTreeWidget* treeWidget, const mitk::DataNode* node, const QString& name, const QString& value, std::optional<QColor> color, const QString& valueToolTip = QString())
   {
     auto* item = new QTreeWidgetItem(treeWidget, { QString(), name, value });
+    item->setToolTip(2, valueToolTip);
 
     if (!color.has_value())
       return;
@@ -250,64 +253,8 @@ namespace
     item->setIcon(0, CreateSwatchIcon(color.value()));
   }
 
-  mitk::ScalarType ReadPixelComponent(const mitk::Image* image, const mitk::ImageDataItem* volume, const itk::Index<3>& index, int component)
-  {
-    mitk::ScalarType value = 0.0;
-
-    mitkPixelTypeMultiplex5(
-      mitk::FastSinglePixelAccess,
-      image->GetChannelDescriptor().GetPixelType(),
-      mitk::Image::ConstPointer(image),
-      volume,
-      index,
-      value,
-      component);
-
-    return value;
-  }
-
-  struct CompositePixel
-  {
-    QString text;
-    std::optional<QColor> color;
-  };
-
-  /** Reads an RGB(A) pixel of one time step, e.g. "(255, 128, 0)". Only 8-bit components are supported. */
-  CompositePixel ReadCompositePixel(const mitk::Image* image, const mitk::ImageDataItem* volume, const itk::Index<3>& index)
-  {
-    const auto pixelType = image->GetChannelDescriptor().GetPixelType();
-
-    // Composite pixels cannot be read component-wise like vector pixels; MITK supports them with 8 bits only.
-    if (itk::IOComponentEnum::UCHAR != pixelType.GetComponentType())
-      return { QStringLiteral("Unsupported RGB type"), std::nullopt };
-
-    const bool hasAlpha = itk::IOPixelEnum::RGBA == pixelType.GetPixelType();
-    QColor color;
-
-    if (hasAlpha)
-    {
-      mitk::ImagePixelReadAccessor<itk::RGBAPixel<unsigned char>, 3> accessor(image, volume, mitk::ImageAccessorBase::IgnoreLock);
-      const auto& pixel = accessor.GetPixelByIndex(index);
-      color.setRgb(pixel.GetRed(), pixel.GetGreen(), pixel.GetBlue(), pixel.GetAlpha());
-    }
-    else
-    {
-      mitk::ImagePixelReadAccessor<itk::RGBPixel<unsigned char>, 3> accessor(image, volume, mitk::ImageAccessorBase::IgnoreLock);
-      const auto& pixel = accessor.GetPixelByIndex(index);
-      color.setRgb(pixel.GetRed(), pixel.GetGreen(), pixel.GetBlue());
-    }
-
-    QStringList components = { QString::number(color.red()), QString::number(color.green()), QString::number(color.blue()) };
-
-    if (hasAlpha)
-      components << QString::number(color.alpha());
-
-    return { QStringLiteral("(%1)").arg(components.join(", ")), color };
-  }
-
   /** Like mitk::ImageVtkMapper2D, honors "Image.Displayed Component" only for images with more than one component.
    *  \return The displayed component, or nothing if the image has a single component or the property is not set.
-   *          Callers then read component 0.
    *  \throw mitk::Exception if the property names a component the image does not have.
    */
   std::optional<int> GetDisplayedComponent(const mitk::DataNode* node, const mitk::Image* image)
@@ -322,6 +269,88 @@ namespace
       mitkThrow() << "Displayed component " << component << " is out of range [0, " << numberOfComponents - 1 << "].";
 
     return component;
+  }
+
+  /** A pixel of an image as the view shows it. */
+  struct PixelDescription
+  {
+    /** The value of a pixel with one component. Otherwise all components, e.g. "(255, 128, 0)", led by the displayed one
+     *  if the image is rendered by a single component, e.g. "812 (component 5) of (640, 655, ...)".
+     */
+    QString text;
+
+    bool hasSeveralComponents = false;
+
+    /** The value that the image is rendered by, if that is a single one. */
+    std::optional<mitk::ScalarType> renderedValue;
+
+    /** The color of an RGB(A) pixel with 8-bit components. */
+    std::optional<QColor> color;
+  };
+
+  /** \throw mitk::Exception if the pixel cannot be read or the displayed component is none of the image. */
+  PixelDescription DescribePixel(const mitk::DataNode* node, const mitk::Image* image, const itk::Index<3>& index, mitk::TimeStepType timeStep)
+  {
+    const auto pixelType = image->GetPixelType();
+    const bool isInteger = IsInteger(pixelType);
+    const auto components = mitk::ReadPixelComponents(image, index, timeStep);
+
+    if (1 == components.size())
+      return { FormatValue(components.front(), isInteger), false, components.front(), std::nullopt };
+
+    QStringList values;
+
+    for (const auto component : components)
+      values << FormatValue(component, isInteger);
+
+    const auto allValues = QStringLiteral("(%1)").arg(values.join(QStringLiteral(", ")));
+
+    // The displayed component leads, because the field, the list and the tooltips cut off long texts at their end.
+    if (const auto displayedComponent = GetDisplayedComponent(node, image); displayedComponent.has_value())
+    {
+      const auto text = QStringLiteral("%1 (component %2) of %3").arg(values[*displayedComponent], QString::number(*displayedComponent), allValues);
+      return { text, true, components[*displayedComponent], std::nullopt };
+    }
+
+    PixelDescription pixel = { allValues, true, std::nullopt, std::nullopt };
+
+    const bool isRGB = itk::IOPixelEnum::RGB == pixelType.GetPixelType() && 3 == components.size();
+    const bool isRGBA = itk::IOPixelEnum::RGBA == pixelType.GetPixelType() && 4 == components.size();
+
+    // The values of other component types have no common range that would make them a color.
+    if ((isRGB || isRGBA) && itk::IOComponentEnum::UCHAR == pixelType.GetComponentType())
+    {
+      pixel.color = QColor(
+        static_cast<int>(components[0]),
+        static_cast<int>(components[1]),
+        static_cast<int>(components[2]),
+        isRGBA ? static_cast<int>(components[3]) : 255);
+    }
+
+    return pixel;
+  }
+
+  /** The text of a pixel with several components for a tooltip, cut off so that the tooltip fits on the screen of the
+   *  widget, however many components there are. Nothing for a single value, which the widget shows completely.
+   */
+  QString GetToolTip(const PixelDescription& pixel, const QWidget* widget)
+  {
+    if (!pixel.hasSeveralComponents)
+      return QString();
+
+    // Room for the frame of the tooltip and some distance to the edges of the screen.
+    constexpr int margin = 64;
+
+    const auto width = widget->screen()->availableGeometry().width() - margin;
+    return QFontMetrics(QToolTip::font()).elidedText(pixel.text, Qt::ElideRight, std::max(0, width));
+  }
+
+  /** Shows a text from its start; after QLineEdit::setText(), the field shows the end of a text that is too long for it. */
+  void ShowText(QLineEdit* lineEdit, const QString& text, const QString& toolTip = QString())
+  {
+    lineEdit->setText(text);
+    lineEdit->setCursorPosition(0);
+    lineEdit->setToolTip(toolTip);
   }
 }
 
@@ -469,38 +498,15 @@ void QmitkPixelValueView::Update()
       return;
     }
 
-    auto pixelType = image->GetChannelDescriptor().GetPixelType().GetPixelType();
-
     try
     {
-      if (pixelType == itk::IOPixelEnum::RGB || pixelType == itk::IOPixelEnum::RGBA)
-      {
-        m_Ui->pixelValueLineEdit->setText(ReadCompositePixel(image, image->GetVolumeData(timeStep), index).text);
-      }
-      else if (pixelType == itk::IOPixelEnum::DIFFUSIONTENSOR3D || pixelType == itk::IOPixelEnum::SYMMETRICSECONDRANKTENSOR)
-      {
-        m_Ui->pixelValueLineEdit->setText(QStringLiteral("See ODF Details view."));
-      }
-      else
-      {
-        mitk::ScalarType pixelValue = 0.0;
-
-        mitkPixelTypeMultiplex5(
-          mitk::FastSinglePixelAccess,
-          image->GetChannelDescriptor().GetPixelType(),
-          image,
-          image->GetVolumeData(timeStep),
-          index,
-          pixelValue,
-          GetDisplayedComponent(imageNode, image).value_or(0));
-
-        m_Ui->pixelValueLineEdit->setText(FormatValue(pixelValue, IsInteger(image->GetChannelDescriptor().GetPixelType())));
-      }
+      const auto pixel = DescribePixel(imageNode, image, index, timeStep);
+      ShowText(m_Ui->pixelValueLineEdit, pixel.text, GetToolTip(pixel, m_Ui->pixelValueLineEdit));
     }
     catch (const std::exception& e)
     {
       this->ReportReadError(imageNode, e);
-      m_Ui->pixelValueLineEdit->setText(QStringLiteral("Error"));
+      ShowText(m_Ui->pixelValueLineEdit, QStringLiteral("Error"));
     }
 
     this->UpdateCoords(image, index, position);
@@ -588,43 +594,15 @@ void QmitkPixelValueView::AddImageRow(const mitk::DataNode* node, const mitk::Po
   if (!geometry->IsIndexInside(index))
     return;
 
-  const auto volume = image->GetVolumeData(static_cast<int>(timeStep));
-
-  if (volume.IsNull())
-    return;
-
   const auto name = QString::fromStdString(node->GetName());
-  const auto pixelType = image->GetChannelDescriptor().GetPixelType();
-  const bool isInteger = IsInteger(pixelType);
-
-  switch (pixelType.GetPixelType())
-  {
-    case itk::IOPixelEnum::RGB:
-    case itk::IOPixelEnum::RGBA:
-    {
-      const auto [text, color] = ReadCompositePixel(image, volume, index);
-      AddRow(m_Ui->allValuesTreeWidget, node, name, text, color);
-      return;
-    }
-
-    case itk::IOPixelEnum::DIFFUSIONTENSOR3D:
-    case itk::IOPixelEnum::SYMMETRICSECONDRANKTENSOR:
-      AddRow(m_Ui->allValuesTreeWidget, node, name, QStringLiteral("See ODF Details view."), std::nullopt);
-      return;
-
-    default:
-      break;
-  }
-
-  const auto displayedComponent = GetDisplayedComponent(node, image);
-  const auto value = ReadPixelComponent(image, volume, index, displayedComponent.value_or(0));
+  const auto pixel = DescribePixel(node, image, index, timeStep);
 
   bool isBinary = false;
   node->GetBoolProperty("binary", isBinary);
 
-  if (isBinary)
+  if (isBinary && pixel.renderedValue.has_value())
   {
-    if (0 == value)
+    if (0 == pixel.renderedValue.value())
       return;
 
     bool isSelected = false;
@@ -644,16 +622,16 @@ void QmitkPixelValueView::AddImageRow(const mitk::DataNode* node, const mitk::Po
 
     const auto color = QColor::fromRgbF(nodeColor[0], nodeColor[1], nodeColor[2]);
 
-    AddRow(m_Ui->allValuesTreeWidget, node, name, FormatValue(value, isInteger), color);
+    AddRow(m_Ui->allValuesTreeWidget, node, name, pixel.text, color);
     return;
   }
 
-  auto text = FormatValue(value, isInteger);
+  // Like the renderer: by the lookup table or transfer function where a single value is shown, directly otherwise.
+  const auto color = pixel.renderedValue.has_value()
+    ? GetDisplayedColor(node, pixel.renderedValue.value())
+    : pixel.color;
 
-  if (displayedComponent.has_value())
-    text += QStringLiteral(" (component %1)").arg(displayedComponent.value());
-
-  AddRow(m_Ui->allValuesTreeWidget, node, name, text, GetDisplayedColor(node, value));
+  AddRow(m_Ui->allValuesTreeWidget, node, name, pixel.text, color, GetToolTip(pixel, m_Ui->allValuesTreeWidget));
 }
 
 void QmitkPixelValueView::AddSegmentationRows(const mitk::DataNode* node, const mitk::Point3D& position, mitk::TimePointType timePoint)
@@ -765,7 +743,7 @@ void QmitkPixelValueView::ShowTimeStep(bool show)
 void QmitkPixelValueView::Clear()
 {
   m_Ui->imageNameLineEdit->clear();
-  m_Ui->pixelValueLineEdit->clear();
+  ShowText(m_Ui->pixelValueLineEdit, QString());
 
   this->ClearCoords();
 }

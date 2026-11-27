@@ -348,8 +348,8 @@ namespace mitk
 
       if (!(gridPoints <= RegVisMaxGridPoints))
       {
-        violations.push_back({ RegVisSetting::FieldOfViewSpacing,
-          "Gives more than 1000000 grid points; a coarser spacing or a smaller size is needed." });
+        violations.push_back({ RegVisSetting::FieldOfViewSpacing, "Gives more than " + std::to_string(RegVisMaxGridPoints) +
+          " grid points; a coarser spacing or a smaller size is needed." });
       }
     }
 

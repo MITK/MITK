@@ -191,7 +191,7 @@ RegVisSettings MITKMATCHPOINTREGISTRATION_EXPORT GetRegVisSettings(const mitk::D
  * \brief The most grid points the registration mappers draw; they map every point through the
  *        registration.
  */
-constexpr double RegVisMaxGridPoints = 1'000'000;
+constexpr int RegVisMaxGridPoints = 1'000'000;
 
 /**
  * \brief The settings the mappers cannot draw, empty if they can draw all.

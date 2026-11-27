@@ -30,6 +30,8 @@ found in the LICENSE file.
 #include <mitkRegVisHelper.h>
 #include <mitkRegVisPropertyTags.h>
 
+#include <iomanip>
+
 mitk::MITKRegistrationWrapperMapperBase::MITKRegistrationWrapperMapperBase()
 {
 
@@ -127,8 +129,8 @@ void mitk::MITKRegistrationWrapperMapperBase::GenerateDataForRenderer( mitk::Bas
               {
                 MITK_WARN << "The registration \"" << node->GetName() << "\" is not drawn in " << renderer->GetName()
                   << ". A grid is drawn with at most " << mitk::RegVisMaxGridPoints << " points and a grid frequency of "
-                  << "at least 1; this one would have " << gridPoints << " points at grid frequency " << storedFrequency
-                  << ". A coarser field of view spacing gives fewer points.";
+                  << "at least 1; this one would have " << std::setprecision(15) << gridPoints << " points at grid frequency "
+                  << storedFrequency << ". A coarser field of view spacing gives fewer points.";
                 localStorage->m_GridNotDrawn = true;
               }
               localStorage->m_DeformedGridData = vtkSmartPointer<vtkPolyData>::New();

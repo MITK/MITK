@@ -30,8 +30,7 @@ namespace mitk
   /** \brief Property key storing the UID of the algorithm that was used to determine a registration. */
   const char* const Prop_RegAlgUsed = "matchpoint.Registration.Algorithm.UID";
   /** \brief Prefix of the property keys storing the parameter values of the run that determined a
-   * registration: "<prefix>.<parameter name>". Persisted in .mapr files with their property type;
-   * names with characters other than letters, digits, '-' and ' ' are not persisted. */
+   * registration: "<prefix>.<parameter name>". Persisted in .mapr files with their property type. */
   const char* const Prop_RegAlgParameters = "matchpoint.Registration.Algorithm.Parameter";
   /** \brief Property key storing the UID(s) of the data object(s) used as target for determining the registration.
    *

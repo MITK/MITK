@@ -270,8 +270,12 @@ namespace mitk
      */
     struct GetNodeDataResult
     {
-      bool nodeFound;         ///< Whether the node with the given UID exists
-      BaseData::Pointer data; ///< Clone of the data, or nullptr if node has no data
+      /** \brief Whether the node with the given UID exists. */
+      bool nodeFound;
+      /** \brief Clone of the data; nullptr if the node has no data or its data cannot be cloned. */
+      BaseData::Pointer data;
+      /** \brief Class name of the node's data (GetNameOfClass()); empty if the node has no data. */
+      std::string dataType;
     };
 
     /**
@@ -288,7 +292,9 @@ namespace mitk
      * \param uid The node UID.
      * \return GetNodeDataResult with nodeFound status and cloned data.
      *         - nodeFound=false: Node does not exist
-     *         - nodeFound=true, data=nullptr: Node exists but has no data
+     *         - nodeFound=true, data=nullptr, dataType empty: Node exists but has no data
+     *         - nodeFound=true, data=nullptr, dataType set: Node has data that cannot be cloned
+     *           (its class gives no copy, like registrations)
      *         - nodeFound=true, data!=nullptr: Node exists and data is cloned
      */
     GetNodeDataResult GetNodeData(const std::string& uid) const;

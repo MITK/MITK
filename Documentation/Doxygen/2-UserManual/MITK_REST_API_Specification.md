@@ -1021,6 +1021,8 @@ DELETE /api/v1/datastorage/nodes/node-001?recursive=true
 
 Retrieve the actual data (image, mesh, etc.) of a node.
 
+Data that this route cannot write answers `415 UNSUPPORTED_FORMAT` with the data type in the message: data types without a serializer, and data types that cannot be copied, since the route writes a copy of the data. Registrations are such data; save them in the Workbench (Data Manager, *Save...*).
+
 **Headers:**
 
 | Header | Values | Description |

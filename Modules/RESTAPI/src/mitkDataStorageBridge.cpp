@@ -20,6 +20,7 @@ found in the LICENSE file.
 #include <mitkNodePredicateDataType.h>
 #include <mitkNodePredicateFunction.h>
 #include <mitkLog.h>
+#include <mitkRestHelpers.h>
 #include <mitkRestRoute.h>
 
 #include <algorithm>
@@ -436,12 +437,6 @@ namespace
     return reason;
   }
 
-  std::string ReasonOf(const std::exception& e)
-  {
-    const auto* itkException = dynamic_cast<const itk::ExceptionObject*>(&e);
-    return itkException != nullptr ? itkException->GetDescription() : e.what();
-  }
-
   /**
    * @brief Convert a request value to the property it sets.
    *
@@ -462,7 +457,7 @@ namespace
     }
     catch (const std::exception& e)
     {
-      reason = ReasonOf(e);
+      reason = mitk::GetRestErrorReason(e);
       return nullptr;
     }
   }
@@ -1278,7 +1273,7 @@ namespace mitk
       }
       catch (const std::exception& e)
       {
-        return PropertyOperationResult{OperationStatus::InvalidInput, ReasonOf(e)};
+        return PropertyOperationResult{OperationStatus::InvalidInput, GetRestErrorReason(e)};
       }
 
       // Mark node as modified via REST API
@@ -1462,7 +1457,7 @@ namespace mitk
         }
         catch (const std::exception& e)
         {
-          return ReplacePropertiesResult{OperationStatus::InvalidInput, {}, "\"" + key + "\": " + ReasonOf(e)};
+          return ReplacePropertiesResult{OperationStatus::InvalidInput, {}, "\"" + key + "\": " + GetRestErrorReason(e)};
         }
 
         replaced.push_back(key);

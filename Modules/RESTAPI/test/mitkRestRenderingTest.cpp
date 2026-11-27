@@ -33,6 +33,8 @@ found in the LICENSE file.
 #include <array>
 #include <cmath>
 #include <functional>
+#include <limits>
+#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
@@ -203,6 +205,9 @@ class mitkRestRenderingTestSuite : public mitk::TestFixture
   MITK_TEST(Focus3DMovesTheCameraAlongItsDirection);
   MITK_TEST(Focus3DKeepsTheDistanceForDataWithoutExtent);
   MITK_TEST(ImageValuesAreReadInsideTheImageOnly);
+  MITK_TEST(PixelsAreReadWithAllTheirComponents);
+  MITK_TEST(ValuesAreWrittenWithTheDigitsOfTheirComponentType);
+  MITK_TEST(DisplayedComponentIsThatOfTheRenderer);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -648,33 +653,126 @@ public:
       return world;
     };
 
+    const auto valueAt = [](const mitk::Image* scalarImage, const mitk::Point3D& point, mitk::TimePointType timePoint) {
+      const auto values = mitk::GetRestImageValues(scalarImage, point, timePoint).value();
+      CPPUNIT_ASSERT_EQUAL(std::size_t(1), values.size());
+      return values.front();
+    };
+
     // The value of voxel (x, y, z) is x + 4 y + 16 z.
-    CPPUNIT_ASSERT_EQUAL(0.0, mitk::GetRestImageValue(image, centerOf(0, 0, 0), 0.0).value());
-    CPPUNIT_ASSERT_EQUAL(1.0 + 8.0 + 48.0, mitk::GetRestImageValue(image, centerOf(1, 2, 3), 0.0).value());
-    CPPUNIT_ASSERT_EQUAL(63.0, mitk::GetRestImageValue(image, centerOf(3, 3, 3), 0.0).value());
+    CPPUNIT_ASSERT_EQUAL(0.0, valueAt(image, centerOf(0, 0, 0), 0.0));
+    CPPUNIT_ASSERT_EQUAL(1.0 + 8.0 + 48.0, valueAt(image, centerOf(1, 2, 3), 0.0));
+    CPPUNIT_ASSERT_EQUAL(63.0, valueAt(image, centerOf(3, 3, 3), 0.0));
 
     // The voxels reach half a voxel beyond their centers; beyond that is outside.
-    CPPUNIT_ASSERT_EQUAL(63.0, mitk::GetRestImageValue(image, centerOf(3.4, 3.4, 3.4), 0.0).value());
-    CPPUNIT_ASSERT_EQUAL(0.0, mitk::GetRestImageValue(image, centerOf(-0.4, -0.4, -0.4), 0.0).value());
+    CPPUNIT_ASSERT_EQUAL(63.0, valueAt(image, centerOf(3.4, 3.4, 3.4), 0.0));
+    CPPUNIT_ASSERT_EQUAL(0.0, valueAt(image, centerOf(-0.4, -0.4, -0.4), 0.0));
 
     for (const auto& [x, y, z] : std::vector<std::array<double, 3>>{ { 3.6, 0, 0 }, { 0, 3.6, 0 }, { 0, 0, 3.6 }, { -0.6, 0, 0 }, { 0, -0.6, 0 }, { 0, 0, -0.6 } })
-      CPPUNIT_ASSERT(!mitk::GetRestImageValue(image, centerOf(x, y, z), 0.0).has_value());
+      CPPUNIT_ASSERT(!mitk::GetRestImageValues(image, centerOf(x, y, z), 0.0).has_value());
 
     // Images of the time steps hold 7, 9, 11 and 13; 100 ms long steps from 0 ms on.
     const auto series = MakeImage(4);
     const auto inside = series->GetGeometry()->GetCenter();
 
-    CPPUNIT_ASSERT_EQUAL(7.0, mitk::GetRestImageValue(series, inside, 0.0).value());
-    CPPUNIT_ASSERT_EQUAL(9.0, mitk::GetRestImageValue(series, inside, 150.0).value());
-    CPPUNIT_ASSERT_EQUAL(13.0, mitk::GetRestImageValue(series, inside, 399.0).value());
-    CPPUNIT_ASSERT(!mitk::GetRestImageValue(series, inside, 400.0).has_value());
-    CPPUNIT_ASSERT(!mitk::GetRestImageValue(series, inside, -1.0).has_value());
+    CPPUNIT_ASSERT_EQUAL(7.0, valueAt(series, inside, 0.0));
+    CPPUNIT_ASSERT_EQUAL(9.0, valueAt(series, inside, 150.0));
+    CPPUNIT_ASSERT_EQUAL(13.0, valueAt(series, inside, 399.0));
+    CPPUNIT_ASSERT(!mitk::GetRestImageValues(series, inside, 400.0).has_value());
+    CPPUNIT_ASSERT(!mitk::GetRestImageValues(series, inside, -1.0).has_value());
 
-    // An image of two dimensions has no value at a point in space.
+    // An image of two dimensions is a single slice in space; its pixel (x, y) holds x + 4 y.
     unsigned int dimensions[] = { 4, 4 };
+    std::vector<unsigned char> pixels(16);
+    std::iota(pixels.begin(), pixels.end(), static_cast<unsigned char>(0));
+
     auto flat = mitk::Image::New();
     flat->Initialize(mitk::MakeScalarPixelType<unsigned char>(), 2, dimensions);
-    CPPUNIT_ASSERT(!mitk::GetRestImageValue(flat, MakePoint(1.0, 1.0, 0.0), 0.0).has_value());
+    flat->SetVolume(pixels.data());
+
+    CPPUNIT_ASSERT_EQUAL(1.0 + 8.0, valueAt(flat, MakePoint(1.0, 2.0, 0.0), 0.0));
+    CPPUNIT_ASSERT(!mitk::GetRestImageValues(flat, MakePoint(1.0, 2.0, 1.0), 0.0).has_value());
+  }
+
+  void PixelsAreReadWithAllTheirComponents()
+  {
+    using RGBImageType = itk::Image<itk::RGBPixel<unsigned char>, 3>;
+
+    // The voxel (x, y, z) holds its red, green and blue component in the bytes from 3 (x + 2 y + 4 z) on.
+    unsigned int dimensions[] = { 2, 2, 2 };
+    std::vector<unsigned char> bytes(3 * 8);
+    std::iota(bytes.begin(), bytes.end(), static_cast<unsigned char>(0));
+
+    auto image = mitk::Image::New();
+    image->Initialize(mitk::MakePixelType<RGBImageType>(), 3, dimensions);
+    image->SetVolume(bytes.data());
+
+    const auto values = mitk::GetRestImageValues(image, MakePoint(1.0, 0.0, 1.0), 0.0);
+
+    CPPUNIT_ASSERT(values.has_value());
+    CPPUNIT_ASSERT((std::vector<double>{ 15.0, 16.0, 17.0 }) == *values);
+  }
+
+  void ValuesAreWrittenWithTheDigitsOfTheirComponentType()
+  {
+    using Component = itk::IOComponentEnum;
+
+    CPPUNIT_ASSERT_EQUAL(std::string("[255,0,-7]"), mitk::ToRestJson({ 255.0, 0.0, -7.0 }, Component::SHORT).dump());
+
+    // As doubles, these floats are 0.10000000149011612 and 1.2345677614212036.
+    const std::vector<double> floats = { static_cast<double>(0.1f), 1.5, static_cast<double>(1.2345678f) };
+
+    CPPUNIT_ASSERT_EQUAL(std::string("[0.1,1.5,1.2345678]"), mitk::ToRestJson(floats, Component::FLOAT).dump());
+    CPPUNIT_ASSERT_EQUAL(std::string("[0.10000000149011612]"), mitk::ToRestJson({ floats[0] }, Component::DOUBLE).dump());
+    CPPUNIT_ASSERT_EQUAL(std::string("[0.1]"), mitk::ToRestJson({ 0.1 }, Component::DOUBLE).dump());
+
+    // The floats come back from what was written.
+    for (const auto value : { 0.1f, 1.2345678f, 16777216.0f, 3.0e-39f, std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest() })
+    {
+      const auto json = mitk::ToRestJson({ static_cast<double>(value) }, Component::FLOAT);
+      CPPUNIT_ASSERT_EQUAL(value, static_cast<float>(nlohmann::json::parse(json.dump())[0].get<double>()));
+    }
+
+    const auto infinity = std::numeric_limits<double>::infinity();
+    const auto notANumber = std::numeric_limits<double>::quiet_NaN();
+
+    for (const auto componentType : { Component::FLOAT, Component::DOUBLE })
+      CPPUNIT_ASSERT_EQUAL(std::string(R"(["NaN","Infinity","-Infinity",1.0])"), mitk::ToRestJson({ notANumber, infinity, -infinity, 1.0 }, componentType).dump());
+
+    // 2^53 is the last integer whose neighbors are doubles, too; 2^64 stands for the largest 64-bit integer.
+    const auto large = mitk::ToRestJson({ 9007199254740992.0, -9007199254740992.0, 18446744073709551616.0 }, Component::ULONGLONG);
+
+    CPPUNIT_ASSERT(large[0].is_number_integer() && large[1].is_number_integer());
+    CPPUNIT_ASSERT_EQUAL(std::string("9007199254740992"), large[0].dump());
+    CPPUNIT_ASSERT(large[2].is_number_float());
+    CPPUNIT_ASSERT_EQUAL(18446744073709551616.0, large[2].get<double>());
+
+    CPPUNIT_ASSERT_THROW(mitk::ToRestJson({ 0.5 }, Component::UNKNOWNCOMPONENTTYPE), mitk::Exception);
+  }
+
+  void DisplayedComponentIsThatOfTheRenderer()
+  {
+    auto node = mitk::DataNode::New();
+
+    CPPUNIT_ASSERT(!mitk::GetRestDisplayedComponent(node, nullptr, 3).has_value());
+
+    node->SetIntProperty("Image.Displayed Component", 2);
+
+    CPPUNIT_ASSERT_EQUAL(2, mitk::GetRestDisplayedComponent(node, nullptr, 3).value());
+
+    // An image with a single component has none to choose from, and one with two components has no third.
+    CPPUNIT_ASSERT(!mitk::GetRestDisplayedComponent(node, nullptr, 1).has_value());
+    CPPUNIT_ASSERT(!mitk::GetRestDisplayedComponent(node, nullptr, 2).has_value());
+
+    node->SetIntProperty("Image.Displayed Component", -1);
+
+    CPPUNIT_ASSERT(!mitk::GetRestDisplayedComponent(node, nullptr, 3).has_value());
+
+    TestRenderer window(100, 100);
+    node->SetIntProperty("Image.Displayed Component", 1, window.Get());
+
+    CPPUNIT_ASSERT_EQUAL(1, mitk::GetRestDisplayedComponent(node, window.Get(), 3).value());
+    CPPUNIT_ASSERT(!mitk::GetRestDisplayedComponent(node, nullptr, 3).has_value());
   }
 };
 

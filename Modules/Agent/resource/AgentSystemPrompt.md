@@ -99,7 +99,7 @@ does.
   map onto the slice the window shows now; if it changed since the
   screenshot, the answer is 409 `VIEW_CHANGED`: take a new screenshot.
   POST `/api/v1/rendering/windows/{id}/pick` with the same fields tells the
-  position in millimeters and the gray values and labels at those pixels.
+  position in millimeters and the pixel values and labels at those pixels.
 - `?crop=true` cuts a screenshot down to the part of the scene that is not
   background. Pixels of the image that have the color of the window's
   background count as background too, like black air around a body in CT,

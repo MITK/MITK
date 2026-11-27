@@ -270,6 +270,8 @@ The API follows standard REST conventions with the following deliberate deviatio
 
 **DELETE returns 200 with body, not 204 No Content.** `DELETE /datastorage/nodes/{uid}` and `DELETE /datastorage/nodes/{uid}/properties/{name}` return **200** with a JSON body rather than the conventional 204. Rationale: the response body carries client-useful information (node deletes return `deleted_uid` and `deleted_children`; property deletes echo the resolved `meta.property_scope`) that lets the client confirm what was actually removed without an extra round-trip. Clients should not assume any DELETE in this API returns 204.
 
+**NaN and infinity in pixel values are strings, not null.** JSON has no numbers for NaN and infinity, so endpoints answer `null` for them, like the mean of an image that contains NaN. The pixel values of the plugin endpoint `POST /rendering/windows/{id}/pick` deviate: they are the strings `"NaN"`, `"Infinity"` and `"-Infinity"`. Rationale: a pick reads exactly what a voxel holds, and `null` would not tell NaN from positive or negative infinity. Python's `float()`, JavaScript's `Number()` and `mitk::LexicalCast` read every pixel value, number or string; nlohmann's `get<double>()` throws for the strings as it does for `null`, so check `is_number()` first.
+
 ---
 
 ## 6. Node Identification Strategy {#sec-6-node-identification-strategy}

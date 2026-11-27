@@ -256,7 +256,9 @@ namespace mitk
      *        task's id as the job's id.
      *
      * Clients then find the job below /api/v1/jobs under the number that
-     * /api/v1/workbench/tasks shows for the task.
+     * /api/v1/workbench/tasks shows for the task. The task ends with its
+     * work; the job can stay running a moment longer, while the result is
+     * stored, so only the job tells the outcome.
      *
      * \param description What the job does, like "Register 'MR' onto 'CT'".
      * \param taskId The id of the task, or 0 if there is none (no progress

@@ -3512,8 +3512,6 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
             registration->PrecomputeInverseMapping();
         }
 
-        task->Finish();
-
         // Describing the algorithm can scan the catalogue, which is no work for the GUI thread.
         auto algorithm = DescribeAlgorithm(*state->m_Catalog, algorithmUID);
 

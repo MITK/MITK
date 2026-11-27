@@ -1,7 +1,7 @@
 /**
 \page org_mitk_views_mxnlayouteditor The MxN Layout Editor
 
-\imageMacro{QmitkMxNMultiWidgetEditor.svg,"Icon of the MxN Layout Editor",16.00}
+\imageMacro{QmitkMxNLayoutEditorView.svg,"Icon of the MxN Layout Editor",16.00}
 
 \tableofcontents
 

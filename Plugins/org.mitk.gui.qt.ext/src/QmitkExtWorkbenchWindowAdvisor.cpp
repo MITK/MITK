@@ -820,7 +820,7 @@ void QmitkExtWorkbenchWindowAdvisor::PostWindowCreate()
   }
   if (this->GetWindowConfigurer()->GetWindow()->GetWorkbench()->GetEditorRegistry()->FindEditor("org.mitk.editors.mxnmultiwidget"))
   {
-    openMxNMultiWidgetEditorAction = new QmitkOpenMxNMultiWidgetEditorAction(QmitkIconTheme::GetIcon(basePath + "Editor.svg"), window);
+    openMxNMultiWidgetEditorAction = new QmitkOpenMxNMultiWidgetEditorAction(QmitkIconTheme::GetIcon(basePath + "MxNEditor.svg"), window);
   }
 
   if (imageNavigatorViewFound)

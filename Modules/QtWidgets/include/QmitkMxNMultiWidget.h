@@ -2030,13 +2030,19 @@ private:
 
   /**
   * \brief Relay a plane change of 'sourceId' to its `Orientation` group; the
-  *        affected cells show their groups' values in the new plane.
+  *        affected cells return to 'componentGeometry', the reference
+  *        geometry of the source's component from before the change, and
+  *        show their groups' values in the new plane.
   *
-  *   Members are set through the silent utility-widget path (no signal
-  *   re-emission); the depth guard additionally drops any change that
-  *   arrives while a relay is in flight, so propagation can never cycle.
+  *   A plane change re-initializes each turned cell from the data it shows;
+  *   the turned members of a component would otherwise converge to one of
+  *   them, narrowing the others to that cell's data. Members are set through
+  *   the silent utility-widget path (no signal re-emission); the depth guard
+  *   additionally drops any change that arrives while a relay is in flight,
+  *   so propagation can never cycle.
   */
-  void PropagateOrientation(const QString& sourceId, mitk::AnatomicalPlane viewDirection);
+  void PropagateOrientation(const QString& sourceId, mitk::AnatomicalPlane viewDirection,
+                            const mitk::TimeGeometry* componentGeometry);
 
   /**
   * \brief Whether the axis applies to the renderer's current render mode
@@ -2220,16 +2226,30 @@ private:
   std::vector<QString> ComputeGeometryComponent(const QString& windowId) const;
 
   /**
+  * \brief The reference geometry of the geometry-authority component of
+  *        'windowId': that of the component's pre-order first member other
+  *        than 'windowId'. Null for a cell alone in its component, and
+  *        without a realized geometry.
+  */
+  const mitk::TimeGeometry* ComponentReferenceGeometry(const QString& windowId) const;
+
+  /**
   * \brief Align every member of the geometry-authority component of
-  *        'windowId' to the reference geometry of the component's pre-order
-  *        first member other than 'windowId': the cell that changed adapts to
-  *        the rest. Members whose geometry already matches are left alone;
-  *        without a realized reference geometry nothing happens (deferred to
-  *        the next reinit). A re-initialized member keeps its groups' values
-  *        and the time step; only a member that had no geometry yet is
-  *        fitted. The caller shows the groups' values afterwards.
+  *        'windowId' to its ComponentReferenceGeometry(): the cell that
+  *        changed adapts to the rest.
   */
   void EnforceComponentGeometry(const QString& windowId);
+
+  /**
+  * \brief Align every member of the geometry-authority component of
+  *        'windowId' to 'referenceGeometry'. Members whose geometry already
+  *        matches are left alone; without a reference geometry nothing
+  *        happens (deferred to the next reinit). A re-initialized member
+  *        keeps its groups' values and the time step; only a member that had
+  *        no geometry yet is fitted. The caller shows the groups' values
+  *        afterwards.
+  */
+  void EnforceComponentGeometry(const QString& windowId, const mitk::TimeGeometry* referenceGeometry);
 
   /**
   * \brief Per-cell synchronization links (all dimensions except selection,

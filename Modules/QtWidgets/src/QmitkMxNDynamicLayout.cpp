@@ -493,10 +493,10 @@ namespace
         }
         // Aligned datasets share one world. The 3D views form one component
         // through their orientation group, which one fit from the first window
-        // covers; each 2D view fits the shared world itself. Fitting to the
-        // first one's bounds would send the other subjects of unaligned
-        // datasets out of view, so each fits itself: a 2D view its image, a 3D
-        // view all it shows.
+        // covers; the 2D views form one through theirs, and each fits the
+        // shared world itself. Fitting to the first one's bounds would send
+        // the other subjects of unaligned datasets out of view, so each fits
+        // itself: a 2D view its image, a 3D view all it shows.
         if (options.aligned)
         {
           if (!threeD || 0 == index)

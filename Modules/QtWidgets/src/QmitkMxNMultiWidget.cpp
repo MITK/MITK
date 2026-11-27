@@ -4888,6 +4888,8 @@ void QmitkMxNMultiWidget::SetViewDirection(const QString& windowId, ViewDirectio
   // their groups' cut points in the new plane.
   auto flipped = this->ActiveGroupPeers(windowId, QmitkMxNSyncDimension::Orientation);
   flipped.push_back(windowId);
+  // Held: the fit replaces the geometry of a flipped authority.
+  const mitk::TimeGeometry::ConstPointer componentGeometry = this->ComponentReferenceGeometry(windowId);
   this->RunOwnInitialization(flipped, InitEffect::KeepValues, [&]()
   {
     m_FreeCells.erase(windowId);
@@ -4902,7 +4904,7 @@ void QmitkMxNMultiWidget::SetViewDirection(const QString& windowId, ViewDirectio
     {
       utilityWidget->SetViewDirectionSelection(plane);
     }
-    this->PropagateOrientation(windowId, plane);
+    this->PropagateOrientation(windowId, plane, componentGeometry);
   });
 }
 
@@ -5436,7 +5438,8 @@ void QmitkMxNMultiWidget::OnThreeDCameraRotated(const QString& windowId)
   m_FreeCells.insert(windowId);
 }
 
-void QmitkMxNMultiWidget::PropagateOrientation(const QString& sourceId, mitk::AnatomicalPlane viewDirection)
+void QmitkMxNMultiWidget::PropagateOrientation(const QString& sourceId, mitk::AnatomicalPlane viewDirection,
+                                               const mitk::TimeGeometry* componentGeometry)
 {
   // A change that arrives while a relay is in flight is itself a relayed
   // change; dropping it here is what makes orientation sync cycle-free.
@@ -5496,7 +5499,7 @@ void QmitkMxNMultiWidget::PropagateOrientation(const QString& sourceId, mitk::An
   // A plane flip re-initializes the stepper and camera of the source (linked
   // on orientation or not) and of each relayed member; restore the
   // component's shared geometry, then every cell shows its groups' values.
-  this->EnforceComponentGeometry(sourceId);
+  this->EnforceComponentGeometry(sourceId, componentGeometry);
   this->ProjectNavigation();
   this->ProjectCameras();
 }
@@ -5562,28 +5565,36 @@ std::vector<QString> QmitkMxNMultiWidget::ComputeGeometryComponent(const QString
   return preOrder;
 }
 
-void QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId)
+const mitk::TimeGeometry* QmitkMxNMultiWidget::ComponentReferenceGeometry(const QString& windowId) const
 {
-  std::vector<QString> reinitialized;
   const auto component = this->ComputeGeometryComponent(windowId);
   if (component.size() < 2)
   {
-    return;
+    return nullptr;
   }
 
-  // The cell that changed adapts to the rest of its component.
   const auto authorityIt = std::find_if(component.begin(), component.end(),
     [&windowId](const QString& id) { return id != windowId; });
   const auto authorityWidget = this->GetRenderWindowWidget(*authorityIt);
-  if (nullptr == authorityWidget)
-  {
-    return;
-  }
-  const auto* referenceGeometry = authorityWidget->GetSliceNavigationController()->GetInputWorldTimeGeometry();
+  return nullptr != authorityWidget ? authorityWidget->GetSliceNavigationController()->GetInputWorldTimeGeometry()
+                                    : nullptr;
+}
+
+void QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId)
+{
+  this->EnforceComponentGeometry(windowId, this->ComponentReferenceGeometry(windowId));
+}
+
+void QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId,
+                                                   const mitk::TimeGeometry* referenceGeometry)
+{
   if (nullptr == referenceGeometry)
   {
     return;
   }
+
+  std::vector<QString> reinitialized;
+  const auto component = this->ComputeGeometryComponent(windowId);
 
   auto* renderingManager = mitk::RenderingManager::GetInstance();
   std::vector<QString> fitted;

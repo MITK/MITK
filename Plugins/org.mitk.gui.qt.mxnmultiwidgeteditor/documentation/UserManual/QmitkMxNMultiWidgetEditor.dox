@@ -154,9 +154,12 @@
 	Slice and orientation links also decide which windows share a reference geometry: every
 	window connected to another through a shared slice or orientation group other than
 	Global, directly or through a chain, is fitted to one common geometry, because a slice step or a plane only
-	means the same place in the patient within one geometry. "Fit group views to visible data"
+	means the same place in the patient within one geometry. Turning these windows to another
+	view direction keeps their common geometry. "Fit group views to visible data"
 	(context menu, or "Fit views to visible data" on a group card) re-initializes exactly that
-	connected set and keeps its slice offsets. The application-wide actions - the Data
+	connected set and keeps its slice offsets. It fits the set to the data visible in the window
+	it was started from, so windows of the set that show other data then reach only as far as
+	that data does. The application-wide actions - the Data
 	Manager's reinit and "Fit views to ..." - still reach every window, which collapses
 	per-group geometry; use the group fit afterwards to restore it.
 

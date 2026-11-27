@@ -66,6 +66,7 @@ class QmitkMxNGeometryAuthorityTestSuite : public mitk::TestFixture
   MITK_TEST(OrientationLink_JoinAdoptingPlane_ShowsTheCutPointWithItsOffset);
   MITK_TEST(PlaneChange_UnlinkedOrientation_ShowsTheCutPointWithItsOffset);
   MITK_TEST(PlaneChange_UnlinkedOrientationOnSeed_KeepsGroup);
+  MITK_TEST(OrientationTurn_CellsShowingOtherData_KeepTheComponentGrid);
   MITK_TEST(SliceLink_GeometryAlignment_KeepsMemberZoom);
   MITK_TEST(SliceLink_GeometryAlignment_KeepsTimeStep);
   MITK_TEST(SliceLink_GeometryAlignment_TimeOutsideReference);
@@ -393,6 +394,47 @@ public:
                                  memberPos, Snc(1)->GetStepper()->GetPos());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The first window shows the group's cut point in its new plane",
                                  QmitkMxNTest::DisplayedSliceThrough(Renderer(0), cutPoint), ShownSlice(0));
+  }
+
+  /**
+   * Turning windows that turn together re-initializes each from the data it shows. In a column of
+   * "Same data, two looks" with a second dataset, or a row of "Fusion pair", that is different data
+   * per window; the windows must keep the grid they share, not take one window's data extent.
+   */
+  void OrientationTurn_CellsShowingOtherData_KeepTheComponentGrid()
+  {
+    auto other = mitk::ImageGenerator::GenerateGradientImage<short>(10, 10, 10, 2.0f, 2.0f, 2.0f);
+    mitk::Point3D origin;
+    origin.Fill(30.0);
+    other->GetGeometry()->SetOrigin(origin);
+    auto otherNode = mitk::DataNode::New();
+    otherNode->SetName("other");
+    otherNode->SetData(other);
+    otherNode->SetIntProperty("layer", 1);
+    m_DataStorage->Add(otherNode);
+    m_ImageNode->SetVisibility(false, Renderer(1));
+    otherNode->SetVisibility(false, Renderer(0));
+
+    const auto shared = m_DataStorage->ComputeBoundingGeometry3D(m_DataStorage->GetAll());
+    for (const std::size_t i : { std::size_t(0), std::size_t(1) })
+    {
+      mitk::RenderingManager::GetInstance()->InitializeView(
+        m_Editor->GetRenderWindowWidget(CellId(i))->GetRenderWindow()->GetVtkRenderWindow(), shared);
+    }
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Orientation, "o");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Orientation, "o");
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the windows share the grid of both datasets",
+                           mitk::Equal(*shared, *Snc(0)->GetInputWorldTimeGeometry(), mitk::eps, false)
+                           && mitk::Equal(*shared, *Snc(1)->GetInputWorldTimeGeometry(), mitk::eps, false));
+
+    const auto target = OtherPlane();
+    m_Editor->SetViewDirection(CellId(0), target);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the group turned", target, Plane(1));
+    CPPUNIT_ASSERT_MESSAGE("The turned window keeps the shared grid",
+                           mitk::Equal(*shared, *Snc(0)->GetInputWorldTimeGeometry(), mitk::eps, false));
+    CPPUNIT_ASSERT_MESSAGE("The window turned with it keeps the shared grid",
+                           mitk::Equal(*shared, *Snc(1)->GetInputWorldTimeGeometry(), mitk::eps, false));
   }
 
   void SliceLink_GeometryAlignment_KeepsMemberZoom()

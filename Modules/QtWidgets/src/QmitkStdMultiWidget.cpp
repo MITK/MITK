@@ -446,7 +446,8 @@ void QmitkStdMultiWidget::OnViewGeometryChanged(const itk::EventObject& event)
         planes.push_back(controller->GetCurrentPlaneGeometry());
       }
       globalPosition->Set(*crossing,
-                          mitk::SliceNavigationHelper::DragCursor(globalPosition->GetCursor(), cutPoint, *crossing, planes));
+                          mitk::SliceNavigationHelper::CursorAfterTurn(globalPosition->GetCursor(), cutPoint, *crossing,
+                                                                       planes));
       return;
     }
   }

@@ -36,6 +36,10 @@ class mitkSliceNavigationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(DragCursor_SeveralPlanes_AnyContainingPlaneDrags);
   MITK_TEST(DragCursor_NoPlanes_Stays);
   MITK_TEST(DragCursor_NullPlane_Throws);
+  MITK_TEST(CursorAfterTurn_CursorWithinHalfASliceOfTheCutPoint_MovesAlong);
+  MITK_TEST(CursorAfterTurn_CursorApartFromTheCutPoint_Stays);
+  MITK_TEST(CursorAfterTurn_NoPlanes_Throws);
+  MITK_TEST(CursorAfterTurn_NullPlane_Throws);
   MITK_TEST(MoveOutside_PointInside_Unchanged);
   MITK_TEST(MoveOutside_OneAxisOutside_OnlyThatAxisToMiddle);
   MITK_TEST(MoveOutside_ObliqueGeometry_AlongItsOwnAxes);
@@ -398,6 +402,65 @@ public:
   {
     CPPUNIT_ASSERT_THROW(mitk::SliceNavigationHelper::DragCursor(
                            MakePoint(1.0, 2.0, 3.0), MakePoint(0.0, 0.0, 0.0), MakePoint(0.0, 0.0, 5.0), { nullptr }),
+                         mitk::Exception);
+  }
+
+  void CursorAfterTurn_CursorWithinHalfASliceOfTheCutPoint_MovesAlong()
+  {
+    const auto geometry = MakeGeometry(true);
+    const auto axial = MakeSlices(geometry, mitk::AnatomicalPlane::Axial);
+    const auto sagittal = MakeSlices(geometry, mitk::AnatomicalPlane::Sagittal);
+    const auto* axialPlane = axial->GetPlaneGeometry(4);
+    const auto* sagittalPlane = sagittal->GetPlaneGeometry(6);
+    auto normal = axialPlane->GetNormal();
+    normal.Normalize();
+
+    // What a scroll leaves: 1.4 mm along the axial normal, less than half of its 3 mm slices.
+    const auto oldCutPoint = AtIndex(geometry, 6.0, 5.0, 4.0);
+    const auto cursor = oldCutPoint + normal * 1.4;
+    const auto newCutPoint = AtIndex(geometry, 6.3, 5.2, 4.0);
+
+    AssertPointsEqual(cursor + (newCutPoint - oldCutPoint),
+                      mitk::SliceNavigationHelper::CursorAfterTurn(cursor, oldCutPoint, newCutPoint,
+                                                                   { axialPlane, sagittalPlane }));
+  }
+
+  void CursorAfterTurn_CursorApartFromTheCutPoint_Stays()
+  {
+    const auto geometry = MakeGeometry(true);
+    const auto axial = MakeSlices(geometry, mitk::AnatomicalPlane::Axial);
+    const auto sagittal = MakeSlices(geometry, mitk::AnatomicalPlane::Sagittal);
+    const auto* axialPlane = axial->GetPlaneGeometry(4);
+    const auto* sagittalPlane = sagittal->GetPlaneGeometry(6);
+
+    // In the axial slice, where DragCursor would take it along, but five voxels from the cut point
+    // along the sagittal normal.
+    const auto oldCutPoint = AtIndex(geometry, 6.0, 5.0, 4.0);
+    const auto cursor = AtIndex(geometry, 1.0, 5.0, 4.0);
+    CPPUNIT_ASSERT(mitk::SliceNavigationHelper::IsInSlice(axialPlane, cursor));
+    const auto newCutPoint = AtIndex(geometry, 6.3, 5.2, 4.0);
+
+    CPPUNIT_ASSERT(cursor == mitk::SliceNavigationHelper::CursorAfterTurn(cursor, oldCutPoint, newCutPoint,
+                                                                          { axialPlane, sagittalPlane }));
+  }
+
+  void CursorAfterTurn_NoPlanes_Throws()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::SliceNavigationHelper::CursorAfterTurn(
+                           MakePoint(1.0, 2.0, 3.0), MakePoint(1.0, 2.0, 3.0), MakePoint(0.0, 0.0, 5.0), {}),
+                         mitk::Exception);
+  }
+
+  void CursorAfterTurn_NullPlane_Throws()
+  {
+    const auto geometry = MakeGeometry(true);
+    const auto axial = MakeSlices(geometry, mitk::AnatomicalPlane::Axial);
+    const auto* axialPlane = axial->GetPlaneGeometry(4);
+
+    // The first plane already shows the cursor apart from the cut point; the null plane still throws.
+    CPPUNIT_ASSERT_THROW(mitk::SliceNavigationHelper::CursorAfterTurn(AtIndex(geometry, 6.0, 5.0, 0.0),
+                                                                      AtIndex(geometry, 6.0, 5.0, 8.0),
+                                                                      MakePoint(0.0, 0.0, 5.0), { axialPlane, nullptr }),
                          mitk::Exception);
   }
 

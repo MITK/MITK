@@ -86,6 +86,7 @@ class QmitkStdMultiWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(InitializeViewsWithoutFit_KeepsAndShowsTheCutPoint);
   MITK_TEST(Rotation_TurnedLineKeepsTheRotationCentre);
   MITK_TEST(CoupledRotation_TurnedLinesKeepTheRotationCentre);
+  MITK_TEST(Rotation_CutPointPastTheAxialStack_CursorStaysInTheEdgeSlice);
   MITK_TEST(SelectedPosition_EveryScopeIsTheGlobalPosition);
   MITK_TEST(SelectedPosition_InvalidArgumentsThrow);
   MITK_TEST(NewWidget_ShowsTheGlobalPosition_MovesNothing);
@@ -404,6 +405,51 @@ public:
                            mitk::Equal(centre, GlobalPosition()->GetCutPoint(), 1e-6, false));
     CPPUNIT_ASSERT_MESSAGE("The cursor moved with it: " + ToString(GlobalPosition()->GetCursor()),
                            mitk::Equal(GlobalPosition()->GetCutPoint(), GlobalPosition()->GetCursor(), 1e-6, false));
+  }
+
+  /**
+   * The cut point lies far past the axial stack, so the axial window shows its edge slice, and the cursor lies in
+   * that slice, apart from the cut point. Turning the sagittal line there moves the cut point to where the planes
+   * cross; the cursor, which never showed as the cut point, stays in the edge slice.
+   */
+  void Rotation_CutPointPastTheAxialStack_CursorStaysInTheEdgeSlice()
+  {
+    auto cutPoint = this->InsidePoint();
+    cutPoint[0] += 0.45;
+    cutPoint[1] += 0.9;
+    cutPoint[2] = 300.0;
+    auto cursor = cutPoint;
+    cursor[2] = 24.0;
+    GlobalPosition()->Set(cutPoint, cursor);
+    const auto* axialPlane = this->Controller(0)->GetCurrentPlaneGeometry();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the axial window shows its edge slice, with the cursor in it",
+                           mitk::SliceNavigationHelper::IsInSlice(axialPlane, cursor)
+                             && !mitk::SliceNavigationHelper::IsInSlice(axialPlane, cutPoint));
+
+    // On the sagittal line in the edge slice, far from the coronal one.
+    auto grab = this->InsidePoint();
+    grab[1] += 50.0;
+    grab[2] = 24.0;
+    std::vector<mitk::Point3D> drags;
+    for (int step = 1; step <= 4; ++step)
+    {
+      auto drag = grab;
+      drag[0] -= 15.0 * step;
+      drags.push_back(drag);
+    }
+
+    auto* axialRenderer = m_Widget->GetRenderWindow(0)->GetRenderer();
+    axialRenderer->PrepareRender();
+    auto broadcast = QmitkRotationTest::MakeRotatingBroadcast(false);
+    QmitkRotationTest::DragRotation(broadcast, axialRenderer, grab, drags, [&](const std::string& where)
+    {
+      const auto now = GlobalPosition()->GetCursor();
+      CPPUNIT_ASSERT_MESSAGE("The cursor stays inside the data" + where + ": " + ToString(now),
+                             m_Image->GetGeometry()->IsInside(now));
+      CPPUNIT_ASSERT_MESSAGE("The cursor stays in the axial edge slice" + where,
+                             mitk::SliceNavigationHelper::IsInSlice(this->Controller(0)->GetCurrentPlaneGeometry(), now));
+    });
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the turn moved the cut point", cutPoint != GlobalPosition()->GetCutPoint());
   }
 
   void SelectedPosition_EveryScopeIsTheGlobalPosition()

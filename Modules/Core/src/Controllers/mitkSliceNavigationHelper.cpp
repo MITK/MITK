@@ -27,6 +27,7 @@ found in the LICENSE file.
 #include <itkSpatialOrientationAdapter.h>
 
 #include <algorithm>
+#include <cmath>
 
 unsigned int mitk::SliceNavigationHelper::SelectSliceByPoint(const TimeGeometry* timeGeometry,
                                                              const Point3D& point)
@@ -244,6 +245,36 @@ mitk::Point3D mitk::SliceNavigationHelper::DragCursor(const Point3D& cursor,
   }
 
   if (!inAnySlice)
+  {
+    return cursor;
+  }
+
+  return cursor + (newCutPoint - oldCutPoint);
+}
+
+mitk::Point3D mitk::SliceNavigationHelper::CursorAfterTurn(const Point3D& cursor,
+                                                           const Point3D& oldCutPoint,
+                                                           const Point3D& newCutPoint,
+                                                           const std::vector<const PlaneGeometry*>& planes)
+{
+  if (planes.empty())
+  {
+    mitkThrow() << "Cannot tell whether the cursor showed as the cut point without a plane.";
+  }
+
+  bool showedAsTheCutPoint = true;
+  for (const auto* plane : planes)
+  {
+    if (nullptr == plane)
+    {
+      mitkThrow() << "Cannot tell whether the cursor showed as the cut point on a nullptr plane.";
+    }
+
+    const auto apart = std::abs(plane->SignedDistanceFromPlane(cursor) - plane->SignedDistanceFromPlane(oldCutPoint));
+    showedAsTheCutPoint = showedAsTheCutPoint && apart <= 0.5 * plane->GetSpacing()[2];
+  }
+
+  if (!showedAsTheCutPoint)
   {
     return cursor;
   }

@@ -7239,8 +7239,8 @@ void QmitkMxNMultiWidget::TakeTurnedValues(const std::vector<QString>& windowIds
       }
     }
     this->WriteNavigationValues(turn.windowId, turn.newCutPoint,
-                                mitk::SliceNavigationHelper::DragCursor(this->CursorOf(turn.windowId), turn.oldCutPoint,
-                                                                        turn.newCutPoint, planes));
+                                mitk::SliceNavigationHelper::CursorAfterTurn(this->CursorOf(turn.windowId),
+                                                                             turn.oldCutPoint, turn.newCutPoint, planes));
   }
 }
 

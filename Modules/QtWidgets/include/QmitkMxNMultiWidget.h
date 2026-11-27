@@ -2389,7 +2389,8 @@ private:
   *        slice group whose cut point a turned member no longer shows takes it onto that slice,
   *        along the member's normal; each group is written once, after all its turned members
   *        are taken into account, since a write re-projects the members not taken yet. The
-  *        cursor follows as on a scroll (see mitk::SliceNavigationHelper::DragCursor).
+  *        cursor moves along if it showed as the cut point and stays otherwise (see
+  *        mitk::SliceNavigationHelper::CursorAfterTurn).
   *
   *        Two limits, since the rotation modes are not offered in the editor's UI: when a
   *        coupled rotation turns several members of one group, the member taken last decides

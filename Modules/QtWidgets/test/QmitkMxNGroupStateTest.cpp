@@ -119,6 +119,7 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(StdRotation_CentreNearAnOffsetCell_DoesNotSlideTheGlobalPosition);
   MITK_TEST(StdCoupledRotation_CentreNearAnOffsetCell_DoesNotJumpTheGlobalPosition);
   MITK_TEST(Rotation_NamedGroup_TurnedCellKeepsTheRotationCentre);
+  MITK_TEST(Rotation_GlobalCutPointPastTheTurnedStack_CursorStaysInTheData);
   MITK_TEST(GlobalFit_KeepsCursors_CentresGroups_NotifiesOnce);
   MITK_TEST(SingleWindowFit_ChangesOnlyThatWindowsGroups);
   MITK_TEST(SingleWindowFit_CentresEveryMemberOnTheFittedGeometry);
@@ -1419,6 +1420,52 @@ public:
                                this->Renderer(1)->GetSliceNavigationController(), m_Inside) < 1e-6);
       CPPUNIT_ASSERT_EQUAL_MESSAGE("The axial cell stays" + where, axialSlice, this->Stepper(0)->GetPos());
       CPPUNIT_ASSERT_EQUAL_MESSAGE("The coronal cell stays" + where, coronalSlice, this->Stepper(2)->GetPos());
+      this->Invariant();
+    });
+  }
+
+  /**
+   * The global cut point lies far past the sagittal stack, so the sagittal cell is parked on its edge slice, and
+   * the cursor lies inside the data, apart from the cut point. Turning the sagittal line in the axial cell moves
+   * the cut point onto the turned slice; the cursor, which never showed as the cut point, stays where it was.
+   */
+  void Rotation_GlobalCutPointPastTheTurnedStack_CursorStaysInTheData()
+  {
+    this->Direction(0, mitk::AnatomicalPlane::Axial);
+    this->Direction(1, mitk::AnatomicalPlane::Sagittal);
+    this->Direction(2, mitk::AnatomicalPlane::Coronal);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      auto* renderWindow = m_Editor->GetRenderWindowWidget(Id(i))->GetRenderWindow();
+      renderWindow->GetVtkRenderWindow()->SetSize(200, 200);
+      renderWindow->GetRenderer()->Resize(200, 200);
+      renderWindow->GetRenderer()->PrepareRender();
+    }
+    auto cutPoint = m_Inside;
+    cutPoint[0] = 300.0;
+    mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(cutPoint, m_Inside);
+    this->Invariant();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the sagittal cell is parked", this->Projection(1).parked);
+
+    // On the sagittal cell's edge slice in the axial cell, far from the coronal line.
+    auto grab = m_Inside;
+    grab[0] = -5.0;
+    grab[1] += 50.0;
+    std::vector<mitk::Point3D> drags;
+    for (int step = 1; step <= 4; ++step)
+    {
+      auto drag = grab;
+      drag[0] -= 15.0 * step;
+      drags.push_back(drag);
+    }
+
+    auto broadcast = QmitkRotationTest::MakeRotatingBroadcast(false);
+    QmitkRotationTest::DragRotation(broadcast, this->Renderer(0), grab, drags, [&](const std::string& where)
+    {
+      const auto cursor = this->Cursor(0);
+      CPPUNIT_ASSERT_MESSAGE("The cursor stays inside the data" + where + ": " + ToString(cursor),
+                             m_Image->GetGeometry()->IsInside(cursor));
+      AssertSamePoint("The cursor stays where it was" + where, m_Inside, cursor);
       this->Invariant();
     });
   }

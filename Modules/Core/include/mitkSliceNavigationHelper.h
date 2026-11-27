@@ -181,6 +181,23 @@ namespace mitk
                                        const std::vector<const PlaneGeometry*>& planes);
 
     /**
+    * \brief The cursor after a turn of a window moved the cut point from 'oldCutPoint' to
+    *        'newCutPoint'.
+    *
+    * A turn steps no slice, so unlike DragCursor there is no slice step for the cursor to
+    * follow. The cursor moves by the same displacement if it showed as the cut point: along the
+    * normal of each of 'planes' it lies within half a slice of 'oldCutPoint'. Otherwise it stays,
+    * however far the cut point moves. 'planes' are the planes the windows show after the turn;
+    * the rule uses only their normals and slice thicknesses.
+    *
+    * \throws mitk::Exception if 'planes' is empty or contains a nullptr.
+    */
+    MITKCORE_EXPORT Point3D CursorAfterTurn(const Point3D& cursor,
+                                            const Point3D& oldCutPoint,
+                                            const Point3D& newCutPoint,
+                                            const std::vector<const PlaneGeometry*>& planes);
+
+    /**
     * \brief The slice 'controller' selects for 'point' (as SelectSliceByPoint on its created
     *        world geometry): the nearest one, clamped to its stack.
     *

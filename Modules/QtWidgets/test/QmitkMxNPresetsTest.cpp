@@ -556,55 +556,12 @@ public:
     }
   }
 
-  /** The group 'id' is linked to on 'dimension'; empty when it is not linked. */
-  static std::string GroupOf(const QmitkMxNMultiWidget& editor, const QString& id, Dimension dimension)
-  {
-    const auto link = editor.GetSyncLink(id, dimension);
-    return link.has_value() ? link->group : std::string();
-  }
-
   void Presets_LinkTheOrientationWhereWindowsAssumeOnePlane()
   {
-    // A pan is applied in the axes of each 2D window's own plane, so 2D windows
-    // sharing a pan group only stay consistent while they show one plane. A
-    // slice offset counts the slices of each window's own plane: windows of
-    // one plane in one slice group at different offsets form a stack of
-    // neighbouring slices, which only stays one while they turn together.
     for (const auto& preset : Specification())
     {
       ApplyPreset(*m_LayoutEditor, *m_Editor, preset.menuName);
-      const auto descriptors = m_Editor->ListWindowDescriptors();
-      for (std::size_t a = 0; a < descriptors.size(); ++a)
-      {
-        for (std::size_t b = a + 1; b < descriptors.size(); ++b)
-        {
-          const auto& idA = descriptors[a].id;
-          const auto& idB = descriptors[b].id;
-          if (QmitkMxNMultiWidget::RenderMode::TwoD != m_Editor->GetRenderMode(idA)
-              || QmitkMxNMultiWidget::RenderMode::TwoD != m_Editor->GetRenderMode(idB))
-          {
-            continue;
-          }
-
-          const auto panA = GroupOf(*m_Editor, idA, Dimension::Pan);
-          const bool sharePan = !panA.empty() && panA == GroupOf(*m_Editor, idB, Dimension::Pan);
-          const auto sliceA = m_Editor->GetSyncLink(idA, Dimension::Slice);
-          const auto sliceB = m_Editor->GetSyncLink(idB, Dimension::Slice);
-          const bool stacked = sliceA.has_value() && sliceB.has_value() && sliceA->group == sliceB->group
-                               && std::get<int>(sliceA->offset) != std::get<int>(sliceB->offset)
-                               && m_Editor->GetViewDirection(idA) == m_Editor->GetViewDirection(idB);
-          if (!sharePan && !stacked)
-          {
-            continue;
-          }
-
-          const auto orientationA = GroupOf(*m_Editor, idA, Dimension::Orientation);
-          CPPUNIT_ASSERT_MESSAGE("Windows " + std::to_string(a) + " and " + std::to_string(b) + " of '"
-                                   + preset.menuName.toStdString() + "' share one orientation group",
-                                 !orientationA.empty()
-                                   && orientationA == GroupOf(*m_Editor, idB, Dimension::Orientation));
-        }
-      }
+      QmitkMxNTest::AssertSharedPlanesTurnTogether(*m_Editor, " in '" + preset.menuName.toStdString() + "'");
     }
   }
 

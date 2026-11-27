@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxNDynamicLayout.h>
@@ -603,6 +604,7 @@ public:
       CPPUNIT_ASSERT_EQUAL_MESSAGE("The window's data group" + where, Link(window, "selection"),
                                    m_Editor->GetCellSelectionGroup(id));
     }
+    QmitkMxNTest::AssertSharedPlanesTurnTogether(*m_Editor, where);
   }
 
   void Documents_EveryCombinationLoadsWithExactlyItsGroups()
@@ -680,6 +682,7 @@ public:
       CPPUNIT_ASSERT_EQUAL_MESSAGE("Aligned: the global cut point", std::string("global"), Link(window, "slice"));
       CPPUNIT_ASSERT_EQUAL_MESSAGE("Zoom per plane", std::string(planes[i]), Link(window, "zoom"));
       CPPUNIT_ASSERT_EQUAL_MESSAGE("Pan per plane", std::string(planes[i]), Link(window, "pan"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("View direction per plane", std::string(planes[i]), Link(window, "orientation"));
       CPPUNIT_ASSERT_EQUAL_MESSAGE("Dataset windows are unnamed", std::string(), Name(window));
     }
     CPPUNIT_ASSERT_MESSAGE("The 3D column", IsThreeD(windows[3]) && "ds00" == Link(windows[3], "selection")
@@ -690,6 +693,7 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[4], "crosshair"));
     CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[4], "slice"));
     CPPUNIT_ASSERT_EQUAL(std::string("ax"), Link(windows[4], "zoom"));
+    CPPUNIT_ASSERT_EQUAL(std::string("ax"), Link(windows[4], "orientation"));
     CPPUNIT_ASSERT_MESSAGE("No group carries only the crosshair any more", 0 == DeclaredGroups(layout.document).count("nav"));
     // 'global' ties no grids, so the windows that zoom and pan together share one by their fits.
     AssertFitToOneSharedGeometry(layout, windows, { 0, 1, 2, 4, 5, 6 }, "Aligned: every 2D window fits the shared world");
@@ -702,7 +706,8 @@ public:
                                  Link(windows[3], "crosshair"));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("...and so does the cut point", std::string("ds01"), Link(windows[3], "slice"));
     CPPUNIT_ASSERT_MESSAGE("...and the camera is not shared",
-                           Link(windows[3], "zoom").empty() && Link(windows[3], "pan").empty());
+                           Link(windows[3], "zoom").empty() && Link(windows[3], "pan").empty()
+                             && Link(windows[3], "orientation").empty());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Every window fits itself", windows.size(), layout.fits.size());
   }
 
@@ -722,7 +727,7 @@ public:
     for (const auto& window : Windows(layout.document))
     {
       CPPUNIT_ASSERT_EQUAL(std::string("coronal"), window.at("view_direction").get<std::string>());
-      for (const auto* key : { "pan", "zoom" })
+      for (const auto* key : { "pan", "zoom", "orientation" })
       {
         CPPUNIT_ASSERT_EQUAL_MESSAGE(std::string("Aligned: ") + key + " on one group", std::string("nav"),
                                      Link(window, key));
@@ -771,6 +776,7 @@ public:
       CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[i], "slice"));
       CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[i], "zoom"));
       CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[i], "pan"));
+      CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[i], "orientation"));
       CPPUNIT_ASSERT_EQUAL(std::string("look"), Link(windows[i], "windowing"));
       CPPUNIT_ASSERT_EQUAL(std::string("look"), Link(windows[i], "lut"));
       CPPUNIT_ASSERT_EQUAL_MESSAGE("The 3D row in the same columns", std::string(groups[i]),
@@ -817,6 +823,7 @@ public:
       const std::string row = i < 3 ? "ax" : "cor";
       CPPUNIT_ASSERT_EQUAL_MESSAGE("Each row zooms on its own", row, Link(windows[i], "zoom"));
       CPPUNIT_ASSERT_EQUAL_MESSAGE("and pans on its own", row, Link(windows[i], "pan"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("and turns on its own", row, Link(windows[i], "orientation"));
     }
     CPPUNIT_ASSERT_MESSAGE("The MIP window links no navigation",
                            Link(windows[6], "slice").empty() && Link(windows[6], "crosshair").empty()

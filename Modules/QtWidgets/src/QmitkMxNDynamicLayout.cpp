@@ -196,6 +196,15 @@ namespace
     return QmitkMxNSyncAxisToLinkKey(axis);
   }
 
+  /** Links 2D windows that pan together on 'group' for the view direction as
+   *  well: a pan is applied in each window's own plane, so windows that pan
+   *  together only stay consistent while they turn together. */
+  void LinkPanAndDirection(Json& links, const std::string& group)
+  {
+    links[LinkKey(Axis::Pan)] = group;
+    links[LinkKey(Axis::Orientation)] = group;
+  }
+
   /** Builds the document tree; windows are numbered in the order they are
    *  made, which callers keep equal to the tree's pre-order. */
   class DocumentBuilder
@@ -367,7 +376,7 @@ namespace
         if (options.aligned)
         {
           links[LinkKey(Axis::Zoom)] = plane;
-          links[LinkKey(Axis::Pan)] = plane;
+          LinkPanAndDirection(links, plane);
         }
         // Aligned: every window fits the shared world, so that the windows of a
         // zoom and pan group share a grid. Otherwise each window fits its image,
@@ -477,7 +486,7 @@ namespace
         }
         else if (options.aligned)
         {
-          links[LinkKey(Axis::Pan)] = "nav";
+          LinkPanAndDirection(links, "nav");
           links[LinkKey(Axis::Zoom)] = "nav";
           links[LinkKey(Axis::Slice)] = QmitkMxNGlobalGroupId;
           links[LinkKey(Axis::Crosshair)] = QmitkMxNGlobalGroupId;
@@ -555,13 +564,13 @@ namespace
     {
       // Every window shows the same base image, which the look group acts on.
       layout.fits.push_back({ builder.NextId(), false, shared });
-      twoD.push_back(builder.Window("axial",
-                                    { { LinkKey(Axis::Selection), group },
-                                      { LinkKey(Axis::Crosshair), QmitkMxNGlobalGroupId },
-                                      { LinkKey(Axis::Slice), QmitkMxNGlobalGroupId },
-                                      { LinkKey(Axis::Zoom), "nav" }, { LinkKey(Axis::Pan), "nav" },
-                                      { LinkKey(Axis::Windowing), "look" }, { LinkKey(Axis::Lut), "look" } },
-                                    name));
+      Json links = { { LinkKey(Axis::Selection), group },
+                     { LinkKey(Axis::Crosshair), QmitkMxNGlobalGroupId },
+                     { LinkKey(Axis::Slice), QmitkMxNGlobalGroupId },
+                     { LinkKey(Axis::Zoom), "nav" },
+                     { LinkKey(Axis::Windowing), "look" }, { LinkKey(Axis::Lut), "look" } };
+      LinkPanAndDirection(links, "nav");
+      twoD.push_back(builder.Window("axial", std::move(links), name));
     }
     Json root = DocumentBuilder::Split("horizontal", std::move(twoD));
 
@@ -667,9 +676,10 @@ namespace
     {
       // Both rows show the application's position; each row zooms and pans on its own.
       const auto navigation = [plane = plane](const char* selection) {
-        return Json{ { LinkKey(Axis::Selection), selection }, { LinkKey(Axis::Crosshair), QmitkMxNGlobalGroupId },
-                     { LinkKey(Axis::Slice), QmitkMxNGlobalGroupId }, { LinkKey(Axis::Zoom), plane },
-                     { LinkKey(Axis::Pan), plane } };
+        Json links = { { LinkKey(Axis::Selection), selection }, { LinkKey(Axis::Crosshair), QmitkMxNGlobalGroupId },
+                       { LinkKey(Axis::Slice), QmitkMxNGlobalGroupId }, { LinkKey(Axis::Zoom), plane } };
+        LinkPanAndDirection(links, plane);
+        return links;
       };
       // A row zooms and pans together, so its windows fit one world: the one both images span.
       const auto fitShared = [&layout, &builder, &shared]() { layout.fits.push_back({ builder.NextId(), false, shared }); };

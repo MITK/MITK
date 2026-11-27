@@ -173,13 +173,13 @@
 	3D window.
 	The windows of a dataset share the slice position, the crosshair, the level/window and
 	the colormap. Aligned datasets share the slice position and the crosshair across the rows
-	as well, in Global, and every plane shares zoom and pan with the same plane of the other
-	datasets. "Datasets as columns" turns the
+	as well, in Global, and every plane shares zoom, pan and view direction with the same plane
+	of the other datasets. "Datasets as columns" turns the
 	rows into columns.
 
 	<b>One view per dataset.</b> Two to sixteen datasets, one window each, in a grid shaped
-	to the display. Aligned datasets share zoom and pan, and the slice position and the
-	crosshair in Global; every window
+	to the display. Aligned datasets share zoom, pan and view direction, and the slice position
+	and the crosshair in Global; every window
 	keeps its image's own level/window. The view is axial, sagittal, coronal, or 3D when
 	every dataset has a multi-label segmentation or a surface - the 3D windows then turn and zoom
 	together. When every dataset has an acquisition date, the earliest comes first.
@@ -188,14 +188,15 @@
 	also masks, surfaces or point sets): one axial window per segmentation, showing the
 	image with that segmentation, optionally a last window with all of them, and a row of
 	3D windows under them when one is a multi-label segmentation or a surface. All 2D windows share the
-	slice position and the crosshair in Global, zoom and pan, and the image's level/window and colormap. The image is
+	slice position and the crosshair in Global, zoom, pan and view direction, and the image's level/window and colormap. The image is
 	the selected one, or the one the selected segmentations derive from; the segmentations
 	are the selected ones, or those of the image. Images are not taken as segmentations:
 	to see a map such as ADC or PET on top of an image, use the fusion pair.
 
 	<b>Fusion pair.</b> An anatomy and a fused image, typically CT and PET: an axial and a
 	coronal row with the anatomy, the fused image and the fusion of both, all on one slice
-	position and crosshair in Global, and a maximum intensity projection (MIP) of the fused
+	position and crosshair in Global, each row zooming, panning and turning together, and a
+	maximum intensity projection (MIP) of the fused
 	image. "Swap roles"
 	exchanges the two images. With the Modality tag, the CT is the anatomy and the PT the
 	fused image, and a fused image that is not a PT gets hot iron and no MIP window. With

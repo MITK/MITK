@@ -43,6 +43,7 @@ found in the LICENSE file.
 #include <cmath>
 #include <string>
 #include <utility>
+#include <variant>
 
 /** Helpers shared by the MxN editor's test suites. */
 namespace QmitkMxNTest
@@ -156,6 +157,56 @@ namespace QmitkMxNTest
     const unsigned int last = stepper->GetSteps() - 1;
     return mitk::SliceNavigationHelper::IsDisplayedSliceInverted(renderer) ? last - stepper->GetPos()
                                                                           : stepper->GetPos();
+  }
+
+  /** The group 'id' is linked to on 'dimension'; empty when it is not linked. */
+  inline std::string GroupOf(const QmitkMxNMultiWidget& editor, const QString& id, QmitkMxNSyncDimension dimension)
+  {
+    const auto link = editor.GetSyncLink(id, dimension);
+    return link.has_value() ? link->group : std::string();
+  }
+
+  /**
+   * 2D windows that assume one plane turn together. A pan is applied in the axes of each 2D
+   * window's own plane, so 2D windows sharing a pan group only stay consistent while they show
+   * one plane. A slice offset counts the slices of each window's own plane: windows of one plane
+   * in one slice group at different offsets form a stack of neighbouring slices, which only
+   * stays one while they turn together. Such windows must share an orientation group.
+   */
+  inline void AssertSharedPlanesTurnTogether(const QmitkMxNMultiWidget& editor, const std::string& where)
+  {
+    using Dimension = QmitkMxNSyncDimension;
+    const auto descriptors = editor.ListWindowDescriptors();
+    for (std::size_t a = 0; a < descriptors.size(); ++a)
+    {
+      for (std::size_t b = a + 1; b < descriptors.size(); ++b)
+      {
+        const auto& idA = descriptors[a].id;
+        const auto& idB = descriptors[b].id;
+        if (QmitkMxNMultiWidget::RenderMode::TwoD != editor.GetRenderMode(idA)
+            || QmitkMxNMultiWidget::RenderMode::TwoD != editor.GetRenderMode(idB))
+        {
+          continue;
+        }
+
+        const auto panA = GroupOf(editor, idA, Dimension::Pan);
+        const bool sharePan = !panA.empty() && panA == GroupOf(editor, idB, Dimension::Pan);
+        const auto sliceA = editor.GetSyncLink(idA, Dimension::Slice);
+        const auto sliceB = editor.GetSyncLink(idB, Dimension::Slice);
+        const bool stacked = sliceA.has_value() && sliceB.has_value() && sliceA->group == sliceB->group
+                             && std::get<int>(sliceA->offset) != std::get<int>(sliceB->offset)
+                             && editor.GetViewDirection(idA) == editor.GetViewDirection(idB);
+        if (!sharePan && !stacked)
+        {
+          continue;
+        }
+
+        const auto orientationA = GroupOf(editor, idA, Dimension::Orientation);
+        CPPUNIT_ASSERT_MESSAGE("Windows " + std::to_string(a) + " and " + std::to_string(b)
+                                 + " share one orientation group" + where,
+                               !orientationA.empty() && orientationA == GroupOf(editor, idB, Dimension::Orientation));
+      }
+    }
   }
 
   /**

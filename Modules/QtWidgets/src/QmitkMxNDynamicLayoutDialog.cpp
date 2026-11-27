@@ -257,8 +257,8 @@ void QmitkMxNDynamicLayoutDialog::BuildOptionRows()
     return box;
   };
   const QString alignedToolTip =
-    tr("Link slice, zoom, pan and crosshair across the datasets. On when they share one space: identical "
-       "geometry, or one Frame of Reference.");
+    tr("Link slice, zoom, pan, view direction and crosshair across the datasets. On when they share one "
+       "space: identical geometry, or one Frame of Reference.");
 
   switch (m_Template)
   {

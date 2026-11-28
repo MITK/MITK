@@ -264,6 +264,12 @@ const char* mitk::VoxTellTool::GetName() const
   return "VoxTell";
 }
 
+std::vector<mitk::Tool::Citation> mitk::VoxTellTool::GetCitations() const
+{
+  // The CVPR paper has no DOI of its own, so the link leads to its preprint.
+  return { { "Rokuss et al., CVPR 2026", "https://doi.org/10.48550/arXiv.2511.11450" } };
+}
+
 us::ModuleResource mitk::VoxTellTool::GetIconResource() const
 {
   return us::GetModuleContext()->GetModule()->GetResource("VoxTell/VoxTell.svg");

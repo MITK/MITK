@@ -208,6 +208,15 @@ const char *mitk::TotalSegmentatorTool::GetName() const
   return "TotalSegmentator";
 }
 
+std::string mitk::TotalSegmentatorTool::GetCustomCitationGuideline() const
+{
+  return "If you use TotalSegmentator in a publication, please follow its "
+         "<a href=\"https://github.com/wasserth/TotalSegmentator#reference\" "
+         "title=\"github.com/wasserth/TotalSegmentator#reference\">general citation guidelines</a> and cite "
+         "<a href=\"https://github.com/wasserth/TotalSegmentator#subtasks\" "
+         "title=\"github.com/wasserth/TotalSegmentator#subtasks\">task-specific publications</a>.";
+}
+
 mitk::Label::AlgorithmType mitk::TotalSegmentatorTool::GetAlgorithmType() const
 {
   return mitk::Label::AlgorithmType::AUTOMATIC;

@@ -334,6 +334,11 @@ const char* mitk::nnInteractiveTool::GetName() const
   return "nnInteractive";
 }
 
+std::vector<mitk::Tool::Citation> mitk::nnInteractiveTool::GetCitations() const
+{
+  return { { "Isensee et al., 2025", "https://doi.org/10.48550/arXiv.2503.08373" } };
+}
+
 us::ModuleResource mitk::nnInteractiveTool::GetIconResource() const
 {
   auto segmentationModule = us::GetModuleContext()->GetModule("MitkSegmentation");

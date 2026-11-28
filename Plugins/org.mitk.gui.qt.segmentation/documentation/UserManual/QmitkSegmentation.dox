@@ -466,11 +466,19 @@ After restarting the application and load your project you can click on "Reinit 
 
 The 3D tools operate on the whole image and require usually a small amount of interaction like placing seed-points or specifying certain parameters. All 3D tools provide
 an immediate segmentation feedback, which is displayed as a transparent green overlay. For accepting a preview you have to press the <i>Confirm</i> button of the selected tool.
+Tools whose authors ask to be cited in a publication show a blue card above their controls, with links to the papers or to the citation guidelines of the tool. Closing the card hides it until you restart the application. The Citation sections of these tools below tell what to cite.
+Additionally, please cite MITK itself using its software DOI https://doi.org/10.5281/zenodo.1303375.
 The following 3D tools are available:
 
 \subsection org_mitk_views_segmentation3dnninteractive nnInteractive
 
 \imageMacro{QmitkSegmentation_IMGIconnnInteractive.png,"nnInteractive tool",2.00}
+
+\subsubsection org_mitk_views_segmentation3dnninteractive_citation Citation
+
+If you use nnInteractive in a publication, please cite: Isensee, F., Rokuss, M., Krämer, L., et al.: nnInteractive: Redefining 3D Promptable Segmentation. arXiv:2503.08373 (2025), https://doi.org/10.48550/arXiv.2503.08373
+
+\subsubsection org_mitk_views_segmentation3dnninteractive_overview Overview
 
 <table>
 <tr><th>Category</th><th>Action</th><th>Shortcut</th></tr>
@@ -596,6 +604,12 @@ In short, press <tt>U</tt> to take back your last interaction and <tt>CTRL+Z</tt
 
 \subsection org_mitk_views_segmentationVoxTell VoxTell Tool
 
+\subsubsection org_mitk_views_segmentationVoxTellCitation Citation
+
+If you use VoxTell in a publication, please cite: Rokuss, M., Langenberg, M., et al.: VoxTell: Free-Text Promptable Universal 3D Medical Image Segmentation. In: Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), 2026. Preprint: https://doi.org/10.48550/arXiv.2511.11450
+
+\subsubsection org_mitk_views_segmentationVoxTellOverview Overview
+
 VoxTell segments anatomical structures in a 3D image from free-text descriptions, called prompts. Instead of placing points or choosing from a fixed list of structures, you type what you are looking for, for example <i>liver</i> or <i>left kidney</i>, and VoxTell outlines it. The tool works with CT and MR images of any format that MITK can load. For more information on the model, refer to https://github.com/MIC-DKFZ/VoxTell
 
 VoxTell runs in a Python virtual environment that MITK creates and manages for you using its own embedded Python; no separate system Python installation is required. The installation needs several gigabytes of disk space for PyTorch and the model. A CUDA-enabled GPU is strongly recommended; on a CPU, a run can take many minutes.
@@ -631,6 +645,12 @@ The text model is downloaded during the installation if you ask for it there, or
 Click "Settings" in the tool (or open Preferences (Ctrl+P) > Segmentation > VoxTell) to choose the compute device (automatic, a specific GPU, or the CPU), to use a model folder on your computer instead of the download, to check for a newer version of VoxTell, or to uninstall the managed environment. The device and the model are part of what is loaded, so changing one of them unloads the model; initialize it again to apply the change. The downloaded model stays in the cache of Hugging Face when you uninstall VoxTell.
 
 \subsection org_mitk_views_segmentationTotalSegmentator TotalSegmentator Tool
+
+\subsubsection org_mitk_views_segmentationTotalSegmentatorCitation Citation
+
+If you use TotalSegmentator in a publication, please follow its general citation guidelines at https://github.com/wasserth/TotalSegmentator#reference and cite the task-specific publications listed at https://github.com/wasserth/TotalSegmentator#subtasks.
+
+\subsubsection org_mitk_views_segmentationTotalSegmentatorOverview Overview
 
 \imageMacroEx{QmitkSegmentation_TotalsegmentatorTool.png,"The TotalSegmentator tool with some of the structures of the task total checked",9.00,356}
 

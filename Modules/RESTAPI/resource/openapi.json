@@ -1023,7 +1023,24 @@
             }
           },
           "415": {
-            "$ref": "#/components/responses/UnsupportedFormat"
+            "description": "The data cannot be written: its type has no serializer, or it cannot be copied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "https://rest-api.mitk.org/errors/UNSUPPORTED_FORMAT",
+                    "code": "UNSUPPORTED_FORMAT",
+                    "title": "Unsupported Format",
+                    "message": "Data of type MAPRegistrationWrapper cannot be downloaded: this route writes a copy of the data, and data of this type cannot be copied.",
+                    "status": 415,
+                    "instance": "/api/v1/datastorage/nodes/node_1/data"
+                  }
+                }
+              }
+            }
           },
           "500": {
             "description": "Internal server error or serialization failure",

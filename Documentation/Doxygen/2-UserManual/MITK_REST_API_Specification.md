@@ -120,11 +120,11 @@ Besides the endpoints of this specification, the Workbench and its plugins add e
 GET /api/v1/endpoints
 ```
 
-lists all endpoints with method, path and summary, and marks the plugin endpoints, those that this specification does not describe, with `"experimental": true`. The query parameter `path` limits the list to paths that start with it; `details=true` adds what each endpoint takes and returns.
+lists all endpoints with method, path and summary, and marks the plugin endpoints and the jobs endpoints (see [Jobs](#sec-3-base-url-and-versioning)) with `"experimental": true`. The query parameter `path` limits the list to paths that start with it; `details=true` adds what each endpoint takes and returns.
 
 Plugin endpoints refuse requests that a web page could send (403 `ACCESS_DENIED`): requests that carry an `Origin` header, requests with a `Sec-Fetch-Site` header other than `none` and `same-origin`, and requests whose `Host` header names neither `localhost`, an IP address, the host the server is configured with, the host name of the machine nor, over HTTPS, a name that the server's certificate covers (a browser reaches an HTTPS server only under such a name). Over HTTP, address the machine by its IP address or host name, or configure the server with its domain name as host. Browsers send these headers, other clients do not, so web pages cannot use these endpoints through the user's browser. A request without a `Host` header is not refused.
 
-Long-running work of these endpoints, like running a model, is a job below `/api/v1/jobs`. Jobs are shared by all clients of the server: every client can list and cancel them. A canceled job ends at once, while its work may still finish the step it is in, a download for example; it starts no further step. Until then the tool answers 409 `BUSY`, and `/api/v1/workbench/tasks` shows the work.
+Long-running work of these endpoints, like running a model, is a job below `/api/v1/jobs`. Jobs are shared by all clients of the server: every client can list and cancel them. A canceled job ends at once, while its work may still finish the step it is in, a download for example; it starts no further step. Until then the endpoint answers 409 `BUSY`, and `/api/v1/workbench/tasks` shows the work.
 
 #### Jobs
 
@@ -151,7 +151,7 @@ At most half as many requests as the server has threads wait for jobs at the sam
     "state": "running",
     "seconds": 4.2,
     "progress": 0.35,
-    "message": "Level 1 of 3, iteration 70 of 200",
+    "message": "Level 2 of 3, iteration 10 of 200",
     "cancelable": true
   }
 }
@@ -2692,11 +2692,13 @@ Following RFC 9457 (Problem Details for HTTP APIs):
 | 404 | `NODE_NOT_FOUND` | Node with given UID does not exist |
 | 404 | `PROPERTY_NOT_FOUND` | Property does not exist on node |
 | 404 | `NO_DATA` | Node exists but has no data attached (422 in `/rendering` endpoints) |
+| 404 | `JOB_NOT_FOUND` | No job has the id, or it ended long ago and was forgotten (see [Jobs](#sec-3-base-url-and-versioning)) |
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Addressed render window id is not known to the editor |
 | 404 | `UNSUPPORTED_OPERATION` | Sub-resource does not apply to the addressed editor (e.g. a screenshot of an editor without a render window canvas) |
 | 406 | `TRANSFER_MODE_NOT_AVAILABLE` | Requested transfer mode not supported |
 | 409 | `CIRCULAR_HIERARCHY_REFERENCE` | Target parent is a descendant of the node being reparented |
 | 409 | `NODE_HAS_CHILDREN` | Cannot delete node with children |
+| 409 | `JOB_NOT_CANCELABLE` | `DELETE` of a job that cannot be canceled or has ended (see [Jobs](#sec-3-base-url-and-versioning)) |
 | 415 | `UNSUPPORTED_FORMAT` | Data format not supported |
 | 422 | `FILE_NOT_FOUND` | Referenced file path does not exist; told only to clients that may use the path, others get 403 `FILE_ACCESS_DENIED` |
 | 422 | `FILE_READ_ERROR` | Cannot read referenced file |

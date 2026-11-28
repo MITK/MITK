@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxN3DCamera.h>
@@ -124,6 +125,7 @@ class QmitkMxNLayoutV3TestSuite : public mitk::TestFixture
   MITK_TEST(V3Doc_FreeOrientationGroup_LoadsAndRoundTrips);
   MITK_TEST(V3Doc_ThreeDWindows_Load);
   MITK_TEST(InTreeV3Documents_Load);
+  MITK_TEST(InTreeV3Documents_TurnSharedPlanesTogether);
   MITK_TEST(Apply_WithDataLoaded_CellsShowTheirDeclaredDirection);
   MITK_TEST(Apply_NarrowWindow_ShowsItsWholePlane);
   MITK_TEST(SetLayout_NarrowNewWindows_ShowTheirWholePlane);
@@ -1162,7 +1164,9 @@ public:
     return nlohmann::json::parse(stream);
   }
 
-  void InTreeV3Documents_Load()
+  /** Every 3.0 document in the tree that is applied as it is: the presets, the schema's
+   *  examples and the REST example, each with what it is. */
+  static std::vector<std::pair<std::string, nlohmann::json>> InTreeV3Documents()
   {
     std::vector<std::pair<std::string, nlohmann::json>> documents;
 
@@ -1186,8 +1190,12 @@ public:
     documents.emplace_back("openapi.json layout example",
       openApi.at("paths").at("/rendering/editors/mxn/layout").at("get").at("responses").at("200")
         .at("content").at("application/json").at("example"));
+    return documents;
+  }
 
-    for (const auto& [what, document] : documents)
+  void InTreeV3Documents_Load()
+  {
+    for (const auto& [what, document] : InTreeV3Documents())
     {
       auto editor = MakeEditor();
       try
@@ -1198,6 +1206,16 @@ public:
       {
         CPPUNIT_FAIL(what + " does not load: " + e.GetDescription());
       }
+    }
+  }
+
+  void InTreeV3Documents_TurnSharedPlanesTogether()
+  {
+    for (const auto& [what, document] : InTreeV3Documents())
+    {
+      auto editor = MakeEditor();
+      editor->ApplyLayout(document);
+      QmitkMxNTest::AssertSharedPlanesTurnTogether(*editor, " in " + what);
     }
   }
 

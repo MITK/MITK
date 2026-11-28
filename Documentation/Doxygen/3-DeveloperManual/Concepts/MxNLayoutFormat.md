@@ -58,7 +58,8 @@ data nodes simply applies the new geometry; the data stays.
         "id": "mxn__widget0",
         "name": "Tumor axial",
         "view_direction": "axial",
-        "links": { "selection": "main", "time": "global" },
+        "links": { "selection": "main", "time": "global",
+                   "slice": "global", "crosshair": "global" },
         "size": 1
       }
     ]
@@ -189,6 +190,10 @@ One selection group is the *default group*: the one every fresh cell joins
 and an unlinked selection reverts to. A selection group named `main`
 becomes the default when the document declares one; otherwise the
 alphabetically first selection group referenced by any cell takes that role.
+A fresh cell also links `windowing` and `lut` to the default group, and a tie
+on these dimensions that the cell drops (it leaves a group, or the group is
+deleted) falls back there. In a document, a window without one of these keys
+is independent on that dimension.
 
 Per-group persisted state lives once at the top level:
 
@@ -245,7 +250,10 @@ A slice group of orthogonal windows is plain MPR: scrolling the axial member
 moves the cut point along the axial normal, which the sagittal and coronal
 members contain, so they stay. A click in a window sets the cursor of its
 crosshair group and the cut point of its slice group, so that the window
-shows the clicked point; no other group moves. A slice step drags the cursor
+shows the clicked point; no other group moves. A 2D window that links
+`crosshair` therefore links `slice` to the same group, or a click in it moves
+its partners' cursor without showing it in their slices; every in-tree
+document follows this rule. A slice step drags the cursor
 along when it lay in the slice of a member whose slice is not locked: by the
 slice step when that slice moves along with the sender's, so the cursor
 stays on it, and with the cut point when it lay only in slices across it.
@@ -257,8 +265,10 @@ accept an object form carrying an offset:
 "links": {
   "selection": "main",
   "time": "global",
-  "slice": { "target": "nav", "offset": -1 },
-  "zoom": "nav"
+  "slice": { "target": "global", "offset": -1 },
+  "crosshair": "global",
+  "zoom": "nav",
+  "orientation": "nav"
 }
 ```
 
@@ -301,6 +311,15 @@ window's own plane. They therefore point the same way in the patient only
 across windows that show the same plane; across planes the in-plane vector is
 applied as is.
 
+Both make a rule for authoring: 2D windows that share a `pan` group, or that
+show one plane at different offsets of one `slice` group (a stack of
+neighbouring slices, `global` included), share an `orientation` group too.
+They assume one plane, which stays one only while they turn together; turning
+one of them alone would break the stack or send the shared pan in another
+direction. The "Lightbox 3x3" preset is the example: nine axial windows at
+slice offsets `-4` to `+4` of `global` that share pan, zoom and orientation.
+Every shipped preset and dynamic layout follows the rule.
+
 `orientation` aligns a joining window to its group's view direction; a 3D
 member turns its camera to that direction, and in a `"free"` group (see "3D
 windows") takes the group's camera direction.
@@ -324,6 +343,12 @@ the selected position (Pixel Value and others) follow it too.
   change.
 - A window joining `global` never moves the global position: it shows it, on
   its edge slice if its stack does not reach it.
+- It shares a world point, not a grid. A named `slice` or `orientation`
+  group ties its members to one reference geometry: a member showing data of
+  another geometry is re-initialized onto it. `global` ties no geometry; each
+  member shows the global position on its own geometry. Windows of unaligned
+  data therefore keep their own geometry in `global`, and share one in a
+  named slice group.
 - Every window starts in `global` on `slice` and `crosshair`; a window
   without the key in a document is independent on it.
 - It is never a user group: the id is reserved in every spelling (`Global`,
@@ -422,8 +447,9 @@ The top-level `groups` dict is optional:
 Per-cell `links` is **always** required: laziness applies only to the
 group-properties block at the top, never to per-cell linking.
 
-`QmitkMxNMultiWidget::SerializeLayout` always emits strict mode (full
-`groups` dict, every property explicit), so a serialize → apply round trip
+`QmitkMxNMultiWidget::SerializeLayout` always emits strict mode (a full
+`groups` dict: every registered group with its `select_all`, a group that only
+navigation links name as `{}`), so a serialize → apply round trip
 is stable and reviewer-friendly.
 
 ## A worked two-row example
@@ -470,6 +496,12 @@ The result is a 2x3 grid with equal weights everywhere. Row 1
 row 2 (`mxn__widget3..mxn__widget5`) shares its own bundle named `row2`.
 Changing the selection in any row-1 cell propagates only to the other two
 row-1 cells; row 2 is independent.
+
+The example links only `selection` and `time`, so all six windows navigate on
+their own: a scroll or a click moves no other window. Add
+`"slice": "global", "crosshair": "global"` to a window's `links` to make it
+follow the application's position, as a new window in the editor and every
+2D window of the shipped presets does.
 
 To make the top row twice as tall as the bottom row, change the outer
 children's sizes to `2` and `1` (or omit one and leave the other at `2`,

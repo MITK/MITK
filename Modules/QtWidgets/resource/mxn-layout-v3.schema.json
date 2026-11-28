@@ -291,11 +291,11 @@
         "orientation": "horizontal",
         "children": [
           { "type": "window", "id": "mxn__widget0", "view_direction": "axial",
-            "links": { "selection": "main", "time": "global", "slice": "nav" } },
+            "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": -1 }, "orientation": "nav" } },
           { "type": "window", "id": "mxn__widget1", "view_direction": "axial",
-            "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": -1 } } },
+            "links": { "selection": "main", "time": "global", "slice": "nav", "orientation": "nav" } },
           { "type": "window", "id": "mxn__widget2", "view_direction": "axial",
-            "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": 1 } } }
+            "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": 1 }, "orientation": "nav" } }
         ]
       }
     },
@@ -311,10 +311,11 @@
         "orientation": "horizontal",
         "children": [
           { "type": "window", "id": "mxn__overview", "view_direction": "axial", "size": 1,
-            "links": { "selection": "main", "time": "global", "pan": "nav", "slice": "global", "crosshair": "global", "zoom": "nav" } },
+            "links": { "selection": "main", "time": "global", "pan": "nav", "slice": "global", "crosshair": "global", "zoom": "nav",
+                       "orientation": "nav" } },
           { "type": "window", "id": "mxn__detail", "view_direction": "axial", "size": 2,
             "links": { "selection": "main", "time": "global", "pan": "nav", "slice": "global", "crosshair": "global",
-                       "zoom": { "target": "nav", "offset": 2.0 } } }
+                       "zoom": { "target": "nav", "offset": 2.0 }, "orientation": "nav" } }
         ]
       }
     },

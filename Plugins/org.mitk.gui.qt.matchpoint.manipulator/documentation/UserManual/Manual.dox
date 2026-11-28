@@ -23,7 +23,7 @@ for the manipulation, which will be "on top" of the existing registration.
 
 (2) <b>Registration slot</b>: Shows the currently selected registration that serves as baseline. Only active if (1) is selected appropriately. Click to change.\n\n
 
-(3) <b>Auto select option</b>: If active the view will try to deduce and automatically select (if loaded in the application) the moving and target image when the baseline registration changes. The view assumes that the moving and target images used to determine the registration should be used to illustrate the effects of the manipulation.\n\n
+(3) <b>Auto select option</b>: If active the view will try to deduce and automatically select (if loaded in the application) the moving and target image when the baseline registration changes. The view assumes that the moving and target images used to determine the registration should be used to illustrate the effects of the manipulation. An empty moving or target slot is filled from the selected registration also with the option off.\n\n
 
 (4) <b>Moving image slot</b>: To allow for visual inspection of the manipulation a moving image must be specified. This image is mapped by the manipulated registration to illustrate the effects of the manipulation. Click to change the image.\n\n
 
@@ -46,11 +46,11 @@ switch to the visual inspection mode and will be fitted once to the field of vie
 
 (12) <b>Mouse interactions on/off</b>: Toggle the mouse-based manipulation tool on or off. When active, you can manipulate the registration directly in the 2D render windows via modifier+drag gestures. See \ref MAP_REGMANIP_MouseInteraction for details.\n\n
 
-(13) <b>New registration name</b>: You may choose to give the resulting registration a special name.\n\n
+(13) <b>New registration name</b>: You may choose to give the resulting registration a special name. The view proposes "&lt;registration&gt; manual refined" while a registration is selected in the registration slot, otherwise "ManualRegistration".\n\n
 
 (14) <b>Auto mapping/refinement</b>: Convenience options that are applied when the registration is confirmed:\n
-- <b>Generate + store mapped result</b>: maps the moving image with the confirmed registration and stores the resulting image in the data storage. The mapping runs in the background; a progress notification shows it until the result is stored.
-- <b>Refine geometry + store result</b>: stores a copy of the moving image whose geometry is updated by the confirmed registration. The image data is not resampled, only the spatial geometry is composed with the transform. Only effective when the resulting registration is affine (always the case in this view, where the manipulator produces a rigid Euler transform); otherwise an error is reported on confirmation.\n\n
+- <b>Generate + store mapped result</b>: maps the moving image with the confirmed registration onto the target image's geometry (linear interpolation; pixels outside the moving image get the value 100, pixels the registration cannot map 200) and stores the resulting image in the data storage. The mapping runs in the background; if it takes longer than about a second, a progress notification shows it until the result is stored.
+- <b>Refine geometry + store result</b>: stores a copy of the moving image whose geometry is updated by the confirmed registration. The image data is not resampled, only the spatial geometry is composed with the transform. Only possible if the resulting registration is affine: always for a new registration and on top of a rigid or affine registration; on top of a deformable registration an error is reported in the status bar and the log on confirmation.\n\n
 
 (15) <b>Confirm registration</b>: You may confirm the determined registration and store it in the data storage with the given name. The manipulation session will be automatically closed.\n\n
 
@@ -59,7 +59,7 @@ switch to the visual inspection mode and will be fitted once to the field of vie
 \section MAP_REGMANIP_TransSettings Transformation settings
 You can alter the translation and the rotation of the transform. In addition you may choose the center of rotation type.
 You have the following options:\n
-- <b>Moving image center</b>: Rotate around the center of the moving image.
+- <b>Moving image center</b>: Rotate around the center of the moving image. With a selected registration, the rotation turns around the point with the moving image center's coordinates, not around the position to which the selected registration moves the image; if that registration moves the image far, prefer <em>Current navigator position</em>.
 - <b>World origin</b>: Rotate around (0.0,0.0,0.0), the world origin.
 - <b>Current navigator position</b>: Rotate around the current navigator position in the render views.
 
@@ -72,13 +72,16 @@ The offset as well as the rotation matrix stay constant if the center point chan
 
 \note To ease the orientation, the edit fields have background colors which resemble the colors of the plane the changes will
 "happen".\n
-For translation, the translation vector will be parallel to the indicated plane (The image slides "over" the plane).
+For translation, the image moves along the normal of the indicated plane, i.e. through that plane.
 For rotation, the rotation axis will be perpendicular to the indicated plane.
 
 \subsection MAP_REGMANIP_CoRIndicator Center of rotation indicator
 A yellow diamond-shaped indicator is displayed in the 2D render windows to mark the exact center of rotation.
 This helps you keep track of the pivot point while manipulating the registration, especially after the image has been
 translated or rotated away from its original position.
+In the mode <em>World origin</em> the indicator marks the world origin itself, while the rotation turns around the
+world origin moved by the current translation. Turning the mouse interaction off hides the indicator until the
+transform or the center mode changes again.
 The indicator size scales automatically with the moving image extent so it remains visible without dominating small
 fields of view.
 
@@ -117,15 +120,15 @@ therefore lets you constrain the manipulation to the desired anatomical plane.
 clicking sets the pivot for the next rotation in a single step, without having to leave the interaction tool.
 
 \remark The center of rotation used for Ctrl + Drag is exactly the one selected in the <em>Center of rotation</em>
-combo box. The yellow diamond-shaped indicator (\ref MAP_REGMANIP_CoRIndicator) always shows the current pivot
-point in the render windows, regardless of which center mode is active.
+combo box. The yellow diamond-shaped indicator (\ref MAP_REGMANIP_CoRIndicator) shows the current pivot
+point in the render windows; see there for the mode <em>World origin</em>.
 
 \section MAP_REGMANIP_3DPreview 3D preview
 \imageMacroEx{map_view_manipulator_3d_preview.png, "3D render window showing the wireframe preview of the moving image.", 10, 640px}
 
 The <b>Show 3D preview</b> checkbox on the <em>Evaluation settings</em> tab enables a live 3D preview of the moving
 image's current registered position. When active, two additional helper objects appear in the 3D render window:\n
-- A semi-transparent clone of the moving image rendered at the position defined by the current registration transform,
+- A clone of the moving image rendered at the position defined by the current registration transform,
   so you can see how the volume is spatially positioned relative to the target.
 - A green wireframe bounding box that outlines the moving image's transformed extent, making the spatial relationship
   visible even when the image content itself is not well-contrasted in 3D.

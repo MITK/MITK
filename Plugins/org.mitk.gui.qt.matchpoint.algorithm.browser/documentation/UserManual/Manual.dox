@@ -38,7 +38,7 @@ Typical keywords associated with the selected algorithm. They can i.e. be used i
 \subsection MAP_BROWSER_Profile_Characteristics Characteristics
 <ul>
 <li><b>Data type(s)</b> The type(s) of date which is used by the algorithm to determine the registration, e.g. image, point set, contour or surface.</li>
-<li><b>Computational style</b> Specifies if the registration is determined by an iterative optimization process or analytically (e.g. closed form solution). </li>
+<li><b>Computation style</b> Specifies if the registration is determined by an iterative optimization process or analytically (e.g. closed form solution). </li>
 <li><b>Deterministic</b> Specifies if the algorithm is deterministic (same input -> same output) or stochastic (e.g. by sampling the image while determining the registration). 
 Results of stochastic algorithm may vary (slightly) because of their random aspect.</li>
 <li><b>Resolution style</b> Defines if the algorithm uses a multi resolution/scale approach.</li>
@@ -48,8 +48,8 @@ Results of stochastic algorithm may vary (slightly) because of their random aspe
 <li><b>Target modality</b> Modality of the target entity (image). Thus the frame of reference where the registration should map into, e.g. CT, MRI, PET. </li>
 <li><b>Subject</b> Defines if the algorithm was developed to register data of the same subject (intra-subject), to register two subjects (inter-subject) or to register onto an atlas. </li>
 <li><b>Object</b> Specifies which "part" of the anatomy the algorithm was developed for. </li>
-<li><b>Transformation model</b> Specifies the type of transformation used by the algorithm,  e.g. affine, b-spline, non-rigid.</li>
-<li><b>Transformation domain</b> Defines if the transformation operates globally (e.g. Matrix) or locally (e.g. vector field).</li>
+<li><b>Transform model</b> Specifies the type of transformation used by the algorithm,  e.g. affine, b-spline, non-rigid.</li>
+<li><b>Transform domain</b> Defines if the transformation operates globally (e.g. Matrix) or locally (e.g. vector field).</li>
 <li><b>Metric</b> The cost function/metric that is used by the optimizer (if an optimizer is used). </li>
 <li><b>Optimization</b> The used optimization strategy (if an optimizer is used). </li>
 <li><b>Interaction</b> Style of interaction. Currently only fully automatic registration algorithms are supported by MITK.  </li>

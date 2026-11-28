@@ -118,9 +118,9 @@ The REST API preferences can be accessed via <b>Window > Preferences > REST API<
   - Use <tt>0.0.0.0</tt> to allow connections from any IPv4 network interface (use with caution)
 - <b>Port</b>: The port number to listen on (default: <tt>8080</tt>)
 
-\subsection org_mitk_views_restapi_prefs_performance Performance Settings
+\subsection org_mitk_views_restapi_prefs_performance Advanced Settings
 
-- <b>Thread Pool Size</b>: Number of threads for handling concurrent requests (default: 8)
+- <b>Thread Pool Size</b>: Number of threads for handling concurrent requests (default: 8, at least 2). At most half of them wait for jobs at the same time (see the Jobs section of the specification).
 - <b>Read Timeout</b>: Maximum time in seconds to wait for incoming request data (default: 30)
 - <b>Write Timeout</b>: Maximum time in seconds to wait for sending response data (default: 30)
 

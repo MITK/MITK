@@ -2532,7 +2532,7 @@ namespace
     else
       name = "Evaluation of " + movingNode->GetName() + " on " + targetNode->GetName();
 
-    // Without registration, the data is compared as the Registration Evaluator view does.
+    // Without registration, the data is compared as the MatchPoint Registration Evaluator view does.
     auto node = mitk::generateRegEvaluationNode(name, registration, movingNode, targetNode);
     auto* evaluation = static_cast<mitk::RegEvaluationObject*>(node->GetData());
 
@@ -2976,17 +2976,19 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   listAlgorithms.Path = AlgorithmsPath;
   listAlgorithms.Summary = "List the registration algorithms that MITK finds, with their profiles";
   listAlgorithms.Description =
-    "The algorithms of the Registration Algorithm Browser: the algorithm DLLs in the search locations of the user's "
+    "The algorithms of the MatchPoint Algorithm Browser view: the algorithm DLLs in the search locations of the user's "
     "preferences. Reads their profiles; no algorithm is instantiated. Query parameters, all optional and combined: "
     "data_type, image or point_set; transform_model, like rigid, translation, affine or deformable; dimension, which "
     "moving and target dimension both equal; modality, like CT or MR, which matches algorithms that name it or take any "
     "modality; keyword, which equals one of the keywords; search, text in the name, description or keywords; limit "
     "(default 50, at most 1000) and offset. Text comparisons ignore case. Returns {data: [algorithm], meta: "
-    "{total_count, returned_count, limit, offset, links}}, one entry per algorithm id: {id, location, namespace, name, "
+    "{total_count, returned_count, limit, offset, links: {prev, next}, only where there is such a page}}, one entry "
+    "per algorithm id: {id, location, namespace, name, "
     "version, build_tag, description, data_type, dimensions: {moving, target}, modality: {moving, target}, subject, "
     "object, transform_model, transform_domain, metric, optimization, resolution_style, deterministic, "
     "computation_style, keywords}. The profile fields are lists of what the profile states, null if it states "
-    "nothing; deterministic is true or null (not stated). id is namespace::name::version and stays the same across "
+    "nothing, in the profile's own words (like Image); description is a text, empty if not stated, and the dimensions "
+    "are numbers or null; deterministic is true or null (not stated). id is namespace::name::version and stays the same across "
     "builds of an algorithm: remember algorithms by it and reach them through location, which is null for ids with a "
     "slash. build_tag is the one of the build in use. If MITK finds no algorithm at all, whatever the filter, meta.hint "
     "says where the user sets the search locations. Errors: 400 INVALID_REQUEST for an invalid query parameter.";
@@ -3014,8 +3016,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
 
     if (entries.empty())
     {
-      std::string hint = "MITK found no registration algorithms. The user sets where MITK searches for them in the "
-        "preferences of the Registration Algorithm Browser.";
+      std::string hint = "MITK found no registration algorithms. The user sets where MITK searches for them on the "
+        "MatchPoint page of the preferences.";
 
       for (const auto& error : catalog.GetScanErrors())
         hint += " " + error;
@@ -3044,7 +3046,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "multi_resolution, null or {levels, "
     "moving_schedule, target_schedule}, the scaling factors per level and dimension}. parameters holds the default "
     "value of each readable parameter by name, in the property JSON of node properties: plain JSON for the bool, int, "
-    "long, float and string parameters, {type, value} with the MITK property type for the others. parameter_info gives "
+    "long, float and string parameters, {type, value} with the MITK property type for the others; a default that its "
+    "MITK property cannot hold (long and unsigned_long beyond 32 bits) is left out, the parameter is still listed in "
+    "parameter_info and can be set. parameter_info gives "
     "per parameter {value_type: bool, int, unsigned_int, long, unsigned_long, float, double, string or double_array; "
     "readable; writable}. unsupported_parameters lists {name, type_name} of parameters of other types, which cannot "
     "be set. MatchPoint gives parameters no description, unit or range; their meaning comes from the profile and the "
@@ -3080,7 +3084,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   RestRoute runRegistration;
   runRegistration.Method = "POST";
   runRegistration.Path = RegistrationsPath;
-  runRegistration.Summary = "Compute a registration of moving onto target data with an algorithm, as the Registration Algorithm view does";
+  runRegistration.Summary = "Compute a registration of moving onto target data with an algorithm, as the MatchPoint Algorithm Control view does";
   runRegistration.Description =
     "Runs as a job: query parameter wait (seconds, at most 120) waits for it; follow it at GET /api/v1/jobs/{id}. Body: "
     "{algorithm: an id of GET /api/v1/registration/algorithms (a full UID is taken too; the build in use runs), moving, "
@@ -3094,8 +3098,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "covering the selected time point; timepoint_ms together with both time steps is refused. A mask uses the time step "
     "of its segmentation that covers the start of its image's step. Masks have to cover a sizeable region on many "
     "slices: a mask that misses every sample point of a coarse resolution level, like a thin label on a few slices, can "
-    "keep the algorithm in its first iteration forever (seen with MultiModal.rigid.default), so that the run can "
-    "neither end nor be canceled and blocks further runs until MITK restarts. Images are cast to the algorithm's pixel "
+    "keep the algorithm in its first iteration forever (seen with MultiModal.rigid.default), so that the run never "
+    "ends: a DELETE of a cancelable run ends its job as canceled, but the algorithm does not stop, and further runs "
+    "answer BUSY until MITK restarts. Images are cast to the algorithm's pixel "
     "type where needed. TransformParameters, where an algorithm has them, set the transform the run starts from, as "
     "ITK parameters of the transform from target to moving space (the inverse direction; rigid: the rotations around "
     "x, y and z in radians, then the translation in mm). MITK's rigid, affine and translation algorithms then "
@@ -3105,15 +3110,18 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "or a canceled one that is still stopping; wait, or ask the user. Right after a run ended, BUSY can still come for "
     "a moment; retry then. The job's id is the id of the run's progress task, which GET "
     "/api/v1/workbench/tasks lists and the user sees as a card. progress is the share of resolution levels times "
-    "iterations done, null if the algorithm tells no maximum; message names level and iteration. A run of a stoppable "
+    "iterations done, null before the first iteration and if the algorithm tells no maximum; message names level and "
+    "iteration, or what the algorithm does, like initializing or stopping. A run of a stoppable "
     "algorithm is cancelable, with DELETE /api/v1/jobs/{id}, which ends the job canceled, or by the user on the card, which "
     "fails it as canceled in the Workbench; a canceled run stores nothing. "
-    "After DELETE, the state in the answer counts: a job that had succeeded already stays succeeded. On success the "
+    "DELETE of a run that has ended answers 409 JOB_NOT_CANCELABLE; if the run succeeds while the cancel is on its way, "
+    "the answer shows succeeded and the registration stays. On success the "
     "job's result is {node: {uid, name, data_type}, registration: as GET /api/v1/registration/registrations/{uid} "
     "gives it, time_steps: {moving, target}, stop_condition: why the algorithm stopped, or null, casted: whether images "
-    "were cast}. The registration node is added without parent, related to moving and target data, and stores all "
-    "parameter values the run started with. Errors: 400 INVALID_REQUEST (malformed body; moving and target the same node "
-    "at the same time step; with validation_errors [{field, message}] for parameters, masks and a time selected "
+    "were cast}. The registration node is added without parent, related to moving and target data, and stores the "
+    "parameter values the run started with, as far as MITK properties can hold them. Errors: 400 INVALID_REQUEST "
+    "(malformed body; moving and target the same node at the same time step; a time step the data does not have; with "
+    "validation_errors [{field, message}] for parameters, masks and a time selected "
     "twice); 404 NODE_NOT_FOUND, NO_DATA, ALGORITHM_NOT_FOUND; 409 BUSY; 422 UNSUPPORTED_DATA (details.reason wrong_dimension or unsupported_type; no_masks for masks given to an algorithm without masks), "
     "NO_DATA_AT_TIME_POINT, REGISTRATION_FAILED (the algorithm cannot be loaded); 503 DATASTORAGE_NOT_AVAILABLE. A "
     "failing algorithm ends the job as failed, with its message.";
@@ -3198,7 +3206,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "involving: a node uid, to list only registrations with that node as moving data, as target data, or as either; "
     "a node counts also as one of the candidates of an ambiguous relation; limit (default 50, at most 1000) and offset. "
     "Returns {data: [{uid, name, algorithm, moving, target, direct: {status, model}, inverse: {status, model}}], meta: "
-    "{total_count, returned_count, limit, offset, links}}, the fields as GET /api/v1/registration/registrations/{uid} "
+    "{total_count, returned_count, limit, offset, links: {prev, next}, only where there is such a page}}, the fields "
+    "as GET /api/v1/registration/registrations/{uid} "
     "gives them. " + nodeRefDescription + " Never generates a kernel. Errors: 400 INVALID_REQUEST; 404 NODE_NOT_FOUND for "
     "an unknown filter node; 503 DATASTORAGE_NOT_AVAILABLE.";
   listRegistrations.Handler = [server, state](const RestRequest& request) {
@@ -3256,8 +3265,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   getRegistration.Description =
     "Path parameter: the uid of a registration node. Never generates a kernel. Returns {data: {uid, name, "
     "registration_uid, algorithm, dimensions: {moving, target}, moving, target, direct, inverse, parameters, tags}}. "
-    "algorithm: {id, name, build_tag, location} from the algorithm UID the registration stores, location only if the "
-    "catalogue has the id; registrations made in the Registration Manipulator or with POST "
+    "algorithm: {id, name, build_tag, location} from the algorithm UID the registration stores, build_tag null if the "
+    "UID names none, location null unless the catalogue has the id; registrations made in the MatchPoint Registration "
+    "Manipulator view or with POST "
     "/api/v1/registration/registrations/manual have id org.mitk::manual_registration, those whose transform was PATCHed "
     "the id the PATCH named; null if unknown. moving, target: the data the registration relates, as NodeRef. " +
     nodeRefDescription + " " + kernelDescription + " parameters: the parameter values the run started with, in the "
@@ -3306,7 +3316,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "and the center fields, must be a rotation; center then gives the center of rotation the registration reports; "
     "name (optional, default \"ManualRegistration\", with base \"<base name> manual refined\")}. " +
     rigidTransformDescription + " Without base and matrix, t is the start offset plus translation_mm, and GET reports "
-    "their sum as translation_mm. Both directions are concrete matrices, unless base contributes a direction that is "
+    "their sum as translation_mm. With base, GET reports the combined transform: rotation_deg and translation_mm of "
+    "base and transform together, and as center_mm the point of moving space that the base maps onto the center of "
+    "rotation. Both directions are concrete matrices, unless base contributes a direction that is "
     "generated on first use. The registration's algorithm is org.mitk::manual_registration; to tune it, PATCH it. "
     "Returns 201 with {data: registration as GET /api/v1/registration/registrations/{uid} gives it, meta: {location}}. "
     "The node is added without parent, related to moving and target data. Errors: 400 INVALID_REQUEST (malformed body; "
@@ -3337,8 +3349,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   RestRoute patchRegistration;
   patchRegistration.Method = "PATCH";
   patchRegistration.Path = RegistrationsPath + "/:uid";
-  patchRegistration.Summary = "Rename a registration, or change the transform of a rigid or affine registration in place, as the "
-    "Registration Manipulator view changes its preview";
+  patchRegistration.Summary = "Rename a registration, or change the transform of a rigid or affine registration in place";
   patchRegistration.Description =
     "Path parameter: the uid of a registration node. Body, all optional: {name: the new name; transform: the new direct "
     "transform, absolute, never a delta: rotation_deg, translation_mm and center_mm or center_target_mm as GET reports "
@@ -3356,7 +3367,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "or affine) and whose inverse kernel is no deformation field take a transform, and an affine one only as matrix. "
     "A transform replaces the algorithm and removes the stored run parameters, which belong to the former one. Data "
     "mapped with the registration before is out of date then, and nothing tracks that: GET "
-    "/api/v1/registration/relations/{uid} lists it (other_role mapped data); map it again if it is still needed. There "
+    "/api/v1/registration/relations/{uid} lists it (other_role mapped data); map it again if it is still needed. "
+    "Registrations made earlier with this one as base keep the former transform, and the relations do not list them. There "
     "is no undo: to keep the original, copy it first with POST /api/v1/registration/registrations/manual and only "
     "base, and PATCH the copy. Returns {data: registration as GET gives it}. Errors: 400 INVALID_REQUEST (malformed "
     "body; with validation_errors [{field, message}] for invalid values, matrix combined with the other transform "
@@ -3445,7 +3457,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "KERNEL_NOT_AVAILABLE instead of waiting; this endpoint generates it as a job: query parameter wait (seconds, at "
     "most 120) waits for it. The job is not cancelable; its id is the id of its progress task. Its result is "
     "{registration: as GET /api/v1/registration/registrations/{uid} gives it}, with the direction available. A "
-    "direction that is available already gives a job that has ended. Errors: 400 INVALID_REQUEST; 404 NODE_NOT_FOUND, "
+    "direction that is available already gives a job that has ended, with an id of its own and no progress task. A "
+    "failing generation ends the job as failed, with its message. Errors: 400 INVALID_REQUEST; 404 NODE_NOT_FOUND, "
     "REGISTRATION_NOT_FOUND; 409 KERNEL_NOT_AVAILABLE if the direction is missing, so that there is nothing to "
     "generate it from; 422 UNSUPPORTED_DATA (wrong_dimension) for a registration that is not 3D; 503 "
     "DATASTORAGE_NOT_AVAILABLE.";
@@ -3555,13 +3568,14 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   mapPoints.Description =
     "Path parameter: the uid of a registration node. Body: {direction: moving_to_target, by the direct kernel, or "
     "target_to_moving, by the inverse kernel; and the points, either points: [[x, y, z], ...] in world mm, or pixels: "
-    "[[x, y], ...] of a screenshot of a 2D render window with window, image_size and view_state, as the header "
-    "X-MITK-Screenshot of GET /api/v1/rendering/windows/{id}/screenshot gives them}. Points of the moving data reach target space with moving_to_target; resampling an image onto "
+    "[[x, y], ...] of a screenshot of a 2D render window with window (the window id), image_size and view_state, as "
+    "the header X-MITK-Screenshot of GET /api/v1/rendering/windows/{id}/screenshot gives them}. Points of the moving data reach target space with moving_to_target; resampling an image onto "
     "the target pulls its values the other way, target_to_moving. Returns {data: {direction, points: [{input, output, "
     "mapped}]}}, input and output in world mm; output is null and mapped false where the kernel cannot map the point, "
     "like outside a limited deformation field. PUT /api/v1/rendering/selected-position shows a mapped point. Never "
     "generates a kernel: a lazy direction answers 409 KERNEL_NOT_AVAILABLE with details {direction, status, precompute}, "
-    "precompute being the endpoint that generates the direction (null if the direction is missing). Errors: 400 "
+    "direction being direct or inverse as the precompute body takes it, precompute the endpoint that generates the "
+    "direction (null if the direction is missing). Errors: 400 "
     "INVALID_REQUEST; 404 NODE_NOT_FOUND, REGISTRATION_NOT_FOUND (the node holds no registration), "
     "RENDER_WINDOW_NOT_FOUND (pixels of an unknown window); 409 KERNEL_NOT_AVAILABLE, VIEW_CHANGED (the window shows "
     "another view than the screenshot: take a new one); 422 UNSUPPORTED_DATA "
@@ -3616,14 +3630,14 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   RestRoute mapData;
   mapData.Method = "POST";
   mapData.Path = MappingsPath;
-  mapData.Summary = "Map an image, segmentation or point set with a registration, as the Registration Mapper view does";
+  mapData.Summary = "Map an image, segmentation or point set with a registration, as the MatchPoint Mapper view does";
   mapData.Description =
     "Runs as a job: query parameter wait (seconds, at most 120) waits for it; follow it at GET /api/v1/jobs/{id}. The "
     "job is not cancelable; its id is the id of its progress task. Body: {input: uid of an image, segmentation or "
     "point set; registration (optional): uid of a registration, without it the identity, which resamples input onto "
     "the grid of reference; reference (optional): uid of an image or segmentation whose grid (of its first time step) "
     "the result gets, default the registration's target data (refused as reference if that is a point set: name an "
-    "image then), required without registration; refine_geometry "
+    "image then), required without registration where a grid is needed (images and segmentations); refine_geometry "
     "(optional, default false): instead of resampling, copy the input (image or segmentation) and compose its geometry "
     "with the registration's direct kernel, which has to be a matrix (rigid or affine); needs a registration; "
     "interpolator (optional, images only): nearest, linear (default), bspline3, wsinc_hamming or wsinc_welch; "
@@ -3635,12 +3649,14 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "and super_sampling when refining a geometry or mapping a point set, interpolator and padding_value when mapping a "
     "segmentation; reference is ignored where no grid is needed. Resampling images and segmentations reads the "
     "registration's inverse direction, point sets and refinement read the direct one; a lazy direction answers 409 "
-    "KERNEL_NOT_AVAILABLE, whose details.precompute names the endpoint that generates it. All time steps of the input "
+    "KERNEL_NOT_AVAILABLE, whose details.precompute names the endpoint that generates it, a missing one the same with "
+    "details.precompute null. All time steps of the input "
     "are mapped. On success the job's result is {node: {uid, name, data_type}, input: NodeRef, registration: NodeRef, "
     "null for the identity, reference: {uid, name, data_type}, null where no grid was used, interpolator: its name, "
-    "null where none applies, refined_geometry}. The mapped node is added without parent and related to input and "
-    "registration. " + nodeRefDescription + " Errors: 400 INVALID_REQUEST (malformed body; with validation_errors "
-    "[{field, message}] for the options); 404 NODE_NOT_FOUND, NO_DATA; 409 KERNEL_NOT_AVAILABLE, RELATION_UNRESOLVED "
+    "null where none applies, refined_geometry}. The mapped node is added without parent and related to input and, "
+    "unless the identity was used, to the registration. " + nodeRefDescription + " Errors: 400 INVALID_REQUEST "
+    "(malformed body; refine_geometry without registration; a mapping onto a grid without registration and reference; "
+    "with validation_errors [{field, message}] for the options); 404 NODE_NOT_FOUND, NO_DATA; 409 KERNEL_NOT_AVAILABLE, RELATION_UNRESOLVED "
     "(the default reference is not loaded, ambiguous or not recorded: name it; details is its NodeRef); 422 "
     "NOT_A_REGISTRATION, UNSUPPORTED_DATA (details.reason unsupported_type, wrong_dimension for data or registrations "
     "that are not 3D, not_matrix for refining with a deformation field); 503 DATASTORAGE_NOT_AVAILABLE. A failing "
@@ -3701,14 +3717,14 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   const std::string evaluationSettingsDescription =
     "style: blend, color_blend, checkerboard, wipe, difference or contour; blend_factor: 0-100, the share of the moving "
     "image in blend; checker_count: at least 1, checkers per side in checkerboard; wipe_style: cross, horizontal or "
-    "vertical; wipe_position: [x, y, z] in world mm where wipe splits the view; unlike in the Registration Evaluator "
-    "view it does not follow the crosshair; target_contour: whether contour outlines the target image too";
+    "vertical; wipe_position: [x, y, z] in world mm where wipe splits the view; unlike in the MatchPoint Registration "
+    "Evaluator view it does not follow the crosshair; target_contour: whether contour outlines the target image too";
 
   RestRoute createEvaluation;
   createEvaluation.Method = "POST";
   createEvaluation.Path = EvaluationsPath;
   createEvaluation.Summary = "Show moving data mapped by a registration over the target data as blend, checkerboard, wipe, "
-    "difference or contour, as the Registration Evaluator view does";
+    "difference or contour, as the MatchPoint Registration Evaluator view does";
   createEvaluation.Description =
     "Synchronous. Body: {registration (optional): uid of a registration, without it the identity, comparing the data as "
     "they are; moving, target: uids of images, with registration defaulting to its moving and target data; the "
@@ -3719,7 +3735,9 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "identity \"Evaluation of <moving> on <target>\")}. The new node shows the moving image mapped onto the target "
     "image in the 2D render windows; it is added without parent, and the render windows keep their geometry (the "
     "rendering endpoints re-initialize them). Mapping moving onto target reads the registration's inverse direction: "
-    "a lazy one answers 409 KERNEL_NOT_AVAILABLE, whose details.precompute names the endpoint that generates it. The "
+    "a lazy one answers 409 KERNEL_NOT_AVAILABLE, whose details.precompute names the endpoint that generates it, a "
+    "missing one the same with details.precompute null. A registration of point sets can be evaluated with moving and "
+    "target images named explicitly. The "
     "evaluation shows changes of the registration, like a PATCH of its transform, at once. It stays until its node is "
     "removed with DELETE /api/v1/datastorage/nodes/{uid}; removing its registration, moving or target data removes it "
     "too. Returns 201 with {data: evaluation, meta: {location}}. " + evaluationDescription + " Errors: 400 "
@@ -3751,9 +3769,10 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   listEvaluations.Path = EvaluationsPath;
   listEvaluations.Summary = "List the evaluations";
   listEvaluations.Description =
-    "All evaluation nodes, also those the Registration Evaluator view made. Query parameters, all optional: "
+    "All evaluation nodes, also those the MatchPoint Registration Evaluator view made. Query parameters, all optional: "
     "registration: a node uid, to list only evaluations of that registration; limit (default 50, at most 1000) and "
-    "offset. Returns {data: [evaluation], meta: {total_count, returned_count, limit, offset, links}}. " +
+    "offset. Returns {data: [evaluation], meta: {total_count, returned_count, limit, offset, links: {prev, next}, only "
+    "where there is such a page}}. " +
     evaluationDescription + " Errors: 400 INVALID_REQUEST; 404 NODE_NOT_FOUND for an unknown filter node; 503 "
     "DATASTORAGE_NOT_AVAILABLE.";
   listEvaluations.Handler = [server](const RestRequest& request) {
@@ -3864,8 +3883,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
 
   const std::string visualizationDescription =
     "Visualization: {initialized: whether the registration has all visualization settings, each with its expected "
-    "type (a PATCH or the Registration Visualizer view completes them); visible: the node's visibility; style: grid or "
-    "glyph; direction: direct, the moving to target mapping, drawn over the moving data, or inverse, the target to "
+    "type (a PATCH or the MatchPoint Registration Visualizer view completes them); visible: the node's visibility; "
+    "style: grid or glyph, null if the stored settings enable neither (a PATCH must then give it); direction: direct, the moving to target mapping, drawn over the moving data, or inverse, the target to "
     "moving mapping, drawn over the target data; grid_frequency: every how many grid cells a line is drawn; "
     "show_start_grid, start_grid_color: the undeformed grid; color_style: uniform, in uniform_color, or magnitude, "
     "coloured by the displacement in mm through magnitude_colors, four bands [{magnitude_mm, color}] from 0 mm on; "
@@ -3898,7 +3917,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
   RestRoute patchVisualization;
   patchVisualization.Method = "PATCH";
   patchVisualization.Path = RegistrationsPath + "/:uid/visualization";
-  patchVisualization.Summary = "Draw a registration as deformation grid or glyphs, as the Registration Visualizer view does";
+  patchVisualization.Summary = "Draw a registration as deformation grid or glyphs, as the MatchPoint Registration Visualizer view does";
   patchVisualization.Description =
     "Path parameter: the uid of a registration node. Body, all optional: {visible, style, direction, grid_frequency "
     "(at least 1), show_start_grid, start_grid_color, color_style, uniform_color, magnitude_colors (all four bands, "
@@ -3912,7 +3931,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "and spacing are all readable, and otherwise gets fov as on the first PATCH. Magnitude colours make "
     "deformable registrations plausible at a glance. Drawing reads the registration's direct or inverse direction: "
     "while the node is visible after the PATCH, a lazy one answers 409 KERNEL_NOT_AVAILABLE, whose details.precompute "
-    "names the endpoint that generates it; hiding is always possible. "
+    "names the endpoint that generates it, a missing one the same with details.precompute null; hiding is always "
+    "possible. "
     "A PATCH that only hides, {visible: false}, changes no settings, also before the first initialization. "
     "The drawing follows changes of the registration, like a PATCH of its transform, at once. A 2D window grids its "
     "whole plane at the fov spacing and draws nothing where that gives more than 1000000 grid points. Returns {data: "

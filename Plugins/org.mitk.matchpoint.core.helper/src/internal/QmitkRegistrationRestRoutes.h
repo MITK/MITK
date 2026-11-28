@@ -75,7 +75,7 @@ private:
  * \brief REST endpoints for registration with MatchPoint, as the MatchPoint views offer it,
  *        without any of them open.
  *
- * \param server The server the routes are added to.
+ * \param server The server the routes serve requests of; the caller adds the returned routes to it.
  * \param evaluationCleanup Watches the data storage the evaluation endpoints add evaluations to.
  * \param state The catalogue the routes use and the flag that the application is closing.
  */

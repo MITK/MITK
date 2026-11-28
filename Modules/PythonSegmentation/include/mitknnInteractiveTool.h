@@ -107,6 +107,8 @@ namespace mitk
      */
     const char* GetName() const override;
 
+    std::vector<Citation> GetCitations() const override;
+
     /** \brief Returns the icon resource for this tool.
      *
      * Loads the "AI.svg" icon from the MitkSegmentation module resources.

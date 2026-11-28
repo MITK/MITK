@@ -25,6 +25,7 @@ class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(GetGroupIDForRemoval_WithoutSegmentation_IsEmpty);
   MITK_TEST(GetGroupIDForRemoval_OnlyEmptyGroups_IsFocusedGroup);
   MITK_TEST(GetGroupIDForRemoval_WithLabels_IsGroupOfSelectedLabel);
+  MITK_TEST(MinimumHeight_MoreThanThreeRows_Grows);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -112,6 +113,30 @@ public:
     const auto groupID = inspector.GetGroupIDForRemoval();
     CPPUNIT_ASSERT(groupID.has_value());
     CPPUNIT_ASSERT_EQUAL(mitk::MultiLabelSegmentation::GroupIndexType(0), groupID.value());
+  }
+
+  /** A short list leaves room for the tools below it, a longer one gets the room for more rows. */
+  void MinimumHeight_MoreThanThreeRows_Grows()
+  {
+    auto seg = GenerateSegmentation();
+    seg->AddLabel("A", mitk::Color(1.0f), 0);
+
+    QmitkMultiLabelInspector inspector;
+    inspector.SetMultiLabelSegmentation(seg);
+
+    auto* view = inspector.findChild<QTreeView*>();
+    CPPUNIT_ASSERT_MESSAGE("Inspector has no tree view.", nullptr != view);
+
+    const auto fewRowsHeight = view->minimumSizeHint().height();
+
+    for (const auto* name : { "B", "C", "D" })
+      seg->AddLabel(name, mitk::Color(1.0f), 0);
+
+    const auto manyRowsHeight = view->minimumSizeHint().height();
+
+    // 6.5 instead of 3.5 rows, apart from the frame.
+    CPPUNIT_ASSERT_MESSAGE("The minimum height did not grow with more than three rows.",
+      manyRowsHeight > fewRowsHeight * 3 / 2);
   }
 };
 

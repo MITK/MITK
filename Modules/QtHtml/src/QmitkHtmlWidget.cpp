@@ -235,7 +235,11 @@ namespace
       switch (reader.readNext())
       {
         case QXmlStreamReader::DTD:
-          return QStringLiteral("it has a DOCTYPE");
+          // Neither reader loads the DTD that a DOCTYPE names, like the one of
+          // Doxygen's logo, but declarations of its own could define entities.
+          if (reader.text().contains(QLatin1Char('[')))
+            return QStringLiteral("its DOCTYPE has declarations of its own");
+          break;
 
         case QXmlStreamReader::ProcessingInstruction:
           return QStringLiteral("it has a processing instruction");
@@ -476,6 +480,12 @@ QString QmitkHtmlWidget::FindUndrawableSvg(const QString &html)
   }
 
   return QString();
+}
+
+QString QmitkHtmlWidget::FindUndrawableSvgImage(const QByteArray &svg)
+{
+  const auto problem = FindSvgProblem(svg);
+  return problem.isEmpty() ? problem : QStringLiteral("An SVG image cannot be drawn, as %1.").arg(problem);
 }
 
 // The document_container callbacks are deeply tied to the owning widget (they
@@ -1268,11 +1278,13 @@ private:
     // Qt's SVG image plugin would parse alike. Compressed SVG is not checked.
     if (reader.format().startsWith("svg"))
     {
-      const auto problem = reader.format() == "svg" ? FindSvgProblem(data) : QStringLiteral("it is compressed");
+      const auto problem = reader.format() == "svg"
+        ? QmitkHtmlWidget::FindUndrawableSvgImage(data)
+        : QStringLiteral("An SVG image cannot be drawn, as it is compressed.");
 
       if (!problem.isEmpty())
       {
-        qWarning("QmitkHtmlWidget: an SVG image is not shown, as %s.", qUtf8Printable(problem));
+        qWarning("QmitkHtmlWidget: %s", qUtf8Printable(problem));
         m_Images.insert(key, QImage());
         return;
       }

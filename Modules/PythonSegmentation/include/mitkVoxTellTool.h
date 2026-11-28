@@ -163,6 +163,8 @@ namespace mitk
      */
     Label::AlgorithmType GetAlgorithmType() const override;
 
+    std::vector<Citation> GetCitations() const override;
+
     /** \brief Returns the name of the Python virtual environment used.
      *
      * \return VoxTell::VENV_NAME.

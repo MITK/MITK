@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include <MitkQtWidgetsExports.h>
 
 #include <QFrame>
+#include <QHash>
 
 class QLabel;
 class QToolButton;
@@ -24,9 +25,11 @@ class QToolButton;
  * \ingroup QmitkModule
  * \brief A card that shows a message next to an icon.
  *
- * An info message has the colors of the progress notification cards. A warning
- * and an error message have the error icon, in amber and in red colors. The
- * message is rich text and wraps. The card follows switches between the light
+ * An info message has the colors of the progress notification cards. A hint,
+ * which suggests something to the user without reporting a problem, is blue. A
+ * warning and an error message have the error icon, in amber and in red colors.
+ * The message is rich text and wraps. Its links are underlined, and on the
+ * colored cards in the text color. The card follows switches between the light
  * and the dark theme. A closable card has a close button, which hides it.
  */
 class MITKQTWIDGETS_EXPORT QmitkInfoCard : public QFrame
@@ -37,6 +40,7 @@ public:
   enum class Severity
   {
     Info,
+    Hint,
     Warning,
     Error
   };
@@ -47,7 +51,8 @@ public:
   /**
    * \brief Shows a message, which is rich text: escape plain text that may contain markup.
    *
-   * A click on a link in the message emits LinkActivated().
+   * A click on a link in the message emits LinkActivated(). The title attribute
+   * of a link is shown as its tool tip.
    */
   void SetMessage(const QString& message, Severity severity = Severity::Info);
 
@@ -65,13 +70,20 @@ signals:
   /** \brief The user clicked a link in the message. */
   void LinkActivated(const QString& link);
 
+protected:
+  bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
   void UpdateStyle();
+  void UpdateText();
 
+  QString m_Message;
   QLabel* m_IconLabel;
   QLabel* m_MessageLabel;
   QToolButton* m_CloseButton;
   Severity m_Severity = Severity::Info;
+  QHash<QString, QString> m_LinkToolTips;
+  QString m_HoveredLink;
 };
 
 #endif

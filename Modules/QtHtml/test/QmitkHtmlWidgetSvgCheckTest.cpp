@@ -41,6 +41,8 @@ class QmitkHtmlWidgetSvgCheckTestSuite : public mitk::TestFixture
   MITK_TEST(TestCharacterReferencesAreDrawable);
   MITK_TEST(TestProcessingInstructionIsRefused);
   MITK_TEST(TestDoctypeIsRefused);
+  MITK_TEST(TestImageWithDoctypeNamingItsDtdIsDrawable);
+  MITK_TEST(TestImageWithDeclarationsInItsDoctypeIsRefused);
   MITK_TEST(TestReferencesToOtherPlacesAreRefused);
   MITK_TEST(TestMalformedXmlIsRefused);
   MITK_TEST(TestAttributeOutsideOfSvgIsNotChecked);
@@ -121,6 +123,35 @@ public:
     // as one: the XML reader gives up on it before.
     AssertRefused(Page(Svg(QStringLiteral("<!DOCTYPE svg [<!ENTITY e SYSTEM \"file:///C:/secret.txt\">]><text>&e;</text>"))),
                   1, QStringLiteral("it is not well-formed XML"));
+  }
+
+  void TestImageWithDoctypeNamingItsDtdIsDrawable()
+  {
+    // As in the logo that Doxygen puts into the footer of every page.
+    const QByteArray svg =
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+      "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\"\n"
+      " \"https://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n"
+      "<svg version=\"1.1\" viewBox=\"0 0 104 31\" xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>";
+
+    const auto problem = QmitkHtmlWidget::FindUndrawableSvgImage(svg);
+    CPPUNIT_ASSERT_MESSAGE("Expected to be drawable, but: " + problem.toStdString(), problem.isEmpty());
+  }
+
+  void TestImageWithDeclarationsInItsDoctypeIsRefused()
+  {
+    const std::vector<QByteArray> svgs = {
+      "<!DOCTYPE svg [<!ENTITY e SYSTEM \"file:///C:/secret.txt\">]><svg xmlns=\"http://www.w3.org/2000/svg\"><text>&e;</text></svg>",
+      "<!DOCTYPE svg [<!ENTITY e \"text\">]><svg xmlns=\"http://www.w3.org/2000/svg\"><text>&e;</text></svg>",
+      "<!DOCTYPE svg SYSTEM \"svg11.dtd\" [<!ATTLIST svg width CDATA \"1\">]><svg xmlns=\"http://www.w3.org/2000/svg\"/>"
+    };
+
+    for (const auto &svg : svgs)
+    {
+      const auto problem = QmitkHtmlWidget::FindUndrawableSvgImage(svg);
+      CPPUNIT_ASSERT_MESSAGE("Expected a refusal for: " + svg.toStdString() + "\nbut: " + problem.toStdString(),
+                             problem == QStringLiteral("An SVG image cannot be drawn, as its DOCTYPE has declarations of its own."));
+    }
   }
 
   void TestReferencesToOtherPlacesAreRefused()

@@ -19,6 +19,7 @@ found in the LICENSE file.
 #include <QPointer>
 
 class QLabel;
+class QTabWidget;
 class QWidget;
 class QmitkWelcomeContributePage;
 class QmitkWelcomeRecentDataPage;
@@ -50,11 +51,22 @@ public:
   void StandbyStateChanged(bool) override;
   void SetFocus() override;
 
+  /**
+   * \brief Selects the tab "tips", "personalization", "recent", or "contribute",
+   *        and tells whether the name is one of them.
+   *
+   * Links like "mitk:welcome/contribute" call it by name. Before the tabs are
+   * created, the tab is selected once they are.
+   */
+  Q_INVOKABLE bool SelectPage(const QString& name);
+
 private:
   void ApplyTheme();
 
   // Root of all widgets below, which the workbench may destroy before the part.
   QPointer<QWidget> m_Content;
+  QPointer<QTabWidget> m_Tabs;
+  int m_PendingPage = -1;
   QLabel* m_Links;
   QmitkWelcomeTipsPage* m_TipsPage;
   QmitkWelcomeRecentDataPage* m_RecentDataPage;

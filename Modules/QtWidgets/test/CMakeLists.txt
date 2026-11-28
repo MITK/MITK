@@ -34,6 +34,10 @@ mitkAddCustomModuleTest(QmitkLineCompletionTextEditTest QmitkLineCompletionTextE
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkLinkHandlerTest QmitkLinkHandlerTest
+  -platform minimal
+)
+
 mitkAddCustomModuleTest(QmitkMxN3DCellTest QmitkMxN3DCellTest
   -platform minimal
 )

@@ -16,6 +16,7 @@ set(MODULE_CUSTOM_TESTS
   QmitkButtonOverlayWidgetTest.cpp
   QmitkIconThemeTest.cpp
   QmitkLineCompletionTextEditTest.cpp
+  QmitkLinkHandlerTest.cpp
   QmitkMxN3DCellTest.cpp
   QmitkMxNExplicitNameTest.cpp
   QmitkMxNGeometryAuthorityTest.cpp

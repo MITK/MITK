@@ -26,6 +26,7 @@ found in the LICENSE file.
 
 #include <QmitkIconTheme.h>
 #include <QmitkInfoCard.h>
+#include <QmitkLinkHandler.h>
 #include <QmitkPipInstallDialog.h>
 
 #include <QApplication>
@@ -38,6 +39,7 @@ found in the LICENSE file.
 #include <QSignalBlocker>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <memory>
@@ -718,7 +720,7 @@ void QmitkVoxTellToolGUI::OnModelUnloaded()
 
 void QmitkVoxTellToolGUI::OnSettingsButtonClicked()
 {
-  mitk::CoreServices::GetPreferencesService()->OpenPreferencesDialog(PREFERENCE_PAGE_ID.toStdString());
+  QmitkLinkHandler::Open(QUrl("mitk:preferences/" + PREFERENCE_PAGE_ID));
 
   // The preferences dialog is modal; on return the user may have uninstalled
   // VoxTell there, which fires no preference event.

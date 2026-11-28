@@ -19,11 +19,10 @@ found in the LICENSE file.
 #include <QmitkAgentMemoryDialog.h>
 #include <QmitkAgentToolServer.h>
 #include <QmitkIconTheme.h>
+#include <QmitkLinkHandler.h>
 #include <QmitkInfoCard.h>
 
-#include <mitkCoreServices.h>
 #include <mitkIPreferences.h>
-#include <mitkIPreferencesService.h>
 
 #include <QCheckBox>
 #include <QKeyEvent>
@@ -31,6 +30,7 @@ found in the LICENSE file.
 #include <QMessageBox>
 #include <QSignalBlocker>
 #include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 
@@ -64,6 +64,14 @@ namespace
 }
 
 const std::string QmitkAgentWidget::PREFERENCE_PAGE_ID = "org.mitk.AgentPreferencePage";
+
+namespace
+{
+  QString GetSettingsLink()
+  {
+    return QString::fromStdString("mitk:preferences/" + QmitkAgentWidget::PREFERENCE_PAGE_ID);
+  }
+}
 
 QmitkAgentWidget::QmitkAgentWidget(QmitkAgentSession* session, mitk::IPreferences* preferences, QWidget* parent)
   : QWidget(parent),
@@ -363,8 +371,8 @@ void QmitkAgentWidget::SetStatus(const QString& text, const QString& linkText)
   // read in the dark theme, and its style sheet overrides the palette.
   if (!linkText.isEmpty())
   {
-    html += QString(" <a href=\"settings\"><span style=\"color: %1;\">%2</span></a>")
-      .arg(QmitkIconTheme::GetAccentColor(), linkText.toHtmlEscaped());
+    html += QString(" <a href=\"%1\"><span style=\"color: %2;\">%3</span></a>")
+      .arg(GetSettingsLink(), QmitkIconTheme::GetAccentColor(), linkText.toHtmlEscaped());
   }
 
   m_Ui->statusLabel->setText(html);
@@ -372,7 +380,7 @@ void QmitkAgentWidget::SetStatus(const QString& text, const QString& linkText)
 
 void QmitkAgentWidget::OpenSettings()
 {
-  mitk::CoreServices::GetPreferencesService()->OpenPreferencesDialog(PREFERENCE_PAGE_ID);
+  QmitkLinkHandler::Open(QUrl(GetSettingsLink()));
 
   // Claude Code may have been installed meanwhile, which changes no setting.
   if (!m_Session->IsSignedIn())

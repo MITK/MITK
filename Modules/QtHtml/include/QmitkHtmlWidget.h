@@ -64,6 +64,16 @@ public:
    */
   static QString FindUndrawableSvg(const QString &html);
 
+  /**
+   * \brief Tells why an SVG image, like one that an &lt;img&gt; names, cannot be drawn.
+   *
+   * The same rules as for an inline SVG apply. A DOCTYPE may name a DTD, but
+   * must not declare anything of its own.
+   *
+   * \return A message that names the reason, or an empty string if it can be drawn.
+   */
+  static QString FindUndrawableSvgImage(const QByteArray &svg);
+
   /** \brief The current document's title (from its &lt;title&gt; element). */
   QString DocumentTitle() const;
 

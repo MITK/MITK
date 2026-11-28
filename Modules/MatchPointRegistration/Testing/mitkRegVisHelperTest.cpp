@@ -49,6 +49,7 @@ class mitkRegVisHelperTestSuite : public mitk::TestFixture
   MITK_TEST(GetRegVisSettings_StyleFromGridAndGlyph);
   MITK_TEST(SetRegVisSettings_RoundTrip);
   MITK_TEST(SetRegVisSettings_RefusesAndLeavesNodeUnchanged);
+  MITK_TEST(SetRegVisSettings_RefusalNamesTheSettings);
   MITK_TEST(SetRegVisSettings_SetsGridAsRegistrationGeometry);
   MITK_TEST(SetRegVisSettings_ThrowsWithoutRegistration);
   MITK_TEST(SetRegVisSettings_ReplacesMistypedGridProperty);
@@ -527,6 +528,32 @@ public:
     CPPUNIT_ASSERT_EQUAL(3, read.m_GridFrequency);
     CPPUNIT_ASSERT(!read.m_ShowStartGrid);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("A refused setting leaves the registration undrawn", 0u, CountRegistrationTimeSteps(node));
+  }
+
+  void SetRegVisSettings_RefusalNamesTheSettings()
+  {
+    auto node = CreateRegistrationNode();
+    auto settings = mitk::GetRegVisSettings(node);
+    settings.m_GridFrequency = 0;
+    mitk::FillVector3D(settings.m_FieldOfView.m_Size, 100.0, 100.0, 100.0);
+    mitk::FillVector3D(settings.m_FieldOfView.m_Spacing, 0.5, 0.5, 0.5);
+
+    std::string message;
+
+    try
+    {
+      mitk::SetRegVisSettings(node, settings);
+    }
+    catch (const mitk::InvalidRegVisSettingsException& e)
+    {
+      message = e.GetDescription();
+    }
+
+    CPPUNIT_ASSERT_MESSAGE("The settings are refused", !message.empty());
+    CPPUNIT_ASSERT_MESSAGE("The message names the grid frequency: " + message,
+                           std::string::npos != message.find("Grid frequency: Must be at least 1."));
+    CPPUNIT_ASSERT_MESSAGE("The message names the FOV spacing: " + message,
+                           std::string::npos != message.find("FOV spacing: Gives more than"));
   }
 
   void SetRegVisSettings_SetsGridAsRegistrationGeometry()

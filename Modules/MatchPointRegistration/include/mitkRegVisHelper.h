@@ -218,7 +218,8 @@ std::vector<RegVisSettingsViolation> MITKMATCHPOINTREGISTRATION_EXPORT CheckRegV
  * \param[in] regNode The data node of the registration.
  * \param[in] settings The settings to store.
  * \throw mitk::Exception if the node holds no registration.
- * \throw InvalidRegVisSettingsException if CheckRegVisSettings() refuses the settings.
+ * \throw InvalidRegVisSettingsException if CheckRegVisSettings() refuses the settings. Its
+ * message names each refused setting as the Registration Visualizer view labels it.
  * The node and the registration are not changed when it throws.
  */
 void MITKMATCHPOINTREGISTRATION_EXPORT SetRegVisSettings(mitk::DataNode* regNode, const RegVisSettings& settings);

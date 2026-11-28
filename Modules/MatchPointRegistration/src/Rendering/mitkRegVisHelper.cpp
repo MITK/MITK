@@ -92,6 +92,23 @@ namespace
     return true;
   }
 
+  /** The setting as the Registration Visualizer view labels it; the violation messages do not name it. */
+  std::string GetRegVisSettingLabel(mitk::RegVisSetting setting)
+  {
+    switch (setting)
+    {
+      case mitk::RegVisSetting::Style: return "Style";
+      case mitk::RegVisSetting::GridFrequency: return "Grid frequency";
+      case mitk::RegVisSetting::StartGridColor: return "Start grid color";
+      case mitk::RegVisSetting::UniformColor: return "Uni color";
+      case mitk::RegVisSetting::MagnitudeColors: return "Color coding";
+      case mitk::RegVisSetting::FieldOfViewSize: return "FOV size";
+      case mitk::RegVisSetting::FieldOfViewSpacing: return "FOV spacing";
+    }
+
+    return "Setting";
+  }
+
   bool HasOwnPropertyOfType(const mitk::DataNode* regNode, const char* key, const mitk::BaseProperty* property)
   {
     const auto* stored = regNode->GetPropertyList()->GetProperty(key);
@@ -374,7 +391,7 @@ namespace mitk
       message << "The registration visualization cannot be drawn with these settings:";
 
       for (const auto& violation : violations)
-        message << " " << violation.m_Message;
+        message << " " << GetRegVisSettingLabel(violation.m_Setting) << ": " << violation.m_Message;
 
       mitkThrowException(InvalidRegVisSettingsException) << message.str();
     }

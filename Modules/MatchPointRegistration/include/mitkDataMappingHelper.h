@@ -60,7 +60,10 @@ namespace mitk
     /** \brief Value of result pixels the registration cannot map when resampling; a label value for segmentations. */
     double m_ErrorValue = 0.0;
 
-    /** \brief Interpolation when resampling images; segmentations and point sets use none. */
+    /**
+     * \brief Interpolation when resampling images. Segmentations are always resampled nearest
+     *        neighbor, and point sets are not resampled.
+     */
     ImageMappingInterpolator::Type m_Interpolator = ImageMappingInterpolator::Linear;
   };
 

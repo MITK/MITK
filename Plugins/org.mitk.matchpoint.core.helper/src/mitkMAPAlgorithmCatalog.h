@@ -35,7 +35,7 @@ namespace mitk
 
   /**
    * \brief The registration algorithms MITK finds: the algorithm DLLs in the search locations
-   *        that the user's preferences of the Registration Algorithm Browser define.
+   *        that the MatchPoint page of the user's preferences defines.
    *
    * The catalogue scans on first use, again on first use after the search locations changed,
    * and when Scan() is called. Scanning loads and unloads every DLL in the search locations to
@@ -99,8 +99,8 @@ namespace mitk
     /**
      * \brief Instantiates the algorithm of the build in use of an entry.
      *
-     * The DLL stays loaded for the rest of the session, so that registrations made by the
-     * algorithm stay valid.
+     * The DLL stays loaded as long as the catalogue exists, so that registrations made by the
+     * algorithm stay valid; the catalogue lives until the MatchPoint core helper plugin stops.
      *
      * \throw mitk::Exception if the DLL cannot be loaded or gives no algorithm.
      */

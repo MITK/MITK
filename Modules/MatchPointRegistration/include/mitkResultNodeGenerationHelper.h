@@ -54,7 +54,8 @@ namespace mitk
      *
      * Prop_MappingInterpolator gets the name of the interpolator as
      * DataMappingHelper::InterpolatorToName() gives it if the data is a resampled image, "none"
-     * otherwise: a refined geometry, a segmentation or a point set needs no interpolation.
+     * otherwise: no selectable interpolator was used for a refined geometry, a point set, or a
+     * segmentation, which is always resampled nearest neighbor.
      *
      * \param[in] nodeName Name of the result node.
      * \param[in] mappedData Pointer to the mapped data (must not be nullptr).

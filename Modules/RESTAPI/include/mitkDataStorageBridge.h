@@ -151,10 +151,10 @@ namespace mitk
     enum class OperationStatus
     {
       Success,
-      NodeNotFound,       ///< Target node does not exist           404
-      PropertyNotFound,   ///< Property absent in target scope      404
-      InvalidInput,       ///< Malformed value or unsupported scope 400
-      InternalError       ///< No DataStorage or unexpected state   500
+      NodeNotFound,       /**< Target node does not exist           404 */
+      PropertyNotFound,   /**< Property absent in target scope      404 */
+      InvalidInput,       /**< Malformed value or unsupported scope 400 */
+      InternalError       /**< No DataStorage or unexpected state   500 */
     };
 
     /**
@@ -185,10 +185,10 @@ namespace mitk
      */
     struct NodeQueryResult
     {
-      Json nodes;       ///< Array of node objects
-      int totalCount;   ///< Total number of matching nodes (before pagination)
-      int limit;        ///< Limit used in query
-      int offset;       ///< Offset used in query
+      Json nodes;       /**< Array of node objects */
+      int totalCount;   /**< Total number of matching nodes (before pagination) */
+      int limit;        /**< Limit used in query */
+      int offset;       /**< Offset used in query */
     };
 
     /**
@@ -212,9 +212,9 @@ namespace mitk
      */
     struct CreateNodeResult
     {
-      bool success;                               ///< Whether the node was created
-      std::string uid;                            ///< UID of the created node (empty if failed)
-      std::vector<std::string> failedProperties;  ///< Property keys that failed to deserialize
+      bool success;                               /**< Whether the node was created */
+      std::string uid;                            /**< UID of the created node (empty if failed) */
+      std::vector<std::string> failedProperties;  /**< Property keys that failed to deserialize */
     };
 
     /**
@@ -248,10 +248,10 @@ namespace mitk
      */
     struct DeleteResult
     {
-      bool success;                         ///< Whether deletion succeeded
-      std::string deletedUid;               ///< UID of the deleted node
-      std::vector<std::string> deletedChildren;  ///< UIDs of deleted children (if recursive)
-      int childrenCount;                    ///< Number of children (for error reporting)
+      bool success;                         /**< Whether deletion succeeded */
+      std::string deletedUid;               /**< UID of the deleted node */
+      std::vector<std::string> deletedChildren;  /**< UIDs of deleted children (if recursive) */
+      int childrenCount;                    /**< Number of children (for error reporting) */
     };
 
     /**

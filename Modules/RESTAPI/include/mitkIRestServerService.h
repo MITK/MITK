@@ -40,10 +40,10 @@ namespace mitk
    */
   struct MITKRESTAPI_EXPORT RequestInfo
   {
-    std::string endpoint;   ///< The endpoint path (e.g., "/nodes", "/nodes/123")
-    std::string method;     ///< HTTP method (GET, POST, PUT, DELETE)
-    int responseCode;       ///< HTTP response code (200, 404, 500, etc.)
-    std::string clientIP;   ///< IP address of the client
+    std::string endpoint;   /**< The endpoint path (e.g., "/nodes", "/nodes/123") */
+    std::string method;     /**< HTTP method (GET, POST, PUT, DELETE) */
+    int responseCode;       /**< HTTP response code (200, 404, 500, etc.) */
+    std::string clientIP;   /**< IP address of the client */
   };
 
   /**

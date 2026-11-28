@@ -74,7 +74,8 @@ namespace
   {
     mitk::RelationReference reference;
 
-    // The legacy layer of the registration relation rules is the one property holding the data.UID.
+    // The legacy layer of the registration relation rules is one property, holding the data.UID of the destination
+    // or, for the mapping registration rule, its registration UID.
     const bool isLegacy = relationUID.starts_with(mitk::RegistrationLegacyRelationUIDPrefix);
     const auto destinationUIDName = mitk::PropertyRelationRuleBase::GetRIIDestinationUIDPropertyKeyPath().GetLastNode().name;
 

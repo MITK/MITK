@@ -231,13 +231,19 @@ public:
   /** \brief Optional mask image for the moving data. */
   mitk::Image::ConstPointer m_spMovingMask;
 
-  /** \brief If true, the job also maps the moving entity using the computed registration. */
+  /**
+   * \brief Not used: the job never maps the moving entity.
+   * \deprecated Will be removed; the view that runs the job maps the result itself.
+   */
   bool m_MapEntity;
 
   /** \brief If true, the registration result is stored. */
   bool m_StoreReg;
 
-  /** \brief Flag indicating whether an error occurred during execution. */
+  /**
+   * \brief Not used: the job never sets it; errors are reported by the Error() signal.
+   * \deprecated Will be removed.
+   */
   bool m_ErrorOccured;
 
   /** \brief Human-readable name for the registration job. */

@@ -310,7 +310,8 @@ namespace mitk
     If it cannot be deduced an NoPropertyRelationException is thrown.*/
     RelationUIDType GetRelationUIDByInstanceID(const IPropertyProvider *source, const InstanceIDType &instanceID) const;
     /**Helper function that deduces the relation instance ID given the relation UID.
-    If it cannot be deduced an NoPropertyRelationException is thrown.*/
+    Returns NULL_INSTANCE_ID() if source has no instance with that relation UID, e.g. for a relation that exists
+    only on the data layer. Throws mitk::Exception if source is null.*/
     InstanceIDType GetInstanceIDByRelationUID(const IPropertyProvider *source,
                                               const RelationUIDType &relationUID) const;
 
@@ -351,8 +352,8 @@ namespace mitk
 
     /**Is called by GetRelationPropertyPaths() to get the paths of the properties on source that define the passed
     relation on the data layer. These are the properties Connect_datalayer() sets. For a relation that
-    GetRelationUIDs_DataLayer() detects through other properties (e.g. a legacy property Connect_datalayer() no
-    longer writes), they are those properties.
+    GetRelationUIDs_DataLayer() detects through other properties (e.g. a legacy property that Connect_datalayer()
+    does not write), they are those properties.
     Properties stored below MITK.Relations.\<instanceID\> may be omitted, GetRelationPropertyPaths() reports
     them with the ID layer.
     @remark GetRelationPropertyPaths() ensures that source is valid and that relationUID is a relation

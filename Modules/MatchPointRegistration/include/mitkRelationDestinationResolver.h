@@ -37,7 +37,10 @@ namespace mitk
   /** \brief What a relation stores about its destination; fields are empty where nothing is stored. */
   struct RelationReference
   {
-    /** \brief The destination's UID: its Identifiable UID from the ID layer, else the data.UID of the legacy layer. */
+    /**
+     * \brief The destination's UID: its Identifiable UID from the ID layer, else the value of the legacy layer, which
+     *        is the destination's data.UID, or the registration UID for MappingRegistrationRelationRule.
+     */
     std::string dataUID;
     /** \brief The destination's SOP Instance UIDs from the DICOM data layer, each once. */
     std::vector<std::string> sopInstanceUIDs;

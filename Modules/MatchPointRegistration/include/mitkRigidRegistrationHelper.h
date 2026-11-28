@@ -132,8 +132,8 @@ namespace mitk
     /**
      * \brief Creates a rigid registration.
      *
-     * Its direct kernel maps a point p to R (p - c) + c + startOffset + t, with R, c and t from
-     * parameters, and its inverse kernel maps back; both are concrete matrix kernels.
+     * Without a base registration, its direct kernel maps a point p to R (p - c) + c + startOffset + t,
+     * with R, c and t from parameters, and its inverse kernel maps back; both are concrete matrix kernels.
      *
      * \param[in] parameters Euler angles, translation and center of the transform.
      * \param[in] startOffset Offset the transform starts from, e.g. the one that moves the center of the
@@ -211,8 +211,8 @@ namespace mitk
     /**
      * \brief Creates a registration from a matrix and an offset.
      *
-     * Its direct kernel maps a point p to matrix p + offset, and its inverse kernel maps back;
-     * both are concrete matrix kernels. A rigid matrix (IsRigid()) is replaced by the rotation of
+     * Without a base registration, its direct kernel maps a point p to matrix p + offset, and its
+     * inverse kernel maps back; both are concrete matrix kernels. A rigid matrix (IsRigid()) is replaced by the rotation of
      * its Euler angles, so that the parameters DecomposeMatrixKernel() reports give exactly this
      * registration again.
      *
@@ -238,8 +238,8 @@ namespace mitk
 
     /**
      * \brief The direct transform of a registration whose transform ReplaceTransform() can
-     *        replace: its direct kernel decomposes into matrix and offset, and its inverse kernel
-     *        is no field.
+     *        replace: its direct kernel decomposes into matrix and offset, and its inverse kernel,
+     *        where it is available, does too. A missing or not yet generated inverse is accepted.
      *
      * Never generates a lazy kernel.
      *

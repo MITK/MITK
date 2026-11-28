@@ -24,6 +24,13 @@ namespace mitk
    *
    * Reads and writes mitk::MAPRegistrationWrapper objects to/from
    * MatchPoint registration files.
+   *
+   * The wrapper's properties that have a property persistence registration (for the .mapr mime
+   * type or for any) are written as additional tags under their persistence key, like the
+   * relations and the run parameters; reading turns these tags back into properties and removes
+   * them from the registration. A property whose key equals a tag the registration has already is
+   * not written. Properties without a persistence registration are not stored. MatchPoint's own
+   * algorithm and registration UID tags always stay tags.
    */
   class MAPRegistrationWrapperIO : public AbstractFileIO
   {

@@ -316,7 +316,8 @@ public:
   /**
    * \brief Forces the direct mapping kernel to precompute its deformation field.
    *
-   * Generates a lazy kernel now; does nothing for an available one.
+   * Generates a lazy kernel now; does nothing for an available one. Takes no use guard: outside
+   * the rendering thread, hold AcquireUse() around the call.
    *
    * \pre A valid 3D registration instance must be set.
    * \throw mitk::Exception if the direct kernel is missing or the registration is not 3D.
@@ -326,7 +327,8 @@ public:
   /**
    * \brief Forces the inverse mapping kernel to precompute its deformation field.
    *
-   * Generates a lazy kernel now; does nothing for an available one.
+   * Generates a lazy kernel now; does nothing for an available one. Takes no use guard: outside
+   * the rendering thread, hold AcquireUse() around the call.
    *
    * \pre A valid 3D registration instance must be set.
    * \throw mitk::Exception if the inverse kernel is missing or the registration is not 3D.

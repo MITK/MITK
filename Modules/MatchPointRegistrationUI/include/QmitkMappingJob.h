@@ -127,7 +127,8 @@ signals:
   void MapResultIsAvailable(mitk::BaseData::Pointer spMappedData, const QmitkMappingJob *job);
 
   /**
-   * \brief Emitted for general MatchPoint algorithm event messages during mapping.
+   * \brief Meant for MatchPoint event messages during mapping; currently not emitted, because the
+   *        job observes no mapping events.
    * \param[in] info Information message string.
    */
   void AlgorithmInfo(QString info);

@@ -48,7 +48,9 @@ namespace mitk
    * MappingRegistrationRelationRule keeps that relation. The property is still written next to
    * it for older readers and will be removed. */
   const char* const Prop_RegUID = "matchpoint.Registration.UID";
-  /** \brief Property key for the input section that specifies what was mapped. */
+  /** \brief Property key for the input section that specifies what was mapped.
+   *
+   * \deprecated Unused; will be removed. */
   const char* const Prop_MappingInput = "matchpoint.Mapping.Input";
   /** \brief Property key storing the UID of the data object that was mapped (the source) by
    * the specified registration to generate the current instance.

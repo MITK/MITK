@@ -111,7 +111,9 @@ namespace mitk
     /**
      * \brief Make the job cancelable.
      *
-     * \param handler Stops the work. Runs on a thread of the server.
+     * \param handler Stops the work. Runs in the thread that calls Cancel(): a thread of the server
+     *        for DELETE /api/v1/jobs/{id}, or the thread of the work if the endpoint cancels the
+     *        job itself.
      */
     void SetCancelHandler(std::function<void()> handler);
 
@@ -164,8 +166,9 @@ namespace mitk
      * \brief How long the query parameter "wait" of a request asks to wait for
      *        a job: its seconds, at most 120; 0 without it.
      *
-     * Endpoints that start a job call it before they start any work, so that
-     * a malformed value is refused before the job exists.
+     * Endpoints that start a job should call it before they start any work, so
+     * that a malformed value is refused before the job exists; Respond() reads
+     * it only after the work has started.
      *
      * \throw RestException with status 400 if wait is not a number.
      */

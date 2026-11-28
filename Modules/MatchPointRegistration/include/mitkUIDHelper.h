@@ -23,8 +23,9 @@ found in the LICENSE file.
 /**
  * \brief Utility functions for managing unique identifiers (UIDs) on DataNodes and BaseData objects.
  *
- * These helpers ensure that data nodes and data objects carry a persistent UID property
- * used by the MatchPoint registration framework to track provenance and associations.
+ * These helpers ensure that data nodes and data objects carry the persistent UID property that
+ * the deprecated legacy relation properties of mitkMatchPointPropertyTags.h refer to. The
+ * registration relation rules (mitkRegistrationRelationRules.h) use the Identifiable UID instead.
  *
  * \sa mitk::MAPRegistrationWrapper, mitk::mitkMatchPointPropertyTags
  */

@@ -187,8 +187,9 @@ namespace mitk
 
         const auto key = infos.front()->GetKey();
 
-        // The reader turns such tags into properties, so only registrations from elsewhere carry
-        // one. Failing the save over it would lose more than the property.
+        // The reader turns such tags into properties, so only registrations from elsewhere, or tags
+        // the reader could not deserialize, carry one. Failing the save over it would lose more than
+        // the property.
         if (registrationTags.end() != registrationTags.find(key))
         {
           MITK_WARN << "Property " << name << " is not stored; the registration has a tag of its key " << key << ".";
@@ -212,6 +213,8 @@ namespace mitk
 
       for (const auto& [tag, value] : wrapper->GetTags())
       {
+        // MatchPoint and MITK read these two from the tags, so they stay tags even where a
+        // persistence registration has their key.
         if (::map::tags::AlgorithmUID == tag || ::map::tags::RegistrationUID == tag)
         {
           remainingTags.emplace(tag, value);

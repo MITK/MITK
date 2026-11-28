@@ -35,7 +35,8 @@ namespace mitk
    *
    * Reasons: the parameter is unknown, not readable or not writable, or of an unsupported
    * type; or the value has the wrong type, lies outside the range the parameter or its MITK
-   * property can hold, or is an array of another length than the parameter holds. The message
+   * property can hold, or is an array of another length than the parameter holds; or the
+   * algorithm cannot give the parameter's value or refuses the new one. The message
    * names the parameter and the reason.
    */
   class MITKMATCHPOINTREGISTRATION_EXPORT MAPAlgorithmParameterException : public Exception

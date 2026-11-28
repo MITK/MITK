@@ -214,6 +214,7 @@ std::vector<RegVisSettingsViolation> MITKMATCHPOINTREGISTRATION_EXPORT CheckRegV
  * registration mappers draw it from then on: drawing a lazy kernel generates it, so check the
  * kernel of the shown direction first. The registration is modified only when its grid changes.
  * A registration whose visualization was never set has no geometry and is not drawn.
+ * Call in the thread that renders the registration.
  *
  * \param[in] regNode The data node of the registration.
  * \param[in] settings The settings to store.
@@ -269,18 +270,19 @@ vtkSmartPointer<vtkPolyData> MITKMATCHPOINTREGISTRATION_EXPORT Generate3DDeforma
  * \param[in] regNode The data node to check.
  * \param[in] reference The time stamp to compare against.
  * \return True if any grid-relevant property was modified after the reference time stamp.
+ * \throw mitk::Exception if regNode is null or lacks one of the grid-relevant properties
+ *        (grid frequency, field of view size, spacing and origin, direction).
  */
 bool MITKMATCHPOINTREGISTRATION_EXPORT GridIsOutdated(const mitk::DataNode* regNode, const itk::TimeStamp& reference);
 
 /**
  * \brief Check if a specific property of a node is outdated.
  *
- * If the property does not exist, the return value indicates whether the node itself is outdated.
- *
  * \param[in] regNode The data node to check.
  * \param[in] propName The name of the property to check.
  * \param[in] reference The time stamp to compare against.
- * \return True if the property (or node) was modified after the reference time stamp.
+ * \return True if the property was modified after the reference time stamp.
+ * \throw mitk::Exception if regNode is null or has no property of that name.
  */
 bool MITKMATCHPOINTREGISTRATION_EXPORT PropertyIsOutdated(const mitk::DataNode* regNode, const std::string& propName, const itk::TimeStamp& reference);
 
@@ -291,7 +293,7 @@ bool MITKMATCHPOINTREGISTRATION_EXPORT PropertyIsOutdated(const mitk::DataNode* 
  *
  * \param[in] regNode The data node containing the registration.
  * \return Pointer to the relevant kernel, or nullptr if the data node is not valid,
- *         contains no registration, or has no direction property.
+ *         contains no registration or one that is not 3D, or has no direction property.
  */
 MITKMATCHPOINTREGISTRATION_EXPORT const map::core::RegistrationKernelBase<3,3>* GetRelevantRegKernelOfNode(const mitk::DataNode* regNode);
 

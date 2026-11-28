@@ -285,7 +285,6 @@ public:
       CPPUNIT_ASSERT_EQUAL(3u, mask->Mask->GetDimension(2));
       CPPUNIT_ASSERT_EQUAL(27ull, mask->Voxels);
       CPPUNIT_ASSERT_EQUAL(std::size_t(27), CountOnes(mask->Mask));
-      CPPUNIT_ASSERT_EQUAL(std::string("A fake mask."), mask->Notes);
     }
 
     // The fake's box spans one voxel around the point, in (z,y,x).

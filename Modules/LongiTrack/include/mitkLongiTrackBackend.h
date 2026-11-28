@@ -84,8 +84,6 @@ namespace mitk::LongiTrack
 
     /** 0 means the backend found no lesion voxel. */
     unsigned long long Voxels = 0;
-
-    std::string Notes;
   };
 
   /** \brief The masks of one lesion in one pair. */

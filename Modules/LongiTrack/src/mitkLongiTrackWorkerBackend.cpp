@@ -84,7 +84,6 @@ namespace
   {
     mitk::LongiTrack::MaskResult result;
     result.Voxels = entry.at("voxels").get<unsigned long long>();
-    result.Notes = entry.at("notes").get<std::string>();
 
     // An empty mask clears the lesion as well when it is one empty voxel.
     result.Bounds = 0 != result.Voxels ? entry.at("bounds").get<mitk::LongiTrack::ScanBounds>()

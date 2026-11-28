@@ -222,6 +222,5 @@ MaskResult QmitkLongiTrackMockBackend::MakeSphere(const fs::path& scanPath, cons
     }
   }
 
-  result.Notes = "Mock sphere, radius " + std::to_string(radius) + " mm";
   return result;
 }

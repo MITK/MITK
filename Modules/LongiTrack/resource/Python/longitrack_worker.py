@@ -187,11 +187,15 @@ def track(baseline_scan, baseline_point, followup_scan, followup_point, segment_
             disable_tta=bool(disable_tta), progress=progress))
 
     response = _with_backend(run)
-    notes = '\n'.join(response.get('notes') or [])
-    result = {'followup': _write_mask(response.get('followup'), followup_mask, notes)}
+
+    # Nothing in MITK shows them; the worker's log keeps them for whoever looks into a result.
+    for note in response.get('notes') or []:
+        print(f'LongiTrack backend: {note}', file=sys.stderr)
+
+    result = {'followup': _write_mask(response.get('followup'), followup_mask)}
 
     if segment_baseline:
-        result['baseline'] = _write_mask(response.get('baseline'), baseline_mask, notes)
+        result['baseline'] = _write_mask(response.get('baseline'), baseline_mask)
 
     return _result(**result)
 
@@ -427,7 +431,7 @@ def _release(path):
         return False
 
 
-def _write_mask(entry, target, notes):
+def _write_mask(entry, target):
     if entry is None or target is None:
         raise RequestRejected('The backend returned no mask.')
 
@@ -449,5 +453,4 @@ def _write_mask(entry, target, notes):
     return {
         'bounds': [[int(begin), int(end)] for begin, end in bounds] if bounds is not None else [[0, 0]] * 3,
         'voxels': voxels,
-        'notes': notes,
     }

@@ -19,8 +19,8 @@ internet.
 - Answers are `{data: ...}`; errors are
   `{error: {code, message}}` with a status of 400 or more. Read the message,
   it usually says what to do.
-- Long work runs as a job: the answer has status 202 and the job. Add
-  `?wait=<seconds>` to the request, or follow it with
+- Long work runs as a job: the answer is the job, with status 202 while
+  it runs. Add `?wait=<seconds>` to the request, or follow it with
   `mcp__mitk__api_get /api/v1/jobs/{id}?wait=60`, until its state is
   succeeded, failed or canceled. A job that failed is reported to you as
   an error and tells why in its `error`.
@@ -506,14 +506,17 @@ endpoints, tell the user that it is not available. Work in this order:
   `capabilities.stoppable` is true can be canceled: their job says
   `cancelable: true`, and the user can cancel them on their progress
   notification. A job you cancel ends `canceled`, without a result; one
-  the user cancels fails as canceled in the Workbench. After
-  DELETE `/api/v1/jobs/{id}`, the `state` in the answer counts: a job that
-  had already succeeded stays succeeded.
+  the user cancels fails as canceled in the Workbench. DELETE
+  `/api/v1/jobs/{id}` of a run that has ended answers 409
+  `JOB_NOT_CANCELABLE`; if the run succeeds while your cancel is on its
+  way, the answer's `state` is `succeeded` and the registration stays. In
+  both cases GET the job for its result.
 - Masks (`moving_mask`, `target_mask`) limit where a run compares the
   images. They must cover a sizeable region on many slices: a thin label on
-  a few slices can keep a run in its first iteration forever, so that it can
-  neither end nor be canceled and blocks all further runs until MITK
-  restarts.
+  a few slices can keep a run in its first iteration forever. Canceling
+  ends its job, but the run goes on, and every further run answers `BUSY`
+  until MITK restarts: if `BUSY` stays after you canceled a run with
+  masks, tell the user that MITK has to be restarted.
 - Data with several time steps contributes one to a run: the time step on
   display, unless the request names one.
 - `KERNEL_NOT_AVAILABLE`: some directions of a registration, like the
@@ -527,7 +530,7 @@ endpoints, tell the user that it is not available. Work in this order:
   on top of each other. A run of an algorithm does not start from such a
   registration by itself: its `TransformParameters`, with
   `PreinitTransform: false`, set where it starts; the run endpoint's
-  description says how.
+  description gives their format.
 - Tune a rigid registration with PATCH
   `/api/v1/registration/registrations/{uid}` and `{"transform": {...}}`.
   Send absolute values, derived from what GET reports in `direct.affine`,
@@ -544,8 +547,9 @@ endpoints, tell the user that it is not available. Work in this order:
   lists it (`other_role` "mapped data"); map it again if it is still
   needed. For any data, that endpoint tells through which registrations it
   is related to other data.
-- Evaluations show images only. Check registrations of point sets with
-  `map-points` or by mapping the point set.
+- Evaluations show images only. To check a registration of point sets,
+  name the images the points were placed on as `moving` and `target` of
+  the evaluation, or use `map-points` or map the point set.
 
 When you report, name the algorithm, the translation and rotation of rigid
 results, and how you checked the result (evaluation style, windows, slices).

@@ -57,6 +57,10 @@ namespace mitk::LongiTrack::Test
     std::function<std::optional<ScanIndex>(const ScanIndex&)> ProposalFor = [](const ScanIndex& index) { return index; };
     std::function<bool(const ScanIndex&)> OutOfBoundsFor = [](const ScanIndex&) { return false; };
 
+    /** What Track reports as the model location it asked for and the model that ran. */
+    std::string ModelLocation;
+    std::optional<ModelInfo> Model;
+
     std::vector<Call> GetCalls() const
     {
       std::lock_guard<std::mutex> lock(m_Mutex);
@@ -140,6 +144,8 @@ namespace mitk::LongiTrack::Test
       if (segmentBaseline)
         result.Baseline = this->BoxAround(baseline, baselinePoint);
 
+      result.ModelLocation = this->ModelLocation;
+      result.Model = this->Model;
       return result;
     }
 

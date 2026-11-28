@@ -77,9 +77,6 @@ namespace mitk::LongiTrack
     void SetQuality(Quality quality);
     Quality GetQuality() const;
 
-    /** \brief The model location the backend was initialized with, recorded with every mask. */
-    void SetModelLocation(const std::string& modelLocation);
-
     bool IsBusy() const;
 
     /** \brief A closed session does nothing anymore; its owner discards it. */
@@ -165,7 +162,6 @@ namespace mitk::LongiTrack
     std::shared_ptr<Backend> m_Backend;
     std::shared_ptr<ScanCache> m_ScanCache;
     Quality m_Quality = Quality::Balanced;
-    std::string m_ModelLocation;
     std::size_t m_ActivePair = 0;
     bool m_Busy = false;
     bool m_Closed = false;

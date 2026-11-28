@@ -39,6 +39,20 @@ namespace
     return { node, image, image->GetMTime(), aCase.GetShortTimepointLabel(timepoint) };
   }
 
+  /** The model the backend reports with the masks, not the configured location: an empty location names no model,
+   *  and a backend's default model may change. */
+  mitk::LongiTrack::MaskProvenance MakeProvenance(const mitk::LongiTrack::TrackResult& result, bool testTimeAugmentation)
+  {
+    mitk::LongiTrack::MaskProvenance provenance{ result.ModelLocation, {}, {}, testTimeAugmentation };
+    if (result.Model.has_value())
+    {
+      provenance.ModelName = result.Model->Name;
+      provenance.ModelFolder = result.Model->Folder;
+    }
+
+    return provenance;
+  }
+
   std::vector<mitk::LongiTrack::ScanCache::Timepoint> GetWriteAheadTimepoints(const mitk::LongiTrack::Case& aCase, std::size_t activePair)
   {
     std::vector<mitk::LongiTrack::ScanCache::Timepoint> timepoints;
@@ -141,11 +155,6 @@ void mitk::LongiTrack::Session::SetQuality(Quality quality)
 mitk::LongiTrack::Quality mitk::LongiTrack::Session::GetQuality() const
 {
   return m_Quality;
-}
-
-void mitk::LongiTrack::Session::SetModelLocation(const std::string& modelLocation)
-{
-  m_ModelLocation = modelLocation;
 }
 
 bool mitk::LongiTrack::Session::IsBusy() const
@@ -286,11 +295,10 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
     scans.push_back({ MakeTimepoint(*m_Case, request.Pair), MakeTimepoint(*m_Case, request.Pair + 1) });
 
   const bool testTimeAugmentation = UsesTestTimeAugmentation(m_Quality);
-  const auto provenance = MakeMaskProvenance(m_ModelLocation, testTimeAugmentation);
 
   this->Start("Segmenting lesions",
     [this, backend = m_Backend, cache = m_ScanCache, progress = this->MakeProgressCallback(), requests, scans,
-                testTimeAugmentation, provenance]() -> Finisher
+                testTimeAugmentation]() -> Finisher
     {
       struct Computed
       {
@@ -358,7 +366,7 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
         failure = ToMessage(e);
       }
 
-      return [this, computed = std::move(computed), rejected = std::move(rejected), failure, provenance]()
+      return [this, computed = std::move(computed), rejected = std::move(rejected), failure, testTimeAugmentation]()
         {
           std::ostringstream errors;
 
@@ -384,6 +392,7 @@ void mitk::LongiTrack::Session::Segment(const std::vector<SegmentationRequest>& 
 
             try
             {
+              const auto provenance = MakeProvenance(item.Result, testTimeAugmentation);
               for (const auto timepoint : m_Case->ApplySegmentation(item.Request, followup, baseline, provenance))
               {
                 errors << "\nL" << m_Case->GetLesionNumber(item.Request.Lesion) << " on " << m_Case->GetTimepointLabel(timepoint)

@@ -36,19 +36,6 @@ namespace mitk::LongiTrack
     bool operator==(const ConnectionSettings&) const = default;
   };
 
-  /** \brief The model the backend was initialized with. */
-  struct ModelInfo
-  {
-    /** \brief As the model's dataset names it. */
-    std::string Name;
-
-    /** \brief The model's folder on the backend. */
-    std::string Folder;
-
-    /** \brief Where the backend runs the model, e.g. "cuda" or "cpu". */
-    std::string Device;
-  };
-
   /** \brief The LongiTrack backend through its Python client, which runs in a mitk::PythonWorker.
    *
    * A call except ReleaseScan() starts a worker and connects it when there
@@ -97,8 +84,12 @@ namespace mitk::LongiTrack
     /** \brief Empty means the backend's default; applies from the next call on. May be called from any thread. */
     void SetModelLocation(const std::string& location);
 
-    /** \brief The model of the latest initialize; empty before, and after one that was cancelled or ran in a worker
-     *  that has ended. May be called from any thread. */
+    /** \brief The model as the latest completed call reported it.
+     *
+     * Empty before the first initialize, after a connect until the next initialize completes, and after a call that
+     * followed a cancelled initialize: the worker then does not know which model the backend loaded. A call that is
+     * cancelled, or whose worker ends, leaves the value as it was. May be called from any thread.
+     */
     std::optional<ModelInfo> GetModelInfo() const;
 
     void PrepareScans(const std::vector<fs::path>& scans, const ProgressCallback& progress) override;

@@ -154,7 +154,7 @@ class mitkLongiTrackDICOMSegTestSuite : public mitk::TestFixture
     for (const auto& request : m_Case->GetSegmentationRequests(0))
     {
       m_Case->ApplySegmentation(request, this->CentreMask(1), this->CentreMask(0),
-        mitk::LongiTrack::MakeMaskProvenance("owner/model@1.2", true));
+        mitk::LongiTrack::MaskProvenance{ "owner/model@1.2", "Model", "/models/model", true });
     }
   }
 

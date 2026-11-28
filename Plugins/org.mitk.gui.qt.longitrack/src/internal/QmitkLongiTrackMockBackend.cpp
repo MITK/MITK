@@ -127,6 +127,8 @@ TrackResult QmitkLongiTrackMockBackend::Track(const fs::path& baseline, [[maybe_
     result.Baseline = this->MakeSphere(baseline, baselinePoint);
   }
 
+  // So that a mock mask never passes for one of a real model.
+  result.Model = mitk::LongiTrack::ModelInfo{ "mock", "", "cpu" };
   return result;
 }
 

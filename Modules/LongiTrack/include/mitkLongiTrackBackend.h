@@ -86,6 +86,19 @@ namespace mitk::LongiTrack
     unsigned long long Voxels = 0;
   };
 
+  /** \brief A model as the backend reports it. */
+  struct ModelInfo
+  {
+    /** \brief As the model's dataset names it. */
+    std::string Name;
+
+    /** \brief The model's folder on the backend. */
+    std::string Folder;
+
+    /** \brief Where the backend runs the model, e.g. "cuda" or "cpu". */
+    std::string Device;
+  };
+
   /** \brief The masks of one lesion in one pair. */
   struct TrackResult
   {
@@ -93,6 +106,12 @@ namespace mitk::LongiTrack
 
     /** Only if the baseline was requested. */
     std::optional<MaskResult> Baseline;
+
+    /** The model location the call asked for; empty means the backend's default. */
+    std::string ModelLocation;
+
+    /** The model that computed the masks; none when the backend does not know which model it has loaded. */
+    std::optional<ModelInfo> Model;
   };
 
   /** \brief Receives the backend's progress messages, on the thread that makes the call. */

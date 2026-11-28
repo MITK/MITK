@@ -209,7 +209,7 @@ class mitkLongiTrackPersistenceTestSuite : public mitk::TestFixture
         baseline = this->MaskFor(request.Pair, x);
 
       m_Case->ApplySegmentation(request, this->MaskFor(request.Pair + 1, x), baseline,
-        mitk::LongiTrack::MakeMaskProvenance("owner/model@1.2", true));
+        mitk::LongiTrack::MaskProvenance{ "owner/model@1.2", "Model", "/models/model", true });
     }
   }
 

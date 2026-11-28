@@ -400,7 +400,7 @@ public:
         const unsigned int x = request.Lesion == covered ? 3 : 7;
         m_Case->ApplySegmentation(request, mitk::LongiTrack::TimepointMask{ BuildMask(image, x, 4, 2), bounds, &followupScan },
           mitk::LongiTrack::TimepointMask{ BuildMask(image, x, 4, 2), bounds, &baselineScan },
-          mitk::LongiTrack::MakeMaskProvenance("", false));
+          mitk::LongiTrack::MaskProvenance{});
       }
 
       for (const auto column : { Column::Baseline, Column::Followup })

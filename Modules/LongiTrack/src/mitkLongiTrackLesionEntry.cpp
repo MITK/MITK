@@ -17,7 +17,6 @@ found in the LICENSE file.
 #include <mitkProperties.h>
 #include <mitkStringProperty.h>
 
-#include <algorithm>
 #include <limits>
 
 namespace
@@ -39,11 +38,10 @@ namespace
   const std::string BasisHashKey = Prefix + "maskBasis.hash";
   const std::string AcceptedVoxelsKey = Prefix + "acceptedMask.voxels";
   const std::string AcceptedHashKey = Prefix + "acceptedMask.hash";
-  const std::string ModelLocationKey = Prefix + "provenance.modelLocation";
-  const std::string ModelVersionKey = Prefix + "provenance.modelVersion";
+  const std::string RequestedLocationKey = Prefix + "provenance.requestedLocation";
+  const std::string ModelNameKey = Prefix + "provenance.modelName";
+  const std::string ModelFolderKey = Prefix + "provenance.modelFolder";
   const std::string TTAKey = Prefix + "provenance.testTimeAugmentation";
-
-  const std::string BackendDefault = "backend default";
 
   template <class TProperty>
   const TProperty* GetTyped(const mitk::Label* label, const std::string& key)
@@ -201,46 +199,24 @@ void mitk::LongiTrack::WriteLesionEntry(const LesionEntry& entry, Label* label)
   SetSnapshot(label, AcceptedVoxelsKey, AcceptedHashKey, entry.AcceptedMask);
 }
 
-mitk::LongiTrack::MaskProvenance mitk::LongiTrack::MakeMaskProvenance(const std::string& modelLocation, bool testTimeAugmentation)
-{
-  MaskProvenance provenance{ modelLocation, BackendDefault, testTimeAugmentation };
-
-  if (modelLocation.empty())
-  {
-    provenance.ModelLocation = BackendDefault;
-    return provenance;
-  }
-
-  const auto at = modelLocation.rfind('@');
-  if (std::string::npos == at || at + 1 == modelLocation.size())
-    return provenance;
-
-  const auto version = modelLocation.substr(at + 1);
-  const bool isVersion = std::all_of(version.begin(), version.end(), [](char c) { return '.' == c || ('0' <= c && c <= '9'); });
-
-  if (isVersion)
-  {
-    provenance.ModelLocation = modelLocation.substr(0, at);
-    provenance.ModelVersion = version;
-  }
-
-  return provenance;
-}
-
 void mitk::LongiTrack::WriteMaskProvenance(const MaskProvenance& provenance, Label* label)
 {
-  label->SetProperty(ModelLocationKey, StringProperty::New(provenance.ModelLocation));
-  label->SetProperty(ModelVersionKey, StringProperty::New(provenance.ModelVersion));
+  label->SetProperty(RequestedLocationKey, StringProperty::New(provenance.RequestedLocation));
+  label->SetProperty(ModelNameKey, StringProperty::New(provenance.ModelName));
+  label->SetProperty(ModelFolderKey, StringProperty::New(provenance.ModelFolder));
   label->SetProperty(TTAKey, BoolProperty::New(provenance.TestTimeAugmentation));
 }
 
 std::optional<mitk::LongiTrack::MaskProvenance> mitk::LongiTrack::ReadMaskProvenance(const Label* label)
 {
-  const auto* location = GetTyped<StringProperty>(label, ModelLocationKey);
-  const auto* version = GetTyped<StringProperty>(label, ModelVersionKey);
-
-  if (nullptr == location || nullptr == version)
+  const auto* location = GetTyped<StringProperty>(label, RequestedLocationKey);
+  if (nullptr == location)
     return std::nullopt;
 
-  return MaskProvenance{ location->GetValue(), version->GetValue(), GetRequiredFlag(label, TTAKey) };
+  const auto* name = GetTyped<StringProperty>(label, ModelNameKey);
+  const auto* folder = GetTyped<StringProperty>(label, ModelFolderKey);
+  if (nullptr == name || nullptr == folder)
+    mitkThrowException(Exception) << "The label's mask provenance is incomplete.";
+
+  return MaskProvenance{ location->GetValue(), name->GetValue(), folder->GetValue(), GetRequiredFlag(label, TTAKey) };
 }

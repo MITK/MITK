@@ -78,11 +78,14 @@ namespace mitk::LongiTrack
   /** \brief Provenance of a lesion's mask beyond what DICOM SEG records. */
   struct MaskProvenance
   {
-    /** The model location without a version, or "backend default". */
-    std::string ModelLocation;
+    /** The model location the computation asked for, with any version; empty means the backend's default. */
+    std::string RequestedLocation;
 
-    /** The location's version, or "backend default". */
-    std::string ModelVersion;
+    /** The name of the model that computed the mask, as the backend reported it; empty if it did not know. */
+    std::string ModelName;
+
+    /** The folder on the backend of the model that computed the mask; empty if the backend did not know. */
+    std::string ModelFolder;
 
     bool TestTimeAugmentation = false;
   };
@@ -97,17 +100,11 @@ namespace mitk::LongiTrack
   /** \brief Writes the record onto the label, removing properties of empty optionals. */
   MITKLONGITRACK_EXPORT void WriteLesionEntry(const LesionEntry& entry, Label* label);
 
-  /** \brief Splits a model location "<location>@<version>" for the provenance record.
-   *
-   * An empty location is the backend default. A suffix counts as version only
-   * if it consists of digits and dots, as the backend parses it.
-   */
-  MITKLONGITRACK_EXPORT MaskProvenance MakeMaskProvenance(const std::string& modelLocation, bool testTimeAugmentation);
-
   MITKLONGITRACK_EXPORT void WriteMaskProvenance(const MaskProvenance& provenance, Label* label);
 
-  /** \brief The label's provenance; none if it has no model location and version.
-   *  \throw mitk::LongiTrack::Exception if it has them but lacks the test-time augmentation flag. */
+  /** \brief The label's provenance; none if it has no requested model location.
+   *  \throw mitk::LongiTrack::Exception if it has one but lacks the model name, the model folder or the test-time
+   *  augmentation flag. */
   MITKLONGITRACK_EXPORT std::optional<MaskProvenance> ReadMaskProvenance(const Label* label);
 }
 

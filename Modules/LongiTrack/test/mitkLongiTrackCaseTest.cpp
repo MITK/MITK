@@ -191,7 +191,7 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
     if (request.SegmentBaseline)
       baseline = this->MaskFor(request.Pair, x);
 
-    m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MakeMaskProvenance("owner/model@1.2", true));
+    m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MaskProvenance{ "owner/model@1.2", "Model", "/models/model", true });
   }
 
   /** Prompts on the pair's baseline, propagates with a proposal and accepts it. */
@@ -900,7 +900,7 @@ public:
     m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 11) } });
     m_Case->MarkAbsent(lesion, 1);
     const auto request = m_Case->GetSegmentationRequests(0).front();
-    const auto provenance = mitk::LongiTrack::MakeMaskProvenance("", false);
+    const auto provenance = mitk::LongiTrack::MaskProvenance{};
 
     CPPUNIT_ASSERT_THROW(m_Case->ApplySegmentation(request, this->MaskFor(1, 4), this->MaskFor(0, 4), provenance),
       mitk::LongiTrack::InvalidActionException);
@@ -933,8 +933,9 @@ public:
       CPPUNIT_ASSERT(label->GetAlgorithmName().find("LongiTrack") != std::string::npos);
 
       const auto provenance = mitk::LongiTrack::ReadMaskProvenance(label).value();
-      CPPUNIT_ASSERT_EQUAL(std::string("owner/model"), provenance.ModelLocation);
-      CPPUNIT_ASSERT_EQUAL(std::string("1.2"), provenance.ModelVersion);
+      CPPUNIT_ASSERT_EQUAL(std::string("owner/model@1.2"), provenance.RequestedLocation);
+      CPPUNIT_ASSERT_EQUAL(std::string("Model"), provenance.ModelName);
+      CPPUNIT_ASSERT_EQUAL(std::string("/models/model"), provenance.ModelFolder);
       CPPUNIT_ASSERT(provenance.TestTimeAugmentation);
     }
 

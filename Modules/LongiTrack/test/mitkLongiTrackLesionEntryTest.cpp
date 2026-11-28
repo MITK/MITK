@@ -45,7 +45,7 @@ class mitkLongiTrackLesionEntryTestSuite : public mitk::TestFixture
   MITK_TEST(AMissingFlagMakesTheRecordMalformed);
   MITK_TEST(BasisFromItsOwnTimepointHasNoFollowupPoint);
   MITK_TEST(StateNamesRoundTrip);
-  MITK_TEST(ProvenanceSplitsTheVersion);
+  MITK_TEST(TheBackendDefaultIsAnEmptyRequestedLocation);
   CPPUNIT_TEST_SUITE_END();
 
   std::string m_TempPath;
@@ -78,7 +78,7 @@ public:
 
     auto label = mitk::Label::New(4, "Lesion 4");
     mitk::LongiTrack::WriteLesionEntry(entry, label);
-    mitk::LongiTrack::WriteMaskProvenance(mitk::LongiTrack::MakeMaskProvenance("owner/model@2.0", false), label);
+    mitk::LongiTrack::WriteMaskProvenance(mitk::LongiTrack::MaskProvenance{ "owner/model@2.0", "Model", "/models/model", false }, label);
 
     auto image = mitk::Image::New();
     unsigned int dim[3] = { 4u, 4u, 4u };
@@ -109,8 +109,9 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(0.75, read.OpacityBeforeStale.value(), 1e-6);
 
     const auto provenance = mitk::LongiTrack::ReadMaskProvenance(loadedLabel).value();
-    CPPUNIT_ASSERT_EQUAL(std::string("owner/model"), provenance.ModelLocation);
-    CPPUNIT_ASSERT_EQUAL(std::string("2.0"), provenance.ModelVersion);
+    CPPUNIT_ASSERT_EQUAL(std::string("owner/model@2.0"), provenance.RequestedLocation);
+    CPPUNIT_ASSERT_EQUAL(std::string("Model"), provenance.ModelName);
+    CPPUNIT_ASSERT_EQUAL(std::string("/models/model"), provenance.ModelFolder);
     CPPUNIT_ASSERT(!provenance.TestTimeAugmentation);
   }
 
@@ -169,13 +170,28 @@ public:
       CPPUNIT_ASSERT_THROW_MESSAGE(flag, mitk::LongiTrack::ReadLesionEntry(label), mitk::LongiTrack::Exception);
     }
 
-    auto label = mitk::Label::New(1, "Lesion 1");
-    mitk::LongiTrack::WriteMaskProvenance(mitk::LongiTrack::MakeMaskProvenance("/srv/models/lt@1.0", true), label);
-    label->RemoveProperty("org.mitk.longitrack.provenance.testTimeAugmentation");
-    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadMaskProvenance(label), mitk::LongiTrack::Exception);
+    for (const std::string key : { "modelName", "modelFolder", "testTimeAugmentation" })
+    {
+      auto label = mitk::Label::New(1, "Lesion 1");
+      mitk::LongiTrack::WriteMaskProvenance(mitk::LongiTrack::MaskProvenance{ "/srv/models/lt@1.0", "LT", "/srv/models/lt", true }, label);
+      label->RemoveProperty("org.mitk.longitrack.provenance." + key);
+
+      CPPUNIT_ASSERT_THROW_MESSAGE(key, mitk::LongiTrack::ReadMaskProvenance(label), mitk::LongiTrack::Exception);
+    }
 
     auto withoutProvenance = mitk::Label::New(2, "Lesion 2");
     CPPUNIT_ASSERT(!mitk::LongiTrack::ReadMaskProvenance(withoutProvenance).has_value());
+  }
+
+  void TheBackendDefaultIsAnEmptyRequestedLocation()
+  {
+    auto label = mitk::Label::New(1, "Lesion 1");
+    mitk::LongiTrack::WriteMaskProvenance(mitk::LongiTrack::MaskProvenance{ "", "LT", "/srv/models/lt", false }, label);
+
+    const auto provenance = mitk::LongiTrack::ReadMaskProvenance(label);
+    CPPUNIT_ASSERT_MESSAGE("an empty location is a recorded backend default, not a missing record", provenance.has_value());
+    CPPUNIT_ASSERT(provenance->RequestedLocation.empty());
+    CPPUNIT_ASSERT_EQUAL(std::string("LT"), provenance->ModelName);
   }
 
   void BasisFromItsOwnTimepointHasNoFollowupPoint()
@@ -205,25 +221,6 @@ public:
     }
 
     CPPUNIT_ASSERT_THROW(mitk::LongiTrack::PointStateFromString("Skipped"), mitk::LongiTrack::Exception);
-  }
-
-  void ProvenanceSplitsTheVersion()
-  {
-    auto provenance = mitk::LongiTrack::MakeMaskProvenance("", true);
-    CPPUNIT_ASSERT_EQUAL(std::string("backend default"), provenance.ModelLocation);
-    CPPUNIT_ASSERT_EQUAL(std::string("backend default"), provenance.ModelVersion);
-
-    provenance = mitk::LongiTrack::MakeMaskProvenance("ykirchhoff/LongiTrack", true);
-    CPPUNIT_ASSERT_EQUAL(std::string("ykirchhoff/LongiTrack"), provenance.ModelLocation);
-    CPPUNIT_ASSERT_EQUAL(std::string("backend default"), provenance.ModelVersion);
-
-    provenance = mitk::LongiTrack::MakeMaskProvenance("/srv/models/lt@1.10.2", true);
-    CPPUNIT_ASSERT_EQUAL(std::string("/srv/models/lt"), provenance.ModelLocation);
-    CPPUNIT_ASSERT_EQUAL(std::string("1.10.2"), provenance.ModelVersion);
-
-    provenance = mitk::LongiTrack::MakeMaskProvenance("/srv/user@host/model", true);
-    CPPUNIT_ASSERT_EQUAL(std::string("/srv/user@host/model"), provenance.ModelLocation);
-    CPPUNIT_ASSERT_EQUAL(std::string("backend default"), provenance.ModelVersion);
   }
 };
 

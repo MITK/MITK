@@ -199,7 +199,7 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
     if (request.SegmentBaseline)
       baseline = mitk::LongiTrack::TimepointMask{ BuildMask(x), bounds, m_Scans[request.Pair].get() };
 
-    m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MakeMaskProvenance("", false));
+    m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MaskProvenance{});
   }
 
   /** Paints one voxel of the lesion, as a Segmentation tool does. */

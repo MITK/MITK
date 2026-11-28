@@ -148,6 +148,7 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   MITK_TEST(PropagateConvertsThroughTheScanFiles);
   MITK_TEST(PropagateKeepsAClippedProposal);
   MITK_TEST(PropagateAndRepropagateAnnounceApart);
+  MITK_TEST(SegmentRecordsTheModelThatRan);
   MITK_TEST(QualityMapsToBackendParameters);
   MITK_TEST(SegmentSendsSegmentBaselineAndTransfersMasks);
   MITK_TEST(ChainEndingOnTheFollowupSegmentsTheStartFromItself);
@@ -368,6 +369,23 @@ public:
     CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
     CPPUNIT_ASSERT_MESSAGE("Re-propagate concerns the focused lesion only", 1 == announced);
     CPPUNIT_ASSERT_MESSAGE("its outcome is announced for its lesion", QStringList{ QString::fromStdString(lesion) } == repropagated);
+  }
+
+  void SegmentRecordsTheModelThatRan()
+  {
+    m_Backend->ModelLocation = "stub/model@3";
+    m_Backend->Model = mitk::LongiTrack::ModelInfo{ "Stub", "/models/stub", "cpu" };
+    this->PromptProposeAccept(0, MakePoint(4, 5, 3));
+    m_Session->Segment(this->GetCase()->GetSegmentationRequests(0));
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    for (std::size_t timepoint = 0; timepoint < 2; ++timepoint)
+    {
+      const auto provenance = mitk::LongiTrack::ReadMaskProvenance(this->GetCase()->GetSegmentation(timepoint)->GetLabel(1)).value();
+      CPPUNIT_ASSERT_EQUAL(std::string("stub/model@3"), provenance.RequestedLocation);
+      CPPUNIT_ASSERT_EQUAL(std::string("Stub"), provenance.ModelName);
+      CPPUNIT_ASSERT_EQUAL(std::string("/models/stub"), provenance.ModelFolder);
+    }
   }
 
   void QualityMapsToBackendParameters()

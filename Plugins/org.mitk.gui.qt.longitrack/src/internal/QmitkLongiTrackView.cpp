@@ -436,7 +436,7 @@ namespace
     return nodes;
   }
 
-  /** "host:port, connected", and the model and where it runs once the backend has loaded it. */
+  /** "host:port, connected", and the model and where it runs once a call has reported it. */
   QString DescribeConnection(const mitk::LongiTrack::WorkerBackend& backend)
   {
     const auto& settings = backend.GetSettings();

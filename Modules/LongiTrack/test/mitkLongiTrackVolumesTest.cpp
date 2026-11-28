@@ -153,7 +153,7 @@ class mitkLongiTrackVolumesTestSuite : public mitk::TestFixture
     if (request.SegmentBaseline)
       baseline = mitk::LongiTrack::TimepointMask{ Mask(voxels), bounds, m_Scans[request.Pair].get() };
 
-    m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MakeMaskProvenance("", true));
+    m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MaskProvenance{ "", "", "", true });
   }
 
 public:

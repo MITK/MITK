@@ -91,6 +91,16 @@ namespace
     result.Mask = CopyBox(buffer, shape, result.Bounds);
     return result;
   }
+
+  /** None while the worker's engine is rebuilt with a model not known yet. */
+  std::optional<mitk::LongiTrack::ModelInfo> ToModelInfo(const nlohmann::json& model)
+  {
+    if (!model.is_object())
+      return std::nullopt;
+
+    return mitk::LongiTrack::ModelInfo{ model.at("name").get<std::string>(), model.at("folder").get<std::string>(),
+      model.at("device").get<std::string>() };
+  }
 }
 
 struct mitk::LongiTrack::WorkerBackend::Impl
@@ -203,12 +213,7 @@ struct mitk::LongiTrack::WorkerBackend::Impl
     if (const auto model = result.find("model"); model != result.end())
     {
       std::lock_guard<std::mutex> lock(Mutex);
-
-      // None while the worker's engine is rebuilt with a model not known yet.
-      if (model->is_object())
-        Model = ModelInfo{ model->at("name").get<std::string>(), model->at("folder").get<std::string>(), model->at("device").get<std::string>() };
-      else if (model->is_null())
-        Model.reset();
+      Model = ToModelInfo(*model);
     }
 
     return result;
@@ -328,13 +333,19 @@ mitk::LongiTrack::TrackResult mitk::LongiTrack::WorkerBackend::Track(const fs::p
     buffers["baseline_mask"] = baselineBuffer.get();
   }
 
+  // The worker initializes whenever the location differs from the last one, so the model it reports was loaded
+  // from the location sent with this call.
+  const auto modelLocation = m_Impl->GetModelLocation();
+
   const auto result = m_Impl->Call("track",
     { { "baseline_scan", ToUtf8(baseline) }, { "baseline_point", baselinePoint }, { "followup_scan", ToUtf8(followup) },
       { "followup_point", followupPoint }, { "segment_baseline", segmentBaseline },
-      { "disable_tta", disableTestTimeAugmentation }, { "model_location", m_Impl->GetModelLocation() } },
+      { "disable_tta", disableTestTimeAugmentation }, { "model_location", modelLocation } },
     buffers, progress);
 
   TrackResult trackResult;
+  trackResult.ModelLocation = modelLocation;
+  trackResult.Model = ToModelInfo(result.at("model"));
   trackResult.Followup = ToMaskResult(result.at("followup"), *followupBuffer, followupShape);
 
   if (segmentBaseline)

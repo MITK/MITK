@@ -51,7 +51,6 @@ void QmitkLongiTrackActiveCase::Open(std::unique_ptr<mitk::LongiTrack::Case> aCa
 
   m_Session = std::make_unique<mitk::LongiTrack::Session>(std::move(aCase));
   m_Session->SetQuality(QmitkLongiTrackPreferences::GetQuality());
-  m_Session->SetModelLocation(QmitkLongiTrackPreferences::GetModelLocation());
   if (nullptr != m_Backend)
     m_Session->SetBackend(m_Backend);
 
@@ -335,17 +334,12 @@ void QmitkLongiTrackActiveCase::ApplyBackendPreferences()
   }
 
   m_PreferencesPending = false;
-  const auto modelLocation = QmitkLongiTrackPreferences::GetModelLocation();
-
-  if (nullptr != m_Session)
-    m_Session->SetModelLocation(modelLocation);
-
   const auto worker = std::dynamic_pointer_cast<mitk::LongiTrack::WorkerBackend>(m_Backend);
 
   if (nullptr == worker)
     return;
 
-  worker->SetModelLocation(modelLocation);
+  worker->SetModelLocation(QmitkLongiTrackPreferences::GetModelLocation());
 
   if (worker->GetSettings() == QmitkLongiTrackPreferences::GetConnectionSettings())
     return;

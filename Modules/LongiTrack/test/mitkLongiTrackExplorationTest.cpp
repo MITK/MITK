@@ -148,7 +148,7 @@ class mitkLongiTrackExplorationTestSuite : public mitk::TestFixture
       if (request.SegmentBaseline)
         baseline = this->MaskFor(request.Pair, x);
 
-      m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MakeMaskProvenance("owner/model@1.2", true));
+      m_Case->ApplySegmentation(request, followup, baseline, mitk::LongiTrack::MaskProvenance{ "owner/model@1.2", "Model", "/models/model", true });
     }
   }
 

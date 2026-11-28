@@ -50,6 +50,7 @@ class mitkBaseRendererTestSuite : public mitk::TestFixture
   MITK_TEST(SetTimeStep_WorldTimeGeometryWithoutTimeSteps_Throws);
   MITK_TEST(SetInteractionReferenceGeometry_GlobalTimePastReferenceGrid_DoesNotThrow);
   MITK_TEST(SetTimeStep_ReferenceVariesOverTime_AlignmentFollowsOwnTimePoint);
+  MITK_TEST(SelectGlobalTimeStep_InputVariesOverTime_AlignmentFollowsDisplayedSlices);
   CPPUNIT_TEST_SUITE_END();
 
   vtkSmartPointer<vtkRenderWindow> m_RenderWindow;
@@ -419,6 +420,31 @@ public:
     m_Renderer->SetTimeStep(1);
     CPPUNIT_ASSERT_MESSAGE("Not aligned at the renderer's own time point",
                            !m_Renderer->GetReferenceGeometryAligned());
+  }
+
+  void SelectGlobalTimeStep_InputVariesOverTime_AlignmentFollowsDisplayedSlices()
+  {
+    // Time step 1 of the input is shifted by half a voxel along z. The displayed slices are
+    // created from time step 0 and kept when the time point changes.
+    auto inputGeometry = CreateTimeGeometry(2, 1.0);
+    auto shiftedGeometry = inputGeometry->GetGeometryForTimeStep(0)->Clone();
+    auto origin = shiftedGeometry->GetOrigin();
+    origin[2] += 0.5 * shiftedGeometry->GetSpacing()[2];
+    shiftedGeometry->SetOrigin(origin);
+    inputGeometry->SetTimeStepGeometry(shiftedGeometry, 1);
+    inputGeometry->Update();
+
+    SetGlobalTimeGeometry(CreateTimeGeometry(2, 1.0));
+    this->SetWorldInput(inputGeometry);
+
+    m_Renderer->SetInteractionReferenceGeometry(CreateTimeGeometry(2, 1.0));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: aligned at time step 0", m_Renderer->GetReferenceGeometryAligned());
+
+    SelectGlobalTimeStep(1);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the renderer follows the global time point",
+                           mitk::TimePointType(1.0) == m_Renderer->GetTime());
+    CPPUNIT_ASSERT_MESSAGE("Aligned with the slices created from time step 0",
+                           m_Renderer->GetReferenceGeometryAligned());
   }
 };
 

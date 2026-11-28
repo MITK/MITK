@@ -16,7 +16,6 @@ found in the LICENSE file.
 
 #include <mitkBaseGeometry.h>
 #include <mitkNodePredicateGeometry.h>
-#include <mitkRenderingManager.h>
 #include <mitkSliceNavigationController.h>
 
 #include <QmitkRenderWindow.h>
@@ -35,15 +34,10 @@ bool mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(const I
   // geometry the 3D window creates from it is not comparable: unless that input is
   // already a SlicedGeometry3D, SlicedGeometry3D::InitializePlanes rebuilds it with its
   // bounding box starting at the center of the first slice.
-  const auto* inputTimeGeometry = renderWindow->GetSliceNavigationController()->GetInputWorldTimeGeometry();
+  const auto* renderWindowGeometry = renderWindow->GetSliceNavigationController()->GetSlicedInputWorldGeometry();
 
-  if (nullptr == inputTimeGeometry || 0 == inputTimeGeometry->CountTimeSteps())
+  if (nullptr == renderWindowGeometry)
     return true;
-
-  // Same time step the slice navigation controller builds the displayed world geometry from.
-  const auto selectedTimePoint = RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
-  const auto renderWindowGeometry =
-    inputTimeGeometry->GetGeometryForTimeStep(inputTimeGeometry->TimePointToClampedTimeStep(selectedTimePoint));
 
   return IsSameVoxelGrid(*geometry, *renderWindowGeometry, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION);
 }

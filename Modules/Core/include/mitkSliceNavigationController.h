@@ -155,6 +155,18 @@ namespace mitk
     itkGetObjectMacro(CreatedWorldGeometry, TimeGeometry);
 
     /**
+     * \brief The time step geometry of the input world time geometry that the created
+     *        world geometry was sliced from.
+     *
+     * The created world geometry is sliced from the input time step selected at its
+     * creation and shared by all of its time steps. Changing the selected time point
+     * afterwards does not recreate it, so this geometry may differ from the input
+     * geometry at the currently selected time point. Nullptr until a world geometry
+     * was created.
+     */
+    itkGetConstObjectMacro(SlicedInputWorldGeometry, BaseGeometry);
+
+    /**
      * \brief Set the desired view directions
      *
      * \sa ViewDirection
@@ -401,6 +413,7 @@ namespace mitk
 
     TimeGeometry::ConstPointer m_InputWorldTimeGeometry;
     TimeGeometry::Pointer m_CreatedWorldGeometry;
+    BaseGeometry::ConstPointer m_SlicedInputWorldGeometry;
 
     AnatomicalPlane m_ViewDirection;
     AnatomicalPlane m_DefaultViewDirection;

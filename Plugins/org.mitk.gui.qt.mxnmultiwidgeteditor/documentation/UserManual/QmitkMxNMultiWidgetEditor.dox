@@ -22,22 +22,25 @@
 	properties can be set to modify the behavior.
 
 \subsection org_mitk_editors_mxnmultiwidget_Configuration Configuring the display
-	The MxN display starts with a single window view. Its arrangement, the layout files and the
+	The MxN display starts with a single window view, or with a preset chosen in the "Layout when
+	opened" preference (see \ref org_mitk_editors_mxnmultiwidget_Preferences). Its arrangement, the layout files and the
 	synchronization groups are configured in the MxN Layout Editor view
 	(see \ref org_mitk_editors_mxnmultiwidget_LayoutEditor).
 
 \subsubsection org_mitk_editors_mxnmultiwidget_Layout MxN display layout
 	There are several options to customize the MxN display layout.
 
-	The MxN Layout Editor offers them in two places:
+	The MxN Layout Editor offers them in its two top rows:
 	<ul>
 		<li> Its "Layout" row at the top applies one of the presets that ship with MITK, loads a
-			layout file, or saves the current layout. A saved layout carries the synchronization
+			layout file, or saves the current layout. The last entry of "Presets", "Dynamic
+			layout...", builds a layout from the selected data (see
+			\ref org_mitk_views_mxnlayouteditor_Dynamic). A saved layout carries the synchronization
 			groups as well as the window arrangement, so saving is also how a change made purely
 			on the synchronization side is kept.
 		<li> The grid controls in the row below it add or remove a trailing row or column in
 			place, which leaves the existing window views and their settings untouched.
-		<li> "Edit grid..." opens the picker for a rectangular grid of a chosen size ("Set multi
+		<li> The last button of the grid row, "Edit grid", opens the picker for a rectangular grid of a chosen size ("Set multi
 			widget layout"), or for a layout built from the selected data ("Dynamic layout...", see
 			\ref org_mitk_views_mxnlayouteditor_Dynamic). A new grid size re-flows the window views,
 			in reading order, into a plain
@@ -158,7 +161,7 @@
 	view direction keeps their common geometry. "Fit group views to visible data"
 	(context menu, or "Fit views to visible data" on a group card) re-initializes exactly that
 	connected set and keeps its slice offsets. It fits the set to the data visible in the window
-	it was started from, so windows of the set that show other data then reach only as far as
+	it was started from (from a group card: the group's first window), so windows of the set that show other data then reach only as far as
 	that data does. The application-wide actions - the Data
 	Manager's reinit and "Fit views to ..." - still reach every window, which collapses
 	per-group geometry; use the group fit afterwards to restore it.
@@ -311,7 +314,8 @@
 	</ul>
 	The window's frame tells its group at a glance. It takes a group's hue when every axis
 	the window is linked on - the data selection included, which is always linked - names
-	that one group; a fresh window therefore reads in the hue of the default group.
+	that one group. Links to Global do not count, as Global is not a group of windows; a fresh
+	window therefore reads in the hue of the default group.
 	For a 3D window, links on axes without 3D meaning do not count.
 	A window whose linked axes name more than one group has a neutral gray frame, and the exact per-dimension coupling is read
 	from the sync barcode and the layout editor. The active window is marked by white
@@ -327,8 +331,9 @@
 		<li> Expanded: three axis sliders in the window's own local order (the slice, then
 			in-plane horizontal and vertical; the plane itself is named by the plane label),
 			a click-to-edit coordinate offering both world-millimetre and voxel-index fields,
-			and the global time slider. Entering either unit moves the crosshair and updates
-			the other; clicking into a field selects its value, so typing replaces it.
+			and the global time slider. Entering either unit updates the other and acts as a
+			click at the entered point (see below); clicking into a field selects its value, so
+			typing replaces it.
 	</ul>
 	Which form a newly opened editor starts in is the persisted default set by the
 	"Expand the per-cell navigator by default" preference; the navigator button is the live,
@@ -372,11 +377,13 @@
 	are shared by every window in the same selection group; to hide something in one window
 	only, give that window a selection group of its own.
 
-	The "arrow" on a row fits this window to that image: default zoom, centered on it. It acts
-	on this window alone, regardless of any synchronization; only the first window of a
-	"Free" 3D group turns the group's direction with it (see
-	\ref org_mitk_editors_mxnmultiwidget_3DViews). To fit a group of windows to the visible
-	data, use "Fit group views to visible data" in the context menu.
+	The "arrow" on a row fits this window to that image: default zoom, centered on it. The
+	window's groups follow it as after any fit of the window: its slice group moves to the
+	image's center - in Global that is the application's slice position, so every window in
+	Global follows - and its zoom and pan groups take the window's new zoom and pan. Groups the
+	window is not in stay; in a "Free" 3D group only the first window turns the group's
+	direction with it (see \ref org_mitk_editors_mxnmultiwidget_3DViews). To fit a group of
+	windows to the visible data, use "Fit group views to visible data" in the context menu.
 
 	The list also works from the keyboard: Space or Enter triggers the current cell - on the
 	name, it toggles visibility - and Delete removes the current row from the selection. The
@@ -527,7 +534,9 @@
 	<ul>
 		<li> On reveal, the name of that image shows above the level/window readout, so a
 			window with several images says which one these controls act on. To act on
-			another image, hide the images above it in this window.
+			another image, hide the images above it. Visibility is shared by the window's
+			selection group (see \ref org_mitk_editors_mxnmultiwidget_Data_Selection), so this
+			hides them in every window of that group.
 		<li> The <tt>W &lt;window&gt; L &lt;level&gt;</tt> readout sits bottom-right, beside
 			the colorbar. It is always visible by default; the preference
 			"Show level/window readout in render windows" switches it to proximity-revealed
@@ -564,10 +573,10 @@
 		<li> "Show window titles" (default on): show each window's name at the top of the
 			window (see \ref org_mitk_editors_mxnmultiwidget_Readouts).
 		<li> "Expand the per-cell navigator by default" (default off): start each window's
-			navigator in its expanded form (the full crosshair plus coordinate entry) instead
+			navigator in its expanded form (the three axis sliders plus coordinate entry) instead
 			of the compact slice slider. The navigator button still toggles the mode live for the
 			whole editor at any time.
-		<li> "Use PACS like mouse interaction" (default off): start in the PACS interaction
+		<li> "Use PACS like mouse interaction (select left mouse button action)" (default off): start in the PACS interaction
 			mouse mode (see \ref org_mitk_editors_mxnmultiwidget_Interaction_Mode).
 		<li> "Layout when opened" (default "One window"): the preset a newly opened MxN Display
 			starts with. Displays that other plugins add start with the layout their plugin

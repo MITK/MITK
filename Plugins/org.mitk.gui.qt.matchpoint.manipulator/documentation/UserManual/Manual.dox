@@ -116,7 +116,7 @@ therefore lets you constrain the manipulation to the desired anatomical plane.
 \remark The plain left-click gesture is convenient when the <em>Current navigator position</em> center mode is active:
 in the Standard Display, or in an MxN window whose crosshair is in Global, clicking sets the pivot for the next rotation
 in a single step, without having to leave the interaction tool. In an MxN window in another crosshair group, or in none,
-the click moves only that window's crosshair; the pivot stays at the navigator position.
+the click moves only the crosshair of that group, or of that window alone; the pivot stays at the navigator position.
 
 \remark The center of rotation used for Ctrl + Drag is exactly the one selected in the <em>Center of rotation</em>
 combo box. The yellow diamond-shaped indicator (\ref MAP_REGMANIP_CoRIndicator) always shows the current pivot

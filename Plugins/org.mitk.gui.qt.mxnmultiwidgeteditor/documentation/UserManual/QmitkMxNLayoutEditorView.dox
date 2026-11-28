@@ -55,7 +55,7 @@
 
 	The grid of the arrangement is edited in the row below: the row and column buttons
 	add or remove a trailing row or column in place, which leaves the existing windows
-	and their settings untouched, while <b>Edit grid...</b> opens the picker for a grid of
+	and their settings untouched, while the last button, <b>Edit grid</b>, opens the picker for a grid of
 	a chosen size or for a dynamic layout (see \ref org_mitk_views_mxnlayouteditor_Dynamic).
 
 	A new grid size keeps the remaining windows and their synchronization; a dynamic layout
@@ -101,7 +101,7 @@
 	zoom, pan, view direction, level/window and colormap and show nine consecutive slices: their
 	slice offsets run from -4 to +4 in reading order, so scrolling any of them moves the whole
 	sheet, while a click sets the crosshair and leaves the sheet where it is. Turning any of them
-	to another plane turns the whole sheet. "Ramp" in the <b>Advanced</b> matrix sets larger
+	to another plane turns the whole sheet. The ramp ("Ramp from ... by ... Set") in the <b>Advanced</b> matrix sets larger
 	steps. The film sheet, for figures, quality control and teaching.
 
 	\imageMacroEx{QmitkMxN_Preset_Lightbox.png, "The Lightbox 3x3 preset", 16, 720px}
@@ -147,7 +147,7 @@
 \subsection org_mitk_views_mxnlayouteditor_Dynamic Dynamic layouts
 	A dynamic layout is built from the data it is to show: its windows, their
 	synchronization and the data every window shows. <b>Dynamic layout...</b>, the last entry
-	of the <b>Presets</b> menu and a button in the <b>Edit grid...</b> picker, opens a dialog
+	of the <b>Presets</b> menu and a button in the picker that the <b>Edit grid</b> button opens, opens a dialog
 	with four templates; the menu entry is available as soon as an image is loaded. Select
 	the data in the Data Manager first: the dialog fills the template's data slots from that
 	selection, in
@@ -237,7 +237,8 @@
 	close button on a plate ends arrange mode and takes the plates away. Each plate
 	shows the window's nine synchronization axes in three rows, one family each - orientation,
 	pan and zoom; slice, time and crosshair; data selection, windowing and LUT - tinted with
-	the hue of the group the window is linked to, and the window's name on top.
+	the hue of the group the window is linked to, and the window's name on top. An axis the
+	window cannot follow carries a red dot (see \ref org_mitk_editors_mxnmultiwidget_Synchronization).
 
 	\imageMacroEx{QmitkMxN_ArrangeMode.png, "Arrange mode: the plates while the view is open with two windows selected and the pointer on the zoom axis", 16, 800px}
 
@@ -277,14 +278,20 @@
 	selection; dropped on any other, just that window. "Remove from group" in the plate
 	menu, or "Remove selected windows" in the card's menu, takes windows out again; the
 	plate menu lists every group the window is on, because a window can be linked to
-	different groups on different axes. Taken out of the default group, a window's
-	level/window and colormap are unlinked; its data selection stays there.
+	different groups on different axes. Taken out of a group, a window's links to it return to
+	where a new window has them: slice and crosshair to Global, level/window, colormap and
+	data selection to the default group; its pan, zoom and view-direction links to the group
+	are removed. Taken out of the default group, a window's level/window and colormap are
+	unlinked; its data selection stays there.
 
 	A drop can join in three ways. A plain drop <b>replaces</b>: the window leaves its
-	other groups and wholly joins the target. Holding <i>Alt</i> <b>merges</b>, keeping
-	the window's links on dimensions the target group does not cover. Holding
-	<i>Shift</i> <b>fills</b> only the dimensions on which the window is not yet
-	synchronized. Dragging with the right mouse button instead asks for the mode in a
+	other groups - its links to them return to where a new window has them, as when it is
+	taken out - and joins the target on every dimension the target synchronizes. Holding
+	<i>Alt</i> <b>merges</b>, keeping the window's links on dimensions the target group does
+	not cover. Holding <i>Shift</i> <b>fills</b> only the dimensions on which the window is
+	not yet synchronized; Global and the default group count as synchronized, so a new window
+	filled into a navigation group links only pan and zoom there and keeps its slice and
+	crosshair in Global. Dragging with the right mouse button instead asks for the mode in a
 	menu when the drop happens. The plate menu's "Add to group" replaces, like a plain
 	drop.
 
@@ -357,7 +364,7 @@
 			are affected, unlike the application-wide "Fit views to ..." actions.
 		<li> "Delete group" removes the group, after asking when it still has windows. Its
 			windows leave it and return to Global on slice and crosshair and to the default
-			group on windowing and LUT; their other links to it are cleared. The default group cannot be deleted,
+			group on windowing, LUT and data selection; their other links to it are cleared. The default group cannot be deleted,
 			because it is where every window's data selection falls back to.
 	</ul>
 
@@ -432,7 +439,7 @@
 			from its group. Where the selected cells carry different offsets the editor
 			reads "multiple" rather than any one of them, and that marker cannot be
 			applied: dial a real value to give the whole selection one.
-		<li> <b>Ramp</b> spreads slice offsets over the selected cells in the order the
+		<li> The ramp (<b>Ramp from</b> ... <b>by</b> ... <b>Set</b>) spreads slice offsets over the selected cells in the order the
 			windows are listed in the line above, which authors a movie-frame layout
 			showing slices -1 / 0 / +1 in one step. The offsets it would write are
 			previewed beside it, so the effect reads against that window list before it

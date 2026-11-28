@@ -17,6 +17,8 @@ found in the LICENSE file.
 #include <mitkLabelSetImage.h>
 #include <mitkRenderingManager.h>
 
+#include <vector>
+
 namespace
 {
   // Iterate over all layers, time steps, and dimensions of a MultiLabelSegmentation to
@@ -168,7 +170,7 @@ namespace
         const auto image = mitk::SelectImageByTimeStep(labelSetImage->GetGroupImage(layer), timeStep);
 
         mitk::ImagePixelReadAccessor<mitk::MultiLabelSegmentation::LabelValueType, 3> pixelReader(image);
-        auto* croppedVolume = new mitk::MultiLabelSegmentation::LabelValueType[numPixels];
+        std::vector<mitk::MultiLabelSegmentation::LabelValueType> croppedVolume(numPixels);
         itk::Index<3> croppedIndex;
         itk::Index<3> index;
 
@@ -188,7 +190,7 @@ namespace
           }
         }
 
-        croppedLabelSetImage->GetGroupImage(groupID)->SetImportVolume(croppedVolume, timeStep, 0, mitk::Image::ReferenceMemory);
+        croppedLabelSetImage->GetGroupImage(groupID)->SetImportVolume(croppedVolume.data(), timeStep);
       }
       croppedLabelSetImage->ReplaceGroupLabels(groupID, labelSetImage->GetConstLabelsByValue(labelSetImage->GetLabelValuesByGroup(layer)));
     }
@@ -223,7 +225,7 @@ void QmitkAutocropLabelSetImageAction::Run(const QList<mitk::DataNode::Pointer>&
       if (!DetermineMinimumAndMaximumIndicesOfNonBackgroundPixels(labelSetImage, minIndex, maxIndex))
       {
         MITK_WARN << "Autocrop was skipped: Image \"" << dataNode->GetName() << "\" is empty.";
-        return;
+        continue;
       }
 
       croppedLabelSetImage = Crop(labelSetImage, minIndex, maxIndex);
@@ -231,7 +233,7 @@ void QmitkAutocropLabelSetImageAction::Run(const QList<mitk::DataNode::Pointer>&
     catch (const mitk::Exception& e)
     {
       MITK_ERROR << "Autocrop was aborted: Image read access to \"" << dataNode->GetName() << "\" was denied. Details: "<< e.what();
-      return;
+      continue;
     }
 
     // Override the original MultiLabelSegmentation with the cropped MultiLabelSegmentation

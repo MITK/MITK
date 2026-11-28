@@ -980,8 +980,8 @@ namespace mitk
   * The parameter eps is a tolerance value for all methods which are internally used for comparison.
   * @param testGeo Geometry that should be checked if it is a sub geometry of referenceGeo.
   * @param referenceGeo Geometry that should contain testedGeometry as sub geometry.
-  * @param coordinateEps Tolerance for comparison of all spatial aspects (spacing, origin and grid alignment).
-  * You can use mitk::eps in most cases.
+  * @param coordinateEps Tolerance in mm for comparison of all spatial aspects (spacing, origin, containment
+  * and grid alignment). You can use mitk::eps in most cases.
   * @param directionEps Tolerance for comparison of all directional aspects (axis). You can use mitk::eps in most cases.
   * @param verbose Flag indicating if the user wants detailed console output or not.
   * @return True, if all comparisons are true. False otherwise.

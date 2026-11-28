@@ -1062,6 +1062,44 @@ bool mitk::Equal(const mitk::BaseGeometry::TransformType &leftHandSide,
   return true;
 }
 
+namespace
+{
+  /** Checks if the corner points of geometry lie a whole number of voxels of reference away
+   *  from those of reference, within eps in mm. One corner is enough, provided that both
+   *  geometries have the same voxel step vectors up to order and sign. */
+  bool IsOnGridOf(const mitk::BaseGeometry& geometry,
+    const mitk::BaseGeometry& reference,
+    mitk::ScalarType eps,
+    bool verbose)
+  {
+    const auto cornerOffset = geometry.GetCornerPoint(0) - reference.GetCornerPoint(0);
+    mitk::Vector3D cornerIndexOffset;
+    reference.WorldToIndex(cornerOffset, cornerIndexOffset);
+    const auto spacing = reference.GetSpacing();
+
+    bool result = true;
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      const auto voxelCount = cornerIndexOffset[i];
+      const auto deviation = std::abs(voxelCount - std::round(voxelCount)) * spacing[i];
+
+      if (deviation > eps)
+      {
+        if (verbose)
+        {
+          MITK_INFO << "[( Geometry3D )] Tested geometry is not on the grid of the reference geometry. ";
+          MITK_INFO << "referenceGeo is " << setprecision(15) << reference << " : tested corner offset in voxels is "
+            << voxelCount << " for axis " << i << ", which is " << deviation << " mm off the grid";
+        }
+        result = false;
+      }
+    }
+
+    return result;
+  }
+}
+
 bool mitk::IsSubGeometry(const mitk::BaseGeometry& testGeo,
   const mitk::BaseGeometry& referenceGeo,
   ScalarType coordinateEps,
@@ -1102,6 +1140,7 @@ bool mitk::IsSubGeometry(const mitk::BaseGeometry& testGeo,
   }
 
   //check if the geometry is within or equal to the bounds of reference geomentry.
+  const auto referenceSpacing = referenceGeo.GetSpacing();
   for (int i = 0; i<8; ++i)
   {
     auto testCorner = testGeo.GetCornerPoint(i);
@@ -1110,34 +1149,34 @@ bool mitk::IsSubGeometry(const mitk::BaseGeometry& testGeo,
     referenceGeo.WorldToIndex(testCorner, testCornerIndex);
 
     std::bitset<sizeof(int)> bs(i);
-    //To regard the coordinateEps, we subtract or add it to the index elements
-    //depending on whether it was constructed by a lower or an upper bound value
-    //(see implementation of BaseGeometry::GetCorner()).
+    //To regard the coordinateEps (in mm), we subtract or add it, converted into voxels of the
+    //respective axis, to the index elements depending on whether it was constructed by a lower
+    //or an upper bound value (see implementation of BaseGeometry::GetCorner()).
     if (bs.test(0))
     {
-      testCornerIndex[2] -= coordinateEps;
+      testCornerIndex[2] -= coordinateEps / referenceSpacing[2];
     }
     else
     {
-      testCornerIndex[2] += coordinateEps;
+      testCornerIndex[2] += coordinateEps / referenceSpacing[2];
     }
 
     if (bs.test(1))
     {
-      testCornerIndex[1] -= coordinateEps;
+      testCornerIndex[1] -= coordinateEps / referenceSpacing[1];
     }
     else
     {
-      testCornerIndex[1] += coordinateEps;
+      testCornerIndex[1] += coordinateEps / referenceSpacing[1];
     }
 
     if (bs.test(2))
     {
-      testCornerIndex[0] -= coordinateEps;
+      testCornerIndex[0] -= coordinateEps / referenceSpacing[0];
     }
     else
     {
-      testCornerIndex[0] += coordinateEps;
+      testCornerIndex[0] += coordinateEps / referenceSpacing[0];
     }
 
     isInside = referenceGeo.IsIndexInside(testCornerIndex);
@@ -1154,27 +1193,11 @@ bool mitk::IsSubGeometry(const mitk::BaseGeometry& testGeo,
     }
   }
 
-  // check grid of test geometry is on the grid of the reference geometry. This is important as the
-  // boundingbox is only checked for containing the tested geometry, but if a corner (one is enough
-  // as we know that axis and spacing are equal, due to equal transfor (see above)) of the tested geometry
-  // is on the grid it is really a sub geometry (as they have the same spacing and axis).
-  auto cornerOffset = testGeo.GetCornerPoint(0) - referenceGeo.GetCornerPoint(0);
-  mitk::Vector3D cornerIndexOffset;
-  referenceGeo.WorldToIndex(cornerOffset, cornerIndexOffset);
-  for (unsigned int i = 0; i < 3; ++i)
+  // The bounding box is only checked for containing the tested geometry. Since spacing and
+  // axes are equal (see above), the tested geometry is a sub geometry if it is also on the grid.
+  if (!IsOnGridOf(testGeo, referenceGeo, coordinateEps, verbose))
   {
-    auto pixelCountContinous = cornerIndexOffset[i];
-    auto pixelCount = std::round(pixelCountContinous);
-    if (std::abs(pixelCount - pixelCountContinous) > coordinateEps)
-    {
-      if (verbose)
-      {
-        MITK_INFO << "[( Geometry3D )] Tested geometry is not on the grid of the reference geometry. ";
-        MITK_INFO << "referenceGeo is " << setprecision(15) << referenceGeo << " : tested corner offset in pixels is "
-          << pixelCountContinous << " for axis "<<i;
-      }
-      result = false;
-    }
+    result = false;
   }
 
   return result;

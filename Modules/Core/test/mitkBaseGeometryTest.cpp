@@ -142,6 +142,8 @@ class mitkBaseGeometryTestSuite : public mitk::TestFixture
   MITK_TEST(IsSubGeometry_Bounds_Oblique_NoneImage);
   MITK_TEST(IsSubGeometry_Grid_Oblique_Image);
   MITK_TEST(IsSubGeometry_Grid_Oblique_NoneImage);
+  MITK_TEST(IsSubGeometry_ShiftWithinTolerance_ReturnsTrue);
+  MITK_TEST(IsSubGeometry_GridShiftBeyondTolerance_ReturnsFalse);
   // test IsSameVoxelGrid
   MITK_TEST(IsSameVoxelGrid_CloneAndOriginal_ReturnsTrue);
   MITK_TEST(IsSameVoxelGrid_ImageAndNoneImage_RespectsHalfVoxelOffset);
@@ -1747,6 +1749,49 @@ public:
     mitk::Point3D origin;
     mitk::FillVector3D(origin, 10, 20, 30);
     return CreateGridGeometry(CreateDiagonalStepMatrix(1, 0.5, 3), origin, GridExtents, true);
+  }
+
+  /** coordinateEps is in mm, so the tolerated shift does not depend on the spacing of an axis. */
+  void IsSubGeometry_ShiftWithinTolerance_ReturnsTrue()
+  {
+    auto imageGeometry = CreateImageGeometry();
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      auto origin = imageGeometry->GetOrigin();
+      origin[i] += 0.75 * mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION;
+      auto shiftedGeometry = imageGeometry->Clone();
+      shiftedGeometry->SetOrigin(origin);
+
+      CPPUNIT_ASSERT(mitk::IsSubGeometry(*shiftedGeometry, *imageGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, true));
+    }
+  }
+
+  void IsSubGeometry_GridShiftBeyondTolerance_ReturnsFalse()
+  {
+    auto imageGeometry = CreateImageGeometry();
+
+    // Inside the reference by at least one voxel on all sides, so only the grid check can fail.
+    auto smallerGeometry = imageGeometry->Clone();
+    auto bounds = smallerGeometry->GetBounds();
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      bounds[2 * i] += 1;
+      bounds[2 * i + 1] -= 1;
+    }
+    smallerGeometry->SetBounds(bounds);
+
+    CPPUNIT_ASSERT(mitk::IsSubGeometry(*smallerGeometry, *imageGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, true));
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      auto origin = smallerGeometry->GetOrigin();
+      origin[i] += 2 * mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION;
+      auto shiftedGeometry = smallerGeometry->Clone();
+      shiftedGeometry->SetOrigin(origin);
+
+      CPPUNIT_ASSERT(!mitk::IsSubGeometry(*shiftedGeometry, *imageGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, true));
+    }
   }
 
   void IsSameVoxelGrid_CloneAndOriginal_ReturnsTrue()

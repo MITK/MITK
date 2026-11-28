@@ -18,8 +18,12 @@ found in the LICENSE file.
 
 #include <QFile>
 #include <QHBoxLayout>
+#include <QHelpEvent>
 #include <QLabel>
+#include <QTextBlock>
+#include <QTextDocument>
 #include <QToolButton>
+#include <QToolTip>
 
 namespace
 {
@@ -30,6 +34,27 @@ namespace
       mitkThrow() << "Could not open resource \"" << path.toStdString() << "\"!";
 
     return file.readAll();
+  }
+
+  QHash<QString, QString> GetLinkToolTips(const QString& message)
+  {
+    QTextDocument document;
+    document.setHtml(message);
+
+    QHash<QString, QString> toolTips;
+
+    for (auto block = document.begin(); block.isValid(); block = block.next())
+    {
+      for (auto fragment = block.begin(); !fragment.atEnd(); ++fragment)
+      {
+        const auto format = fragment.fragment().charFormat();
+
+        if (format.isAnchor() && !format.toolTip().isEmpty())
+          toolTips.insert(format.anchorHref(), format.toolTip());
+      }
+    }
+
+    return toolTips;
   }
 }
 
@@ -47,6 +72,16 @@ QmitkInfoCard::QmitkInfoCard(QWidget* parent)
   m_MessageLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
 
   connect(m_MessageLabel, &QLabel::linkActivated, this, &QmitkInfoCard::LinkActivated);
+
+  // A label does not show the tool tips of its rich text, which the event filter does instead.
+  connect(m_MessageLabel, &QLabel::linkHovered, this, [this](const QString& link) {
+    m_HoveredLink = link;
+
+    if (link.isEmpty())
+      QToolTip::hideText();
+  });
+
+  m_MessageLabel->installEventFilter(this);
 
   // Like the close button of the progress notification cards.
   m_CloseButton->setFixedSize(18, 18);
@@ -79,18 +114,23 @@ QmitkInfoCard::~QmitkInfoCard() = default;
 
 void QmitkInfoCard::SetMessage(const QString& message, Severity severity)
 {
-  m_MessageLabel->setText(message);
+  m_Message = message;
+  m_LinkToolTips = GetLinkToolTips(message);
 
   if (severity != m_Severity)
   {
     m_Severity = severity;
     this->UpdateStyle();
   }
+  else
+  {
+    this->UpdateText();
+  }
 }
 
 QString QmitkInfoCard::GetMessage() const
 {
-  return m_MessageLabel->text();
+  return m_Message;
 }
 
 QmitkInfoCard::Severity QmitkInfoCard::GetSeverity() const
@@ -106,6 +146,22 @@ void QmitkInfoCard::SetClosable(bool closable)
 bool QmitkInfoCard::IsClosable() const
 {
   return !m_CloseButton->isHidden();
+}
+
+bool QmitkInfoCard::eventFilter(QObject* watched, QEvent* event)
+{
+  if (watched == m_MessageLabel && event->type() == QEvent::ToolTip)
+  {
+    const auto toolTip = m_LinkToolTips.find(m_HoveredLink);
+
+    if (toolTip != m_LinkToolTips.end())
+    {
+      QToolTip::showText(static_cast<QHelpEvent*>(event)->globalPos(), *toolTip, m_MessageLabel);
+      return true;
+    }
+  }
+
+  return QFrame::eventFilter(watched, event);
 }
 
 void QmitkInfoCard::UpdateStyle()
@@ -132,6 +188,15 @@ void QmitkInfoCard::UpdateStyle()
     hover = border;
     icon = QmitkIconTheme::GetIcon(ReadResource(QStringLiteral(":/Qmitk/error.svg")), QmitkIconTheme::GetWarningColor());
   }
+  else if (m_Severity == Severity::Hint)
+  {
+    // Not the accent color of the theme, which is orange in the dark theme.
+    surface = darkTheme ? QStringLiteral("#233a52") : QStringLiteral("#e8f1fb");
+    border = darkTheme ? QStringLiteral("#3d6a9c") : QStringLiteral("#a9c9ee");
+    hover = border;
+    icon = QmitkIconTheme::GetIcon(ReadResource(QStringLiteral(":/Qmitk/info.svg")),
+      darkTheme ? QStringLiteral("#6eaaee") : QStringLiteral("#2067bd"));
+  }
   else
   {
     // In the colors of the progress notification cards.
@@ -148,4 +213,25 @@ void QmitkInfoCard::UpdateStyle()
     "QmitkInfoCard QToolButton:hover { background-color: %3; }").arg(surface, border, hover));
 
   m_IconLabel->setPixmap(icon.pixmap(QSize(16, 16), m_IconLabel->devicePixelRatioF()));
+
+  this->UpdateText();
+}
+
+void QmitkInfoCard::UpdateText()
+{
+  if (m_Severity == Severity::Info)
+  {
+    m_MessageLabel->setText(m_Message);
+    return;
+  }
+
+  // Rich text colors links with the link color of the application palette, which
+  // does not read on a colored surface. An underlined link in the text color
+  // does. The dark theme sets its text color in its style sheet and leaves the
+  // palette untouched.
+  const auto textColor = QmitkIconTheme::IsDarkTheme()
+    ? QStringLiteral("#f1f1f1")
+    : this->palette().color(QPalette::WindowText).name();
+
+  m_MessageLabel->setText(QStringLiteral("<style>a { color: %1; }</style>").arg(textColor) + m_Message);
 }

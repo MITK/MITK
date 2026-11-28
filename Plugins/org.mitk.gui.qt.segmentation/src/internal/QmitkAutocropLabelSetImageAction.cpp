@@ -109,7 +109,7 @@ namespace
     return !labelSetImageIsEmpty;
   }
 
-  // Crop a MultiLabelSegmentation. Labels in the cropped MultiLabelSegmentation will still have
+  // Crop a MultiLabelSegmentation. Groups and labels in the cropped MultiLabelSegmentation will still have
   // their original properties like names and colors.
   //
   // Returns a cropped MultiLabelSegmentation.
@@ -154,13 +154,14 @@ namespace
     croppedTimeGeometry->UpdateBoundingBox();
 
     auto croppedLabelSetImage = mitk::MultiLabelSegmentation::New();
-    croppedLabelSetImage->Initialize(croppedTimeGeometry);
+    croppedLabelSetImage->Initialize(croppedTimeGeometry, true, false);
 
     // Create cropped image volumes for all time steps in all layers
 
     for (std::remove_const_t<decltype(numLayers)> layer = 0; layer < numLayers; ++layer)
     {
-      auto groupID = croppedLabelSetImage->AddGroup();
+      const auto groupID = croppedLabelSetImage->AddGroup();
+      croppedLabelSetImage->SetGroupName(groupID, labelSetImage->GetGroupName(layer));
 
       for (std::remove_const_t<decltype(numTimeSteps)> timeStep = 0; timeStep < numTimeSteps; ++timeStep)
       {
@@ -189,7 +190,7 @@ namespace
 
         croppedLabelSetImage->GetGroupImage(groupID)->SetImportVolume(croppedVolume, timeStep, 0, mitk::Image::ReferenceMemory);
       }
-      croppedLabelSetImage->ReplaceGroupLabels(layer, labelSetImage->GetConstLabelsByValue(labelSetImage->GetLabelValuesByGroup(layer)));
+      croppedLabelSetImage->ReplaceGroupLabels(groupID, labelSetImage->GetConstLabelsByValue(labelSetImage->GetLabelValuesByGroup(layer)));
     }
 
     return croppedLabelSetImage;

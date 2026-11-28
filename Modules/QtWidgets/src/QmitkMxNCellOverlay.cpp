@@ -3836,8 +3836,10 @@ void QmitkMxNCellOverlay::PopulatePlateMenu(QMenu* menu)
   addMenu->setEnabled(!addMenu->isEmpty());
 
   // A window can be on different groups on different axes, and removal (like
-  // the cards') is per group, so every group it is on is offered. Time is left
-  // out: every window is on the reserved group there, and none leaves it.
+  // the cards') is per group, so every group it is on is offered, except the
+  // reserved group: every window is on it for time, and every new one for slice
+  // and crosshair. A window leaves it there by joining a named group or in the
+  // Advanced matrix, as the Global card says.
   auto* removeMenu = menu->addMenu(tr("Remove from group"));
   std::vector<std::string> linked;
   for (const auto axis : QmitkMxNAllSyncAxes)
@@ -3856,7 +3858,8 @@ void QmitkMxNCellOverlay::PopulatePlateMenu(QMenu* menu)
         group = link->group;
       }
     }
-    if (!group.empty() && std::find(linked.begin(), linked.end(), group) == linked.end())
+    if (!group.empty() && !QmitkMxNMultiWidget::NamesReservedGroup(group)
+        && std::find(linked.begin(), linked.end(), group) == linked.end())
     {
       linked.push_back(group);
     }

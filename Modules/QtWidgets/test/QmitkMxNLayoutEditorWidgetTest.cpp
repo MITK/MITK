@@ -3620,29 +3620,38 @@ public:
 
   void PlateMenu_OmitsGlobal()
   {
+    // Window 0 is as new: on Global for slice and crosshair. Window 1 is in a named group.
     const auto group = m_Widget->CreateGroup();
-    m_Widget->AssignCellsToGroup(QStringList{ CellId(0) }, group);
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(1) }, group);
     Pump();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: window 0 rests on Global",
+                           IsLinked(0, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
 
-    auto* overlay = m_Editor->GetRenderWindowWidget(CellId(0))->findChild<QmitkMxNCellOverlay*>();
-    CPPUNIT_ASSERT(nullptr != overlay);
-    QMenu menu;
-    overlay->PopulatePlateMenu(&menu);
-    int submenus = 0;
-    for (const auto* action : menu.actions())
+    for (const std::size_t cell : { std::size_t{ 0 }, std::size_t{ 1 } })
     {
-      if (nullptr == action->menu())
+      auto* overlay = m_Editor->GetRenderWindowWidget(CellId(cell))->findChild<QmitkMxNCellOverlay*>();
+      CPPUNIT_ASSERT(nullptr != overlay);
+      QMenu menu;
+      overlay->PopulatePlateMenu(&menu);
+      int submenus = 0;
+      for (const auto* action : menu.actions())
       {
-        continue;
+        if (nullptr == action->menu())
+        {
+          continue;
+        }
+        ++submenus;
+        for (const auto* entry : action->menu()->actions())
+        {
+          // The entries show display names, or the raw id where a group has none.
+          CPPUNIT_ASSERT_MESSAGE("Window " + std::to_string(cell) + ": " + action->text().toStdString()
+                                   + " does not offer the reserved group",
+                                 0 != entry->text().compare(QString::fromLatin1(QmitkMxNGlobalGroupId),
+                                                            Qt::CaseInsensitive));
+        }
       }
-      ++submenus;
-      for (const auto* entry : action->menu()->actions())
-      {
-        CPPUNIT_ASSERT_MESSAGE(action->text().toStdString() + " does not offer the reserved group",
-                               QStringLiteral("Global") != entry->text());
-      }
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Add to group and Remove from group", 2, submenus);
     }
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Add to group and Remove from group", 2, submenus);
   }
 
   void Matrix_PickerOffersGlobalOnSliceAndCrosshairOnly()

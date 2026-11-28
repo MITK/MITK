@@ -1818,8 +1818,14 @@ void mitk::LongiTrack::Case::Observe()
     m_Observers.emplace_back(segmentation, GroupModifiedEvent(), onData);
     m_Observers.emplace_back(segmentation, GroupRemovedEvent(), onData);
 
+    const auto onVoxels = [this, timepoint](const itk::EventObject&)
+      {
+        m_VoxelsChanged.insert(timepoint);
+        this->OnDataChanged();
+      };
+
     for (MultiLabelSegmentation::GroupIndexType group = 0; group < segmentation->GetNumberOfGroups(); ++group)
-      m_Observers.emplace_back(segmentation->GetGroupImage(group), itk::ModifiedEvent(), onData);
+      m_Observers.emplace_back(segmentation->GetGroupImage(group), itk::ModifiedEvent(), onVoxels);
   }
 }
 
@@ -1889,6 +1895,11 @@ void mitk::LongiTrack::Case::Reconcile()
 {
   if (!m_InvalidReason.isEmpty())
     return;
+
+  // The statistics generators watch the nodes only, and an undo or another view may change voxels without
+  // modifying the node.
+  for (const auto timepoint : std::exchange(m_VoxelsChanged, {}))
+    m_SegmentationNodes[timepoint]->Modified();
 
   if (m_Busy)
   {

@@ -28,6 +28,8 @@ found in the LICENSE file.
 
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QSemaphore>
+#include <QThreadPool>
 #include <QTimer>
 
 #include <itksys/SystemTools.hxx>
@@ -102,6 +104,55 @@ namespace
     return predicate();
   }
 
+  /** Runs the event loop for the given time, e.g. past the generators' delayed recheck. */
+  void ProcessEventsFor(int milliseconds)
+  {
+    QEventLoop loop;
+    QTimer::singleShot(milliseconds, &loop, &QEventLoop::quit);
+    loop.exec();
+  }
+
+  /** Holds the thread pool's only thread, so that a computation queued meanwhile has taken its inputs but has not
+   *  run yet. */
+  class BlockedThreadPool
+  {
+  public:
+    BlockedThreadPool()
+      : m_Pool(QThreadPool::globalInstance()), m_MaxThreadCount(m_Pool->maxThreadCount())
+    {
+      m_Pool->setMaxThreadCount(1);
+      m_Pool->start([this]() { m_Blocker.acquire(); });
+    }
+
+    ~BlockedThreadPool()
+    {
+      this->Release();
+    }
+
+    BlockedThreadPool(const BlockedThreadPool&) = delete;
+    BlockedThreadPool& operator=(const BlockedThreadPool&) = delete;
+
+    /** Lets the queued computations run and waits for them. They hand their results to this thread, so it keeps
+     *  processing events while it waits. */
+    void Release()
+    {
+      if (m_Released)
+        return;
+
+      m_Released = true;
+      m_Blocker.release();
+      while (!m_Pool->waitForDone(10))
+        QCoreApplication::processEvents();
+      m_Pool->setMaxThreadCount(m_MaxThreadCount);
+    }
+
+  private:
+    QThreadPool* m_Pool;
+    int m_MaxThreadCount;
+    QSemaphore m_Blocker;
+    bool m_Released = false;
+  };
+
   constexpr double VoxelMilliliters = 2.0 * 2.0 * 5.0 / 1000.0;
 }
 
@@ -112,6 +163,9 @@ class mitkLongiTrackVolumesTestSuite : public mitk::TestFixture
   MITK_TEST(SegmentedLesionGetsItsVolume);
   MITK_TEST(VolumeFollowsAMaskChange);
   MITK_TEST(AnUndoneDeleteGetsItsVolumesBack);
+  MITK_TEST(AnUndoDuringAComputationGetsItsVolumesBack);
+  MITK_TEST(AFocusChangeDuringAComputationEndsInTheValue);
+  MITK_TEST(AVoxelChangeWaitsUntilTheChangesSettle);
   MITK_TEST(OnlyVoxelChangesOutdateTheVolume);
   MITK_TEST(AVoxelChangeEndsInTheNewValue);
   MITK_TEST(FailureReasonComesFromTheResult);
@@ -244,6 +298,86 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE("the restored voxels are computed again", WaitFor(volumes, bothValues, 5000));
     CPPUNIT_ASSERT_DOUBLES_EQUAL(12 * VoxelMilliliters, volumes.Get(lesion, 1).Milliliters, 1e-9);
+  }
+
+  void AnUndoDuringAComputationGetsItsVolumesBack()
+  {
+    mitk::LongiTrack::Volumes volumes(m_Case.get());
+    const auto lesion = this->SegmentedLesion(12);
+    const auto bothValues = [&]()
+      {
+        return Kind::Value == volumes.Get(lesion, 0).State && Kind::Value == volumes.Get(lesion, 1).State;
+      };
+    CPPUNIT_ASSERT(WaitFor(volumes, bothValues));
+
+    BlockedThreadPool pool;
+    m_Case->DeleteLesion(lesion);
+    ProcessEventsFor(600);
+
+    // The computation the delete started has taken its inputs when the undo restores the voxels.
+    mitk::UndoController::GetCurrentUndoModel()->Undo();
+    m_App->processEvents();
+    CPPUNIT_ASSERT(std::vector<mitk::LongiTrack::LesionUID>{ lesion } == m_Case->GetLesions());
+    pool.Release();
+
+    CPPUNIT_ASSERT_MESSAGE("the restored voxels are computed again", WaitFor(volumes, bothValues, 5000));
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(12 * VoxelMilliliters, volumes.Get(lesion, 1).Milliliters, 1e-9);
+  }
+
+  void AFocusChangeDuringAComputationEndsInTheValue()
+  {
+    mitk::LongiTrack::Volumes volumes(m_Case.get());
+    const auto lesion = this->SegmentedLesion(12);
+    const auto other = m_Case->Prompt(0, MakePoint(7, 7, 0));
+    m_Case->ApplyPropagation(0, { { other, MakePoint(7, 7, 50) } });
+    CPPUNIT_ASSERT(WaitFor(volumes, [&]() { return Kind::Value == volumes.Get(lesion, 1).State; }));
+
+    BlockedThreadPool pool;
+    auto* groupImage = m_Case->GetSegmentation(1)->GetGroupImage(0);
+    {
+      mitk::ImageWriteAccessor accessor(groupImage);
+      static_cast<mitk::Label::PixelType*>(accessor.GetData())[20] = static_cast<mitk::Label::PixelType>(m_Case->GetLesionNumber(lesion));
+    }
+    groupImage->Modified();
+    m_Case->GetSegmentationNode(1)->Modified();
+    ProcessEventsFor(600);
+
+    // Focusing a lesion makes its label the active one, which changes the segmentation but not its node.
+    mitk::LongiTrack::ActivateLesionLabels(*m_Case, other);
+    pool.Release();
+
+    CPPUNIT_ASSERT_MESSAGE("the painted voxel is computed", WaitFor(volumes, [&]()
+      {
+        const auto cell = volumes.Get(lesion, 1);
+        return Kind::Value == cell.State && std::abs(cell.Milliliters - 13 * VoxelMilliliters) < 1e-9;
+      }, 5000));
+  }
+
+  /** Voxel changes from outside, an undo among them, are computed once they have settled, as node changes are. */
+  void AVoxelChangeWaitsUntilTheChangesSettle()
+  {
+    mitk::LongiTrack::Volumes volumes(m_Case.get());
+    const auto lesion = this->SegmentedLesion(12);
+    CPPUNIT_ASSERT(WaitFor(volumes, [&]() { return Kind::Value == volumes.Get(lesion, 1).State; }));
+
+    // As an undo restores voxels: the group image changes, its node does not.
+    auto* groupImage = m_Case->GetSegmentation(1)->GetGroupImage(0);
+    {
+      mitk::ImageWriteAccessor accessor(groupImage);
+      static_cast<mitk::Label::PixelType*>(accessor.GetData())[20] = static_cast<mitk::Label::PixelType>(m_Case->GetLesionNumber(lesion));
+    }
+    groupImage->Modified();
+    m_App->processEvents();
+
+    const auto latest = mitk::ImageStatisticsContainerManager::GetImageStatistics(m_Storage, m_Case->GetImageNode(1)->GetData(),
+      m_Case->GetSegmentationNode(1)->GetData(), false, 100, false, false);
+    CPPUNIT_ASSERT_MESSAGE("no computation starts before the changes have settled", latest.IsNull() || !latest->IsWIP());
+
+    CPPUNIT_ASSERT_MESSAGE("the change is computed after the delay", WaitFor(volumes, [&]()
+      {
+        const auto cell = volumes.Get(lesion, 1);
+        return Kind::Value == cell.State && std::abs(cell.Milliliters - 13 * VoxelMilliliters) < 1e-9;
+      }, 5000));
   }
 
   void VolumeFollowsAMaskChange()

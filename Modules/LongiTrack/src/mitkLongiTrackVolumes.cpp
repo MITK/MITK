@@ -18,30 +18,7 @@ found in the LICENSE file.
 #include <mitkImageStatisticsContainer.h>
 #include <mitkImageStatisticsContainerManager.h>
 
-#include <algorithm>
 #include <set>
-
-namespace
-{
-  /** Whether the timepoint's newest finished result is older than its image or its voxels. */
-  bool IsOutdated(const mitk::LongiTrack::Case& aCase, std::size_t timepoint, const QmitkImageStatisticsDataGenerator& generator)
-  {
-    const auto* imageNode = aCase.GetImageNode(timepoint);
-    const auto result = generator.GetLatestResult(imageNode, aCase.GetSegmentationNode(timepoint), false, false);
-    const auto* statistics = result.IsNotNull() ? dynamic_cast<const mitk::ImageStatisticsContainer*>(result->GetData()) : nullptr;
-
-    // Without a result, or while one is computed, a computation runs already.
-    if (nullptr == statistics || statistics->IsWIP())
-      return false;
-
-    const auto* segmentation = aCase.GetSegmentation(timepoint);
-    auto changed = imageNode->GetData()->GetMTime();
-    for (unsigned int group = 0; group < segmentation->GetNumberOfGroups(); ++group)
-      changed = std::max(changed, segmentation->GetGroupImage(group)->GetMTime());
-
-    return statistics->GetMTime() < changed;
-  }
-}
 
 std::vector<mitk::DataNode*> mitk::LongiTrack::Volumes::GetResultNodes() const
 {
@@ -111,16 +88,6 @@ void mitk::LongiTrack::Volumes::Update()
       iter = m_Generators.erase(iter);
     }
   }
-
-  // The generators watch the nodes. An undo restores the voxels without
-  // modifying the segmentation's node, so no computation would follow, and
-  // Get() would show the outdated values as pending forever.
-  for (std::size_t timepoint = 0; timepoint < m_Case->GetNumberOfTimepoints(); ++timepoint)
-  {
-    auto& generator = *m_Generators.at(m_Case->GetSegmentationNode(timepoint));
-    if (IsOutdated(*m_Case, timepoint, generator))
-      generator.Generate();
-  }
 }
 
 mitk::LongiTrack::Volumes::Cell mitk::LongiTrack::Volumes::Get(const LesionUID& lesion, std::size_t timepoint) const
@@ -176,7 +143,7 @@ mitk::LongiTrack::Volumes::Cell mitk::LongiTrack::Volumes::Get(const LesionUID& 
     : segmentation->GetMTime();
   const auto resultTime = statistics->GetMTime();
 
-  // An outdated value is never shown: the change also started its computation.
+  // An outdated value is never shown: a computation follows the change.
   if (!(imageNode->GetData()->GetMTime() < resultTime && voxelsTime < resultTime))
     return cell;
 

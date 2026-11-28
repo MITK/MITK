@@ -34,10 +34,10 @@ namespace mitk::LongiTrack
    * default settings of the Image Statistics view, so the view and
    * LongiTrack find each other's results instead of computing twice.
    *
-   * The generators update by themselves when a segmentation node is
-   * modified, which every mask transfer and every Segmentation tool does.
-   * An undo restores the voxels without modifying the node; the next change
-   * of the case, which the undo causes, starts the computation then.
+   * The generators compute again shortly after a segmentation node is
+   * modified, and after discarding a computation whose image or
+   * segmentation changed while it ran. The case modifies a segmentation's
+   * node whenever its voxels change, an undo included.
    */
   class MITKLONGITRACK_EXPORT Volumes : public QObject
   {
@@ -52,7 +52,7 @@ namespace mitk::LongiTrack
         /** No volume: no entry, not segmented, or NotAssessable. */
         None,
         /** Being computed. A value computed before the voxels or the image last changed is never shown; the
-         *  computation that the change started replaces it. A change of a lesion's record, or of the active
+         *  computation that follows the change replaces it. A change of a lesion's record, or of the active
          *  label, changes no voxel and keeps the value. */
         Pending,
         /** Computing failed; see Error. */
@@ -71,8 +71,7 @@ namespace mitk::LongiTrack
     /** \brief Absent counts as 0 ml without computation; a segmented lesion without voxels has 0 ml, too. */
     Cell Get(const LesionUID& lesion, std::size_t timepoint) const;
 
-    /** \brief Matches the generators to the case's timepoints, and computes again where a timepoint's result is
-     *  older than its image or its voxels. Called on every change of the case. */
+    /** \brief Matches the generators to the case's timepoints. Called on every change of the case. */
     void Update();
 
     /** \brief The statistics nodes in the data storage of every timepoint's image and segmentation, finished or not.

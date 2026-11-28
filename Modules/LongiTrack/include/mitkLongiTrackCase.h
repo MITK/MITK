@@ -601,6 +601,9 @@ namespace mitk::LongiTrack
     bool m_ChangePending = false;
     bool m_Reconciling = false;
     std::set<std::size_t> m_ReplacedSegmentations;
+
+    /** Timepoints whose voxels changed since the last reconcile. */
+    std::set<std::size_t> m_VoxelsChanged;
     QString m_InvalidReason;
 
     /** The lesions with an entry on each timepoint, as the case left them: an entry missing now was removed from

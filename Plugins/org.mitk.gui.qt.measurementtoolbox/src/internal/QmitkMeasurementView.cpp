@@ -737,8 +737,11 @@ void QmitkMeasurementView::OnCurrentSelectionChanged(QList<mitk::DataNode::Point
   {
     const auto* referenceData = d->m_SelectedImageNode->GetData();
 
+    // Aligned views may still not reach the new reference image, e.g. another crop
+    // of the same image, so it must also lie inside them.
     if (nullptr != referenceData
-      && !mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(d->m_RenderWindowPart, referenceData->GetGeometry()))
+      && (!mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(d->m_RenderWindowPart, referenceData->GetGeometry())
+        || !mitk::RenderWindowPartHelper::IsGeometryInsideRenderWindowPart(d->m_RenderWindowPart, referenceData->GetGeometry())))
     {
       d->m_RenderWindowPart->InitializeViews(referenceData->GetTimeGeometry(), false);
     }

@@ -52,6 +52,26 @@ namespace mitk
      */
     MITK_GUI_COMMON_PLUGIN bool IsRenderWindowPartAlignedWithGeometry(const IRenderWindowPart* renderWindowPart, const BaseGeometry* geometry);
 
+    /**
+     * \brief Test if the given geometry lies inside the world geometry the coupled render
+     *        windows of the given part slice.
+     *
+     * Unlike IsRenderWindowPartAlignedWithGeometry, this compares extents, not voxel grids:
+     * the bounding box of the given geometry, in world coordinates and whatever the order
+     * and sign of its axes, must lie inside the one of the render windows' world geometry,
+     * up to NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION in mm. Then every
+     * part of the given geometry can be reached by navigating the render windows.
+     *
+     * Returns true whenever there is nothing to check, under the same conditions as
+     * IsRenderWindowPartAlignedWithGeometry.
+     *
+     * \param[in] renderWindowPart  The render window part whose world geometry is compared. May be nullptr.
+     * \param[in] geometry          The geometry to test. May be nullptr.
+     * \return False if the part has coupled render windows whose world geometry does not
+     *         contain the given geometry; true otherwise.
+     */
+    MITK_GUI_COMMON_PLUGIN bool IsGeometryInsideRenderWindowPart(const IRenderWindowPart* renderWindowPart, const BaseGeometry* geometry);
+
   } // namespace RenderWindowPartHelper
 } // namespace mitk
 

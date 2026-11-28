@@ -2058,8 +2058,9 @@ QWidget* QmitkMxNLayoutEditorWidget::BuildGroupCard(const QmitkMxNMultiWidget::S
     connect(reinit, &QAction::triggered, this, [this, groupId]() { this->ReinitGroupGeometry(groupId); });
 
     // The default group is every cell's fallback and cannot be removed; all other
-    // groups can. Removing a populated group unsynchronizes its windows, so
-    // confirm that case (an empty group carries no state, so it goes quietly).
+    // groups can. Removing a populated group moves its windows' links back to
+    // where they rest, so confirm that case (an empty group carries no state, so
+    // it goes quietly).
     // While the default group's name cannot be resolved (mid-layout-change),
     // conservatively omit the action rather than risk offering to delete it.
     bool canDeleteGroup = false;
@@ -2080,8 +2081,10 @@ QWidget* QmitkMxNLayoutEditorWidget::BuildGroupCard(const QmitkMxNMultiWidget::S
         {
           const auto answer = QMessageBox::warning(
             this, tr("Delete synchronization group?"),
-            tr("Deleting this group unsynchronizes its windows and removes it. "
-               "This cannot be undone.\n\nContinue?"),
+            tr("Deleting this group removes it. Its windows return to Global on slice and "
+               "crosshair and to the default group on level/window, colormap and data "
+               "selection; their other links to it are removed. This cannot be undone."
+               "\n\nContinue?"),
             QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
           if (QMessageBox::Yes != answer)
           {

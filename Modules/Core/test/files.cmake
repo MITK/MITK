@@ -29,6 +29,7 @@ set(MODULE_TESTS
   mitkDisplayActionEventFunctionsTest.cpp
   mitkEnumerationPropertyTest.cpp
   mitkFileReaderRegistryTest.cpp
+  mitkFileReaderWriterChoiceOptionTest.cpp
   #mitkFileWriterRegistryTest.cpp
   mitkFloatToStringTest.cpp
   mitkGenericPropertyTest.cpp
@@ -53,6 +54,7 @@ set(MODULE_TESTS
   mitkMemoryUtilitiesTest.cpp
   mitkInstantiateAccessFunctionTest.cpp
   mitkLevelWindowTest.cpp
+  mitkLevelWindowTimeStepsTest.cpp
   mitkMapperProviderRegistryTest.cpp
   mitkMessageTest.cpp
   mitkPixelTypeTest.cpp

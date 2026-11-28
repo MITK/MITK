@@ -32,6 +32,7 @@ found in the LICENSE file.
 #include <QmitkPipInstallDialog.h>
 #include <mitkPipPackageInfo.h>
 #include <QmitkIconTheme.h>
+#include <QmitkLinkHandler.h>
 
 #include <QApplication>
 #include <QBoxLayout>
@@ -49,6 +50,7 @@ found in the LICENSE file.
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QTimer>
+#include <QUrl>
 #include <QWidget>
 
 #include <algorithm>
@@ -773,7 +775,7 @@ void QmitknnInteractiveToolGUI::WarnAboutCpuBackend()
 
 void QmitknnInteractiveToolGUI::OnSettingsButtonClicked()
 {
-  mitk::CoreServices::GetPreferencesService()->OpenPreferencesDialog("org.mitk.gui.qt.application.nnInteractionPreferencePage");
+  QmitkLinkHandler::Open(QUrl("mitk:preferences/org.mitk.gui.qt.application.nnInteractionPreferencePage"));
 
   // The preferences dialog is modal; on return the user may have uninstalled
   // nnInteractive there. That fires no preference event when the recorded

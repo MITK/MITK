@@ -33,6 +33,7 @@ set(CPP_FILES
   QmitkLevelWindowWidget.cpp
   QmitkLineCompletionTextEdit.cpp
   QmitkLineEditLevelWindowWidget.cpp
+  QmitkLinkHandler.cpp
   QmitkMemoryUsageIndicatorView.cpp
   QmitkMimeTypes.cpp
   QmitkMultiNodeSelectionWidget.cpp

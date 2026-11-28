@@ -125,6 +125,9 @@ namespace
     return !mitk::RecentData::Get(mitk::RecentData::Kind::Project).isEmpty()
       || !mitk::RecentData::Get(mitk::RecentData::Kind::File).isEmpty();
   }
+
+  // The names of the pages for SelectPage(), in the order of their tabs.
+  const QStringList PageNames = { "tips", "personalization", "recent", "contribute" };
 }
 
 QmitkMitkWorkbenchIntroPart::QmitkMitkWorkbenchIntroPart()
@@ -193,6 +196,7 @@ void QmitkMitkWorkbenchIntroPart::CreateQtPartControl(QWidget* parent)
   // The size matches the aspect ratio of the light bulb, which is the only tab icon.
   auto* tabs = new QTabWidget;
   tabs->setIconSize(QSize(14, 20));
+  m_Tabs = tabs;
 
   for (auto* page : std::initializer_list<QWidget*>{ m_TipsPage, personalizationPage, m_RecentDataPage, m_ContributePage })
     page->setContentsMargins(0, 16, 0, 0);
@@ -223,6 +227,12 @@ void QmitkMitkWorkbenchIntroPart::CreateQtPartControl(QWidget* parent)
     tabs->setCurrentWidget(personalizationPage);
   }
 
+  if (m_PendingPage != -1)
+  {
+    tabs->setCurrentIndex(m_PendingPage);
+    m_PendingPage = -1;
+  }
+
   columnLayout->addWidget(tabs);
   columnLayout->addStretch(1);
 
@@ -248,6 +258,25 @@ void QmitkMitkWorkbenchIntroPart::StandbyStateChanged(bool /*standby*/)
 
 void QmitkMitkWorkbenchIntroPart::SetFocus()
 {
+}
+
+bool QmitkMitkWorkbenchIntroPart::SelectPage(const QString& name)
+{
+  const auto index = PageNames.indexOf(name);
+
+  if (index == -1)
+    return false;
+
+  if (m_Tabs.isNull())
+  {
+    m_PendingPage = index;
+  }
+  else
+  {
+    m_Tabs->setCurrentIndex(index);
+  }
+
+  return true;
 }
 
 void QmitkMitkWorkbenchIntroPart::ApplyTheme()

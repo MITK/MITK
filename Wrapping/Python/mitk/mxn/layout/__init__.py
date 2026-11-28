@@ -14,9 +14,9 @@
 
 A self-contained, transport-free Python DSL for constructing, inspecting,
 validating, and round-tripping MxN multi-widget layout documents (schema
-v2.0). Round-trips byte-stable with the wire/file JSON consumed by
-``QmitkMxNMultiWidget::ApplyLayout`` and produced by
-``QmitkMxNMultiWidget::SerializeLayout``.
+v2.0). ``QmitkMxNMultiWidget::ApplyLayout`` accepts the documents it writes.
+``QmitkMxNMultiWidget::SerializeLayout`` and the shipped presets write 3.0
+(``mxn-layout-v3.schema.json``), which the DSL does not read.
 
 Window identity vs. display label
 ---------------------------------

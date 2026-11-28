@@ -161,11 +161,11 @@ public:
     m_Notices->SetNotices({ Notice(0, "L1 starts on TP2", true), Notice(1, "L1 not propagated to TP2 yet") });
     Pump();
 
-    auto* veiled = this->ShownNotice(WindowId(0));
+    const auto* veiled = this->ShownNotice(WindowId(0));
     CPPUNIT_ASSERT(veiled->IsVeiled());
     CPPUNIT_ASSERT_MESSAGE("the veil covers the window", this->RenderWindow(WindowId(0))->rect() == veiled->geometry());
 
-    auto* plain = this->ShownNotice(WindowId(1));
+    const auto* plain = this->ShownNotice(WindowId(1));
     CPPUNIT_ASSERT(!plain->IsVeiled());
     CPPUNIT_ASSERT_MESSAGE("without veil, only the notice's box", plain->GetNoticeRect() == plain->geometry());
     CPPUNIT_ASSERT(this->RenderWindow(WindowId(1))->rect() != plain->geometry());
@@ -184,8 +184,8 @@ public:
     // so the probes count only for a visible widget over them.
     for (const std::size_t timepoint : { 0, 1 })
     {
-      auto* renderWindow = this->RenderWindow(WindowId(timepoint));
-      auto* notice = this->ShownNotice(WindowId(timepoint));
+      const auto* renderWindow = this->RenderWindow(WindowId(timepoint));
+      const auto* notice = this->ShownNotice(WindowId(timepoint));
       CPPUNIT_ASSERT(notice->testAttribute(Qt::WA_TransparentForMouseEvents));
       CPPUNIT_ASSERT(Qt::NoFocus == notice->focusPolicy());
 
@@ -297,7 +297,7 @@ public:
     m_Notices->SetNotices({ Notice(1, text) });
     Pump();
 
-    auto* notice = this->ShownNotice(WindowId(1));
+    const auto* notice = this->ShownNotice(WindowId(1));
     const auto box = notice->GetNoticeRect();
     CPPUNIT_ASSERT_MESSAGE("the box holds the text in the polished font",
       box.width() > notice->fontMetrics().horizontalAdvance(text));

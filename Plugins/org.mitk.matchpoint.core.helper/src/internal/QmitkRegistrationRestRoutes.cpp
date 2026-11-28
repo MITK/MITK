@@ -2028,19 +2028,28 @@ namespace
     {
       center = movingData->GetTimeGeometry()->GetCenterInWorld();
 
-      // The transform acts in the base's target space: a rotation around the unplaced center would also shift the data.
-      if (nullptr != base && transform.m_Rigid.m_RotationDeg.has_value())
+      // The transform acts in the base's target space, and the result reports its center mapped back through the
+      // base: an unplaced center would be reported away from the data, and a rotation around it would also shift the
+      // data. Without a rotation the center changes no mapping, so a base that cannot place it is no reason to refuse.
+      // A matrix sets its center in moving space itself.
+      if (nullptr != base && !transform.m_Matrix.has_value())
       {
-        RequireKernel(server.GetNodeUid(request.m_BaseNode.get()), *baseRegistration, mitk::MappingDirection::Direct, path);
+        const bool rotates = transform.m_Rigid.m_RotationDeg.has_value();
+
+        if (rotates)
+          RequireKernel(server.GetNodeUid(request.m_BaseNode.get()), *baseRegistration, mitk::MappingDirection::Direct, path);
+
         const auto placed = mitk::RigidRegistrationHelper::MapThroughBase(center, *base);
 
-        if (!placed.has_value())
+        if (placed.has_value())
+        {
+          center = *placed;
+        }
+        else if (rotates)
         {
           ThrowUnsupportedData("The base \"" + request.m_BaseNode->GetName() + "\" cannot map the center of the moving data, "
             "which is the default center of rotation. Give center_mm or center: world_origin.", "center_not_mapped", path);
         }
-
-        center = *placed;
       }
     }
 
@@ -3291,7 +3300,7 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "added to the start; center_mm: [x, y, z], the center of rotation in moving space (with base: in the base's target "
     "space), or center_target_mm: a point in target space, like one read off a screenshot of the aligned data, moved "
     "into moving space by the start; center (optional, instead of these two): moving_center (default), the center of "
-    "the moving data's own geometry, with base and rotation_deg where the base places it, or world_origin; matrix: "
+    "the moving data's own geometry, with base where the base places it, or world_origin; matrix: "
     "[[3 rows of 3 numbers]] with offset_mm: [x, y, z], the direct transform p -> matrix p + offset_mm, as GET reports "
     "direct.affine, instead of rotation_deg, translation_mm "
     "and the center fields, must be a rotation; center then gives the center of rotation the registration reports; "
@@ -3308,7 +3317,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "rotation_deg while the base's direct mapping is not generated yet or missing; details as map-points gives them, "
     "precompute naming the base; or give center_mm or center: world_origin); 422 NOT_A_REGISTRATION (base), "
     "UNSUPPORTED_DATA (details.reason not_rigid for a matrix that is no rotation, wrong_dimension for data or a base "
-    "that is not 3D, unsupported_type, center_not_mapped if the base cannot map the center of the moving data); 503 "
+    "that is not 3D, unsupported_type, center_not_mapped if, with rotation_deg, the base cannot map the center of "
+    "the moving data); 503 "
     "DATASTORAGE_NOT_AVAILABLE.";
   createManual.Handler = [server, state](const RestRequest& request) {
     const auto& path = request.Path;

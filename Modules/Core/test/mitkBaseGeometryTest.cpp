@@ -144,12 +144,14 @@ class mitkBaseGeometryTestSuite : public mitk::TestFixture
   MITK_TEST(IsSubGeometry_Grid_Oblique_NoneImage);
   MITK_TEST(IsSubGeometry_ShiftWithinTolerance_ReturnsTrue);
   MITK_TEST(IsSubGeometry_GridShiftBeyondTolerance_ReturnsFalse);
+  MITK_TEST(IsSubGeometry_TinySpacing_HalfVoxelShift_ReturnsFalse);
   // test IsSameVoxelGrid
   MITK_TEST(IsSameVoxelGrid_CloneAndOriginal_ReturnsTrue);
   MITK_TEST(IsSameVoxelGrid_ImageAndNoneImage_RespectsHalfVoxelOffset);
   MITK_TEST(IsSameVoxelGrid_FlippedAxes_ReturnsTrue);
   MITK_TEST(IsSameVoxelGrid_PermutedAxes_ReturnsTrue);
   MITK_TEST(IsSameVoxelGrid_OriginShift_RespectsTolerance);
+  MITK_TEST(IsSameVoxelGrid_TinySpacing_ToleranceLimitedToVoxelSize);
   MITK_TEST(IsSameVoxelGrid_DifferentSpacing_ReturnsFalse);
   MITK_TEST(IsSameVoxelGrid_PermutedAxesWithOtherSpacing_ReturnsFalse);
   MITK_TEST(IsSameVoxelGrid_SmallerExtentOnGrid_ReturnsTrue);
@@ -1863,6 +1865,67 @@ public:
       shiftedGeometry->SetOrigin(origin);
 
       CPPUNIT_ASSERT(!mitk::IsSameVoxelGrid(*imageGeometry, *shiftedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+    }
+  }
+
+  /** Image geometry with an isotropic spacing that defaults to the default coordinate precision. */
+  static DummyTestClass::Pointer CreateTinySpacingImageGeometry(mitk::ScalarType spacing = 1e-4)
+  {
+    mitk::Point3D origin;
+    mitk::FillVector3D(origin, 10, 20, 30);
+    return CreateGridGeometry(CreateDiagonalStepMatrix(spacing, spacing, spacing), origin, GridExtents, true);
+  }
+
+  void IsSameVoxelGrid_TinySpacing_ToleranceLimitedToVoxelSize()
+  {
+    auto imageGeometry = CreateTinySpacingImageGeometry();
+    const auto spacing = imageGeometry->GetSpacing()[0];
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      auto origin = imageGeometry->GetOrigin();
+      origin[i] += 0.001 * spacing;
+      auto toleratedGeometry = imageGeometry->Clone();
+      toleratedGeometry->SetOrigin(origin);
+
+      CPPUNIT_ASSERT(mitk::IsSameVoxelGrid(*imageGeometry, *toleratedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+
+      origin = imageGeometry->GetOrigin();
+      origin[i] += 0.5 * spacing;
+      auto shiftedGeometry = imageGeometry->Clone();
+      shiftedGeometry->SetOrigin(origin);
+
+      CPPUNIT_ASSERT(!mitk::IsSameVoxelGrid(*imageGeometry, *shiftedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+    }
+
+    auto halfSpacingGeometry = CreateTinySpacingImageGeometry(0.5 * spacing);
+    CPPUNIT_ASSERT(!mitk::IsSameVoxelGrid(*imageGeometry, *halfSpacingGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+  }
+
+  void IsSubGeometry_TinySpacing_HalfVoxelShift_ReturnsFalse()
+  {
+    auto imageGeometry = CreateTinySpacingImageGeometry();
+
+    // Inside the reference by at least one voxel on all sides, so only the grid check can fail.
+    auto smallerGeometry = imageGeometry->Clone();
+    auto bounds = smallerGeometry->GetBounds();
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      bounds[2 * i] += 1;
+      bounds[2 * i + 1] -= 1;
+    }
+    smallerGeometry->SetBounds(bounds);
+
+    CPPUNIT_ASSERT(mitk::IsSubGeometry(*smallerGeometry, *imageGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, true));
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      auto origin = smallerGeometry->GetOrigin();
+      origin[i] += 0.5 * imageGeometry->GetSpacing()[i];
+      auto shiftedGeometry = smallerGeometry->Clone();
+      shiftedGeometry->SetOrigin(origin);
+
+      CPPUNIT_ASSERT(!mitk::IsSubGeometry(*shiftedGeometry, *imageGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, true));
     }
   }
 

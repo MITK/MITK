@@ -981,7 +981,8 @@ namespace mitk
   * @param testGeo Geometry that should be checked if it is a sub geometry of referenceGeo.
   * @param referenceGeo Geometry that should contain testedGeometry as sub geometry.
   * @param coordinateEps Tolerance in mm for comparison of all spatial aspects (spacing, origin, containment
-  * and grid alignment). You can use mitk::eps in most cases.
+  * and grid alignment). For the grid alignment, it is limited to a hundredth of the voxel size. You can use
+  * mitk::eps in most cases.
   * @param directionEps Tolerance for comparison of all directional aspects (axis). You can use mitk::eps in most cases.
   * @param verbose Flag indicating if the user wants detailed console output or not.
   * @return True, if all comparisons are true. False otherwise.
@@ -1030,7 +1031,8 @@ namespace mitk
   * @param leftHandSide Compare this against rightHandSide.
   * @param rightHandSide Compare this against leftHandSide.
   * @param eps Tolerance in mm for the voxel step vectors and the offset of the corner points
-  * from the grid.
+  * from the grid, limited to a hundredth of the voxel size so that it stays meaningful at tiny
+  * spacings.
   * @return True if both geometries are on the same voxel grid; false otherwise.
   */
   MITKCORE_EXPORT bool IsSameVoxelGrid(const mitk::BaseGeometry& leftHandSide,

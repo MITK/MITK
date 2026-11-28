@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include <iomanip>
 #include <sstream>
+#include <algorithm>
 #include <bitset>
 
 #include <vtkMatrix4x4.h>
@@ -1064,9 +1065,16 @@ bool mitk::Equal(const mitk::BaseGeometry::TransformType &leftHandSide,
 
 namespace
 {
+  /** Limits a tolerance in mm to a hundredth of the given voxel size. A fixed tolerance in mm
+   *  would otherwise cover a whole voxel at tiny spacings. */
+  mitk::ScalarType LimitToVoxelSize(mitk::ScalarType eps, mitk::ScalarType voxelSize)
+  {
+    return std::min(eps, 0.01 * voxelSize);
+  }
+
   /** Checks if the corner points of geometry lie a whole number of voxels of reference away
-   *  from those of reference, within eps in mm. One corner is enough, provided that both
-   *  geometries have the same voxel step vectors up to order and sign. */
+   *  from those of reference, within eps in mm (see LimitToVoxelSize). One corner is enough,
+   *  provided that both geometries have the same voxel step vectors up to order and sign. */
   bool IsOnGridOf(const mitk::BaseGeometry& geometry,
     const mitk::BaseGeometry& reference,
     mitk::ScalarType eps,
@@ -1084,7 +1092,7 @@ namespace
       const auto voxelCount = cornerIndexOffset[i];
       const auto deviation = std::abs(voxelCount - std::round(voxelCount)) * spacing[i];
 
-      if (deviation > eps)
+      if (deviation > LimitToVoxelSize(eps, spacing[i]))
       {
         if (verbose)
         {
@@ -1220,12 +1228,13 @@ bool mitk::IsSameVoxelGrid(const mitk::BaseGeometry& leftHandSide,
   for (unsigned int axis = 0; axis < 3; ++axis)
   {
     const auto step = rightHandSide.GetMatrixColumn(axis);
+    const auto stepEps = LimitToVoxelSize(eps, step.two_norm());
     bool found = false;
 
     for (unsigned int candidateAxis = 0; candidateAxis < 3 && !found; ++candidateAxis)
     {
       const auto candidate = leftHandSide.GetMatrixColumn(candidateAxis);
-      found = Equal(step, candidate, eps) || Equal(step, -candidate, eps);
+      found = Equal(step, candidate, stepEps) || Equal(step, -candidate, stepEps);
     }
 
     if (!found)

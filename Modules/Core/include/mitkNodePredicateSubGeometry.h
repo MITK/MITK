@@ -101,7 +101,7 @@ namespace mitk
     TimePointType m_TimePoint;
     /** \brief Indicates if m_TimePoint should be regarded or always the first timestep should be used. */
     bool m_UseTimePoint;
-    /** \brief Precision that should be used for the equal coordinate checks. */
+    /** \brief Precision in mm that should be used for the equal coordinate checks. */
     mitk::ScalarType m_CheckCoordinatePrecision;
     /** \brief Precision that should be used for the equal direction checks. */
     mitk::ScalarType m_CheckDirectionPrecision;

@@ -294,13 +294,31 @@
 
 \subsubsection org_mitk_editors_mxnmultiwidget_Readouts Edge readouts
 	A window view keeps navigation and intensity information on opposite sides so the
-	two never read as one. The always-on readouts are quiet and faint by default:
+	two never read as one.
+
+	\imageMacroEx{QmitkMxN_WindowFurniture.png, "A window view with its furniture revealed", 10, 520px}
+
+	<ol>
+		<li> The utility menu (see \ref org_mitk_editors_mxnmultiwidget_Utility).
+		<li> The view-plane label and <tt>slice/total</tt>; for time-resolved data also the
+			Time axis glyph and <tt>time/total</tt>.
+		<li> The bottom hairline: the tick marks the slice position, the triangle the time step.
+		<li> The per-cell navigator: the slice slider and, for time-resolved data, the time
+			slider (see \ref org_mitk_editors_mxnmultiwidget_Navigator).
+		<li> The colorbar with its value scale.
+		<li> The name of the image the level/window controls act on, and the level/window
+			readout (see \ref org_mitk_editors_mxnmultiwidget_WindowingOverlay).
+	</ol>
+
+	The always-on readouts are quiet and faint by default:
 	<ul>
 		<li> Top center: the window's title, its role in the layout ("Working plane",
 			"Overview"), right under the collapsed utility menu. Presets and layout files name
 			windows; "Rename window..." in the context menu changes the name. A window without a
 			name shows no title, and a window too narrow for a few characters hides it. When the
-			utility menu reveals, the title moves into it without changing its place.
+			utility menu reveals, the title moves into it without changing its place, if the
+			menu's buttons and sync barcode leave it room around the middle; otherwise it is
+			hidden while the menu is revealed.
 		<li> Bottom left (navigation): the view-plane label on the first line, and the
 			current <tt>slice/total</tt> on the second line; the slice number turns red while
 			the window cannot show its slice group's position (see
@@ -323,7 +341,8 @@
 
 \subsubsection org_mitk_editors_mxnmultiwidget_Navigator The per-cell navigator
 	Each window view has its own navigator, drawn as minimal overlay sliders that reveal
-	with the window's furniture and thicken under the pointer. It has two forms, switched
+	with the window's furniture and thicken under the pointer (the compact form is marked 4
+	in the picture under \ref org_mitk_editors_mxnmultiwidget_Readouts). It has two forms, switched
 	for the whole editor by the navigator button in any utility menu:
 	<ul>
 		<li> Compact (default): a single in-plane slice slider, plus - for time-resolved

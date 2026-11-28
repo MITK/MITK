@@ -402,13 +402,14 @@ public:
 
   void SetTimeStep_ReferenceVariesOverTime_AlignmentFollowsOwnTimePoint()
   {
-    // Time step 0 is spatially equal to the world geometry, time step 1 has half its depth,
-    // which puts it on a different voxel grid.
+    // Time step 0 is spatially equal to the world geometry, time step 1 is shifted by half a
+    // voxel along z, which puts it off the voxel grid.
     auto referenceGeometry = CreateTimeGeometry(2, 1.0);
-    const double shallowBounds[6] = { 0.0, 20.0, 0.0, 20.0, 0.0, 10.0 };
-    auto shallowGeometry = mitk::Geometry3D::New();
-    shallowGeometry->SetFloatBounds(shallowBounds);
-    referenceGeometry->SetTimeStepGeometry(shallowGeometry, 1);
+    auto shiftedGeometry = referenceGeometry->GetGeometryForTimeStep(0)->Clone();
+    auto origin = shiftedGeometry->GetOrigin();
+    origin[2] += 0.5 * shiftedGeometry->GetSpacing()[2];
+    shiftedGeometry->SetOrigin(origin);
+    referenceGeometry->SetTimeStepGeometry(shiftedGeometry, 1);
     referenceGeometry->Update();
 
     m_Renderer->SetInteractionReferenceGeometry(referenceGeometry);

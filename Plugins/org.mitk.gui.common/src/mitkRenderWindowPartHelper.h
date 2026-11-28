@@ -30,7 +30,8 @@ namespace mitk
      *
      * The test applies to parts with coupled render windows only, which share the world
      * geometry they were initialized with. That world geometry counts as aligned if it is
-     * on the voxel grid of the given geometry (see IsSameVoxelGrid).
+     * on the voxel grid of the given geometry (see IsSameVoxelGrid), whatever the extents
+     * of both. Every slice then passes through the voxel centers of the given geometry.
      *
      * The function returns true whenever there is nothing to check: no part, no geometry,
      * a part with decoupled render windows (each renderer tracks its own alignment, see
@@ -46,8 +47,8 @@ namespace mitk
      *
      * \param[in] renderWindowPart  The render window part whose world geometry is compared. May be nullptr.
      * \param[in] geometry          The geometry to compare against. May be nullptr.
-     * \return False if the part has coupled render windows whose world geometry differs from
-     *         the given geometry; true otherwise.
+     * \return False if the part has coupled render windows whose world geometry is not on the
+     *         voxel grid of the given geometry; true otherwise.
      */
     MITK_GUI_COMMON_PLUGIN bool IsRenderWindowPartAlignedWithGeometry(const IRenderWindowPart* renderWindowPart, const BaseGeometry* geometry);
 

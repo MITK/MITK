@@ -152,6 +152,8 @@ class mitkBaseGeometryTestSuite : public mitk::TestFixture
   MITK_TEST(IsSameVoxelGrid_OriginShift_RespectsTolerance);
   MITK_TEST(IsSameVoxelGrid_DifferentSpacing_ReturnsFalse);
   MITK_TEST(IsSameVoxelGrid_PermutedAxesWithOtherSpacing_ReturnsFalse);
+  MITK_TEST(IsSameVoxelGrid_SmallerExtentOnGrid_ReturnsTrue);
+  MITK_TEST(IsSameVoxelGrid_SmallerExtentOffGrid_ReturnsFalse);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -1891,6 +1893,45 @@ public:
     auto permutedGeometry = CreateGridGeometry(CreateStepMatrix(yStep, xStep, zStep), origin, extents, false);
 
     CPPUNIT_ASSERT(!mitk::IsSameVoxelGrid(*geometry, *permutedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+  }
+
+  /** Image geometry cropped from CreateImageGeometry(): the voxels from index (2, 3, 1) on,
+   *  with an extent of 4 x 5 x 2 voxels. */
+  static DummyTestClass::Pointer CreateCroppedImageGeometry()
+  {
+    auto imageGeometry = CreateImageGeometry();
+
+    mitk::Point3D index;
+    mitk::FillVector3D(index, 2, 3, 1);
+    mitk::Point3D origin;
+    imageGeometry->IndexToWorld(index, origin);
+
+    return CreateGridGeometry(CreateDiagonalStepMatrix(1, 0.5, 3), origin, { 4, 5, 2 }, true);
+  }
+
+  void IsSameVoxelGrid_SmallerExtentOnGrid_ReturnsTrue()
+  {
+    auto imageGeometry = CreateImageGeometry();
+    auto croppedGeometry = CreateCroppedImageGeometry();
+
+    CPPUNIT_ASSERT(mitk::IsSameVoxelGrid(*imageGeometry, *croppedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+    CPPUNIT_ASSERT(mitk::IsSameVoxelGrid(*croppedGeometry, *imageGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+  }
+
+  void IsSameVoxelGrid_SmallerExtentOffGrid_ReturnsFalse()
+  {
+    auto imageGeometry = CreateImageGeometry();
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      auto shiftedGeometry = CreateCroppedImageGeometry();
+      auto origin = shiftedGeometry->GetOrigin();
+      origin[i] += 0.5 * shiftedGeometry->GetSpacing()[i];
+      shiftedGeometry->SetOrigin(origin);
+
+      CPPUNIT_ASSERT(!mitk::IsSameVoxelGrid(*imageGeometry, *shiftedGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+      CPPUNIT_ASSERT(!mitk::IsSameVoxelGrid(*shiftedGeometry, *imageGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION));
+    }
   }
 
 }; // end class mitkBaseGeometryTestSuite

@@ -32,7 +32,7 @@ namespace mitk
      * displayed slices are built from), with the given time geometry at the renderer's time
      * point. Time steps are clamped to the valid time steps of each geometry. They count as
      * aligned if they are on the same voxel grid (see IsSameVoxelGrid), which ignores the view
-     * direction of the renderer.
+     * direction of the renderer and the extents of both geometries.
      *
      * If the given time geometry is nullptr, the function returns true, since nullptr
      * implies that no requirements on the geometry exist.

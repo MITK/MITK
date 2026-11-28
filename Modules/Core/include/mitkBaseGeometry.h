@@ -1011,12 +1011,16 @@ namespace mitk
     bool verbose = false);
 
   /**
-  * @brief Checks if two geometries cover the same voxels in world coordinates.
+  * @brief Checks if two geometries are on the same voxel grid in world coordinates, regardless
+  * of their extents.
   *
-  * Both geometries must have the same world corner points and the same voxel step vectors
-  * (spacing times axis direction), regardless of the order and the direction of their index
-  * axes. Corner points account for the half-voxel offset of image geometries, so an image
-  * geometry and a non-image geometry spanning the same voxels are on the same grid.
+  * Both geometries must have the same voxel step vectors (spacing times axis direction),
+  * regardless of the order and the direction of their index axes, and their corner points must
+  * lie a whole number of voxels apart. The extents may differ, so a geometry cropped from
+  * another one is on its grid. The geometries do not even need to overlap.
+  *
+  * Corner points account for the half-voxel offset of image geometries, so an image geometry
+  * and a non-image geometry spanning the same voxels are on the same grid.
   *
   * Unlike Equal and IsSubGeometry, the function requires neither equal index-to-world
   * transforms nor equal image geometry flags. This makes it suitable for testing whether a
@@ -1025,8 +1029,9 @@ namespace mitk
   *
   * @param leftHandSide Compare this against rightHandSide.
   * @param rightHandSide Compare this against leftHandSide.
-  * @param eps Tolerance in mm for the corner points and the voxel step vectors.
-  * @return True if both geometries cover the same voxels; false otherwise.
+  * @param eps Tolerance in mm for the voxel step vectors and the offset of the corner points
+  * from the grid.
+  * @return True if both geometries are on the same voxel grid; false otherwise.
   */
   MITKCORE_EXPORT bool IsSameVoxelGrid(const mitk::BaseGeometry& leftHandSide,
     const mitk::BaseGeometry& rightHandSide,

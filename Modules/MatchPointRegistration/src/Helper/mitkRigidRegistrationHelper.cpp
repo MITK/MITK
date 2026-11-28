@@ -169,14 +169,11 @@ namespace
     return CreateKernels(affine.GetPointer());
   }
 
-  RegistrationType::Pointer CombineWithBase(RegistrationType::Pointer registration, const RegistrationType* baseRegistration)
+  RegistrationType::Pointer CombineWithBase(RegistrationType::Pointer registration, const RegistrationType& baseRegistration)
   {
-    if (nullptr == baseRegistration)
-      return registration;
-
     using CombinatorType = ::map::core::RegistrationCombinator<RegistrationType, RegistrationType>;
     auto combinator = CombinatorType::New();
-    auto combined = combinator->process(*baseRegistration, *registration);
+    auto combined = combinator->process(baseRegistration, *registration);
 
     // Base and transform are finite each, but their product can exceed the range of double.
     if (!IsFinite(combined->getDirectMapping()) || !IsFinite(combined->getInverseMapping()))
@@ -186,6 +183,79 @@ namespace
     }
 
     return combined;
+  }
+
+  /**
+   * The point of moving space that the base's direct kernel maps onto the given point, or nothing
+   * if that kernel is no matrix and offset. Never generates a lazy kernel.
+   */
+  std::optional<mitk::Point3D> MapBackThroughBase(const mitk::Point3D& point, const RegistrationType& baseRegistration)
+  {
+    const auto decomposition = mitk::RigidRegistrationHelper::DecomposeMatrixKernel(baseRegistration.getDirectMapping());
+
+    if (!decomposition.has_value())
+      return std::nullopt;
+
+    AffineTransformType::OutputVectorType offset;
+
+    for (unsigned int i = 0; i < 3; ++i)
+      offset[i] = decomposition->m_Offset[i];
+
+    auto transform = AffineTransformType::New();
+    transform->SetMatrix(decomposition->m_Matrix);
+    transform->SetOffset(offset);
+
+    auto inverse = AffineTransformType::New();
+
+    if (!transform->GetInverse(inverse))
+    {
+      mitkThrowException(mitk::SingularTransformException)
+        << "The direct matrix of the base cannot be inverted, so no point of moving space maps onto the center of rotation.";
+    }
+
+    AffineTransformType::InputPointType input;
+
+    for (unsigned int i = 0; i < 3; ++i)
+      input[i] = point[i];
+
+    const auto output = inverse->TransformPoint(input);
+    mitk::Point3D result;
+
+    for (unsigned int i = 0; i < 3; ++i)
+      result[i] = output[i];
+
+    return result;
+  }
+
+  /**
+   * Gives the direct kernel of a registration, where it is a matrix and an offset, the center it
+   * reports; the mapping stays. Needed after CombineWithBase(): MatchPoint leaves the combination
+   * with the center of the transform's own kernel, which lies in the base's target space, while
+   * the combination's center is read in moving space.
+   */
+  void SetDirectCenter(RegistrationType& registration, const mitk::Point3D& center)
+  {
+    const auto decomposition = mitk::RigidRegistrationHelper::DecomposeMatrixKernel(registration.getDirectMapping());
+
+    if (!decomposition.has_value())
+      return;
+
+    AffineTransformType::InputPointType transformCenter;
+    AffineTransformType::OutputVectorType offset;
+
+    for (unsigned int i = 0; i < 3; ++i)
+    {
+      transformCenter[i] = center[i];
+      offset[i] = decomposition->m_Offset[i];
+    }
+
+    auto transform = AffineTransformType::New();
+    transform->SetCenter(transformCenter);
+    transform->SetMatrix(decomposition->m_Matrix);
+    transform->SetOffset(offset);
+
+    ::map::core::RegistrationManipulator<RegistrationType> manipulator(&registration);
+    manipulator.setDirectMapping(CreateKernel(transform.GetPointer()).GetPointer());
   }
 
   void ReplaceKernels(mitk::MAPRegistrationWrapper& wrapper, const KernelPair& kernels, const std::string& algorithmUID)
@@ -234,7 +304,16 @@ mitk::RigidRegistrationHelper::RegistrationType::Pointer mitk::RigidRegistration
 
   auto registration = RegistrationType::New();
   SetKernels(*registration, CreateKernels(CreateEulerTransform(movingSpaceParameters).GetPointer()));
-  return CombineWithBase(registration, baseRegistration);
+
+  if (nullptr == baseRegistration)
+    return registration;
+
+  auto combined = CombineWithBase(registration, *baseRegistration);
+
+  if (const auto center = MapBackThroughBase(movingSpaceParameters.m_Center, *baseRegistration); center.has_value())
+    SetDirectCenter(*combined, *center);
+
+  return combined;
 }
 
 std::optional<mitk::Point3D> mitk::RigidRegistrationHelper::MapThroughBase(const Point3D& point,
@@ -373,7 +452,13 @@ mitk::RigidRegistrationHelper::RegistrationType::Pointer mitk::RigidRegistration
 {
   auto registration = RegistrationType::New();
   SetKernels(*registration, CreateMatrixKernels(matrix, offset, center));
-  return CombineWithBase(registration, baseRegistration);
+
+  if (nullptr == baseRegistration)
+    return registration;
+
+  auto combined = CombineWithBase(registration, *baseRegistration);
+  SetDirectCenter(*combined, center);
+  return combined;
 }
 
 std::optional<mitk::MatrixKernelDecomposition> mitk::RigidRegistrationHelper::GetReplaceableTransform(

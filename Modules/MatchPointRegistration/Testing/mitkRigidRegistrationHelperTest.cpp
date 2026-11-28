@@ -56,6 +56,8 @@ class mitkRigidRegistrationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(MapThroughBase_RotationAroundThePlacedCenterKeepsItInPlace);
   MITK_TEST(MapThroughBase_NothingForALazyKernelWhichStaysLazy);
   MITK_TEST(MapThroughBase_NothingForAMissingKernel);
+  MITK_TEST(BaseRegistration_ReportsThePlacedCenterInMovingSpace);
+  MITK_TEST(BaseRegistration_MatrixReportsItsCenter);
   MITK_TEST(IsRigid_OnlyRotations);
   MITK_TEST(ChangeRigidTransform_RotationKeepsCenterAndTranslation);
   MITK_TEST(ChangeRigidTransform_CenterKeepsMapping);
@@ -589,6 +591,54 @@ public:
     const auto base = CreateRegistration(::map::core::NullRegistrationKernel<3, 3>::New(), CreateEulerKernel());
 
     CPPUNIT_ASSERT(!mitk::RigidRegistrationHelper::MapThroughBase(ToMitkPoint(MakePoint(1.0, 1.0, 1.0)), *base).has_value());
+  }
+
+  void BaseRegistration_ReportsThePlacedCenterInMovingSpace()
+  {
+    // The base turns the moving data and moves it by about 100 mm, so its target space and the
+    // moving space are far apart where the data is.
+    mitk::RigidTransformParameters baseParameters;
+    baseParameters.m_RotationDeg = MakeVector(0.0, 0.0, 30.0);
+    baseParameters.m_Translation = MakeVector(100.0, 0.0, 0.0);
+    const auto base = mitk::RigidRegistrationHelper::GenerateRigidRegistration(baseParameters);
+    const auto movingCenter = MakePoint(10.0, 20.0, 30.0);
+
+    const auto placed = mitk::RigidRegistrationHelper::MapThroughBase(ToMitkPoint(movingCenter), *base);
+    CPPUNIT_ASSERT(placed.has_value());
+
+    mitk::RigidTransformParameters parameters;
+    parameters.m_RotationDeg = MakeVector(0.0, 0.0, 5.0);
+    parameters.m_Center = *placed;
+    const auto refined = mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters, MakeVector(0.0, 0.0, 0.0),
+      mitk::RigidTransformCenterSpace::Moving, base);
+
+    const auto decomposition = DecomposeDirect(refined);
+    CPPUNIT_ASSERT(decomposition.m_Rigid.has_value());
+    AssertPointsEqual(movingCenter, ToPoint(decomposition.m_Rigid->m_Center));
+
+    // Turning further around the reported center, as a PATCH of rotation_deg does, keeps the data's center in place.
+    mitk::RigidTransformChange change;
+    change.m_RotationDeg = decomposition.m_Rigid->m_RotationDeg + MakeVector(0.0, 0.0, 5.0);
+    const auto turned = mitk::RigidRegistrationHelper::GenerateRigidRegistration(
+      mitk::RigidRegistrationHelper::ChangeRigidTransform(*decomposition.m_Rigid, change));
+
+    AssertPointsEqual(MapDirect(refined, movingCenter), MapDirect(turned, movingCenter));
+  }
+
+  void BaseRegistration_MatrixReportsItsCenter()
+  {
+    mitk::RigidTransformParameters baseParameters;
+    baseParameters.m_RotationDeg = MakeVector(0.0, 0.0, 30.0);
+    baseParameters.m_Translation = MakeVector(100.0, 0.0, 0.0);
+    const auto base = mitk::RigidRegistrationHelper::GenerateRigidRegistration(baseParameters);
+    const auto center = MakePoint(10.0, 20.0, 30.0);
+
+    const auto registration = mitk::RigidRegistrationHelper::GenerateMatrixRegistration(
+      RotationMatrix(MakeVector(0.0, 0.0, 5.0)), MakeVector(1.0, 2.0, 3.0), ToMitkPoint(center), base);
+
+    const auto decomposition = DecomposeDirect(registration);
+    CPPUNIT_ASSERT(decomposition.m_Rigid.has_value());
+    AssertPointsEqual(center, ToPoint(decomposition.m_Rigid->m_Center));
   }
 
   void IsRigid_OnlyRotations()

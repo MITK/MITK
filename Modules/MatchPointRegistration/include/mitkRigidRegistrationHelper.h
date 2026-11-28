@@ -141,12 +141,18 @@ namespace mitk
      * \param[in] centerSpace Target: parameters.m_Center lies in the target space of the start offset and
      *            is moved into moving space by subtracting the start offset.
      * \param[in] baseRegistration Optional registration the result builds on: the result is the base
-     *            followed by the transform, so the transform acts in the base's target space.
+     *            followed by the transform, so the transform acts in the base's target space, where
+     *            its center lies. Where the result's direct kernel is a matrix and an offset, the
+     *            center DecomposeMatrixKernel() reports for it is the point of moving space that the
+     *            base maps onto that center, so that turning around the reported center turns
+     *            around the same point.
      * \return The registration.
      * \throw NonFiniteTransformException if the transform or its inverse has a value that is not
      *        finite, e.g. an offset that overflows for finite but huge parameters; with a base
      *        registration also if the combination does where it is a matrix and an offset (a
      *        combination with a deformable base is not checked).
+     * \throw SingularTransformException if the base's direct kernel is a matrix that cannot be
+     *        inverted.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT RegistrationType::Pointer GenerateRigidRegistration(
       const RigidTransformParameters& parameters,
@@ -212,8 +218,9 @@ namespace mitk
      *
      * \param[in] matrix The matrix of the direct transform.
      * \param[in] offset The offset of the direct transform.
-     * \param[in] center Center of the kernels' transform in moving space. It does not change the
-     *            mapping; it is the center DecomposeMatrixKernel() reports and rotates around.
+     * \param[in] center Center of the kernels' transform in moving space, also with a base
+     *            registration. It does not change the mapping; it is the center
+     *            DecomposeMatrixKernel() reports for the direct kernel and rotates around.
      * \param[in] baseRegistration Optional registration the result builds on: the result is the base
      *            followed by the transform, so the transform acts in the base's target space.
      * \return The registration.

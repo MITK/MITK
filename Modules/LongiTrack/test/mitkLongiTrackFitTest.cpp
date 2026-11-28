@@ -127,6 +127,12 @@ class mitkLongiTrackFitTestSuite : public mitk::TestFixture
     helper->AddNodeToStorage(node);
     helper->SetViewDirection(mitk::AnatomicalPlane::Axial);
     helper->Render();
+
+    // The expected scales follow from the cell's aspect ratio, which a window manager that widens a small window
+    // would change.
+    const auto* renderer = RendererOf(*helper);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("the cell keeps its width", width, renderer->GetSizeX());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("the cell keeps its height", height, renderer->GetSizeY());
     return helper;
   }
 
@@ -180,8 +186,10 @@ class mitkLongiTrackFitTestSuite : public mitk::TestFixture
 public:
   void setUp() override
   {
-    m_Wide = MakeCell(400, 300);
-    m_Tall = MakeCell(200, 300);
+    // Wide enough that no window manager widens them: Windows did so to a 200 px wide window at high display
+    // scaling.
+    m_Wide = MakeCell(1000, 750);
+    m_Tall = MakeCell(500, 750);
 
     m_Storage = mitk::StandaloneDataStorage::New();
     const auto baseline = this->AddImage("TP A");

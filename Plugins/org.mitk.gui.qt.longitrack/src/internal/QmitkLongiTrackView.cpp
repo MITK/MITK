@@ -1073,6 +1073,8 @@ void QmitkLongiTrackView::OnCaseChanged()
       }));
 
     m_CaseConnections.push_back(connect(m_ActiveCase->GetVolumes(), &mitk::LongiTrack::Volumes::Changed, this, &QmitkLongiTrackView::RefreshLesions));
+    // The mask plate's note shows the volume, too.
+    m_CaseConnections.push_back(connect(m_ActiveCase->GetVolumes(), &mitk::LongiTrack::Volumes::Changed, this, &QmitkLongiTrackView::RefreshDecisionPlate));
     // Volumes follow every change of a segmentation, also edits with the
     // Segmentation tools, which the case does not signal.
     m_CaseConnections.push_back(connect(m_ActiveCase->GetVolumes(), &mitk::LongiTrack::Volumes::Changed, this, &QmitkLongiTrackView::RefreshSaveState));

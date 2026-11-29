@@ -175,8 +175,8 @@ namespace mitk::LongiTrack
   MITKLONGITRACK_EXPORT std::vector<std::size_t> GetActionTimepoints(const Case& aCase, const LesionUID& lesion,
     std::size_t pair, LesionAction action);
 
-  /** \brief Whether a point of the row waits for the user's verification: a Proposed or NoProposal follow-up of an
-   *  active lesion, a follow-up decision under review, or an unlocked Prompted baseline. */
+  /** \brief Whether a point of the row waits for the user's decision: an unlocked start, a current proposal, a
+   *  NoProposal follow-up to set or accept, or a decision under review. A stale proposal waits for Propagate instead. */
   MITKLONGITRACK_EXPORT bool HasVerificationWork(const LesionRow& row);
 
   MITKLONGITRACK_EXPORT EntryGlyph GetBaselineGlyph(const LesionRow& row);

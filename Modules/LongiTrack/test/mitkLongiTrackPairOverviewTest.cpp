@@ -499,6 +499,9 @@ public:
     const auto hint = mitk::LongiTrack::GetHint(*m_Case, lesion, 0);
     CPPUNIT_ASSERT_MESSAGE(hint, hint.find("Propagate") != std::string::npos);
     CPPUNIT_ASSERT_MESSAGE(hint, hint.find("Re-propagate") == std::string::npos);
+    CPPUNIT_ASSERT_MESSAGE("a stale proposal waits for Propagate, not for a decision",
+      !mitk::LongiTrack::HasVerificationWork(this->RowOf(lesion, 0)));
+    CPPUNIT_ASSERT_MESSAGE(hint, 0 != hint.rfind("Verify", 0));
 
     // A point the user moves after the start moved is no longer stale.
     m_Case->MovePoint(lesion, 1, MakePoint(3, 1, 10));
@@ -847,6 +850,8 @@ public:
     m_Case->Accept(lesion, 0);
     CPPUNIT_ASSERT(mitk::LongiTrack::NextStep::Propagate == mitk::LongiTrack::GetNextStep(this->RowOf(lesion, 0)));
     CPPUNIT_ASSERT(Phase::Propagate == mitk::LongiTrack::GetPhase(*m_Case, 0));
+    CPPUNIT_ASSERT(!mitk::LongiTrack::HasVerificationWork(this->RowOf(lesion, 0)));
+    CPPUNIT_ASSERT(0 != mitk::LongiTrack::GetHint(*m_Case, lesion, 0).rfind("Verify", 0));
   }
 
   void AnUnlockedStartIsNotPending()

@@ -355,10 +355,7 @@ std::vector<std::size_t> mitk::LongiTrack::GetActionTimepoints(const Case& aCase
 
 bool mitk::LongiTrack::HasVerificationWork(const LesionRow& row)
 {
-  if (Is(row.Baseline, PointState::Prompted) && row.Baseline->Unlocked)
-    return true;
-
-  return !row.Inactive && (Is(row.Followup, PointState::Proposed) || Is(row.Followup, PointState::NoProposal) || row.FollowupUnderReview);
+  return !row.Inactive && Phase::Verify == PhaseOf(GetNextStep(row));
 }
 
 std::string mitk::LongiTrack::GetHint(const Case& aCase, const LesionUID& lesion, std::size_t pair)

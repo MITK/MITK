@@ -67,6 +67,16 @@ namespace
     }
   }
 
+  /** Disconnects and checks that nothing else uses the environment; false if it stays in use. */
+  bool FreeEnvironment(QWidget* parent, const QString& action)
+  {
+    // Only a restart unloads the modules, so dropping the connection would not free the environment.
+    if (mitk::VirtualEnvUse::LoadedModules == mitk::GetVirtualEnvUse(mitk::LongiTrack::CLIENT_VENV_NAME))
+      return EnsureNotInUse(parent, action);
+
+    return Disconnect(parent, action) && EnsureNotInUse(parent, action);
+  }
+
   bool RemoveEnvironment(QWidget* parent)
   {
     const bool removed = QmitkRunAsyncBlocking<bool>(parent, Title, "Removing the environment of the LongiTrack client...",
@@ -100,7 +110,7 @@ bool QmitkLongiTrackClientInstall::Update(QWidget* parent, const mitk::LongiTrac
   if (QMessageBox::Yes != question.exec())
     return false;
 
-  if (!Disconnect(parent, "updated") || !EnsureNotInUse(parent, "updated"))
+  if (!FreeEnvironment(parent, "updated"))
     return false;
 
   // pip keeps a package of the same version, and both packages carry the
@@ -120,7 +130,7 @@ bool QmitkLongiTrackClientInstall::Uninstall(QWidget* parent)
   if (QMessageBox::Yes != answer)
     return false;
 
-  if (!Disconnect(parent, "uninstalled") || !EnsureNotInUse(parent, "uninstalled") || !RemoveEnvironment(parent))
+  if (!FreeEnvironment(parent, "uninstalled") || !RemoveEnvironment(parent))
     return false;
 
   QMessageBox::information(parent, Title, "The LongiTrack client was uninstalled.");

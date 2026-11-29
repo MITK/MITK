@@ -362,29 +362,20 @@ namespace
     node->SetLevelWindow(levelWindow);
   }
 
-  QString PatientName(const mitk::DataNode* node)
-  {
-    std::string name;
-    if (nullptr != node->GetData() && mitk::GetDICOMPropertyValue(0x0010, 0x0010, node->GetData()->GetPropertyList(), name))
-      return QString::fromStdString(name);
-
-    return {};
-  }
-
-  /** The DICOM attribute's value if every timepoint image has it and all agree; empty otherwise. */
-  QString CommonDicomValue(const mitk::LongiTrack::Case& aCase, unsigned int group, unsigned int element)
+  /** The DICOM attribute's value if every image has it and all agree; empty otherwise. */
+  QString CommonDicomValue(const std::vector<const mitk::DataNode*>& imageNodes, unsigned int group, unsigned int element)
   {
     QString common;
 
-    for (std::size_t timepoint = 0; timepoint < aCase.GetNumberOfTimepoints(); ++timepoint)
+    for (std::size_t i = 0; i < imageNodes.size(); ++i)
     {
-      const auto* data = aCase.GetImageNode(timepoint)->GetData();
+      const auto* data = imageNodes[i]->GetData();
       std::string value;
       if (nullptr == data || !mitk::GetDICOMPropertyValue(group, element, data->GetPropertyList(), value))
         return {};
 
       const auto trimmed = QString::fromStdString(value).trimmed();
-      if (trimmed.isEmpty() || (0 != timepoint && trimmed != common))
+      if (trimmed.isEmpty() || (0 != i && trimmed != common))
         return {};
 
       common = trimmed;
@@ -1137,10 +1128,14 @@ void QmitkLongiTrackView::RefreshCaseProfile()
     .arg(1 == lesions ? tr("1 lesion") : tr("%1 lesions").arg(lesions));
 
   // Only what every timepoint agrees on: a value of one image would claim it for the whole case.
+  std::vector<const mitk::DataNode*> images;
+  for (std::size_t timepoint = 0; timepoint < timepoints; ++timepoint)
+    images.push_back(aCase->GetImageNode(timepoint));
+
   QStringList patient;
-  if (const auto name = CommonDicomValue(*aCase, 0x0010, 0x0010); !name.isEmpty())
+  if (const auto name = CommonDicomValue(images, 0x0010, 0x0010); !name.isEmpty())
     patient << FormatPersonName(name);
-  if (const auto id = CommonDicomValue(*aCase, 0x0010, 0x0020); !id.isEmpty())
+  if (const auto id = CommonDicomValue(images, 0x0010, 0x0020); !id.isEmpty())
     patient << tr("ID %1").arg(id);
 
   if (!patient.isEmpty())
@@ -1973,7 +1968,8 @@ void QmitkLongiTrackView::OnNewCase()
   if (nodes.empty())
     return;
 
-  const auto patient = FormatPersonName(PatientName(nodes.front()));
+  // As in the case profile, only a name all images agree on.
+  const auto patient = FormatPersonName(CommonDicomValue(std::vector<const mitk::DataNode*>(nodes.begin(), nodes.end()), 0x0010, 0x0010));
   const auto name = patient.isEmpty() ? tr("LongiTrack case") : tr("LongiTrack %1").arg(patient);
 
   try

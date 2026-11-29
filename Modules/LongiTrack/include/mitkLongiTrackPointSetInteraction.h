@@ -44,18 +44,21 @@ namespace mitk::LongiTrack
    *   while one of the sets shows it.
    *
    * A point's id is its lesion's number, and every point of the two sets
-   * reads "L<n>". The editable set's selection belongs to its interactor,
-   * which selects the point under the pointer and drags the selected points,
-   * so nothing else writes it. Points are never removed by interaction.
+   * reads "L<n>". Only the editable set's interactor selects points: it
+   * selects the point under the pointer and drags the selected ones, which is
+   * why the focus has a marker of its own. A move the case refuses unselects
+   * them to end the drag, and a case change that changes the set's points
+   * rebuilds it unselected. Points are never removed by interaction.
    *
    * In Prompt mode a click on the baseline adds a lesion. The mode takes the
    * exclusive interaction slot, so arming a Segmentation tool ends it, and
    * starting it disarms the tool; like a tool, it keeps left clicks from
    * moving the crosshair. If the armed tool keeps the slot, for example
    * because the user keeps its unconfirmed results, the mode stays None.
-   * Outside a mode, a Shift+click in a column whose
-   * timepoint holds an editable point of the focused lesion moves that point
-   * to the click, so plain clicks keep navigating.
+   * Outside a mode, a Shift+click in a column whose timepoint holds an
+   * editable point of the focused lesion, or its NoProposal entry without a
+   * point yet, sets the lesion's point to the click, so plain clicks keep
+   * navigating.
    *
    * The point set nodes are helper objects with a global "visible" false, so
    * other editors do not show them. They are in the data storage from
@@ -117,7 +120,8 @@ namespace mitk::LongiTrack
     void CreateColumn(Column column);
     void ConfigureInteractors();
 
-    /** \brief Whether the column's timepoint holds a point of the focused lesion that can still be moved. */
+    /** \brief Whether a Shift+click in the column sets the focused lesion's point: the column's timepoint holds an
+     *  editable point of it, or its NoProposal entry without one. */
     bool HasEditableFocus(Column column) const;
 
     void OnPointAdded(Column column);

@@ -250,11 +250,6 @@ bool mitk::LongiTrack::PointSetInteraction::HasEditableFocus(Column column) cons
     (PointState::Prompted == entry->State && entry->Unlocked) || m_Case->IsUnderReview(*m_FocusedLesion, this->TimepointOf(column));
 }
 
-std::size_t mitk::LongiTrack::PointSetInteraction::GetPair() const
-{
-  return m_Pair;
-}
-
 void mitk::LongiTrack::PointSetInteraction::SetPair(std::size_t pair)
 {
   if (pair >= m_Case->GetNumberOfPairs())
@@ -263,11 +258,6 @@ void mitk::LongiTrack::PointSetInteraction::SetPair(std::size_t pair)
   m_Pair = pair;
   this->SetMode(Mode::None);
   this->Update();
-}
-
-std::optional<mitk::LongiTrack::LesionUID> mitk::LongiTrack::PointSetInteraction::GetFocusedLesion() const
-{
-  return m_FocusedLesion;
 }
 
 void mitk::LongiTrack::PointSetInteraction::SetFocusedLesion(const std::optional<LesionUID>& lesion)

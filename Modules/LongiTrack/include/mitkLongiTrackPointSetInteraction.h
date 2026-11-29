@@ -77,10 +77,8 @@ namespace mitk::LongiTrack
     /** \brief Removes the point set nodes from the data storage. */
     ~PointSetInteraction() override;
 
-    std::size_t GetPair() const;
     void SetPair(std::size_t pair);
 
-    std::optional<LesionUID> GetFocusedLesion() const;
     void SetFocusedLesion(const std::optional<LesionUID>& lesion);
 
     Mode GetMode() const;

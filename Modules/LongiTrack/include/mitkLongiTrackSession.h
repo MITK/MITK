@@ -75,14 +75,11 @@ namespace mitk::LongiTrack
 
     /** \brief Applies to calls started later. */
     void SetQuality(Quality quality);
-    Quality GetQuality() const;
 
     bool IsBusy() const;
 
     /** \brief A closed session does nothing anymore; its owner discards it. */
     bool IsClosed() const;
-
-    std::size_t GetActivePair() const;
 
     /** \brief Switches the pair; the backend releases each scan that leaves the pair. */
     void SetActivePair(std::size_t pair);

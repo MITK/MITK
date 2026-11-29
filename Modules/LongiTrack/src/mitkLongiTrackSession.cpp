@@ -152,11 +152,6 @@ void mitk::LongiTrack::Session::SetQuality(Quality quality)
   m_Quality = quality;
 }
 
-mitk::LongiTrack::Quality mitk::LongiTrack::Session::GetQuality() const
-{
-  return m_Quality;
-}
-
 bool mitk::LongiTrack::Session::IsBusy() const
 {
   return m_Busy;
@@ -165,11 +160,6 @@ bool mitk::LongiTrack::Session::IsBusy() const
 bool mitk::LongiTrack::Session::IsClosed() const
 {
   return m_Closed;
-}
-
-std::size_t mitk::LongiTrack::Session::GetActivePair() const
-{
-  return m_ActivePair;
 }
 
 void mitk::LongiTrack::Session::SetActivePair(std::size_t pair)

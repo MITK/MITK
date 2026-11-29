@@ -1,13 +1,28 @@
-<!-- Editable LongiTrack points: dragging only. Points are added and removed through the case, never here. -->
+<!--
+Editable LongiTrack points: dragging only. Points are added and removed through the case, never here.
+A variant matches its modifiers exactly, and Shift, which sets points outside a mode, may be held while a drag
+ends: the hover, each move and the release come once with Shift, too.
+-->
 <config>
   <event_variant class="MouseMoveEvent" name="CheckSelected"/>
+  <event_variant class="MouseMoveEvent" name="CheckSelected">
+    <attribute name="Modifiers" value="shift"/>
+  </event_variant>
   <event_variant class="MousePressEvent" name="StartMove">
     <attribute name="EventButton" value="LeftMouseButton"/>
   </event_variant>
   <event_variant class="MouseMoveEvent" name="PointMove">
     <attribute name="ButtonState" value="LeftMouseButton"/>
   </event_variant>
+  <event_variant class="MouseMoveEvent" name="PointMove">
+    <attribute name="ButtonState" value="LeftMouseButton"/>
+    <attribute name="Modifiers" value="shift"/>
+  </event_variant>
   <event_variant class="MouseReleaseEvent" name="EndMovement">
     <attribute name="EventButton" value="LeftMouseButton"/>
+  </event_variant>
+  <event_variant class="MouseReleaseEvent" name="EndMovement">
+    <attribute name="EventButton" value="LeftMouseButton"/>
+    <attribute name="Modifiers" value="shift"/>
   </event_variant>
 </config>

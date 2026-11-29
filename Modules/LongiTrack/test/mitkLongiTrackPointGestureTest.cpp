@@ -95,6 +95,9 @@ class mitkLongiTrackPointGestureTestSuite : public mitk::TestFixture
   MITK_TEST(ADragWhileTheCaseIsBusyIsRefusedOnce);
   MITK_TEST(ShiftClickAwayFromAHoveredPointSetsThePoint);
   MITK_TEST(ShiftDragFromAPointReachedWithShiftMovesIt);
+  MITK_TEST(ADragReleasedWithShiftHeldEnds);
+  MITK_TEST(APromptModeDragReleasedWithShiftHeldEnds);
+  MITK_TEST(ShiftMovingOffAPointUnselectsIt);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
@@ -164,6 +167,20 @@ class mitkLongiTrackPointGestureTestSuite : public mitk::TestFixture
     }
     this->Send(column, mitk::MouseReleaseEvent::New(m_Renderer, steps.back(), InteractionEvent::NoButton,
       InteractionEvent::NoKey, InteractionEvent::LeftMouseButton));
+    Pump();
+  }
+
+  /** A plain drag during which Shift goes down: the last move and the release come with Shift. */
+  void DragReleasingWithShift(Column column, const mitk::Point2D& from, const mitk::Point2D& mid, const mitk::Point2D& to)
+  {
+    this->Hover(column, from);
+    this->Send(column, mitk::MousePressEvent::New(m_Renderer, from, InteractionEvent::LeftMouseButton,
+      InteractionEvent::NoKey, InteractionEvent::LeftMouseButton));
+    this->Send(column, mitk::MouseMoveEvent::New(m_Renderer, mid, InteractionEvent::LeftMouseButton, InteractionEvent::NoKey));
+    Pump();
+    this->Send(column, mitk::MouseMoveEvent::New(m_Renderer, to, InteractionEvent::LeftMouseButton, InteractionEvent::ShiftKey));
+    this->Send(column, mitk::MouseReleaseEvent::New(m_Renderer, to, InteractionEvent::NoButton, InteractionEvent::ShiftKey,
+      InteractionEvent::LeftMouseButton));
     Pump();
   }
 
@@ -345,6 +362,60 @@ public:
     CPPUNIT_ASSERT_MESSAGE("the Shift-drag moves the point it starts on",
       m_Case->GetEntry(lesions.Other, 1)->Point.value().EuclideanDistanceTo(this->WorldAt(to)) < 1e-3);
     CPPUNIT_ASSERT_MESSAGE("and sets no point", !m_Case->GetEntry(lesions.Focused, 1)->Point.has_value());
+  }
+
+  void ADragReleasedWithShiftHeldEnds()
+  {
+    const auto lesions = this->ProposeTwoLesions();
+
+    // Without an editable focus, the follow-up's points can only be dragged.
+    m_Points->SetFocusedLesion(std::nullopt);
+
+    const auto from = this->DisplayAt(lesions.OtherPoint);
+    const auto to = Offset(from, 20.0, 0.0);
+    this->DragReleasingWithShift(Column::Followup, from, Offset(from, 10.0, 0.0), to);
+    CPPUNIT_ASSERT_MESSAGE("the move with Shift held counts",
+      m_Case->GetEntry(lesions.Other, 1)->Point.value().EuclideanDistanceTo(this->WorldAt(to)) < 1e-3);
+
+    // A later plain drag elsewhere, as of the crosshair, leaves the point alone.
+    const auto empty = this->DisplayAt(lesions.Empty);
+    this->SteppedDrag(Column::Followup, empty, { Offset(empty, 10.0, 0.0) });
+    CPPUNIT_ASSERT_MESSAGE("the release with Shift held ended the drag",
+      m_Case->GetEntry(lesions.Other, 1)->Point.value().EuclideanDistanceTo(this->WorldAt(to)) < 1e-3);
+  }
+
+  void APromptModeDragReleasedWithShiftHeldEnds()
+  {
+    const auto lesions = this->ProposeTwoLesions();
+    m_Case->Unlock(lesions.Other, 0);
+    m_Points->SetMode(Mode::Prompt);
+
+    const auto from = this->DisplayAt(lesions.OtherPoint);
+    this->DragReleasingWithShift(Column::Baseline, from, Offset(from, 10.0, 0.0), Offset(from, 20.0, 0.0));
+    this->Click(Column::Baseline, this->DisplayAt(lesions.Empty));
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("the click after the drag prompts a lesion", std::size_t(3), m_Case->GetLesions().size());
+  }
+
+  void ShiftMovingOffAPointUnselectsIt()
+  {
+    const auto lesions = this->ProposeTwoLesions();
+    m_Points->SetFocusedLesion(std::nullopt);
+
+    const auto empty = this->DisplayAt(lesions.Empty);
+    this->Hover(Column::Followup, this->DisplayAt(lesions.OtherPoint));
+    this->Hover(Column::Followup, empty, InteractionEvent::ShiftKey);
+
+    // Shift is let go, and a plain press and drag follow without a move before them.
+    this->Send(Column::Followup, mitk::MousePressEvent::New(m_Renderer, empty, InteractionEvent::LeftMouseButton,
+      InteractionEvent::NoKey, InteractionEvent::LeftMouseButton));
+    this->Send(Column::Followup, mitk::MouseMoveEvent::New(m_Renderer, Offset(empty, 10.0, 0.0), InteractionEvent::LeftMouseButton,
+      InteractionEvent::NoKey));
+    this->Send(Column::Followup, mitk::MouseReleaseEvent::New(m_Renderer, Offset(empty, 10.0, 0.0), InteractionEvent::NoButton,
+      InteractionEvent::NoKey, InteractionEvent::LeftMouseButton));
+    Pump();
+
+    CPPUNIT_ASSERT_MESSAGE("the point the pointer left stays", lesions.OtherPoint == m_Case->GetEntry(lesions.Other, 1)->Point.value());
   }
 };
 

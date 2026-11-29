@@ -78,48 +78,20 @@ namespace
     return "Accept the mask, correct it, or segment again.";
   }
 
-  std::string StepHint(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionUID& lesion, std::size_t pair)
+  /** The hint of a decided follow-up: Re-verify, Segment, Review mask or nothing left, worded by the decision. */
+  std::string DecidedHint(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionRow& row, std::size_t pair)
   {
-    const auto baseline = aCase.GetEntry(lesion, pair);
-    const auto followup = aCase.GetEntry(lesion, pair + 1);
+    const auto& lesion = row.Lesion;
+    const auto& baseline = row.Baseline;
+    const auto& followup = *row.Followup;
 
-    if (!baseline.has_value())
-      return "The lesion starts on the follow-up; it is tracked in the next pair.";
-
-    if (baseline->EndsChain())
-      return "The lesion's chain ended on an earlier timepoint.";
-
-    if (Is(baseline, PointState::Prompted) && baseline->Unlocked)
-      return "Shift+click or drag the point to its place on the baseline, then Accept to confirm it again.";
-
-    if (!baseline->IsConfirmed())
-      return "Pending: verify the lesion in the previous pair first.";
-
-    if (!followup.has_value())
-      return "Propagate to get a proposal on the follow-up.";
-
-    switch (followup->State)
+    switch (followup.State)
     {
-      case PointState::Proposed:
-        // A stale proposal is a propagation input again; Re-propagate is for decided entries only.
-        if (followup->PointStale)
-          return "The proposal is outdated because an earlier point changed: Propagate to update it, or Shift+click the lesion on the follow-up and Accept.";
-        if (followup->IsClippedProposal())
-          return "The proposal lies outside the follow-up's field of view: the lesion is probably not on this scan. Mark it Not assessable, or Shift+click it if you find it.";
-        return "Shift+click the lesion on the follow-up to move the point there, or drag it. Then Accept.";
-
-      case PointState::NoProposal:
-        if (followup->Point.has_value())
-          return "Accept the point you set, or Shift+click again to move it.";
-        if (followup->PointStale)
-          return "An earlier point changed since the backend found no proposal: Propagate to try again, or Shift+click the lesion on the follow-up.";
-        return "No proposal: Shift+click the lesion on the follow-up, then Accept. Or mark it Absent or Not assessable.";
-
       case PointState::Absent:
       case PointState::NotAssessable:
       {
-        const std::string ended = PointState::Absent == followup->State ? "Absent" : "Not assessable";
-        if (followup->PointStale)
+        const std::string ended = PointState::Absent == followup.State ? "Absent" : "Not assessable";
+        if (followup.PointStale)
           return ended + " was decided before the start moved: choose " + ended + " again to keep it, Shift+click the lesion "
             "if you find it, or ask for a new proposal.";
         if (aCase.GetStart(lesion) == pair && !HasCurrentMask(baseline))
@@ -130,11 +102,11 @@ namespace
       }
 
       case PointState::Accepted:
-        if (followup->PointStale)
+        if (followup.PointStale)
           return "The point was accepted before the start moved: Accept to keep it, Shift+click to move it, or ask for a new proposal.";
-        if ((followup->Basis.has_value() && followup->MaskStale) || (aCase.GetStart(lesion) == pair && baseline->Basis.has_value() && baseline->MaskStale))
+        if ((followup.Basis.has_value() && followup.MaskStale) || (aCase.GetStart(lesion) == pair && baseline->Basis.has_value() && baseline->MaskStale))
           return "The mask is outdated because a point changed: Segment to update it.";
-        if (!followup->Basis.has_value())
+        if (!followup.Basis.has_value())
           return "Segment the accepted lesions to compute their masks.";
         if (const auto review = MasksToReview(aCase, lesion, pair); !review.empty())
           return ReviewHint(aCase, lesion, review.front());
@@ -142,6 +114,50 @@ namespace
 
       default:
         return {};
+    }
+  }
+
+  /** The hint of the row's next step. */
+  std::string StepHint(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionRow& row, std::size_t pair)
+  {
+    using mitk::LongiTrack::NextStep;
+
+    switch (mitk::LongiTrack::GetNextStep(row))
+    {
+      case NextStep::StartsLater:
+        return "The lesion starts on the follow-up; it is tracked in the next pair.";
+
+      case NextStep::Ended:
+        return "The lesion's chain ended on an earlier timepoint.";
+
+      case NextStep::AcceptStart:
+        return "Shift+click or drag the point to its place on the baseline, then Accept to confirm it again.";
+
+      case NextStep::Pending:
+        return "Pending: verify the lesion in the previous pair first.";
+
+      case NextStep::Propagate:
+        if (!row.Followup.has_value())
+          return "Propagate to get a proposal on the follow-up.";
+        // A stale proposal is a propagation input again; Re-propagate is for decided entries only.
+        if (PointState::Proposed == row.Followup->State)
+          return "The proposal is outdated because an earlier point changed: Propagate to update it, or Shift+click the lesion on the follow-up and Accept.";
+        return "An earlier point changed since the backend found no proposal: Propagate to try again, or Shift+click the lesion on the follow-up.";
+
+      case NextStep::CheckOutsideFieldOfView:
+        return "The proposal lies outside the follow-up's field of view: the lesion is probably not on this scan. Mark it Not assessable, or Shift+click it if you find it.";
+
+      case NextStep::VerifyPoint:
+        return "Shift+click the lesion on the follow-up to move the point there, or drag it. Then Accept.";
+
+      case NextStep::AcceptPoint:
+        return "Accept the point you set, or Shift+click again to move it.";
+
+      case NextStep::SetPoint:
+        return "No proposal: Shift+click the lesion on the follow-up, then Accept. Or mark it Absent or Not assessable.";
+
+      default:
+        return DecidedHint(aCase, row, pair);
     }
   }
 }
@@ -347,14 +363,14 @@ bool mitk::LongiTrack::HasVerificationWork(const LesionRow& row)
 
 std::string mitk::LongiTrack::GetHint(const Case& aCase, const LesionUID& lesion, std::size_t pair)
 {
-  const auto hint = StepHint(aCase, lesion, pair);
-
   const auto rows = GetLesionRows(aCase, pair);
   const auto row = std::find_if(rows.begin(), rows.end(), [&](const LesionRow& candidate) { return candidate.Lesion == lesion; });
 
   // It waits in an earlier pair, ended before, or starts later.
   if (rows.end() == row)
     return "The lesion has no point in this pair.";
+
+  const auto hint = StepHint(aCase, *row, pair);
 
   if (!HasVerificationWork(*row))
   {

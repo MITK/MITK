@@ -86,6 +86,7 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
   MITK_TEST(RowsNameTheSegmentationWorkLeft);
   MITK_TEST(StaleMaskHintSaysWhy);
   MITK_TEST(HintsNameTheNextStep);
+  MITK_TEST(EveryStepHasItsHint);
   MITK_TEST(StaleProposalHintNamesPropagate);
   MITK_TEST(StaleEndedHintOffersToKeepTheDecision);
   MITK_TEST(ADecisionUnderReviewIsVerificationWork);
@@ -406,6 +407,80 @@ public:
       this->AcceptMasks(ended, 0);
       CPPUNIT_ASSERT(mitk::LongiTrack::GetHint(*m_Case, ended, 0).find("Un-skip") != std::string::npos);
     }
+  }
+
+  /** One lesion per state, each hint checked by the sentence that tells it from the others. */
+  void EveryStepHasItsHint()
+  {
+    const auto check = [this](const LesionUID& lesion, std::size_t pair, const std::string& phrase)
+      {
+        const auto hint = mitk::LongiTrack::GetHint(*m_Case, lesion, pair);
+        CPPUNIT_ASSERT_MESSAGE(phrase + " | " + hint, std::string::npos != hint.find(phrase));
+      };
+    const auto withoutProposal = [this](double x)
+      {
+        const auto lesion = m_Case->Prompt(0, MakePoint(x, 1, 0));
+        m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
+        return lesion;
+      };
+    const auto moveTheStart = [this](const LesionUID& lesion, double x)
+      {
+        m_Case->Unlock(lesion, 0);
+        m_Case->MovePoint(lesion, 0, MakePoint(x, 2, 0));
+        m_Case->Accept(lesion, 0);
+      };
+    const auto segment = [this](const LesionUID& lesion)
+      {
+        for (const auto& request : m_Case->GetSegmentationRequests(0))
+        {
+          if (request.Lesion == lesion)
+            this->Segment(request);
+        }
+      };
+
+    const auto prompted = m_Case->Prompt(0, MakePoint(1, 1, 0));
+    check(prompted, 0, "Propagate to get a proposal on the follow-up.");
+    check(prompted, 1, "The lesion has no point in this pair.");
+
+    const auto unlocked = this->Accepted(0, 2);
+    m_Case->Unlock(unlocked, 0);
+    check(unlocked, 0, "Shift+click or drag the point to its place on the baseline");
+
+    const auto proposed = m_Case->Prompt(0, MakePoint(3, 1, 0));
+    m_Case->ApplyPropagation(0, { { proposed, MakePoint(3, 1, 10) } });
+    check(proposed, 1, "Pending: verify the lesion in the previous pair first.");
+
+    const auto staleProposal = m_Case->Prompt(0, MakePoint(4, 1, 0));
+    m_Case->ApplyPropagation(0, { { staleProposal, MakePoint(4, 1, 10) } });
+    moveTheStart(staleProposal, 4);
+    check(staleProposal, 0, "The proposal is outdated because an earlier point changed");
+
+    const auto noProposal = withoutProposal(5);
+    check(noProposal, 0, "No proposal: Shift+click the lesion on the follow-up");
+
+    const auto pointSet = withoutProposal(6);
+    m_Case->MovePoint(pointSet, 1, MakePoint(6, 1, 10));
+    check(pointSet, 0, "Accept the point you set");
+
+    const auto staleNoProposal = withoutProposal(7);
+    moveTheStart(staleNoProposal, 7);
+    check(staleNoProposal, 0, "An earlier point changed since the backend found no proposal");
+
+    const auto ended = withoutProposal(8);
+    m_Case->MarkAbsent(ended, 1);
+    check(ended, 0, "Absent: the chain ends here. Segment computes the lesion's mask on the baseline");
+    check(ended, 1, "The lesion's chain ended on an earlier timepoint.");
+
+    const auto staleAccepted = this->Accepted(0, 9);
+    moveTheStart(staleAccepted, 9);
+    check(staleAccepted, 0, "The point was accepted before the start moved");
+
+    const auto accepted = this->Accepted(0, 10);
+    check(accepted, 0, "Segment the accepted lesions to compute their masks.");
+    segment(accepted);
+    check(accepted, 0, "Accept the mask, correct it, or segment again.");
+    this->AcceptMasks(accepted, 0);
+    check(accepted, 0, "The masks are accepted.");
   }
 
   void StaleProposalHintNamesPropagate()

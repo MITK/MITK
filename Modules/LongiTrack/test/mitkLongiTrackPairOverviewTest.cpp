@@ -96,6 +96,7 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
   MITK_TEST(InactiveRowsSayWhy);
   MITK_TEST(OpenWorkIsWhatIsNotComplete);
   MITK_TEST(AStaleMaskIsOpenWorkOfThePairThatOwnsIt);
+  MITK_TEST(AStartMaskBelongsToThePairItStarts);
   MITK_TEST(OpenWorkIsCountedPerPair);
   MITK_TEST(MasksAreReviewedInThePairThatOwnsThem);
   MITK_TEST(ReviewIsCountedPerMask);
@@ -730,6 +731,22 @@ public:
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("stale counts where it is open work", std::size_t(0), mitk::LongiTrack::GetPairProgress(*m_Case, 1).Stale);
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::LongiTrack::GetPairProgress(*m_Case, 0).Stale);
+  }
+
+  void AStartMaskBelongsToThePairItStarts()
+  {
+    using Timepoints = std::vector<std::size_t>;
+
+    const auto lesion = this->Accepted(1, 1);
+    this->Segment(m_Case->GetSegmentationRequests(1).front());
+    CPPUNIT_ASSERT(Timepoints({ 1, 2 }) == mitk::LongiTrack::GetOwnedMasks(*m_Case, lesion, 1));
+    CPPUNIT_ASSERT_MESSAGE("the earlier pair has no work on the start", mitk::LongiTrack::GetOwnedMasks(*m_Case, lesion, 0).empty());
+
+    // Unlocking the follow-up makes the start's mask stale, which is open work of the pair that computes it.
+    m_Case->Unlock(lesion, 2);
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 1)->MaskStale);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(0), mitk::LongiTrack::GetPairProgress(*m_Case, 0).Stale);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::LongiTrack::GetPairProgress(*m_Case, 1).Stale);
   }
 
   void OpenWorkIsCountedPerPair()

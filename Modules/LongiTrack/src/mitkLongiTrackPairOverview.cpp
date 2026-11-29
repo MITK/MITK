@@ -267,8 +267,9 @@ std::vector<std::size_t> mitk::LongiTrack::GetOwnedMasks(const Case& aCase, cons
   if (baseline.has_value() && baseline->Basis.has_value() && aCase.GetStart(lesion) == pair)
     timepoints.push_back(pair);
 
+  // A start mask belongs to the pair whose baseline the start is.
   const auto followup = aCase.GetEntry(lesion, pair + 1);
-  if (followup.has_value() && followup->Basis.has_value())
+  if (followup.has_value() && followup->Basis.has_value() && aCase.GetStart(lesion) != pair + 1)
     timepoints.push_back(pair + 1);
 
   return timepoints;

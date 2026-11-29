@@ -163,10 +163,8 @@ namespace mitk::LongiTrack
   /** \brief The timepoints of the pair whose mask of the lesion the pair computes and the user reviews in it, baseline
    *  first, as far as the masks exist.
    *
-   * The follow-up's mask always belongs to the pair whose follow-up it is.
-   * The baseline's mask belongs to the pair only for a lesion that starts on
-   * the baseline; any other lesion's baseline mask belongs to the previous
-   * pair.
+   * A lesion's start mask belongs to the pair whose baseline the start is;
+   * every later mask belongs to the pair whose follow-up it is.
    */
   MITKLONGITRACK_EXPORT std::vector<std::size_t> GetOwnedMasks(const Case& aCase, const LesionUID& lesion, std::size_t pair);
 
@@ -210,9 +208,9 @@ namespace mitk::LongiTrack
 
   /** \brief An active row with a next step in the pair: neither complete nor inactive.
    *
-   * Work on a timepoint counts in the pair that owns it. A stale mask of the
-   * pair's baseline, for example, is open work of the previous pair, where
-   * Segment updates it, not of this one.
+   * Work on a timepoint counts in the pair that owns it. A stale mask of a
+   * continuing lesion's baseline, for example, is open work of the previous
+   * pair, where Segment updates it, not of this one.
    */
   MITKLONGITRACK_EXPORT bool HasOpenWork(const LesionRow& row);
 

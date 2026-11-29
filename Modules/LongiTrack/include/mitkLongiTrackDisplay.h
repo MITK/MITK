@@ -358,7 +358,8 @@ namespace mitk::LongiTrack
    *
    * The multi-label mapper outlines the active label, so the lesion's masks
    * stand out in every display. The active label is state of the
-   * segmentation: changing it counts as a change of the case.
+   * segmentation, which the case file does not hold, so changing it leaves a
+   * saved case saved.
    */
   MITKLONGITRACK_EXPORT void ActivateLesionLabels(const Case& aCase, const LesionUID& lesion);
 

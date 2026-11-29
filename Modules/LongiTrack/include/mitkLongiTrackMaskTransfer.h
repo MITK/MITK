@@ -34,9 +34,10 @@ namespace mitk::LongiTrack
    * The lesion's previous voxels are replaced. Voxels of every other label of
    * the group stay unchanged, whatever their lock state in the UI.
    *
-   * \pre The segmentation contains a label with \c lesionValue.
    * \throw mitk::LongiTrack::GridMismatchException if the scan's grid differs from the segmentation's.
-   * \throw mitk::LongiTrack::Exception if the mask does not fit the scan or \c bounds.
+   * \throw mitk::LongiTrack::Exception if the mask or the segmentation is null, the mask is not a 3D image of
+   *        mitk::Label::PixelType, the segmentation has no label \c lesionValue, or the mask does not fit the scan
+   *        or \c bounds.
    */
   MITKLONGITRACK_EXPORT void TransferMask(Image* mask, const ScanBounds& bounds, const ScanFile& scan,
     MultiLabelSegmentation* segmentation, Label::PixelType lesionValue);

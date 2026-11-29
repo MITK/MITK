@@ -85,7 +85,9 @@ public:
   /** \brief The point is being moved; see QmitkLongiTrackDecisionPlate::NotePointDrag(). */
   void NotePointDrag();
 
-  /** \brief The plate that shows, or null. Exposed for verification. */
+  /** \brief The plate unless its form is Hidden, or null: a panel, a compact plate or a chip. It can still be out of
+   *  sight, during a drag in its window, as a ghost at opacity 0, or while the display is covered. Exposed for
+   *  verification. */
   QmitkLongiTrackDecisionPlate* GetShownPlate() const;
 
   bool AreKeysActive() const;

@@ -82,8 +82,9 @@ it is not saved yet.
 The case opens in the LongiTrack tracking display, an MxN display of its own.
 It shows one pair of timepoints: the pair's baseline in the left column and its
 follow-up in the right column. Each column has a large primary window over
-two smaller ones. By default the primary window is axial, the lower ones
-sagittal and coronal; see
+two smaller ones. By default the primary window shows the plane the case's
+first scan is stored in (axial for most CT scans), and the lower ones the two
+other planes; see
 \ref org_mitk_views_longitrack_Settings for the
 choice of planes and 3D windows. A 3D window shows its timepoint's image as a
 volume rendering only if that is switched on there. An image without transfer
@@ -223,8 +224,8 @@ point on the baseline (BL) and on the follow-up (FU), and what is next.
   computed, the cell shows the volumes, "baseline -> follow-up ml" with the
   change; while a mask waits for review they are provisional, and the hint
   leads the tooltip. Once the lesion is finished, its glyphs turn green; a
-  Not assessable bar stays grey. An asterisk marks a volume whose mask was
-  edited by hand.
+  Not assessable bar is not turned green. An asterisk marks a volume whose
+  mask was edited by hand.
 
 <i>Accept</i>, <i>Absent</i> and <i>Not assessable</i> are buttons, the last
 one labelled <i>N/A</i>; the other actions are in <i>More</i> and in the
@@ -528,8 +529,6 @@ every request to the backend takes about 2 s longer.
 \section org_mitk_views_longitrack_Limitations Limitations
 
 - New lesions cannot be prompted on the last timepoint.
-- Selecting a lesion counts as a change of the case, because it makes the
-  lesion's label the active label of each segmentation.
 - Jumps of other views, such as "go to label" in the Segmentation view or the
   Image Navigator, move every window of the tracking display to the same
   point, although its columns show different timepoints.

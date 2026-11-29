@@ -125,7 +125,7 @@ namespace
       const auto glyph = static_cast<EntryGlyph>(index.data(GlyphRole).toInt());
       const bool selected = option.state.testFlag(QStyle::State_Selected);
 
-      // A not-assessable lesion has no value, so its bar stays grey when the lesion is complete.
+      // A not-assessable lesion has no value, so its bar is not turned green when the lesion is complete.
       QColor ink = option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
       if (index.data(InactiveRole).toBool())
         ink = option.palette.color(QPalette::Disabled, QPalette::Text);
@@ -460,7 +460,8 @@ QmitkLongiTrackView::~QmitkLongiTrackView()
     QObject::disconnect(connection);
 
   // The plate goes with the view, so the column's notice must show again.
-  // Not through m_ActiveCase: at shutdown, the active case goes before the views.
+  // Through the activator, not m_ActiveCase: that pointer is taken at
+  // construction, while GetActiveCase() is null once the case is gone.
   if (auto* activeCase = mitk::PluginActivator::GetActiveCase(); nullptr != activeCase)
     activeCase->SetPlateSubject(std::nullopt);
 }

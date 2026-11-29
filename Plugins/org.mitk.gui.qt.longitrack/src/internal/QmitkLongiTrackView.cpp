@@ -1994,12 +1994,14 @@ void QmitkLongiTrackView::OnNewCase()
 
 void QmitkLongiTrackView::OnOpenCase()
 {
-  if (!this->ConfirmLeavingCase(tr("Open case")))
-    return;
-
   const auto file = QFileDialog::getOpenFileName(m_Parent, tr("Open LongiTrack case"), QString(),
     tr("LongiTrack case (%1)").arg(mitk::LongiTrack::CaseFileName));
   if (file.isEmpty())
+    return;
+
+  // Asked once the file is chosen, so that cancelling the dialog keeps the
+  // case; still before OpenFile, which refuses the open case's own file.
+  if (!this->ConfirmLeavingCase(tr("Open case")))
     return;
 
   std::unique_ptr<mitk::LongiTrack::Case> opened;

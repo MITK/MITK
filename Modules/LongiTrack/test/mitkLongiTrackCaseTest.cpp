@@ -616,7 +616,6 @@ public:
 
     // An ended chain is not continued into the next pair.
     CPPUNIT_ASSERT(!Contains(m_Case->GetPropagationInputs(1), absent));
-    CPPUNIT_ASSERT(!m_Case->IsPending(absent, 1));
 
     CPPUNIT_ASSERT_THROW(m_Case->MarkAbsent(accepted, 1), mitk::LongiTrack::InvalidActionException);
     CPPUNIT_ASSERT_THROW(m_Case->MarkAbsent(absent, 0), mitk::LongiTrack::InvalidActionException);
@@ -723,10 +722,8 @@ public:
     const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 1));
     m_Case->ApplyPropagation(0, { { lesion, MakePoint(1, 1, 11) } });
 
-    CPPUNIT_ASSERT(m_Case->IsPending(lesion, 1));
     CPPUNIT_ASSERT(!Contains(m_Case->GetPropagationInputs(1), lesion));
     CPPUNIT_ASSERT(m_Case->GetSegmentationRequests(1).empty());
-    CPPUNIT_ASSERT(!m_Case->IsPending(lesion, 0));
   }
 
   void SegmentBaselineOnlyWhereTheLesionStarts()

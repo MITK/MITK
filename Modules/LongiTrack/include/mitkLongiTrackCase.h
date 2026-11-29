@@ -165,7 +165,7 @@ namespace mitk::LongiTrack
      * The step is registered by Commit(), or at the latest on destruction.
      * While one lives, another one joins it and registers nothing itself.
      */
-    class MITKLONGITRACK_EXPORT UndoStep
+    class UndoStep
     {
     public:
       UndoStep(Case* aCase, const std::string& description);
@@ -307,9 +307,6 @@ namespace mitk::LongiTrack
 
     /** \brief The number of entries the lesion has after the timepoint. */
     std::size_t GetNumberOfLaterEntries(const LesionUID& lesion, std::size_t timepoint) const;
-
-    /** \brief The lesion's entry on the pair's baseline exists but is not confirmed, so the pair cannot work on it. */
-    bool IsPending(const LesionUID& lesion, std::size_t pair) const;
 
     /** \brief The lesion's mask on the timepoint differs from what its last transfer wrote.
      *

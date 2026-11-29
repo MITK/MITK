@@ -923,13 +923,6 @@ std::size_t mitk::LongiTrack::Case::GetNumberOfLaterEntries(const LesionUID& les
   return count;
 }
 
-bool mitk::LongiTrack::Case::IsPending(const LesionUID& lesion, std::size_t pair) const
-{
-  this->EnsurePair(pair);
-  const auto baseline = this->GetEntry(lesion, pair);
-  return baseline.has_value() && !baseline->IsConfirmed() && !baseline->EndsChain();
-}
-
 bool mitk::LongiTrack::Case::IsEditedByHand(const LesionUID& lesion, std::size_t timepoint) const
 {
   const auto entry = this->GetEntry(lesion, timepoint);

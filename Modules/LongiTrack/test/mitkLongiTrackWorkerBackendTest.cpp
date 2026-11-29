@@ -107,6 +107,7 @@ class mitkLongiTrackWorkerBackendTestSuite : public mitk::TestFixture
   MITK_TEST(ReleaseAfterAnEndedWorkerStartsNone);
   MITK_TEST(AbortEndsTheWorker);
   MITK_TEST(CheckClientComparesWithThePins);
+  MITK_TEST(CheckClientTreatsAnUnreadableReportAsUnusable);
   MITK_TEST(CheckClientReportsAMissingClient);
   MITK_TEST(TheInstallSpecLeavesOutTheClientsDependencies);
   CPPUNIT_TEST_SUITE_END();
@@ -615,6 +616,26 @@ public:
 
     this->SetOption("client_missing", true);
     CPPUNIT_ASSERT(ClientState::Unusable == mitk::LongiTrack::CheckClient(python, m_Folder / "cache", fake).State);
+  }
+
+  void CheckClientTreatsAnUnreadableReportAsUnusable()
+  {
+    const auto python = mitk::PythonHelper::GetExecutablePath();
+    const std::vector<mitk::PythonWorker::Module> fake = { { "longitrack_fake_client", m_FakeSource } };
+    const auto packages = mitk::LongiTrack::GetClientPackages();
+
+    nlohmann::json installed;
+    for (const auto& package : packages)
+      installed[package.Distribution] = { { "version", "0.1.0" }, { "url", package.Url } };
+
+    // As a damaged environment may report it: a URL that is no text.
+    installed[packages.front().Distribution]["url"] = 42;
+    this->SetOption("distributions", installed);
+
+    mitk::LongiTrack::ClientStatus status;
+    CPPUNIT_ASSERT_NO_THROW(status = mitk::LongiTrack::CheckClient(python, m_Folder / "cache", fake));
+    CPPUNIT_ASSERT(ClientState::Unusable == status.State);
+    CPPUNIT_ASSERT(!status.Details.empty());
   }
 
   void CheckClientReportsAMissingClient()

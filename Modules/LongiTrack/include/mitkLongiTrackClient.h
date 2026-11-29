@@ -81,11 +81,12 @@ namespace mitk::LongiTrack
    * Runs a worker on the environment's interpreter, which imports the client
    * and reads where pip installed each package from, and ends it before
    * returning, so that the environment is not in use afterwards. Takes about
-   * a second; call it off the UI thread.
+   * a second; call it off the UI thread. Does not throw: a check that fails
+   * gives ClientState::Unusable, with the reason in Details.
    */
   MITKLONGITRACK_EXPORT ClientStatus CheckClient();
 
-  /** \brief Checks the environment of the given interpreter.
+  /** \brief Checks the environment of the given interpreter; does not throw, as CheckClient() does not.
    *
    * \param python The environment's interpreter; empty means not installed.
    * \param cacheFolder Where the client's package creates its cache folders.

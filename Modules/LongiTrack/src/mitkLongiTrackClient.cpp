@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackClient.h>
 
+#include "mitkLongiTrackErrorMessage.h"
 #include "mitkLongiTrackWorkerModule.h"
 
 #include <mitkExceptionMacro.h>
@@ -102,7 +103,15 @@ fs::path mitk::LongiTrack::GetClientCacheFolder()
 
 mitk::LongiTrack::ClientStatus mitk::LongiTrack::CheckClient()
 {
-  return CheckClient(GetClientPython(), GetClientCacheFolder());
+  // Finding the environment can fail as well, e.g. on a folder the user may not list.
+  try
+  {
+    return CheckClient(GetClientPython(), GetClientCacheFolder());
+  }
+  catch (const std::exception& e)
+  {
+    return { ClientState::Unusable, ToMessage(e) };
+  }
 }
 
 mitk::LongiTrack::ClientStatus mitk::LongiTrack::CheckClient(const fs::path& python, const fs::path& cacheFolder,
@@ -117,44 +126,43 @@ mitk::LongiTrack::ClientStatus mitk::LongiTrack::CheckClient(const fs::path& pyt
   for (const auto& package : packages)
     distributions.push_back(package.Distribution);
 
-  nlohmann::json report;
-
+  // A report the check cannot read, e.g. from a damaged environment, makes the client unusable as well.
   try
   {
     auto modules = extraModules;
     modules.push_back(ReadWorkerModule());
 
     PythonWorker worker(python, modules, "LongiTrack client check");
-    report = worker.Call("longitrack_worker.check_install", { { "distributions", distributions }, { "cache", ToUtf8(cacheFolder) } });
-  }
-  catch (const mitk::Exception& e)
-  {
-    return { ClientState::Unusable, e.GetDescription() };
-  }
+    const auto report = worker.Call("longitrack_worker.check_install", { { "distributions", distributions }, { "cache", ToUtf8(cacheFolder) } });
 
-  if (const auto& error = report.at("import_error"); !error.is_null())
-    return { ClientState::Unusable, error.get<std::string>() };
+    if (const auto& error = report.at("import_error"); !error.is_null())
+      return { ClientState::Unusable, error.get<std::string>() };
 
-  std::ostringstream differences;
+    std::ostringstream differences;
 
-  for (const auto& package : packages)
-  {
-    const auto& installed = report.at("packages").at(package.Distribution);
-
-    if (installed.is_null())
-      return { ClientState::Unusable, package.Distribution + " is not installed." };
-
-    const auto& url = installed.at("url");
-    if (url.is_null() || url.get<std::string>() != package.Url)
+    for (const auto& package : packages)
     {
-      differences << (differences.tellp() > 0 ? "\n" : "") << package.Distribution << " is installed from "
-        << (url.is_null() ? std::string("an unknown source") : url.get<std::string>()) << ", this version of MITK uses "
-        << package.Url << ".";
+      const auto& installed = report.at("packages").at(package.Distribution);
+
+      if (installed.is_null())
+        return { ClientState::Unusable, package.Distribution + " is not installed." };
+
+      const auto& url = installed.at("url");
+      if (url.is_null() || url.get<std::string>() != package.Url)
+      {
+        differences << (differences.tellp() > 0 ? "\n" : "") << package.Distribution << " is installed from "
+          << (url.is_null() ? std::string("an unknown source") : url.get<std::string>()) << ", this version of MITK uses "
+          << package.Url << ".";
+      }
     }
+
+    if (differences.tellp() > 0)
+      return { ClientState::Outdated, differences.str() };
+
+    return { ClientState::Installed, {} };
   }
-
-  if (differences.tellp() > 0)
-    return { ClientState::Outdated, differences.str() };
-
-  return { ClientState::Installed, {} };
+  catch (const std::exception& e)
+  {
+    return { ClientState::Unusable, ToMessage(e) };
+  }
 }

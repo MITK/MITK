@@ -124,6 +124,7 @@ class BackendClient:
             raise BackendError('Initialize the model before preparing scans.')
         state['engine'] = sorted(set(state['engine']) | set(paths))
         _save(state)
+        self._work('load_scans', progress, 'Loading the scans...')
         return [{'path': path} for path in paths]
 
     def preload_registration_scans(self, paths, progress=None):
@@ -134,6 +135,7 @@ class BackendClient:
         if path in state['engine']:
             state['engine'].remove(path)
         _save(state)
+        self._work('release_scan', None, '')
 
     def propagate(self, baseline_path, followup_path, points, followup_shape, refinement_steps=None, progress=None):
         state = self._begin('propagate', baseline=baseline_path, followup=followup_path, points=points,

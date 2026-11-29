@@ -97,6 +97,9 @@ class mitkLongiTrackWorkerBackendTestSuite : public mitk::TestFixture
   MITK_TEST(CancelEndsACloseWithoutAnswer);
   MITK_TEST(ACancelledInitializeCountsAsDone);
   MITK_TEST(ACancelledReinitializeLoadsTheScansAgain);
+  MITK_TEST(ACancelledLoadIsReleasedByTheNextPreparation);
+  MITK_TEST(ACancelledReleaseLoadsTheScanAgain);
+  MITK_TEST(ACancelledPairSwitchReleaseLoadsTheScanAgain);
   MITK_TEST(TrackReportsTheModelThatRan);
   MITK_TEST(AnExpiredSessionIsReplayedWithoutInitialize);
   MITK_TEST(APairSwitchInAnExpiredSessionReleasesTheLeavingScan);
@@ -412,6 +415,55 @@ public:
     CPPUNIT_ASSERT_MESSAGE("no model is known until an initialize completes", !m_Backend->GetModelInfo().has_value());
     CPPUNIT_ASSERT_MESSAGE("its masks name no model", !result.Model.has_value());
     CPPUNIT_ASSERT_EQUAL(std::string("owner/model@1.1"), result.ModelLocation);
+  }
+
+  /** The backend finishes a request whose client cancelled it: the scans of a cancelled load are loaded. */
+  void ACancelledLoadIsReleasedByTheNextPreparation()
+  {
+    // Connected first, so that starting the worker stays out of the time before the cancel.
+    m_Backend->Connect({});
+    this->SetOption("delays", { { "load_scans", 20 } });
+
+    auto call = std::async(std::launch::async, [this]() { m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {}); });
+    std::this_thread::sleep_for(500ms);
+    m_Backend->Cancel();
+    CPPUNIT_ASSERT_THROW(call.get(), mitk::LongiTrack::CancelledException);
+
+    const auto leaving = this->EnginePathOf("a.nrrd");
+    this->SetOption("delays", nlohmann::json::object());
+    m_Backend->PrepareScans({ m_ScanB, m_ScanC }, {});
+    this->CheckEngineHoldsOnly(leaving);
+  }
+
+  void ACancelledReleaseLoadsTheScanAgain()
+  {
+    m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {});
+    this->SetOption("delays", { { "release_scan", 20 } });
+
+    auto call = std::async(std::launch::async, [this]() { m_Backend->ReleaseScan(m_ScanA); });
+    std::this_thread::sleep_for(500ms);
+    m_Backend->Cancel();
+    CPPUNIT_ASSERT_THROW(call.get(), mitk::LongiTrack::CancelledException);
+
+    this->SetOption("delays", nlohmann::json::object());
+    CPPUNIT_ASSERT_NO_THROW(this->TrackAB());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("the released scan is loaded again", std::size_t(2), this->GetCalls("load_scans").size());
+  }
+
+  void ACancelledPairSwitchReleaseLoadsTheScanAgain()
+  {
+    m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {});
+    this->SetOption("delays", { { "release_scan", 20 } });
+
+    // The switch to B and C releases A first; the cancel comes during that release.
+    auto call = std::async(std::launch::async, [this]() { m_Backend->PrepareScans({ m_ScanB, m_ScanC }, {}); });
+    std::this_thread::sleep_for(500ms);
+    m_Backend->Cancel();
+    CPPUNIT_ASSERT_THROW(call.get(), mitk::LongiTrack::CancelledException);
+
+    this->SetOption("delays", nlohmann::json::object());
+    CPPUNIT_ASSERT_NO_THROW(this->TrackAB());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("the released scan is loaded again", std::size_t(2), this->GetCalls("load_scans").size());
   }
 
   void TrackReportsTheModelThatRan()

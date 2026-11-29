@@ -72,7 +72,8 @@ _uploaded = {}
 # Local scan paths whose scans the backend holds for this client.
 _loaded = set()
 
-# Server paths that an earlier client of this worker had loaded.
+# Server paths the backend may hold for this worker that no scan in _loaded
+# stands for: those an earlier client loaded, and those of a cancelled load.
 _stale = []
 
 
@@ -204,10 +205,17 @@ def track(baseline_scan, baseline_point, followup_scan, followup_point, segment_
 def release(scan):
     scan = str(scan)
 
-    # Forgotten only once the backend released it; otherwise the next
+    # Forgotten once the backend released it, also when the release was
+    # cancelled, which the backend finishes; after a failed one the next
     # preparation, or a reconnect, releases it.
-    if scan in _loaded and _release(_uploaded[scan]):
-        _loaded.discard(scan)
+    if scan in _loaded:
+        try:
+            released = _release(_uploaded[scan])
+        except Cancelled:
+            _loaded.discard(scan)
+            raise
+        if released:
+            _loaded.discard(scan)
 
     return _result()
 
@@ -390,7 +398,12 @@ def _prepare(scans):
     after their session has ended.
     """
     for scan in [scan for scan in _loaded if scan not in scans]:
-        if _release(_uploaded[scan]):
+        try:
+            released = _release(_uploaded[scan])
+        except Cancelled:
+            _loaded.discard(scan)
+            raise
+        if released:
             _loaded.discard(scan)
 
     # A stale path whose release fails is dropped: kept, it would be retried
@@ -406,8 +419,15 @@ def _prepare(scans):
             _uploaded[scan] = _request(lambda progress, scan=scan: _client.upload_scan(scan, progress=progress))
 
     paths = [_uploaded[scan] for scan in scans]
-    _request(lambda progress: _client.load_scans(paths, progress=progress))
-    _request(lambda progress: _client.preload_registration_scans(paths, progress=progress))
+    try:
+        _request(lambda progress: _client.load_scans(paths, progress=progress))
+        _request(lambda progress: _client.preload_registration_scans(paths, progress=progress))
+    except Cancelled:
+        # The backend finishes the load, so the next preparation releases the
+        # scans; meanwhile they count as not loaded, so a call loads them anew.
+        _loaded.difference_update(scans)
+        _stale.extend(paths)
+        raise
     _loaded.update(scans)
 
 

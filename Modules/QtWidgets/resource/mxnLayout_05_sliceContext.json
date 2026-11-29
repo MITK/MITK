@@ -25,13 +25,14 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "main",
+              "crosshair": "global",
               "slice": {
-                "target": "ctx",
+                "target": "global",
                 "offset": -1
               },
               "zoom": "ctx",
               "pan": "ctx",
+              "orientation": "ctx",
               "windowing": "main",
               "lut": "main"
             },
@@ -45,10 +46,11 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "main",
-              "slice": "ctx",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "ctx",
               "pan": "ctx",
+              "orientation": "ctx",
               "windowing": "main",
               "lut": "main"
             },
@@ -62,13 +64,14 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "main",
+              "crosshair": "global",
               "slice": {
-                "target": "ctx",
+                "target": "global",
                 "offset": 1
               },
               "zoom": "ctx",
               "pan": "ctx",
+              "orientation": "ctx",
               "windowing": "main",
               "lut": "main"
             },
@@ -89,7 +92,8 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "main",
+              "crosshair": "global",
+              "slice": "global",
               "windowing": "main",
               "lut": "main"
             }
@@ -102,7 +106,8 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "main",
+              "crosshair": "global",
+              "slice": "global",
               "windowing": "main",
               "lut": "main"
             }

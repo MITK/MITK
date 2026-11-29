@@ -18,6 +18,8 @@
         "links": {
           "selection": "main",
           "time": "global",
+          "crosshair": "global",
+          "slice": "global",
           "zoom": "main",
           "windowing": "main",
           "lut": "main"

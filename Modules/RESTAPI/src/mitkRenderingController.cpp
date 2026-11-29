@@ -351,16 +351,10 @@ void RenderingController::HandleGET_selectedPosition(const httplib::Request& req
   {
     posInfo = m_RenderWindowBridge->GetSelectedPosition();
   }
-  catch (const RenderWindowBridgeNoEditorException& e)
-  {
-    const auto error = ErrorResponse::EditorNotActive(e.what(), req.path);
-    this->SendErrorResponse(res, 503, error);
-    return;
-  }
   catch (const std::exception& e)
   {
     const auto error = ErrorResponse::InternalError(
-      std::string("Failed to read crosshair position: ") + e.what(), req.path);
+      std::string("Failed to read the global position: ") + e.what(), req.path);
     this->SendErrorResponse(res, 500, error);
     return;
   }
@@ -410,15 +404,10 @@ void RenderingController::HandlePUT_selectedPosition(const httplib::Request& req
     m_RenderWindowBridge->SetSelectedPosition(newPos);
     res.status = 204;
   }
-  catch (const RenderWindowBridgeNoEditorException& e)
-  {
-    const auto error = ErrorResponse::EditorNotActive(e.what(), req.path);
-    this->SendErrorResponse(res, 503, error);
-  }
   catch (const std::exception& e)
   {
     const auto error = ErrorResponse::InternalError(
-      std::string("Failed to set crosshair position: ") + e.what(), req.path);
+      std::string("Failed to set the global position: ") + e.what(), req.path);
     this->SendErrorResponse(res, 500, error);
   }
 }
@@ -1358,7 +1347,7 @@ void RenderingController::HandlePUT_stdmultiSelectedSlice(const httplib::Request
   unsigned int step = 0;
   if (const auto err = ParseSliceStepBody(body,
         "StdMulti selected-slice",
-        "Use PUT /rendering/selected-position to move the global crosshair by world coordinates.",
+        "Use PUT /rendering/selected-position to move the global position by world coordinates.",
         step))
   {
     const auto error = ErrorResponse::InvalidRequest(*err, req.path);
@@ -2070,14 +2059,14 @@ void RenderingController::HandlePUT_mxnSelectedSlice(const httplib::Request& req
     return;
   }
 
-  // MxN slice PUT is step-only. World-anchor moves on a single cell live at
-  // the per-cell selected-position resource; global anchor moves at
+  // MxN slice PUT is step-only. Moving a cell to a world point lives at the
+  // per-cell selected-position resource; moving the global position at
   // /rendering/selected-position.
   unsigned int step = 0;
   if (const auto err = ParseSliceStepBody(body,
         "MxN selected-slice",
-        "Use PUT /rendering/editors/mxn/windows/{id}/selected-position for a per-cell "
-        "world anchor, or PUT /rendering/selected-position for the global anchor.",
+        "Use PUT /rendering/editors/mxn/windows/{id}/selected-position to move a cell to a world "
+        "point, or PUT /rendering/selected-position to move the global position.",
         step))
   {
     const auto error = ErrorResponse::InvalidRequest(*err, req.path);
@@ -2114,9 +2103,9 @@ void RenderingController::HandlePUT_mxnSelectedSlice(const httplib::Request& req
 // Per-cell selected-position
 //
 // Distinct from the global /rendering/selected-position resource, which
-// targets the StdMulti anchor. Per-cell anchors may legitimately diverge;
-// the response/body shape is identical to the global resource's, just
-// window-id-keyed.
+// targets the application's global position. A cell that is not linked to
+// it may show another position; the response/body shape is identical to the
+// global resource's, just window-id-keyed.
 // ----------------------------------------------------------------------
 
 void RenderingController::HandleGET_mxnSelectedPosition(const httplib::Request& req, httplib::Response& res) const

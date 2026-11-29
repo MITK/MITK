@@ -155,7 +155,7 @@ namespace mitk
      *
      * The bridge is owned by the server. UI-layer plugins (e.g. the Qt workbench
      * plugin) configure it by setting callbacks for screenshot capture and
-     * crosshair position access. Callbacks must be cleared before the objects
+     * selected-position access. Callbacks must be cleared before the objects
      * they reference are destroyed.
      *
      * \return Pointer to the bridge. Never null.

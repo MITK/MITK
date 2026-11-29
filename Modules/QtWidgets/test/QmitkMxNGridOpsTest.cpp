@@ -520,6 +520,9 @@ public:
     {
       CPPUNIT_ASSERT_MESSAGE("Every cell's crosshair reaches the data storage: " + id.toStdString(),
                              nullptr != this->CrosshairNodeOf(id));
+      const auto link = m_Editor->GetSyncLink(id, QmitkMxNSyncDimension::Crosshair);
+      CPPUNIT_ASSERT_MESSAGE("Every cell shows the global cursor: " + id.toStdString(),
+                             link.has_value() && QmitkMxNGlobalGroupId == link->group);
     }
   }
 
@@ -918,11 +921,15 @@ public:
       CPPUNIT_ASSERT_EQUAL(std::string("sg") + std::to_string(i), link.value().group);
     }
 
-    // The two new trailing cells are empty: no links, default selection group.
+    // The two new trailing cells are fresh: they show the global position, link
+    // no other navigation axis and rest on the default selection group.
     for (int i = 4; i <= 5; ++i)
     {
       CPPUNIT_ASSERT(nullptr != m_Editor->GetRenderWindowWidget(CellId(i)));
-      CPPUNIT_ASSERT(!m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Slice).has_value());
+      const auto slice = m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Slice);
+      CPPUNIT_ASSERT(slice.has_value());
+      CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId), slice->group);
+      CPPUNIT_ASSERT(!m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Zoom).has_value());
       CPPUNIT_ASSERT_EQUAL(std::string("main"), m_Editor->GetCellSelectionGroup(CellId(i)));
     }
   }

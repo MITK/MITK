@@ -85,6 +85,7 @@ class QmitkMxNSyncPeekTestSuite : public mitk::TestFixture
   MITK_TEST(Barcode_GlyphBoxFillsTheHeightItIsGranted);
   MITK_TEST(Barcode_WidthAskedForFollowsTheGrantedHeight);
   MITK_TEST(Barcode_FrameStaysInsideTheTargetAtEveryPixelRatio);
+  MITK_TEST(Barcode_WarningBadgesTheGlyphAtItsUpperRight);
   MITK_TEST(MaxPeekGlyphBox_ZeroBelowTheFloorAndNeverShrinksWithTheCell);
   MITK_TEST(ResolvePeekGeometry_LegibleAndDrivenByTheDensestGrid);
   MITK_TEST(ResolvePeekGeometry_ZeroWhenNoCellQualifies);
@@ -122,7 +123,7 @@ class QmitkMxNSyncPeekTestSuite : public mitk::TestFixture
   MITK_TEST(Barcode_ClickableStripReportsInBothRenderModes);
   MITK_TEST(Barcode_NotApplicableSlotIsInert);
   MITK_TEST(Barcode_HoveredSlotRaisedOthersFade);
-  MITK_TEST(Barcode_OffsetFillsTheLowerRightCorner);
+  MITK_TEST(Barcode_OffsetCutsAwayTheLowerRightCorner);
   MITK_TEST(Barcode_PassiveStripHoverIsAWashBehindTheContent);
   MITK_TEST(PaintPath_PlateDoesNotCrash);
   MITK_TEST(Peek_FadeOutKeepsThePlateGeometry);
@@ -591,6 +592,60 @@ public:
       CPPUNIT_ASSERT_MESSAGE("and the canvas edge above it is untouched",
                              0 == RowInk(canvas, 0));
     }
+  }
+
+  /** Pixels in 'rect' painted in the warning red, which no group hue reaches. */
+  static int WarningRedPixels(const QImage& image, const QRect& rect)
+  {
+    int count = 0;
+    const QRect clipped = rect.intersected(image.rect());
+    for (int y = clipped.top(); y <= clipped.bottom(); ++y)
+    {
+      for (int x = clipped.left(); x <= clipped.right(); ++x)
+      {
+        const QColor color = image.pixelColor(x, y);
+        if (color.red() > 200 && color.green() < 90 && color.blue() < 90)
+        {
+          ++count;
+        }
+      }
+    }
+    return count;
+  }
+
+  void Barcode_WarningBadgesTheGlyphAtItsUpperRight()
+  {
+    constexpr int slotCount = QmitkMxNSyncAxisCount;
+    const int sliceSlot = QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Slice);
+    QList<QmitkMxNSyncBarcodeWidget::AxisSlot> axisSlots;
+    for (int slot = 0; slot < slotCount; ++slot)
+    {
+      QmitkMxNSyncBarcodeWidget::AxisSlot axisSlot;
+      axisSlot.axis = *QmitkMxNSyncAxisFromSlot(slot);
+      axisSlot.color = QColor(0xE1, 0x70, 0x7A);  // rose, the reddest group hue
+      axisSlots.append(axisSlot);
+    }
+    axisSlots[sliceSlot].warning = QStringLiteral("Slice 12.5 mm past the last slice");
+
+    const QSize glyphSize(240, 24);
+    const QImage glyphs = PaintStrip(glyphSize, axisSlots, false, -1);
+    const int box = QmitkMxNSyncBarcodeWidget::ComputeLayout(glyphSize.width(), glyphSize.height(), slotCount).box;
+    const auto badgeOf = [&](int slot)
+    {
+      return QmitkMxNWarningBadgeRect(QRectF(StripSlotRect(glyphSize, slotCount, slot)), box).toAlignedRect();
+    };
+    CPPUNIT_ASSERT_MESSAGE("The slot that cannot show its value carries the badge",
+                           WarningRedPixels(glyphs, badgeOf(sliceSlot)) > 0);
+    CPPUNIT_ASSERT_MESSAGE("in the warning red, which the rose glyph next to it does not reach",
+                           0 == WarningRedPixels(glyphs, StripSlotRect(glyphSize, slotCount, sliceSlot - 1)));
+
+    // The color slots have no corner to mark; the tooltip carries the reason there.
+    const QSize colorBarSize(slotCount * 7 + (slotCount - 1), 16);
+    CPPUNIT_ASSERT(QmitkMxNSyncBarcodeWidget::ComputeLayout(colorBarSize.width(), colorBarSize.height(), slotCount).mode
+                   == QmitkMxNSyncBarcodeWidget::BarcodeLayout::Mode::ColorBar);
+    const QImage colorBar = PaintStrip(colorBarSize, axisSlots, false, -1);
+    CPPUNIT_ASSERT_MESSAGE("The color slots carry no badge",
+                           0 == WarningRedPixels(colorBar, QRect(QPoint(0, 0), colorBarSize)));
   }
 
   void Barcode_WidthAskedForFollowsTheGrantedHeight()
@@ -1310,28 +1365,31 @@ public:
     }
   }
 
-  void Barcode_OffsetFillsTheLowerRightCorner()
+  void Barcode_OffsetCutsAwayTheLowerRightCorner()
   {
     // The plate's ribbon sits at the glyph's lower right, so the barcode's
-    // small version of it does too; the upper right is left to warnings.
-    const QSize size(240, 24);
+    // small version of it does too; the upper right is left to warnings. The
+    // corner is cut away rather than filled: added ink reads as an alert.
     constexpr int shifted = 0;
-    auto axisSlots = PlainSlots();
-    const int slotCount = static_cast<int>(axisSlots.size());
-    const QImage plain = PaintStrip(size, axisSlots, false, -1);
-    axisSlots[shifted].hasOffset = true;
-    const QImage marked = PaintStrip(size, axisSlots, false, -1);
+    for (const QSize size : { QSize(240, 24), QSize(71, 16) })
+    {
+      auto axisSlots = PlainSlots();
+      const int slotCount = static_cast<int>(axisSlots.size());
+      const bool glyphs = QmitkMxNSyncBarcodeWidget::ComputeLayout(size.width(), size.height(), slotCount).mode
+                          == QmitkMxNSyncBarcodeWidget::BarcodeLayout::Mode::Glyphs;
+      const std::string mode = glyphs ? " (glyphs)" : " (color slots)";
+      const QImage plain = PaintStrip(size, axisSlots, false, -1);
+      axisSlots[shifted].hasOffset = true;
+      const QImage marked = PaintStrip(size, axisSlots, false, -1);
 
-    const QRect box = StripSlotRect(size, slotCount, shifted);
-    CPPUNIT_ASSERT_MESSAGE("Fixture: the strip draws glyphs",
-                           QmitkMxNSyncBarcodeWidget::ComputeLayout(size.width(), size.height(), slotCount).mode
-                             == QmitkMxNSyncBarcodeWidget::BarcodeLayout::Mode::Glyphs);
-    const QRect lowerRight(box.right() - 2, box.bottom() - 2, 2, 2);
-    const QRect upperRight(box.right() - 2, box.top() + 1, 2, 2);
-    CPPUNIT_ASSERT_MESSAGE("An offset fills the box's lower-right corner",
-                           Ink(marked, lowerRight) > Ink(plain, lowerRight));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("and leaves its upper-right corner as it is",
-                                 Ink(plain, upperRight), Ink(marked, upperRight));
+      const QRect box = StripSlotRect(size, slotCount, shifted);
+      const QRect lowerRight(box.right() - 1, box.bottom() - 1, 2, 2);
+      const QRect upperRight(box.right() - 1, box.top(), 2, 2);
+      CPPUNIT_ASSERT_MESSAGE("An offset cuts the lower-right corner away" + mode,
+                             Ink(marked, lowerRight) < Ink(plain, lowerRight));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("and leaves the upper-right corner as it is" + mode, Ink(plain, upperRight),
+                                   Ink(marked, upperRight));
+    }
   }
 
   void Barcode_PassiveStripHoverIsAWashBehindTheContent()

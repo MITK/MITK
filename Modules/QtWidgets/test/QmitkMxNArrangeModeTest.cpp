@@ -13,6 +13,8 @@ found in the LICENSE file.
 #include "QmitkTestPopupProbe.h"
 #include "QmitkTestQApplication.h"
 
+#include "QmitkMxNTestSupport.h"
+
 #include <QmitkMxNArrangeMode.h>
 #include <QmitkMxNCellOverlay.h>
 #include <QmitkMxNGroupJoinMode.h>
@@ -86,7 +88,7 @@ class QmitkMxNArrangeModeTestSuite : public mitk::TestFixture
   MITK_TEST(PlateInput_TheMenuButtonSitsLeftOfTheCloseButton);
   MITK_TEST(PlateInput_PointingAtAGlyphRingsItsPartners);
   MITK_TEST(PeekPlate_LineNamesTheAxisOnlyOnTheNamingPlate);
-  MITK_TEST(PeekPlate_OnlyTheHoveredPlateMakesRoomForTheButtons);
+  MITK_TEST(PeekPlate_EveryPlateMakesRoomForTheButtons);
   MITK_TEST(PeekPlate_AnOffsetTheLineCannotHoldIsLeftToTheRibbon);
   MITK_TEST(PartnerFrames_TimeTakesTheOverlayColourInEveryStyle);
   MITK_TEST(PlateInput_TheCloseButtonAsksToHideTheEditor);
@@ -651,9 +653,6 @@ public:
   void PlateInput_TheMenuButtonSitsLeftOfTheCloseButton()
   {
     this->ShowArranging();
-    CPPUNIT_ASSERT(!this->Overlay(1)->PlateMenuButtonRect().isValid());
-    this->SendToRenderWindow(1, QEvent::MouseMove, this->Overlay(1)->SyncPeekPlateRect().center());
-
     const QRect plate = this->Overlay(1)->SyncPeekPlateRect();
     const QRect close = this->Overlay(1)->PlateCloseButtonRect();
     const QRect menu = this->Overlay(1)->PlateMenuButtonRect();
@@ -762,7 +761,7 @@ public:
     framed.sort();
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Pointing at Time frames every window", Ids({ 0, 1, 2, 3 }),
                                  framed.join(QLatin1Char(',')).toStdString());
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("in the reserved group's colour on the dark furniture", std::string("#f1f1f1"),
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("in the reserved group's color on the dark furniture", std::string("#c7c7c7"),
                                  this->Arrange()->GetHighlightHue().name().toStdString());
     emit matrix->entered(matrix->model()->index(0, timeColumn));
     CPPUNIT_ASSERT_EQUAL(std::string("0:Time"), this->NamingPlates());
@@ -783,31 +782,31 @@ public:
       .line.width();
   }
 
-  void PeekPlate_OnlyTheHoveredPlateMakesRoomForTheButtons()
+  void PeekPlate_EveryPlateMakesRoomForTheButtons()
   {
     this->ShowArranging();
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("A plate without buttons gives its line the grid's width",
-                                 this->FullPlateLineWidth(1), this->Overlay(1)->SyncPeekLineRect().width());
+    for (int index = 0; index < 4; ++index)
+    {
+      const QRect line = this->Overlay(index)->SyncPeekLineRect();
+      const QRect close = this->Overlay(index)->PlateCloseButtonRect();
+      const QRect menu = this->Overlay(index)->PlateMenuButtonRect();
+      CPPUNIT_ASSERT_MESSAGE("Every plate shows the buttons, the pointer on it or not",
+                             close.isValid() && menu.isValid());
+      CPPUNIT_ASSERT_MESSAGE("and keeps its line clear of them",
+                             line.isValid() && !line.intersects(close) && !line.intersects(menu));
+    }
 
+    const int restingWidth = this->Overlay(1)->SyncPeekLineRect().width();
+    CPPUNIT_ASSERT(restingWidth < this->FullPlateLineWidth(1));
     this->SendToRenderWindow(1, QEvent::MouseMove, this->Overlay(1)->SyncPeekPlateRect().center());
-    const QRect line = this->Overlay(1)->SyncPeekLineRect();
-    const QRect close = this->Overlay(1)->PlateCloseButtonRect();
-    const QRect menu = this->Overlay(1)->PlateMenuButtonRect();
-    CPPUNIT_ASSERT(close.isValid() && menu.isValid());
-    CPPUNIT_ASSERT_MESSAGE("The plate under the pointer keeps its line clear of the buttons",
-                           line.isValid() && !line.intersects(close) && !line.intersects(menu));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("while the other plates keep the grid's width",
-                                 this->FullPlateLineWidth(0), this->Overlay(0)->SyncPeekLineRect().width());
-
-    this->SendToRenderWindow(1, QEvent::MouseMove, this->Cell(1)->GetRenderWindow()->geometry().topLeft() + QPoint(5, 5));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Off the plate its line takes the grid's width again",
-                                 this->FullPlateLineWidth(1), this->Overlay(1)->SyncPeekLineRect().width());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Pointing at the plate leaves its line as it was",
+                                 restingWidth, this->Overlay(1)->SyncPeekLineRect().width());
   }
 
   void PeekPlate_AnOffsetTheLineCannotHoldIsLeftToTheRibbon()
   {
-    // At the smallest glyph box the line of the plate under the pointer, which
-    // makes room for the arrange buttons, is narrower than a pan offset. The
+    // At the smallest glyph box a plate's line, which makes room for the
+    // arrange buttons, is narrower than a pan offset. The
     // pointed-at glyph's ribbon shows the offset then; the line must not run
     // it over the buttons.
     this->ShowArranging();
@@ -838,15 +837,13 @@ public:
   void PartnerFrames_TimeTakesTheOverlayColourInEveryStyle()
   {
     // The partner frames lie over the windows' borders and render areas, which
-    // are dark in every style, so Time keeps the light gray the strips and the
-    // plates give it while the style's text colour is black.
+    // are dark in every style, so Time keeps the gray the strips and the plates
+    // give it while the style's icon color is black.
     this->ShowArranging();
-    auto palette = m_Editor->palette();
-    palette.setColor(QPalette::WindowText, QColor(Qt::black));
-    m_Editor->setPalette(palette);
+    const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QStringLiteral("#000000")));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The style's own colour for the reserved group must differ for the test to mean anything",
                                  std::string("#000000"), m_Editor->GetSyncGroupColor(QmitkMxNGlobalGroupId).name().toStdString());
-    const std::string overlayColour("#f1f1f1");
+    const std::string overlayColour("#c7c7c7");
     const auto hue = [this]() { return this->Arrange()->GetHighlightHue().name().toStdString(); };
 
     this->SendToRenderWindow(0, QEvent::MouseMove, this->PlateGlyphCenter(0, QmitkMxNSyncAxis::Time));
@@ -888,9 +885,8 @@ public:
     QObject::connect(m_Editor.get(), &QmitkMxNMultiWidget::LayoutEditorRequested,
                      [&requests](QmitkMxNMultiWidget::LayoutEditorRequest request) { requests.push_back(request); });
 
-    CPPUNIT_ASSERT_MESSAGE("The button shows only on the plate under the pointer",
-                           !this->Overlay(1)->PlateCloseButtonRect().isValid());
-    this->SendToRenderWindow(1, QEvent::MouseMove, this->Overlay(1)->SyncPeekPlateRect().center());
+    // No move first: the button takes its click whether the plate was hovered
+    // or not.
     const QRect button = this->Overlay(1)->PlateCloseButtonRect();
     CPPUNIT_ASSERT(button.isValid());
 

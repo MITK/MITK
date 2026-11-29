@@ -150,18 +150,7 @@ void QmitkImageStatisticsView::CreateQtPartControl(QWidget *parent)
 
   CreateConnections();
 
-  this->m_TimePointChangeListener.RenderWindowPartActivated(this->GetRenderWindowPart());
   connect(&m_TimePointChangeListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, & QmitkImageStatisticsView::OnSelectedTimePointChanged);
-}
-
-void QmitkImageStatisticsView::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_TimePointChangeListener.RenderWindowPartActivated(renderWindowPart);
-}
-
-void QmitkImageStatisticsView::RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_TimePointChangeListener.RenderWindowPartDeactivated(renderWindowPart);
 }
 
 void QmitkImageStatisticsView::CreateConnections()

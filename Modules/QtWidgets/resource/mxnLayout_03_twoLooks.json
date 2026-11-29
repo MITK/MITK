@@ -10,9 +10,6 @@
       "select_all": true,
       "name": "Look B"
     },
-    "nav": {
-      "name": "Crosshair"
-    },
     "ax": {
       "name": "Axial column"
     },
@@ -39,10 +36,11 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "ax",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "ax",
               "pan": "ax",
+              "orientation": "ax",
               "windowing": "main",
               "lut": "main"
             }
@@ -55,10 +53,11 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "sag",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "sag",
               "pan": "sag",
+              "orientation": "sag",
               "windowing": "main",
               "lut": "main"
             }
@@ -71,10 +70,11 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "cor",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "cor",
               "pan": "cor",
+              "orientation": "cor",
               "windowing": "main",
               "lut": "main"
             }
@@ -93,10 +93,11 @@
             "links": {
               "selection": "lookB",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "ax",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "ax",
               "pan": "ax",
+              "orientation": "ax",
               "windowing": "lookB",
               "lut": "lookB"
             }
@@ -109,10 +110,11 @@
             "links": {
               "selection": "lookB",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "sag",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "sag",
               "pan": "sag",
+              "orientation": "sag",
               "windowing": "lookB",
               "lut": "lookB"
             }
@@ -125,10 +127,11 @@
             "links": {
               "selection": "lookB",
               "time": "global",
-              "crosshair": "nav",
-              "slice": "cor",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "cor",
               "pan": "cor",
+              "orientation": "cor",
               "windowing": "lookB",
               "lut": "lookB"
             }

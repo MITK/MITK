@@ -101,6 +101,18 @@ mitkAddCustomModuleTest(QmitkMxNNavigatorTest QmitkMxNNavigatorTest
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkMxNGroupStateTest QmitkMxNGroupStateTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(QmitkMxNFirstInitializationTest QmitkMxNFirstInitializationTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(mitkMxNSliceAxisTest mitkMxNSliceAxisTest
+  -platform minimal
+)
+
 mitkAddCustomModuleTest(QmitkMxNPresetsTest QmitkMxNPresetsTest
   -platform minimal
 )
@@ -126,6 +138,10 @@ mitkAddCustomModuleTest(QmitkRenderWindowDataStorageTreeModelTest QmitkRenderWin
 )
 
 mitkAddCustomModuleTest(QmitkRenderWindowProximityTest QmitkRenderWindowProximityTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(QmitkStdMultiWidgetTest QmitkStdMultiWidgetTest
   -platform minimal
 )
 

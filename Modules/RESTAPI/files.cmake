@@ -32,6 +32,7 @@ set(CPP_FILES
   mitkSwaggerController.cpp
   mitkRenderingController.cpp
   mitkRenderWindowBridge.cpp
+  mitkGlobalPositionBinding.cpp
 )
 
 set(RESOURCE_FILES

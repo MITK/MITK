@@ -28,7 +28,9 @@ found in the LICENSE file.
 #include <chrono>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
+#include <vector>
 
 class vtkRenderWindow;
 class vtkObject;
@@ -40,6 +42,22 @@ namespace mitk
   class TimeNavigationController;
   class BaseRenderer;
   class DataStorage;
+  class GlobalPosition;
+
+  /** \brief A window whose view geometry changed, as reported by ViewGeometryChangedEvent. */
+  struct ViewGeometryChange
+  {
+    /** \brief What gave the window its new geometry. */
+    enum class Kind
+    {
+      Kept,   /**< an initialization without fit, or without a valid geometry: the positions are kept */
+      Fitted, /**< an initialization that centered the slices and fitted the camera */
+      Turned  /**< a rotation of the window's plane by the user: the slice it shows now is chosen */
+    };
+
+    const vtkRenderWindow* renderWindow;
+    Kind kind;
+  };
 
   /**
    * \brief Manager for coordinating the rendering process.
@@ -354,6 +372,9 @@ namespace mitk
     /**
     * @brief Initialize the specified render window to the given geometry.
     *
+    * While the global position was never set, an initialization with a geometry also sets it
+    * (see GetGlobalPosition()); otherwise it leaves the global position as it is.
+    *
     * Throws an exception if bounding box has 0 extent due to exceeding double precision range.
     *
     * @param renderWindow          The specific render window to update
@@ -370,6 +391,9 @@ namespace mitk
 
     /**
     * @brief Initialize the specified render window to the given geometry.
+    *
+    * While the global position was never set, an initialization with a geometry also sets it
+    * (see GetGlobalPosition()); otherwise it leaves the global position as it is.
     *
     * Throws an exception if bounding box has 0 extent due to exceeding double precision range.
     *
@@ -400,6 +424,31 @@ namespace mitk
     /** Gets the (global) TimeNavigationController responsible for
      * time-slicing. */
     TimeNavigationController* GetTimeNavigationController();
+
+    /**
+     * \brief The application's global position (cut point and cursor).
+     *
+     * Initializations of all 2D windows set its cut point (see InitializeViews()): a fit moves it
+     * to the point the centered windows show, a re-initialization without fit moves only the
+     * coordinates the new geometry no longer contains to the geometry's middle
+     * (SliceNavigationHelper::MoveOutsideCoordinatesToMiddle). The cursor is kept. A position
+     * never set (GlobalPosition::IsSet()) starts as a fit of the initialized geometry would set
+     * it, with the cursor on the cut point, also on the initialization of a single window or of
+     * the 3D windows. The position is set once, when the outermost view geometry change ends,
+     * just before ViewGeometryChangedEvent is sent.
+     */
+    GlobalPosition* GetGlobalPosition();
+    const GlobalPosition* GetGlobalPosition() const;
+
+    /**
+     * \brief True inside a view geometry change: InitializeView(s), including the stepper and camera
+     *        writes after the slice controllers' update, and a rotation of slice planes
+     *        (see ViewGeometryChangeScope).
+     *
+     * Slice changes in this span are not gestures. Observers that tell a user's slice change from a
+     * geometry change ignore them and act on ViewGeometryChangedEvent instead.
+     */
+    bool IsChangingViewGeometry() const;
 
     /** \brief Destructor. Unregisters all render windows and removes callbacks. */
     ~RenderingManager() override;
@@ -625,6 +674,8 @@ namespace mitk
 
     itk::SmartPointer<TimeNavigationController> m_TimeNavigationController;
 
+    itk::SmartPointer<GlobalPosition> m_GlobalPosition;
+
     static RenderingManager::Pointer s_Instance;
     static RenderingManagerFactory *s_RenderingManagerFactory;
 
@@ -635,6 +686,32 @@ namespace mitk
     bool m_ConstrainedPanningZooming;
 
   private:
+    friend class ViewGeometryChangeScope;
+
+    void BeginViewGeometryChange();
+
+    /** Closes one level; when the outermost closes, sets the pending global cut point and sends
+     * ViewGeometryChangedEvent, unless 'notify' is false (the change ends by an exception). */
+    void EndViewGeometryChange(bool notify);
+
+    /** Records a window of the open view geometry change. A window recorded twice counts as fitted if
+     * either change fitted it, else as kept if either initialized it: an initialization resets a
+     * turned plane. */
+    void AddViewGeometryChange(const vtkRenderWindow* renderWindow, ViewGeometryChange::Kind kind);
+
+    /** Records the global cut point after an initialization of all 2D windows, or of any window
+     * while nobody chose the position yet, to be set when the outermost view geometry change ends.
+     * 'fittedTwoDWindows' are the 2D windows the initialization centered; they are empty without a
+     * fit. */
+    void UpdatePendingGlobalCutPoint(bool fitted, const std::vector<BaseRenderer*>& fittedTwoDWindows);
+
+    /** Whether the global position was set, or an initialization of the current view geometry
+     * change will set it. */
+    bool IsGlobalPositionChosen() const;
+
+    unsigned int m_ViewGeometryChangeDepth;
+    std::vector<ViewGeometryChange> m_ViewGeometryChanges;
+    std::optional<Point3D> m_PendingGlobalCutPoint;
 
     /**
     * @brief Initialize the specified renderer to the given geometry.
@@ -706,6 +783,76 @@ namespace mitk
 #endif
 
   itkEventMacroDeclaration(FocusChangedEvent, itk::AnyEvent);
+
+  /**
+   * \brief Sent when the outermost view geometry change ends (see ViewGeometryChangeScope).
+   *
+   * Names every window whose view geometry changed in that span, once, and what changed it (see
+   * ViewGeometryChange::Kind). A global re-initialization with nested re-initializations (for
+   * example by observers of RenderingManagerViewsInitializedEvent, which is still sent at the end of
+   * each initialization, inside the span) therefore ends in one event.
+   *
+   * Initializations without a geometry or with an invalid bounding box name their windows as kept:
+   * they still reset the view direction and the slice stepper. Windows whose plane the rotation drag
+   * turned are named as turned: each shows the slice through the point it was turned around.
+   *
+   * When an initialization of all 2D windows set the global position, it is already set when this
+   * event is sent.
+   */
+  class MITKCORE_EXPORT ViewGeometryChangedEvent : public RenderingManagerEvent
+  {
+  public:
+    using Self = ViewGeometryChangedEvent;
+    using Superclass = RenderingManagerEvent;
+    using Change = ViewGeometryChange;
+
+    ViewGeometryChangedEvent() = default;
+    explicit ViewGeometryChangedEvent(std::vector<Change> changes);
+    ViewGeometryChangedEvent(const Self& other);
+    ~ViewGeometryChangedEvent() override = default;
+
+    /** \brief Every window whose view geometry changed in the span, once, in the order of the first
+     *         change. */
+    const std::vector<Change>& GetChanges() const;
+
+    const char* GetEventName() const override;
+    bool CheckEvent(const itk::EventObject* e) const override;
+    itk::EventObject* MakeObject() const override;
+
+  private:
+    std::vector<Change> m_Changes;
+  };
+
+  /**
+   * \brief Marks a view geometry change: while one is open,
+   *        RenderingManager::IsChangingViewGeometry() is true.
+   *
+   * RenderingManager opens one around InitializeView(s); DisplayActionEventBroadcast opens one
+   * around the rotation of slice planes. Scopes nest; when the outermost closes,
+   * ViewGeometryChangedEvent names the windows recorded by all of them.
+   *
+   * A scope closed by an exception closes without notifying. When the outermost scope closes
+   * normally, the observers run in its destructor; an exception they throw leaves the destructor
+   * to the caller, as it would leave InitializeView(s).
+   */
+  class MITKCORE_EXPORT ViewGeometryChangeScope
+  {
+  public:
+    /** \brief Opens a scope on RenderingManager::GetInstance(). */
+    ViewGeometryChangeScope();
+    explicit ViewGeometryChangeScope(RenderingManager& renderingManager);
+    ~ViewGeometryChangeScope() noexcept(false);
+
+    ViewGeometryChangeScope(const ViewGeometryChangeScope&) = delete;
+    ViewGeometryChangeScope& operator=(const ViewGeometryChangeScope&) = delete;
+
+    /** \brief Records a window whose geometry this change set, and what set it. */
+    void AddWindow(const vtkRenderWindow* renderWindow, ViewGeometryChange::Kind kind);
+
+  private:
+    itk::SmartPointer<RenderingManager> m_RenderingManager;
+    int m_UncaughtExceptions;
+  };
 
   /**
     * Generic RenderingManager implementation for "non-rendering-platform",

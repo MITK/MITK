@@ -352,7 +352,6 @@ void QmitkPixelValueView::CreateQtPartControl(QWidget* parent)
     CopyCoordsToClipboard(m_Ui->worldXLineEdit, m_Ui->worldYLineEdit, m_Ui->worldZLineEdit);
   });
 
-  this->m_SliceNavigationListener.RenderWindowPartActivated(this->GetRenderWindowPart());
   connect(&m_SliceNavigationListener, &QmitkSliceNavigationListener::SelectedPositionChanged, this, &QmitkPixelValueView::OnSelectedPositionChanged);
   connect(&m_SliceNavigationListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, &QmitkPixelValueView::OnSelectedTimePointChanged);
 
@@ -362,21 +361,6 @@ void QmitkPixelValueView::CreateQtPartControl(QWidget* parent)
   });
 
   this->Update();
-}
-
-void QmitkPixelValueView::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceNavigationListener.RenderWindowPartActivated(renderWindowPart);
-}
-
-void QmitkPixelValueView::RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceNavigationListener.RenderWindowPartDeactivated(renderWindowPart);
-}
-
-void QmitkPixelValueView::RenderWindowPartInputChanged(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceNavigationListener.RenderWindowPartInputChanged(renderWindowPart);
 }
 
 void QmitkPixelValueView::OnSelectedPositionChanged(const mitk::Point3D&)

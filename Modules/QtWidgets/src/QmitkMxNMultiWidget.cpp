@@ -15,9 +15,12 @@ found in the LICENSE file.
 // mitk core
 #include <mitkBaseRenderer.h>
 #include <mitkCameraController.h>
+#include <mitkCrosshairDisplay.h>
 #include <mitkDisplayActionEventFunctions.h>
 #include <mitkDisplayActionEventHandlerSynchronized.h>
 #include <mitkDisplayActionEvents.h>
+#include <mitkExceptionMacro.h>
+#include <mitkGlobalPosition.h>
 #include <mitkImageVtkMapper2D.h>
 #include <mitkLevelWindow.h>
 #include <mitkLevelWindowProperty.h>
@@ -26,6 +29,7 @@ found in the LICENSE file.
 #include <mitkNodePredicateProperty.h>
 #include <mitkProperties.h>
 #include <mitkSliceNavigationHelper.h>
+#include <mitkSlicedGeometry3D.h>
 #include <mitkTransferFunctionProperty.h>
 #include <mitkVtkPropRenderer.h>
 
@@ -46,6 +50,7 @@ found in the LICENSE file.
 #include <QmitkMxN3DCamera.h>
 #include <QmitkMxNArrangeMode.h>
 #include <QmitkMxNCellOverlay.h>
+#include <QmitkIconTheme.h>
 #include <QmitkRenderWindowProximity.h>
 #include <QmitkMxNSyncBarcodeWidget.h>
 #include <QmitkRenderWindowUtilityWidget.h>
@@ -251,33 +256,27 @@ namespace
   // definition is closed).
   const std::set<std::string> V3_WINDOW_KEYS{ "type", "id", "name", "size", "view_direction", "render_mode", "links" };
 
-  // Group name each Synchronize(true) macro link uses. An ordinary group in
-  // every respect (shared namespace, serialized like any other); the constant
-  // only pins the label the macro rewrites.
-  const std::string SYNCHRONIZE_MACRO_GROUP = "sync";
-
   // Default group hues, handed out by first-registration order (wrapping).
   // Colorblind-aware and desaturated enough to stay legible on the dark
   // Workbench style; the only saturated colors the viewport furniture uses.
   constexpr std::array<const char*, 8> GROUP_HUE_PALETTE{
-    "#E1707A",  // rose
     "#6FA8DC",  // sky
     "#93C47D",  // moss
-    "#F0B26B",  // amber
     "#B08FD9",  // violet
     "#76C7C0",  // teal
     "#C9C97A",  // olive
-    "#D08FB8"   // orchid
+    "#D08FB8",  // orchid
+    "#F0B26B",  // amber
+    "#E1707A"   // rose
   };
 
-  // The Dark style's text colour: the reserved group's colour on furniture
+  // The Dark style's icon color: the reserved group's color on furniture
   // that is dark in every style. On furniture that follows the style it takes
-  // that style's text colour instead (see GetSyncGroupColor).
-  constexpr const char* GLOBAL_GROUP_OVERLAY_COLOR = "#f1f1f1";
+  // that style's icon color instead (see GetSyncGroupColor).
+  constexpr const char* GLOBAL_GROUP_OVERLAY_COLOR = "#c7c7c7";
 
-  // The Light style's text colour where the platform gives black: its style
-  // sheet leaves the text colour to the platform.
-  constexpr const char* LIGHT_STYLE_TEXT_COLOR = "#000000";
+  // The Light style's icon color.
+  constexpr const char* LIGHT_STYLE_ICON_COLOR = "#000000";
 
   constexpr const char* GLOBAL_GROUP_DISPLAY_NAME = "Global";
 
@@ -299,30 +298,61 @@ namespace
     return std::hypot(lab[0] - other[0], lab[1] - other[1], lab[2] - other[2]) < ReservedBandDistance;
   }
 
-  // The band around the Dark style's text colour and the Light style's. It
+  // The band around the Dark style's icon color and the Light style's. It
   // does not follow the current style, so that a layout loads the same in
   // either.
   bool IsInReservedColorBand(const QColor& color)
   {
     return IsTooCloseTo(color, QColor(GLOBAL_GROUP_OVERLAY_COLOR))
-      || IsTooCloseTo(color, QColor(LIGHT_STYLE_TEXT_COLOR));
+      || IsTooCloseTo(color, QColor(LIGHT_STYLE_ICON_COLOR));
   }
 
-  [[noreturn]] void ThrowReservedLinkTarget(const std::string& windowId, const std::string& key)
+  [[noreturn]] void ThrowReservedLinkTarget(const std::string& windowId, QmitkMxNSyncAxis axis)
   {
     std::string acceptingKeys;
-    for (const auto acceptingKey : QmitkMxNLinkKeysAcceptingGlobal)
+    for (const auto acceptingAxis : QmitkMxNAllSyncAxes)
     {
-      acceptingKeys += (acceptingKeys.empty() ? "'links." : ", 'links.") + std::string(acceptingKey) + "'";
+      if (QmitkMxNSyncAxisAcceptsGlobal(acceptingAxis))
+      {
+        acceptingKeys += (acceptingKeys.empty() ? "'links." : ", 'links.")
+                         + std::string(QmitkMxNSyncAxisToLinkKey(acceptingAxis)) + "'";
+      }
     }
-    mitkThrow() << "Layout window '" << windowId << "': 'links." << key << "' targets the reserved group '"
-                << QmitkMxNGlobalGroupId << "'. '" << QmitkMxNGlobalGroupId
+    mitkThrow() << "Layout window '" << windowId << "': 'links." << QmitkMxNSyncAxisToLinkKey(axis)
+                << "' targets the reserved group '" << QmitkMxNGlobalGroupId << "'. '" << QmitkMxNGlobalGroupId
                 << "' is accepted only on: " << acceptingKeys << ".";
+  }
+
+  /**
+   * The link target to store for 'group' on 'axis': the reserved group's canonical id for any
+   * spelling of it, 'group' unchanged otherwise. Empty when 'group' names the reserved group and
+   * 'axis' does not accept it; the caller throws with its own context. Every path that stores a
+   * link (the loader, SetSyncLink, SetCellSelectionGroup) goes through it, so the reserved group is
+   * stored under one spelling that the exact comparisons with QmitkMxNGlobalGroupId find.
+   */
+  std::optional<std::string> ResolveLinkTarget(QmitkMxNSyncAxis axis, const std::string& group)
+  {
+    if (!QmitkMxNMultiWidget::NamesReservedGroup(group))
+    {
+      return group;
+    }
+    if (!QmitkMxNSyncAxisAcceptsGlobal(axis))
+    {
+      return std::nullopt;
+    }
+    return std::string(QmitkMxNGlobalGroupId);
   }
 
   std::size_t DimensionIndex(QmitkMxNSyncDimension dimension)
   {
     return static_cast<std::size_t>(dimension);
+  }
+
+  /** The dimensions whose groups hold a value every member shows: slice, crosshair, zoom and pan. */
+  bool HoldsNavigationValue(QmitkMxNSyncDimension dimension)
+  {
+    return QmitkMxNSyncDimension::Slice == dimension || QmitkMxNSyncDimension::Crosshair == dimension
+           || QmitkMxNSyncDimension::Zoom == dimension || QmitkMxNSyncDimension::Pan == dimension;
   }
 
   // One parsed `links.<dim>` entry of a window node (v3 object or string form).
@@ -640,7 +670,8 @@ namespace
         mitkThrow() << "Layout window '" << id << "' is missing the 'links' object.";
       }
       const auto& links = node["links"];
-      if (!links.contains("selection"))
+      const std::string selectionKey = QmitkMxNSyncAxisToLinkKey(QmitkMxNSyncAxis::Selection);
+      if (!links.contains(selectionKey))
       {
         mitkThrow() << "Layout window '" << id
                     << "' is missing the required 'links.selection' string.";
@@ -649,20 +680,22 @@ namespace
       std::string selectionGroup;
       if (isV3)
       {
-        selectionGroup = ParseV3LinkValue(id, "selection", std::nullopt, links["selection"]).first;
-        if (QmitkMxNMultiWidget::NamesReservedGroup(selectionGroup) && !QmitkMxNLinkKeyAcceptsGlobal("selection"))
+        const auto resolved = ResolveLinkTarget(
+          QmitkMxNSyncAxis::Selection, ParseV3LinkValue(id, selectionKey, std::nullopt, links[selectionKey]).first);
+        if (!resolved.has_value())
         {
-          ThrowReservedLinkTarget(id, "selection");
+          ThrowReservedLinkTarget(id, QmitkMxNSyncAxis::Selection);
         }
+        selectionGroup = *resolved;
       }
       else
       {
-        if (!links["selection"].is_string())
+        if (!links[selectionKey].is_string())
         {
           mitkThrow() << "Layout window '" << id
                       << "' is missing the required 'links.selection' string.";
         }
-        selectionGroup = links["selection"].get<std::string>();
+        selectionGroup = links[selectionKey].get<std::string>();
         ValidateGroupNamePattern(id, selectionGroup);
         // Loading it as an ordinary group now would change the file's meaning
         // once 'global' follows the application's selection.
@@ -680,7 +713,8 @@ namespace
       bool hasTimeLink = false;
       for (auto it = links.begin(); it != links.end(); ++it)
       {
-        if (it.key() == "selection")
+        const auto axis = QmitkMxNSyncAxisFromLinkKey(it.key());
+        if (QmitkMxNSyncAxis::Selection == axis)
         {
           continue;
         }
@@ -690,10 +724,10 @@ namespace
         }
         // Every window follows the application's time, so 'global' is the only
         // time target, and nothing is stored for it.
-        if (it.key() == "time")
+        if (QmitkMxNSyncAxis::Time == axis)
         {
           const auto group = ParseV3LinkValue(id, it.key(), std::nullopt, it.value()).first;
-          if (group != QmitkMxNGlobalGroupId)
+          if (ResolveLinkTarget(*axis, group) != QmitkMxNGlobalGroupId)
           {
             mitkThrow() << "Layout window '" << id << "': 'links.time' targets group '" << group
                         << "', but time supports only the reserved group '" << QmitkMxNGlobalGroupId << "'.";
@@ -701,17 +735,19 @@ namespace
           hasTimeLink = true;
           continue;
         }
-        const auto dimension = QmitkMxNSyncDimensionFromLinkKey(it.key());
+        const auto dimension = axis.has_value() ? QmitkMxNSyncAxisDimension(*axis) : std::nullopt;
         if (!dimension.has_value())
         {
           mitkThrow() << "Layout window '" << id << "' has unknown link key 'links."
                       << it.key() << "'.";
         }
-        auto [group, offset] = ParseV3LinkValue(id, it.key(), dimension, it.value());
-        if (QmitkMxNMultiWidget::NamesReservedGroup(group) && !QmitkMxNLinkKeyAcceptsGlobal(it.key()))
+        auto [parsedGroup, offset] = ParseV3LinkValue(id, it.key(), dimension, it.value());
+        const auto resolved = ResolveLinkTarget(*axis, parsedGroup);
+        if (!resolved.has_value())
         {
-          ThrowReservedLinkTarget(id, it.key());
+          ThrowReservedLinkTarget(id, *axis);
         }
+        auto group = *resolved;
         result.navGroups.insert(group);
         if (QmitkMxNSyncDimension::Orientation == *dimension)
         {
@@ -844,128 +880,73 @@ namespace
   }
 
   /**
-   * The synchronized display actions, plus what follows from a gesture that
-   * Core's synchronized actions leave out:
-   *   - the pan and zoom gestures of 2D cells reach 3D cells. The relay takes
-   *     the change the gesture actually made to the sender's camera, which
-   *     Core's action may have clamped (ConstrainZoomingAndPanning);
-   *   - the slice groups of the cells a crosshair gesture moved converge,
-   *     because Core's crosshair relay moves slices without the scroll event
-   *     that slice links relay;
-   *   - after a zoom gesture, the 2D members of the sender's zoom group are
-   *     set to the sender's zoom and their offsets. Core zooms every member
-   *     by the gesture's factor, which a member at its zoom-out limit does
-   *     not follow; the group's ratios would be lost from then on.
-   * Both compare a state recorded by an observer connected before Core's
-   * action with the state an observer connected after it sees. Observers of
-   * the broadcast run in the order they were connected.
+   * The display actions of the MxN editor.
+   *
+   * Scroll, click, move and zoom are the editor's own (it changes its groups'
+   * cut points, cursors, camera positions and half-heights, see
+   * QmitkMxNMultiWidget::OnScrollGesture, OnClickGesture, OnMoveGesture and
+   * OnZoomGesture): only the editor sees a group's members, so only it can
+   * step a group's value while any member can show it, and stop the step at
+   * what its members can show together. No camera is moved before the editor
+   * sees the gesture, so no member's limit enters a group's value.
+   * Level-window is Core's synchronized action with the editor's membership
+   * predicates.
    */
-  class MxNSynchronizedEventHandler : public mitk::DisplayActionEventHandlerSynchronized
+  class MxNSynchronizedEventHandler : public mitk::DisplayActionEventHandler
   {
   public:
-    using Relay =
-      std::function<void(const mitk::BaseRenderer* sender, const mitk::Vector2D& panVector, double zoomFactor)>;
-    using SliceSnapshot = std::map<QString, unsigned int>;
-    using SnapshotSlices = std::function<SliceSnapshot(const mitk::BaseRenderer* sender)>;
-    using ConvergeMovedSlices = std::function<void(const mitk::BaseRenderer* sender, const SliceSnapshot& before)>;
-    using ConvergeZoom = std::function<void(const mitk::BaseRenderer* sender)>;
+    using Gesture = std::function<void(const itk::EventObject& event)>;
 
-    MxNSynchronizedEventHandler(const Predicates& predicates, Relay relay, SnapshotSlices snapshotSlices,
-                                ConvergeMovedSlices convergeMovedSlices, ConvergeZoom convergeZoom)
-      : DisplayActionEventHandlerSynchronized(predicates)
-      , m_Relay(std::move(relay))
-      , m_SnapshotSlices(std::move(snapshotSlices))
-      , m_ConvergeMovedSlices(std::move(convergeMovedSlices))
-      , m_ConvergeZoom(std::move(convergeZoom))
+    MxNSynchronizedEventHandler(const mitk::DisplayActionEventHandlerSynchronized::Predicates& predicates,
+                                Gesture move, Gesture zoom, Gesture scroll, Gesture click)
+      : m_Predicates(predicates)
+      , m_Move(std::move(move))
+      , m_Zoom(std::move(zoom))
+      , m_Scroll(std::move(scroll))
+      , m_Click(std::move(click))
     {
     }
 
   protected:
-    void InitActionsImpl(const std::string& prefixFilter) override
+    void InitActionsImpl([[maybe_unused]] const std::string& prefixFilter) override
     {
-      const auto record = [this](const itk::EventObject& event) { this->RecordSender(event); };
-      const auto relay = [this](const itk::EventObject& event) { this->RelaySender(event); };
-      const auto recordSlices = [this](const itk::EventObject& event) { this->RecordSlices(event); };
-      const auto convergeSlices = [this](const itk::EventObject& event) { this->ConvergeSlices(event); };
-      this->ConnectDisplayActionEvent(mitk::DisplayMoveEvent(nullptr, mitk::Vector2D()), record);
-      this->ConnectDisplayActionEvent(mitk::DisplayZoomEvent(nullptr, 0.0, mitk::Point2D()), record);
-      this->ConnectDisplayActionEvent(mitk::DisplaySetCrosshairEvent(nullptr, mitk::Point3D()), recordSlices);
-      DisplayActionEventHandlerSynchronized::InitActionsImpl(prefixFilter);
-      this->ConnectDisplayActionEvent(mitk::DisplayMoveEvent(nullptr, mitk::Vector2D()), relay);
-      this->ConnectDisplayActionEvent(mitk::DisplayZoomEvent(nullptr, 0.0, mitk::Point2D()), relay);
-      this->ConnectDisplayActionEvent(mitk::DisplaySetCrosshairEvent(nullptr, mitk::Point3D()), convergeSlices);
+      using namespace mitk::DisplayActionEventFunctions;
+      this->ConnectDisplayActionEvent(mitk::DisplayMoveEvent(nullptr, mitk::Vector2D()), Guarded("move", m_Move));
+      this->ConnectDisplayActionEvent(mitk::DisplayZoomEvent(nullptr, 0.0, mitk::Point2D()), Guarded("zoom", m_Zoom));
+      this->ConnectDisplayActionEvent(mitk::DisplaySetLevelWindowEvent(nullptr, mitk::ScalarType(), mitk::ScalarType()),
+                                      SetLevelWindowSynchronizedAction(m_Predicates.levelWindowScope,
+                                                                       m_Predicates.levelWindow));
+      this->ConnectDisplayActionEvent(mitk::DisplayScrollEvent(nullptr, 0, true), Guarded("scroll", m_Scroll));
+      this->ConnectDisplayActionEvent(mitk::DisplaySetCrosshairEvent(nullptr, mitk::Point3D()), Guarded("click", m_Click));
     }
 
   private:
-    void RecordSlices(const itk::EventObject& event)
+    /** The gesture runs inside the interaction broadcast, which must not see a throw: one that
+     *  escapes ends the broadcast, and the observers after this one never get the event. */
+    static Gesture Guarded(const char* name, const Gesture& gesture)
     {
-      const auto* displayEvent = dynamic_cast<const mitk::DisplayActionEvent*>(&event);
-      auto* sender = nullptr != displayEvent ? displayEvent->GetSender() : nullptr;
-      m_SlicesBefore = nullptr != sender ? m_SnapshotSlices(sender) : SliceSnapshot();
-    }
-
-    void ConvergeSlices(const itk::EventObject& event)
-    {
-      const auto* displayEvent = dynamic_cast<const mitk::DisplayActionEvent*>(&event);
-      auto* sender = nullptr != displayEvent ? displayEvent->GetSender() : nullptr;
-      const auto before = std::exchange(m_SlicesBefore, SliceSnapshot());
-      if (nullptr != sender && !before.empty())
+      return [name, gesture](const itk::EventObject& event)
       {
-        m_ConvergeMovedSlices(sender, before);
-      }
-    }
-
-    void RecordSender(const itk::EventObject& event)
-    {
-      const auto* displayEvent = dynamic_cast<const mitk::DisplayActionEvent*>(&event);
-      auto* sender = nullptr != displayEvent ? displayEvent->GetSender() : nullptr;
-      if (nullptr == sender || mitk::BaseRenderer::Standard2D != sender->GetMapperID())
-      {
-        m_Sender = nullptr;
-        return;
-      }
-      m_Sender = sender;
-      m_PositionBefore = sender->GetCameraController()->GetCameraPositionOnPlane();
-      m_ScaleBefore = sender->GetVtkRenderer()->GetActiveCamera()->GetParallelScale();
-    }
-
-    void RelaySender(const itk::EventObject& event)
-    {
-      const auto* displayEvent = dynamic_cast<const mitk::DisplayActionEvent*>(&event);
-      auto* sender = nullptr != displayEvent ? displayEvent->GetSender() : nullptr;
-      if (nullptr == sender || sender != m_Sender)
-      {
-        return;
-      }
-      m_Sender = nullptr;
-
-      mitk::Vector2D panVector(0.0);
-      double zoomFactor = 1.0;
-      if (nullptr != dynamic_cast<const mitk::DisplayMoveEvent*>(&event))
-      {
-        panVector = sender->GetCameraController()->GetCameraPositionOnPlane() - m_PositionBefore;
-      }
-      else
-      {
-        m_ConvergeZoom(sender);
-        const double scaleAfter = sender->GetVtkRenderer()->GetActiveCamera()->GetParallelScale();
-        if (scaleAfter <= 0.0)
+        try
         {
-          return;
+          gesture(event);
         }
-        zoomFactor = m_ScaleBefore / scaleAfter;
-      }
-      m_Relay(sender, panVector, zoomFactor);
+        catch (const mitk::Exception& e)
+        {
+          const auto* displayEvent = dynamic_cast<const mitk::DisplayActionEvent*>(&event);
+          const auto* sender = nullptr != displayEvent ? displayEvent->GetSender() : nullptr;
+          MITK_WARN << "MxN: following the " << name << " gesture of '"
+                    << (nullptr != sender ? sender->GetName() : "an unknown window") << "' failed: "
+                    << e.GetDescription();
+        }
+      };
     }
 
-    Relay m_Relay;
-    SnapshotSlices m_SnapshotSlices;
-    ConvergeMovedSlices m_ConvergeMovedSlices;
-    ConvergeZoom m_ConvergeZoom;
-    const mitk::BaseRenderer* m_Sender = nullptr;
-    mitk::Point2D m_PositionBefore;
-    double m_ScaleBefore = 1.0;
-    SliceSnapshot m_SlicesBefore;
+    mitk::DisplayActionEventHandlerSynchronized::Predicates m_Predicates;
+    Gesture m_Move;
+    Gesture m_Zoom;
+    Gesture m_Scroll;
+    Gesture m_Click;
   };
 
 }  // namespace
@@ -1010,6 +991,43 @@ private:
   QmitkMxNMultiWidget* m_Editor;
   bool m_Outermost;
   std::map<QString, ViewDirection> m_Before;
+};
+
+// The editor's projections set steppers and so send slice events; inside this
+// scope they are not slice gestures. A change that arrives meanwhile from
+// elsewhere (the global position, a slice event) is taken up when the
+// outermost scope closes.
+class QmitkMxNMultiWidget::NavigationWrite
+{
+public:
+  explicit NavigationWrite(QmitkMxNMultiWidget* editor)
+    : m_Editor(editor)
+  {
+    ++m_Editor->m_NavigationWriteDepth;
+  }
+
+  ~NavigationWrite()
+  {
+    if (0 < --m_Editor->m_NavigationWriteDepth)
+    {
+      return;
+    }
+    // A destructor must not throw; what failed to follow stays as it was.
+    try
+    {
+      m_Editor->FinishNavigationWrite();
+    }
+    catch (const std::exception& e)
+    {
+      MITK_WARN << "MxN: following a change made during a navigation write failed: " << e.what();
+    }
+  }
+
+  NavigationWrite(const NavigationWrite&) = delete;
+  NavigationWrite& operator=(const NavigationWrite&) = delete;
+
+private:
+  QmitkMxNMultiWidget* m_Editor;
 };
 
 std::map<QString, QmitkMxNMultiWidget::ViewDirection> QmitkMxNMultiWidget::SnapshotViewDirections() const
@@ -1156,6 +1174,19 @@ QmitkMxNMultiWidget::QmitkMxNMultiWidget(QWidget* parent,
   m_ViewsInitializedObserverTag = mitk::RenderingManager::GetInstance()->AddObserver(
     mitk::RenderingManagerViewsInitializedEvent(), viewsInitialized);
 
+  // Cells in 'global' follow the application's global position, whoever moves it.
+  auto globalPositionModified = itk::SimpleMemberCommand<QmitkMxNMultiWidget>::New();
+  globalPositionModified->SetCallbackFunction(this, &QmitkMxNMultiWidget::OnGlobalPositionModified);
+  m_GlobalPositionObserverTag = mitk::RenderingManager::GetInstance()->GetGlobalPosition()->AddObserver(
+    itk::ModifiedEvent(), globalPositionModified);
+
+  // Re-initializations change the geometry the cells slice, never the values they show (unless
+  // they fit); they are handled once, when the outermost view geometry change has ended.
+  auto viewGeometryChanged = itk::FunctionCommand::New();
+  viewGeometryChanged->SetCallback([this](const itk::EventObject& event) { this->OnViewGeometryChanged(event); });
+  m_ViewGeometryObserverTag = mitk::RenderingManager::GetInstance()->AddObserver(
+    mitk::ViewGeometryChangedEvent(), viewGeometryChanged);
+
   // Last, so that a throw above leaves no entry behind: the destructor that
   // would remove it does not run for a widget whose constructor threw.
   LiveMultiWidgetNames().insert(multiWidgetName);
@@ -1164,7 +1195,18 @@ QmitkMxNMultiWidget::QmitkMxNMultiWidget(QWidget* parent,
 QmitkMxNMultiWidget::~QmitkMxNMultiWidget()
 {
   // The rendering manager outlives every editor.
-  mitk::RenderingManager::GetInstance()->RemoveObserver(m_ViewsInitializedObserverTag);
+  auto* renderingManager = mitk::RenderingManager::GetInstance();
+  renderingManager->RemoveObserver(m_ViewsInitializedObserverTag);
+  renderingManager->RemoveObserver(m_ViewGeometryObserverTag);
+  renderingManager->GetGlobalPosition()->RemoveObserver(m_GlobalPositionObserverTag);
+  for (const auto& [windowId, cell] : this->GetRenderWindowWidgets())
+  {
+    if (const auto tag = m_SliceObserverTags.find(windowId); tag != m_SliceObserverTags.end())
+    {
+      cell->GetSliceNavigationController()->RemoveObserver(tag->second);
+    }
+  }
+  m_SliceObserverTags.clear();
 
   // A reopened editor takes the same cell ids again.
   for (const auto& [windowId, cell] : this->GetRenderWindowWidgets())
@@ -1186,9 +1228,26 @@ void QmitkMxNMultiWidget::RemoveRenderWindowWidget(const QString& widgetName)
   this->ClearCellRendererProperties(widgetName);
   m_FreeCells.erase(widgetName);
   m_SeenRenderModes.erase(widgetName);
-  m_TwoDViews.erase(widgetName);
   std::erase(m_CellsToFitWhenShown, widgetName);
   m_CameraChangesAfterFit.erase(widgetName);
+  m_CellCutPoints.erase(widgetName);
+  m_CellCursors.erase(widgetName);
+  m_CellHalfHeights.erase(widgetName);
+  m_CellCameraPositions.erase(widgetName);
+  m_SliceChangesDuringWrite.erase(widgetName);
+  const auto cell = this->GetRenderWindowWidget(widgetName);
+  if (nullptr != cell)
+  {
+    m_OwnInitializedWindows.erase(cell->GetRenderWindow()->GetVtkRenderWindow());
+  }
+  if (const auto tag = m_SliceObserverTags.find(widgetName); tag != m_SliceObserverTags.end())
+  {
+    if (nullptr != cell)
+    {
+      cell->GetSliceNavigationController()->RemoveObserver(tag->second);
+    }
+    m_SliceObserverTags.erase(tag);
+  }
   QmitkAbstractMultiWidget::RemoveRenderWindowWidget(widgetName);
 }
 
@@ -1250,19 +1309,7 @@ void QmitkMxNMultiWidget::InitializeMultiWidget()
 
 void QmitkMxNMultiWidget::InstallSynchronizedHandler()
 {
-  auto navPredicate = [this](QmitkMxNSyncDimension dimension)
-  {
-    return mitk::DisplayActionEventFunctions::TargetPredicate(
-      [this, dimension](const mitk::BaseRenderer* sender, const mitk::BaseRenderer* target)
-      {
-        return this->IsNavTarget(dimension, sender, target);
-      });
-  };
   mitk::DisplayActionEventHandlerSynchronized::Predicates predicates;
-  predicates.pan = navPredicate(QmitkMxNSyncDimension::Pan);
-  predicates.zoom = navPredicate(QmitkMxNSyncDimension::Zoom);
-  predicates.slice = navPredicate(QmitkMxNSyncDimension::Slice);
-  predicates.crosshair = navPredicate(QmitkMxNSyncDimension::Crosshair);
   predicates.levelWindowScope = [this](const mitk::BaseRenderer* sender)
   {
     return this->WindowingScopeOf(sender);
@@ -1272,30 +1319,27 @@ void QmitkMxNMultiWidget::InstallSynchronizedHandler()
     return this->IsWindowingTarget(sender, target);
   };
   auto handler = std::make_unique<MxNSynchronizedEventHandler>(predicates,
-    [this](const mitk::BaseRenderer* sender, const mitk::Vector2D& panVector, double zoomFactor)
+    [this](const itk::EventObject& event)
     {
-      this->RelayTwoDGestureToThreeD(sender, panVector, zoomFactor);
+      this->OnMoveGesture(event);
     },
-    [this](const mitk::BaseRenderer* sender)
+    [this](const itk::EventObject& event)
     {
-      return this->SnapshotCrosshairTargetSlices(sender);
+      this->OnZoomGesture(event);
     },
-    [this](const mitk::BaseRenderer* sender, const std::map<QString, unsigned int>& before)
+    [this](const itk::EventObject& event)
     {
-      this->ConvergeSlicesMovedByCrosshair(sender, before);
+      this->OnScrollGesture(event);
     },
-    [this](const mitk::BaseRenderer* sender)
+    [this](const itk::EventObject& event)
     {
-      this->ConvergeZoomGroupToSender(sender);
+      this->OnClickGesture(event);
     });
   this->SetDisplayActionEventHandler(std::move(handler));
 
   auto displayActionEventHandler = this->GetDisplayActionEventHandler();
   if (nullptr != displayActionEventHandler)
   {
-    // The prefix only scopes the sender-only fallback actions the handler
-    // installs for a dimension without a predicate. With the delimiter, a
-    // widget named 'mxn' cannot match the windows of a widget named 'mxn2'.
     displayActionEventHandler->InitActions((this->GetMultiWidgetName() + NAMESPACE_DELIMITER).toStdString());
   }
 }
@@ -1389,37 +1433,6 @@ bool QmitkMxNMultiWidget::IsWindowingTarget(const mitk::BaseRenderer* sender,
   return senderGroup.has_value() && targetGroup.has_value() && *senderGroup == *targetGroup;
 }
 
-void QmitkMxNMultiWidget::Synchronize(bool synchronized)
-{
-  // Pure membership rewrite: the handler stays installed and its predicates
-  // read the link map live, so no re-wiring is needed. Deliberately no
-  // convergence (unlike SetSyncLink) - the toggle couples views in place.
-  //
-  // The macro couples navigation only (pan/zoom/slice/crosshair to "sync"), so
-  // members keep their appearance and selection axes on their default group and
-  // therefore read a gray 'Complex' frame while synchronized - an honest split
-  // (the cell spans "sync" and its default group), not a defect. Painting a
-  // solid hue instead would require the macro to also claim
-  // windowing/lut/selection, a broader coupling than a navigation toggle
-  // should imply.
-  m_SynchronizeMacroActive = synchronized;
-  if (synchronized)
-  {
-    this->RegisterGroupForHue(SYNCHRONIZE_MACRO_GROUP);
-  }
-  for (const auto& [windowId, renderWindowWidget] : this->GetRenderWindowWidgets())
-  {
-    auto& links = m_CellSyncLinks[windowId];
-    for (const auto dimension : { QmitkMxNSyncDimension::Pan, QmitkMxNSyncDimension::Zoom,
-                                  QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair })
-    {
-      links.groups[DimensionIndex(dimension)] =
-        synchronized ? std::optional<std::string>(SYNCHRONIZE_MACRO_GROUP) : std::nullopt;
-    }
-  }
-  this->RefreshSyncControls();
-}
-
 QmitkRenderWindow* QmitkMxNMultiWidget::GetRenderWindow(const QString& widgetName) const
 {
   if ("axial" == widgetName || "sagittal" == widgetName || "coronal" == widgetName || "3d" == widgetName)
@@ -1511,14 +1524,10 @@ void QmitkMxNMultiWidget::InitializeViews(const mitk::TimeGeometry* geometry, bo
   }
 
   auto* renderingManager = mitk::RenderingManager::GetInstance();
-  mitk::Point3D currentPosition = mitk::Point3D();
   mitk::TimeStepType imageTimeStep = 0;
   if (!resetCamera)
   {
-    // store the current position to set it again later, if the camera should not be reset
-    currentPosition = this->GetSelectedPosition("");
-
-    // store the current time step to set it again later, if the camera should not be reset
+    // The re-initialization resets the global time navigation; the time step selected before stays.
     const mitk::TimePointType currentTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
     if (geometry->IsValidTimePoint(currentTimePoint))
     {
@@ -1532,18 +1541,32 @@ void QmitkMxNMultiWidget::InitializeViews(const mitk::TimeGeometry* geometry, bo
   // active cell is 2D or no 2D cell exists.
   auto* const activeWindow = activeWidget->GetRenderWindow();
   auto* const twoDWindow = this->RenderWindowForMode(RenderMode::TwoD);
-  if (nullptr != twoDWindow)
+  std::vector<QString> windowIds;
+  for (auto* window : { twoDWindow, activeWindow })
   {
-    renderingManager->InitializeView(twoDWindow->GetVtkRenderWindow(), geometry, resetCamera);
-  }
-  if (activeWindow != twoDWindow)
-  {
-    renderingManager->InitializeView(activeWindow->GetVtkRenderWindow(), geometry, resetCamera);
+    const auto windowId = nullptr != window ? QString::fromUtf8(window->GetRenderer()->GetName()) : QString();
+    if (!windowId.isEmpty() && windowIds.end() == std::find(windowIds.begin(), windowIds.end(), windowId))
+    {
+      windowIds.push_back(windowId);
+    }
   }
 
-  if (!resetCamera)
+  if (resetCamera)
   {
-    this->SetSelectedPosition(currentPosition, "");
+    this->InitializeCells(windowIds, geometry);
+  }
+  else
+  {
+    {
+      // Not an own initialization: ViewGeometryChangedEvent reports these windows as kept, and
+      // the editor treats them as it treats the same re-initialization made by anyone else.
+      mitk::ViewGeometryChangeScope scope(*renderingManager);
+      for (const auto& windowId : windowIds)
+      {
+        renderingManager->InitializeView(
+          this->GetRenderWindowWidget(windowId)->GetRenderWindow()->GetVtkRenderWindow(), geometry, false);
+      }
+    }
     renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(static_cast<unsigned int>(imageTimeStep));
   }
 }
@@ -1564,65 +1587,93 @@ bool QmitkMxNMultiWidget::HasCoupledRenderWindows() const
   return false;
 }
 
-void QmitkMxNMultiWidget::SetSelectedPosition(const mitk::Point3D& newPosition, const QString& widgetName)
+void QmitkMxNMultiWidget::SetSelectedPosition(const mitk::Point3D& newPosition,
+                                              mitk::SelectedPositionScope scope,
+                                              const QString& widgetName)
 {
-  QSet< RenderWindowWidgetPointer > renderWindowWidgets;
-  if (widgetName.isNull() || widgetName.isEmpty())
-  {
-    for (const auto& [windowName, renderWindowWidget] : this->GetRenderWindowWidgets())
-    {
-      renderWindowWidgets.insert(renderWindowWidget);
-    }
-  }
-  else
-  {
-    auto renderWindowWidget = this->GetRenderWindowWidget(widgetName);
-    if (nullptr == renderWindowWidget)
-    {
-      MITK_ERROR << "Position can not be set for the unknown render window '"
-                 << widgetName.toStdString() << "'.";
-      return;
-    }
-    renderWindowWidgets.insert(renderWindowWidget);
-  }
+  this->CheckSelectedPositionArguments(scope, widgetName);
 
-  if (renderWindowWidgets.isEmpty())
+  switch (scope)
   {
-    MITK_ERROR << "Position can not be set: the editor has no render windows.";
-    return;
-  }
-
-  for (auto renderWindowWidget : renderWindowWidgets)
-  {
-    renderWindowWidget->GetSliceNavigationController()->SelectSliceByPoint(newPosition);
+    case mitk::SelectedPositionScope::Global:
+      mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(newPosition, newPosition);
+      break;
+    case mitk::SelectedPositionScope::AllWindows:
+    {
+      NavigationWrite write(this);
+      bool global = false;
+      for (const auto& [windowId, cell] : this->GetRenderWindowWidgets())
+      {
+        for (const auto dimension : { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair })
+        {
+          const auto group = this->NavigationGroupOf(windowId, dimension);
+          const bool slice = QmitkMxNSyncDimension::Slice == dimension;
+          if (group.has_value() && QmitkMxNGlobalGroupId == *group)
+          {
+            global = true;
+          }
+          else if (group.has_value())
+          {
+            (slice ? m_GroupCutPoints : m_GroupCursors)[*group] = newPosition;
+          }
+          else
+          {
+            (slice ? m_CellCutPoints : m_CellCursors)[windowId] = newPosition;
+          }
+        }
+      }
+      if (global)
+      {
+        mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(newPosition, newPosition);
+      }
+      this->ProjectNavigation();
+      break;
+    }
+    case mitk::SelectedPositionScope::ActiveWindow:
+      this->ClickAt(this->SelectedPositionCell()->GetWidgetName(), newPosition);
+      break;
+    case mitk::SelectedPositionScope::Window:
+      this->ClickAt(this->SelectedPositionWindowId(widgetName), newPosition);
+      break;
   }
 }
 
-const mitk::Point3D QmitkMxNMultiWidget::GetSelectedPosition(const QString& widgetName) const
+mitk::Point3D QmitkMxNMultiWidget::GetSelectedPosition(mitk::SelectedPositionScope scope,
+                                                      const QString& widgetName) const
 {
-  RenderWindowWidgetPointer renderWindowWidget;
-  if (widgetName.isNull() || widgetName.isEmpty())
+  this->CheckSelectedPositionArguments(scope, widgetName);
+
+  switch (scope)
   {
-    // A 3D cell's crosshair does not follow navigation, so a 2D cell answers
-    // for it.
-    auto* positionSource = this->RenderWindowForMode(RenderMode::TwoD);
-    if (nullptr != positionSource)
-    {
-      renderWindowWidget = this->GetRenderWindowWidget(QString::fromUtf8(positionSource->GetRenderer()->GetName()));
-    }
-  }
-  else
-  {
-    renderWindowWidget = GetRenderWindowWidget(widgetName);
+    case mitk::SelectedPositionScope::Global:
+      return mitk::RenderingManager::GetInstance()->GetGlobalPosition()->GetCursor();
+    case mitk::SelectedPositionScope::ActiveWindow:
+      return this->CursorOf(this->SelectedPositionCell()->GetWidgetName());
+    case mitk::SelectedPositionScope::Window:
+      return this->CursorOf(this->SelectedPositionWindowId(widgetName));
+    case mitk::SelectedPositionScope::AllWindows:
+      break;
   }
 
-  if (nullptr != renderWindowWidget)
-  {
-    return renderWindowWidget->GetCrosshairPosition();
-  }
+  mitkThrow() << "The selected position of all windows is not a single point.";
+}
 
-  MITK_ERROR << "Crosshair position can not be retrieved.";
-  return mitk::Point3D(0.0);
+QmitkMxNMultiWidget::RenderWindowWidgetPointer QmitkMxNMultiWidget::SelectedPositionCell() const
+{
+  // ActiveWindow acts as a click, and a 3D cell shows no slices, so a click there would move no
+  // slice: a 3D active cell defers to the first 2D cell, if the editor has one.
+  auto* const window = this->RenderWindowForMode(RenderMode::TwoD);
+  if (nullptr == window)
+  {
+    mitkThrowException(mitk::NoRenderWindowException) << "The editor has no render window for a selected position.";
+  }
+  return this->GetRenderWindowWidget(QString::fromUtf8(window->GetRenderer()->GetName()));
+}
+
+QString QmitkMxNMultiWidget::SelectedPositionWindowId(const QString& widgetName) const
+{
+  // The arguments were checked through GetRenderWindow, which also resolves the aliases.
+  return QString::fromUtf8(this->GetRenderWindow(widgetName)->GetRenderer()->GetName());
 }
 
 void QmitkMxNMultiWidget::SetCrosshairVisibility(bool visible)
@@ -1678,7 +1729,10 @@ void QmitkMxNMultiWidget::ResetCrosshair()
     return;
   }
 
-  mitk::RenderingManager::GetInstance()->InitializeViewByBoundingObjects(renderWindow->GetVtkRenderWindow(), dataStorage);
+  this->RunOwnInitialization({ QString::fromUtf8(renderWindow->GetRenderer()->GetName()) }, InitEffect::Fit, [&]()
+  {
+    mitk::RenderingManager::GetInstance()->InitializeViewByBoundingObjects(renderWindow->GetVtkRenderWindow(), dataStorage);
+  });
 
   // Resetting the rotation mode would switch to a MITK scheme, so PACS mode
   // is left alone here.
@@ -1848,20 +1902,21 @@ QmitkAbstractMultiWidget::RenderWindowWidgetPointer QmitkMxNMultiWidget::CreateR
   auto renderWindowWidget = this->CreateRenderWindowWidget(id, mitk::AnatomicalPlane::Sagittal);
   this->SetSynchronizationGroup(renderWindowWidget->GetUtilityWidget()->GetNodeSelectionWidget(), 1);
 
-  // The default group (engine index 1) synchronizes the appearance axes by
-  // default. Linking Windowing and LUT here keeps a fresh cell's level/window
-  // and LUT changes inside that group (grouped, per-renderer) instead of
-  // writing the node property globally, which would leak to every other
-  // renderer of the node. Index 1 is registered before the first cell
-  // (InitializeMultiWidget adds it ahead of SetLayout, and the
-  // SetSynchronizationGroup call above auto-creates it otherwise), so the
-  // name always resolves. This lives in the positional overload only: the
-  // explicit-id overload stays side-effect-free so ApplyLayout honors a
-  // loaded document's links verbatim.
-  const auto defaultGroup = this->GetDefaultSyncGroupName();
+  // A new cell links every dimension to where it rests (GetRestSyncGroup). Index 1 is
+  // registered before the first cell (InitializeMultiWidget adds it ahead of SetLayout, and the
+  // SetSynchronizationGroup call above auto-creates it otherwise), so the default group always
+  // resolves. This lives in the positional overload only: the explicit-id overload stays
+  // side-effect-free so ApplyLayout honors a loaded document's links verbatim.
   auto& links = m_CellSyncLinks[id];
-  links.groups[DimensionIndex(QmitkMxNSyncDimension::Windowing)] = defaultGroup;
-  links.groups[DimensionIndex(QmitkMxNSyncDimension::Lut)] = defaultGroup;
+  for (const auto dimension : QmitkMxNAllSyncDimensions)
+  {
+    links.groups[DimensionIndex(dimension)] = this->GetRestSyncGroup(dimension);
+  }
+  // On 'global' the cell shows the application's position and never moves it by joining; the
+  // values it started with as a group of one would come back stale if it left again.
+  m_CellCutPoints.erase(id);
+  m_CellCursors.erase(id);
+  this->ProjectNavigation();
   return renderWindowWidget;
 }
 
@@ -1907,6 +1962,23 @@ QmitkAbstractMultiWidget::RenderWindowWidgetPointer QmitkMxNMultiWidget::CreateR
   renderWindowWidget->SetCornerAnnotationText(std::string());
   this->AddRenderWindowWidget(id, renderWindowWidget);
   m_SeenRenderModes[id] = this->GetRenderMode(id);
+
+  renderWindowWidget->GetRenderWindow()->installEventFilter(this);
+
+  // The catch-all: a slice change no gesture of this editor made (see OnCellSliceChanged).
+  auto onSliceChanged = itk::FunctionCommand::New();
+  onSliceChanged->SetCallback([this, id](const itk::EventObject&) { this->OnCellSliceChanged(id); });
+  m_SliceObserverTags[id] = renderWindowWidget->GetSliceNavigationController()->AddObserver(
+    mitk::SliceNavigationController::GeometrySliceEvent(nullptr, 0), onSliceChanged);
+
+  // A new cell is a group of one: it starts with what its construction shows, and its cursor
+  // where its slices cut.
+  if (const auto cutPoint = this->CutPointShownBy(id); cutPoint.has_value())
+  {
+    m_CellCutPoints[id] = *cutPoint;
+    m_CellCursors[id] = *cutPoint;
+    renderWindowWidget->SetCrosshairPosition(*cutPoint);
+  }
 
   auto renderWindow = renderWindowWidget->GetRenderWindow();
 
@@ -2013,18 +2085,6 @@ QmitkAbstractMultiWidget::RenderWindowWidgetPointer QmitkMxNMultiWidget::CreateR
           });
 
   this->ApplyLayoutLocksToCell(*renderWindowWidget);
-
-  // The Synchronize macro covers every cell of the editor, including cells
-  // created while it is active - not only those present at toggle time.
-  if (m_SynchronizeMacroActive)
-  {
-    auto& links = m_CellSyncLinks[id];
-    for (const auto dimension : { QmitkMxNSyncDimension::Pan, QmitkMxNSyncDimension::Zoom,
-                                  QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair })
-    {
-      links.groups[DimensionIndex(dimension)] = SYNCHRONIZE_MACRO_GROUP;
-    }
-  }
 
   return renderWindowWidget;
 }
@@ -2367,6 +2427,7 @@ void QmitkMxNMultiWidget::DetachAndDestroyCell(QmitkRenderWindowWidget* cell)
   m_CellSyncLinks.erase(id);
   // After the map erase, so the cell is not counted as its own last member.
   this->ReclaimSelectionGroupIfEmpty(selectionIndex);
+  this->PruneNavigationValues();
 }
 
 void QmitkMxNMultiWidget::ResetActiveIfRemoved(const std::vector<QmitkRenderWindowWidget*>& removalSet)
@@ -2686,7 +2747,7 @@ nlohmann::json QmitkMxNMultiWidget::SerializeLayout() const
   {
     for (const auto& navGroup : this->GetSyncGroupNames(dimension))
     {
-      if (!groupsJson.contains(navGroup))
+      if (QmitkMxNGlobalGroupId != navGroup && !groupsJson.contains(navGroup))
       {
         groupsJson[navGroup] = nlohmann::json::object();
       }
@@ -2784,8 +2845,9 @@ nlohmann::json QmitkMxNMultiWidget::SerializeSplitter(
         childJson["render_mode"] = RenderModeToString(descriptor.renderMode);
       }
 
-      nlohmann::json linksJson{ { "selection", descriptor.selectionGroup.toStdString() },
-                                { "time", QmitkMxNGlobalGroupId } };
+      nlohmann::json linksJson{
+        { QmitkMxNSyncAxisToLinkKey(QmitkMxNSyncAxis::Selection), descriptor.selectionGroup.toStdString() },
+        { QmitkMxNSyncAxisToLinkKey(QmitkMxNSyncAxis::Time), QmitkMxNGlobalGroupId } };
       const auto linksIt = m_CellSyncLinks.find(descriptor.id);
       if (linksIt != m_CellSyncLinks.end())
       {
@@ -2957,7 +3019,7 @@ QSplitter* QmitkMxNMultiWidget::BuildSplitterFromJson(
         const auto renderMode = child.contains("render_mode")
                                   ? ParseRenderMode(child["render_mode"].get<std::string>())
                                   : RenderMode::TwoD;
-        const auto groupName = LinkTarget(child["links"]["selection"]);
+        const auto groupName = LinkTarget(child["links"][QmitkMxNSyncAxisToLinkKey(QmitkMxNSyncAxis::Selection)]);
         const auto targetIdx = nameToInt.at(groupName);
 
         auto window = this->CreateRenderWindowWidget(
@@ -3228,10 +3290,12 @@ void QmitkMxNMultiWidget::TearDownAllCells()
   m_SelectionGroupsAllocatedForLinks.clear();
 
   // Per-cell synchronization links die with their cells; the document (or
-  // the user) defines the links of the next cell set. The macro state does
-  // not survive either - a loaded document is authoritative for coupling.
+  // the user) defines the links of the next cell set.
   m_CellSyncLinks.clear();
-  m_SynchronizeMacroActive = false;
+  m_GroupCutPoints.clear();
+  m_GroupCursors.clear();
+  m_GroupHalfHeights.clear();
+  m_GroupCameraPositions.clear();
 
   // The rolled-back single-default-cell state has no preset name to claim.
   m_LayoutName.clear();
@@ -3359,8 +3423,7 @@ void QmitkMxNMultiWidget::ApplyDynamicLayout(const QmitkMxNDynamicLayout& layout
         }
         else
         {
-          mitk::RenderingManager::GetInstance()->InitializeView(
-            this->GetRenderWindowWidget(fit.windowId)->GetRenderWindow()->GetVtkRenderWindow(), fit.geometry);
+          this->InitializeCells({ fit.windowId }, fit.geometry);
         }
       }
       else if (fit.wholeComponent)
@@ -3480,7 +3543,7 @@ void QmitkMxNMultiWidget::FitCellToVisibleData(const QString& windowId)
                                                              RendererOf(widget.get()));
   if (bounds.IsNotNull())
   {
-    mitk::RenderingManager::GetInstance()->InitializeView(widget->GetRenderWindow()->GetVtkRenderWindow(), bounds);
+    this->InitializeCells({ windowId }, bounds);
   }
 }
 
@@ -3574,9 +3637,37 @@ void QmitkMxNMultiWidget::FitNewCellsToTheirSize(const std::vector<QString>& win
       // The camera only: slice and time step stay as the construction set them.
       renderer->GetCameraController()->Fit();
       renderingManager->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
+      // The construction camera the cell's own groups took their values from meant nothing.
+      m_CellHalfHeights.erase(windowId);
+      m_CellCameraPositions.erase(windowId);
     }
   }
   RestoreGlobalTime(timeNavigation, timeGeometry, timePoint);
+
+  // A group whose members were all just fitted took its value from cameras that meant
+  // nothing (cells built while the editor was hidden): it takes the fitted one. A group with
+  // other members keeps its value, and the fitted cells show it.
+  const std::set<QString> fitted(windowIds.begin(), windowIds.end());
+  for (const auto dimension : { QmitkMxNSyncDimension::Zoom, QmitkMxNSyncDimension::Pan })
+  {
+    for (const auto& group : this->GetSyncGroupNames(dimension))
+    {
+      const auto descriptors = this->ListWindowDescriptors();
+      const bool onlyFitted = std::none_of(descriptors.begin(), descriptors.end(), [&](const auto& descriptor)
+      {
+        return this->NavigationGroupOf(descriptor.id, dimension) == group && 0 == fitted.count(descriptor.id);
+      });
+      if (onlyFitted && QmitkMxNSyncDimension::Zoom == dimension)
+      {
+        m_GroupHalfHeights.erase(group);
+      }
+      else if (onlyFitted)
+      {
+        m_GroupCameraPositions.erase(group);
+      }
+    }
+  }
+  this->ProjectCameras();
 }
 
 void QmitkMxNMultiWidget::showEvent(QShowEvent* event)
@@ -3616,20 +3707,18 @@ void QmitkMxNMultiWidget::FitCellsDeferredWhileHidden()
   {
     return;  // Hidden again: deferred once more.
   }
-  // The links converged while the cells still had their construction camera;
-  // the deferred cells adapt to the members that kept theirs, and a group
-  // made only of them to its seed - as after a fit while shown.
   try
   {
-    this->ReconvergeGeometryRelativeGroups(windowIds);
+    this->ProjectNavigation();
+    this->ProjectCameras();
   }
   catch (const mitk::Exception& e)
   {
-    MITK_WARN << "MxN display: re-converging after the deferred fit failed: " << e.GetDescription();
+    MITK_WARN << "MxN display: showing the groups' values after the deferred fit failed: " << e.GetDescription();
   }
   // A camera set while the cell waited comes last, as it would have on a
-  // shown display, where nothing converges a window after a client sets its
-  // camera.
+  // shown display, and sets its zoom and pan groups' values then: the camera
+  // of a cell that was never laid out tells nothing.
   for (const auto& windowId : windowIds)
   {
     const auto changes = m_CameraChangesAfterFit.find(windowId);
@@ -3649,6 +3738,17 @@ void QmitkMxNMultiWidget::FitCellsDeferredWhileHidden()
         MITK_WARN << "MxN display: re-applying a camera change to '" << windowId.toStdString()
                   << "' after its deferred fit failed: " << e.what();
       }
+    }
+    try
+    {
+      this->WriteCameraValues(windowId, this->ShownHalfHeight(windowId),
+                              IsThreeD(RendererOf(cell.get())) ? std::nullopt
+                                                               : std::optional<mitk::Point2D>(this->ShownCameraPosition(windowId)));
+    }
+    catch (const mitk::Exception& e)
+    {
+      MITK_WARN << "MxN display: a camera change to '" << windowId.toStdString()
+                << "' reached no group after its deferred fit: " << e.GetDescription();
     }
     mitk::RenderingManager::GetInstance()->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
   }
@@ -3763,7 +3863,7 @@ void QmitkMxNMultiWidget::LoadLayoutDocument(const nlohmann::json& doc)
       }
       for (const auto& g : prewalk.navGroups)
       {
-        if (!groupsDict.contains(g))
+        if (QmitkMxNGlobalGroupId != g && !groupsDict.contains(g))
         {
           mitkThrow() << "Layout references group '" << g
                       << "' which is not declared in the 'groups' dict.";
@@ -3876,8 +3976,8 @@ void QmitkMxNMultiWidget::LoadLayoutDocument(const nlohmann::json& doc)
     this->setLayout(hBoxLayout);
     hBoxLayout->addWidget(rootSplitter);
     this->StepLayoutLoadFeedback(LoadPercentCellsEnd, tr("Linking synchronization groups"));
-    // Before the links: the members of a zoom or pan group converge to their
-    // seed's camera, so the seed's fit has to be final.
+    // Before the links: the seed of a zoom or pan group gives the group its
+    // value from its camera, so the seed's fit has to be final.
     std::vector<QString> newCells;
     for ([[maybe_unused]] const auto& [windowId, cell] : this->GetRenderWindowWidgets())
     {
@@ -3897,8 +3997,8 @@ void QmitkMxNMultiWidget::LoadLayoutDocument(const nlohmann::json& doc)
 
     // ----- Navigation links (v3) -----
     // Applied in document order, so the first cell to link a group becomes
-    // its seed and every later member converges to it on joining (windows
-    // without world geometry yet defer to 'ReconvergeSyncGroup').
+    // its seed and gives the group its value, which every later member shows on joining (windows
+    // without world geometry yet show their groups' values once they have one).
     bool threeDPanOffsetLogged = false;
     for (const auto& [windowId, specs] : prewalk.navLinks)
     {
@@ -3977,11 +4077,19 @@ void QmitkMxNMultiWidget::SetCamera(const QString& windowId, const std::function
     mitkThrow() << "SetCamera: '" << windowId.toStdString() << "' names no window with a renderer.";
   }
   change(renderer);
+  mitk::RenderingManager::GetInstance()->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
   if (std::find(m_CellsToFitWhenShown.begin(), m_CellsToFitWhenShown.end(), windowId) != m_CellsToFitWhenShown.end())
   {
+    // Applied again, and taken as the groups' values again, once the cell is laid out.
     m_CameraChangesAfterFit[windowId].push_back(change);
   }
-  mitk::RenderingManager::GetInstance()->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
+  // The cell's new camera is the value of its zoom and pan groups.
+  if (this->HasRealizedCamera(windowId))
+  {
+    this->WriteCameraValues(windowId, this->ShownHalfHeight(windowId),
+                            IsThreeD(renderer) ? std::nullopt
+                                               : std::optional<mitk::Point2D>(this->ShownCameraPosition(windowId)));
+  }
 }
 
 void QmitkMxNMultiWidget::SetLayoutLocks(QmitkMxNLayoutLocks locks)
@@ -4143,8 +4251,9 @@ void QmitkMxNMultiWidget::RemoveSynchronizationGroup(const std::string& id)
     return;
   }
 
-  // Clear every cell's ties to the group: each dimension link naming it, and the
-  // data selection when it names it (which reverts the cell to the default group).
+  // Return every cell's ties to the group to where a new window rests: each dimension link
+  // naming it, and the data selection when it names it (which reverts the cell to the default
+  // group).
   for ([[maybe_unused]] const auto& [windowId, cell] : this->GetRenderWindowWidgets())
   {
     for (const auto dimension : QmitkMxNAllSyncDimensions)
@@ -4152,7 +4261,7 @@ void QmitkMxNMultiWidget::RemoveSynchronizationGroup(const std::string& id)
       const auto link = this->GetSyncLink(windowId, dimension);
       if (link.has_value() && link->group == id)
       {
-        this->ClearSyncLink(windowId, dimension);
+        this->RestSyncLink(windowId, dimension);
       }
     }
     if (this->GetCellSelectionGroup(windowId) == id)
@@ -4291,7 +4400,7 @@ void QmitkMxNMultiWidget::ReclaimSelectionGroupIfEmpty(GroupSyncIndexType index)
 
 void QmitkMxNMultiWidget::SetCellSelectionGroup(const QString& windowId, const std::string& group)
 {
-  if (NamesReservedGroup(group) && !QmitkMxNLinkKeyAcceptsGlobal("selection"))
+  if (!ResolveLinkTarget(QmitkMxNSyncAxis::Selection, group).has_value())
   {
     mitkThrowException(QmitkMxNReservedGroupException)
       << "SetCellSelectionGroup: group id '" << group << "' is reserved; '" << QmitkMxNGlobalGroupId
@@ -4359,7 +4468,7 @@ std::string QmitkMxNMultiWidget::GetCellSelectionGroup(const QString& windowId) 
 
 void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
                                       QmitkMxNSyncDimension dimension,
-                                      const std::string& group,
+                                      const std::string& requestedGroup,
                                       const SyncOffset& offset)
 {
   ViewDirectionNotifier notifier(this);
@@ -4367,18 +4476,20 @@ void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
   {
     mitkThrow() << "SetSyncLink: unknown render window '" << windowId.toStdString() << "'.";
   }
-  if (!GROUP_NAME_PATTERN.match(QString::fromStdString(group)).hasMatch())
+  if (!GROUP_NAME_PATTERN.match(QString::fromStdString(requestedGroup)).hasMatch())
   {
-    mitkThrow() << "SetSyncLink: group name '" << group
+    mitkThrow() << "SetSyncLink: group name '" << requestedGroup
                 << "' does not match the required pattern '"
                 << GROUP_NAME_PATTERN.pattern().toStdString() << "' (URL-segment-safe).";
   }
-  if (NamesReservedGroup(group) && !QmitkMxNLinkKeyAcceptsGlobal(QmitkMxNSyncDimensionToLinkKey(dimension)))
+  const auto resolvedGroup = ResolveLinkTarget(QmitkMxNSyncAxisOf(dimension), requestedGroup);
+  if (!resolvedGroup.has_value())
   {
     mitkThrowException(QmitkMxNReservedGroupException)
-      << "SetSyncLink: group id '" << group << "' is reserved; '" << QmitkMxNGlobalGroupId
+      << "SetSyncLink: group id '" << requestedGroup << "' is reserved; '" << QmitkMxNGlobalGroupId
       << "' is not accepted on 'links." << QmitkMxNSyncDimensionToLinkKey(dimension) << "'.";
   }
+  const auto& group = *resolvedGroup;
 
   if (QmitkMxNSyncDimension::Orientation == dimension && !this->IsOrientationLinkAllowed(windowId, group))
   {
@@ -4387,14 +4498,16 @@ void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
       << windowId.toStdString() << "' cannot follow a freely rotated 3D view.";
   }
 
-  // A write moves only the written cell, so the group's reference is taken
-  // before the write, from the members as they are (see FindSyncGroupAnchor).
-  // A cell already in the group takes part as one of those members, with its
-  // previous offset; when it is the anchor, the convergence applies its
-  // offset change to it.
-  const auto anchorId = this->FindSyncGroupAnchor(dimension, group);
-  const auto anchorLink = anchorId.isEmpty() ? std::nullopt : this->GetSyncLink(anchorId, dimension);
-  const auto anchorOffset = anchorLink.has_value() ? anchorLink->offset : SyncOffset{};
+  NavigationWrite write(this);
+
+  // Slice, crosshair, zoom and pan groups hold values, which the cell takes or
+  // keeps (UpdateNavigationValuesForLink); what it showed is read before the write.
+  const auto previousGroup = this->NavigationGroupOf(windowId, dimension);
+  const auto previous = this->NavigationValuesShownBy(windowId);
+
+  // A cell joining an orientation group adopts the plane of the group's seed.
+  const auto anchorId =
+    QmitkMxNSyncDimension::Orientation == dimension ? this->FindSyncGroupSeed(dimension, group) : QString();
 
   auto& links = m_CellSyncLinks[windowId];
   switch (dimension)
@@ -4455,12 +4568,16 @@ void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
   }
   links.groups[DimensionIndex(dimension)] = group;
   this->RegisterGroupForHue(group);
+  if (HoldsNavigationValue(dimension))
+  {
+    this->UpdateNavigationValuesForLink(windowId, dimension, previousGroup, previous);
+    this->PruneNavigationValues();
+  }
 
   // An orientation link aligns the joining cell's plane to the group's
   // (absolute state; joining means adopting the group's plane). Adopting a
   // plane re-initializes the cell's stepper and camera, so a plane the cell
   // already shows is left alone.
-  bool planeAdopted = false;
   if (QmitkMxNSyncDimension::Orientation == dimension && !anchorId.isEmpty() && anchorId != windowId)
   {
     const auto anchorWidget = this->GetRenderWindowWidget(anchorId);
@@ -4492,36 +4609,26 @@ void QmitkMxNMultiWidget::SetSyncLink(const QString& windowId,
       else if (memberWidget->GetSliceNavigationController()->GetDefaultViewDirection() != groupPlane)
       {
         // Silent path: adopting the group plane is a relayed change, not a
-        // new orientation gesture.
-        memberWidget->GetUtilityWidget()->SetViewDirectionSelection(groupPlane);
-        planeAdopted = true;
+        // new orientation gesture; the cell keeps its values.
+        this->RunOwnInitialization({ windowId }, InitEffect::KeepValues, [&]()
+        {
+          memberWidget->GetUtilityWidget()->SetViewDirectionSelection(groupPlane);
+        });
       }
     }
   }
 
   // Slice and orientation need a shared reference geometry (a step index or
   // a plane name means different physical locations across divergent
-  // geometries); align the cell to its geometry-authority component and
-  // restore offsets that the alignment or an adopted plane reset.
+  // geometries); align the cell to its geometry-authority component.
   if (QmitkMxNSyncDimension::Slice == dimension || QmitkMxNSyncDimension::Orientation == dimension)
   {
-    auto reset = this->EnforceComponentGeometry(windowId);
-    if (planeAdopted)
-    {
-      reset.push_back(windowId);
-    }
-    this->ReconvergeGeometryRelativeGroups(reset);
+    this->EnforceComponentGeometry(windowId);
   }
 
-  // Converge the written cell to the group's reference. Crosshair propagation
-  // is absolute (no state to converge); a windowing / lut member keeps its
-  // own value and only later changes propagate.
-  if (!anchorId.isEmpty()
-      && (QmitkMxNSyncDimension::Slice == dimension || QmitkMxNSyncDimension::Zoom == dimension
-          || QmitkMxNSyncDimension::Pan == dimension))
-  {
-    this->ConvergeMemberToAnchor(dimension, anchorId, anchorOffset, windowId);
-  }
+  // A windowing / lut member keeps its own value; only later changes propagate.
+  this->ProjectNavigation();
+  this->ProjectCameras();
 }
 
 void QmitkMxNMultiWidget::ClearSyncLink(const QString& windowId, QmitkMxNSyncDimension dimension)
@@ -4535,8 +4642,18 @@ void QmitkMxNMultiWidget::ClearSyncLink(const QString& windowId, QmitkMxNSyncDim
   {
     return;
   }
+  NavigationWrite write(this);
+  const auto previousGroup = this->NavigationGroupOf(windowId, dimension);
+  const auto previous = this->NavigationValuesShownBy(windowId);
   auto& links = it->second;
   links.groups[DimensionIndex(dimension)].reset();
+  if (HoldsNavigationValue(dimension))
+  {
+    this->UpdateNavigationValuesForLink(windowId, dimension, previousGroup, previous);
+    this->PruneNavigationValues();
+    this->ProjectNavigation();
+    this->ProjectCameras();
+  }
   switch (dimension)
   {
     case QmitkMxNSyncDimension::Slice: links.sliceOffset = 0; break;
@@ -4560,6 +4677,38 @@ void QmitkMxNMultiWidget::ClearSyncLink(const QString& windowId, QmitkMxNSyncDim
       break;
     }
     default: break;
+  }
+}
+
+std::optional<std::string> QmitkMxNMultiWidget::GetRestSyncGroup(QmitkMxNSyncDimension dimension) const
+{
+  if (QmitkMxNSyncDimensionRestsOnGlobal(dimension))
+  {
+    return std::string(QmitkMxNGlobalGroupId);
+  }
+  if (QmitkMxNSyncDimension::Windowing == dimension || QmitkMxNSyncDimension::Lut == dimension)
+  {
+    return this->GetDefaultSyncGroupName();
+  }
+  return std::nullopt;
+}
+
+void QmitkMxNMultiWidget::RestSyncLink(const QString& windowId, QmitkMxNSyncDimension dimension)
+{
+  if (nullptr == this->GetRenderWindowWidget(windowId))
+  {
+    mitkThrow() << "RestSyncLink: unknown render window '" << windowId.toStdString() << "'.";
+  }
+  const auto rest = this->GetRestSyncGroup(dimension);
+  if (!rest.has_value())
+  {
+    this->ClearSyncLink(windowId, dimension);
+    return;
+  }
+  const auto link = this->GetSyncLink(windowId, dimension);
+  if (!link.has_value() || *rest != link->group)
+  {
+    this->SetSyncLink(windowId, dimension, *rest);
   }
 }
 
@@ -4608,56 +4757,6 @@ std::vector<std::string> QmitkMxNMultiWidget::GetSyncGroupNames(QmitkMxNSyncDime
     }
   }
   return { names.begin(), names.end() };
-}
-
-void QmitkMxNMultiWidget::ReconvergeSyncGroup(QmitkMxNSyncDimension dimension, const std::string& group)
-{
-  if (QmitkMxNSyncDimension::Slice != dimension && QmitkMxNSyncDimension::Zoom != dimension
-      && QmitkMxNSyncDimension::Pan != dimension)
-  {
-    mitkThrow() << "ReconvergeSyncGroup: dimension '" << QmitkMxNSyncDimensionToLinkKey(dimension)
-                << "' carries no convergence bookkeeping (only slice, zoom, and pan do).";
-  }
-
-  const auto names = this->GetSyncGroupNames(dimension);
-  if (std::find(names.begin(), names.end(), group) == names.end())
-  {
-    mitkThrow() << "ReconvergeSyncGroup: no cell links group '" << group
-                << "' for dimension '" << QmitkMxNSyncDimensionToLinkKey(dimension) << "'.";
-  }
-  // Empty when the dimension applies to no member (e.g. a group of 3D cells):
-  // nothing to converge.
-  const auto anchorId = this->FindSyncGroupAnchor(dimension, group);
-  if (!anchorId.isEmpty())
-  {
-    this->ConvergeSyncGroupToAnchor(dimension, group, anchorId);
-  }
-}
-
-void QmitkMxNMultiWidget::ConvergeSyncGroupToAnchor(QmitkMxNSyncDimension dimension,
-                                                    const std::string& group,
-                                                    const QString& anchorId)
-{
-  const auto anchorLink = this->GetSyncLink(anchorId, dimension);
-  if (!anchorLink.has_value() || anchorLink->group != group)
-  {
-    mitkThrow() << "ConvergeSyncGroupToAnchor: cell '" << anchorId.toStdString()
-                << "' does not link group '" << group << "' for dimension '"
-                << QmitkMxNSyncDimensionToLinkKey(dimension) << "'.";
-  }
-
-  for (const auto& descriptor : this->ListWindowDescriptors())
-  {
-    if (descriptor.id == anchorId)
-    {
-      continue;
-    }
-    const auto it = m_CellSyncLinks.find(descriptor.id);
-    if (it != m_CellSyncLinks.end() && it->second.groups[DimensionIndex(dimension)] == group)
-    {
-      this->ConvergeMemberToAnchor(dimension, anchorId, anchorLink->offset, descriptor.id);
-    }
-  }
 }
 
 void QmitkMxNMultiWidget::RefreshSyncControls()
@@ -4714,7 +4813,7 @@ QString QmitkMxNMultiWidget::FindSyncGroupSeed(QmitkMxNSyncDimension dimension,
       continue;
     }
     // A member that does not converge on the dimension (a 3D cell on a
-    // 2D-only axis, or on relative pan) must not define its reference.
+    // 2D-only axis, or on relative pan) must not give the group its value.
     if (!this->ConvergesOn(descriptor.id, dimension))
     {
       continue;
@@ -4726,196 +4825,6 @@ QString QmitkMxNMultiWidget::FindSyncGroupSeed(QmitkMxNSyncDimension dimension,
     }
   }
   return {};
-}
-
-QString QmitkMxNMultiWidget::FindSyncGroupAnchor(QmitkMxNSyncDimension dimension,
-                                                 const std::string& group,
-                                                 const std::set<QString>& excluded) const
-{
-  if (QmitkMxNSyncDimension::Slice != dimension)
-  {
-    return this->FindSyncGroupSeed(dimension, group, excluded);
-  }
-
-  // A member's displayed slice is the group reference plus its offset,
-  // clamped to the member's range, and a clamp can only leave a member on the
-  // first or last slice. So only a member strictly inside its range shows
-  // where the reference is; a boundary member tells only a bound. An interior
-  // member can still be off: one that was clamped and then carried back off
-  // the boundary by the group's next scroll moved by the full delta, the
-  // others did not. Hence the reference most interior members agree on wins,
-  // and its first member in pre-order anchors the group.
-  std::vector<std::pair<QString, long>> candidates;
-  for (const auto& descriptor : this->ListWindowDescriptors())
-  {
-    if (excluded.count(descriptor.id) > 0 || !this->ConvergesOn(descriptor.id, dimension))
-    {
-      continue;
-    }
-    const auto linksIt = m_CellSyncLinks.find(descriptor.id);
-    if (linksIt == m_CellSyncLinks.end() || linksIt->second.groups[DimensionIndex(dimension)] != group)
-    {
-      continue;
-    }
-    const auto widget = this->GetRenderWindowWidget(descriptor.id);
-    auto* renderer = nullptr != widget
-      ? mitk::BaseRenderer::GetInstance(widget->GetRenderWindow()->GetVtkRenderWindow())
-      : nullptr;
-    if (nullptr == renderer || nullptr == renderer->GetCurrentWorldGeometry())
-    {
-      continue;
-    }
-    const auto* stepper = renderer->GetSliceNavigationController()->GetStepper();
-    if (nullptr == stepper || stepper->GetSteps() < 3)
-    {
-      continue;
-    }
-    const long last = static_cast<long>(stepper->GetSteps()) - 1;
-    const long position = static_cast<long>(stepper->GetPos());
-    const long shown =
-      mitk::SliceNavigationHelper::IsDisplayedSliceInverted(renderer) ? last - position : position;
-    if (shown > 0 && shown < last)
-    {
-      candidates.emplace_back(descriptor.id, shown - linksIt->second.sliceOffset);
-    }
-  }
-
-  QString anchorId;
-  std::ptrdiff_t bestSupport = 0;
-  for (const auto& [id, reference] : candidates)
-  {
-    const auto support = std::count_if(candidates.begin(), candidates.end(),
-      [reference = reference](const auto& candidate) { return candidate.second == reference; });
-    if (support > bestSupport)
-    {
-      bestSupport = support;
-      anchorId = id;
-    }
-  }
-  return anchorId.isEmpty() ? this->FindSyncGroupSeed(dimension, group, excluded) : anchorId;
-}
-
-void QmitkMxNMultiWidget::ConvergeMemberToAnchor(QmitkMxNSyncDimension dimension,
-                                                 const QString& anchorId,
-                                                 const SyncOffset& anchorOffset,
-                                                 const QString& memberId)
-{
-  const auto anchorWidget = this->GetRenderWindowWidget(anchorId);
-  const auto memberWidget = this->GetRenderWindowWidget(memberId);
-  if (nullptr == anchorWidget || nullptr == memberWidget)
-  {
-    return;
-  }
-  auto* anchorRenderer = mitk::BaseRenderer::GetInstance(anchorWidget->GetRenderWindow()->GetVtkRenderWindow());
-  auto* memberRenderer = mitk::BaseRenderer::GetInstance(memberWidget->GetRenderWindow()->GetVtkRenderWindow());
-  if (nullptr == anchorRenderer || nullptr == memberRenderer)
-  {
-    return;
-  }
-  // An inactive link (the dimension has no meaning in a cell's render mode)
-  // and the relative pan of a 3D cell neither give nor take the group state.
-  if (!IsConvergenceApplicableTo(anchorRenderer, dimension) || !IsConvergenceApplicableTo(memberRenderer, dimension))
-  {
-    return;
-  }
-  // Unrealized windows (no world geometry yet) carry default camera/stepper
-  // state that must not be propagated as a reference; the deferred converge
-  // is covered by 'ReconvergeSyncGroup'.
-  if (nullptr == anchorRenderer->GetCurrentWorldGeometry()
-      || nullptr == memberRenderer->GetCurrentWorldGeometry())
-  {
-    return;
-  }
-
-  const auto memberLinksIt = m_CellSyncLinks.find(memberId);
-  if (memberLinksIt == m_CellSyncLinks.end())
-  {
-    return;
-  }
-  const auto& memberLinks = memberLinksIt->second;
-
-  // Every member's offset is relative to one group reference; the anchor's
-  // live state minus the anchor's own offset recovers it, so any member can
-  // serve as the anchor.
-  switch (dimension)
-  {
-    case QmitkMxNSyncDimension::Slice:
-    {
-      auto* anchorStepper = anchorRenderer->GetSliceNavigationController()->GetStepper();
-      auto* memberStepper = memberRenderer->GetSliceNavigationController()->GetStepper();
-      if (nullptr == anchorStepper || nullptr == memberStepper
-          || 0 == anchorStepper->GetSteps() || 0 == memberStepper->GetSteps())
-      {
-        return;
-      }
-      // The offset counts displayed slices - the index the navigator shows,
-      // which can run opposite to the stepper. Signed arithmetic: the
-      // steppers count unsigned, so a negative offset near slice 0 would
-      // wrap and clamp to the last slice instead of the first.
-      const long anchorLast = static_cast<long>(anchorStepper->GetSteps()) - 1;
-      const long anchorPos = static_cast<long>(anchorStepper->GetPos());
-      const long anchorShown = mitk::SliceNavigationHelper::IsDisplayedSliceInverted(anchorRenderer)
-        ? anchorLast - anchorPos
-        : anchorPos;
-      const long reference = anchorShown - std::get<int>(anchorOffset);
-      const long memberLast = static_cast<long>(memberStepper->GetSteps()) - 1;
-      const long memberShown = std::clamp(reference + memberLinks.sliceOffset, 0L, memberLast);
-      const long target = mitk::SliceNavigationHelper::IsDisplayedSliceInverted(memberRenderer)
-        ? memberLast - memberShown
-        : memberShown;
-      memberStepper->SetPos(static_cast<unsigned int>(target));
-      break;
-    }
-    case QmitkMxNSyncDimension::Zoom:
-    {
-      auto* anchorCamera = anchorRenderer->GetVtkRenderer()->GetActiveCamera();
-      auto* memberCamera = memberRenderer->GetVtkRenderer()->GetActiveCamera();
-      if (nullptr == anchorCamera || nullptr == memberCamera)
-      {
-        return;
-      }
-      // A factor > 1 keeps a cell zoomed in relative to the reference; the
-      // visible half-height is the inverse zoom measure, hence the division.
-      // A 2D cell's parallel scale is its half-height whatever the camera's
-      // projection flag says (Core sets it on the first render only).
-      const double anchorHalfHeight = IsThreeD(anchorRenderer) ? QmitkMxN3DCamera::VisibleHalfHeight(anchorCamera)
-                                                               : anchorCamera->GetParallelScale();
-      const double referenceHalfHeight = anchorHalfHeight * std::get<double>(anchorOffset);
-      const double targetHalfHeight = referenceHalfHeight / memberLinks.zoomOffset;
-      if (IsThreeD(memberRenderer))
-      {
-        const double memberHalfHeight = QmitkMxN3DCamera::VisibleHalfHeight(memberCamera);
-        if (memberHalfHeight <= 0.0 || targetHalfHeight <= 0.0)
-        {
-          return;
-        }
-        QmitkMxN3DCamera::Zoom(memberRenderer->GetVtkRenderer(), memberHalfHeight / targetHalfHeight);
-      }
-      else
-      {
-        memberCamera->SetParallelScale(targetHalfHeight);
-      }
-      mitk::RenderingManager::GetInstance()->RequestUpdate(
-        memberWidget->GetRenderWindow()->GetVtkRenderWindow());
-      break;
-    }
-    case QmitkMxNSyncDimension::Pan:
-    {
-      auto* anchorController = anchorRenderer->GetCameraController();
-      auto* memberController = memberRenderer->GetCameraController();
-      if (nullptr == anchorController || nullptr == memberController)
-      {
-        return;
-      }
-      const auto reference = anchorController->GetCameraPositionOnPlane() - std::get<mitk::Vector2D>(anchorOffset);
-      memberController->MoveCameraToPoint(reference + memberLinks.panOffset);
-      mitk::RenderingManager::GetInstance()->RequestUpdate(
-        memberWidget->GetRenderWindow()->GetVtkRenderWindow());
-      break;
-    }
-    default:
-      break;
-  }
 }
 
 void QmitkMxNMultiWidget::SetViewDirection(const QString& windowId, mitk::AnatomicalPlane viewDirection)
@@ -4968,25 +4877,35 @@ void QmitkMxNMultiWidget::SetViewDirection(const QString& windowId, ViewDirectio
   }
 
   const auto plane = *ToAnatomicalPlane(viewDirection);
-  m_FreeCells.erase(windowId);
-  if (threeD)
+  auto* utilityWidget = widget->GetUtilityWidget();
+  if (!threeD && nullptr == utilityWidget)
   {
-    // The slice-plane path would refit the 3D camera to the anterior view; a
-    // 3D cell only turns its camera.
-    widget->GetSliceNavigationController()->SetDefaultViewDirection(plane);
-    this->ApplyThreeDViewDirection(windowId);
+    mitkThrow() << "SetViewDirection: cell '" << windowId.toStdString()
+                << "' has no utility widget.";
   }
-  else
+
+  // The flipped cells are re-initialized with a fit, but a flip changes no value: they show
+  // their groups' cut points in the new plane.
+  auto flipped = this->ActiveGroupPeers(windowId, QmitkMxNSyncDimension::Orientation);
+  flipped.push_back(windowId);
+  // Held: the fit replaces the geometry of a flipped authority.
+  const mitk::TimeGeometry::ConstPointer componentGeometry = this->ComponentReferenceGeometry(windowId);
+  this->RunOwnInitialization(flipped, InitEffect::KeepValues, [&]()
   {
-    auto* utilityWidget = widget->GetUtilityWidget();
-    if (nullptr == utilityWidget)
+    m_FreeCells.erase(windowId);
+    if (threeD)
     {
-      mitkThrow() << "SetViewDirection: cell '" << windowId.toStdString()
-                  << "' has no utility widget.";
+      // The slice-plane path would refit the 3D camera to the anterior view; a
+      // 3D cell only turns its camera.
+      widget->GetSliceNavigationController()->SetDefaultViewDirection(plane);
+      this->ApplyThreeDViewDirection(windowId);
     }
-    utilityWidget->SetViewDirectionSelection(plane);
-  }
-  this->PropagateOrientation(windowId, plane);
+    else
+    {
+      utilityWidget->SetViewDirectionSelection(plane);
+    }
+    this->PropagateOrientation(windowId, plane, componentGeometry);
+  });
 }
 
 QmitkMxNMultiWidget::ViewDirection QmitkMxNMultiWidget::GetViewDirection(const QString& windowId) const
@@ -5028,94 +4947,50 @@ void QmitkMxNMultiWidget::SetRenderMode(const QString& windowId, RenderMode mode
   const mitk::TimeGeometry::ConstPointer referenceGeometry = sliceNavigation->GetInputWorldTimeGeometry();
   const auto timePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
 
-  std::optional<TwoDView> twoDView;
-  if (RenderMode::ThreeD == mode)
+  // The initialization fits the camera (a 3D cell needs its view set up), but a render-mode
+  // switch changes no value: back in 2D, the cell shows its groups' values again.
+  this->RunOwnInitialization({ windowId }, InitEffect::KeepValues, [&]()
   {
-    this->RememberTwoDView(windowId);
-    this->SwitchCellToThreeD(widget.get());
-  }
-  else
-  {
-    if (auto remembered = m_TwoDViews.extract(windowId); !remembered.empty())
+    if (RenderMode::ThreeD == mode)
     {
-      twoDView = remembered.mapped();
+      this->SwitchCellToThreeD(widget.get());
     }
-    // A 2D cell needs a plane; a rotated camera shows the one it looks at most.
-    if (this->ReleaseFreeCellForTwoD(windowId) && referenceGeometry.IsNotNull())
+    else
     {
-      mitk::Vector3D directionOfProjection;
-      renderer->GetVtkRenderer()->GetActiveCamera()->GetDirectionOfProjection(directionOfProjection.GetDataPointer());
-      sliceNavigation->SetDefaultViewDirection(QmitkMxN3DCamera::NearestStandardPlane(
-        *referenceGeometry->GetGeometryForTimeStep(0), directionOfProjection));
+      // A 2D cell needs a plane; a rotated camera shows the one it looks at most.
+      if (this->ReleaseFreeCellForTwoD(windowId) && referenceGeometry.IsNotNull())
+      {
+        mitk::Vector3D directionOfProjection;
+        renderer->GetVtkRenderer()->GetActiveCamera()->GetDirectionOfProjection(directionOfProjection.GetDataPointer());
+        sliceNavigation->SetDefaultViewDirection(QmitkMxN3DCamera::NearestStandardPlane(
+          *referenceGeometry->GetGeometryForTimeStep(0), directionOfProjection));
+      }
+      m_SeenRenderModes[windowId] = RenderMode::TwoD;
+      renderer->SetMapperID(mitk::BaseRenderer::Standard2D);
     }
-    m_SeenRenderModes[windowId] = RenderMode::TwoD;
-    renderer->SetMapperID(mitk::BaseRenderer::Standard2D);
-  }
 
-  if (referenceGeometry.IsNotNull())
-  {
-    renderingManager->InitializeView(widget->GetRenderWindow()->GetVtkRenderWindow(), referenceGeometry, true);
-    // Initializing a view resets the application-global time; switching how
-    // one cell renders must not move it.
-    if (referenceGeometry->IsValidTimePoint(timePoint))
+    if (referenceGeometry.IsNotNull())
     {
-      renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(
-        static_cast<unsigned int>(referenceGeometry->TimePointToTimeStep(timePoint)));
+      renderingManager->InitializeView(widget->GetRenderWindow()->GetVtkRenderWindow(), referenceGeometry, true);
+      // Initializing a view resets the application-global time; switching how
+      // one cell renders must not move it.
+      if (referenceGeometry->IsValidTimePoint(timePoint))
+      {
+        renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(
+          static_cast<unsigned int>(referenceGeometry->TimePointToTimeStep(timePoint)));
+      }
     }
-  }
 
-  if (RenderMode::ThreeD == mode)
-  {
-    this->FinishThreeDAdoption(windowId);
-  }
-  else
-  {
-    // Before the adoption, whose group convergence sets the linked dimensions.
-    if (twoDView.has_value())
+    if (RenderMode::ThreeD == mode)
     {
-      this->RestoreTwoDView(windowId, *twoDView);
+      this->FinishThreeDAdoption(windowId);
     }
-    this->FinishTwoDAdoption(windowId);
-  }
+    else
+    {
+      this->FinishTwoDAdoption(windowId);
+    }
+  });
   this->RefreshSyncControls();
-}
-
-void QmitkMxNMultiWidget::RememberTwoDView(const QString& windowId)
-{
-  const auto widget = this->GetRenderWindowWidget(windowId);
-  auto* sliceNavigation = widget->GetSliceNavigationController();
-  auto* renderer = RendererOf(widget.get());
-  if (nullptr == sliceNavigation->GetInputWorldTimeGeometry())
-  {
-    m_TwoDViews.erase(windowId);
-    return;
-  }
-  TwoDView view;
-  view.viewDirection = sliceNavigation->GetDefaultViewDirection();
-  view.referenceGeometry = sliceNavigation->GetInputWorldTimeGeometry();
-  view.slice = sliceNavigation->GetStepper()->GetPos();
-  view.parallelScale = renderer->GetVtkRenderer()->GetActiveCamera()->GetParallelScale();
-  view.cameraPosition = renderer->GetCameraController()->GetCameraPositionOnPlane();
-  m_TwoDViews[windowId] = view;
-}
-
-void QmitkMxNMultiWidget::RestoreTwoDView(const QString& windowId, const TwoDView& view)
-{
-  const auto widget = this->GetRenderWindowWidget(windowId);
-  auto* sliceNavigation = widget->GetSliceNavigationController();
-  const auto* referenceGeometry = sliceNavigation->GetInputWorldTimeGeometry();
-  // Compared by value: every view initialization hands the cell a copy.
-  if (view.viewDirection != sliceNavigation->GetDefaultViewDirection() || nullptr == referenceGeometry
-      || !mitk::Equal(*view.referenceGeometry, *referenceGeometry, mitk::eps, false))
-  {
-    return;
-  }
-  auto* renderer = RendererOf(widget.get());
-  sliceNavigation->GetStepper()->SetPos(view.slice);
-  // The camera position is constrained by the zoom, so the zoom comes first.
-  renderer->GetVtkRenderer()->GetActiveCamera()->SetParallelScale(view.parallelScale);
-  renderer->GetCameraController()->MoveCameraToPoint(view.cameraPosition);
-  mitk::RenderingManager::GetInstance()->RequestUpdate(widget->GetRenderWindow()->GetVtkRenderWindow());
 }
 
 bool QmitkMxNMultiWidget::ReleaseFreeCellForTwoD(const QString& windowId)
@@ -5135,26 +5010,25 @@ bool QmitkMxNMultiWidget::ReleaseFreeCellForTwoD(const QString& windowId)
 
 void QmitkMxNMultiWidget::FinishTwoDAdoption(const QString& windowId)
 {
+  // Alone in its slice group, the cell shows the slice through its cursor, not the slice it showed
+  // before it turned 3D: the cursor is its current state and may have moved since.
+  if (!this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Slice).has_value())
+  {
+    m_CellCutPoints[windowId] = this->CursorOf(windowId);
+  }
+
   // The 2D-only links are active again: the cell converges like a joiner.
-  auto changed = this->EnforceComponentGeometry(windowId);
-  changed.push_back(windowId);
-  this->ReconvergeGeometryRelativeGroups(changed);
+  this->EnforceComponentGeometry(windowId);
+  this->ProjectNavigation();
+  this->ProjectCameras();
 }
 
 void QmitkMxNMultiWidget::FinishThreeDAdoption(const QString& windowId)
 {
   this->ApplyThreeDViewDirection(windowId);
   // The initialization fitted the camera; zoom is absolute across render
-  // modes, so the cell takes its group's zoom again like a joiner.
-  if (const auto zoomLink = this->GetSyncLink(windowId, QmitkMxNSyncDimension::Zoom); zoomLink.has_value())
-  {
-    const auto anchorId = this->FindSyncGroupAnchor(QmitkMxNSyncDimension::Zoom, zoomLink->group, { windowId });
-    if (!anchorId.isEmpty())
-    {
-      this->ConvergeMemberToAnchor(QmitkMxNSyncDimension::Zoom, anchorId,
-                                   this->GetSyncLink(anchorId, QmitkMxNSyncDimension::Zoom)->offset, windowId);
-    }
-  }
+  // modes, so the cell shows its zoom group's value again.
+  this->ProjectCameras();
 }
 
 QmitkMxNMultiWidget::RenderMode QmitkMxNMultiWidget::GetRenderMode(const QString& windowId) const
@@ -5247,7 +5121,7 @@ bool QmitkMxNMultiWidget::IsOrientationLinkAllowed(const QString& windowId, cons
   {
     return true;
   }
-  const auto anchorId = this->FindSyncGroupAnchor(QmitkMxNSyncDimension::Orientation, group, { windowId });
+  const auto anchorId = this->FindSyncGroupSeed(QmitkMxNSyncDimension::Orientation, group, { windowId });
   return anchorId.isEmpty() || 0 == m_FreeCells.count(anchorId);
 }
 
@@ -5370,6 +5244,13 @@ void QmitkMxNMultiWidget::ReconcileExternalRenderModes()
     const auto mode = IsThreeD(renderer) ? RenderMode::ThreeD : RenderMode::TwoD;
     // Recorded first: the finishing steps initialize views, which re-enters here.
     const bool switched = std::exchange(m_SeenRenderModes[windowId], mode) != mode;
+    if (switched)
+    {
+      // Whoever switched the mapper fitted the window while at it (this runs inside that
+      // initialization), but a render-mode switch changes no value: the cell's fit is no fit
+      // of its groups.
+      m_OwnInitializedWindows.insert(cell->GetRenderWindow()->GetVtkRenderWindow());
+    }
     if (RenderMode::ThreeD == mode)
     {
       // Core installs its own style on the first render after a mapper
@@ -5393,7 +5274,6 @@ void QmitkMxNMultiWidget::ReconcileExternalRenderModes()
       {
         continue;
       }
-      m_TwoDViews.erase(windowId);
       // The caller chose the plane by setting the default direction.
       this->FinishTwoDAdoption(windowId);
       reconciled = true;
@@ -5425,7 +5305,7 @@ void QmitkMxNMultiWidget::RestoreThreeDViewDirections()
 
 void QmitkMxNMultiWidget::ConvergeFreeOrientationGroup(const std::string& group)
 {
-  const auto anchorId = this->FindSyncGroupAnchor(QmitkMxNSyncDimension::Orientation, group);
+  const auto anchorId = this->FindSyncGroupSeed(QmitkMxNSyncDimension::Orientation, group);
   if (anchorId.isEmpty())
   {
     return;
@@ -5463,9 +5343,23 @@ void QmitkMxNMultiWidget::OnThreeDCameraStep(const QString& windowId,
   QScopedValueRollback<unsigned int> guard(m_CameraRelayDepth, m_CameraRelayDepth + 1);
   auto* renderingManager = mitk::RenderingManager::GetInstance();
 
+  // A 3D camera has no limits, so the half-height it shows after the step is its zoom group's
+  // value, divided by its factor.
+  std::optional<double> halfHeight;
+  if (to.visibleHalfHeight > 0.0 && std::abs(from.visibleHalfHeight - to.visibleHalfHeight) > QmitkMxN3DCamera::Tolerance)
+  {
+    halfHeight = to.visibleHalfHeight * this->ZoomFactorOf(windowId);
+  }
+
+  // A pan group holds plane coordinates, which a 3D camera cannot show: the
+  // other 3D members move by the step's world vector, and the group's value by
+  // its part in the plane the value was taken on, measured in a 2D member that
+  // shows that plane. Zoom and pan are shown together, once.
+  std::optional<PanValue> panValue;
   const auto worldPan = to.focalPoint - from.focalPoint;
   if (worldPan.GetNorm() > QmitkMxN3DCamera::Tolerance)
   {
+    const auto value = this->PanValueOf(windowId);
     for (const auto& memberId : this->ActiveGroupPeers(windowId, QmitkMxNSyncDimension::Pan))
     {
       const auto member = this->GetRenderWindowWidget(memberId);
@@ -5473,36 +5367,21 @@ void QmitkMxNMultiWidget::OnThreeDCameraStep(const QString& windowId,
       if (IsThreeD(memberRenderer))
       {
         QmitkMxN3DCamera::Translate(memberRenderer->GetVtkRenderer(), worldPan);
+        renderingManager->RequestUpdate(member->GetRenderWindow()->GetVtkRenderWindow());
       }
-      else if (const auto* plane = memberRenderer->GetCurrentWorldPlaneGeometry(); nullptr != plane)
+      else if (const auto* plane = memberRenderer->GetCurrentWorldPlaneGeometry();
+               !panValue.has_value() && value.has_value() && nullptr != plane && this->HasRealizedCamera(memberId)
+               && this->PanPlaneOf(memberId) == value->plane)
       {
-        memberRenderer->GetCameraController()->MoveBy(QmitkMxN3DCamera::WorldToPlane(*plane, worldPan));
+        panValue = PanValue{ value->position + QmitkMxN3DCamera::WorldToPlane(*plane, worldPan), value->plane };
       }
-      renderingManager->RequestUpdate(member->GetRenderWindow()->GetVtkRenderWindow());
     }
   }
 
-  if (from.visibleHalfHeight > 0.0 && to.visibleHalfHeight > 0.0
-      && std::abs(from.visibleHalfHeight - to.visibleHalfHeight) > QmitkMxN3DCamera::Tolerance)
+  if (halfHeight.has_value() || panValue.has_value())
   {
-    const double zoomFactor = from.visibleHalfHeight / to.visibleHalfHeight;
-    for (const auto& memberId : this->ActiveGroupPeers(windowId, QmitkMxNSyncDimension::Zoom))
-    {
-      const auto member = this->GetRenderWindowWidget(memberId);
-      auto* memberRenderer = RendererOf(member.get());
-      if (IsThreeD(memberRenderer))
-      {
-        QmitkMxN3DCamera::Zoom(memberRenderer->GetVtkRenderer(), zoomFactor);
-      }
-      else
-      {
-        // About the cell's own center, like a zoom gesture that does not pan;
-        // the camera controller keeps a constrained 2D cell in its range.
-        auto* controller = memberRenderer->GetCameraController();
-        controller->Zoom(zoomFactor, controller->GetCameraPositionOnPlane());
-      }
-      renderingManager->RequestUpdate(member->GetRenderWindow()->GetVtkRenderWindow());
-    }
+    this->StoreCameraValues(windowId, halfHeight, panValue);
+    this->ProjectCameras();
   }
 
   // Only a 'Free' cell turns while linked on orientation (a canonical one is
@@ -5522,14 +5401,10 @@ void QmitkMxNMultiWidget::OnThreeDCameraStep(const QString& windowId,
   }
 }
 
-void QmitkMxNMultiWidget::RelayTwoDGestureToThreeD(const mitk::BaseRenderer* sender,
-                                                   const mitk::Vector2D& panVector,
-                                                   double zoomFactor)
+void QmitkMxNMultiWidget::RelayTwoDPanToThreeD(const mitk::BaseRenderer* sender, const mitk::Vector2D& panVector)
 {
-  const bool pans = panVector.GetNorm() > QmitkMxN3DCamera::Tolerance;
-  const bool zooms = zoomFactor > 0.0 && std::abs(zoomFactor - 1.0) > QmitkMxN3DCamera::Tolerance;
   const auto* plane = sender->GetCurrentWorldPlaneGeometry();
-  if ((!pans && !zooms) || nullptr == plane)
+  if (panVector.GetNorm() <= QmitkMxN3DCamera::Tolerance || nullptr == plane)
   {
     return;
   }
@@ -5538,153 +5413,12 @@ void QmitkMxNMultiWidget::RelayTwoDGestureToThreeD(const mitk::BaseRenderer* sen
   for (const auto& [memberId, member] : this->GetRenderWindowWidgets())
   {
     auto* memberRenderer = RendererOf(member.get());
-    if (memberRenderer == sender || !IsThreeD(memberRenderer))
-    {
-      continue;
-    }
-    bool moved = false;
-    if (pans && this->IsNavTarget(QmitkMxNSyncDimension::Pan, sender, memberRenderer))
+    if (memberRenderer != sender && IsThreeD(memberRenderer)
+        && this->IsNavTarget(QmitkMxNSyncDimension::Pan, sender, memberRenderer))
     {
       QmitkMxN3DCamera::Translate(memberRenderer->GetVtkRenderer(), worldPan);
-      moved = true;
-    }
-    if (zooms && this->IsNavTarget(QmitkMxNSyncDimension::Zoom, sender, memberRenderer))
-    {
-      QmitkMxN3DCamera::Zoom(memberRenderer->GetVtkRenderer(), zoomFactor);
-      moved = true;
-    }
-    if (moved)
-    {
       mitk::RenderingManager::GetInstance()->RequestUpdate(member->GetRenderWindow()->GetVtkRenderWindow());
     }
-  }
-}
-
-void QmitkMxNMultiWidget::ConvergeZoomGroupToSender(const mitk::BaseRenderer* sender)
-{
-  const auto senderId = QString::fromUtf8(sender->GetName());
-  const auto link = this->GetSyncLink(senderId, QmitkMxNSyncDimension::Zoom);
-  if (!link.has_value())
-  {
-    return;
-  }
-  const double referenceHalfHeight =
-    sender->GetVtkRenderer()->GetActiveCamera()->GetParallelScale() * std::get<double>(link->offset);
-
-  for (const auto& [memberId, member] : this->GetRenderWindowWidgets())
-  {
-    auto* memberRenderer = RendererOf(member.get());
-    const auto memberLink = this->GetSyncLink(memberId, QmitkMxNSyncDimension::Zoom);
-    // 3D members follow the gesture through the 2D-to-3D relay.
-    if (memberId == senderId || !memberLink.has_value() || memberLink->group != link->group
-        || nullptr == memberRenderer || IsThreeD(memberRenderer)
-        || nullptr == memberRenderer->GetCurrentWorldGeometry())
-    {
-      continue;
-    }
-    auto* camera = memberRenderer->GetVtkRenderer()->GetActiveCamera();
-    const double targetHalfHeight = referenceHalfHeight / std::get<double>(memberLink->offset);
-    if (std::abs(camera->GetParallelScale() - targetHalfHeight) <= 1e-9 * targetHalfHeight)
-    {
-      continue;
-    }
-    camera->SetParallelScale(targetHalfHeight);
-    // Within the member's zoom-out limit, as Core's own zoom keeps it; the
-    // ratio returns once the sender zooms back in.
-    memberRenderer->GetCameraController()->AdjustCameraToPlane();
-    mitk::RenderingManager::GetInstance()->RequestUpdate(member->GetRenderWindow()->GetVtkRenderWindow());
-  }
-}
-
-std::map<QString, unsigned int> QmitkMxNMultiWidget::SnapshotCrosshairTargetSlices(
-  const mitk::BaseRenderer* sender) const
-{
-  std::map<QString, unsigned int> slices;
-  for (const auto& [windowId, cell] : this->GetRenderWindowWidgets())
-  {
-    auto* renderer = RendererOf(cell.get());
-    // Core's crosshair relay moves 2D cells only.
-    if (nullptr == renderer || mitk::BaseRenderer::Standard2D != renderer->GetMapperID()
-        || !this->IsNavTarget(QmitkMxNSyncDimension::Crosshair, sender, renderer))
-    {
-      continue;
-    }
-    slices.emplace(windowId, renderer->GetSliceNavigationController()->GetStepper()->GetPos());
-  }
-  return slices;
-}
-
-void QmitkMxNMultiWidget::ConvergeSlicesMovedByCrosshair(const mitk::BaseRenderer* sender,
-                                                         const std::map<QString, unsigned int>& before)
-{
-  // Runs on every crosshair move; the walk below only matters for a
-  // crosshair target in a slice group.
-  if (std::none_of(before.begin(), before.end(), [this](const auto& target) {
-        return this->GetSyncLink(target.first, QmitkMxNSyncDimension::Slice).has_value();
-      }))
-  {
-    return;
-  }
-  const auto senderId = QString::fromUtf8(sender->GetName());
-  try
-  {
-    struct GroupMembers
-    {
-      std::string group;
-      QString sender;
-      QString firstWithoutOffset;
-      QString firstMoved;
-    };
-    std::vector<GroupMembers> groups;
-    for (const auto& descriptor : this->ListWindowDescriptors())
-    {
-      const auto slice = before.find(descriptor.id);
-      const auto link = this->GetSyncLink(descriptor.id, QmitkMxNSyncDimension::Slice);
-      if (slice == before.end() || !link.has_value())
-      {
-        continue;
-      }
-      auto members = std::find_if(groups.begin(), groups.end(),
-                                  [&link](const auto& entry) { return entry.group == link->group; });
-      if (members == groups.end())
-      {
-        members = groups.insert(groups.end(), GroupMembers{ link->group, {}, {}, {} });
-      }
-      if (descriptor.id == senderId)
-      {
-        members->sender = descriptor.id;
-      }
-      if (0 == std::get<int>(link->offset) && members->firstWithoutOffset.isEmpty())
-      {
-        members->firstWithoutOffset = descriptor.id;
-      }
-      auto* renderer = RendererOf(this->GetRenderWindowWidget(descriptor.id).get());
-      if (renderer->GetSliceNavigationController()->GetStepper()->GetPos() != slice->second
-          && members->firstMoved.isEmpty())
-      {
-        members->firstMoved = descriptor.id;
-      }
-    }
-
-    for (const auto& members : groups)
-    {
-      if (members.firstMoved.isEmpty())
-      {
-        continue;
-      }
-      // Core's relay put every member it reached on the crosshair's slice. The
-      // anchor is the member meant to show that slice: the sender, where the
-      // user clicked, else a member showing the group's reference slice.
-      const auto& anchorId = !members.sender.isEmpty()               ? members.sender
-                             : !members.firstWithoutOffset.isEmpty() ? members.firstWithoutOffset
-                                                                     : members.firstMoved;
-      this->ConvergeSyncGroupToAnchor(QmitkMxNSyncDimension::Slice, members.group, anchorId);
-    }
-  }
-  catch (const mitk::Exception& e)
-  {
-    // This runs inside the interaction broadcast, which must not see a throw.
-    MITK_WARN << "Crosshair move: slice groups not converged: " << e.GetDescription();
   }
 }
 
@@ -5704,7 +5438,8 @@ void QmitkMxNMultiWidget::OnThreeDCameraRotated(const QString& windowId)
   m_FreeCells.insert(windowId);
 }
 
-void QmitkMxNMultiWidget::PropagateOrientation(const QString& sourceId, mitk::AnatomicalPlane viewDirection)
+void QmitkMxNMultiWidget::PropagateOrientation(const QString& sourceId, mitk::AnatomicalPlane viewDirection,
+                                               const mitk::TimeGeometry* componentGeometry)
 {
   // A change that arrives while a relay is in flight is itself a relayed
   // change; dropping it here is what makes orientation sync cycle-free.
@@ -5725,7 +5460,6 @@ void QmitkMxNMultiWidget::PropagateOrientation(const QString& sourceId, mitk::An
     ~DepthGuard() { --depth; }
   } guard(m_OrientationPropagationDepth);
 
-  std::vector<QString> affected{ sourceId };
   const auto sourceLink = this->GetSyncLink(sourceId, QmitkMxNSyncDimension::Orientation);
   if (sourceLink.has_value())
   {
@@ -5759,16 +5493,15 @@ void QmitkMxNMultiWidget::PropagateOrientation(const QString& sourceId, mitk::An
         memberUtility->SetViewDirectionSelection(viewDirection);
       }
       ++m_OrientationApplyCount;
-      affected.push_back(descriptor.id);
     }
   }
 
   // A plane flip re-initializes the stepper and camera of the source (linked
   // on orientation or not) and of each relayed member; restore the
-  // component's shared geometry and the declared offsets.
-  auto reinitialized = this->EnforceComponentGeometry(sourceId);
-  affected.insert(affected.end(), reinitialized.begin(), reinitialized.end());
-  this->ReconvergeGeometryRelativeGroups(affected);
+  // component's shared geometry, then every cell shows its groups' values.
+  this->EnforceComponentGeometry(sourceId, componentGeometry);
+  this->ProjectNavigation();
+  this->ProjectCameras();
 }
 
 std::vector<QString> QmitkMxNMultiWidget::ComputeGeometryComponent(const QString& windowId) const
@@ -5787,7 +5520,10 @@ std::vector<QString> QmitkMxNMultiWidget::ComputeGeometryComponent(const QString
       }
       const auto linkA = this->GetSyncLink(a, dimension);
       const auto linkB = this->GetSyncLink(b, dimension);
-      if (linkA.has_value() && linkB.has_value() && linkA->group == linkB->group)
+      // The reserved group shares a world point, which every member shows on its own geometry,
+      // as every other window following the application's position does; it ties no grids.
+      if (linkA.has_value() && linkB.has_value() && linkA->group == linkB->group
+          && QmitkMxNGlobalGroupId != linkA->group)
       {
         return true;
       }
@@ -5829,30 +5565,40 @@ std::vector<QString> QmitkMxNMultiWidget::ComputeGeometryComponent(const QString
   return preOrder;
 }
 
-std::vector<QString> QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId)
+const mitk::TimeGeometry* QmitkMxNMultiWidget::ComponentReferenceGeometry(const QString& windowId) const
 {
-  std::vector<QString> reinitialized;
   const auto component = this->ComputeGeometryComponent(windowId);
   if (component.size() < 2)
   {
-    return reinitialized;
+    return nullptr;
   }
 
-  // The cell that changed adapts to the rest of its component.
   const auto authorityIt = std::find_if(component.begin(), component.end(),
     [&windowId](const QString& id) { return id != windowId; });
   const auto authorityWidget = this->GetRenderWindowWidget(*authorityIt);
-  if (nullptr == authorityWidget)
-  {
-    return reinitialized;
-  }
-  const auto* referenceGeometry = authorityWidget->GetSliceNavigationController()->GetInputWorldTimeGeometry();
+  return nullptr != authorityWidget ? authorityWidget->GetSliceNavigationController()->GetInputWorldTimeGeometry()
+                                    : nullptr;
+}
+
+void QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId)
+{
+  this->EnforceComponentGeometry(windowId, this->ComponentReferenceGeometry(windowId));
+}
+
+void QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId,
+                                                   const mitk::TimeGeometry* referenceGeometry)
+{
   if (nullptr == referenceGeometry)
   {
-    return reinitialized;
+    return;
   }
 
+  std::vector<QString> reinitialized;
+  const auto component = this->ComputeGeometryComponent(windowId);
+
   auto* renderingManager = mitk::RenderingManager::GetInstance();
+  std::vector<QString> fitted;
+  std::vector<QString> kept;
   for (const auto& memberId : component)
   {
     const auto memberWidget = this->GetRenderWindowWidget(memberId);
@@ -5866,68 +5612,35 @@ std::vector<QString> QmitkMxNMultiWidget::EnforceComponentGeometry(const QString
     {
       continue;
     }
-    auto* renderWindow = memberWidget->GetRenderWindow()->GetVtkRenderWindow();
-    const auto* currentPlane = sliceNavigation->GetCurrentPlaneGeometry();
-    if (nullptr == memberGeometry || nullptr == currentPlane)
-    {
-      // Nothing to keep yet: a first initialization fits the camera.
-      renderingManager->InitializeView(renderWindow, referenceGeometry);
-    }
-    else
-    {
-      // Only the reference geometry changes; zoom, pan, the slice position
-      // and the time step stay what the user set (re-initializing resets the
-      // slice stepper and the time navigation). The slice is kept by a point
-      // on its plane: the plane's bounding box is one slice thick, so its
-      // center lies half a slice off the plane and would select the next one.
-      mitk::Point3D slicePoint;
-      currentPlane->Project(currentPlane->GetCenter(), slicePoint);
-      const auto timePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
-      renderingManager->InitializeView(renderWindow, referenceGeometry, false);
-      sliceNavigation->SelectSliceByPoint(slicePoint);
-      // A time point outside the reference has no step to return to.
-      if (referenceGeometry->IsValidTimePoint(timePoint))
-      {
-        renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(
-          static_cast<unsigned int>(referenceGeometry->TimePointToTimeStep(timePoint)));
-      }
-    }
+    // Nothing to keep yet: a first initialization fits the camera.
+    const bool first = nullptr == memberGeometry || nullptr == sliceNavigation->GetCurrentPlaneGeometry();
+    (first ? fitted : kept).push_back(memberId);
     reinitialized.push_back(memberId);
   }
-  return reinitialized;
-}
 
-void QmitkMxNMultiWidget::ReconvergeGeometryRelativeGroups(const std::vector<QString>& windowIds)
-{
-  std::set<std::pair<QmitkMxNSyncDimension, std::string>> groups;
-  for (const auto& windowId : windowIds)
+  // Only the reference geometry changes; zoom, pan, the slice position and the time step stay
+  // what the user set. Re-initializing resets the slice stepper, which the cells' slice groups
+  // restore, and the time navigation, which is restored here. A fitted first initialization
+  // has no value to keep either: the cell shows its groups' values.
+  const auto timePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
+  this->RunOwnInitialization(reinitialized, InitEffect::KeepValues, [&]()
   {
-    for (const auto dimension : { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Zoom,
-                                  QmitkMxNSyncDimension::Pan })
+    for (const auto& memberId : fitted)
     {
-      const auto link = this->GetSyncLink(windowId, dimension);
-      if (link.has_value())
-      {
-        groups.emplace(dimension, link->group);
-      }
+      renderingManager->InitializeView(
+        this->GetRenderWindowWidget(memberId)->GetRenderWindow()->GetVtkRenderWindow(), referenceGeometry);
     }
-  }
-
-  // The changed cells adapt to the members that kept their state; only a
-  // group that changed as a whole falls back to its pre-order first member.
-  const std::set<QString> changed(windowIds.begin(), windowIds.end());
-  for (const auto& [dimension, group] : groups)
+    for (const auto& memberId : kept)
+    {
+      renderingManager->InitializeView(
+        this->GetRenderWindowWidget(memberId)->GetRenderWindow()->GetVtkRenderWindow(), referenceGeometry, false);
+    }
+  });
+  // A time point outside the reference has no step to return to.
+  if (!reinitialized.empty() && referenceGeometry->IsValidTimePoint(timePoint))
   {
-    auto anchorId = this->FindSyncGroupAnchor(dimension, group, changed);
-    if (anchorId.isEmpty())
-    {
-      anchorId = this->FindSyncGroupSeed(dimension, group);
-    }
-    // Still empty when the dimension applies to no member.
-    if (!anchorId.isEmpty())
-    {
-      this->ConvergeSyncGroupToAnchor(dimension, group, anchorId);
-    }
+    renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(
+      static_cast<unsigned int>(referenceGeometry->TimePointToTimeStep(timePoint)));
   }
 }
 
@@ -5954,16 +5667,63 @@ void QmitkMxNMultiWidget::ReinitSyncGroupGeometry(const QString& windowId)
 void QmitkMxNMultiWidget::InitializeGeometryComponent(const QString& windowId, const mitk::TimeGeometry* geometry)
 {
   const auto component = this->ComputeGeometryComponent(windowId);
-  for (const auto& memberId : component)
+  this->InitializeCells(component, geometry);
+}
+
+void QmitkMxNMultiWidget::InitializeCells(const std::vector<QString>& windowIds, const mitk::TimeGeometry* geometry)
+{
+  this->RunOwnInitialization(windowIds, InitEffect::Fit, [&]()
   {
-    const auto memberWidget = this->GetRenderWindowWidget(memberId);
-    if (nullptr != memberWidget)
+    for (const auto& windowId : windowIds)
     {
-      mitk::RenderingManager::GetInstance()->InitializeView(
-        memberWidget->GetRenderWindow()->GetVtkRenderWindow(), geometry);
+      if (const auto widget = this->GetRenderWindowWidget(windowId); nullptr != widget)
+      {
+        mitk::RenderingManager::GetInstance()->InitializeView(widget->GetRenderWindow()->GetVtkRenderWindow(), geometry);
+      }
+    }
+  });
+}
+
+void QmitkMxNMultiWidget::RunOwnInitialization(const std::vector<QString>& windowIds, InitEffect effect,
+                                               const std::function<void()>& initialize)
+{
+  auto* renderingManager = mitk::RenderingManager::GetInstance();
+  const bool opens = !renderingManager->IsChangingViewGeometry();
+  const bool own = opens || m_InOwnViewGeometryChange;
+  NavigationWrite write(this);
+  mitk::ViewGeometryChangeScope scope(*renderingManager);
+  // Restored before the scope closes, so that the flag covers exactly this editor's own work.
+  const QScopedValueRollback<bool> ownChange(m_InOwnViewGeometryChange, own);
+  if (own)
+  {
+    for (const auto& windowId : windowIds)
+    {
+      if (const auto widget = this->GetRenderWindowWidget(windowId); nullptr != widget)
+      {
+        m_OwnInitializedWindows.insert(widget->GetRenderWindow()->GetVtkRenderWindow());
+      }
     }
   }
-  this->ReconvergeGeometryRelativeGroups(component);
+  try
+  {
+    initialize();
+    if (InitEffect::Fit == effect)
+    {
+      this->TakeFittedValues(windowIds);
+      this->TakeFittedCameraValues(windowIds);
+    }
+    this->ProjectNavigation();
+    this->ProjectCameras();
+  }
+  catch (...)
+  {
+    // The change ends without ViewGeometryChangedEvent, which would have taken the marks.
+    if (opens)
+    {
+      m_OwnInitializedWindows.clear();
+    }
+    throw;
+  }
 }
 
 unsigned int QmitkMxNMultiWidget::GetOrientationApplyCount() const
@@ -6402,7 +6162,7 @@ void QmitkMxNMultiWidget::SetSyncPeek(bool visible, std::optional<QmitkMxNSyncAx
       {
         try
         {
-          hue = this->GetArrangeHighlightHue(group);
+          hue = this->GetSyncGroupOverlayColor(group);
           partners = this->CellsSharingAxis(QString::fromStdString(group), *m_SyncPeekAxis);
         }
         catch (const mitk::Exception&)
@@ -6707,7 +6467,7 @@ QmitkMxNMultiWidget::BuildBarcodeSlots(const QString& windowId) const
       QmitkMxNSyncBarcodeWidget::AxisSlot slot;
       slot.axis = axis;
       slot.label = label;
-      slot.color = QColor(GLOBAL_GROUP_OVERLAY_COLOR);
+      slot.color = this->GetSyncGroupOverlayColor(QmitkMxNGlobalGroupId);
       slot.tooltip = tr("%1 - group %2").arg(label, QString::fromStdString(GLOBAL_GROUP_DISPLAY_NAME));
       axisSlots.append(slot);
       continue;
@@ -6734,7 +6494,7 @@ QmitkMxNMultiWidget::BuildBarcodeSlots(const QString& windowId) const
     {
       try
       {
-        slot.color = this->GetSyncGroupColor(link->group);
+        slot.color = this->GetSyncGroupOverlayColor(link->group);
         const auto offsetText = FormatSyncOffset(dimension, link->offset);
         // A link that does not converge on this cell (pan on a 3D view) keeps
         // its stored offset for the 2D views; showing it here would mark a
@@ -6774,6 +6534,18 @@ QmitkMxNMultiWidget::BuildBarcodeSlots(const QString& windowId) const
       slot.tooltip = tr("%1 - not applicable to 3D views").arg(label);
     }
     axisSlots.append(slot);
+  }
+
+  for (const auto& [axis, reason] : this->GetOutOfRange(windowId))
+  {
+    const int index = QmitkMxNSyncAxisToSlot(axis);
+    if (index >= axisSlots.size())
+    {
+      continue;
+    }
+    auto& slot = axisSlots[index];
+    slot.warning = reason;
+    slot.tooltip += QStringLiteral("\n") + reason;
   }
 
   return axisSlots;
@@ -6818,7 +6590,7 @@ void QmitkMxNMultiWidget::RefreshSyncBarcodes()
   }
 }
 
-QColor QmitkMxNMultiWidget::GetArrangeHighlightHue(const std::string& group) const
+QColor QmitkMxNMultiWidget::GetSyncGroupOverlayColor(const std::string& group) const
 {
   return QmitkMxNGlobalGroupId == group ? QColor(GLOBAL_GROUP_OVERLAY_COLOR) : this->GetSyncGroupColor(group);
 }
@@ -6827,9 +6599,7 @@ QColor QmitkMxNMultiWidget::GetSyncGroupColor(const std::string& group) const
 {
   if (QmitkMxNGlobalGroupId == group)
   {
-    // A style sheet's text colour reaches the palette only on polish.
-    this->ensurePolished();
-    return this->palette().color(QPalette::WindowText);
+    return QColor(QmitkIconTheme::GetColor());
   }
 
   // A layout-designer-set color wins over the default hue and is honored
@@ -6863,8 +6633,10 @@ QmitkMxNMultiWidget::ResolveCellGroupIdentity(const QString& windowId) const
     {
       continue;
     }
+    // The reserved group follows the application, not a group of windows, so it says nothing about
+    // which group a cell belongs to.
     const auto link = this->GetSyncLink(windowId, dimension);
-    if (!link.has_value())
+    if (!link.has_value() || QmitkMxNGlobalGroupId == link->group)
     {
       continue;
     }
@@ -7097,7 +6869,7 @@ void QmitkMxNMultiWidget::SetSyncGroupColor(const std::string& id, const QColor&
   {
     mitkThrow() << "SetSyncGroupColor: invalid color for group '" << id << "'.";
   }
-  // The live text colour as well: a platform or custom palette can give one
+  // The live icon color as well: a custom style sheet can give one
   // outside the fixed band, and the editor shows the reserved group in it.
   if (IsInReservedColorBand(color) || IsTooCloseTo(color, this->GetSyncGroupColor(QmitkMxNGlobalGroupId)))
   {
@@ -7112,6 +6884,10 @@ void QmitkMxNMultiWidget::SetSyncGroupColor(const std::string& id, const QColor&
 
 void QmitkMxNMultiWidget::RegisterGroupForHue(const std::string& group)
 {
+  if (QmitkMxNGlobalGroupId == group)
+  {
+    return;
+  }
   if (std::find(m_GroupHueOrder.begin(), m_GroupHueOrder.end(), group) == m_GroupHueOrder.end())
   {
     m_GroupHueOrder.push_back(group);
@@ -7136,4 +6912,1730 @@ bool QmitkMxNMultiWidget::SyncGroupExists(const std::string& id) const
     }
   }
   return false;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// SLICE AND CROSSHAIR STATE
+//////////////////////////////////////////////////////////////////////////
+
+namespace
+{
+  bool IsGlobalGroup(const std::optional<std::string>& group)
+  {
+    return group.has_value() && QmitkMxNGlobalGroupId == *group;
+  }
+
+  mitk::GlobalPosition* TheGlobalPosition()
+  {
+    return mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+  }
+
+  /** The geometry 'controller' slices at the selected time point; null without one. */
+  mitk::BaseGeometry::ConstPointer InputGeometryAtSelectedTime(const mitk::SliceNavigationController* controller)
+  {
+    const auto* timeGeometry = controller->GetInputWorldTimeGeometry();
+    if (nullptr == timeGeometry || 0 == timeGeometry->CountTimeSteps())
+    {
+      return nullptr;
+    }
+    const auto timePoint = mitk::RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
+    return timeGeometry->GetGeometryForTimeStep(timeGeometry->TimePointToClampedTimeStep(timePoint)).GetPointer();
+  }
+
+  /** Whether a member's slices move along with a slice step of the sender: those across the
+   *  sender's normal do not. */
+  bool MovesWith(const mitk::MxNSliceAxis& member, const mitk::MxNSliceAxis& sender)
+  {
+    return std::abs(member.GetNormal() * sender.GetNormal()) > 1e-6;
+  }
+}
+
+std::optional<std::string> QmitkMxNMultiWidget::NavigationGroupOf(const QString& windowId,
+                                                                  QmitkMxNSyncDimension dimension) const
+{
+  const auto link = this->GetSyncLink(windowId, dimension);
+  return link.has_value() ? std::optional<std::string>(link->group) : std::nullopt;
+}
+
+int QmitkMxNMultiWidget::SliceOffsetOf(const QString& windowId) const
+{
+  const auto link = this->GetSyncLink(windowId, QmitkMxNSyncDimension::Slice);
+  return link.has_value() && std::holds_alternative<int>(link->offset) ? std::get<int>(link->offset) : 0;
+}
+
+std::optional<mitk::MxNSliceAxis> QmitkMxNMultiWidget::SliceAxisOf(const QString& windowId) const
+{
+  const auto widget = this->GetRenderWindowWidget(windowId);
+  auto* renderer = nullptr != widget ? RendererOf(widget.get()) : nullptr;
+  if (nullptr == renderer || !IsAxisApplicableTo(renderer, QmitkMxNSyncAxis::Slice))
+  {
+    return std::nullopt;
+  }
+  return mitk::MxNSliceAxis::Of(renderer);
+}
+
+std::optional<mitk::Point3D> QmitkMxNMultiWidget::CutPointShownBy(const QString& windowId) const
+{
+  const auto axis = this->SliceAxisOf(windowId);
+  if (!axis.has_value())
+  {
+    return std::nullopt;
+  }
+  auto* controller = this->GetRenderWindowWidget(windowId)->GetSliceNavigationController();
+  const auto* plane = controller->GetCurrentPlaneGeometry();
+  if (nullptr == plane)
+  {
+    return std::nullopt;
+  }
+  // The plane's bounding box is one slice thick, so its center lies half a slice off the plane.
+  return axis->CutPointForSlice(plane->ProjectPointOntoPlane(plane->GetCenter()), controller->GetStepper()->GetPos(),
+                                this->SliceOffsetOf(windowId));
+}
+
+std::optional<mitk::Point3D> QmitkMxNMultiWidget::CutPointOf(const QString& windowId) const
+{
+  const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Slice);
+  if (IsGlobalGroup(group))
+  {
+    return TheGlobalPosition()->GetCutPoint();
+  }
+  if (!group.has_value())
+  {
+    const auto stored = m_CellCutPoints.find(windowId);
+    return stored != m_CellCutPoints.end() ? std::optional<mitk::Point3D>(stored->second)
+                                           : this->CutPointShownBy(windowId);
+  }
+
+  const auto stored = m_GroupCutPoints.find(*group);
+  if (stored != m_GroupCutPoints.end())
+  {
+    return stored->second;
+  }
+  for (const auto& descriptor : this->ListWindowDescriptors())
+  {
+    if (this->NavigationGroupOf(descriptor.id, QmitkMxNSyncDimension::Slice) == group)
+    {
+      if (const auto seeded = this->CutPointShownBy(descriptor.id); seeded.has_value())
+      {
+        return seeded;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+mitk::Point3D QmitkMxNMultiWidget::CursorOf(const QString& windowId) const
+{
+  const auto widget = this->GetRenderWindowWidget(windowId);
+  if (nullptr == widget)
+  {
+    mitkThrow() << "Unknown render window '" << windowId.toStdString() << "'.";
+  }
+
+  const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Crosshair);
+  if (IsGlobalGroup(group))
+  {
+    return TheGlobalPosition()->GetCursor();
+  }
+
+  // A group nobody has given a cursor yet starts where its first member's slices cut.
+  std::vector<QString> members;
+  if (group.has_value())
+  {
+    if (const auto stored = m_GroupCursors.find(*group); stored != m_GroupCursors.end())
+    {
+      return stored->second;
+    }
+    for (const auto& descriptor : this->ListWindowDescriptors())
+    {
+      if (this->NavigationGroupOf(descriptor.id, QmitkMxNSyncDimension::Crosshair) == group)
+      {
+        members.push_back(descriptor.id);
+      }
+    }
+  }
+  else
+  {
+    if (const auto stored = m_CellCursors.find(windowId); stored != m_CellCursors.end())
+    {
+      return stored->second;
+    }
+    members.push_back(windowId);
+  }
+  for (const auto& memberId : members)
+  {
+    if (const auto cutPoint = this->CutPointOf(memberId); cutPoint.has_value())
+    {
+      return *cutPoint;
+    }
+  }
+  return widget->GetCrosshairPosition();
+}
+
+void QmitkMxNMultiWidget::EnsureNavigationValues()
+{
+  for (const auto& [windowId, cell] : this->GetRenderWindowWidgets())
+  {
+    const auto sliceGroup = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Slice);
+    const bool hasCutPoint = IsGlobalGroup(sliceGroup)
+                             || (sliceGroup.has_value() ? 0 < m_GroupCutPoints.count(*sliceGroup)
+                                                        : 0 < m_CellCutPoints.count(windowId));
+    if (!hasCutPoint)
+    {
+      if (const auto cutPoint = this->CutPointOf(windowId); cutPoint.has_value())
+      {
+        (sliceGroup.has_value() ? m_GroupCutPoints[*sliceGroup] : m_CellCutPoints[windowId]) = *cutPoint;
+      }
+    }
+
+    const auto crosshairGroup = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Crosshair);
+    const bool hasCursor = IsGlobalGroup(crosshairGroup)
+                           || (crosshairGroup.has_value() ? 0 < m_GroupCursors.count(*crosshairGroup)
+                                                          : 0 < m_CellCursors.count(windowId));
+    // A cursor only from a cut point: before any member shows slices, nobody has chosen one.
+    if (!hasCursor && this->CutPointOf(windowId).has_value())
+    {
+      (crosshairGroup.has_value() ? m_GroupCursors[*crosshairGroup] : m_CellCursors[windowId]) =
+        this->CursorOf(windowId);
+    }
+  }
+}
+
+void QmitkMxNMultiWidget::WriteNavigationValues(const QString& windowId,
+                                                const std::optional<mitk::Point3D>& cutPoint,
+                                                const std::optional<mitk::Point3D>& cursor)
+{
+  NavigationWrite write(this);
+
+  std::optional<mitk::Point3D> globalCutPoint;
+  std::optional<mitk::Point3D> globalCursor;
+  if (cutPoint.has_value())
+  {
+    const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Slice);
+    if (IsGlobalGroup(group))
+    {
+      globalCutPoint = cutPoint;
+    }
+    else
+    {
+      (group.has_value() ? m_GroupCutPoints[*group] : m_CellCutPoints[windowId]) = *cutPoint;
+    }
+  }
+  if (cursor.has_value())
+  {
+    const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Crosshair);
+    if (IsGlobalGroup(group))
+    {
+      globalCursor = cursor;
+    }
+    else
+    {
+      (group.has_value() ? m_GroupCursors[*group] : m_CellCursors[windowId]) = *cursor;
+    }
+  }
+
+  // One write, so that every editor and reader follows a gesture once.
+  if (globalCutPoint.has_value() || globalCursor.has_value())
+  {
+    auto* globalPosition = TheGlobalPosition();
+    globalPosition->Set(globalCutPoint.value_or(globalPosition->GetCutPoint()),
+                        globalCursor.value_or(globalPosition->GetCursor()));
+  }
+
+  this->ProjectNavigation();
+}
+
+void QmitkMxNMultiWidget::ProjectNavigation()
+{
+  NavigationWrite write(this);
+  this->EnsureNavigationValues();
+
+  for (const auto& [windowId, cell] : this->GetRenderWindowWidgets())
+  {
+    const auto cursor = this->CursorOf(windowId);
+    if (cell->GetCrosshairPosition() != cursor)
+    {
+      cell->SetCrosshairPosition(cursor);
+    }
+
+    const auto projection = this->GetSliceProjection(windowId);
+    if (!projection.has_value())
+    {
+      continue;
+    }
+    auto* stepper = cell->GetSliceNavigationController()->GetStepper();
+    if (stepper->GetPos() != projection->stepperPosition)
+    {
+      stepper->SetPos(projection->stepperPosition);
+    }
+  }
+  emit GroupValuesProjected();
+}
+
+std::vector<QString> QmitkMxNMultiWidget::SliceGroupMembers(const QString& windowId) const
+{
+  std::vector<QString> members;
+  const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Slice);
+  if (!group.has_value())
+  {
+    if (this->SliceAxisOf(windowId).has_value())
+    {
+      members.push_back(windowId);
+    }
+    return members;
+  }
+  for (const auto& descriptor : this->ListWindowDescriptors())
+  {
+    if (this->NavigationGroupOf(descriptor.id, QmitkMxNSyncDimension::Slice) == group
+        && this->SliceAxisOf(descriptor.id).has_value())
+    {
+      members.push_back(descriptor.id);
+    }
+  }
+  return members;
+}
+
+void QmitkMxNMultiWidget::TakeTurnedValues(const std::vector<QString>& windowIds)
+{
+  struct Turn
+  {
+    QString windowId;
+    mitk::Point3D oldCutPoint;
+    mitk::Point3D newCutPoint;
+  };
+
+  std::vector<Turn> turns;
+  for (const auto& windowId : windowIds)
+  {
+    const auto widget = this->GetRenderWindowWidget(windowId);
+    const auto axis = this->SliceAxisOf(windowId);
+    const auto cutPoint = this->CutPointOf(windowId);
+    if (nullptr == widget || widget->GetSliceNavigationController()->GetSliceLocked() || !axis.has_value()
+        || !cutPoint.has_value())
+    {
+      continue;
+    }
+
+    const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Slice);
+    auto turn = std::find_if(turns.begin(), turns.end(), [this, &group](const Turn& candidate)
+    {
+      return group.has_value() && this->NavigationGroupOf(candidate.windowId, QmitkMxNSyncDimension::Slice) == group;
+    });
+    if (turns.end() == turn)
+    {
+      turn = turns.insert(turns.end(), Turn{ windowId, *cutPoint, *cutPoint });
+    }
+
+    const auto offset = this->SliceOffsetOf(windowId);
+    const auto shown = widget->GetSliceNavigationController()->GetStepper()->GetPos();
+    if (axis->Project(turn->newCutPoint, offset).stepperPosition != shown)
+    {
+      turn->newCutPoint = axis->CutPointForSlice(turn->newCutPoint, shown, offset);
+    }
+  }
+
+  for (const auto& turn : turns)
+  {
+    if (turn.newCutPoint == turn.oldCutPoint)
+    {
+      continue;
+    }
+    std::vector<const mitk::PlaneGeometry*> planes;
+    for (const auto& memberId : this->SliceGroupMembers(turn.windowId))
+    {
+      auto* controller = this->GetRenderWindowWidget(memberId)->GetSliceNavigationController();
+      if (const auto* plane = controller->GetCurrentPlaneGeometry(); !controller->GetSliceLocked() && nullptr != plane)
+      {
+        planes.push_back(plane);
+      }
+    }
+    this->WriteNavigationValues(turn.windowId, turn.newCutPoint,
+                                mitk::SliceNavigationHelper::CursorAfterTurn(this->CursorOf(turn.windowId),
+                                                                             turn.oldCutPoint, turn.newCutPoint, planes));
+  }
+}
+
+void QmitkMxNMultiWidget::MoveSliceGroup(const QString& windowId, long fromPosition, long toPosition)
+{
+  const auto axis = this->SliceAxisOf(windowId);
+  const auto oldCutPoint = this->CutPointOf(windowId);
+  if (!axis.has_value() || !oldCutPoint.has_value())
+  {
+    mitkThrow() << "MoveSliceGroup: render window '" << windowId.toStdString() << "' shows no slices.";
+  }
+  const auto offset = this->SliceOffsetOf(windowId);
+  const auto newCutPoint = axis->CutPointForSlice(*oldCutPoint, toPosition, offset);
+  const auto cursor = this->CursorOf(windowId);
+
+  // The slices the group's members showed for the old cut point; the cursor follows the step if
+  // it lay in one of them. A slice-locked member shows none of them.
+  std::vector<const mitk::PlaneGeometry*> planesBefore;
+  bool onAMovingSlice = false;
+  for (const auto& memberId : this->SliceGroupMembers(windowId))
+  {
+    auto* controller = this->GetRenderWindowWidget(memberId)->GetSliceNavigationController();
+    const auto memberAxis = this->SliceAxisOf(memberId);
+    const auto* slicedGeometry = dynamic_cast<const mitk::SlicedGeometry3D*>(controller->GetCurrentGeometry3D());
+    if (controller->GetSliceLocked() || !memberAxis.has_value() || nullptr == slicedGeometry)
+    {
+      continue;
+    }
+    const auto projection = memberAxis->Project(*oldCutPoint, this->SliceOffsetOf(memberId));
+    const auto* plane = slicedGeometry->GetPlaneGeometry(static_cast<int>(projection.stepperPosition));
+    if (nullptr == plane)
+    {
+      continue;
+    }
+    planesBefore.push_back(plane);
+    onAMovingSlice =
+      onAMovingSlice || (MovesWith(*memberAxis, *axis) && mitk::SliceNavigationHelper::IsInSlice(plane, cursor));
+  }
+
+  // A cursor on a slice that moves with the step moves by the slice step, so it stays on that
+  // slice even when the cut point lies off it or outside the stack; one only in a slice across
+  // the step moves with the cut point.
+  const auto measuredFrom = onAMovingSlice ? axis->CutPointForSlice(*oldCutPoint, fromPosition, offset) : *oldCutPoint;
+  this->WriteNavigationValues(windowId, newCutPoint,
+                              mitk::SliceNavigationHelper::DragCursor(cursor, measuredFrom, newCutPoint, planesBefore));
+}
+
+void QmitkMxNMultiWidget::TakeFittedValues(const std::vector<QString>& windowIds)
+{
+  std::map<std::string, std::vector<QString>> namedGroups;
+  std::vector<QString> globalMembers;
+  std::vector<QString> alone;
+  for (const auto& windowId : windowIds)
+  {
+    if (!this->SliceAxisOf(windowId).has_value())
+    {
+      continue;
+    }
+    const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Slice);
+    if (IsGlobalGroup(group))
+    {
+      globalMembers.push_back(windowId);
+    }
+    else if (group.has_value())
+    {
+      namedGroups[*group].push_back(windowId);
+    }
+    else
+    {
+      alone.push_back(windowId);
+    }
+  }
+
+  // The point the fitted cells show: the geometry's center, moved onto the middle slice of every
+  // member of the group that slices the fitted geometry, the fitted cells and those fitted to it
+  // before. So the value does not depend on how the fits were split into calls (a dynamic layout
+  // fits one window per call). With an even slice count the center lies between two slices; on
+  // the slice it selects exactly the centered one. Taken from the slice axes, not from the
+  // steppers: a global fit moves the global position before this runs, and showing it again puts
+  // the members of other groups back on their old slices. Offsets are not taken out: the group is
+  // centered, its members keep their offsets.
+  const auto fittedCentre = [this](const std::vector<QString>& fittedCells) -> std::optional<mitk::Point3D>
+  {
+    const auto* fittedController = this->GetRenderWindowWidget(fittedCells.front())->GetSliceNavigationController();
+    const auto geometry = InputGeometryAtSelectedTime(fittedController);
+    const auto* fittedTimeGeometry = fittedController->GetInputWorldTimeGeometry();
+    if (geometry.IsNull() || nullptr == fittedTimeGeometry)
+    {
+      return std::nullopt;
+    }
+    auto centre = geometry->GetCenter();
+    for (const auto& memberId : this->SliceGroupMembers(fittedCells.front()))
+    {
+      if (std::find(fittedCells.begin(), fittedCells.end(), memberId) == fittedCells.end())
+      {
+        const auto* memberTimeGeometry =
+          this->GetRenderWindowWidget(memberId)->GetSliceNavigationController()->GetInputWorldTimeGeometry();
+        if (nullptr == memberTimeGeometry || !mitk::Equal(*memberTimeGeometry, *fittedTimeGeometry, mitk::eps, false))
+        {
+          continue;
+        }
+      }
+      if (const auto axis = this->SliceAxisOf(memberId); axis.has_value())
+      {
+        centre = axis->CutPointForSlice(centre, axis->GetSteps() / 2, 0);
+      }
+    }
+    return centre;
+  };
+
+  for (const auto& [group, members] : namedGroups)
+  {
+    if (const auto centre = fittedCentre(members); centre.has_value())
+    {
+      m_GroupCutPoints[group] = *centre;
+    }
+  }
+  for (const auto& windowId : alone)
+  {
+    if (const auto centre = fittedCentre({ windowId }); centre.has_value())
+    {
+      m_CellCutPoints[windowId] = *centre;
+    }
+  }
+
+  // Core moves the global cut point on a fit of all 2D windows, and starts a position nobody has
+  // set yet on any first fit, with the cursor on it, when the view geometry change ends; writing it
+  // here too, with other rounding, would notify twice. A fit of single windows that leaves them
+  // off it is a gesture in the global group.
+  auto* globalPosition = TheGlobalPosition();
+  if (globalMembers.empty() || !globalPosition->IsSet())
+  {
+    return;
+  }
+  const bool missed = std::any_of(globalMembers.begin(), globalMembers.end(), [this, globalPosition](const QString& id)
+  {
+    const auto axis = this->SliceAxisOf(id);
+    return axis->Project(globalPosition->GetCutPoint(), 0).stepperPosition != axis->GetSteps() / 2;
+  });
+  if (missed)
+  {
+    if (const auto centre = fittedCentre(globalMembers); centre.has_value())
+    {
+      globalPosition->Set(*centre, globalPosition->GetCursor());
+    }
+  }
+}
+
+QmitkMxNMultiWidget::ShownNavigationValues QmitkMxNMultiWidget::NavigationValuesShownBy(const QString& windowId) const
+{
+  ShownNavigationValues shown;
+  shown.cutPoint = this->CutPointOf(windowId);
+  shown.cursor = this->CursorOf(windowId);
+  if (const auto halfHeight = this->HalfHeightOf(windowId); halfHeight.has_value())
+  {
+    shown.halfHeight = *halfHeight / this->ZoomFactorOf(windowId);
+  }
+  if (const auto pan = this->PanValueOf(windowId); pan.has_value())
+  {
+    shown.pan = PanValue{ pan->position + this->PanOffsetOf(windowId), pan->plane };
+  }
+  return shown;
+}
+
+void QmitkMxNMultiWidget::UpdateNavigationValuesForLink(const QString& windowId,
+                                                        QmitkMxNSyncDimension dimension,
+                                                        const std::optional<std::string>& previousGroup,
+                                                        const ShownNavigationValues& previous)
+{
+  const auto group = this->NavigationGroupOf(windowId, dimension);
+  // Only the offset changed: the cell shows the group's value with its new offset.
+  if (group == previousGroup)
+  {
+    return;
+  }
+
+  // As in EnsureNavigationValues: whether anybody chose the cursor the cell showed.
+  const bool hadCursor = IsGlobalGroup(previousGroup)
+                         || (previousGroup.has_value() ? 0 < m_GroupCursors.count(*previousGroup)
+                                                       : 0 < m_CellCursors.count(windowId));
+
+  // A cell has a value of its own only while it is unlinked; one it kept from before would come
+  // back stale when it leaves again.
+  if (group.has_value())
+  {
+    switch (dimension)
+    {
+      case QmitkMxNSyncDimension::Slice: m_CellCutPoints.erase(windowId); break;
+      case QmitkMxNSyncDimension::Crosshair: m_CellCursors.erase(windowId); break;
+      case QmitkMxNSyncDimension::Zoom: m_CellHalfHeights.erase(windowId); break;
+      case QmitkMxNSyncDimension::Pan: m_CellCameraPositions.erase(windowId); break;
+      default: break;
+    }
+  }
+
+  // Zoom and pan: a cell that leaves keeps what it shows; a group it creates starts from what
+  // it shows, with its offset taken out; a group with a value keeps it.
+  if (QmitkMxNSyncDimension::Zoom == dimension || QmitkMxNSyncDimension::Pan == dimension)
+  {
+    if (!this->ConvergesOn(windowId, dimension) || !this->HasRealizedCamera(windowId))
+    {
+      // A cell whose camera cannot be read (a 3D cell on pan, an unrealized camera) keeps what
+      // it would show: its group's value with its offset.
+      if (!group.has_value())
+      {
+        if (QmitkMxNSyncDimension::Zoom == dimension && previous.halfHeight.has_value())
+        {
+          m_CellHalfHeights[windowId] = *previous.halfHeight;
+        }
+        else if (QmitkMxNSyncDimension::Pan == dimension && previous.pan.has_value())
+        {
+          m_CellCameraPositions[windowId] = *previous.pan;
+        }
+      }
+      return;
+    }
+    if (QmitkMxNSyncDimension::Zoom == dimension)
+    {
+      const double shown = this->ShownHalfHeight(windowId);
+      if (!group.has_value())
+      {
+        m_CellHalfHeights[windowId] = shown;
+      }
+      else if (0 == m_GroupHalfHeights.count(*group))
+      {
+        m_GroupHalfHeights[*group] = shown * this->ZoomFactorOf(windowId);
+      }
+    }
+    else
+    {
+      const auto shown = this->ShownCameraPosition(windowId);
+      if (!group.has_value())
+      {
+        m_CellCameraPositions[windowId] = PanValue{ shown, this->PanPlaneOf(windowId) };
+      }
+      else if (0 == m_GroupCameraPositions.count(*group))
+      {
+        m_GroupCameraPositions[*group] = PanValue{ shown - this->PanOffsetOf(windowId), this->PanPlaneOf(windowId) };
+      }
+    }
+    return;
+  }
+
+  if (QmitkMxNSyncDimension::Crosshair == dimension)
+  {
+    // A cursor nobody chose gives a group none; the group starts at its cut point once it has one.
+    if (!hadCursor)
+    {
+      return;
+    }
+    if (!group.has_value())
+    {
+      m_CellCursors[windowId] = previous.cursor;
+    }
+    else if (!IsGlobalGroup(group) && 0 == m_GroupCursors.count(*group))
+    {
+      m_GroupCursors[*group] = previous.cursor;
+    }
+    return;
+  }
+
+  // What the cell showed: its current slice, the other components from its previous cut point.
+  const auto axis = this->SliceAxisOf(windowId);
+  std::optional<mitk::Point3D> shown = previous.cutPoint;
+  if (axis.has_value() && previous.cutPoint.has_value())
+  {
+    shown = axis->CutPointForSlice(
+      *previous.cutPoint, this->GetRenderWindowWidget(windowId)->GetSliceNavigationController()->GetStepper()->GetPos(), 0);
+  }
+
+  // A cell that leaves keeps what it showed.
+  if (!group.has_value())
+  {
+    if (shown.has_value())
+    {
+      m_CellCutPoints[windowId] = *shown;
+    }
+    return;
+  }
+  // Joining the global group never moves the application's position; the cell shows it. A cell
+  // that shows no slices gives a group no cut point; the first member that shows slices does.
+  if (IsGlobalGroup(group) || !shown.has_value() || !axis.has_value())
+  {
+    return;
+  }
+
+  const auto joiner = axis->CutPointShowing(*shown, this->SliceOffsetOf(windowId));
+  const auto stored = m_GroupCutPoints.find(*group);
+  if (stored == m_GroupCutPoints.end())
+  {
+    m_GroupCutPoints[*group] = joiner;
+    return;
+  }
+
+  // Along the directions no other member's normal constrains, the group takes the joiner's
+  // position, so the joiner does not jump there (an all-axial group says nothing about x and y).
+  std::vector<mitk::Vector3D> constrained;
+  for (const auto& memberId : this->SliceGroupMembers(windowId))
+  {
+    if (memberId == windowId)
+    {
+      continue;
+    }
+    auto direction = this->SliceAxisOf(memberId)->GetNormal();
+    for (const auto& basis : constrained)
+    {
+      direction -= basis * (direction * basis);
+    }
+    if (direction.GetNorm() > 1e-6)
+    {
+      direction.Normalize();
+      constrained.push_back(direction);
+    }
+  }
+  auto free = axis->GetNormal();
+  for (const auto& basis : constrained)
+  {
+    free -= basis * (free * basis);
+  }
+  if (free.GetNorm() > 1e-6)
+  {
+    free.Normalize();
+    stored->second += free * ((joiner - stored->second) * free);
+  }
+}
+
+void QmitkMxNMultiWidget::PruneNavigationValues()
+{
+  const auto sliceGroups = this->GetSyncGroupNames(QmitkMxNSyncDimension::Slice);
+  const auto crosshairGroups = this->GetSyncGroupNames(QmitkMxNSyncDimension::Crosshair);
+  std::erase_if(m_GroupCutPoints, [&sliceGroups](const auto& entry)
+  {
+    return sliceGroups.end() == std::find(sliceGroups.begin(), sliceGroups.end(), entry.first);
+  });
+  std::erase_if(m_GroupCursors, [&crosshairGroups](const auto& entry)
+  {
+    return crosshairGroups.end() == std::find(crosshairGroups.begin(), crosshairGroups.end(), entry.first);
+  });
+  const auto zoomGroups = this->GetSyncGroupNames(QmitkMxNSyncDimension::Zoom);
+  const auto panGroups = this->GetSyncGroupNames(QmitkMxNSyncDimension::Pan);
+  std::erase_if(m_GroupHalfHeights, [&zoomGroups](const auto& entry)
+  {
+    return zoomGroups.end() == std::find(zoomGroups.begin(), zoomGroups.end(), entry.first);
+  });
+  std::erase_if(m_GroupCameraPositions, [&panGroups](const auto& entry)
+  {
+    return panGroups.end() == std::find(panGroups.begin(), panGroups.end(), entry.first);
+  });
+}
+
+void QmitkMxNMultiWidget::FinishNavigationWrite()
+{
+  if (std::exchange(m_GlobalPositionChangedDuringWrite, false))
+  {
+    this->ProjectNavigation();
+  }
+  for (const auto& windowId : std::exchange(m_SliceChangesDuringWrite, {}))
+  {
+    this->OnCellSliceChanged(windowId);
+  }
+}
+
+void QmitkMxNMultiWidget::OnGlobalPositionModified()
+{
+  if (0 < m_NavigationWriteDepth)
+  {
+    m_GlobalPositionChangedDuringWrite = true;
+    return;
+  }
+  // Called on behalf of whoever moved the global position, which must not see this editor's errors.
+  try
+  {
+    this->ProjectNavigation();
+  }
+  catch (const mitk::Exception& e)
+  {
+    MITK_WARN << "MxN: following the global position failed: " << e.GetDescription();
+  }
+}
+
+void QmitkMxNMultiWidget::OnViewGeometryChanged(const itk::EventObject& event)
+{
+  const auto* changedEvent = dynamic_cast<const mitk::ViewGeometryChangedEvent*>(&event);
+  if (nullptr == changedEvent)
+  {
+    return;
+  }
+  const auto ownInitialized = std::exchange(m_OwnInitializedWindows, {});
+
+  std::vector<QString> fitted;
+  std::vector<QString> kept;
+  std::vector<QString> turned;
+  for (const auto& change : changedEvent->GetChanges())
+  {
+    if (0 < ownInitialized.count(change.renderWindow))
+    {
+      continue;
+    }
+    for (const auto& [windowId, cell] : this->GetRenderWindowWidgets())
+    {
+      if (cell->GetRenderWindow()->GetVtkRenderWindow() == change.renderWindow)
+      {
+        switch (change.kind)
+        {
+          case mitk::ViewGeometryChange::Kind::Fitted:
+            fitted.push_back(windowId);
+            break;
+          case mitk::ViewGeometryChange::Kind::Kept:
+            kept.push_back(windowId);
+            break;
+          case mitk::ViewGeometryChange::Kind::Turned:
+            turned.push_back(windowId);
+            break;
+        }
+      }
+    }
+  }
+  if (fitted.empty() && kept.empty() && turned.empty())
+  {
+    return;
+  }
+
+  // Called on behalf of whatever changed the views, which must not see this editor's errors.
+  try
+  {
+    NavigationWrite write(this);
+    this->TakeTurnedValues(turned);
+    this->TakeFittedValues(fitted);
+    this->TakeFittedCameraValues(fitted);
+    this->MoveCutPointsOntoTheData(kept);
+    this->ProjectNavigation();
+    this->ProjectCameras();
+  }
+  catch (const mitk::Exception& e)
+  {
+    MITK_WARN << "MxN: showing the slice positions after a view initialization failed: " << e.GetDescription();
+  }
+}
+
+void QmitkMxNMultiWidget::MoveCutPointsOntoTheData(const std::vector<QString>& windowIds)
+{
+  // A cut point none of the group's new geometries contains (the data under it was removed, say)
+  // moves the coordinates that lie outside to the middle, so the views stay on the data, and the
+  // members' cameras are fitted, since their view might show nothing of it.
+  const auto moveOntoTheData = [this](mitk::Point3D& cutPoint, const std::vector<QString>& candidates)
+  {
+    std::vector<mitk::BaseGeometry::ConstPointer> geometries;
+    std::vector<QString> members;
+    for (const auto& memberId : candidates)
+    {
+      if (auto geometry = InputGeometryAtSelectedTime(this->GetRenderWindowWidget(memberId)->GetSliceNavigationController());
+          geometry.IsNotNull())
+      {
+        geometries.push_back(geometry);
+        members.push_back(memberId);
+      }
+    }
+    if (geometries.empty() || std::any_of(geometries.begin(), geometries.end(), [&cutPoint](const auto& geometry)
+                                          { return geometry->IsInside(cutPoint); }))
+    {
+      return;
+    }
+    cutPoint = mitk::SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(geometries.front(), cutPoint);
+    for (const auto& memberId : members)
+    {
+      RendererOf(this->GetRenderWindowWidget(memberId).get())->GetCameraController()->Fit();
+    }
+    this->TakeFittedCameraValues(members);
+  };
+
+  std::set<std::string> groups;
+  for (const auto& windowId : windowIds)
+  {
+    if (!this->SliceAxisOf(windowId).has_value())
+    {
+      continue;
+    }
+    const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Slice);
+    if (!group.has_value())
+    {
+      if (const auto stored = m_CellCutPoints.find(windowId); stored != m_CellCutPoints.end())
+      {
+        moveOntoTheData(stored->second, { windowId });
+      }
+    }
+    else if (!IsGlobalGroup(group))
+    {
+      groups.insert(*group);
+    }
+  }
+  for (const auto& group : groups)
+  {
+    const auto stored = m_GroupCutPoints.find(group);
+    if (stored == m_GroupCutPoints.end())
+    {
+      continue;
+    }
+    std::vector<QString> members;
+    for (const auto& descriptor : this->ListWindowDescriptors())
+    {
+      if (this->NavigationGroupOf(descriptor.id, QmitkMxNSyncDimension::Slice) == group
+          && this->SliceAxisOf(descriptor.id).has_value())
+      {
+        members.push_back(descriptor.id);
+      }
+    }
+    moveOntoTheData(stored->second, members);
+  }
+}
+
+void QmitkMxNMultiWidget::OnCellSliceChanged(const QString& windowId)
+{
+  if (0 < m_NavigationWriteDepth)
+  {
+    m_SliceChangesDuringWrite.insert(windowId);
+    return;
+  }
+  // Initializations and rotations write steppers too; they are taken once the change ends (see
+  // OnViewGeometryChanged).
+  if (mitk::RenderingManager::GetInstance()->IsChangingViewGeometry())
+  {
+    return;
+  }
+  const auto widget = this->GetRenderWindowWidget(windowId);
+  if (nullptr == widget || widget->GetSliceNavigationController()->GetSliceLocked())
+  {
+    return;
+  }
+  const auto axis = this->SliceAxisOf(windowId);
+  const auto cutPoint = this->CutPointOf(windowId);
+  if (!axis.has_value() || !cutPoint.has_value())
+  {
+    return;
+  }
+
+  // A cell that shows its projection echoes a write or a stepper range change; a parked cell
+  // stays parked under such echoes.
+  const auto shown = widget->GetSliceNavigationController()->GetStepper()->GetPos();
+  const auto projected = axis->Project(*cutPoint, this->SliceOffsetOf(windowId)).stepperPosition;
+  if (projected == shown)
+  {
+    return;
+  }
+
+  // Called from the slice navigation controller on behalf of whoever moved the stepper.
+  try
+  {
+    this->MoveSliceGroup(windowId, projected, shown);
+  }
+  catch (const mitk::Exception& e)
+  {
+    MITK_WARN << "MxN: following the slice change of '" << windowId.toStdString() << "' failed: "
+              << e.GetDescription();
+  }
+}
+
+void QmitkMxNMultiWidget::OnScrollGesture(const itk::EventObject& event)
+{
+  const auto* scrollEvent = dynamic_cast<const mitk::DisplayScrollEvent*>(&event);
+  auto* sender = nullptr != scrollEvent ? scrollEvent->GetSender() : nullptr;
+  if (nullptr == sender || mitk::BaseRenderer::Standard2D != sender->GetMapperID())
+  {
+    return;
+  }
+  // Every editor's handler observes every interaction event application-wide.
+  const auto senderId = QString::fromUtf8(sender->GetName());
+  if (!senderId.startsWith(this->GetMultiWidgetName() + NAMESPACE_DELIMITER)
+      || nullptr == this->GetRenderWindowWidget(senderId))
+  {
+    return;
+  }
+  auto* controller = sender->GetSliceNavigationController();
+  if (nullptr == controller || controller->GetSliceLocked() || nullptr == controller->GetStepper())
+  {
+    return;
+  }
+
+  // A scroll on a single-slice window steps the application's global time instead.
+  if (controller->GetStepper()->GetSteps() <= 1)
+  {
+    auto* timeStepper = mitk::RenderingManager::GetInstance()->GetTimeNavigationController()->GetStepper();
+    timeStepper->SetAutoRepeat(scrollEvent->GetAutoRepeat());
+    timeStepper->MoveSlice(scrollEvent->GetSliceDelta());
+    return;
+  }
+
+  const auto axis = this->SliceAxisOf(senderId);
+  const auto cutPoint = this->CutPointOf(senderId);
+  if (!axis.has_value() || !cutPoint.has_value())
+  {
+    return;
+  }
+  const auto offset = this->SliceOffsetOf(senderId);
+
+  // The group moves while any member whose slices move along with the sender's can show the cut
+  // point; members across the sender's normal do not move, and a slice-locked member keeps its
+  // slice. Only this editor knows the members, which is why it owns the scroll: the stop and the
+  // PACS wrap come from the union of their stacks, once per group, instead of each member
+  // wrapping at its own end.
+  std::vector<std::pair<mitk::MxNSliceAxis, int>> moving;
+  for (const auto& memberId : this->SliceGroupMembers(senderId))
+  {
+    const auto memberAxis = this->SliceAxisOf(memberId);
+    if (MovesWith(*memberAxis, *axis)
+        && !this->GetRenderWindowWidget(memberId)->GetSliceNavigationController()->GetSliceLocked())
+    {
+      moving.emplace_back(*memberAxis, this->SliceOffsetOf(memberId));
+    }
+  }
+  const auto anyShows = [&](long stepperPosition)
+  {
+    const auto candidate = axis->CutPointForSlice(*cutPoint, stepperPosition, offset);
+    return std::any_of(moving.begin(), moving.end(), [&candidate](const auto& member)
+                       { return !member.first.Project(candidate, member.second).parked; });
+  };
+
+  // A cut point no member shows (one set outside this editor's stacks) is stepped from the
+  // sender's edge slice, as Core's stepper does: a step back shows a slice at once, a step away
+  // stops, and the cut point cannot run away unseen.
+  const auto projection = axis->Project(*cutPoint, offset);
+  const long current = anyShows(projection.unclampedPosition) ? projection.unclampedPosition
+                                                              : static_cast<long>(projection.stepperPosition);
+  long next = current + scrollEvent->GetSliceDelta();
+  if (!anyShows(next) && anyShows(current))
+  {
+    if (!scrollEvent->GetAutoRepeat())
+    {
+      return;
+    }
+    const long back = next > current ? -1 : 1;
+    std::size_t unionSize = 0;
+    for (const auto& member : moving)
+    {
+      unionSize += member.first.GetSteps() + static_cast<std::size_t>(std::abs(member.second));
+    }
+    next = current;
+    for (std::size_t step = 0; step < unionSize && anyShows(next + back); ++step)
+    {
+      next += back;
+    }
+  }
+
+  this->MoveSliceGroup(senderId, current, next);
+}
+
+void QmitkMxNMultiWidget::OnClickGesture(const itk::EventObject& event)
+{
+  const auto* crosshairEvent = dynamic_cast<const mitk::DisplaySetCrosshairEvent*>(&event);
+  auto* sender = nullptr != crosshairEvent ? crosshairEvent->GetSender() : nullptr;
+  if (nullptr == sender)
+  {
+    return;
+  }
+  const auto senderId = QString::fromUtf8(sender->GetName());
+  if (!senderId.startsWith(this->GetMultiWidgetName() + NAMESPACE_DELIMITER)
+      || nullptr == this->GetRenderWindowWidget(senderId))
+  {
+    return;
+  }
+  this->ClickAt(senderId, crosshairEvent->GetPosition());
+}
+
+void QmitkMxNMultiWidget::ClickAt(const QString& windowId, const mitk::Point3D& point)
+{
+  if (nullptr == this->GetRenderWindowWidget(windowId))
+  {
+    mitkThrow() << "Unknown render window '" << windowId.toStdString() << "'.";
+  }
+  // The cell shows the clicked point: its slice group's cut point goes through it, moved back by
+  // the cell's offset; other slice groups stay. A cell without slices (3D) sets only the cursor.
+  const auto axis = this->SliceAxisOf(windowId);
+  const auto cutPoint = axis.has_value()
+                          ? std::optional<mitk::Point3D>(axis->CutPointShowing(point, this->SliceOffsetOf(windowId)))
+                          : std::nullopt;
+  this->WriteNavigationValues(windowId, cutPoint, point);
+}
+
+void QmitkMxNMultiWidget::SetShownSlice(const QString& windowId, unsigned int displayedSlice)
+{
+  if (nullptr == this->GetRenderWindowWidget(windowId))
+  {
+    mitkThrow() << "SetShownSlice: unknown render window '" << windowId.toStdString() << "'.";
+  }
+  const auto axis = this->SliceAxisOf(windowId);
+  const auto cutPoint = this->CutPointOf(windowId);
+  if (!axis.has_value() || !cutPoint.has_value())
+  {
+    mitkThrow() << "SetShownSlice: render window '" << windowId.toStdString() << "' shows no slices.";
+  }
+  if (displayedSlice >= axis->GetSteps())
+  {
+    mitkThrow() << "SetShownSlice: slice " << displayedSlice << " lies outside the " << axis->GetSteps()
+                << " slices of render window '" << windowId.toStdString() << "'.";
+  }
+  // A locked cell keeps its slice, and its slice gestures move nothing (as its scroll does not),
+  // so it cannot show another one.
+  if (this->GetRenderWindowWidget(windowId)->GetSliceNavigationController()->GetSliceLocked())
+  {
+    mitkThrow() << "SetShownSlice: the slice of render window '" << windowId.toStdString() << "' is locked.";
+  }
+  const long stepperPosition = axis->IsDisplayInverted() ? static_cast<long>(axis->GetSteps()) - 1 - displayedSlice
+                                                         : static_cast<long>(displayedSlice);
+  this->MoveSliceGroup(windowId, axis->Project(*cutPoint, this->SliceOffsetOf(windowId)).stepperPosition,
+                       stepperPosition);
+}
+
+void QmitkMxNMultiWidget::SetCursor(const QString& windowId, const mitk::Point3D& cursor)
+{
+  if (nullptr == this->GetRenderWindowWidget(windowId))
+  {
+    mitkThrow() << "SetCursor: unknown render window '" << windowId.toStdString() << "'.";
+  }
+  this->WriteNavigationValues(windowId, std::nullopt, cursor);
+}
+
+mitk::Point3D QmitkMxNMultiWidget::GetCutPoint(const QString& windowId) const
+{
+  if (nullptr == this->GetRenderWindowWidget(windowId))
+  {
+    mitkThrow() << "GetCutPoint: unknown render window '" << windowId.toStdString() << "'.";
+  }
+  const auto cutPoint = this->CutPointOf(windowId);
+  if (!cutPoint.has_value())
+  {
+    mitkThrow() << "GetCutPoint: no member of the slice group of '" << windowId.toStdString()
+                << "' shows slices yet.";
+  }
+  return *cutPoint;
+}
+
+std::optional<mitk::MxNSliceProjection> QmitkMxNMultiWidget::GetSliceProjection(const QString& windowId) const
+{
+  if (nullptr == this->GetRenderWindowWidget(windowId))
+  {
+    mitkThrow() << "GetSliceProjection: unknown render window '" << windowId.toStdString() << "'.";
+  }
+  // A slice-locked cell keeps its slice, as it does under every other slice navigation.
+  const auto axis = this->SliceAxisOf(windowId);
+  const auto cutPoint = this->CutPointOf(windowId);
+  if (!axis.has_value() || !cutPoint.has_value()
+      || this->GetRenderWindowWidget(windowId)->GetSliceNavigationController()->GetSliceLocked())
+  {
+    return std::nullopt;
+  }
+  return axis->Project(*cutPoint, this->SliceOffsetOf(windowId));
+}
+
+//////////////////////////////////////////////////////////////////////////
+// ZOOM AND PAN STATE
+//////////////////////////////////////////////////////////////////////////
+
+double QmitkMxNMultiWidget::ZoomFactorOf(const QString& windowId) const
+{
+  const auto link = this->GetSyncLink(windowId, QmitkMxNSyncDimension::Zoom);
+  return link.has_value() && std::holds_alternative<double>(link->offset) ? std::get<double>(link->offset) : 1.0;
+}
+
+mitk::Vector2D QmitkMxNMultiWidget::PanOffsetOf(const QString& windowId) const
+{
+  const auto link = this->GetSyncLink(windowId, QmitkMxNSyncDimension::Pan);
+  return link.has_value() && std::holds_alternative<mitk::Vector2D>(link->offset)
+           ? std::get<mitk::Vector2D>(link->offset)
+           : mitk::Vector2D(0.0);
+}
+
+bool QmitkMxNMultiWidget::HasRealizedCamera(const QString& windowId) const
+{
+  const auto widget = this->GetRenderWindowWidget(windowId);
+  const auto* renderer = nullptr != widget ? RendererOf(widget.get()) : nullptr;
+  // Unrealized windows (no world geometry yet) carry a default camera that means nothing.
+  return nullptr != renderer && nullptr != renderer->GetCurrentWorldGeometry();
+}
+
+double QmitkMxNMultiWidget::ShownHalfHeight(const QString& windowId) const
+{
+  auto* renderer = RendererOf(this->GetRenderWindowWidget(windowId).get());
+  auto* camera = renderer->GetVtkRenderer()->GetActiveCamera();
+  // A 2D cell's parallel scale is its half-height whatever the camera's projection flag says
+  // (Core sets it on the first render only).
+  return IsThreeD(renderer) ? QmitkMxN3DCamera::VisibleHalfHeight(camera) : camera->GetParallelScale();
+}
+
+mitk::Point2D QmitkMxNMultiWidget::ShownCameraPosition(const QString& windowId) const
+{
+  return RendererOf(this->GetRenderWindowWidget(windowId).get())->GetCameraController()->GetCameraPositionOnPlane();
+}
+
+std::optional<double> QmitkMxNMultiWidget::HalfHeightOf(const QString& windowId) const
+{
+  const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Zoom);
+  std::vector<QString> members;
+  if (group.has_value())
+  {
+    if (const auto stored = m_GroupHalfHeights.find(*group); stored != m_GroupHalfHeights.end())
+    {
+      return stored->second;
+    }
+    for (const auto& descriptor : this->ListWindowDescriptors())
+    {
+      if (this->NavigationGroupOf(descriptor.id, QmitkMxNSyncDimension::Zoom) == group)
+      {
+        members.push_back(descriptor.id);
+      }
+    }
+  }
+  else
+  {
+    if (const auto stored = m_CellHalfHeights.find(windowId); stored != m_CellHalfHeights.end())
+    {
+      return stored->second;
+    }
+    members.push_back(windowId);
+  }
+  for (const auto& memberId : members)
+  {
+    if (this->ConvergesOn(memberId, QmitkMxNSyncDimension::Zoom) && this->HasRealizedCamera(memberId))
+    {
+      const double shown = this->ShownHalfHeight(memberId);
+      if (shown > 0.0)
+      {
+        return shown * this->ZoomFactorOf(memberId);
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<mitk::Point2D> QmitkMxNMultiWidget::CameraPositionOf(const QString& windowId) const
+{
+  const auto value = this->PanValueOf(windowId);
+  return value.has_value() ? std::optional<mitk::Point2D>(value->position) : std::nullopt;
+}
+
+mitk::AnatomicalPlane QmitkMxNMultiWidget::PanPlaneOf(const QString& windowId) const
+{
+  return this->GetRenderWindowWidget(windowId)->GetSliceNavigationController()->GetDefaultViewDirection();
+}
+
+std::optional<QmitkMxNMultiWidget::PanValue> QmitkMxNMultiWidget::PanValueOf(const QString& windowId) const
+{
+  const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Pan);
+  std::vector<QString> members;
+  if (group.has_value())
+  {
+    if (const auto stored = m_GroupCameraPositions.find(*group); stored != m_GroupCameraPositions.end())
+    {
+      return stored->second;
+    }
+    for (const auto& descriptor : this->ListWindowDescriptors())
+    {
+      if (this->NavigationGroupOf(descriptor.id, QmitkMxNSyncDimension::Pan) == group)
+      {
+        members.push_back(descriptor.id);
+      }
+    }
+  }
+  else
+  {
+    if (const auto stored = m_CellCameraPositions.find(windowId); stored != m_CellCameraPositions.end())
+    {
+      return stored->second;
+    }
+    members.push_back(windowId);
+  }
+  // Only 2D members have a camera position on a plane. A group without a value starts from the
+  // fitted view, not from what a member shows: that may be a dropped value applied as is.
+  for (const auto& memberId : members)
+  {
+    if (this->ConvergesOn(memberId, QmitkMxNSyncDimension::Pan) && this->HasRealizedCamera(memberId))
+    {
+      const auto fitted =
+        RendererOf(this->GetRenderWindowWidget(memberId).get())->GetCameraController()->ComputeFittedCameraPosition();
+      return PanValue{ fitted - this->PanOffsetOf(memberId), this->PanPlaneOf(memberId) };
+    }
+  }
+  return std::nullopt;
+}
+
+void QmitkMxNMultiWidget::EnsureCameraValues()
+{
+  // A group whose 2D members partly show other planes applies its value to them as is (see
+  // SyncOffset); a group without a 2D member keeps its value for a member that returns to 2D. A
+  // dropped value starts over from the fitted view (PanValueOf).
+  const auto showsPlane = [this](const std::vector<QString>& candidates, mitk::AnatomicalPlane plane)
+  {
+    bool hasTwoDMember = false;
+    for (const auto& candidate : candidates)
+    {
+      if (this->ConvergesOn(candidate, QmitkMxNSyncDimension::Pan))
+      {
+        hasTwoDMember = true;
+        if (this->PanPlaneOf(candidate) == plane)
+        {
+          return true;
+        }
+      }
+    }
+    return !hasTwoDMember;
+  };
+  std::erase_if(m_CellCameraPositions, [&showsPlane](const auto& entry)
+                { return !showsPlane({ entry.first }, entry.second.plane); });
+  std::erase_if(m_GroupCameraPositions, [this, &showsPlane](const auto& entry)
+  {
+    std::vector<QString> members;
+    for (const auto& descriptor : this->ListWindowDescriptors())
+    {
+      if (this->NavigationGroupOf(descriptor.id, QmitkMxNSyncDimension::Pan) == entry.first)
+      {
+        members.push_back(descriptor.id);
+      }
+    }
+    return !showsPlane(members, entry.second.plane);
+  });
+
+  for (const auto& [windowId, cell] : this->GetRenderWindowWidgets())
+  {
+    const auto zoomGroup = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Zoom);
+    const bool hasHalfHeight = zoomGroup.has_value() ? 0 < m_GroupHalfHeights.count(*zoomGroup)
+                                                     : 0 < m_CellHalfHeights.count(windowId);
+    if (!hasHalfHeight)
+    {
+      if (const auto halfHeight = this->HalfHeightOf(windowId); halfHeight.has_value())
+      {
+        (zoomGroup.has_value() ? m_GroupHalfHeights[*zoomGroup] : m_CellHalfHeights[windowId]) = *halfHeight;
+      }
+    }
+
+    const auto panGroup = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Pan);
+    const bool hasPosition = panGroup.has_value() ? 0 < m_GroupCameraPositions.count(*panGroup)
+                                                  : 0 < m_CellCameraPositions.count(windowId);
+    if (!hasPosition)
+    {
+      if (const auto value = this->PanValueOf(windowId); value.has_value())
+      {
+        (panGroup.has_value() ? m_GroupCameraPositions[*panGroup] : m_CellCameraPositions[windowId]) = *value;
+      }
+    }
+  }
+}
+
+void QmitkMxNMultiWidget::StoreCameraValues(const QString& windowId,
+                                            const std::optional<double>& halfHeight,
+                                            const std::optional<PanValue>& panValue)
+{
+  if (halfHeight.has_value())
+  {
+    const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Zoom);
+    (group.has_value() ? m_GroupHalfHeights[*group] : m_CellHalfHeights[windowId]) = *halfHeight;
+  }
+  if (panValue.has_value())
+  {
+    const auto group = this->NavigationGroupOf(windowId, QmitkMxNSyncDimension::Pan);
+    (group.has_value() ? m_GroupCameraPositions[*group] : m_CellCameraPositions[windowId]) = *panValue;
+  }
+}
+
+void QmitkMxNMultiWidget::WriteCameraValues(const QString& windowId,
+                                            const std::optional<double>& shownHalfHeight,
+                                            const std::optional<mitk::Point2D>& shownPosition)
+{
+  this->StoreCameraValues(windowId,
+                          shownHalfHeight.has_value() && *shownHalfHeight > 0.0
+                            ? std::optional<double>(*shownHalfHeight * this->ZoomFactorOf(windowId))
+                            : std::nullopt,
+                          shownPosition.has_value()
+                            ? std::optional<PanValue>(
+                                PanValue{ *shownPosition - this->PanOffsetOf(windowId), this->PanPlaneOf(windowId) })
+                            : std::nullopt);
+  this->ProjectCameras();
+}
+
+void QmitkMxNMultiWidget::ProjectCameras()
+{
+  this->EnsureCameraValues();
+
+  for (const auto& [windowId, cell] : this->GetRenderWindowWidgets())
+  {
+    if (!this->HasRealizedCamera(windowId))
+    {
+      continue;
+    }
+    auto* renderer = RendererOf(cell.get());
+    auto* camera = renderer->GetVtkRenderer()->GetActiveCamera();
+    const bool threeD = IsThreeD(renderer);
+    // Non-positive when the cell has no zoom value to take; the zoom is then left as it is.
+    double targetScale = 0.0;
+    if (this->ConvergesOn(windowId, QmitkMxNSyncDimension::Zoom))
+    {
+      if (const auto halfHeight = this->HalfHeightOf(windowId); halfHeight.has_value())
+      {
+        targetScale = *halfHeight / this->ZoomFactorOf(windowId);
+      }
+    }
+    const auto position = this->ConvergesOn(windowId, QmitkMxNSyncDimension::Pan) ? this->CameraPositionOf(windowId)
+                                                                                  : std::nullopt;
+
+    if (threeD)
+    {
+      const double shown = QmitkMxN3DCamera::VisibleHalfHeight(camera);
+      if (shown > 0.0 && targetScale > 0.0 && std::abs(shown - targetScale) > 1e-9 * targetScale)
+      {
+        QmitkMxN3DCamera::Zoom(renderer->GetVtkRenderer(), shown / targetScale);
+        mitk::RenderingManager::GetInstance()->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
+      }
+      continue;
+    }
+
+    // Zoom first: the camera position a 2D cell can take is constrained by its zoom. A value
+    // the cell cannot show is shown as near as it can; it is set again each time, so the cell
+    // shows the value once it can (after a resize, or when the group comes back).
+    auto* controller = renderer->GetCameraController();
+    const double scaleBefore = camera->GetParallelScale();
+    const auto positionBefore = controller->GetCameraPositionOnPlane();
+    bool zoomSet = false;
+    if (targetScale > 0.0 && std::abs(scaleBefore - targetScale) > 1e-9 * targetScale)
+    {
+      camera->SetParallelScale(targetScale);
+      zoomSet = true;
+    }
+    if (position.has_value())
+    {
+      const auto target = *position + this->PanOffsetOf(windowId);
+      // Read back through the display, a camera position carries rounding noise far below a voxel.
+      if (zoomSet || (target - positionBefore).GetNorm() > 1e-6)
+      {
+        controller->MoveCameraToPoint(target);
+      }
+    }
+    else if (zoomSet)
+    {
+      // About the cell's own center, within its zoom-out limit.
+      controller->AdjustCameraToPlane();
+    }
+    if (camera->GetParallelScale() != scaleBefore || controller->GetCameraPositionOnPlane() != positionBefore)
+    {
+      mitk::RenderingManager::GetInstance()->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
+    }
+  }
+  emit GroupValuesProjected();
+}
+
+void QmitkMxNMultiWidget::TakeFittedCameraValues(const std::vector<QString>& windowIds)
+{
+  const std::set<QString> fitted(windowIds.begin(), windowIds.end());
+  const auto descriptors = this->ListWindowDescriptors();
+
+  // The fitted members of each zoom or pan group, in layout order, so the group's seed comes
+  // first when it was fitted.
+  for (const auto dimension : { QmitkMxNSyncDimension::Zoom, QmitkMxNSyncDimension::Pan })
+  {
+    std::set<std::string> namedDone;
+    for (const auto& windowId : windowIds)
+    {
+      if (!this->HasRealizedCamera(windowId) || !this->ConvergesOn(windowId, dimension))
+      {
+        continue;
+      }
+      const auto group = this->NavigationGroupOf(windowId, dimension);
+      if (!group.has_value())
+      {
+        if (QmitkMxNSyncDimension::Zoom == dimension)
+        {
+          m_CellHalfHeights[windowId] = this->ShownHalfHeight(windowId);
+        }
+        else
+        {
+          m_CellCameraPositions[windowId] = PanValue{ this->ShownCameraPosition(windowId), this->PanPlaneOf(windowId) };
+        }
+        continue;
+      }
+      if (!namedDone.insert(*group).second)
+      {
+        continue;
+      }
+
+      // A 3D "fit" turns the camera anterior; it is no fit of a group's 2D members.
+      std::optional<QString> source;
+      bool hasTwoDMember = false;
+      for (const auto& descriptor : descriptors)
+      {
+        if (this->NavigationGroupOf(descriptor.id, dimension) != group || !this->ConvergesOn(descriptor.id, dimension))
+        {
+          continue;
+        }
+        const bool twoD = !IsThreeD(RendererOf(this->GetRenderWindowWidget(descriptor.id).get()));
+        hasTwoDMember = hasTwoDMember || twoD;
+        if (0 < fitted.count(descriptor.id) && this->HasRealizedCamera(descriptor.id)
+            && (!source.has_value() || (twoD && IsThreeD(RendererOf(this->GetRenderWindowWidget(*source).get())))))
+        {
+          source = descriptor.id;
+        }
+      }
+      if (!source.has_value()
+          || (hasTwoDMember && IsThreeD(RendererOf(this->GetRenderWindowWidget(*source).get()))))
+      {
+        continue;
+      }
+      if (QmitkMxNSyncDimension::Zoom == dimension)
+      {
+        m_GroupHalfHeights[*group] = this->ShownHalfHeight(*source) * this->ZoomFactorOf(*source);
+      }
+      else
+      {
+        m_GroupCameraPositions[*group] =
+          PanValue{ this->ShownCameraPosition(*source) - this->PanOffsetOf(*source), this->PanPlaneOf(*source) };
+      }
+    }
+  }
+}
+
+std::vector<QString> QmitkMxNMultiWidget::CameraGroupMembers(const QString& windowId,
+                                                             QmitkMxNSyncDimension dimension) const
+{
+  std::vector<QString> members;
+  const auto group = this->NavigationGroupOf(windowId, dimension);
+  for (const auto& descriptor : this->ListWindowDescriptors())
+  {
+    const bool member = group.has_value() ? this->NavigationGroupOf(descriptor.id, dimension) == group
+                                          : descriptor.id == windowId;
+    if (member && this->ConvergesOn(descriptor.id, dimension) && this->HasRealizedCamera(descriptor.id))
+    {
+      members.push_back(descriptor.id);
+    }
+  }
+  return members;
+}
+
+double QmitkMxNMultiWidget::ZoomOutLimitOf(const QString& windowId) const
+{
+  auto* renderer = RendererOf(this->GetRenderWindowWidget(windowId).get());
+  if (IsThreeD(renderer) || !renderer->GetConstrainZoomingAndPanning())
+  {
+    return std::numeric_limits<double>::infinity();
+  }
+  return renderer->GetCameraController()->ComputeMaxParallelScale() * this->ZoomFactorOf(windowId);
+}
+
+double QmitkMxNMultiWidget::ProjectedScaleOf(const QString& windowId) const
+{
+  auto* renderer = RendererOf(this->GetRenderWindowWidget(windowId).get());
+  const auto halfHeight = this->ConvergesOn(windowId, QmitkMxNSyncDimension::Zoom) ? this->HalfHeightOf(windowId)
+                                                                                   : std::nullopt;
+  const double scale = halfHeight.has_value() ? *halfHeight / this->ZoomFactorOf(windowId)
+                                              : this->ShownHalfHeight(windowId);
+  return renderer->GetConstrainZoomingAndPanning()
+           ? std::min(scale, renderer->GetCameraController()->ComputeMaxParallelScale())
+           : scale;
+}
+
+mitk::Point2D QmitkMxNMultiWidget::ShownPanValueOf(const QString& windowId, const mitk::Point2D& position) const
+{
+  auto* renderer = RendererOf(this->GetRenderWindowWidget(windowId).get());
+  const auto offset = this->PanOffsetOf(windowId);
+  return renderer->GetCameraController()->ComputeConstrainedCameraPosition(position + offset,
+                                                                            this->ProjectedScaleOf(windowId))
+         - offset;
+}
+
+bool QmitkMxNMultiWidget::StepZoomValue(const QString& senderId, double factor)
+{
+  const auto value = this->HalfHeightOf(senderId);
+  if (!value.has_value())
+  {
+    return false;
+  }
+  double farthest = 0.0;
+  for (const auto& memberId : this->CameraGroupMembers(senderId, QmitkMxNSyncDimension::Zoom))
+  {
+    farthest = std::max(farthest, this->ZoomOutLimitOf(memberId));
+  }
+  // The tolerance of GetCameraProjection's 'zoomLimited'.
+  const auto shown = [farthest](double halfHeight) { return halfHeight * (1.0 - 1e-6) <= farthest; };
+
+  // Every member stands at its limit while no member shows the value, so a zoom-out changes no
+  // view; stepping it from the sender's limit could even take the value below what another
+  // member shows. A zoom-in starts from what the sender shows of the value, its limit, so it
+  // shows at once. A step no member can follow stops at the farthest a member shows; members
+  // that all stand at their limits leave the value as it is.
+  if (!shown(*value) && factor < 1.0)
+  {
+    return false;
+  }
+  const double from = shown(*value) ? *value : this->ZoomOutLimitOf(senderId);
+  const double candidate = from / factor;
+  const double stepped = shown(candidate) ? candidate : farthest;
+  if (std::abs(stepped - *value) <= 1e-9 * *value)
+  {
+    return false;
+  }
+  this->StoreCameraValues(senderId, stepped, std::nullopt);
+  return true;
+}
+
+mitk::Vector2D QmitkMxNMultiWidget::StepPanValue(const QString& senderId, const mitk::Vector2D& step)
+{
+  const auto value = this->PanValueOf(senderId);
+  if (!value.has_value())
+  {
+    return mitk::Vector2D(0.0);
+  }
+  // The sender's camera still shows the view from before the gesture. Core's panning range
+  // shrinks to a single position partway through a zoom and grows again; a group value kept
+  // beyond the sender's range would take the sender to that position and back. Moving the
+  // value by what the sender moves keeps it where a lone window would be.
+  const auto shown = this->ShownCameraPosition(senderId) - this->PanOffsetOf(senderId);
+  const auto moved = this->ShownPanValueOf(senderId, shown + step) - shown;
+  this->StoreCameraValues(senderId, std::nullopt, PanValue{ value->position + moved, value->plane });
+  return moved;
+}
+
+std::optional<QString> QmitkMxNMultiWidget::CameraGestureSenderId(const mitk::DisplayActionEvent* event) const
+{
+  const auto* sender = nullptr != event ? event->GetSender() : nullptr;
+  // A 3D cell's camera gestures come from its interactor style (see OnThreeDCameraStep).
+  if (nullptr == sender || mitk::BaseRenderer::Standard2D != sender->GetMapperID())
+  {
+    return std::nullopt;
+  }
+  // Every editor's handler observes every interaction event application-wide.
+  const auto senderId = QString::fromUtf8(sender->GetName());
+  if (!senderId.startsWith(this->GetMultiWidgetName() + NAMESPACE_DELIMITER)
+      || nullptr == this->GetRenderWindowWidget(senderId) || !this->HasRealizedCamera(senderId))
+  {
+    return std::nullopt;
+  }
+  return senderId;
+}
+
+void QmitkMxNMultiWidget::OnMoveGesture(const itk::EventObject& event)
+{
+  const auto* moveEvent = dynamic_cast<const mitk::DisplayMoveEvent*>(&event);
+  const auto senderId = this->CameraGestureSenderId(moveEvent);
+  if (!senderId.has_value())
+  {
+    return;
+  }
+  this->EnsureCameraValues();
+  const auto step = this->StepPanValue(*senderId, moveEvent->GetMoveVector());
+  this->ProjectCameras();
+  this->RelayTwoDPanToThreeD(moveEvent->GetSender(), step);
+}
+
+void QmitkMxNMultiWidget::OnZoomGesture(const itk::EventObject& event)
+{
+  const auto* zoomEvent = dynamic_cast<const mitk::DisplayZoomEvent*>(&event);
+  const auto senderId = this->CameraGestureSenderId(zoomEvent);
+  if (!senderId.has_value() || zoomEvent->GetZoomFactor() <= 0.0f || 1.0f == zoomEvent->GetZoomFactor())
+  {
+    return;
+  }
+  const double scaleBefore = this->ShownHalfHeight(*senderId);
+  const auto positionBefore = this->ShownCameraPosition(*senderId);
+  this->EnsureCameraValues();
+  if (!this->StepZoomValue(*senderId, zoomEvent->GetZoomFactor()))
+  {
+    return;
+  }
+  // A zoom about the pointer also pans the sender, as Core's camera controller does, so that
+  // the point under the pointer stays; by the zoom the sender shows, so not at all while it
+  // stands at its limit. That pan is a pan gesture in the sender's pan group only, while the
+  // other members of its zoom group zoom about their own center. It runs even when it is
+  // nothing: a zoom-out shrinks the sender's panning range, which moves it as it moves a lone
+  // window, and the group's value moves with it.
+  const double shownFactor = scaleBefore / this->ProjectedScaleOf(*senderId);
+  const auto step = this->StepPanValue(
+    *senderId, (zoomEvent->GetStartCoordinate() - positionBefore) * (shownFactor - 1.0));
+  this->ProjectCameras();
+  this->RelayTwoDPanToThreeD(zoomEvent->GetSender(), step);
+}
+
+void QmitkMxNMultiWidget::QueueCameraProjection()
+{
+  if (m_CameraProjectionQueued)
+  {
+    return;
+  }
+  m_CameraProjectionQueued = true;
+  QTimer::singleShot(0, this, [this]()
+  {
+    m_CameraProjectionQueued = false;
+    // A running layout operation shows every value at its end.
+    if (this->IsBusy())
+    {
+      return;
+    }
+    try
+    {
+      this->ProjectCameras();
+    }
+    catch (const mitk::Exception& e)
+    {
+      MITK_WARN << "MxN: showing the zoom and pan after a resize failed: " << e.GetDescription();
+    }
+  });
+}
+
+bool QmitkMxNMultiWidget::eventFilter(QObject* watched, QEvent* event)
+{
+  if (QEvent::Resize == event->type() && nullptr != qobject_cast<QmitkRenderWindow*>(watched))
+  {
+    // Queued: the render window takes its new size in its own resize handling.
+    this->QueueCameraProjection();
+  }
+  return QmitkAbstractMultiWidget::eventFilter(watched, event);
+}
+
+std::optional<QmitkMxNMultiWidget::CameraProjection> QmitkMxNMultiWidget::GetCameraProjection(
+  const QString& windowId) const
+{
+  if (nullptr == this->GetRenderWindowWidget(windowId))
+  {
+    mitkThrow() << "GetCameraProjection: unknown render window '" << windowId.toStdString() << "'.";
+  }
+  if (!this->HasRealizedCamera(windowId))
+  {
+    return std::nullopt;
+  }
+
+  CameraProjection projection;
+  projection.shownHalfHeight = this->ShownHalfHeight(windowId);
+  if (this->ConvergesOn(windowId, QmitkMxNSyncDimension::Zoom))
+  {
+    if (const auto halfHeight = this->HalfHeightOf(windowId); halfHeight.has_value())
+    {
+      projection.requestedHalfHeight = *halfHeight / this->ZoomFactorOf(windowId);
+      projection.zoomLimited = projection.shownHalfHeight < projection.requestedHalfHeight * (1.0 - 1e-6);
+    }
+  }
+  if (this->ConvergesOn(windowId, QmitkMxNSyncDimension::Pan))
+  {
+    if (const auto position = this->CameraPositionOf(windowId); position.has_value())
+    {
+      projection.requestedPosition = *position + this->PanOffsetOf(windowId);
+      projection.panMissMm = (*projection.requestedPosition - this->ShownCameraPosition(windowId)).GetNorm();
+    }
+  }
+  return projection;
+}
+
+std::vector<QmitkMxNMultiWidget::OutOfRange> QmitkMxNMultiWidget::GetOutOfRange(const QString& windowId) const
+{
+  std::vector<OutOfRange> outOfRange;
+  const auto widget = this->GetRenderWindowWidget(windowId);
+  if (nullptr == widget)
+  {
+    return outOfRange;
+  }
+  auto* renderer = RendererOf(widget.get());
+
+  // A zoom or pan a cell cannot reach is no warning: the cell shows the nearest view it can,
+  // as its zoom factor or pan offset implies, and there is nothing for the user to fix.
+  if (const auto slice = this->GetSliceProjection(windowId); slice.has_value() && slice->parked)
+  {
+    const auto distance = QString::number(slice->distanceMm, 'f', 1);
+    outOfRange.push_back({ QmitkMxNSyncAxis::Slice,
+                           slice->pastLastSlice ? tr("Slice %1 mm past the last slice").arg(distance)
+                                                : tr("Slice %1 mm before the first slice").arg(distance) });
+  }
+
+  if (this->IsDimensionApplicable(windowId, QmitkMxNSyncDimension::Crosshair))
+  {
+    try
+    {
+      // Switched off, the crosshair is meant to be gone: nothing to warn about.
+      if (widget->GetCrosshairVisibility()
+          && mitk::CrosshairDisplay::IsOutsideView(widget->GetCrosshairPosition(), renderer, m_CrosshairGap))
+      {
+        outOfRange.push_back({ QmitkMxNSyncAxis::Crosshair, tr("Crosshair outside the view") });
+      }
+    }
+    catch (const mitk::Exception&)
+    {
+      // A cell whose crosshair is not set up yet draws none.
+    }
+  }
+  return outOfRange;
+}
+
+void QmitkMxNMultiWidget::RefreshOutOfRangeIndicators(const QString& windowId)
+{
+  const auto widget = this->GetRenderWindowWidget(windowId);
+  if (nullptr == widget || nullptr == widget->GetUtilityWidget())
+  {
+    return;
+  }
+  widget->GetUtilityWidget()->SetSyncBarcodeSlots(this->BuildBarcodeSlots(windowId));
 }

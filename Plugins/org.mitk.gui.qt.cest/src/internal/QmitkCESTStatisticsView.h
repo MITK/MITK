@@ -23,7 +23,6 @@ found in the LICENSE file.
 
 #include <mitkPlanarFigure.h>
 #include <mitkPointSet.h>
-#include <mitkIRenderWindowPartListener.h>
 
 #include <memory>
 
@@ -40,7 +39,7 @@ namespace Ui
   \sa QmitkAbstractView
   \ingroup ${plugin_target}_internal
 */
-class QmitkCESTStatisticsView : public QmitkAbstractView, public mitk::IRenderWindowPartListener
+class QmitkCESTStatisticsView : public QmitkAbstractView
 {
   Q_OBJECT
 
@@ -77,9 +76,6 @@ class QmitkCESTStatisticsView : public QmitkAbstractView, public mitk::IRenderWi
     void CreateQtPartControl(QWidget *parent) override;
 
     void SetFocus() override;
-
-    void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-    void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
 
     void OnSelectionChanged( berry::IWorkbenchPart::Pointer source,
                                      const QList<mitk::DataNode::Pointer>& nodes ) override;

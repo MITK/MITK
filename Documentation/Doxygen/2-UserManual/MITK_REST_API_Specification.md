@@ -1664,9 +1664,9 @@ Content-Type: application/json
 
 #### GET /api/v1/rendering/selected-position
 
-Returns the current crosshair position via `IRenderWindowPart::GetSelectedPosition()` on the StdMultiWidgetEditor, and the world-space axis-aligned bounding box (AABB) of the geometry the views are currently fitted to (TimeNavigationController input world time geometry).
+Returns the application's global cursor, the point the user picked, and the world-space axis-aligned bounding box (AABB) of the geometry the views are currently fitted to (TimeNavigationController input world time geometry). The global position is shared by the StdMultiWidget and every MxN window linked to the reserved group `global` on slice or crosshair; no editor needs to be open.
 
-Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise) and the StdMultiWidgetEditor to be open (503 `EDITOR_NOT_ACTIVE` otherwise). If no input geometry is available, `bounds.min_position` and `bounds.max_position` are `null`.
+Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise). If no input geometry is available, `bounds.min_position` and `bounds.max_position` are `null`. Until the global position is first set (the first initialization of views to data, a click, or a PUT), `position` is `[0, 0, 0]` and `bounds` are `null`.
 
 **Response 200 (`application/json`):**
 
@@ -1685,22 +1685,23 @@ Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE
 | Status | Code | Description |
 |--------|------|-------------|
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No callback registered (headless mode or Qt workbench plugin not loaded) |
-| 503 | `EDITOR_NOT_ACTIVE` | StdMultiWidgetEditor is not currently open in the workbench |
-| 500 | `INTERNAL_ERROR` | Unexpected error reading crosshair or geometry state |
+| 500 | `INTERNAL_ERROR` | Unexpected error reading the position or geometry state |
 
 ---
 
 #### PUT /api/v1/rendering/selected-position
 
-Moves the crosshair to the given 3D world position via `IRenderWindowPart::SetSelectedPosition()` on the StdMultiWidgetEditor, which updates all synchronized views.
+Moves the application's global position to the given 3D world position, as a click there would: the cursor and the slice position. Every window that follows the global position moves: the StdMultiWidget and every MxN window linked to the reserved group `global` on slice or crosshair, in every editor. No editor needs to be open.
 
-Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise) and the StdMultiWidgetEditor to be open (503 `EDITOR_NOT_ACTIVE` otherwise).
+No range checking: the global position keeps the point as given; a window whose stack does not reach it shows its edge slice instead.
+
+Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise).
 
 **Request body (required, `application/json`):**
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `position` | array of number (length 3) | New crosshair position in world coordinates |
+| `position` | array of number (length 3) | The point to move the global position (cursor and slice position) to, in world coordinates |
 
 **Example:**
 ```http
@@ -1718,8 +1719,7 @@ Content-Type: application/json
 |--------|------|-------------|
 | 400 | `INVALID_REQUEST` | Body missing, not valid JSON, `position` field absent, or not an array of exactly 3 numbers |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No callback registered (headless mode or Qt workbench plugin not loaded) |
-| 503 | `EDITOR_NOT_ACTIVE` | StdMultiWidgetEditor is not currently open in the workbench |
-| 500 | `INTERNAL_ERROR` | Unexpected error setting crosshair position |
+| 500 | `INTERNAL_ERROR` | Unexpected error setting the position |
 
 ---
 
@@ -2091,7 +2091,7 @@ When no geometry is loaded, `bounds.min_position` and `bounds.max_position` seri
 
 #### PUT /api/v1/rendering/editors/stdmulti/windows/{id}/selected-slice
 
-For StdMulti only `{"step": N}` is accepted — the three 2D slices are coupled, so moving by world coordinate is done via `PUT /rendering/selected-position`. Sending a `position` field returns 400 with a hint. `step` is not range-checked; out-of-range values are clamped/snapped by MITK.
+For StdMulti only `{"step": N}` is accepted — the three 2D slices are coupled, so moving by world coordinate is done via `PUT /rendering/selected-position`. Sending a `position` field returns 400 with a hint. The step moves the global slice position along that window's normal, so every window that follows the global position moves too. `step` is not range-checked; out-of-range values are clamped/snapped by MITK.
 
 **Path parameter:** `name` ∈ {`axial`, `sagittal`, `coronal`} (`3d` returns 400 `INVALID_REQUEST`).
 
@@ -2195,7 +2195,7 @@ Returns the MxN editor's cells in pre-order traversal of the current layout. Eac
 | `name` | string | *Optional.* Human-readable display label. Mirrors the optional `name` field of the corresponding `window` leaf. Free-form, not unique. Omitted when the cell has no display name set. |
 | `kind` | string | `"2d"` (the only value today; `"3d"` reserved for forward-compat) |
 | `view_direction` | string | One of `"axial"`, `"sagittal"`, `"coronal"`, `"original"`. Persisted state from the layout document — *authoring intent*, not live orientation. Read live orientation from `/camera` if needed. |
-| `links` | object | The cell's data-selection link from the layout document. Carries only the `selection` key; the other links (time, pan, zoom, slice, crosshair, orientation, windowing, LUT) are in the layout document (`GET .../layout`), where `time` always targets the reserved group `global` that stands for the application's time. No user group is named `global`. |
+| `links` | object | The cell's data-selection link from the layout document. Carries only the `selection` key; the other links (time, pan, zoom, slice, crosshair, orientation, windowing, LUT) are in the layout document (`GET .../layout`), where `time` always targets the reserved group `global` (the application's time), and `slice` and `crosshair` may target it too (the application's position). No user group is named `global`. |
 
 Distinct from the StdMulti window list: MxN cells carry the persisted `view_direction` and `links` because they are part of the on-disk layout document; StdMulti has fixed window ids whose live anatomical mapping is dynamic (under crosshair rotation) and intentionally not asserted by `view_direction`.
 
@@ -2226,18 +2226,18 @@ Ids must match `^[A-Za-z][A-Za-z0-9.-]*__[A-Za-z0-9_.-]+$` and be unique within 
 - Hand-authored presets are first-class REST citizens: PUT a preset directly, no translation needed.
 - Per-cell `view_direction` and `links` are part of the layout document: they are *persisted authoring intent*, not live state. The MxN windows list (`GET .../windows`) reports them so REST clients don't need to fetch the full layout for a quick overview.
 
-**No `/sync` endpoint.** The MxN editor's "Synchronize" toolbar bool (a workbench UX setting that controls how interactive mouse/keyboard input on one cell propagates to others) is intentionally **not** exposed via REST. REST clients always operate on per-cell primitives. The Python `mitk-workbench-remote` client adds ergonomic helpers (e.g. iterate cells to apply a change to all) on top of these primitives. The per-cell synchronization links of every dimension are part of the layout document, which is the only REST surface for synchronization state.
+**No `/sync` endpoint.** How a change in one MxN window propagates to others is defined only by the windows' synchronization links in the layout document, including links to the reserved group `global`. There is no separate on/off switch, so there is nothing for a `/sync` endpoint to expose. To change synchronization, a client edits the links and PUTs the layout. Otherwise REST clients operate on per-cell primitives; the Python `mitk-workbench-remote` client adds ergonomic helpers (e.g. iterate cells to apply a change to all) on top of them.
 
 **Per-cell selected position vs. global selected position.** Two distinct resources, two distinct concepts:
 
 | Resource | Scope | Engine path |
 |---|---|---|
-| `GET/PUT /api/v1/rendering/selected-position` | Global anchor; drives the StdMulti editor's coupled views | `IRenderWindowPart::Get/SetSelectedPosition()` on the StdMulti editor part |
-| `GET/PUT /api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Single MxN cell's anchor | `QmitkAbstractMultiWidget::Get/SetSelectedPosition(point, widgetName)` on the MxN multi-widget |
+| `GET/PUT /api/v1/rendering/selected-position` | The application's global position, shared by the StdMultiWidget and every MxN window linked to the reserved group `global` on slice and crosshair, in every editor; no editor needs to be open | the global position in Core (`RenderingManager::GetGlobalPosition()`) |
+| `GET/PUT /api/v1/rendering/editors/mxn/windows/{id}/selected-position` | One MxN window: the cursor of its crosshair group; a PUT acts as a click in that window | `QmitkAbstractMultiWidget::Get/SetSelectedPosition(point, SelectedPositionScope::Window, id)` |
 
-Their values may legitimately diverge — an unsynced MxN cell can have a different anchor than the global one. Whether changes to one resource visibly affect the other depends on the workbench coupling state described above; clients that need a deterministic per-cell observation read each cell's `selected-position` after their PUT.
+For a window linked to `global` on crosshair both report the same cursor; a window in a named crosshair group, or in none, may hold a different one. A PUT on a window moves the cursor of its crosshair group and the cut point of its slice group; when either group is `global`, the global position moves, and with it every window that follows it.
 
-**Selected slice on MxN cells is step-only.** `PUT .../selected-slice` accepts only `{"step": N}`. World-anchor moves on a single cell live at the per-cell `selected-position` resource; global anchor moves at `/rendering/selected-position`. Sending `position` to slice returns 400 with a hint pointing to both primitives.
+**Selected slice on MxN cells is step-only.** `PUT .../selected-slice` accepts only `{"step": N}`; the step is a slice step of that window, so its slice group follows. World-position moves on a single window live at the per-cell `selected-position` resource; global ones at `/rendering/selected-position`. Sending `position` to slice returns 400 with a hint pointing to both primitives.
 
 **Layout PUT tears down all cells.** Applying a layout via PUT destroys the existing cell tree and rebuilds from the document. Any cached cell `id` a client held before the PUT is invalid afterwards. The PUT response body is the freshly serialized layout (same shape as GET), so clients can refresh their cell list from the response without an additional GET round-trip. While the workbench GUI applies a layout (a preset, a file or a dynamic layout) or changes the grid, and while the editor, once shown, fits the windows built while it was hidden, every MxN endpoint, this PUT included, returns 503 `EDITOR_BUSY`; a rebuild typically takes 1-2 s, and a request repeated after it succeeds. Requests that arrive while a REST PUT is being applied are not rejected: they wait and are served once it has finished.
 
@@ -2306,9 +2306,9 @@ Returns the current MxN layout as a version 3.0 document, of the same shape as a
     "orientation": "horizontal",
     "children": [
       { "type": "window", "id": "mxn__widget0", "name": "Tumor axial", "view_direction": "axial",
-        "links": { "selection": "main", "time": "global", "slice": "nav", "windowing": "main", "lut": "main" }, "size": 210 },
+        "links": { "selection": "main", "time": "global", "slice": "nav", "orientation": "nav", "windowing": "main", "lut": "main" }, "size": 210 },
       { "type": "window", "id": "mxn__widget1", "view_direction": "axial",
-        "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": 1 }, "windowing": "main", "lut": "main" }, "size": 210 },
+        "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": 1 }, "orientation": "nav", "windowing": "main", "lut": "main" }, "size": 210 },
       { "type": "window", "id": "mxn__widget2", "view_direction": "coronal",
         "links": { "selection": "main", "time": "global", "windowing": "main", "lut": "main" }, "size": 210 }
     ]
@@ -2353,7 +2353,7 @@ Applies a layout document of version 3.0 or 2.0. **All existing cells are torn d
 
 | Status | Code | Description |
 |--------|------|-------------|
-| 400 | `INVALID_REQUEST` | Empty body; invalid JSON; schema / structural failure, e.g. version other than 2.0 or 3.0, duplicate window ids, unknown view direction, missing group reference in strict mode, a 3.0 window whose `links.time` is missing or targets anything but `global`, the reserved group `global` in any spelling as a `groups` key or as the target of any other link (also in 2.0 documents, which read only `links.selection`), type errors; the full rule set is in the schema descriptions. The `detail` field carries the engine's diagnostic message. |
+| 400 | `INVALID_REQUEST` | Empty body; invalid JSON; schema / structural failure, e.g. version other than 2.0 or 3.0, duplicate window ids, unknown view direction, missing group reference in strict mode, a 3.0 window whose `links.time` is missing or targets anything but `global`, the reserved group `global` in any spelling as a `groups` key or as the target of a link other than `time`, `slice` and `crosshair` (also in 2.0 documents, which read only `links.selection`), type errors; the full rule set is in the schema descriptions. The `detail` field carries the engine's diagnostic message. |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
 | 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No layout setter registered |
@@ -2454,7 +2454,7 @@ Returns the cell's selected-slice state: integer step, the live world position o
 
 #### PUT /api/v1/rendering/editors/mxn/windows/{id}/selected-slice
 
-**Body shape: `{"step": N}` only.** World-anchor moves on a single MxN cell live at the per-cell `selected-position` resource (below); global anchor moves at `PUT /rendering/selected-position`. Sending `position` here returns 400 with a hint pointing at both. No range checking — out-of-range step values are clamped/snapped by the navigator.
+**Body shape: `{"step": N}` only.** The step is a slice step of that window: its slice group follows, as on a scroll. World-position moves on a single MxN cell live at the per-cell `selected-position` resource (below); global ones at `PUT /rendering/selected-position`. Sending `position` here returns 400 with a hint pointing at both. No range checking — out-of-range step values are clamped/snapped by the navigator.
 
 **Path parameter:** canonical fully-qualified MxN cell `id` from the layout document.
 
@@ -2482,9 +2482,9 @@ Returns the cell's selected-slice state: integer step, the live world position o
 
 #### GET /api/v1/rendering/editors/mxn/windows/{id}/selected-position
 
-Returns the cell's selected position (3D world anchor) plus scene bounds.
+Returns the cursor of the cell's crosshair group, the point the user picked there, plus scene bounds.
 
-This is **distinct** from the global `/rendering/selected-position` resource: that one targets the StdMulti anchor; this one targets a single MxN cell's anchor via `QmitkAbstractMultiWidget::Get/SetSelectedPosition(point, widgetName)`. An unsynced MxN cell may legitimately have a different anchor than the global one — that's meaningful state, exposed accordingly.
+This is **distinct** from the global `/rendering/selected-position` resource (see §8.3.1): for a window linked to the reserved group `global` on crosshair both report the global cursor; a window in a named crosshair group, or in none, may hold a different one. A window on `global` reports the global cursor also before the global position is first set: `[0, 0, 0]` with `bounds` `null`.
 
 **Path parameter:** canonical fully-qualified MxN cell `id` from the layout document.
 
@@ -2513,11 +2513,9 @@ This is **distinct** from the global `/rendering/selected-position` resource: th
 
 #### PUT /api/v1/rendering/editors/mxn/windows/{id}/selected-position
 
-Sets the cell's per-cell 3D anchor.
+Moves the cell as a click at the given point would: the cursor of its crosshair group goes to the point, and the cut point of its slice group moves so that the cell shows the point, its offset kept. The other windows of both groups follow. When a group is the reserved `global`, the global position moves (`/rendering/selected-position`), and with it the StdMultiWidget and every window that follows it, in every editor. A 3D cell moves only the cursor of its crosshair group.
 
-**Propagation note (observed but not contracted).** Whether the change visibly propagates to other cells (or to the global `/rendering/selected-position` anchor) depends on the workbench's interactive coupling toolbar state — that state is intentionally not exposed via REST. Clients that need a deterministic per-cell observation read each cell's `selected-position` after their PUT.
-
-No range checking — out-of-range values are clamped/snapped by MITK.
+No range checking: a window whose stack does not reach the point shows its edge slice instead, and its group keeps the point.
 
 **Path parameter:** canonical fully-qualified MxN cell `id` from the layout document.
 
@@ -2921,8 +2919,8 @@ The API is designed for extension:
 | `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/camera` | Update camera state of an MxN cell |
 | `GET` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-slice` | Get selected slice index of a 2D MxN cell |
 | `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-slice` | Set selected slice index of a 2D MxN cell (`step` only) |
-| `GET` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Get the per-cell 3D world anchor of an MxN cell |
-| `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Set the per-cell 3D world anchor of an MxN cell |
+| `GET` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Get the cursor of an MxN cell's crosshair group |
+| `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Move an MxN cell as a click at a world point would |
 
 ### Query Parameters Summary
 

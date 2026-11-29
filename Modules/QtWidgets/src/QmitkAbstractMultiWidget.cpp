@@ -18,6 +18,7 @@ found in the LICENSE file.
 // mitk core
 #include <mitkDataStorage.h>
 #include <mitkDisplayActionEventBroadcast.h>
+#include <mitkExceptionMacro.h>
 
 // qt
 #include <QMouseEvent>
@@ -330,6 +331,22 @@ QmitkRenderWindow* QmitkAbstractMultiWidget::GetRenderWindow(const QString& widg
   }
 
   return nullptr;
+}
+
+void QmitkAbstractMultiWidget::CheckSelectedPositionArguments(mitk::SelectedPositionScope scope,
+                                                              const QString& widgetName) const
+{
+  mitk::CheckSelectedPositionWindowId(scope, widgetName.toStdString());
+  if (mitk::SelectedPositionScope::Window != scope)
+  {
+    return;
+  }
+
+  if (nullptr == this->GetRenderWindow(widgetName))
+  {
+    mitkThrowException(mitk::UnknownRenderWindowException)
+      << "The selected position names the unknown render window '" << widgetName.toStdString() << "'.";
+  }
 }
 
 void QmitkAbstractMultiWidget::SetActiveRenderWindowWidget(RenderWindowWidgetPointer activeRenderWindowWidget)

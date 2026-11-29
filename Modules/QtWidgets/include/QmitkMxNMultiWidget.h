@@ -17,6 +17,7 @@ found in the LICENSE file.
 
 // qt widgets module
 #include <QmitkAbstractMultiWidget.h>
+#include <mitkMxNSliceAxis.h>
 #include <QmitkMxNSyncBarcodeWidget.h>
 #include <QmitkMxNSyncDimension.h>
 #include <QmitkSynchronizedNodeSelectionWidget.h>
@@ -56,10 +57,17 @@ class QProgressBar;
 class QShowEvent;
 class QSplitter;
 class QTimer;
+class vtkRenderWindow;
+
+namespace itk
+{
+  class EventObject;
+}
 
 namespace mitk
 {
   class BaseRenderer;
+  class DisplayActionEvent;
   class LevelWindow;
   class LookupTable;
 }
@@ -208,22 +216,6 @@ public:
   */
   void RemoveRenderWindowWidget(const QString& widgetName) override;
 
-  /**
-  * \brief Editor-scoped synchronization macro over the four broadcast
-  *        navigation dimensions (pan, zoom, slice, crosshair).
-  *
-  *   Enabling links every cell of this editor into one shared group per
-  *   navigation dimension (cells created later join automatically while the
-  *   macro is active); disabling removes every cell's link for those four
-  *   dimensions. The macro rewrites the per-cell links only - unlike
-  *   'SetSyncLink' it never converges cell states, preserving the classic
-  *   toggle behavior of coupling views in place. Render windows of other
-  *   editors are unaffected in both directions. Windowing and LUT links are
-  *   left as they are (a new cell links both to the default group), and time
-  *   stays application-global.
-  */
-  void Synchronize(bool synchronized) override;
-
   QmitkRenderWindow* GetRenderWindow(const QString& widgetName) const override;
   QmitkRenderWindow* GetRenderWindow(const mitk::AnatomicalPlane& orientation) const override;
 
@@ -236,9 +228,16 @@ public:
   *
   * \param geometry       The geometry to be used to initialize / update the
   *                       time and slice navigation controllers of the initialized cells.
-  * \param resetCamera    If true, the camera and crosshair will be reset to the default view (centered, no zoom).
-  *                       If false, the current crosshair position and the camera zoom will be stored and reset
-  *                       after the reference geometry has been updated.
+  * \param resetCamera    If true, the cells are fitted: their slice groups move to the center,
+  *                       their cameras are fitted, the cursor stays (one nobody has set yet starts
+  *                       at the cut point). If false, the slice position
+  *                       (the cut points of the cells' slice groups), the camera zoom and pan
+  *                       and the selected time step are kept and shown on the new geometry,
+  *                       except that a slice group other than 'global' whose cut point none of
+  *                       its members' new geometries contains moves the cut point's outside
+  *                       coordinates to the middle, and its members fit their cameras (their
+  *                       zoom and pan groups take the fitted values). The global cut point
+  *                       stays; a cell in 'global' that cannot show it shows its edge slice.
   */
   void InitializeViews(const mitk::TimeGeometry* geometry, bool resetCamera) override;
 
@@ -258,19 +257,132 @@ public:
   */
   bool HasCoupledRenderWindows() const override;
 
-  void SetSelectedPosition(const mitk::Point3D& newPosition, const QString& widgetName) override;
   /**
-   * \brief The selected position of the named cell; for an empty name, of
-   *        the active cell, or of the first 2D cell in layout order while
-   *        the active cell is 3D, since a 3D cell's crosshair does not
-   *        follow navigation.
+   * \brief Moves 'scope' to 'newPosition' as a click there would.
+   *
+   * Window acts as a click in the named cell: the cursor of its crosshair group goes to the
+   * point, the cut point of its slice group moves so that the cell shows it (offsets kept);
+   * a 3D cell sets only its crosshair group's cursor. An alias (axial, sagittal, coronal, 3d)
+   * names the cell GetRenderWindow resolves it to. ActiveWindow does the same for the
+   * active cell, or for the first 2D cell in layout order while the active cell is 3D.
+   * Global sets the application's global position. AllWindows gives every slice and
+   * crosshair group of this editor the point, groups of one and 'global' included; through
+   * 'global', the windows that follow the global position in other editors move too.
    */
-  const mitk::Point3D GetSelectedPosition(const QString& widgetName) const override;
+  void SetSelectedPosition(const mitk::Point3D& newPosition,
+                           mitk::SelectedPositionScope scope,
+                           const QString& widgetName = QString()) override;
+  /**
+   * \brief The cursor of 'scope': of the named cell's crosshair group (Window); of the active
+   *        cell's, or of the first 2D cell's in layout order while the active cell is 3D
+   *        (ActiveWindow); the application's global cursor (Global).
+   */
+  mitk::Point3D GetSelectedPosition(mitk::SelectedPositionScope scope,
+                                    const QString& widgetName = QString()) const override;
+
+  /**
+   * \brief Moves the slice group of 'windowId' so that the cell shows the displayed slice
+   *        'displayedSlice' (absolute: a parked group comes back); the cursor follows as on a
+   *        scroll (see mitk::SliceNavigationHelper::DragCursor).
+   *
+   * \throws mitk::Exception for an unknown window, a cell that shows no slices (3D, no
+   *         geometry yet), a slice outside its stack and a cell whose slice is locked.
+   */
+  void SetShownSlice(const QString& windowId, unsigned int displayedSlice);
+
+  /**
+   * \brief Sets the cursor of the crosshair group of 'windowId'; no slice moves.
+   *
+   * \throws mitk::Exception for an unknown window.
+   */
+  void SetCursor(const QString& windowId, const mitk::Point3D& cursor);
+
+  /**
+   * \brief The cut point of the slice group of 'windowId', the application's global cut point
+   *        for 'global'.
+   *
+   * \throws mitk::Exception for an unknown window and while no member of the group shows
+   *         slices yet.
+   */
+  mitk::Point3D GetCutPoint(const QString& windowId) const;
+
+  /**
+   * \brief Where the cell shows its slice group's cut point, including whether it is parked;
+   *        empty for a cell that does not follow its group's cut point: one that shows no
+   *        slices of its group (3D, no geometry yet) or a slice-locked one, which keeps its own
+   *        slice.
+   *
+   * \throws mitk::Exception for an unknown window.
+   */
+  std::optional<mitk::MxNSliceProjection> GetSliceProjection(const QString& windowId) const;
+
+  /**
+   * \brief How a cell shows its zoom and pan groups' values. A 2D cell cannot
+   *        zoom out beyond the extent of its plane, nor pan beyond it; it then
+   *        shows the nearest view it can, and the group keeps its value.
+   */
+  struct CameraProjection
+  {
+    /** \brief The visible half-height the zoom group asks for (its value divided by the
+     *         cell's zoom factor), in mm; 0 while the group has no value. */
+    double requestedHalfHeight = 0.0;
+    /** \brief The visible half-height the cell shows, in mm. */
+    double shownHalfHeight = 0.0;
+    /** \brief Whether the cell shows less than it is asked to zoom out to. */
+    bool zoomLimited = false;
+    /** \brief The camera position the pan group asks for (its value plus the cell's pan
+     *         offset), on the cell's plane; empty for a cell without a pan value (3D, or a
+     *         group without one). */
+    std::optional<mitk::Point2D> requestedPosition;
+    /** \brief How far the cell's camera position is from 'requestedPosition', in mm on its
+     *         plane; 0 without one. */
+    double panMissMm = 0.0;
+  };
+
+  /**
+   * \brief How the cell shows its zoom and pan groups' values; empty for a cell without a
+   *        world geometry yet.
+   *
+   * \throws mitk::Exception for an unknown window.
+   */
+  std::optional<CameraProjection> GetCameraProjection(const QString& windowId) const;
+
+  /** \brief An axis on which a cell cannot show its group's value, and why. */
+  struct OutOfRange
+  {
+    QmitkMxNSyncAxis axis = QmitkMxNSyncAxis::Slice;
+    /** \brief What is off and by how much, e.g. "Slice 12.5 mm past the last slice". */
+    QString reason;
+
+    bool operator==(const OutOfRange&) const = default;
+  };
+
+  /**
+   * \brief The axes on which the cell cannot show its group's value, in slot order: a parked
+   *        slice, and a crosshair that is drawn, but nothing of it in the view (see
+   *        mitk::CrosshairDisplay::IsOutsideView). A crosshair switched off for the cell warns
+   *        of nothing, and a slice-locked cell, which keeps its own slice, warns of no slice.
+   *        A zoom or pan the cell cannot reach is no entry: the cell then shows the
+   *        nearest view it can (see GetCameraProjection). Empty for an unknown window.
+   */
+  std::vector<OutOfRange> GetOutOfRange(const QString& windowId) const;
+
+  /**
+   * \brief Rebuild the barcode slots of 'windowId', so its badges and tooltips follow
+   *        GetOutOfRange. The cell's overlay calls it when they change. A no-op for an unknown
+   *        window.
+   */
+  void RefreshOutOfRangeIndicators(const QString& windowId);
 
   void SetCrosshairVisibility(bool visible) override;
   bool GetCrosshairVisibility() const override;
   void SetCrosshairGap(unsigned int gapSize) override;
 
+  /**
+   * \brief "Fit views to all data" for the cell that asked (the sender): fits it to the data.
+   *        Its slice group moves to the fitted center, the cursor stays (one nobody has set yet
+   *        starts at the cut point).
+   */
   void ResetCrosshair() override;
 
   void SetWidgetPlaneMode(QmitkCrosshairRotationMode mode) override;
@@ -321,9 +433,10 @@ public:
   /**
   * \brief Remove a synchronization group entirely, by its string id.
   *
-  *   Clears every cell's ties to the group - each dimension link naming it and
-  *   any cell whose data selection names it (those cells revert to the default
-  *   group) - and drops a leftover registry entry, so a group created empty via
+  *   Returns every cell's ties to the group to where a new window rests - each
+  *   dimension link naming it (see RestSyncLink) and any cell whose data
+  *   selection names it (those cells revert to the default group) - and drops a
+  *   leftover registry entry, so a group created empty via
   *   the layout editor's "+ Group" button (which the per-member reclaim leaves
   *   in place) also disappears. The group's display name and color are
   *   dropped as well, so a later group created with the same id starts clean. The default group
@@ -372,8 +485,8 @@ public:
   *   document or the default seed, which persist. No-op for an unknown cell.
   *
   * \throws QmitkMxNReservedGroupException when 'group' is the reserved id
-  *         QmitkMxNGlobalGroupId in any spelling and selection is not among
-  *         QmitkMxNLinkKeysAcceptingGlobal.
+  *         QmitkMxNGlobalGroupId in any spelling, which data selection does
+  *         not accept (QmitkMxNSyncAxisAcceptsGlobal).
   */
   void SetCellSelectionGroup(const QString& windowId, const std::string& group);
 
@@ -422,26 +535,35 @@ public:
   * \brief Link a cell to a named synchronization group for one dimension.
   *
   *   Cells linked to the same group for the same dimension are synchronized
-  *   on that dimension only. Every member's offset is relative to one group
-  *   reference, which any member's live state minus its own offset recovers.
-  *   A call moves only 'windowId': on joining, or on an offset change, the
-  *   cell is converged to the group's reference (taken before the call from
-  *   the member a re-converge would anchor on, see ReconvergeSyncGroup)
-  *   combined with the given offset; the other members stay put, except as a
-  *   `Slice` or `Orientation` link aligns them (below). Convergence
-  *   is skipped while the involved render windows have no world geometry
-  *   yet; use 'ReconvergeSyncGroup' once they do. `Crosshair` links carry no
-  *   convergence bookkeeping (propagation is absolute: the crosshair is one
-  *   world point that every member resolves into its own slice, so an offset
-  *   has nothing to be relative to). An `Orientation` join adopts the group's
-  *   plane unless the cell already shows it; a 3D cell joining a group whose
-  *   direction is 'Free' turns 'Free' and takes the group's camera direction.
-  *   A `Slice` or `Orientation` link
-  *   also aligns the cell's geometry-authority component to one reference
-  *   geometry: members whose geometry differs are re-initialized to it,
-  *   keeping their slice position, zoom and pan, and their slice, zoom and pan
-  *   groups are re-converged. `Windowing` / `Lut` joins do not converge: the
-  *   cell keeps its own value until the group's next change propagates.
+  *   on that dimension only.
+  *
+  *   A `Slice` group holds a cut point, a `Crosshair` group a cursor, both
+  *   world points; every member shows the cut point on the slice nearest to
+  *   it plus its offset (parked at its edge slice when that lies outside its
+  *   stack), and the cursor as its crosshair point. A cell joining such a
+  *   group takes the group's value; a group it creates starts from what the
+  *   cell showed, and a named slice group takes the joiner's position along
+  *   the directions no other member's slices constrain. Joining 'global'
+  *   never moves the application's position. A cell that leaves keeps what
+  *   it showed.
+  *
+  *   A `Zoom` group holds a visible half-height, a `Pan` group a camera
+  *   position on the plane; every member shows the half-height divided by
+  *   its zoom factor and a 2D member the position plus its pan offset, as far
+  *   as its zoom-out limit and panning range allow. A joining cell takes the
+  *   group's value; a group it creates starts from its camera, with its
+  *   offset taken out; a cell that leaves keeps its camera. A 3D member of a
+  *   pan group moves along with the group's gestures instead.
+  *
+  *   An `Orientation` join adopts the group's plane unless the cell already
+  *   shows it; a 3D cell joining a group whose direction is 'Free' turns
+  *   'Free' and takes the group's camera direction. A `Slice` or
+  *   `Orientation` link to a named group also aligns the cell's
+  *   geometry-authority component to one reference geometry: members whose
+  *   geometry differs are re-initialized to it, keeping their values. The
+  *   reserved group 'global' shares a world point, not a grid, and aligns no
+  *   geometry. `Windowing` / `Lut` joins do not converge: the cell keeps its
+  *   own value until the group's next change propagates.
   *
   * \param windowId   Canonical window id of the cell. Must name an existing cell.
   * \param dimension  The synchronization dimension to link.
@@ -454,8 +576,9 @@ public:
   * \throws mitk::Exception on an unknown window, a malformed group name, or
   *         an offset that the dimension does not accept.
   * \throws QmitkMxNReservedGroupException when 'group' is the reserved id
-  *         QmitkMxNGlobalGroupId in any spelling and the dimension's link key
-  *         is not among QmitkMxNLinkKeysAcceptingGlobal.
+  *         QmitkMxNGlobalGroupId in any spelling and the dimension's axis does
+  *         not accept it (QmitkMxNSyncAxisAcceptsGlobal). Where it is
+  *         accepted, the link stores the canonical id whatever the spelling.
   * \throws QmitkMxNOrientationConflictException when a 2D cell would join an
   *         `Orientation` group whose direction is 'Free'.
   */
@@ -469,6 +592,28 @@ public:
   * \throws mitk::Exception on an unknown window.
   */
   void ClearSyncLink(const QString& windowId, QmitkMxNSyncDimension dimension);
+
+  /**
+  * \brief The group a new window links 'dimension' to: the reserved group for slice and
+  *        crosshair (QmitkMxNSyncDimensionRestsOnGlobal), the default group
+  *        (GetDefaultSyncGroupName) for windowing and LUT, where they keep a window's level/window
+  *        and LUT changes per renderer instead of on the node; empty where a new window is
+  *        unlinked. Data selection, which is no dimension, always rests on the default group
+  *        (ClearCellSelectionGroup).
+  *
+  * \throws mitk::Exception for windowing and LUT while no group is registered at index 1.
+  */
+  std::optional<std::string> GetRestSyncGroup(QmitkMxNSyncDimension dimension) const;
+
+  /**
+  * \brief Return a cell's link for one dimension to where a new window rests (GetRestSyncGroup),
+  *        or unlink it where a new window is unlinked. A link already on its rest group is kept
+  *        as it is, offset included; a link moved there starts without an offset, as a new
+  *        window's does.
+  *
+  * \throws mitk::Exception on an unknown window.
+  */
+  void RestSyncLink(const QString& windowId, QmitkMxNSyncDimension dimension);
 
   /**
   * \brief The cell's link state for one dimension; empty if unlinked.
@@ -499,27 +644,6 @@ public:
 
   /** \brief Sorted names of all groups any live cell links for the dimension. */
   std::vector<std::string> GetSyncGroupNames(QmitkMxNSyncDimension dimension) const;
-
-  /**
-  * \brief Re-establish `reference + offset` for every member of the group on
-  *        the given dimension. One member, the anchor, stays put and
-  *        defines the reference: its live state minus its own offset. The
-  *        anchor is the group's pre-order first member (the seed), except
-  *        for `Slice`: there a member sitting on the first or last slice may
-  *        be clamped and does not show the reference, so the anchor is the
-  *        first member strictly inside its slice range whose reference most
-  *        such members agree on. Only when every member sits on a range end
-  *        does the seed anchor the group, clamped or not.
-  *
-  *   The safety net for delta drift: boundary clamping, missed events, and
-  *   the pan-offset perturbation under zoom all desync members from their
-  *   declared offsets; re-converging restores them.
-  *
-  * \throws mitk::Exception if the dimension carries no convergence
-  *         bookkeeping (only `Slice`, `Zoom`, and `Pan` do), or if no cell
-  *         links the group for this dimension.
-  */
-  void ReconvergeSyncGroup(QmitkMxNSyncDimension dimension, const std::string& group);
 
   /** \brief Whether a cell shows a 2D slice or a 3D view of its data. */
   enum class RenderMode
@@ -555,10 +679,10 @@ public:
   *   to its camera direction; when it was linked on `Orientation`, it leaves
   *   that group, which stays 'Free'. Applicability of the cell's links
   *   follows the new mode (see IsAxisApplicable); links that become
-  *   applicable converge the cell like a cell joining the group. A cell
-  *   this turned 3D gets its slice, zoom and pan back when it turns 2D on
-  *   the same plane of the same reference geometry; linked ones follow
-  *   their groups instead. Emits 'SyncLinksChanged'.
+  *   applicable converge the cell like a cell joining the group. Back in
+  *   2D, the cell shows its groups' values, its groups of one included; a
+  *   cell alone in its slice group shows the slice through its cursor.
+  *   Emits 'SyncLinksChanged'.
   *
   * \throws mitk::Exception on an unknown window.
   */
@@ -572,10 +696,10 @@ public:
   *        `Orientation` group (if linked).
   *
   *   Members receive the plane through the silent programmatic path, so a
-  *   relayed change never re-triggers propagation. After the relay, the
-  *   geometry-relative offsets of the affected cells' `Slice` / `Zoom` /
-  *   `Pan` groups are re-converged (the plane flip re-initializes each
-  *   member's stepper and camera). 'Free' keeps the camera of a 3D cell as it
+  *   relayed change never re-triggers propagation. A flip changes no slice
+  *   or zoom value; a pan value is kept while another 2D member of its group
+  *   still shows its plane (the flipped cells show it as is), otherwise the
+  *   group starts over from the fitted view. 'Free' keeps the camera of a 3D cell as it
   *   is; on an orientation-linked cell it turns every member of the group
   *   'Free' (they share one camera direction from then on).
   *
@@ -620,7 +744,7 @@ public:
   * \brief Whether linking the cell to the `Orientation` group would succeed:
   *        false exactly when SetSyncLink would throw
   *        QmitkMxNOrientationConflictException, i.e. a 2D cell joining a
-  *        group whose anchor is 'Free'. A 3D cell can always link.
+  *        group whose direction is 'Free'. A 3D cell can always link.
   *
   * \throws mitk::Exception on an unknown window.
   */
@@ -634,21 +758,25 @@ public:
   *   follows the application's time like every cell; it has no slice, and
   *   without image planes in 3D no level/window or lookup table. Links on an
   *   axis that is not applicable are kept but inactive:
-  *   they neither relay, nor anchor, nor converge, and they take effect
-  *   again once the cell returns to 2D.
+  *   they neither relay nor seed a group, the cell does not show their
+  *   group's value, and they take effect again once the cell returns to 2D.
+  *   One exception: the crosshair link keeps carrying the cell's selected
+  *   position. SetSelectedPosition with Window and SetCursor on the cell set
+  *   its crosshair group's cursor, and a crosshair group it creates starts
+  *   from that cursor.
   *
   * \throws mitk::Exception on an unknown window.
   */
   bool IsAxisApplicable(const QString& windowId, QmitkMxNSyncAxis axis) const;
 
   /**
-  * \brief Whether the cell takes part in the convergence of its group for
-  *        'dimension' (see ReconvergeSyncGroup), as anchor or as member.
+  * \brief Whether the cell shows its group's value for 'dimension' and can
+  *        seed that value.
   *
   *   Requires the axis to be applicable. Pan is relative for 3D cells: they
-  *   follow pan gestures but are never moved to, nor define, a group's pan
-  *   reference, since an absolute focal point would pull a 3D view onto a
-  *   2D slice plane.
+  *   follow pan gestures but neither show nor seed a pan group's value,
+  *   since an absolute focal point would pull a 3D view onto a 2D slice
+  *   plane.
   *
   * \throws mitk::Exception on an unknown window.
   */
@@ -720,27 +848,26 @@ public:
   *   palette entries.
   *
   *   The reserved group QmitkMxNGlobalGroupId takes no palette entry: its
-  *   colour is the text colour of the current Workbench style, as this
-  *   widget's palette reports it (QPalette::WindowText). Surfaces that are
-  *   dark in every style draw it in a fixed light gray instead; see
-  *   GetArrangeHighlightHue.
+  *   color is the icon color of the current Workbench style
+  *   (QmitkIconTheme::GetColor). Surfaces that are dark in every style draw
+  *   it in the Dark style's icon color instead; see GetSyncGroupOverlayColor.
   *
   * \throws mitk::Exception on a group that was never registered.
   */
   QColor GetSyncGroupColor(const std::string& group) const;
 
   /**
-  * \brief The hue in which arrange mode frames the windows that share an axis
-  *        of 'group'.
+  * \brief The color of 'group' on the furniture over the render windows: the
+  *        barcodes of the utility strips, the sync peek plates and the
+  *        arrange-mode frames.
   *
-  *   The frames lie over the windows' borders and render areas, which are
-  *   dark in every style, so the reserved group QmitkMxNGlobalGroupId takes
-  *   the light gray it has on the barcodes and plates there. Every other
-  *   group takes GetSyncGroupColor.
+  *   That furniture is dark in every style, so the reserved group
+  *   QmitkMxNGlobalGroupId takes the Dark style's icon color, the gray
+  *   \#c7c7c7, there. Every other group takes GetSyncGroupColor.
   *
   * \throws mitk::Exception on a group that was never registered.
   */
-  QColor GetArrangeHighlightHue(const std::string& group) const;
+  QColor GetSyncGroupOverlayColor(const std::string& group) const;
 
   /**
   * \brief The window-perspective sync-barcode slots for one cell: the nine
@@ -752,9 +879,10 @@ public:
   *   is a group-perspective concern, not a cell's. Every cell always carries a
   *   selection group (the default group), and a fresh cell also links Windowing
   *   and LUT to the default group, so a cell at rest paints three slots in its
-  *   hue (Windowing, LUT, selection), not gaps. Time is always the reserved
-  *   group 'global', in the light gray that group takes on furniture that is
-  *   dark in every style. Shared by the per-cell utility-strip barcode and the
+  *   hue (Windowing, LUT, selection) and Slice and Crosshair in the color of
+  *   the reserved group 'global', not gaps. Time is always that group. Slots
+  *   take GetSyncGroupOverlayColor, the colors on furniture that is dark in
+  *   every style. Shared by the per-cell utility-strip barcode and the
   *   sync peek plates so both surfaces tell the same story. For an unknown cell
   *   every slot but Time is a gap.
   */
@@ -894,7 +1022,9 @@ public:
   *
   *   Resolves over the axes that apply to the cell's render mode - the
   *   'QmitkMxNSyncDimension' links plus the cell's data-selection group; a 3D
-  *   cell's kept but inactive links do not count. 'Mono' when they all name
+  *   cell's kept but inactive links do not count, nor do links to the
+  *   reserved group QmitkMxNGlobalGroupId, which follow the application, not
+  *   a group of windows. 'Mono' when they all name
   *   one group (the hue is that group's color); 'Complex' (gray) when they
   *   span more than one;
   *   'None' only when the cell has no group at all (not reachable in normal
@@ -996,8 +1126,8 @@ public:
   * \throws QmitkMxNReservedGroupException for the reserved id
   *         QmitkMxNGlobalGroupId in any spelling, and for a color that could
   *         not be told apart from the colours the reserved group takes: a
-  *         CIE76 distance below 15 to \#f1f1f1 or to black, in either style,
-  *         or to the current style's text color. A later style switch does
+  *         CIE76 distance below 15 to \#c7c7c7 or to black, in either style,
+  *         or to the current style's icon color. A later style switch does
   *         not re-check colors already set.
   */
   void SetSyncGroupColor(const std::string& id, const QColor& color);
@@ -1128,9 +1258,8 @@ public:
   *   the application-global Data Manager reinit. That reinit is left global:
   *   it is the rendering manager's path shared by every editor, so scoping it
   *   would change all of them; this call is the MxN-local way back to
-  *   per-group geometry after it. Afterwards the component's
-  *   geometry-relative offsets (`Slice` / `Zoom` / `Pan` groups touching
-  *   the component) are re-converged.
+  *   per-group geometry after it. It is a fit: the component's groups take
+  *   the fitted values, and their offsets are kept.
   *
   * \throws mitk::Exception on an unknown window or when no data storage is set.
   */
@@ -1300,8 +1429,9 @@ public:
   *   `"time": "global"`.
   *
   *   The reserved group QmitkMxNGlobalGroupId always exists and takes no
-  *   `groups` entry; a link may target it only under a key of
-  *   QmitkMxNLinkKeysAcceptingGlobal. A group colour or display name that the
+  *   `groups` entry, also in strict mode; a link may target it only on an
+  *   axis QmitkMxNSyncAxisAcceptsGlobal accepts (time, slice, crosshair) and
+  *   is stored under the canonical id in any spelling. A group color or display name that the
   *   reserved group keeps to itself is ignored with a warning, like a
   *   malformed one.
   *
@@ -1362,13 +1492,13 @@ public:
   * \brief Changes the camera of window 'windowId' by running 'change' on its
   *        renderer.
   *
-  *   Callers that set a cell's camera explicitly (e.g. over REST) go through
-  *   this, because the display may be hidden: cells built while it is hidden
-  *   are fitted to their size once it is shown and their zoom, pan and slice
-  *   groups converge again, and such a cell runs 'change' again after that.
-  *   What 'change' sets outlasts the fit and the convergence; what it leaves
-  *   alone is fitted. As on a shown display, the change is passed on to none
-  *   of the window's groups. Such a cell keeps every change, in call order,
+  *   The camera the cell shows afterwards becomes the value of its zoom and
+  *   pan groups (a 3D cell's only of its zoom group), so every member of
+  *   those groups follows. Callers that set a cell's camera explicitly (e.g.
+  *   over REST) go through this, because the display may be hidden: cells
+  *   built while it is hidden are fitted to their size once it is shown, and
+  *   such a cell runs 'change' again after that and passes its camera to its
+  *   groups once more. Such a cell keeps every change, in call order,
   *   until its fit has run or it is removed, so memory and the time to show
   *   the display grow with the calls made in between.
   *
@@ -1524,6 +1654,13 @@ Q_SIGNALS:
   *        plates) re-reads the engine state.
   */
   void SyncLinksChanged();
+
+  /**
+  * \brief The cells were moved to show their groups' values. A cell that could
+  *        not follow does not move, so this is the moment its GetOutOfRange may
+  *        have changed although it did not render.
+  */
+  void GroupValuesProjected();
 
   /**
   * \brief The view direction of a cell (see GetViewDirection) changed.
@@ -1807,19 +1944,18 @@ private:
   void RollBackToSingleDefaultCell();
 
   /**
-  * \brief Install the synchronized display-action handler with one
-  *        membership predicate per broadcast navigation dimension.
+  * \brief Install the display-action handler: the editor's own scroll,
+  *        click, move and zoom, which step its groups' values, and Core's
+  *        synchronized level-window with the editor's membership predicates.
   *
-  *   The predicates read 'm_CellSyncLinks' live at event time, so link
-  *   changes take effect without re-wiring. An unlinked cell degenerates to
-  *   a singleton: it still receives its own gestures (the synchronized
-  *   action is the handler for the sender itself), but nothing propagates.
+  *   Everything reads 'm_CellSyncLinks' live at event time, so link changes
+  *   take effect without re-wiring.
   */
   void InstallSynchronizedHandler();
 
   /**
-  * \brief Membership predicate: should the synchronized action for
-  *        'dimension' propagate from 'sender' to 'target'?
+  * \brief Membership predicate: do 'sender' and 'target' share their group
+  *        for 'dimension'?
   *
   *   Both renderers must be cells of this editor (qualified-name prefix);
   *   foreign senders and targets are always rejected, which keeps several
@@ -1848,27 +1984,12 @@ private:
 
   /**
   * \brief The group's seed cell for a dimension: the pre-order first cell
-  *        linking the group, skipping the cells in 'excluded'. Empty string
-  *        if no other cell links it.
+  *        linking the group that can seed its value (see
+  *        IsConvergenceApplicable), skipping the cells in 'excluded'. Empty
+  *        string if no other cell qualifies.
   */
   QString FindSyncGroupSeed(QmitkMxNSyncDimension dimension, const std::string& group,
                             const std::set<QString>& excluded = {}) const;
-
-  /**
-  * \brief The member a re-converge takes the group reference from, skipping
-  *        the cells in 'excluded'.
-  *
-  *   For `Slice`, only members strictly inside their slice range qualify: a
-  *   member clamped at the end of its range does not show the reference, and
-  *   a member with fewer than three slices or without a world geometry yet
-  *   has no inside. Among the qualifying members the reference most of them
-  *   agree on wins; on a tie, the one whose first member comes first in
-  *   pre-order. That first member anchors the group. Without a qualifying
-  *   member, and for `Zoom` / `Pan` (no hard bounds), this is the seed (see
-  *   FindSyncGroupSeed). Empty string if no other cell links the group.
-  */
-  QString FindSyncGroupAnchor(QmitkMxNSyncDimension dimension, const std::string& group,
-                              const std::set<QString>& excluded = {}) const;
 
   /**
   * \brief Record 'group' in the hue-assignment order if it is new
@@ -1908,14 +2029,20 @@ private:
                         const std::function<void(mitk::LevelWindow&)>& modify);
 
   /**
-  * \brief Relay a plane change of 'sourceId' to its `Orientation` group and
-  *        re-converge the affected geometry-relative offsets.
+  * \brief Relay a plane change of 'sourceId' to its `Orientation` group; the
+  *        affected cells return to 'componentGeometry', the reference
+  *        geometry of the source's component from before the change, and
+  *        show their groups' values in the new plane.
   *
-  *   Members are set through the silent utility-widget path (no signal
-  *   re-emission); the depth guard additionally drops any change that
-  *   arrives while a relay is in flight, so propagation can never cycle.
+  *   A plane change re-initializes each turned cell from the data it shows;
+  *   the turned members of a component would otherwise converge to one of
+  *   them, narrowing the others to that cell's data. Members are set through
+  *   the silent utility-widget path (no signal re-emission); the depth guard
+  *   additionally drops any change that arrives while a relay is in flight,
+  *   so propagation can never cycle.
   */
-  void PropagateOrientation(const QString& sourceId, mitk::AnatomicalPlane viewDirection);
+  void PropagateOrientation(const QString& sourceId, mitk::AnatomicalPlane viewDirection,
+                            const mitk::TimeGeometry* componentGeometry);
 
   /**
   * \brief Whether the axis applies to the renderer's current render mode
@@ -1930,6 +2057,16 @@ private:
   *        cell is active.
   */
   QmitkRenderWindow* RenderWindowForMode(RenderMode mode) const;
+
+  /** The cell a selected position in the ActiveWindow scope reads and moves:
+   * RenderWindowForMode(RenderMode::TwoD).
+   * \throws mitk::NoRenderWindowException while no cell is active. */
+  RenderWindowWidgetPointer SelectedPositionCell() const;
+
+  /** The id of the cell a selected position in the Window scope names: 'widgetName' itself, or
+   * the cell an alias ("axial", "3d", ...) resolves to, as GetRenderWindow resolves it.
+   * Expects arguments CheckSelectedPositionArguments accepted. */
+  QString SelectedPositionWindowId(const QString& widgetName) const;
 
   /** \brief IsAxisApplicable for a live cell id; false for an unknown one. */
   bool IsDimensionApplicable(const QString& windowId, QmitkMxNSyncDimension dimension) const;
@@ -1948,26 +2085,33 @@ private:
   std::vector<QString> ActiveGroupPeers(const QString& windowId, QmitkMxNSyncDimension dimension) const;
 
   /**
-  * \brief Relay one step of a camera interaction in a 3D cell to its pan,
-  *        zoom and (for a 'Free' cell) orientation groups.
+  * \brief One step of a camera interaction in a 3D cell: its zoom sets the
+  *        zoom group's value; its pan and (for a 'Free' cell) its turn are
+  *        relayed to its pan and orientation groups. Both values are stored
+  *        first and shown once.
   *
-  *   Pan relays the focal point's world translation, zoom the ratio of the
-  *   visible half-heights, orientation the camera direction and view-up.
+  *   A 3D camera has no zoom limit, so the half-height it shows after the
+  *   step, times its zoom factor, is the zoom group's value. A pan group holds
+  *   plane coordinates, which a 3D camera cannot show: the other 3D members
+  *   move by the focal point's world translation, and the group's value by
+  *   that translation's part in the plane its value was taken on, measured in
+  *   a 2D member that shows it; without such a member the value stays. No 2D
+  *   member's camera is read back. The turn relays the camera direction and
+  *   view-up.
   */
   void OnThreeDCameraStep(const QString& windowId, const QmitkMxN3DCameraState& from,
                           const QmitkMxN3DCameraState& to);
 
   /**
-  * \brief Relay a pan or zoom gesture of a 2D cell to the 3D members of its
-  *        pan or zoom group (the 2D members follow Core's synchronized
-  *        actions).
+  * \brief Relay the pan of a 2D cell's gesture to the 3D members of its pan
+  *        group, which cannot show the group's plane coordinates.
   *
   * \param sender     The gesture's 2D cell.
-  * \param panVector  The sender's camera move on its plane, in plane
-  *                   coordinates (see QmitkMxN3DCamera::PlaneToWorld).
-  * \param zoomFactor The sender's zoom-in factor (> 1 magnifies).
+  * \param panVector  The step the gesture made the pan group's value take, in
+  *                   the sender's plane coordinates (see
+  *                   QmitkMxN3DCamera::PlaneToWorld).
   */
-  void RelayTwoDGestureToThreeD(const mitk::BaseRenderer* sender, const mitk::Vector2D& panVector, double zoomFactor);
+  void RelayTwoDPanToThreeD(const mitk::BaseRenderer* sender, const mitk::Vector2D& panVector);
 
   /** \brief The body of 'ApplyLayout'; the caller holds the busy flag. */
   void LoadLayoutDocument(const nlohmann::json& doc);
@@ -1984,8 +2128,8 @@ private:
 
   /**
   * \brief Initialize every cell of the geometry-authority component of
-  *        'windowId' (see 'ReinitSyncGroupGeometry') to 'geometry', then
-  *        re-converge the component's geometry-relative groups.
+  *        'windowId' (see 'ReinitSyncGroupGeometry') to 'geometry', as a fit
+  *        (see InitializeCells).
   */
   void InitializeGeometryComponent(const QString& windowId, const mitk::TimeGeometry* geometry);
 
@@ -1994,47 +2138,19 @@ private:
   *        'windowIds' to the size it is laid out to: a 2D cell's camera to
   *        its plane, a 3D cell's view to its geometry.
   *
-  *   For cells created since the event loop last ran. While the editor is
-  *   hidden, nothing can be laid out: the fit is deferred until it is shown,
-  *   and the zoom, pan and slice groups of the deferred cells then converge
-  *   again. That holds as well when a call delivered by the event pass that
-  *   lays the cells out hides the editor. The global time range and step are
-  *   kept.
+  *   For cells created since the event loop last ran. A fitted camera gives
+  *   the cell's zoom and pan groups their values only while they have none
+  *   (a new cell's own groups, a new group); otherwise the cell shows the
+  *   groups' values. While the editor is hidden, nothing can be laid out: the
+  *   fit is deferred until it is shown. That holds as well when a call
+  *   delivered by the event pass that lays the cells out hides the editor.
+  *   The global time range and step are kept.
   */
   void FitNewCellsToTheirSize(const std::vector<QString>& windowIds);
 
   /** \brief The deferred part of 'FitNewCellsToTheirSize', run once the
   *          editor is shown. */
   void FitCellsDeferredWhileHidden();
-
-  /**
-  * \brief Set the 2D members of the zoom group of 'sender' to the zoom of
-  *        'sender' and their offsets, within each member's zoom-out limit.
-  *        Members that already agree are left untouched.
-  */
-  void ConvergeZoomGroupToSender(const mitk::BaseRenderer* sender);
-
-  /**
-  * \brief The slice positions of the cells a crosshair gesture of 'sender'
-  *        can move: its 2D crosshair targets, the sender included, by
-  *        window id.
-  */
-  std::map<QString, unsigned int> SnapshotCrosshairTargetSlices(const mitk::BaseRenderer* sender) const;
-
-  /**
-  * \brief Converge the slice groups of the cells a crosshair gesture moved.
-  *
-  *   Core's crosshair relay puts each of its targets on the crosshair's
-  *   slice, without the scroll event that slice links relay, so a moved cell
-  *   would leave its slice group, and members on the crosshair would lose
-  *   their offsets. Each slice group with a moved target converges once,
-  *   anchored on one of its targets: the sender when it is a member, else
-  *   the first target in pre-order without a slice offset, else the first
-  *   moved target. A target counts as moved when its slice differs from
-  *   'before', the snapshot taken ahead of Core's relay.
-  */
-  void ConvergeSlicesMovedByCrosshair(const mitk::BaseRenderer* sender,
-                                      const std::map<QString, unsigned int>& before);
 
   /**
   * \brief Turn the members of an orientation group whose direction is 'Free'
@@ -2075,26 +2191,6 @@ private:
   /** \brief Steps after a cell started rendering 2D: the 2D-only links are active again. */
   void FinishTwoDAdoption(const QString& windowId);
 
-  /** \brief A 2D cell's slice, zoom and pan, and the plane and geometry they belong to. */
-  struct TwoDView
-  {
-    mitk::AnatomicalPlane viewDirection = mitk::AnatomicalPlane::Axial;
-    mitk::TimeGeometry::ConstPointer referenceGeometry;
-    unsigned int slice = 0;
-    double parallelScale = 0.0;
-    mitk::Point2D cameraPosition;
-  };
-
-  /** \brief Remember a 2D cell's slice, zoom and pan before it turns 3D (see m_TwoDViews). */
-  void RememberTwoDView(const QString& windowId);
-
-  /**
-  * \brief Give a cell that turned back to 2D the slice, zoom and pan of
-  *        'view' if it shows the same plane of the same geometry as then. Its
-  *        linked dimensions follow their groups afterwards (FinishTwoDAdoption).
-  */
-  void RestoreTwoDView(const QString& windowId, const TwoDView& view);
-
   /** \brief Steps after a cell started rendering 3D and its view was initialized. */
   void FinishThreeDAdoption(const QString& windowId);
 
@@ -2124,58 +2220,36 @@ private:
 
   /**
   * \brief Cells reachable from 'windowId' over shared `Slice` or
-  *        `Orientation` groups (the geometry-authority component, always
-  *        including 'windowId' itself), in pre-order.
+  *        `Orientation` groups other than 'global' (the geometry-authority
+  *        component, always including 'windowId' itself), in pre-order.
   */
   std::vector<QString> ComputeGeometryComponent(const QString& windowId) const;
 
   /**
+  * \brief The reference geometry of the geometry-authority component of
+  *        'windowId': that of the component's pre-order first member other
+  *        than 'windowId'. Null for a cell alone in its component, and
+  *        without a realized geometry.
+  */
+  const mitk::TimeGeometry* ComponentReferenceGeometry(const QString& windowId) const;
+
+  /**
   * \brief Align every member of the geometry-authority component of
-  *        'windowId' to the reference geometry of the component's pre-order
-  *        first member other than 'windowId': the cell that changed adapts to
-  *        the rest. Members whose geometry already matches are left alone;
-  *        without a realized reference geometry nothing happens (deferred to
-  *        the next reinit / re-converge). A re-initialized member keeps its
-  *        camera, slice position and time step; only a member that had no
-  *        geometry yet is fitted.
-  *
-  * \return The ids of the members that were re-initialized; the caller
-  *         re-converges the groups these touch.
+  *        'windowId' to its ComponentReferenceGeometry(): the cell that
+  *        changed adapts to the rest.
   */
-  std::vector<QString> EnforceComponentGeometry(const QString& windowId);
+  void EnforceComponentGeometry(const QString& windowId);
 
   /**
-  * \brief Re-converge every `Slice` / `Zoom` / `Pan` group that has at least
-  *        one member among 'windowIds' (after their geometry changed).
-  *
-  *   Each group is anchored outside 'windowIds' (see FindSyncGroupAnchor),
-  *   so the changed cells adapt to the rest of the group; only a group whose
-  *   members all changed is anchored on its seed.
+  * \brief Align every member of the geometry-authority component of
+  *        'windowId' to 'referenceGeometry'. Members whose geometry already
+  *        matches are left alone; without a reference geometry nothing
+  *        happens (deferred to the next reinit). A re-initialized member
+  *        keeps its groups' values and the time step; only a member that had
+  *        no geometry yet is fitted. The caller shows the groups' values
+  *        afterwards.
   */
-  void ReconvergeGeometryRelativeGroups(const std::vector<QString>& windowIds);
-
-  /**
-  * \brief Converge every other member of 'group' to the reference recovered
-  *        from 'anchorId' (see ConvergeMemberToAnchor). The anchor stays put.
-  *
-  * \throws mitk::Exception if 'anchorId' does not link 'group' for the
-  *         dimension.
-  */
-  void ConvergeSyncGroupToAnchor(QmitkMxNSyncDimension dimension, const std::string& group,
-                                 const QString& anchorId);
-
-  /**
-  * \brief Absolute-set one member to the group reference combined with the
-  *        member's declared offset (dimension-typed, see SetSyncLink).
-  *
-  *   The reference is the anchor's live state with 'anchorOffset' (the
-  *   anchor's offset, typed for the dimension) taken out. The anchor may be
-  *   the member itself; passing its previous offset then applies an offset
-  *   change to it. Skips silently while an involved render window has no
-  *   world geometry yet (unrealized); re-converge covers the deferred case.
-  */
-  void ConvergeMemberToAnchor(QmitkMxNSyncDimension dimension, const QString& anchorId,
-                              const SyncOffset& anchorOffset, const QString& memberId);
+  void EnforceComponentGeometry(const QString& windowId, const mitk::TimeGeometry* referenceGeometry);
 
   /**
   * \brief Per-cell synchronization links (all dimensions except selection,
@@ -2194,8 +2268,392 @@ private:
 
   std::map<QString, CellSyncLinks> m_CellSyncLinks;
 
-  /** \brief While active, cells created later auto-join the macro group (see Synchronize). */
-  bool m_SynchronizeMacroActive = false;
+  // ----- Slice and crosshair state -----
+  //
+  // A slice group holds a cut point P, a crosshair group a cursor C, both in
+  // world coordinates. Every member shows them: a 2D member the slice nearest
+  // to P plus its offset (parked at its edge slice when that lies outside its
+  // stack), every member C as its crosshair point. Gestures and writers set
+  // the values; projections only read them, so linked windows cannot drift.
+  // The values of 'global' live in mitk::GlobalPosition and are shared with
+  // every other editor; a cell without a link is a group of one.
+
+  /** \brief Marks the editor's own projections; slice changes inside one are not gestures. */
+  class NavigationWrite;
+
+  /** \brief The values of the named slice and crosshair groups, by group id. */
+  std::map<std::string, mitk::Point3D> m_GroupCutPoints;
+  std::map<std::string, mitk::Point3D> m_GroupCursors;
+
+  /** \brief The values of the groups of one (unlinked cells), by window id. */
+  std::map<QString, mitk::Point3D> m_CellCutPoints;
+  std::map<QString, mitk::Point3D> m_CellCursors;
+
+  /** \brief Depth of 'NavigationWrite'. */
+  unsigned int m_NavigationWriteDepth = 0;
+  /** \brief The global position changed while a 'NavigationWrite' was open. */
+  bool m_GlobalPositionChangedDuringWrite = false;
+  /** \brief Cells whose slice changed while a 'NavigationWrite' was open. */
+  std::set<QString> m_SliceChangesDuringWrite;
+
+  /** \brief Windows this editor initialized itself in the view geometry change it opened
+   *         (see RunOwnInitialization); their entries of ViewGeometryChangedEvent are done. */
+  std::set<const vtkRenderWindow*> m_OwnInitializedWindows;
+  /** \brief An own initialization that opened the view geometry change is running. */
+  bool m_InOwnViewGeometryChange = false;
+
+  std::map<QString, unsigned long> m_SliceObserverTags;
+  unsigned long m_GlobalPositionObserverTag = 0;
+  unsigned long m_ViewGeometryObserverTag = 0;
+
+  /** \brief The effect of an initialization this editor runs on its own cells. */
+  enum class InitEffect
+  {
+    Fit,       /**< the cells' slice groups take the fitted center */
+    KeepValues /**< the cells get a new geometry; every value stays and is shown on it */
+  };
+
+  /**
+  * \brief Initialize the cells 'windowIds' to 'geometry' with a camera fit, and give their
+  *        slice groups the fitted center (see TakeFittedValues).
+  */
+  void InitializeCells(const std::vector<QString>& windowIds, const mitk::TimeGeometry* geometry);
+
+  /**
+  * \brief Run 'initialize', which initializes the views of 'windowIds', as a view geometry
+  *        change of this editor with the effect 'effect', then show every value.
+  *
+  *   Several initializations reset slices although they must not change any value (a plane
+  *   flip, a render-mode switch), so the editor states the effect instead of reading it from
+  *   ViewGeometryChangedEvent. In a view geometry change this editor opened, in this call or
+  *   in an own initialization it is nested in, the event's entries for these windows are
+  *   skipped; nested in someone else's change (a global re-initialization), the event decides,
+  *   as for any window.
+  */
+  void RunOwnInitialization(const std::vector<QString>& windowIds, InitEffect effect,
+                            const std::function<void()>& initialize);
+
+  /** \brief The linked group of 'windowId' on 'dimension'; empty for its group of one. */
+  std::optional<std::string> NavigationGroupOf(const QString& windowId, QmitkMxNSyncDimension dimension) const;
+
+  /** \brief The displayed-slice offset of 'windowId' in its slice group. */
+  int SliceOffsetOf(const QString& windowId) const;
+
+  /**
+  * \brief The slice axis of 'windowId' while the cell shows slices of its slice group:
+  *        a 2D cell with a sliced geometry; empty otherwise.
+  */
+  std::optional<mitk::MxNSliceAxis> SliceAxisOf(const QString& windowId) const;
+
+  /**
+  * \brief The cut point of the slice group of 'windowId'. A group that has none stored yet
+  *        takes the one its seed member (FindSyncGroupSeed; the cell itself for a group of
+  *        one) shows; empty while no member shows slices.
+  */
+  std::optional<mitk::Point3D> CutPointOf(const QString& windowId) const;
+
+  /** \brief The cursor of the crosshair group of 'windowId'. A group that has none stored yet
+   *         starts at the cut point of its first member whose slice group has one (the cell itself
+   *         for a group of one), else at the cell's crosshair point. */
+  mitk::Point3D CursorOf(const QString& windowId) const;
+
+  /**
+  * \brief Give the slice group of 'windowId' the cut point 'cutPoint' and its crosshair group
+  *        the cursor 'cursor' (either may be empty), both 'global' ones with one write of the
+  *        global position, then show every value.
+  */
+  void WriteNavigationValues(const QString& windowId, const std::optional<mitk::Point3D>& cutPoint,
+                             const std::optional<mitk::Point3D>& cursor);
+
+  /** \brief Every cell shows the values of its groups: its slice for its slice group's cut
+   *         point, its crosshair point for its crosshair group's cursor. */
+  void ProjectNavigation();
+
+  /** \brief Store the values groups take from their seed members (see CutPointOf, CursorOf),
+   *         so that later changes of those members are measured against them. */
+  void EnsureNavigationValues();
+
+  /** \brief The cut point the slice the cell shows stands for: the center of its current plane,
+   *         moved back by its offset; empty for a cell without slices. */
+  std::optional<mitk::Point3D> CutPointShownBy(const QString& windowId) const;
+
+  /** \brief The member cells of the slice group of 'windowId' in this editor that show
+   *         slices, 'windowId' included if it does. */
+  std::vector<QString> SliceGroupMembers(const QString& windowId) const;
+
+  /**
+  * \brief A slice gesture of 'windowId' from its stepper position 'fromPosition' to
+  *        'toPosition': its slice group's cut point moves onto that slice.
+  *
+  * The cursor follows if it lay in a slice an unlocked member showed before: by the slice step
+  * when one of those slices moves along with the sender's, so the cursor stays on it, and with
+  * the cut point when it lay only in slices across it.
+  *
+  * \throws mitk::Exception if 'windowId' shows no slices of a group.
+  */
+  void MoveSliceGroup(const QString& windowId, long fromPosition, long toPosition);
+
+  /**
+  * \brief The cells 'windowIds' were fitted: their slice groups take the point the fitted
+  *        cells show (the geometry's center, on the centered slice of every member that slices
+  *        that geometry). A 'global' group is written only when the global position was set and
+  *        the fitted cells do not show its cut point already; Core starts a position nobody has
+  *        set (see mitk::RenderingManager::GetGlobalPosition).
+  */
+  void TakeFittedValues(const std::vector<QString>& windowIds);
+
+  /**
+  * \brief The cells 'windowIds' were turned by this editor's own rotation (its rotation modes,
+  *        see SetWidgetPlaneMode; another editor's rotation turns no cell): as on a slice
+  *        gesture, each keeps the slice it shows now, the one through the rotation centre. A
+  *        slice group whose cut point a turned member no longer shows takes it onto that slice,
+  *        along the member's normal; each group is written once, after all its turned members
+  *        are taken into account, since a write re-projects the members not taken yet. The
+  *        cursor moves along if it showed as the cut point and stays otherwise (see
+  *        mitk::SliceNavigationHelper::CursorAfterTurn).
+  *
+  *        Two limits, since the rotation modes are not offered in the editor's UI: when a
+  *        coupled rotation turns several members of one group, the member taken last decides
+  *        the group's cut point and the others show it with their offsets, not the slice through
+  *        the centre; and Core takes the centre from the last far plane among the cells, which
+  *        can be one shown with a slice offset.
+  */
+  void TakeTurnedValues(const std::vector<QString>& windowIds);
+
+  /** \brief A pan value: a camera position in the coordinates of the plane it was taken on.
+   *         It means nothing on another plane, so it is dropped once no 2D member of its group
+   *         shows that plane (see EnsureCameraValues). */
+  struct PanValue
+  {
+    mitk::Point2D position;
+    mitk::AnatomicalPlane plane = mitk::AnatomicalPlane::Original;
+  };
+
+  /** \brief The navigation values a cell shows: its slice group's cut point (empty while no
+   *         member shows slices), its cursor, and its zoom and pan groups' values with its
+   *         offsets applied (empty while no member has a camera). */
+  struct ShownNavigationValues
+  {
+    std::optional<mitk::Point3D> cutPoint;
+    mitk::Point3D cursor;
+    std::optional<double> halfHeight;
+    std::optional<PanValue> pan;
+  };
+
+  /** \brief What 'windowId' shows; read before a link change, so the change can keep it. */
+  ShownNavigationValues NavigationValuesShownBy(const QString& windowId) const;
+
+  /**
+  * \brief Join or leave on a dimension that holds a navigation value (Slice, Crosshair, Zoom,
+  *        Pan): called after the link of 'windowId' on 'dimension' changed from 'previousGroup'
+  *        (empty: the group of one); 'previous' is what the cell showed before. The cell keeps
+  *        what it showed when it leaves, and drops a value of its own when it joins; a group it
+  *        joins keeps its value, except that a named slice group takes the joiner's position along
+  *        the directions none of its other members constrains; a new group starts from what the
+  *        cell showed, its offset taken out. A cell that shows no slices seeds no slice group.
+  */
+  void UpdateNavigationValuesForLink(const QString& windowId, QmitkMxNSyncDimension dimension,
+                                     const std::optional<std::string>& previousGroup,
+                                     const ShownNavigationValues& previous);
+
+  /** \brief Forget the values of named groups no live cell links any more. */
+  void PruneNavigationValues();
+
+  void OnGlobalPositionModified();
+  void OnViewGeometryChanged(const itk::EventObject& event);
+
+  /**
+  * \brief For each slice group of 'windowIds' other than 'global' (a named group, or a cell's
+  *        group of one) whose cut point none of its members' geometries contains: move the
+  *        coordinates outside to the middle and fit the members' cameras. Shows nothing.
+  *
+  *   Meant for windows that got a new geometry and kept their values; members that merely
+  *   cannot show a cut point another member contains park.
+  */
+  void MoveCutPointsOntoTheData(const std::vector<QString>& windowIds);
+
+  /**
+  * \brief The catch-all: a slice change of 'windowId' that is neither this editor's own write
+  *        nor part of a view geometry change, and that leaves the cell off its projection, is a
+  *        slice gesture of the cell (a stepper set by REST, a plugin, undo, ...).
+  */
+  void OnCellSliceChanged(const QString& windowId);
+
+  /** \brief Called when the outermost 'NavigationWrite' closes: follow what changed meanwhile. */
+  void FinishNavigationWrite();
+
+  /** \brief The MxN-owned scroll gesture (see InstallSynchronizedHandler). */
+  void OnScrollGesture(const itk::EventObject& event);
+
+  /** \brief The MxN-owned click gesture (see InstallSynchronizedHandler). */
+  void OnClickGesture(const itk::EventObject& event);
+
+  /**
+  * \brief The MxN-owned move gesture of a 2D cell (see InstallSynchronizedHandler): the
+  *        value of its pan group steps by the event's move vector (StepPanValue), every
+  *        cell shows it, and the step is relayed to the 3D members of the group.
+  */
+  void OnMoveGesture(const itk::EventObject& event);
+
+  /**
+  * \brief The MxN-owned zoom gesture of a 2D cell (see InstallSynchronizedHandler): the
+  *        value of its zoom group is divided by the event's factor (StepZoomValue); the pan
+  *        that keeps the point under the pointer where it is in the sender steps the
+  *        sender's pan group only (StepPanValue), while the other members of the zoom
+  *        group zoom about their own center. Both values are shown together, once.
+  */
+  void OnZoomGesture(const itk::EventObject& event);
+
+  /** \brief The id of the 2D cell of this editor whose camera gesture 'event' is; empty for
+   *         any other sender (a 3D cell, another editor's window, a cell without a camera). */
+  std::optional<QString> CameraGestureSenderId(const mitk::DisplayActionEvent* event) const;
+
+  /** \brief A click at 'point' in the cell 'windowId' (see SetSelectedPosition, scope Window). */
+  void ClickAt(const QString& windowId, const mitk::Point3D& point);
+
+  // ----- Zoom and pan state -----
+  //
+  // A zoom group holds a visible half-height in mm, a pan group a camera
+  // position on the plane (2D plane coordinates). Every member shows the
+  // half-height divided by its zoom factor, about its own center, and a 2D
+  // member the position plus its pan offset; a member that cannot (a 2D
+  // zoom-out limit, the panning range) shows the nearest view it can, and the
+  // group keeps its value. A gesture changes a value by the gesture's own step
+  // (StepZoomValue, StepPanValue, OnThreeDCameraStep). A member's zoom limit
+  // enters the zoom value only where no member can follow the step; a pan
+  // step is the sender's own, within its panning range. A 3D camera cannot
+  // show plane coordinates, so 3D members of a pan group are moved relatively
+  // (see OnThreeDCameraStep). Zoom and pan have no 'global' group; a cell
+  // without a link is a group of one.
+
+  std::map<std::string, double> m_GroupHalfHeights;
+  std::map<std::string, PanValue> m_GroupCameraPositions;
+  std::map<QString, double> m_CellHalfHeights;
+  std::map<QString, PanValue> m_CellCameraPositions;
+
+  /** \brief A re-projection of the cameras after a resize is queued. */
+  bool m_CameraProjectionQueued = false;
+
+  /** \brief The zoom factor of 'windowId' in its zoom group; 1 for a group of one. */
+  double ZoomFactorOf(const QString& windowId) const;
+
+  /** \brief The pan offset of 'windowId' in its pan group; none for a group of one. */
+  mitk::Vector2D PanOffsetOf(const QString& windowId) const;
+
+  /** \brief Whether the cell has a world geometry, so its camera means something. */
+  bool HasRealizedCamera(const QString& windowId) const;
+
+  /** \brief The visible half-height the cell shows: a 2D cell's parallel scale, a 3D cell's
+   *         QmitkMxN3DCamera::VisibleHalfHeight. */
+  double ShownHalfHeight(const QString& windowId) const;
+
+  /** \brief The camera position a 2D cell shows on its plane. */
+  mitk::Point2D ShownCameraPosition(const QString& windowId) const;
+
+  /**
+  * \brief The value of the zoom group of 'windowId'. A group that has none stored yet
+  *        takes it from its seed member (FindSyncGroupSeed; the cell itself for a group of
+  *        one); empty while no member has a camera.
+  */
+  std::optional<double> HalfHeightOf(const QString& windowId) const;
+
+  /** \brief The value of the pan group of 'windowId'. A group that has none stored yet starts
+   *         from the fitted camera position of its first 2D member, its offset taken out; empty
+   *         for a group without a 2D member with a camera. */
+  std::optional<PanValue> PanValueOf(const QString& windowId) const;
+
+  /** \brief The position of PanValueOf. */
+  std::optional<mitk::Point2D> CameraPositionOf(const QString& windowId) const;
+
+  /** \brief The plane a 2D cell shows, which its camera position is measured on. */
+  mitk::AnatomicalPlane PanPlaneOf(const QString& windowId) const;
+
+  /** \brief Drop the pan values whose plane no 2D member of their group shows any more (a
+   *         flip, a return to 2D on another plane), then store the values zoom and pan groups
+   *         take from their seed members. */
+  void EnsureCameraValues();
+
+  /** \brief Give the zoom group of 'windowId' the value 'halfHeight' and its pan group the
+   *         value 'panValue' (either may be empty), its own values for a group of one;
+   *         shows nothing. */
+  void StoreCameraValues(const QString& windowId, const std::optional<double>& halfHeight,
+                         const std::optional<PanValue>& panValue);
+
+  /**
+  * \brief Give the zoom group of 'windowId' the value for which the cell shows the
+  *        half-height 'shownHalfHeight', and its pan group the value for which the cell
+  *        shows the camera position 'shownPosition' (either may be empty), then show every
+  *        value. For a camera set from outside the gestures (SetCamera, a change re-applied
+  *        after a deferred fit); gestures step their values instead (StepZoomValue,
+  *        StepPanValue, OnThreeDCameraStep).
+  */
+  void WriteCameraValues(const QString& windowId, const std::optional<double>& shownHalfHeight,
+                         const std::optional<mitk::Point2D>& shownPosition);
+
+  /** \brief The cells of the zoom or pan group of 'windowId' that show its value: those with
+   *         a camera to which 'dimension' converges, 'windowId' included if it does. */
+  std::vector<QString> CameraGroupMembers(const QString& windowId, QmitkMxNSyncDimension dimension) const;
+
+  /** \brief The largest zoom group value the cell shows: its zoom-out limit
+   *         (mitk::CameraController::ComputeMaxParallelScale) times its zoom factor; unbounded
+   *         for a 3D cell and while its renderer does not constrain zooming. */
+  double ZoomOutLimitOf(const QString& windowId) const;
+
+  /** \brief The parallel scale a 2D cell's camera takes when it shows its zoom group's value:
+   *         the value divided by the cell's zoom factor, within its zoom-out limit. */
+  double ProjectedScaleOf(const QString& windowId) const;
+
+  /** \brief The pan group value a 2D cell shows for the value 'position', at the scale its
+   *         zoom group's value gives it (ProjectedScaleOf): 'position' where its panning range
+   *         allows (mitk::CameraController::ComputeConstrainedCameraPosition). */
+  mitk::Point2D ShownPanValueOf(const QString& windowId, const mitk::Point2D& position) const;
+
+  /**
+  * \brief A zoom gesture of 'senderId' divides its zoom group's value by 'factor' (above 1
+  *        zooms in). Stores the value without showing it; returns whether it changed.
+  *
+  *   The step starts from the group's value while a member shows it. A zoom-out of a value
+  *   no member shows changes nothing; a zoom-in starts from what the sender shows of it. A
+  *   step no member can follow stops at the farthest a member shows, its zoom-out limit;
+  *   when that is the value already, nothing changes. A zoom-in and a group with a 3D
+  *   member are never stopped.
+  */
+  bool StepZoomValue(const QString& senderId, double factor);
+
+  /**
+  * \brief A pan gesture of 'senderId' moves its pan group's value as Core pans a lone
+  *        window: by 'step' (sender's plane coordinates) from what the sender shows, within
+  *        its panning range at the zoom its zoom group's value now gives it. Stores the value
+  *        without showing it; returns how far the value moved.
+  *
+  *   The value moves by what the sender moves, so a sender that shows the value keeps
+  *   showing it, and one that cannot (an offset beyond its range) keeps its distance.
+  *   Other members do not widen the step: a value kept beyond the sender's range would
+  *   take the sender to the middle of its range and back where that range shrinks to a
+  *   single position partway through a zoom.
+  */
+  mitk::Vector2D StepPanValue(const QString& senderId, const mitk::Vector2D& step);
+
+  /** \brief Every cell shows its zoom and pan groups' values. */
+  void ProjectCameras();
+
+  /**
+  * \brief The cells 'windowIds' fitted their cameras: their zoom and pan groups take the
+  *        values the fitted cells show, from a fitted 2D member where the group has one. A
+  *        group with 2D members takes nothing from fitted 3D members.
+  */
+  void TakeFittedCameraValues(const std::vector<QString>& windowIds);
+
+  /** \brief Re-project the cameras once the cells have their new size (see eventFilter). */
+  void QueueCameraProjection();
+
+protected:
+  /** \brief A resized cell shows its groups' zoom and pan again, so that a limit it met while
+   *         small does not outlive the resize. */
+  bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+
 
   /** \brief Re-entrancy guard for orientation propagation (see PropagateOrientation). */
   unsigned int m_OrientationPropagationDepth = 0;
@@ -2231,13 +2689,6 @@ private:
   *        else switched the mapper; GetRenderMode always reads the mapper.
   */
   std::map<QString, RenderMode> m_SeenRenderModes;
-
-  /**
-  * \brief The 2D view of each cell that SetRenderMode turned 3D, which
-  *        turning it back to 2D restores. Dropped whenever the cell renders
-  *        2D again, whichever way it gets there.
-  */
-  std::map<QString, TwoDView> m_TwoDViews;
 
   /** \brief Tag of this editor's observer of the rendering manager's
    *         views-initialized event. */
@@ -2289,9 +2740,8 @@ private:
   *        An entry can outlive its group: a group that only links define goes
   *        with its last link. Only existing groups are written, and a group
   *        created under a derived name drops the entry. A group that comes
-  *        back under its explicit name (re-linked by a caller, or the
-  *        'Synchronize' macro group switched on again) finds its cosmetics
-  *        as they were.
+  *        back under its explicit name (re-linked by a caller) finds its
+  *        cosmetics as they were.
   */
   std::map<std::string, std::string> m_GroupDisplayNames;
   std::map<std::string, std::string> m_GroupColors;
@@ -2312,8 +2762,8 @@ private:
   *          removed first. */
   std::vector<QString> m_CellsToFitWhenShown;
   /** \brief The 'SetCamera' changes of cells in 'm_CellsToFitWhenShown', in
-  *          call order; they run again after the cell's fit and the
-  *          convergence of its groups. */
+  *          call order; they run again after the cell's fit, once it shows
+  *          its groups' values. */
   std::map<QString, std::vector<std::function<void(mitk::BaseRenderer*)>>> m_CameraChangesAfterFit;
   /** \brief Set from 'ShowLayoutLoadFeedback' to 'HideLayoutLoadFeedback';
   *          see 'IsBusy'. */

@@ -121,8 +121,9 @@ namespace mitk
     /**
      * \brief Handle GET /rendering/selected-position request.
      *
-     * Returns the current crosshair position and the world-space AABB of the
-     * geometry the views are fitted to. If no input geometry is available,
+     * Returns the application's global cursor (the selected position) and the
+     * world-space AABB of the geometry the views are fitted to. No editor needs
+     * to be open. If no input geometry is available,
      * bounds.min_position and bounds.max_position are null.
      *
      * Returns 503 if no render window bridge or position getter is connected.
@@ -137,8 +138,11 @@ namespace mitk
     /**
      * \brief Handle PUT /rendering/selected-position request.
      *
-     * Moves the global application crosshair to the given 3D world position.
-     * No bounds checking is performed; out-of-range values are clamped/snapped by MITK.
+     * Moves the application's global position, cursor and cut point, to the
+     * given 3D world position, as a click there would; every window in the
+     * global group, in every editor, follows. No editor needs to be open.
+     * No range checking: the global position keeps the point as given; a window
+     * whose stack does not reach it shows its edge slice instead.
      *
      * Required body: {"position": [x, y, z]} -- exactly 3 numbers.
      *
@@ -308,28 +312,27 @@ namespace mitk
      * \brief Handle PUT /rendering/editors/mxn/windows/{id}/selected-slice.
      *
      * Step-only. Body containing `position` returns 400 with a hint pointing
-     * at the per-cell selected-position resource for cell-local world anchor
-     * moves and at /rendering/selected-position for global moves.
+     * at the per-cell selected-position resource for moving a cell to a world
+     * point and at /rendering/selected-position for moving the global position.
      */
     void HandlePUT_mxnSelectedSlice(const httplib::Request& req, httplib::Response& res) const;
 
     /**
      * \brief Handle GET /rendering/editors/mxn/windows/{id}/selected-position.
      *
-     * Returns the per-cell 3D world anchor + scene bounds. Distinct from the
-     * global /rendering/selected-position, which targets the StdMulti
-     * anchor. Per-cell anchors may legitimately diverge from the global one.
+     * Returns the cell's cursor + scene bounds. Distinct from the global
+     * /rendering/selected-position, which reads the application's global
+     * position; a cell that is not linked to it may show another one.
      */
     void HandleGET_mxnSelectedPosition(const httplib::Request& req, httplib::Response& res) const;
 
     /**
      * \brief Handle PUT /rendering/editors/mxn/windows/{id}/selected-position.
      *
-     * Sets the per-cell 3D anchor via
-     * QmitkAbstractMultiWidget::SetSelectedPosition(point, widgetName). Whether
-     * the change propagates to other cells / the global anchor depends on the
-     * workbench's interactive coupling toggle, which is not exposed via REST.
-     * No range checking; out-of-range values are clamped/snapped by MITK.
+     * Sets the cell's position via QmitkAbstractMultiWidget::SetSelectedPosition
+     * with mitk::SelectedPositionScope::Window, as a click in that cell would.
+     * No range checking: a window whose stack does not reach the point shows its
+     * edge slice instead, and its group keeps the point.
      */
     void HandlePUT_mxnSelectedPosition(const httplib::Request& req, httplib::Response& res) const;
 

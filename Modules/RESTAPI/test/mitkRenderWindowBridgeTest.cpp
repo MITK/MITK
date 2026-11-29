@@ -13,7 +13,10 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 #include <mitkTestFixture.h>
 
+#include <mitkGlobalPosition.h>
+#include <mitkGlobalPositionBinding.h>
 #include <mitkRenderWindowBridge.h>
+#include <mitkRenderingManager.h>
 
 #include <stdexcept>
 #include <string>
@@ -49,6 +52,8 @@ class mitkRenderWindowBridgeTestSuite : public mitk::TestFixture
   MITK_TEST(MxNSelectedPositionInvokerForwardsArgsAndResult);
   MITK_TEST(MxNInvokersThrowWhenNoCallbackSet);
   MITK_TEST(PostResetInvocationThrowsCleanlyForEveryMxNInvoker);
+  // Global position binding
+  MITK_TEST(GlobalPositionBinding_WithoutAnEditor_ReadsAndWritesTheGlobalPosition);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -127,6 +132,33 @@ public:
 
     m_Bridge->SetStdMultiSelectedSliceStepSetter({});
     CPPUNIT_ASSERT(!m_Bridge->HasStdMultiSelectedSliceStepSetter());
+  }
+
+  void GlobalPositionBinding_WithoutAnEditor_ReadsAndWritesTheGlobalPosition()
+  {
+    auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+    mitk::Point3D cutPoint;
+    cutPoint[0] = 1.0;
+    cutPoint[1] = 2.0;
+    cutPoint[2] = 3.0;
+    mitk::Point3D cursor;
+    cursor[0] = 4.0;
+    cursor[1] = 5.0;
+    cursor[2] = 6.0;
+    globalPosition->Set(cutPoint, cursor);
+
+    mitk::ConnectGlobalPosition(*m_Bridge);
+
+    CPPUNIT_ASSERT(cursor == m_Bridge->GetSelectedPosition().position);
+
+    mitk::Point3D target;
+    target[0] = -7.0;
+    target[1] = 8.5;
+    target[2] = 9.25;
+    m_Bridge->SetSelectedPosition(target);
+
+    CPPUNIT_ASSERT(target == globalPosition->GetCutPoint());
+    CPPUNIT_ASSERT(target == globalPosition->GetCursor());
   }
 
   void ResetCallbacksClearsAllCallbacks()

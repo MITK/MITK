@@ -18,10 +18,11 @@
         "links": {
           "selection": "main",
           "time": "global",
-          "crosshair": "main",
-          "slice": "main",
+          "crosshair": "global",
+          "slice": "global",
           "zoom": "main",
           "pan": "main",
+          "orientation": "main",
           "windowing": "main",
           "lut": "main"
         },
@@ -35,13 +36,14 @@
         "links": {
           "selection": "main",
           "time": "global",
-          "crosshair": "main",
-          "slice": "main",
+          "crosshair": "global",
+          "slice": "global",
           "zoom": {
             "target": "main",
             "offset": 4.0
           },
           "pan": "main",
+          "orientation": "main",
           "windowing": "main",
           "lut": "main"
         },

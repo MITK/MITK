@@ -7,42 +7,46 @@
 \section MxNConceptPage_Introduction Introduction to the MxN View
 
 The MxN MultiWidget View allows users to freely arrange as many render windows as they
-like in arbitrary arrangements. These windows are linked with each other in so-called
-"Synchronization Groups" (short: "Sync Groups") that share node-selections and -properties
-such as visibility and layer (i.e. the ordering which node is in front of which).
+like in arbitrary arrangements. The windows are linked per synchronization axis: on each
+of nine axes - orientation, pan, zoom, slice, time, crosshair, data selection, windowing and
+LUT - a window can be linked to a named "Synchronization Group" (short: "Sync Group"), and
+windows linked to the same group on an axis are kept in step on that axis only. The reserved
+group `global` stands for the application's time and position (see
+\ref MxNConceptPage_Navigation).
 For more detailed information on how to use it, take a look at \ref org_mitk_editors_mxnmultiwidget help page.
 Here, we will give an overview of the most relevant classes for the MxN View.
 
+The diagram shows the classes of the data-selection synchronization: which nodes a window
+shows, with their visibility and layer (i.e. the ordering which node is in front of which).
 
-\image html MxNClassesOverview.png "Overview of MxN related classes" width=60%
-\image latex MxNClassesOverview.png "Overview of MxN related classes" width=60%
+\imageMacroEx{MxNClassesOverview.png, "Classes of the MxN data-selection synchronization", 16, 720px}
 
 
 \section MxNConceptPage_MxNWidget MxN Multi-Widget
 
-The \ref QmitkMxNMultiWidget is the main class for the MxN View, taking care of organizing
-the render windows and sync groups. It creates new render windows when necessary and extends
-them with a \ref QmitkRenderWindowUtilityWidget, which it connects to for signals if the
-window's sync group changes.
-To offload the synchronization of different windows, it uses \ref QmitkSynchronizedWidgetConnector,
-one for each sync group.
+The \ref QmitkMxNMultiWidget is the main class for the MxN View. It organizes the render
+windows, creates new ones when necessary and extends each with a
+\ref QmitkRenderWindowUtilityWidget and a \ref QmitkMxNCellOverlay. It holds every window's
+synchronization links and the values of the navigation groups (see
+\ref MxNConceptPage_Navigation). The data selection has an engine of its own: one
+\ref QmitkSynchronizedWidgetConnector per selection group.
 
 
 \section MxNConceptPage_UtilityWidget Utility Widget
 
 Unlike in the standard 4-window-view, in the MxN View each \ref QmitkRenderWindowWidget is
-extended with a \ref QmitkRenderWindowUtilityWidget. This widget takes the form of a bar
-at the top of the render window, with features including:
- - Navigating along the current view axis via a \ref QmitkSliceNavigationWidget
- - Selecting a synchronization group
- - A \ref QmitkSynchronizedNodeSelectionWidget to change the shown selection of nodes, as well as their properties
+extended with a \ref QmitkRenderWindowUtilityWidget, the strip that reveals along the top
+edge of the render window. It carries the window's controls - the data selection button,
+the navigator, crosshair, clean-view and maximize buttons, and the sync barcode, which opens
+the MxN Layout Editor - and a \ref QmitkSynchronizedNodeSelectionWidget to change the shown
+selection of nodes, as well as their properties.
 
-A cell's view direction and its render mode (a 2D slice or a 3D view) are not chosen in this
-bar but from the plane label the \ref QmitkMxNCellOverlay paints bottom-left, which opens the
-direction picker.
-
-When the sync group of a render window is changed, this signal will inform the \ref MxNConceptPage_MxNWidget
-of the change to handle the synchronization.
+Slice navigation is not part of the strip: the per-cell navigator, the readouts and the plane
+label are painted by the \ref QmitkMxNCellOverlay. A cell's view direction and its render mode
+(a 2D slice or a 3D view) are chosen from the plane label the overlay paints bottom-left, which
+opens the direction picker. The groups of a window are assigned in the MxN Layout Editor view
+(`QmitkMxNMultiWidget::SetSyncLink`, `QmitkMxNMultiWidget::SetCellSelectionGroup`), not in the
+strip.
 
 
 \section MxNConceptPage_SynchronizedNodeSelectionWidget Synchronized Node Selection Widget
@@ -50,7 +54,7 @@ of the change to handle the synchronization.
 To select and modify the data shown in each render window, their \ref MxNConceptPage_UtilityWidget contains
 a \ref QmitkSynchronizedNodeSelectionWidget. In it, one can change the current selection of nodes,
 as well as their visibility and ordering. This state is synchronized with every other render window
-that is part of the same sync group, as specified in their utility widgets.
+that is part of the same selection group.
 Changes in the selection of nodes or their visibility are directly signalled from the \ref QmitkSynchronizedNodeSelectionWidget,
 while changes in the node order (i.e. their layers) are emitted by the contained \ref QmitkRenderWindowDataNodeTableModel.
 Each Synchronized Node Selection widget has exactly <i>one</i> data model that takes care of its
@@ -69,6 +73,37 @@ node selections and their visibility / ordering. To get newly connected widgets 
 \ref QmitkSynchronizedWidgetConnector internally saves the current selection and selection mode.
 
 
+\section MxNConceptPage_Navigation Navigation group state
+
+Navigation is held as group state in the \ref QmitkMxNMultiWidget, not in the windows:
+ - A slice group holds a cut point, a crosshair group a cursor, both world points. Every 2D
+   member shows the slice nearest to the cut point, plus its offset, and the cursor as its
+   crosshair point. A member whose stack does not reach the cut point stays at its edge slice;
+   the group keeps its value.
+ - A zoom group holds a visible half-height, a pan group a camera position on the plane;
+   members show them with their offsets, as far as their camera limits allow.
+ - Gestures and other writers set a group's value; the projections onto the members only read
+   it, so linked windows cannot drift apart. A window without a link on an axis is a group of
+   one.
+ - What a window cannot show of its groups, such as a slice beyond its stack or a crosshair
+   out of view, is reported by `QmitkMxNMultiWidget::GetOutOfRange` and marked by the cell
+   overlay (red marks; a veil, `QmitkPaintVeil`, over a parked slice).
+ - A slice or orientation link to a named group also ties geometry: the windows connected
+   through such links share one reference geometry (`QmitkMxNMultiWidget::ReinitSyncGroupGeometry`).
+ - The reserved group `global` is the application's position on slice and crosshair, and the
+   application's time on time. The position lives in Core's mitk::GlobalPosition
+   (`mitk::RenderingManager::GetGlobalPosition()`), the time in the rendering manager's
+   mitk::TimeNavigationController. The position is shared with the StdMultiWidget, the other
+   MxN editors, the Image Navigator, the REST API and the views that read the selected position
+   through QmitkSliceNavigationListener. It shares a world point, not a grid, so it ties no
+   geometry. A new window starts in `global` on slice and crosshair.
+
+Code that reads or moves a position states whose position it means:
+`mitk::IRenderWindowPart::GetSelectedPosition` and `SetSelectedPosition` take a
+mitk::SelectedPositionScope - the active window and its groups, a named window, the global
+position, or every window of the editor.
+
+
 \section MxNConceptPage_LayoutFormat Layout file format
 
 The on-disk layout files (`mxnLayout_*.json`), the documents accepted by
@@ -76,13 +111,14 @@ The on-disk layout files (`mxnLayout_*.json`), the documents accepted by
 `QmitkMxNMultiWidget::SerializeLayout` all share a single JSON format. The
 human-friendly walkthrough lives on a dedicated page:
 \ref MxNLayoutFormatPage. The closed, normative reference is the JSON Schema
-`Modules/QtWidgets/resource/mxn-layout-v2.schema.json`.
+`Modules/QtWidgets/resource/mxn-layout-v3.schema.json` (for "2.0" documents:
+`Modules/QtWidgets/resource/mxn-layout-v2.schema.json`).
 
 
 \section MxNConceptPage_PluginEditors Plugin-owned MxN editors
 
-A plugin can ship its own MxN editor, running next to the stock MxN display without
-sharing its state and without the generic MxN tooling taking it over. It does not
+A plugin can ship its own MxN editor, running next to the stock MxN display without the
+generic MxN tooling taking it over. It does not
 subclass anything: it declares a new editor ID for the stock editor class
 `QmitkMxNMultiWidgetEditor` and drives the editor's \ref QmitkMxNMultiWidget from its
 own view. The example plugin `org.mitk.example.gui.mxneditor`
@@ -108,6 +144,10 @@ All parameters are optional:
    It defaults to the editor ID, which keeps the names of different editors unique
    without a naming rule. It must match `^[A-Za-z][A-Za-z0-9.-]*$`. An override must
    be unique among the MxN editors open at the same time. The stock editor sets `mxn`.
+   The prefix also keeps the editor's display interaction to itself: its
+   mitk::DisplayActionEventBroadcast reacts only to render windows with this prefix
+   (`mitk::DisplayActionEventBroadcast::SetPrefixFilter`), so a gesture, a plane rotation or a
+   time-step key in one editor is not carried out by another.
  - `layoutLock`: a comma-separated list of the aspects users cannot change
    (see \ref MxNConceptPage_PluginEditors_Locks).
  - `initialLayout`: a layout file (\ref MxNLayoutFormatPage) embedded in the declaring
@@ -199,8 +239,16 @@ keys of the editor node.
  - Views that follow the active editor, such as Segmentation and the Render Window Manager,
    work on the plugin's editor like on any other.
  - The REST API does not see a second MxN editor: its editor list and the
-   `/rendering/editors/mxn/...` endpoints address the stock editor only.
- - A slice scroll in one editor re-renders the visible windows of the other one as well.
-   The state stays separate.
+   `/rendering/editors/mxn/...` endpoints address the stock editor only. Only
+   `PUT /rendering/selected-position` reaches it, through the global position, which moves
+   the editor's windows in Global.
+ - All MxN editors share the application's time and, for their windows in Global on slice
+   and crosshair, the global position (slice position and cursor), as the Standard Display
+   does. New windows start in Global, so a scroll or click there moves the other editor's
+   windows in Global too. Groups other than Global, with their data selection, level/window
+   and colormap, stay per editor, and so does each window's camera. A layout that links its
+   windows to its own groups, or to none, navigates on its own, as the example's does.
+   The views that read the selected position (Pixel Value, the DICOM inspector, MatchPoint
+   and others) follow the global position only, so they do not follow such windows.
 
 */

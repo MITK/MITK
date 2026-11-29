@@ -31,11 +31,12 @@ namespace mitk
   /**
    * \brief VTK-based 2D mapper for rendering a crosshair.
    *
-   * CrosshairData is used to retrieve the selected position, which is stored
-   * in the processed data node. The crosshair is created by drawing lines
-   * through the selected position, adding an additional gap in the center
-   * of the crosshair, and creating VTK poly data from the created points
-   * and lines.
+   * CrosshairData holds the cursor position, which is stored in the processed
+   * data node. The crosshair is a horizontal and a vertical line through the
+   * cursor's projection onto the shown plane, with a gap around the cursor
+   * (see CrosshairDisplay). A cursor off the shown slice or outside the
+   * renderer's world geometry is drawn too, dashed at half the opacity, so the
+   * window still tells where the cursor is.
    *
    * \sa CrosshairData
    * \sa CrosshairManager
@@ -107,6 +108,7 @@ namespace mitk
       vtkSmartPointer<vtkActor2D> m_CrosshairActor;       ///< \brief The crosshair line actor.
       vtkSmartPointer<vtkPolyDataMapper2D> m_Mapper;       ///< \brief The poly data mapper.
       vtkSmartPointer<vtkPropAssembly> m_CrosshairAssembly; ///< \brief The prop assembly grouping actors.
+      bool m_ShadowStyle = false; /**< Drawn dashed, at half the opacity. */
     };
 
     /** \brief The LocalStorageHandler holds all LocalStorages for the 2D render windows. */
@@ -122,8 +124,8 @@ namespace mitk
     /**
      * \brief Create the VTK crosshair poly data for the given renderer.
      *
-     * Converts the 3D crosshair position to 2D display coordinates,
-     * then draws four line segments with a central gap.
+     * Draws the lines CrosshairDisplay::ComputeLayout returns, dashed by
+     * CrosshairDisplay::ComputeDashes in the shadow style.
      *
      * \param[in] renderer  The renderer providing coordinate transformations.
      */

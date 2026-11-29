@@ -15,7 +15,6 @@ found in the LICENSE file.
 #define QmitkMatchPointRegistrationManipulator_h
 
 #include <QmitkAbstractView.h>
-#include <mitkIRenderWindowPartListener.h>
 #include <QmitkSliceNavigationListener.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkExclusiveInteraction.h>
@@ -57,7 +56,7 @@ class QmitkMappingJob;
  *
  * \ingroup ${plugin_target}_internal
  */
-class QmitkMatchPointRegistrationManipulator : public QmitkAbstractView, public mitk::IRenderWindowPartListener
+class QmitkMatchPointRegistrationManipulator : public QmitkAbstractView
 {
   // this is needed for all Qt objects that should have a Qt meta-object
   // (everything that derives from QObject and wants to have signal/slots)
@@ -102,8 +101,9 @@ public:
   /** Reacts to a change of the center-of-rotation mode combo box. */
   void OnCenterTypeChanged(int);
 
-  /** Reacts to a slice/time change in the active render window part; relevant for
-   *  the "navigator position" center mode and for the evaluation node position. */
+  /** Re-reads the application's selected position (the global cursor) and time point from the
+   *  listener; runs on their change signals and when a session starts. Relevant for the
+   *  "navigator position" center mode and for the evaluation node position. */
   void OnSliceChanged();
 
   /** Toggles the mouse interaction tool: activates it if \p checked and a session
@@ -127,9 +127,6 @@ protected:
   void NodeRemoved(const mitk::DataNode* node) override;
 
   void SetFocus() override;
-
-  void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
 
   std::unique_ptr<Ui::MatchPointRegistrationManipulatorControls> m_Controls;
 

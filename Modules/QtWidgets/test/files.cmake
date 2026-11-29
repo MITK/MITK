@@ -19,11 +19,14 @@ set(MODULE_CUSTOM_TESTS
   QmitkLinkHandlerTest.cpp
   QmitkMxN3DCellTest.cpp
   QmitkMxNExplicitNameTest.cpp
+  QmitkMxNFirstInitializationTest.cpp
   QmitkMxNGeometryAuthorityTest.cpp
   QmitkMxNLayoutV2Test.cpp
   QmitkMxNLayoutV3Test.cpp
   QmitkMxNLayoutLockTest.cpp
   QmitkMxNGridOpsTest.cpp
+  QmitkMxNGroupStateTest.cpp
+  mitkMxNSliceAxisTest.cpp
   QmitkMxNNavLinksTest.cpp
   QmitkMxNLayoutEditorWidgetTest.cpp
   QmitkMxNArrangeModeTest.cpp
@@ -39,6 +42,7 @@ set(MODULE_CUSTOM_TESTS
   QmitkMxNUtilityStripTest.cpp
   QmitkRenderWindowDataStorageTreeModelTest.cpp
   QmitkRenderWindowProximityTest.cpp
+  QmitkStdMultiWidgetTest.cpp
   QmitkSynchronizedWidgetConnectorTest.cpp
   QmitkRunInputBlockingTest.cpp
 )

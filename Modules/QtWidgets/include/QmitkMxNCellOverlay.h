@@ -15,6 +15,7 @@ found in the LICENSE file.
 
 #include <MitkQtWidgetsExports.h>
 
+#include <mitkMxNSliceAxis.h>
 #include <QmitkMxNSyncDimension.h>
 #include <QmitkOverlayWidget.h>
 #include <QmitkRenderWindowProximity.h>
@@ -33,6 +34,7 @@ found in the LICENSE file.
 #include <QRect>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 
 #include <array>
 #include <optional>
@@ -65,15 +67,27 @@ class vtkRenderWindow;
  *     data, the Time axis glyph and `t n/m`.
  *   - Intensity lives on the right edge and bottom-right: the colorbar (the
  *     cell's actual LUT) is a 2 px passive strip that widens into a legend +
- *     control on reveal (a value tick scale with the level marked in hue, an
- *     on-bar colormap picker), and the `W <window> L <level>` readout sits
- *     bottom-right beside it. Dragging the colorbar body shifts the level and
- *     dragging its ends moves the window bounds, routed through the editor's
- *     synchronized per-renderer level-window path so group members follow;
- *     clicking the readout opens numeric entry (the by-value setter).
+ *     control on reveal (a value tick scale, an on-bar colormap picker), and
+ *     the `W <window> L <level>` readout sits bottom-right beside it, with
+ *     the name of the image they act on above it while revealed. Dragging
+ *     the colorbar body shifts the level and dragging its ends moves the
+ *     window bounds, routed through the editor's synchronized per-renderer
+ *     level-window path so group members follow; clicking the W/L readout
+ *     opens numeric entry (the by-value setter).
  *   - The bottom hairline carries the slice-position tick (a solid bar); for
  *     time-resolved data the time-step position rides the same hairline as a
  *     distinct triangle marker.
+ *
+ * A value of the cell's groups that the cell cannot show is marked in the
+ * warning red (QmitkMxNWarningColor): every such axis stands as a red glyph in
+ * the warning stack above the navigator band, with its reason once the frame
+ * reveals. A parked slice, where the image itself is not at the group's
+ * position, adds the veil (QmitkPaintVeil), a chip under the title, and a red slice number,
+ * navigator knob and hairline tick. The
+ * veil is the one piece painted outside this overlay, on a layer under it that
+ * never takes input: it covers the whole image, which the input mask described
+ * below, clipping painting as well, could not cover without taking the image's
+ * input.
  *
  * A 3D cell has no slice and no image plane: line 1 reads `3D | <name>`,
  * line 2 shows the time alone, the colorbar and the `W/L` readout are
@@ -190,11 +204,15 @@ public:
 
   /**
    * \brief Programmatic navigator drives, also used by the painted sliders and
-   *        the coordinate entry. Slice goes through the slice stepper and the
-   *        crosshair through the world position, both by firing the same
-   *        display-action events an interaction would - so a linked cell
-   *        follows its group and an unlinked cell moves alone. Exposed for
-   *        headless verification.
+   *        the coordinate entry, through the editor: NavigatorSetSlice moves
+   *        the cell's slice group so that the cell shows the slice (absolute,
+   *        also back from a parked edge); NavigatorSetCrosshair and
+   *        NavigatorSetVoxelIndex act as a click at the point;
+   *        NavigatorMoveInPlane moves the cursor within the shown slice. A
+   *        linked cell moves its groups, an unlinked cell moves alone. A move
+   *        the editor refuses (a cell it no longer knows, a cell that shows
+   *        no slices) moves nothing and is logged as a warning. Exposed
+   *        for headless verification.
    *
    *        NavigatorSetSlice takes the displayed slice index, which follows
    *        the slice axis of the cell's reference (slice navigation input)
@@ -333,9 +351,9 @@ public:
    *         verification. */
   QRect SyncPeekPlateRect() const;
 
-  /** \brief The plate's close button in overlay coordinates: valid only in
-   *         arrange mode while the pointer is on this cell's plate. Exposed
-   *         for verification. */
+  /** \brief The plate's close button in overlay coordinates: valid in arrange
+   *         mode whenever the plate shows, hovered or not. Exposed for
+   *         verification. */
   QRect PlateCloseButtonRect() const;
 
   /** \brief The plate's menu button, left of the close button, valid under
@@ -343,9 +361,9 @@ public:
   QRect PlateMenuButtonRect() const;
 
   /** \brief The rect the plate's top line is elided and centred into, in
-   *         overlay coordinates: the grid's width, narrowed on both sides on
-   *         the plate that shows the buttons so the line stays clear of them.
-   *         Invalid without a plate. Exposed for verification. */
+   *         overlay coordinates: the grid's width, narrowed on both sides in
+   *         arrange mode to keep clear of the plate's buttons. Invalid
+   *         without a plate. Exposed for verification. */
   QRect SyncPeekLineRect() const;
 
   /** \brief Whether this cell's frame is bumped: arrange mode is on and the
@@ -356,6 +374,18 @@ public:
   /** \brief The view-plane label, bottom-left line 1 (navigation); a click on
    *         it opens the direction picker. Exposed for verification. */
   QRect PlaneLabelRect() const;
+
+  /** \brief The `W <window> L <level>` readout, bottom-right beside the
+   *         colorbar. Exposed for verification. */
+  QRect WindowLevelRect() const;
+
+  /** \brief The name of the image the level/window furniture acts on (see
+   *         LevelWindowNode), directly above the W/L readout and right-aligned
+   *         with it, elided in the middle to at most half the window's width
+   *         and to the room right of the plane label on the same line.
+   *         Painted only while the furniture is revealed, and invalid
+   *         otherwise or without room. Exposed for verification. */
+  QRect ImageNameRect() const;
 
   /** \brief The `slice N/max` readout, followed by the Time glyph and the time
    *         readout when there is more than one time step; bottom-left line 2.
@@ -372,6 +402,33 @@ public:
    *         bar, or a 3D cell with several time steps (the time marker alone).
    *         Exposed for verification. */
   bool ShowsHairline() const;
+
+  /**
+  * \brief The chip under the title that says the image is not at its slice
+  *        group's position: the cell is parked on an edge slice. The
+  *        veil over the image goes with it, and the slice number, the
+  *        navigator knob and the hairline tick turn red. Invalid while the
+  *        cell is not parked and in clean view. Exposed for verification.
+  */
+  QRect OutOfRangeChipRect() const;
+
+  /**
+  * \brief The warning stack at the lower left, above the navigator band: one
+  *        red axis glyph per axis on which the cell cannot show its group's
+  *        value (see QmitkMxNMultiWidget::GetOutOfRange), in slot order, each
+  *        followed by its reason while the frame is revealed. It does not move
+  *        when the navigator reveals, and takes no input. Invalid without a
+  *        warning and in clean view. Exposed for verification.
+  */
+  QRect WarningStackRect() const;
+
+  /**
+  * \brief The warning badge of a plate glyph: in the upper-right corner of the
+  *        drawn glyph, sized for the resting 'glyphBox' (see
+  *        QmitkMxNWarningBadgeRect), pinned to the drawn corner like the
+  *        offset's ribbon. Static so it is testable without a realized overlay.
+  */
+  static QRect PeekBadgeRect(const QRect& glyph, int glyphBox);
 
   /** \brief Whether the furniture is laid out for a 3D cell, as of the last
    *         value refresh. Exposed for verification. */
@@ -475,11 +532,11 @@ private:
    *         tick scale, and colormap-chip anchor. */
   QRect RibbonRect() const;
 
-  /** \brief The `W <window> L <level>` readout, bottom-right beside the colorbar. */
-  QRect WindowLevelRect() const;
+  /** \brief The text ImageNameRect holds; empty while it is invalid. */
+  QString ElidedImageName() const;
 
-  /** \brief The colormap picker chip on the colorbar (active layer only),
-   *         below the top strip so the two never overlap. */
+  /** \brief The colormap picker chip of the colorbar (active layer only),
+   *         beneath the shortened bar, beside the image name. */
   QRect ColormapChipRect() const;
 
   /** \brief Hot region along the cell's top edge revealing the toolbar. */
@@ -531,7 +588,7 @@ private:
    *         row's action (slice step, in-plane move, or time step). */
   void ApplyNavigatorRow(const NavRow& row, double normalized);
 
-  /** \brief The cell's current crosshair world position (via the editor). */
+  /** \brief The world point the cell's crosshair marks: its cursor. */
   mitk::Point3D CrosshairWorld() const;
 
   /** \brief Opens the coordinate entry above the coordinate line, or at
@@ -624,6 +681,19 @@ private:
 
   /** \brief Show the plane label's tooltip when 'position' is on it and it has one. */
   bool ShowPlaneLabelToolTip(const QPoint& position, const QPoint& globalPosition);
+
+  /** \brief Show the tooltip of the plate glyph at 'position', the one its
+   *         strip slot carries, out-of-range reason included. */
+  bool ShowPlateGlyphToolTip(const QPoint& position, const QPoint& globalPosition);
+
+  /** \brief The two lines of the parked-slice chip. */
+  QStringList OutOfRangeChipLines() const;
+
+  /** \brief Paint the warning stack (see WarningStackRect). */
+  void PaintWarningStack(QPainter& painter);
+
+  /** \brief Show the veil over the image while the cell is parked, outside clean view. */
+  void UpdateVeil();
 
   /**
   * \brief Arrange-mode input on the plate, from wherever it arrives: the render
@@ -735,6 +805,7 @@ private:
   bool m_RefreshPending = false;
 
   mitk::DataNode::Pointer m_TopNode;
+  QString m_TopNodeName;
   mitk::LevelWindow m_LevelWindow;
   bool m_HasLevelWindow = false;
   QImage m_LutStrip;
@@ -755,6 +826,15 @@ private:
   // The cell renders 3D: no slice, no level/window, no colormap to show,
   // although the slice navigation controller of a 3D cell still has steps.
   bool m_ThreeD = false;
+
+  // What the cell cannot show of its groups' values, as of the last value
+  // refresh: the axes with their reasons, and the parked slice, if any.
+  std::vector<std::pair<QmitkMxNSyncAxis, QString>> m_OutOfRange;
+  std::optional<mitk::MxNSliceProjection> m_ParkedSlice;
+
+  // The veil over a parked image: a sibling layer under this overlay, which the
+  // input mask cannot clip and which takes no input.
+  QPointer<QmitkOverlayWidget> m_Veil;
 
   bool m_NavigatorExpanded = false;
   int m_NavDragRow = -1;                    // index into NavigatorRows() while dragging

@@ -22,22 +22,25 @@
 	properties can be set to modify the behavior.
 
 \subsection org_mitk_editors_mxnmultiwidget_Configuration Configuring the display
-	The MxN display starts with a single window view. Its arrangement, the layout files and the
+	The MxN display starts with a single window view, or with a preset chosen in the "Layout when
+	opened" preference (see \ref org_mitk_editors_mxnmultiwidget_Preferences). Its arrangement, the layout files and the
 	synchronization groups are configured in the MxN Layout Editor view
 	(see \ref org_mitk_editors_mxnmultiwidget_LayoutEditor).
 
 \subsubsection org_mitk_editors_mxnmultiwidget_Layout MxN display layout
 	There are several options to customize the MxN display layout.
 
-	The MxN Layout Editor offers them in two places:
+	The MxN Layout Editor offers them in its two top rows:
 	<ul>
 		<li> Its "Layout" row at the top applies one of the presets that ship with MITK, loads a
-			layout file, or saves the current layout. A saved layout carries the synchronization
+			layout file, or saves the current layout. The last entry of "Presets", "Dynamic
+			layout...", builds a layout from the selected data (see
+			\ref org_mitk_views_mxnlayouteditor_Dynamic). A saved layout carries the synchronization
 			groups as well as the window arrangement, so saving is also how a change made purely
 			on the synchronization side is kept.
 		<li> The grid controls in the row below it add or remove a trailing row or column in
 			place, which leaves the existing window views and their settings untouched.
-		<li> "Edit grid..." opens the picker for a rectangular grid of a chosen size ("Set multi
+		<li> The last button of the grid row, "Edit grid", opens the picker for a rectangular grid of a chosen size ("Set multi
 			widget layout"), or for a layout built from the selected data ("Dynamic layout...", see
 			\ref org_mitk_views_mxnlayouteditor_Dynamic). A new grid size re-flows the window views,
 			in reading order, into a plain
@@ -45,9 +48,10 @@
 			end with a sagittal view direction, and the others keep their settings,
 			synchronization and selected data.
 			A dynamic layout replaces all window views and synchronization groups, so the
-			view asks for confirmation first when synchronization goes beyond the default: a
-			second group, any link other than the default group's windowing, LUT and data
-			selection, or a window view detached from windowing or LUT. The window arrangement
+			view asks for confirmation first when synchronization goes beyond what a new window
+			has: a second group, any link other than a new window's (windowing, LUT and data
+			selection in the default group, slice and crosshair in Global without an offset),
+			or a window view unlinked from one of these. The window arrangement
 			itself is not protected; save it first if you want to keep it.
 	</ul>
 
@@ -75,9 +79,9 @@
 \subsubsection org_mitk_editors_mxnmultiwidget_Synchronization Window synchronization
 	If data is displayed inside a window view you can interact with the window / loaded image using your mouse.
 	Navigation such as zooming, moving the image, setting the point of interest or scrolling through slices
-	affects the window view you interact with and every window view that shares a synchronization group with
-	it for that dimension (see \ref org_mitk_editors_mxnmultiwidget_DimSync). A window view without a group for
-	a dimension is navigated on its own. Scrolling in a window that shows a single slice steps through the
+	changes the value of the window's synchronization group for that dimension (see
+	\ref org_mitk_editors_mxnmultiwidget_DimSync), and every window of the group shows the new value. A
+	window view without a group for a dimension is navigated on its own. Scrolling in a window that shows a single slice steps through the
 	time steps for the whole application instead; it does not move the slice of the window's slice-linked
 	peers.
 
@@ -87,25 +91,32 @@
 			distance in the patient, so a more zoomed-in window moves further on screen. The move
 			is applied along each window's own plane axes, so it points the same way in the patient
 			only for windows showing the same plane; across planes the in-plane vector is applied
-			as is.
-		<li> <b>Zoom is locked as a factor.</b> Members keep their zoom ratio to each other, not a
-			shared anatomical centre.
-		<li> <b>Crosshair is absolute.</b> Setting the point of interest moves every member onto the
-			same world point, which also changes their slices. A crosshair link therefore
-			cannot carry an offset.
-		<li> <b>Offsets are applied once and then kept.</b> A slice, zoom or pan offset is established
-			when a window joins its group or its offset is changed, and is kept because every later
-			change moves all members by the same amount. All offsets of a group, the first window's
-			included, count from one common reference, so setting an offset moves only that window;
-			the others stay where they are. At the end of the
-			slice range, or where the camera stops, a member can lose its offset; "Re-converge"
-			(context menu or group card) restores it. For slices it goes by the windows that are not
-			on the first or last slice, so the group stays where most of them are and only the
-			window that lost its offset moves; only when every window of the group is on an end of
-			its slice range does the group's first window decide.
-		<li> <b>A pan offset does not survive zooming.</b> A zoom centres on the point of the window
-			it was made in, which shifts each member's pan differently. Re-converge after zooming
-			a group whose members sit at a pan offset.
+			as is. The window you pan or zoom in moves as a single window would and stops at the
+			edge of its own panning range; the group stops with it.
+		<li> <b>Zoom shares how much a window shows.</b> Every member shows the group's extent,
+			scaled by its zoom offset, about its own center, not a shared anatomical center.
+			Zooming at the pointer also moves the window you zoom in; only its pan group follows
+			that move.
+		<li> <b>Slice shares a point.</b> A slice group holds a point in the patient, and each
+			member shows the slice of its own view direction through it. Windows of different
+			directions in one slice group therefore show the planes through one point: scrolling
+			the axial window moves the point along the axial direction, and the sagittal and
+			coronal windows, which contain that direction, stay.
+		<li> <b>The crosshair is a cursor.</b> A crosshair group holds a point, the cursor, and
+			it moves no slice. A click in a window sets the cursor of its crosshair group and the
+			point of its slice group, so that the window shows what you clicked; no other group
+			moves. Scrolling takes the cursor along when it lay on the slice of any window of the
+			scrolled slice group whose slice is not locked: a cursor on a slice that scrolls stays
+			on it, one only on the slice of a window across the scroll direction (the sagittal
+			window of an axial scroll) moves with the point, and one that marks a point elsewhere
+			stays there. A window that shows the cursor off its current slice, or outside its image,
+			draws the crosshair dashed and fainter. A crosshair link cannot carry an offset.
+		<li> <b>Offsets are kept.</b> A slice, zoom or pan group holds one value, and every member
+			shows it with its own offset. All offsets of a group, the first window's included, count
+			from that value, so setting an offset moves only that window; the others stay where they
+			are. A member that cannot show the value - beyond the end of its slice range, or where
+			its camera stops - shows the nearest it can and returns to its offset once the group
+			comes back within its reach.
 		<li> <b>Windowing and LUT are per window.</b> New windows share level/window and colormap
 			through the default group (see \ref org_mitk_editors_mxnmultiwidget_Sync_Group). A window
 			taken out of windowing or LUT synchronization drops its own value and shows the image's
@@ -113,14 +124,47 @@
 			controls.
 	</ul>
 
+	When a window cannot show its group's value, the group keeps the value and the window
+	shows the nearest it can. One exception: when the windows are aligned to other data
+	without a fit and no window of a slice group other than Global can show the group's slice
+	position any more, the position moves to the middle of the data along each direction it
+	lies outside, and the group's windows are fitted. A window that cannot zoom out or pan as far as its group is not
+	marked: it shows the image as well as it can, and there is nothing to correct. A slice or
+	a crosshair it cannot show is marked in red. A window whose slice lies beyond the end of its
+	slice range shows its first or last slice under a grey veil, strongest at the window's
+	edges. A note under the title says how far the group's position lies outside the image,
+	and the slice number, the navigator knob and the tick on the bottom hairline turn red; the knob's chevron
+	points to where the group is, and dragging the knob brings the group back. Every axis the
+	window cannot follow stands as a red glyph at the lower left, above the navigator, and
+	says what is off once the furniture reveals; the sync barcode and the window plate mark
+	that axis with a red dot, and its tooltip gives the reason. The crosshair glyph shows
+	there when nothing of the crosshair is in view, but not while the crosshair is switched
+	off.
+
+	The group <b>Global</b> on slice and crosshair is the application's global position:
+	one slice position and one cursor shared by every window in Global, in every MxN
+	display, the Standard Display, the Image Navigator and the REST interface. A new window
+	starts in Global on both. The views that read the selected position follow it as well:
+	Pixel Value, CEST, the fit inspector and the MatchPoint views show the values at the
+	cursor, the DICOM inspector the tags of the slice position. They do not follow windows
+	in a named group or in none, as in the "Datasets x planes" and "One view per dataset"
+	dynamic layouts without aligned datasets. Positions chosen in other views - a label in the
+	Segmentation view, a figure in the Measurement view, a point in a point list - act as a
+	click in the active window, so they move Global only when that window is in Global.
+	Global shares a position, not an orientation: rotating the planes in the Standard Display
+	turns its windows only, and windows in Global keep their planes and show the moved position.
+
 	Slice and orientation links also decide which windows share a reference geometry: every
-	window connected to another through a shared slice or orientation group, directly or
-	through a chain, is fitted to one common geometry, because a slice step or a plane only
-	means the same place in the patient within one geometry. "Fit group views to visible data"
+	window connected to another through a shared slice or orientation group other than
+	Global, directly or through a chain, is fitted to one common geometry, because a slice step or a plane only
+	means the same place in the patient within one geometry. Turning these windows to another
+	view direction keeps their common geometry. "Fit group views to visible data"
 	(context menu, or "Fit views to visible data" on a group card) re-initializes exactly that
-	connected set and re-applies its slice offsets. The application-wide actions - the Data
+	connected set and keeps its slice offsets. It fits the set to the data visible in the window
+	it was started from (from a group card: the group's first window), so windows of the set that show other data then reach only as far as
+	that data does. The application-wide actions - the Data
 	Manager's reinit and "Fit views to ..." - still reach every window, which collapses
-	per-group geometry; use the group fit or re-converge afterwards to restore it.
+	per-group geometry; use the group fit afterwards to restore it.
 
 \subsubsection org_mitk_editors_mxnmultiwidget_Interaction_Mode Mouse interaction mode
 	As mentioned before, you can use the mouse to interact with each window / loaded image.
@@ -186,7 +230,7 @@
 			pan and zoom (how the window looks at its data), slice, time and crosshair (where in
 			the data), data selection, windowing and LUT (what is shown and how) - colored with
 			the linked group's hue and left empty where the window is not synchronized. Time is
-			always the light gray of the group Global (see
+			always the gray of the group Global (see
 			\ref org_mitk_editors_mxnmultiwidget_DimSync). Pointing at one of its axis glyphs shows
 			the sync peek described below; clicking it opens the MxN Layout Editor, or closes it if
 			it is already visible (see \ref org_mitk_editors_mxnmultiwidget_LayoutEditor). Under
@@ -221,7 +265,7 @@
 	to and how far it departs from it. When its glyph is enlarged, the ribbon grows a
 	little with it and stays on its corner. Only slice, zoom and pan can be offset at all, so the few ribbons are what
 	the eye lands on. On the window barcodes and the group cards, which have no room for
-	a number, the same offset shows as a filled lower-right corner on the axis box; the
+	a number, the same offset shows as a cut-away lower-right corner of the axis box; the
 	group card marks that some member is offset without saying which.
 
 	Sliding along the barcode moves the emphasis as each glyph is reached and holds it over
@@ -250,16 +294,36 @@
 
 \subsubsection org_mitk_editors_mxnmultiwidget_Readouts Edge readouts
 	A window view keeps navigation and intensity information on opposite sides so the
-	two never read as one. The always-on readouts are quiet and faint by default:
+	two never read as one.
+
+	\imageMacroEx{QmitkMxN_WindowFurniture.png, "A window view with its furniture revealed", 10, 520px}
+
+	<ol>
+		<li> The utility menu (see \ref org_mitk_editors_mxnmultiwidget_Utility).
+		<li> The view-plane label and <tt>slice/total</tt>; for time-resolved data also the
+			Time axis glyph and <tt>time/total</tt>.
+		<li> The bottom hairline: the tick marks the slice position, the triangle the time step.
+		<li> The per-cell navigator: the slice slider and, for time-resolved data, the time
+			slider (see \ref org_mitk_editors_mxnmultiwidget_Navigator).
+		<li> The colorbar with its value scale.
+		<li> The name of the image the level/window controls act on, and the level/window
+			readout (see \ref org_mitk_editors_mxnmultiwidget_WindowingOverlay).
+	</ol>
+
+	The always-on readouts are quiet and faint by default:
 	<ul>
 		<li> Top center: the window's title, its role in the layout ("Working plane",
 			"Overview"), right under the collapsed utility menu. Presets and layout files name
 			windows; "Rename window..." in the context menu changes the name. A window without a
 			name shows no title, and a window too narrow for a few characters hides it. When the
-			utility menu reveals, the title moves into it without changing its place.
+			utility menu reveals, the title moves into it without changing its place, if the
+			menu's buttons and sync barcode leave it room around the middle; otherwise it is
+			hidden while the menu is revealed.
 		<li> Bottom left (navigation): the view-plane label on the first line, and the
-			current <tt>slice/total</tt> on the second line. Time-resolved data adds the Time
-			axis glyph and <tt>time/total</tt> after the slice.
+			current <tt>slice/total</tt> on the second line; the slice number turns red while
+			the window cannot show its slice group's position (see
+			\ref org_mitk_editors_mxnmultiwidget_Synchronization). Time-resolved data adds the
+			Time axis glyph and <tt>time/total</tt> after the slice.
 		<li> Bottom right (intensity): the <tt>W &lt;window&gt; L &lt;level&gt;</tt> readout,
 			beside the colorbar (see \ref org_mitk_editors_mxnmultiwidget_WindowingOverlay).
 		<li> Along the bottom edge: a thin hairline carrying the slice position as a tick;
@@ -268,7 +332,8 @@
 	</ul>
 	The window's frame tells its group at a glance. It takes a group's hue when every axis
 	the window is linked on - the data selection included, which is always linked - names
-	that one group; a fresh window therefore reads in the hue of the default group.
+	that one group. Links to Global do not count, as Global is not a group of windows; a fresh
+	window therefore reads in the hue of the default group.
 	For a 3D window, links on axes without 3D meaning do not count.
 	A window whose linked axes name more than one group has a neutral gray frame, and the exact per-dimension coupling is read
 	from the sync barcode and the layout editor. The active window is marked by white
@@ -276,7 +341,8 @@
 
 \subsubsection org_mitk_editors_mxnmultiwidget_Navigator The per-cell navigator
 	Each window view has its own navigator, drawn as minimal overlay sliders that reveal
-	with the window's furniture and thicken under the pointer. It has two forms, switched
+	with the window's furniture and thicken under the pointer (the compact form is marked 4
+	in the picture under \ref org_mitk_editors_mxnmultiwidget_Readouts). It has two forms, switched
 	for the whole editor by the navigator button in any utility menu:
 	<ul>
 		<li> Compact (default): a single in-plane slice slider, plus - for time-resolved
@@ -284,22 +350,24 @@
 		<li> Expanded: three axis sliders in the window's own local order (the slice, then
 			in-plane horizontal and vertical; the plane itself is named by the plane label),
 			a click-to-edit coordinate offering both world-millimetre and voxel-index fields,
-			and the global time slider. Entering either unit moves the crosshair and updates
-			the other; clicking into a field selects its value, so typing replaces it.
+			and the global time slider. Entering either unit updates the other and acts as a
+			click at the entered point (see below); clicking into a field selects its value, so
+			typing replaces it.
 	</ul>
 	Which form a newly opened editor starts in is the persisted default set by the
 	"Expand the per-cell navigator by default" preference; the navigator button is the live,
-	editor-wide session toggle. Both drive this window's slice stepper and world crosshair
-	through the same path a mouse interaction uses, so a window linked on slice or crosshair
-	moves its group with it while an unlinked window moves on its own. The per-cell navigator
-	is therefore the way to slice or place the crosshair in one window independently - unlike
-	the docked Image Navigator, whose sliders track the single active window.
+	editor-wide session toggle. The slice slider takes the window to the chosen slice, also
+	back from where its group lies beyond its slice range; the coordinate entry acts as a
+	click at the entered point; the horizontal and vertical sliders move the cursor within
+	the shown slice. A window linked on slice or crosshair moves its group with it, while an
+	unlinked window moves on its own - unlike the docked Image Navigator, which moves the
+	global position and with it every window in Global.
 
 \subsubsection org_mitk_editors_mxnmultiwidget_ContextMenu Context menu
 	A right click into a window view (without dragging - the right-button gestures
 	keep working) opens a context menu with the view direction, entries that open the
 	data selection, the level/window entry and the coordinate entry, the sync actions
-	(re-converge, fit group views to visible data), the layout editor, "Rename window..."
+	(fit group views to visible data), the layout editor, "Rename window..."
 	to set or clear the window's name, and the toggles
 	maximized, show crosshair, clean view and expanded navigator, which switch the same
 	state as the strip's maximize, crosshair, clean-view and navigator buttons. With the keyboard, the Menu key or Shift+F10 opens the same menu for the window
@@ -328,11 +396,13 @@
 	are shared by every window in the same selection group; to hide something in one window
 	only, give that window a selection group of its own.
 
-	The "arrow" on a row fits this window to that image: default zoom, centered on it. It acts
-	on this window alone, regardless of any synchronization; only the first window of a
-	"Free" 3D group turns the group's direction with it (see
-	\ref org_mitk_editors_mxnmultiwidget_3DViews). To fit a group of windows to the visible
-	data, use "Fit group views to visible data" in the context menu.
+	The "arrow" on a row fits this window to that image: default zoom, centered on it. The
+	window's groups follow it as after any fit of the window: its slice group moves to the
+	image's center - in Global that is the application's slice position, so every window in
+	Global follows - and its zoom and pan groups take the window's new zoom and pan. Groups the
+	window is not in stay; in a "Free" 3D group only the first window turns the group's
+	direction with it (see \ref org_mitk_editors_mxnmultiwidget_3DViews). To fit a group of
+	windows to the visible data, use "Fit group views to visible data" in the context menu.
 
 	The list also works from the keyboard: Space or Enter triggers the current cell - on the
 	name, it toggles visibility - and Delete removes the current row from the selection. The
@@ -365,9 +435,10 @@
 	Each window view "is looking in" one of the three view directions, "Axial", "Sagittal"
 	or "Coronal", shown as the plane label in the window's bottom-left corner. Click that
 	label to pick another anatomical plane, or to switch the window between a 2D slice and
-	a 3D view. In a 2D window, changing the view direction resets the camera to its default
-	for the new plane (default zoom, centered position); a 3D view only turns its camera and
-	keeps its zoom and center. When the window is in an orientation group, the change
+	a 3D view. In a 2D window, changing the view direction keeps the zoom and centers the
+	view on the new plane, unless another window of its pan group still shows the old plane,
+	whose position the window then keeps; a 3D view only turns its camera and keeps its zoom
+	and center. When the window is in an orientation group, the change
 	propagates to the group's other windows.
 
 	A window loaded from a layout file can also show the data's own stacking direction; its
@@ -413,18 +484,17 @@
 	level/window and colormap are drawn struck through ("not
 	applicable") in its sync barcode and on its window plate. A link the window had before it
 	turned 3D is kept and takes effect again when it returns to 2D. Back in 2D through
-	"2D view", the window shows the slice, zoom and position it had before, unless its view
-	direction changed or it was reinitialized to other data meanwhile; a linked slice, zoom
-	or pan follows its group instead. A pan offset is kept for a 3D view and applies again once
-	it returns to 2D; it is not shown while the view renders 3D.
+	"2D view", the window shows its groups' values - its own, where it is in no group -
+	for zoom and position, and the slice of its slice group; a window in no slice group
+	shows the slice through its cursor. A pan offset is kept for a 3D view and applies again
+	once it returns to 2D; it is not shown while the view renders 3D.
 
 	Pan and zoom couple 2D and 3D views both ways. Zooming a 3D view (mouse wheel or right
-	drag) zooms the members of its zoom group by the same factor, and a 3D view in a zoom
-	group shows as much of the data as the group's 2D windows. Panning a 3D view (middle drag)
+	drag) sets how much its zoom group shows, measured at the 3D camera's focal point, and a
+	3D view in a zoom group shows as much of the data as the group's 2D windows. Panning a 3D view (middle drag)
 	moves the members of its pan group the same distance; a 2D window follows the part of the
-	move that lies in its plane. Pan stays relative for 3D views: joining a pan group or
-	"Re-converge sync groups" never moves a 3D camera, so a 3D view keeps looking at its own
-	center.
+	move that lies in its plane. Pan stays relative for 3D views: joining a pan group never
+	moves a 3D camera, so a 3D view keeps looking at its own center.
 
 \subsection org_mitk_editors_mxnmultiwidget_DimSync Per-dimension synchronization
 	Window views are coupled per dimension - the nine axes in the table below.
@@ -455,12 +525,15 @@
 
 	Time is an axis every window has: all windows follow the application's time, the one
 	time point the time slider sets. They do so through the group <b>Global</b>, which is
-	shown in light gray on the window barcodes and plates and in the text color of the
+	shown in gray on the window barcodes and plates and in the icon color of the
 	Workbench style in the layout editor. Global is a reserved group. It always exists,
 	stands for following the application's value instead of a value of one's own, and
 	cannot be renamed, recolored or deleted; no other group can take its name or a color
-	too close to its own. For now it holds every window on Time and takes no other axis,
-	so Time cannot be unlinked or given to another group.
+	too close to its own. It holds every window on Time, so Time cannot be unlinked or
+	given to another group. On Slice and Crosshair, Global is the application's global
+	position (see \ref org_mitk_editors_mxnmultiwidget_Synchronization): every new window
+	starts in it there, and a window can leave it for a named group or for none. A slice
+	offset works in Global as in any group.
 
 \subsubsection org_mitk_editors_mxnmultiwidget_LayoutEditor The MxN Layout Editor
 	The MxN Layout Editor is the authoritative view of the whole layout document: the
@@ -476,16 +549,21 @@
 
 \subsubsection org_mitk_editors_mxnmultiwidget_WindowingOverlay Level/window and colormap overlay
 	The intensity of the topmost visible image is controlled from the right edge and the
-	bottom-right corner:
+	bottom-right corner; masks and segmentations are skipped.
 	<ul>
+		<li> On reveal, the name of that image shows above the level/window readout, so a
+			window with several images says which one these controls act on. To act on
+			another image, hide the images above it. Visibility is shared by the window's
+			selection group (see \ref org_mitk_editors_mxnmultiwidget_Data_Selection), so this
+			hides them in every window of that group.
 		<li> The <tt>W &lt;window&gt; L &lt;level&gt;</tt> readout sits bottom-right, beside
 			the colorbar. It is always visible by default; the preference
 			"Show level/window readout in render windows" switches it to proximity-revealed
 			instead. It highlights under the pointer; click it to open numeric level/window
 			entry.
 		<li> The colorbar along the right edge shows the image's actual colormap as a thin
-			strip. On reveal it widens into a legend with a value tick scale (the current
-			level marked in the windowing group's hue) and gains a colormap picker chip.
+			strip. On reveal it widens into a legend with a value tick scale and gains a
+			colormap picker chip.
 			Drag the bar's body to shift the level and its ends to move the window bounds.
 	</ul>
 	For a window in a windowing or LUT group - which every new window is, through the default
@@ -514,10 +592,10 @@
 		<li> "Show window titles" (default on): show each window's name at the top of the
 			window (see \ref org_mitk_editors_mxnmultiwidget_Readouts).
 		<li> "Expand the per-cell navigator by default" (default off): start each window's
-			navigator in its expanded form (the full crosshair plus coordinate entry) instead
+			navigator in its expanded form (the three axis sliders plus coordinate entry) instead
 			of the compact slice slider. The navigator button still toggles the mode live for the
 			whole editor at any time.
-		<li> "Use PACS like mouse interaction" (default off): start in the PACS interaction
+		<li> "Use PACS like mouse interaction (select left mouse button action)" (default off): start in the PACS interaction
 			mouse mode (see \ref org_mitk_editors_mxnmultiwidget_Interaction_Mode).
 		<li> "Layout when opened" (default "One window"): the preset a newly opened MxN Display
 			starts with. Displays that other plugins add start with the layout their plugin

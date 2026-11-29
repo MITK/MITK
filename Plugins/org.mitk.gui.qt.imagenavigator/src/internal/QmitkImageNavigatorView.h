@@ -14,8 +14,12 @@ found in the LICENSE file.
 #define QmitkImageNavigatorView_h
 
 #include <QmitkAbstractView.h>
-#include <mitkIRenderWindowPartListener.h>
 #include <berryISizeProvider.h>
+
+#include <mitkAnatomicalPlanes.h>
+#include <mitkSliceNavigationController.h>
+
+#include <array>
 #include <memory>
 
 class QmitkSliceNavigationWidget;
@@ -24,22 +28,29 @@ class QmitkStepperAdapter;
 class QDoubleSpinBox;
 class QLabel;
 
+namespace itk
+{
+  class EventObject;
+}
+
 namespace Ui
 {
   class QmitkImageNavigatorView;
 }
 
 /**
- * \brief Allows to scan quickly through a dataset via axial, sagittal and coronal sliders,
- *        displaying millimeter location and stepper position.
+ * \brief The panel of the application's global position and time.
  *
- * For images, the stepper position corresponds to a voxel index. For other datasets
- * such as surfaces, it corresponds to a sub-division of the bounding box.
+ * The axial, sagittal and coronal sliders show and move the global cut point (the slice
+ * position every window in the global group shows), on the slices default windows of those
+ * orientations would show for the time navigation controller's geometry. The coordinate boxes
+ * show the global cursor; entering a coordinate moves cursor and cut point there, as a click
+ * would. The panel works with any editor or none.
  *
  * \ingroup org_mitk_gui_qt_imagenavigator_internal
  */
 class QmitkImageNavigatorView :
-    public QmitkAbstractView, public mitk::IRenderWindowPartListener,
+    public QmitkAbstractView,
     public berry::ISizeProvider
 {
   Q_OBJECT
@@ -57,46 +68,45 @@ public:
   int ComputePreferredSize(bool width, int availableParallel, int availablePerpendicular, int preferredResult) override;
 
 private:
-  struct AxisUi
+  struct Slider
   {
-    QString RenderWindowId;
-    QDoubleSpinBox* SpinBox;
+    mitk::AnatomicalPlane ViewDirection;
     QLabel* Label;
     QmitkSliceNavigationWidget* SliceNavWidget;
+    mitk::SliceNavigationController::Pointer Controller;
     QmitkStepperAdapter* StepperAdapter;
+    unsigned long StepperObserverTag;
   };
 
   void SetFocus() override;
 
-  void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
+  void ObserveGlobalState();
+  void StopObservingGlobalState();
 
-  void OnCoordValueChanged();
-  void OnRefetch();
+  /** Sets the sliders up for the time navigation controller's geometry. */
+  void OnGeometryChanged();
+  /** Shows the global position on the sliders and in the coordinate boxes. */
+  void OnGlobalPositionChanged();
+  void OnSliderMoved(std::size_t sliderIndex);
+  /** Moves the global position as a click would, with only coordinate 'axis' of the cursor set to 'value'. */
+  void OnCoordValueChanged(std::size_t axis, double value);
 
-  void SetBorderColors();
-  void SetBorderColor(QDoubleSpinBox* spinBox, const QString& hexColor);
-  void SetBorderColor(int axis, const QString& hexColor);
-  void SetBorderColor(QmitkRenderWindow* renderWindow);
-
-  int GetClosestAxisIndex(const mitk::Vector3D& normal);
   void SetVisibilityOfTimeSlider(mitk::TimeStepType timeSteps);
 
   std::unique_ptr<Ui::QmitkImageNavigatorView> m_Ui;
-  std::array<AxisUi, 3> m_AxisUi;
+  std::array<Slider, 3> m_Sliders;
+  std::array<QDoubleSpinBox*, 3> m_CoordinateSpinBoxes;
 
   QmitkStepperAdapter* m_TimeStepperAdapter;
-  mitk::IRenderWindowPart* m_RenderWindowPart;
-
   QWidget* m_Parent;
 
-  /**
-   * \brief Helper method to get the color of a helper geometry node.
-   *
-   * \param renderWindow The render window of the geometry.
-   * \return The color for decoration in QString format (#RRGGBB).
-   */
-  QString GetDecorationColorOfGeometry(QmitkRenderWindow *renderWindow);
+  bool m_Observing;
+  unsigned long m_GlobalPositionObserverTag;
+  unsigned long m_ViewGeometryObserverTag;
+  unsigned long m_TimeObserverTag;
+
+  /** True while the panel shows the global position; slider changes then are not user input. */
+  bool m_ShowingGlobalPosition;
 };
 
 #endif

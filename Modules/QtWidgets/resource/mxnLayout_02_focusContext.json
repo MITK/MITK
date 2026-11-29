@@ -18,7 +18,8 @@
         "links": {
           "selection": "main",
           "time": "global",
-          "crosshair": "main",
+          "crosshair": "global",
+          "slice": "global",
           "zoom": "main",
           "windowing": "main",
           "lut": "main"
@@ -37,7 +38,8 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "main",
+              "crosshair": "global",
+              "slice": "global",
               "windowing": "main",
               "lut": "main"
             }
@@ -50,7 +52,8 @@
             "links": {
               "selection": "main",
               "time": "global",
-              "crosshair": "main",
+              "crosshair": "global",
+              "slice": "global",
               "windowing": "main",
               "lut": "main"
             }

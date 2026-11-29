@@ -578,7 +578,14 @@ void QmitkSegmentationView::OnGoToLabel(mitk::MultiLabelSegmentation::LabelValue
 {
   if (m_RenderWindowPart)
   {
-    m_RenderWindowPart->SetSelectedPosition(pos);
+    try
+    {
+      m_RenderWindowPart->SetSelectedPosition(pos, mitk::SelectedPositionScope::ActiveWindow);
+    }
+    catch (const mitk::NoRenderWindowException& e)
+    {
+      MITK_WARN << "Cannot go to the label: " << e.GetDescription();
+    }
   }
 }
 

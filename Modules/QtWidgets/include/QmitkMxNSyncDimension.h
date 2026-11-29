@@ -30,11 +30,11 @@ found in the LICENSE file.
  * every window follows the application's time, so `time` names the reserved
  * group 'global' and the engine keeps no link for it.
  *
- * Geometry is not a dimension either. A slice step or a plane name only means
- * the same physical location within one reference geometry, so which cells
- * share a geometry follows from their slice and orientation links (see
- * QmitkMxNMultiWidget::ReinitSyncGroupGeometry); linking it independently
- * would allow slice-linked cells whose steps mean different places.
+ * Geometry is not a dimension either. Which cells share a geometry follows
+ * from their slice and orientation links to named groups (see
+ * QmitkMxNMultiWidget::ReinitSyncGroupGeometry). The reserved group 'global'
+ * ties no geometries: it is a world point that every window following the
+ * application's position shows on its own geometry.
  */
 enum class QmitkMxNSyncDimension
 {
@@ -53,39 +53,6 @@ inline constexpr std::array<QmitkMxNSyncDimension, 7> QmitkMxNAllSyncDimensions{
   QmitkMxNSyncDimension::Windowing, QmitkMxNSyncDimension::Lut
 };
 
-/** \brief The dimension's `links` key in the v3 layout document. */
-inline const char* QmitkMxNSyncDimensionToLinkKey(QmitkMxNSyncDimension dimension)
-{
-  switch (dimension)
-  {
-    case QmitkMxNSyncDimension::Pan:         return "pan";
-    case QmitkMxNSyncDimension::Zoom:        return "zoom";
-    case QmitkMxNSyncDimension::Slice:       return "slice";
-    case QmitkMxNSyncDimension::Crosshair:   return "crosshair";
-    case QmitkMxNSyncDimension::Orientation: return "orientation";
-    case QmitkMxNSyncDimension::Windowing:   return "windowing";
-    case QmitkMxNSyncDimension::Lut:         return "lut";
-  }
-  return "";
-}
-
-/**
- * \brief Parse a v3 `links` key; empty for "selection" and "time", which have
- *        no dimension, and for unknown keys. Callers that reject unknown keys
- *        handle "selection" and "time" first.
- */
-inline std::optional<QmitkMxNSyncDimension> QmitkMxNSyncDimensionFromLinkKey(const std::string& key)
-{
-  for (const auto dimension : QmitkMxNAllSyncDimensions)
-  {
-    if (key == QmitkMxNSyncDimensionToLinkKey(dimension))
-    {
-      return dimension;
-    }
-  }
-  return std::nullopt;
-}
-
 /**
  * \brief The id of the reserved group whose members follow the application's
  *        value (its time, for example) instead of a value of their own.
@@ -94,30 +61,6 @@ inline std::optional<QmitkMxNSyncDimension> QmitkMxNSyncDimensionFromLinkKey(con
  * reserved in every spelling: no user group may be named "Global" or "GLOBAL".
  */
 inline constexpr const char* QmitkMxNGlobalGroupId = "global";
-
-/**
- * \brief The `links` keys whose links may target the reserved group 'global'.
- *
- * The loader and the engine API refuse 'global' under every other key, and the
- * layout editor strikes those axes through on the group's card. Keyed by link
- * key, the vocabulary the loader works in; the engine maps a dimension with
- * QmitkMxNSyncDimensionToLinkKey, the editor an axis with
- * QmitkMxNSyncAxisToLinkKey.
- *
- * The only entry, 'time', stores no link, and that alone keeps the reserved
- * group's contracts: it takes no palette entry, is not listed by
- * QmitkMxNMultiWidget::GetSyncGroupInfos, and takes no `groups` entry. Listing
- * a key whose links are stored breaks all three and stores 'global' in the
- * spelling it was given.
- */
-inline constexpr std::array<std::string_view, 1> QmitkMxNLinkKeysAcceptingGlobal{ "time" };
-
-/** \brief Whether links under 'linkKey' may target the reserved group 'global'. */
-inline bool QmitkMxNLinkKeyAcceptsGlobal(std::string_view linkKey)
-{
-  return std::find(QmitkMxNLinkKeysAcceptingGlobal.begin(), QmitkMxNLinkKeysAcceptingGlobal.end(), linkKey)
-         != QmitkMxNLinkKeysAcceptingGlobal.end();
-}
 
 /**
  * \brief The axes the MxN synchronization surfaces present (barcodes, group-card
@@ -216,15 +159,81 @@ inline constexpr QmitkMxNSyncAxis QmitkMxNSyncAxisOf(QmitkMxNSyncDimension dimen
   return QmitkMxNSyncAxis::Pan;
 }
 
-/** \brief The axis's `links` key in the v3 layout document ("time", "selection", ...). */
+/**
+ * \brief The axis's `links` key in the v3 layout document ("time", "selection", ...): the one key
+ *        table, which serialization, parsing and messages use.
+ */
 inline const char* QmitkMxNSyncAxisToLinkKey(QmitkMxNSyncAxis axis)
 {
   switch (axis)
   {
-    case QmitkMxNSyncAxis::Time:      return "time";
-    case QmitkMxNSyncAxis::Selection: return "selection";
-    default:                          return QmitkMxNSyncDimensionToLinkKey(*QmitkMxNSyncAxisDimension(axis));
+    case QmitkMxNSyncAxis::Orientation: return "orientation";
+    case QmitkMxNSyncAxis::Pan:         return "pan";
+    case QmitkMxNSyncAxis::Zoom:        return "zoom";
+    case QmitkMxNSyncAxis::Slice:       return "slice";
+    case QmitkMxNSyncAxis::Time:        return "time";
+    case QmitkMxNSyncAxis::Crosshair:   return "crosshair";
+    case QmitkMxNSyncAxis::Selection:   return "selection";
+    case QmitkMxNSyncAxis::Windowing:   return "windowing";
+    case QmitkMxNSyncAxis::Lut:         return "lut";
   }
+  return "";
+}
+
+/** \brief Parse a v3 `links` key; empty for an unknown key. */
+inline std::optional<QmitkMxNSyncAxis> QmitkMxNSyncAxisFromLinkKey(std::string_view key)
+{
+  for (const auto axis : QmitkMxNAllSyncAxes)
+  {
+    if (key == QmitkMxNSyncAxisToLinkKey(axis))
+    {
+      return axis;
+    }
+  }
+  return std::nullopt;
+}
+
+/** \brief The dimension's `links` key in the v3 layout document. */
+inline const char* QmitkMxNSyncDimensionToLinkKey(QmitkMxNSyncDimension dimension)
+{
+  return QmitkMxNSyncAxisToLinkKey(QmitkMxNSyncAxisOf(dimension));
+}
+
+/**
+ * \brief Parse a v3 `links` key; empty for "selection" and "time", which have
+ *        no dimension, and for unknown keys. Callers that reject unknown keys
+ *        handle "selection" and "time" first.
+ */
+inline std::optional<QmitkMxNSyncDimension> QmitkMxNSyncDimensionFromLinkKey(std::string_view key)
+{
+  const auto axis = QmitkMxNSyncAxisFromLinkKey(key);
+  return axis.has_value() ? QmitkMxNSyncAxisDimension(*axis) : std::nullopt;
+}
+
+/**
+ * \brief Whether links on 'axis' may target the reserved group 'global': Time, Slice and Crosshair,
+ *        the axes of the application's position and time; never Orientation, Pan or Zoom.
+ *
+ * The loader and the engine API refuse 'global' on every other axis, and the layout editor strikes
+ * those axes through on the group's card. A stored link names the group by its canonical id
+ * QmitkMxNGlobalGroupId, whatever spelling it was given; the group takes no palette entry, no entry
+ * in a layout's `groups`, and is not listed by QmitkMxNMultiWidget::GetSyncGroupInfos.
+ */
+inline constexpr bool QmitkMxNSyncAxisAcceptsGlobal(QmitkMxNSyncAxis axis)
+{
+  return QmitkMxNSyncAxis::Time == axis || QmitkMxNSyncAxis::Slice == axis || QmitkMxNSyncAxis::Crosshair == axis;
+}
+
+/**
+ * \brief Whether a window rests on the reserved group 'global' on 'dimension': slice and crosshair.
+ *
+ * A new window links these dimensions to 'global', and a tie it drops to another group on them
+ * falls back there; QmitkMxNMultiWidget::GetRestSyncGroup names where every dimension rests. An
+ * explicit unlink (QmitkMxNMultiWidget::ClearSyncLink) still makes a window a group of one.
+ */
+inline constexpr bool QmitkMxNSyncDimensionRestsOnGlobal(QmitkMxNSyncDimension dimension)
+{
+  return QmitkMxNSyncDimension::Slice == dimension || QmitkMxNSyncDimension::Crosshair == dimension;
 }
 
 #endif

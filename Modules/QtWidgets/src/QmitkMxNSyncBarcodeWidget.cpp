@@ -293,7 +293,26 @@ void QmitkMxNSyncBarcodeWidget::PaintInto(QPainter& painter, const QRect& target
       }
       painter.setPen(framePen);
       painter.setBrush(Qt::NoBrush);
-      painter.drawRect(QRectF(boxRect).adjusted(0.5, 0.5, -0.5, -0.5));
+      // The offset footnote: the frame's lower-right corner cut away, where the
+      // plate puts the offset's ribbon. A cut rather than a fill, so the mark
+      // reads as a property of the link, not as an alert.
+      const QRectF frameRect = QRectF(boxRect).adjusted(0.5, 0.5, -0.5, -0.5);
+      if (s.hasOffset && synced)
+      {
+        const qreal cut = std::max(4, layout.box / 3);
+        QPainterPath frame;
+        frame.moveTo(frameRect.topLeft());
+        frame.lineTo(frameRect.topRight());
+        frame.lineTo(frameRect.right(), frameRect.bottom() - cut);
+        frame.lineTo(frameRect.right() - cut, frameRect.bottom());
+        frame.lineTo(frameRect.bottomLeft());
+        frame.closeSubpath();
+        painter.drawPath(frame);
+      }
+      else
+      {
+        painter.drawRect(frameRect);
+      }
 
       painter.setOpacity(slotFade * (synced ? 1.0 : (pointedAt ? 0.8 : 0.4)));
       const QPixmap glyph = QmitkMxNRenderAxisGlyph(s.axis, color, qRound(inner * dpr), dpr);
@@ -307,28 +326,13 @@ void QmitkMxNSyncBarcodeWidget::PaintInto(QPainter& painter, const QRect& target
         // Struck through, so "does not apply here" reads apart from "not linked".
         painter.setOpacity(slotFade * (pointedAt ? 1.0 : 0.7));
         painter.setPen(QPen(color, 1));
-        const QRectF frameRect = QRectF(boxRect).adjusted(0.5, 0.5, -0.5, -0.5);
         painter.drawLine(frameRect.bottomLeft(), frameRect.topRight());
       }
 
-      // The offset footnote: the box's lower-right corner filled, where the
-      // plate puts the offset's ribbon. At the boxes' sizes a filled corner
-      // carries further than an outline, and a glyph stays recognisable with
-      // one corner covered.
-      if (s.hasOffset && synced)
+      if (!s.warning.isEmpty() && s.applicable)
       {
         painter.setOpacity(slotFade);
-        const QRectF frameRect = QRectF(boxRect).adjusted(0.5, 0.5, -0.5, -0.5);
-        const qreal mark = std::max(4, layout.box / 3);
-        QPainterPath corner;
-        corner.moveTo(frameRect.right() - mark, frameRect.bottom());
-        corner.lineTo(frameRect.right(), frameRect.bottom());
-        corner.lineTo(frameRect.right(), frameRect.bottom() - mark);
-        corner.closeSubpath();
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(color);
-        painter.drawPath(corner);
-        painter.setBrush(Qt::NoBrush);
+        QmitkMxNPaintWarningBadge(painter, QmitkMxNWarningBadgeRect(QRectF(boxRect), layout.box));
       }
       painter.setOpacity(1.0);
     }
@@ -336,7 +340,27 @@ void QmitkMxNSyncBarcodeWidget::PaintInto(QPainter& painter, const QRect& target
     return;
   }
 
-  // Narrow: the compact positional color slots.
+  // Narrow: the compact positional color slots. An offset cuts the filled
+  // slot's lower-right corner away, as it does a glyph box's frame.
+  const auto fillSlot = [&painter](const QRect& rect, const QColor& color, bool hasOffset)
+  {
+    if (!hasOffset)
+    {
+      painter.fillRect(rect, color);
+      return;
+    }
+    const int cut = std::min(rect.width(), rect.height()) / 2;
+    const int right = rect.left() + rect.width();
+    const int bottom = rect.top() + rect.height();
+    const QPolygon shape{ { rect.left(), rect.top() },      { right, rect.top() },
+                          { right, bottom - cut },          { right - cut, bottom },
+                          { rect.left(), bottom } };
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawPolygon(shape);
+    painter.setBrush(Qt::NoBrush);
+  };
+
   for (int slot = 0; slot < n; ++slot)
   {
     const QRect slotRect(content.left() + slot * (ColorSlotWidth + SlotGap), content.top(),
@@ -351,14 +375,14 @@ void QmitkMxNSyncBarcodeWidget::PaintInto(QPainter& painter, const QRect& target
     }
     else if (s.color.isValid() && !s.partial)
     {
-      painter.fillRect(slotRect, s.color);
+      fillSlot(slotRect, s.color, s.hasOffset);
     }
     else if (s.color.isValid())
     {
       // Heterogeneous group state: fill only the lower half so "some" reads
       // distinctly from the solid "all" and the empty "none".
       const int half = slotRect.height() / 2;
-      painter.fillRect(slotRect.adjusted(0, half, 0, 0), s.color);
+      fillSlot(slotRect.adjusted(0, half, 0, 0), s.color, s.hasOffset);
     }
     else
     {

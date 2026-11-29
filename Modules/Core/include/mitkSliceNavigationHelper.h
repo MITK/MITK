@@ -18,9 +18,13 @@ found in the LICENSE file.
 #include <mitkPlaneGeometry.h>
 #include <mitkTimeGeometry.h>
 
+#include <optional>
+#include <vector>
+
 namespace mitk
 {
   class BaseRenderer;
+  class SliceNavigationController;
 
   namespace SliceNavigationHelper
   {
@@ -147,6 +151,103 @@ namespace mitk
     * \throws mitk::Exception if renderer is a nullptr.
     */
     MITKCORE_EXPORT bool IsDisplayedSliceInverted(BaseRenderer* renderer);
+
+    /**
+    * \brief Tells whether a point lies in the slice a plane shows.
+    *
+    * The point is in the slice if its distance to the plane is at most half the plane's slice
+    * thickness, i.e. its spacing along its own normal. This holds for planes of any orientation.
+    * A click point lies up to half a slice off the plane it was picked on, so this is the
+    * tolerance that still counts it as picked there.
+    *
+    * \throws mitk::Exception if plane is a nullptr.
+    */
+    MITKCORE_EXPORT bool IsInSlice(const PlaneGeometry* plane, const Point3D& point);
+
+    /**
+    * \brief The cursor after a slice step moved the cut point from 'oldCutPoint' to 'newCutPoint'.
+    *
+    * The cursor moves by the same displacement if, before the move, it lies in the slice (see
+    * IsInSlice) of any of 'planes', the planes the moved windows showed before the move.
+    * Otherwise it stays. So a cursor on the scrolled slice stays on it when 'newCutPoint -
+    * oldCutPoint' is that slice's step (see StepCutPoint), and a cursor that only marks a point
+    * elsewhere is left alone.
+    *
+    * \throws mitk::Exception if 'planes' contains a nullptr.
+    */
+    MITKCORE_EXPORT Point3D DragCursor(const Point3D& cursor,
+                                       const Point3D& oldCutPoint,
+                                       const Point3D& newCutPoint,
+                                       const std::vector<const PlaneGeometry*>& planes);
+
+    /**
+    * \brief The cursor after a turn of a window moved the cut point from 'oldCutPoint' to
+    *        'newCutPoint'.
+    *
+    * A turn steps no slice, so unlike DragCursor there is no slice step for the cursor to
+    * follow. The cursor moves by the same displacement if it showed as the cut point: along the
+    * normal of each of 'planes' it lies within half a slice of 'oldCutPoint'. Otherwise it stays,
+    * however far the cut point moves. 'planes' are the planes the windows show after the turn;
+    * the rule uses only their normals and slice thicknesses.
+    *
+    * \throws mitk::Exception if 'planes' is empty or contains a nullptr.
+    */
+    MITKCORE_EXPORT Point3D CursorAfterTurn(const Point3D& cursor,
+                                            const Point3D& oldCutPoint,
+                                            const Point3D& newCutPoint,
+                                            const std::vector<const PlaneGeometry*>& planes);
+
+    /**
+    * \brief The slice 'controller' selects for 'point' (as SelectSliceByPoint on its created
+    *        world geometry): the nearest one, clamped to its stack.
+    *
+    * \throws mitk::Exception if 'controller' is a nullptr or has no created world geometry.
+    */
+    MITKCORE_EXPORT unsigned int ProjectedSlice(const SliceNavigationController* controller, const Point3D& point);
+
+    /** \brief A cut point together with the cursor that goes with it. */
+    struct CutPointAndCursor
+    {
+      Point3D cutPoint;
+      Point3D cursor;
+    };
+
+    /**
+    * \brief The cut point and cursor after 'moved' stepped to another slice outside a view
+    *        geometry change.
+    *
+    * The cut point moves along the normal of 'moved' onto the slice it shows now. The cursor
+    * follows DragCursor with the slice 'moved' showed for 'cutPoint' and 'unmovedPlanes', the
+    * slices the sender's other windows show. A cursor in the slice 'moved' showed moves by the
+    * slice step, so it stays on the slice 'moved' shows now, even when 'cutPoint' lies off it or
+    * outside the stack; a cursor only in one of 'unmovedPlanes' moves with the cut point.
+    * Passing all of them makes a step drag the cursor alike, whichever of the sender's windows
+    * made it.
+    *
+    * \return Empty if 'moved' shows no slices, or already shows the slice ProjectedSlice selects
+    *         for 'cutPoint' (an echo of a write, not a step).
+    * \throws mitk::Exception if 'moved' is a nullptr or 'unmovedPlanes' contains a nullptr.
+    */
+    MITKCORE_EXPORT std::optional<CutPointAndCursor> StepCutPoint(const Point3D& cutPoint,
+                                                                  const Point3D& cursor,
+                                                                  SliceNavigationController* moved,
+                                                                  const std::vector<const PlaneGeometry*>& unmovedPlanes);
+
+    /**
+    * \brief 'point' with each coordinate that lies outside 'geometry' (along the geometry's own
+    *        axes) moved to the geometry's middle; coordinates inside stay.
+    *
+    * Inside and middle follow BaseGeometry::IsInside and BaseGeometry::GetCenter, so for an image
+    * geometry a coordinate is inside within half a voxel of the outer voxel centers. A point
+    * that is inside on all axes is returned unchanged.
+    *
+    * Meant for a position a new view geometry no longer contains, e.g. after the data under it
+    * was removed: moving the outside coordinates to the middle keeps the views on the data,
+    * where clamping would leave them on an outer, often empty slice.
+    *
+    * \throws mitk::Exception if geometry is a nullptr.
+    */
+    MITKCORE_EXPORT Point3D MoveOutsideCoordinatesToMiddle(const BaseGeometry* geometry, const Point3D& point);
   } // namespace SliceNavigationHelper
 } // namespace mitk
 

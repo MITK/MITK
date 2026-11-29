@@ -36,9 +36,8 @@ class QPainter;
  * (which axis, the group hue, a tooltip) and pushes them via SetSlots.
  * When the strip is wide enough it draws the self-describing axis glyphs
  * (tinted to the hue when linked, grayed when not), marking an axis that carries
- * an offset by filling its box's lower-right corner; when it is too narrow it
- * collapses to plain color slots, which have no room for that mark and so omit
- * it.
+ * an offset by cutting its box's lower-right corner away; when it is too narrow
+ * it collapses to plain color slots, whose filled slots lose the same corner.
  *
  * A slot whose axis does not apply to the window (applicable == false) is
  * struck through in the gap color in both modes, with no offset mark.
@@ -84,8 +83,8 @@ public:
     // from "all" (solid) and "none" (gap). Meaningful only where the axis applies.
     bool partial = false;
 
-    // The axis carries an offset relative to its group's reference. Marked by
-    // filling the box's lower-right corner, because an offset is otherwise
+    // The axis carries an offset relative to its group's value. Marked by
+    // cutting the slot's lower-right corner away, because an offset is otherwise
     // invisible outside the layout editor's matrix, and a window parked at
     // slice -1 looks exactly like one sitting on the group. Not marked on a slot
     // whose axis does not apply.
@@ -101,6 +100,12 @@ public:
     // strip keeps the slot, so the axes sit at the same place in every window.
     // A kept link's hue stays in 'color' and shows again once the axis applies.
     bool applicable = true;
+
+    // Why the window cannot show its group's value on this axis; empty while it
+    // can. Marked by a badge at the box's upper-right corner in glyph mode; the
+    // collapsed color slots have no room for it, so there only the tooltip,
+    // which the owner extends by the reason, tells.
+    QString warning;
   };
 
   /**

@@ -38,13 +38,6 @@ QmitkRenderWindowWidget::QmitkRenderWindowWidget(QWidget* parent,
 
 QmitkRenderWindowWidget::~QmitkRenderWindowWidget()
 {
-  auto sliceNavigationController = this->GetSliceNavigationController();
-  if (nullptr != sliceNavigationController)
-  {
-    sliceNavigationController->SetCrosshairEvent.RemoveListener(
-      mitk::MessageDelegate1<QmitkRenderWindowWidget, const mitk::Point3D &>(
-        this, &QmitkRenderWindowWidget::SetCrosshairPosition));
-  }
   this->DisableCrosshair();
 }
 
@@ -347,15 +340,7 @@ void QmitkRenderWindowWidget::InitializeGUI(mitk::AnatomicalPlane viewDirection)
   // set colors and corner annotation
   InitializeDecorations();
 
-  // use crosshair manager
   m_CrosshairManager = mitk::CrosshairManager::New(m_RenderWindow->GetRenderer());
-  sliceNavigationController->SetCrosshairEvent.AddListener(
-    mitk::MessageDelegate1<QmitkRenderWindowWidget, const mitk::Point3D &>(
-      this, &QmitkRenderWindowWidget::SetCrosshairPosition));
-
-  // finally add observer, after all relevant objects have been created / initialized
-  sliceNavigationController->ConnectGeometrySendEvent(this);
-  sliceNavigationController->ConnectGeometrySliceEvent(this);
 
   mitk::TimeGeometry::ConstPointer timeGeometry = m_DataStorage->ComputeBoundingGeometry3D(m_DataStorage->GetAll());
   mitk::RenderingManager::GetInstance()->InitializeView(m_RenderWindow->GetVtkRenderWindow(), timeGeometry);
@@ -399,33 +384,6 @@ mitk::Point3D QmitkRenderWindowWidget::GetCrosshairPosition() const
   return m_CrosshairManager->GetCrosshairPosition();
 }
 
-void QmitkRenderWindowWidget::SetGeometry(const itk::EventObject& event)
-{
-  if (!mitk::SliceNavigationController::GeometrySendEvent(nullptr, 0).CheckEvent(&event))
-  {
-    return;
-  }
-
-  const auto* planeGeometry = this->GetSliceNavigationController()->GetCurrentPlaneGeometry();
-  if (nullptr == planeGeometry)
-  {
-    mitkThrow() << "No valid plane geometry set. Render window is in an invalid state.";
-  }
-
-  return SetCrosshairPosition(planeGeometry->GetCenter());
-}
-
-void QmitkRenderWindowWidget::SetGeometrySlice(const itk::EventObject& event)
-{
-  if (!mitk::SliceNavigationController::GeometrySliceEvent(nullptr, 0).CheckEvent(&event))
-  {
-    return;
-  }
-
-  const auto* sliceNavigationController = this->GetSliceNavigationController();
-  m_CrosshairManager->UpdateCrosshairPosition(sliceNavigationController);
-}
-
 void QmitkRenderWindowWidget::OnResetGeometry()
 {
   const auto* baseRenderer = mitk::BaseRenderer::GetInstance(m_RenderWindow->GetVtkRenderWindow());
@@ -443,10 +401,7 @@ void QmitkRenderWindowWidget::ResetGeometry(const mitk::TimeGeometry* referenceG
 
   mitk::TimeStepType imageTimeStep = 0;
 
-  // store the current position to set it again later, if the camera should not be reset
-  mitk::Point3D currentPosition = this->GetCrosshairPosition();
-
-  // store the current time step to set it again later, if the camera should not be reset
+  // The re-initialization resets the global time navigation; the time step selected before stays.
   auto* renderingManager = mitk::RenderingManager::GetInstance();
   const mitk::TimePointType currentTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
   if (referenceGeometry->IsValidTimePoint(currentTimePoint))
@@ -457,7 +412,5 @@ void QmitkRenderWindowWidget::ResetGeometry(const mitk::TimeGeometry* referenceG
   const auto* baseRenderer = mitk::BaseRenderer::GetInstance(m_RenderWindow->renderWindow());
   renderingManager->InitializeView(baseRenderer->GetRenderWindow(), referenceGeometry, false);
 
-  // reset position and time step
-  this->GetSliceNavigationController()->SelectSliceByPoint(currentPosition);
   renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(static_cast<unsigned int>(imageTimeStep));
 }

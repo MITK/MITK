@@ -84,6 +84,7 @@ void QmitkPointListWidget::SetupConnections()
   connect(this->m_AddPoint, SIGNAL(clicked()), this, SLOT(OnBtnAddPointManually()));
   connect(this->m_PointListView, SIGNAL(doubleClicked(QModelIndex)), this, SLOT(OnListDoubleClick()));
   connect(this->m_PointListView, SIGNAL(SignalPointSelectionChanged()), this, SLOT(OnPointSelectionChanged()));
+  connect(this->m_PointListView, &QmitkPointListView::SignalPointSelectedInList, this, &QmitkPointListWidget::PointSelectedInList);
   connect(this->m_PointListView, SIGNAL(SignalTimeStepChanged(int)), this, SLOT(OnTimeStepChanged(int)));
 }
 

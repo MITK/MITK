@@ -47,6 +47,7 @@ set(MODULE_TESTS
   mitkITKEventObserverGuardTest.cpp
   mitkBaseDataTest.cpp
   mitkBaseRendererTest.cpp
+  mitkCameraControllerTest.cpp
   mitkMapperOwnTimeStepTest.cpp
   mitkImportItkImageTest.cpp
   mitkGrabItkImageMemoryTest.cpp
@@ -94,6 +95,10 @@ set(MODULE_TESTS
   mitkRenderingManagerTest.cpp
   mitkRenderingManagerSuspendTest.cpp
   mitkRenderingManagerAnimationTest.cpp
+  mitkRenderingManagerViewGeometryChangeTest.cpp
+  mitkGlobalPositionTest.cpp
+  mitkSliceNavigationHelperTest.cpp
+  mitkCrosshairDisplayTest.cpp
   mitkCompositePixelValueToStringTest.cpp
   vtkMitkThickSlicesFilterTest.cpp
   vtkMitkLevelWindowFilterTest.cpp

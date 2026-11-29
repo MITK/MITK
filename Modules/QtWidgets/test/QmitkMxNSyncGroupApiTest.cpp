@@ -12,12 +12,18 @@ found in the LICENSE file.
 
 #include "QmitkTestQApplication.h"
 
+#include "QmitkMxNTestSupport.h"
+
 #include <QmitkMultiWidgetLayoutManager.h>
 #include <QmitkMxNMultiWidget.h>
+#include <QmitkRenderWindowWidget.h>
 #include <QmitkSynchronizedNodeSelectionWidget.h>
 #include <QmitkSynchronizedWidgetConnector.h>
 
 #include <mitkException.h>
+#include <mitkGlobalPosition.h>
+#include <mitkRenderingManager.h>
+#include <mitkSelectedPositionScope.h>
 #include <mitkStandaloneDataStorage.h>
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
@@ -71,20 +77,29 @@ class QmitkMxNSyncGroupApiTestSuite : public mitk::TestFixture
   MITK_TEST(Set_MovesWidgetBetweenGroups);
   MITK_TEST(Set_IsIdempotentOnSameGroup);
   MITK_TEST(NextFreeSyncGroupIndex_PicksLowestUnused);
-  MITK_TEST(SetSelectedPosition_UnknownWindowIsIgnored);
+  MITK_TEST(SetSyncLink_ReservedGroup_StoredCanonicallyOnPositionAxes);
+  MITK_TEST(SelectedPosition_UnknownWindowThrows);
+  MITK_TEST(SelectedPosition_NoCellThrowsNoRenderWindow);
+  MITK_TEST(SelectedPosition_AliasNamesTheCellItResolvesTo);
+  MITK_TEST(SelectedPosition_ScopeAndNameMismatchThrows);
+  MITK_TEST(SelectedPosition_AllWindowsHasNoSinglePoint);
+  MITK_TEST(SelectedPosition_GlobalReadsAndWritesTheGlobalPosition);
   MITK_TEST(Reserved_AddSynchronizationGroup_Throws);
-  MITK_TEST(Reserved_SetSyncLink_ThrowsOnEveryDimension);
+  MITK_TEST(Reserved_SetSyncLink_ThrowsOnRefusingDimensions);
   MITK_TEST(Reserved_SetCellSelectionGroup_Throws);
   MITK_TEST(Reserved_RemoveSynchronizationGroup_Throws);
+  MITK_TEST(RemoveSynchronizationGroup_TiesFallBackToRest);
+  MITK_TEST(RestSyncLink_KeepsALinkAtRestWithItsOffset);
+  MITK_TEST(GetRestSyncGroup_IsWhereANewWindowLinks);
   MITK_TEST(Reserved_SetSyncGroupDisplayNameOfGlobal_Throws);
   MITK_TEST(Reserved_SetSyncGroupColorOfGlobal_Throws);
   MITK_TEST(Reserved_DisplayNameGlobal_Throws);
   MITK_TEST(ReservedBand_RefusesNearWhiteAndNearBlack);
-  MITK_TEST(ReservedBand_RefusesTheLiveTextColor);
+  MITK_TEST(ReservedBand_RefusesTheLiveIconColor);
   MITK_TEST(GetSyncGroupInfos_DoesNotListGlobal);
   MITK_TEST(GetSyncGroupColorAndName_GlobalIsReserved);
   MITK_TEST(GetSyncGroupColor_GlobalFollowsTheStyleSheet);
-  MITK_TEST(GetSyncGroupColor_LightStyleLeavesTheTextColourToThePlatform);
+  MITK_TEST(GetSyncGroupColor_LightStyleTakesBlackIcons);
   MITK_TEST(GlobalTakesNoPaletteSlot);
   MITK_TEST(ResolveCellGroupIdentity_FreshWindowStaysMono);
   MITK_TEST(SyncAxes_AreInFamilyOrder);
@@ -387,7 +402,30 @@ public:
     CPPUNIT_ASSERT_EQUAL(4, widget.NextFreeSyncGroupIndex());
   }
 
-  void SetSelectedPosition_UnknownWindowIsIgnored()
+  void SetSyncLink_ReservedGroup_StoredCanonicallyOnPositionAxes()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto cell = widget.GetRenderWindowWidgets().begin()->first;
+
+    widget.SetSyncLink(cell, QmitkMxNSyncDimension::Slice, "Global", 2);
+    widget.SetSyncLink(cell, QmitkMxNSyncDimension::Crosshair, "global");
+
+    const auto slice = widget.GetSyncLink(cell, QmitkMxNSyncDimension::Slice);
+    CPPUNIT_ASSERT(slice.has_value());
+    CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId), slice->group);
+    CPPUNIT_ASSERT_EQUAL(2, std::get<int>(slice->offset));
+    CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId),
+                         widget.GetSyncLink(cell, QmitkMxNSyncDimension::Crosshair)->group);
+
+    for (const auto& info : widget.GetSyncGroupInfos())
+    {
+      CPPUNIT_ASSERT_MESSAGE("The reserved group takes no palette entry", QmitkMxNGlobalGroupId != info.id);
+    }
+  }
+
+  void SelectedPosition_UnknownWindowThrows()
   {
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
@@ -395,8 +433,126 @@ public:
 
     mitk::Point3D position;
     position.Fill(0.0);
-    CPPUNIT_ASSERT_NO_THROW(widget.SetSelectedPosition(position, QStringLiteral("mxn__nosuchwindow")));
+    const auto unknown = QStringLiteral("mxn__nosuchwindow");
+    CPPUNIT_ASSERT_THROW(widget.SetSelectedPosition(position, mitk::SelectedPositionScope::Window, unknown),
+                         mitk::UnknownRenderWindowException);
+    CPPUNIT_ASSERT_THROW(widget.GetSelectedPosition(mitk::SelectedPositionScope::Window, unknown),
+                         mitk::UnknownRenderWindowException);
     CPPUNIT_ASSERT_EQUAL(1u, widget.GetNumberOfRenderWindowWidgets());
+  }
+
+  void SelectedPosition_NoCellThrowsNoRenderWindow()
+  {
+    // Not initialized: no cell and so no active one, the state a layout rebuild
+    // passes through.
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the editor has no active window", nullptr == widget.GetActiveRenderWindowWidget());
+
+    mitk::Point3D position;
+    position.Fill(0.0);
+    CPPUNIT_ASSERT_THROW(widget.SetSelectedPosition(position, mitk::SelectedPositionScope::ActiveWindow),
+                         mitk::NoRenderWindowException);
+    CPPUNIT_ASSERT_THROW(widget.GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow),
+                         mitk::NoRenderWindowException);
+  }
+
+  void SelectedPosition_AliasNamesTheCellItResolvesTo()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto cell = FirstWindow(widget);
+    const auto alias = QStringLiteral("axial");
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the only window is the active one",
+                           nullptr != widget.GetActiveRenderWindowWidget()
+                             && widget.GetActiveRenderWindowWidget() == widget.GetRenderWindowWidget(cell));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the alias resolves to that window",
+                           widget.GetRenderWindow(alias) == widget.GetRenderWindowWidget(cell)->GetRenderWindow());
+
+    mitk::Point3D position;
+    position[0] = 4.5;
+    position[1] = -6.0;
+    position[2] = 7.25;
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the position is not already selected",
+                           position != mitk::RenderingManager::GetInstance()->GetGlobalPosition()->GetCursor());
+
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("The alias names a window in the Window scope",
+                                    widget.SetSelectedPosition(position, mitk::SelectedPositionScope::Window, alias));
+    CPPUNIT_ASSERT_MESSAGE("Reading through the alias gives the position written",
+                           position == widget.GetSelectedPosition(mitk::SelectedPositionScope::Window, alias));
+    CPPUNIT_ASSERT_MESSAGE("The window the alias resolves to holds it",
+                           position == widget.GetSelectedPosition(mitk::SelectedPositionScope::Window, cell));
+  }
+
+  void SelectedPosition_ScopeAndNameMismatchThrows()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto cell = widget.GetRenderWindowWidgets().begin()->first;
+
+    mitk::Point3D position;
+    position.Fill(0.0);
+    // A mismatch is a plain mitk::Exception, not an unknown window.
+    const auto throwsMismatch = [](const auto& call)
+    {
+      try
+      {
+        call();
+      }
+      catch (const mitk::UnknownRenderWindowException&)
+      {
+        return false;
+      }
+      catch (const mitk::Exception&)
+      {
+        return true;
+      }
+      return false;
+    };
+    CPPUNIT_ASSERT(throwsMismatch([&]() { widget.SetSelectedPosition(position, mitk::SelectedPositionScope::Window); }));
+    CPPUNIT_ASSERT(throwsMismatch([&]() { widget.GetSelectedPosition(mitk::SelectedPositionScope::Window); }));
+    for (const auto scope : { mitk::SelectedPositionScope::ActiveWindow,
+                              mitk::SelectedPositionScope::Global,
+                              mitk::SelectedPositionScope::AllWindows })
+    {
+      CPPUNIT_ASSERT_THROW(widget.SetSelectedPosition(position, scope, cell), mitk::Exception);
+      CPPUNIT_ASSERT_THROW(widget.GetSelectedPosition(scope, cell), mitk::Exception);
+    }
+  }
+
+  void SelectedPosition_AllWindowsHasNoSinglePoint()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+
+    CPPUNIT_ASSERT_THROW(widget.GetSelectedPosition(mitk::SelectedPositionScope::AllWindows), mitk::Exception);
+  }
+
+  void SelectedPosition_GlobalReadsAndWritesTheGlobalPosition()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+
+    mitk::Point3D position;
+    position[0] = 1.5;
+    position[1] = -2.0;
+    position[2] = 3.25;
+    widget.SetSelectedPosition(position, mitk::SelectedPositionScope::Global);
+
+    CPPUNIT_ASSERT(position == globalPosition->GetCutPoint());
+    CPPUNIT_ASSERT(position == globalPosition->GetCursor());
+
+    mitk::Point3D cursor;
+    cursor[0] = 7.0;
+    cursor[1] = 8.0;
+    cursor[2] = 9.0;
+    globalPosition->Set(position, cursor);
+    CPPUNIT_ASSERT(cursor == widget.GetSelectedPosition(mitk::SelectedPositionScope::Global));
   }
 
   // ---------- The reserved group 'global' ----------
@@ -429,7 +585,7 @@ public:
     CPPUNIT_ASSERT_EQUAL(0, rec.count);
   }
 
-  void Reserved_SetSyncLink_ThrowsOnEveryDimension()
+  void Reserved_SetSyncLink_ThrowsOnRefusingDimensions()
   {
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
@@ -438,6 +594,11 @@ public:
 
     for (const auto dimension : QmitkMxNAllSyncDimensions)
     {
+      // Slice and crosshair take the reserved group, see SetSyncLink_ReservedGroup_StoredCanonicallyOnPositionAxes.
+      if (QmitkMxNSyncAxisAcceptsGlobal(QmitkMxNSyncAxisOf(dimension)))
+      {
+        continue;
+      }
       const auto before = widget.GetSyncLink(windowId, dimension);
       for (const auto& id : GlobalSpellings())
       {
@@ -475,6 +636,69 @@ public:
     for (const auto& id : GlobalSpellings())
     {
       CPPUNIT_ASSERT_THROW_MESSAGE(id, widget.RemoveSynchronizationGroup(id), QmitkMxNReservedGroupException);
+    }
+  }
+
+  void RemoveSynchronizationGroup_TiesFallBackToRest()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto windowId = FirstWindow(widget);
+    widget.AddSynchronizationGroup(widget.NextFreeSyncGroupIndex(), "removed");
+    for (const auto dimension : { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair,
+                                  QmitkMxNSyncDimension::Windowing, QmitkMxNSyncDimension::Lut,
+                                  QmitkMxNSyncDimension::Pan })
+    {
+      widget.SetSyncLink(windowId, dimension, "removed");
+    }
+
+    widget.RemoveSynchronizationGroup("removed");
+
+    // Where a new window rests, as the layout editor's delete leaves it.
+    const auto groupOn = [&](QmitkMxNSyncDimension dimension)
+    {
+      const auto link = widget.GetSyncLink(windowId, dimension);
+      CPPUNIT_ASSERT_MESSAGE(std::string("A link on ") + QmitkMxNSyncDimensionToLinkKey(dimension), link.has_value());
+      return link->group;
+    };
+    CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId), groupOn(QmitkMxNSyncDimension::Slice));
+    CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId), groupOn(QmitkMxNSyncDimension::Crosshair));
+    CPPUNIT_ASSERT_EQUAL(widget.GetDefaultSyncGroupName(), groupOn(QmitkMxNSyncDimension::Windowing));
+    CPPUNIT_ASSERT_EQUAL(widget.GetDefaultSyncGroupName(), groupOn(QmitkMxNSyncDimension::Lut));
+    CPPUNIT_ASSERT_MESSAGE("Pan unlinks", !widget.GetSyncLink(windowId, QmitkMxNSyncDimension::Pan).has_value());
+  }
+
+  void RestSyncLink_KeepsALinkAtRestWithItsOffset()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto windowId = FirstWindow(widget);
+    widget.SetSyncLink(windowId, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId, 2);
+
+    widget.RestSyncLink(windowId, QmitkMxNSyncDimension::Slice);
+
+    const auto link = widget.GetSyncLink(windowId, QmitkMxNSyncDimension::Slice);
+    CPPUNIT_ASSERT_MESSAGE("The link stays on its rest group",
+                           link.has_value() && std::string(QmitkMxNGlobalGroupId) == link->group);
+    CPPUNIT_ASSERT_MESSAGE("with its offset", std::holds_alternative<int>(link->offset) && 2 == std::get<int>(link->offset));
+  }
+
+  void GetRestSyncGroup_IsWhereANewWindowLinks()
+  {
+    QmitkMxNMultiWidget widget;
+    widget.SetDataStorage(m_DataStorage);
+    widget.InitializeMultiWidget();
+    const auto windowId = FirstWindow(widget);
+
+    for (const auto dimension : QmitkMxNAllSyncDimensions)
+    {
+      const auto link = widget.GetSyncLink(windowId, dimension);
+      const auto rest = widget.GetRestSyncGroup(dimension);
+      CPPUNIT_ASSERT_MESSAGE(std::string("A new window links ") + QmitkMxNSyncDimensionToLinkKey(dimension)
+                               + " to where it rests",
+                             (link.has_value() ? std::optional<std::string>(link->group) : std::nullopt) == rest);
     }
   }
 
@@ -534,8 +758,8 @@ public:
     const auto group = widget.GetDefaultSyncGroupName();
     widget.SetSyncGroupColor(group, QColor("#ff0000"));
 
-    // Below a CIE76 distance of 15 to #f1f1f1 or to black.
-    for (const auto* color : { "#f1f1f1", "#ffffff", "#d0d0d0", "#fff0f0", "#000000", "#202020" })
+    // Below a CIE76 distance of 15 to #c7c7c7 or to black.
+    for (const auto* color : { "#c7c7c7", "#e8e8e8", "#a0a0a0", "#c7c0c0", "#000000", "#202020" })
     {
       CPPUNIT_ASSERT_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)),
                                    QmitkMxNReservedGroupException);
@@ -544,30 +768,31 @@ public:
     }
 
     // Just outside the band, and every default hue.
-    for (const auto* color : { "#c0c0c0", "#303030", "#E1707A", "#6FA8DC", "#93C47D", "#F0B26B", "#B08FD9",
-                               "#76C7C0", "#C9C97A", "#D08FB8" })
+    for (const auto* color : { "#ffffff", "#808080", "#303030", "#6FA8DC", "#93C47D", "#B08FD9", "#76C7C0",
+                               "#C9C97A", "#D08FB8", "#F0B26B", "#E1707A" })
     {
       CPPUNIT_ASSERT_NO_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)));
       CPPUNIT_ASSERT_MESSAGE(color, QColor(color) == widget.GetSyncGroupColor(group));
     }
 
     // The edge of the band at 15: the grays one step inside and one step outside
-    // it, at about 14.9 / 15.3 from #f1f1f1 and 14.7 / 15.2 from black.
-    for (const auto* color : { "#c7c7c7", "#252525" })
+    // it, at about 14.9 / 15.3 above #c7c7c7, 14.8 / 15.1 below it and 14.7 / 15.2
+    // from black.
+    for (const auto* color : { "#f1f1f1", "#9f9f9f", "#252525" })
     {
       CPPUNIT_ASSERT_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)),
                                    QmitkMxNReservedGroupException);
     }
-    for (const auto* color : { "#c6c6c6", "#262626" })
+    for (const auto* color : { "#f2f2f2", "#9e9e9e", "#262626" })
     {
       CPPUNIT_ASSERT_NO_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)));
     }
   }
 
-  void ReservedBand_RefusesTheLiveTextColor()
+  void ReservedBand_RefusesTheLiveIconColor()
   {
-    // A platform or custom palette whose text color is neither black nor
-    // #f1f1f1 still keeps user groups from looking like the reserved one.
+    // A custom style sheet whose icon color is neither black nor #c7c7c7
+    // still keeps user groups from looking like the reserved one.
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
     widget.InitializeMultiWidget();
@@ -577,9 +802,7 @@ public:
                                     widget.SetSyncGroupColor(group, QColor("#2b2b2b")));
     widget.SetSyncGroupColor(group, QColor("#ff0000"));
 
-    auto palette = widget.palette();
-    palette.setColor(QPalette::WindowText, QColor("#2b2b2b"));
-    widget.setPalette(palette);
+    const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QStringLiteral("#2b2b2b")));
 
     for (const auto* color : { "#2b2b2b", "#303030" })
     {
@@ -609,13 +832,11 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(std::string("Global"), widget.GetSyncGroupDisplayName(QmitkMxNGlobalGroupId));
 
-    for (const auto* text : { "#000000", "#f1f1f1", "#123456" })
+    for (const auto* icon : { "#000000", "#c7c7c7", "#123456" })
     {
-      auto palette = widget.palette();
-      palette.setColor(QPalette::WindowText, QColor(text));
-      widget.setPalette(palette);
-      CPPUNIT_ASSERT_MESSAGE(std::string("The reserved group takes the style's text colour ") + text,
-                             QColor(text) == widget.GetSyncGroupColor(QmitkMxNGlobalGroupId));
+      const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QString::fromLatin1(icon)));
+      CPPUNIT_ASSERT_MESSAGE(std::string("The reserved group takes the style's icon color ") + icon,
+                             QColor(icon) == widget.GetSyncGroupColor(QmitkMxNGlobalGroupId));
     }
   }
 
@@ -628,55 +849,41 @@ public:
     return QString::fromUtf8(file.readAll());
   }
 
-  struct StyleSheetGuard
-  {
-    ~StyleSheetGuard() { qApp->setStyleSheet(QString()); }
-  };
-
   void GetSyncGroupColor_GlobalFollowsTheStyleSheet()
   {
-    // The Dark style sets the text colour in its style sheet, which reaches a
-    // widget's palette only once the widget is polished. The reserved band and
-    // the dark furniture carry a copy of that colour, since this module cannot
-    // read the plugin's sheet; a change of the sheet must not leave them behind.
-    const StyleSheetGuard guard;
-    qApp->setStyleSheet(WorkbenchStyleSheet(MITK_DARKSTYLE_QSS_PATH));
+    // The reserved band and the dark furniture carry a copy of the Dark style's
+    // icon color, since this module cannot read the plugin's sheet; a change of
+    // the sheet must not leave them behind.
+    const QmitkMxNTest::ScopedStyleSheet style(WorkbenchStyleSheet(MITK_DARKSTYLE_QSS_PATH));
 
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
     widget.InitializeMultiWidget();
-    const auto text = widget.GetSyncGroupColor(QmitkMxNGlobalGroupId);
+    const auto icon = widget.GetSyncGroupColor(QmitkMxNGlobalGroupId);
     const auto axisSlots = widget.BuildBarcodeSlots(FirstWindow(widget));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The Dark style's text colour is the one the strips give the reserved group",
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The Dark style's icon color is the one the strips give the reserved group",
                                  axisSlots[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time)].color.name().toStdString(),
-                                 text.name().toStdString());
+                                 icon.name().toStdString());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("... and the arrange frames",
-                                 widget.GetArrangeHighlightHue(QmitkMxNGlobalGroupId).name().toStdString(),
-                                 text.name().toStdString());
+                                 widget.GetSyncGroupOverlayColor(QmitkMxNGlobalGroupId).name().toStdString(),
+                                 icon.name().toStdString());
     CPPUNIT_ASSERT_THROW_MESSAGE("... and lies in the reserved band",
-                                 widget.SetSyncGroupColor(widget.GetDefaultSyncGroupName(), text),
+                                 widget.SetSyncGroupColor(widget.GetDefaultSyncGroupName(), icon),
                                  QmitkMxNReservedGroupException);
   }
 
-  void GetSyncGroupColor_LightStyleLeavesTheTextColourToThePlatform()
+  void GetSyncGroupColor_LightStyleTakesBlackIcons()
   {
-    // The band anchors the Light style on black, the platform's text colour on
-    // Windows: the Light style sheet must not set a text colour of its own.
-    QColor platform;
-    {
-      QmitkMxNMultiWidget unstyled;
-      unstyled.SetDataStorage(m_DataStorage);
-      unstyled.InitializeMultiWidget();
-      platform = unstyled.GetSyncGroupColor(QmitkMxNGlobalGroupId);
-    }
-
-    const StyleSheetGuard guard;
-    qApp->setStyleSheet(WorkbenchStyleSheet(MITK_LIGHTSTYLE_QSS_PATH));
+    // The band anchors the Light style on black: its icon color must stay there.
+    const QmitkMxNTest::ScopedStyleSheet style(WorkbenchStyleSheet(MITK_LIGHTSTYLE_QSS_PATH));
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
     widget.InitializeMultiWidget();
-    CPPUNIT_ASSERT_EQUAL(platform.name().toStdString(),
-                         widget.GetSyncGroupColor(QmitkMxNGlobalGroupId).name().toStdString());
+    const auto icon = widget.GetSyncGroupColor(QmitkMxNGlobalGroupId);
+    CPPUNIT_ASSERT_EQUAL(std::string("#000000"), icon.name().toStdString());
+    CPPUNIT_ASSERT_THROW_MESSAGE("It lies in the reserved band",
+                                 widget.SetSyncGroupColor(widget.GetDefaultSyncGroupName(), icon),
+                                 QmitkMxNReservedGroupException);
   }
 
   void GlobalTakesNoPaletteSlot()
@@ -689,8 +896,8 @@ public:
 
     const auto infos = widget.GetSyncGroupInfos();
     CPPUNIT_ASSERT_EQUAL(std::size_t{ 2 }, infos.size());
-    CPPUNIT_ASSERT_EQUAL(std::string("#e1707a"), infos[0].color.name().toStdString());
-    CPPUNIT_ASSERT_EQUAL(std::string("#6fa8dc"), infos[1].color.name().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("#6fa8dc"), infos[0].color.name().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("#93c47d"), infos[1].color.name().toStdString());
   }
 
   void ResolveCellGroupIdentity_FreshWindowStaysMono()
@@ -753,7 +960,7 @@ public:
     }
 
     const auto& time = axisSlots[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time)];
-    CPPUNIT_ASSERT_EQUAL(std::string("#f1f1f1"), time.color.name().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("#c7c7c7"), time.color.name().toStdString());
     CPPUNIT_ASSERT_EQUAL(std::string("Time"), time.label.toStdString());
     CPPUNIT_ASSERT_EQUAL(std::string("Time - group Global"), time.tooltip.toStdString());
     CPPUNIT_ASSERT(!time.hasOffset && time.offsetText.isEmpty());
@@ -762,19 +969,32 @@ public:
 
   void BuildBarcodeSlots_GlobalUsesTheOverlayColorInEveryStyle()
   {
-    // The strip and the plates are dark in every style, so they keep the light
-    // gray while the style's own text colour is black.
+    // The strip and the plates are dark in every style, so they keep the gray
+    // while the style's own icon color is black.
+    const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QStringLiteral("#000000")));
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
     widget.InitializeMultiWidget();
-    auto palette = widget.palette();
-    palette.setColor(QPalette::WindowText, QColor(Qt::black));
-    widget.setPalette(palette);
 
     CPPUNIT_ASSERT_EQUAL(std::string("#000000"), widget.GetSyncGroupColor(QmitkMxNGlobalGroupId).name().toStdString());
-    const auto axisSlots = widget.BuildBarcodeSlots(FirstWindow(widget));
-    CPPUNIT_ASSERT_EQUAL(std::string("#f1f1f1"),
+    const auto window = FirstWindow(widget);
+    for (const auto dimension : { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair })
+    {
+      const auto link = widget.GetSyncLink(window, dimension);
+      CPPUNIT_ASSERT_MESSAGE(std::string("Fixture: a new window rests on the global group on ")
+                               + QmitkMxNSyncDimensionToLinkKey(dimension),
+                             link.has_value() && QmitkMxNGlobalGroupId == link->group);
+    }
+    const auto axisSlots = widget.BuildBarcodeSlots(window);
+    CPPUNIT_ASSERT_EQUAL(std::string("#c7c7c7"),
                          axisSlots[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time)].color.name().toStdString());
+    for (const auto axis : { QmitkMxNSyncAxis::Slice, QmitkMxNSyncAxis::Crosshair })
+    {
+      CPPUNIT_ASSERT_EQUAL_MESSAGE(std::string("A '") + QmitkMxNSyncAxisToLinkKey(axis)
+                                     + "' slot on the global group takes the same color as Time",
+                                   std::string("#c7c7c7"),
+                                   axisSlots[QmitkMxNSyncAxisToSlot(axis)].color.name().toStdString());
+    }
   }
 
   void CellsSharingAxis_TimeIsGlobalOnly()

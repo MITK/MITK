@@ -18,9 +18,11 @@ found in the LICENSE file.
 #include <QmitkMxNSyncDimension.h>
 
 #include <QColor>
+#include <QRectF>
 #include <QString>
 #include <QtGlobal>
 
+class QPainter;
 class QPixmap;
 
 /**
@@ -76,5 +78,23 @@ MITKQTWIDGETS_EXPORT QPixmap QmitkMxNRenderAxisGlyphSticker(QmitkMxNSyncAxis axi
 /** \brief The device pixels a sticker of 'sizePx' extends past its glyph on
  *         each side. */
 MITKQTWIDGETS_EXPORT int QmitkMxNAxisGlyphStickerMargin(int sizePx);
+
+/**
+ * \brief The red that marks what a window cannot show of its groups' values:
+ *        the warning badges, the warning stack and a parked slice. Saturated,
+ *        so it reads apart from every group hue, the rose among them.
+ */
+MITKQTWIDGETS_EXPORT QColor QmitkMxNWarningColor();
+
+/**
+ * \brief Where the warning badge of a glyph drawn at 'glyph' goes: a disc in
+ *        its upper-right corner, sized for the resting glyph box
+ *        'restingBox', so it keeps its size on an enlarged glyph. The
+ *        lower-right corner is the offset's.
+ */
+MITKQTWIDGETS_EXPORT QRectF QmitkMxNWarningBadgeRect(const QRectF& glyph, qreal restingBox);
+
+/** \brief Paint a warning badge into 'badge' (see QmitkMxNWarningBadgeRect). */
+MITKQTWIDGETS_EXPORT void QmitkMxNPaintWarningBadge(QPainter& painter, const QRectF& badge);
 
 #endif

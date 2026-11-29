@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxN3DCamera.h>
@@ -20,6 +21,7 @@ found in the LICENSE file.
 #include <mitkBaseRenderer.h>
 #include <mitkCameraController.h>
 #include <mitkDisplayActionEvents.h>
+#include <mitkException.h>
 #include <mitkImageGenerator.h>
 #include <mitkInteractionEvent.h>
 #include <mitkLevelWindow.h>
@@ -33,6 +35,7 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 #include <mitkTimeNavigationController.h>
+#include <mitkVtkPropRenderer.h>
 
 #include <vtkCamera.h>
 #include <vtkMatrix4x4.h>
@@ -54,15 +57,15 @@ found in the LICENSE file.
  *     also for a rotated geometry.
  *   - Switching 2D <-> 3D keeps the direction and the global time step; a
  *     'free' cell turns 2D with the nearest standard plane. Back in 2D, a
- *     cell has the slice, zoom and pan it had before, unless its plane or
- *     geometry changed meanwhile or a group sets them.
+ *     cell shows its groups' values, its groups of one included; alone in
+ *     its slice group, it shows the slice through its cursor.
  *   - Camera rotations turn an unlinked cell 'free'; pan and dolly do not.
  *   - A view initialization, which turns 3D renderers anterior, is followed
  *     by the cell's direction again; 'free' cells are left alone.
- *   - Links on axes without 3D meaning are inactive: a 3D member never
- *     anchors or converges a slice group. Pan is relative for 3D cells: they
- *     never anchor nor converge a pan group; zoom converges on the visible
- *     half-height.
+ *   - Links on axes without 3D meaning are inactive: a 3D member neither
+ *     seeds nor shows a slice group's value. Pan is relative for 3D cells:
+ *     they neither seed nor show a pan group's value; zoom compares the
+ *     visible half-height.
  *   - Camera gestures relay between 2D and 3D members of pan and zoom
  *     groups, and within 'free' orientation groups, exactly once.
  *   - Name-based window lookups prefer cells of the requested mode.
@@ -89,8 +92,9 @@ class QmitkMxN3DCellTestSuite : public mitk::TestFixture
   MITK_TEST(Switch_TwoDThreeDTwoD_KeepsDirection);
   MITK_TEST(Switch_TwoDThreeDTwoD_KeepsUnlinkedView);
   MITK_TEST(Switch_BackToTwoD_LinkedSliceFollowsGroup);
+  MITK_TEST(Switch_BackToTwoD_UnlinkedSliceShowsItsCursor);
   MITK_TEST(Switch_DirectionChangedInThreeD_FitsTheNewPlane);
-  MITK_TEST(Switch_GeometryChangedInThreeD_FitsTheNewGeometry);
+  MITK_TEST(Switch_GeometryChangedInThreeD_ShowsTheGroupsCutPoint);
   MITK_TEST(Switch_FreeToTwoD_TakesNearestPlane);
   MITK_TEST(Switch_KeepsTimeStep);
   MITK_TEST(Switch_EmitsSyncLinksChanged);
@@ -112,14 +116,14 @@ class QmitkMxN3DCellTestSuite : public mitk::TestFixture
   MITK_TEST(Time_AppliesTo2DAnd3D);
   MITK_TEST(Zoom_ThreeDAnchor_ConvergesTwoDToItsHalfHeight);
   MITK_TEST(Zoom_SwitchToThreeD_KeepsGroupZoom);
-  MITK_TEST(Gate_PanGroup_ThreeDNeverAnchors);
+  MITK_TEST(Gate_PanGroup_ThreeDNeverSeeds);
   MITK_TEST(Gate_PanLink_MovesNoCamera);
-  MITK_TEST(Gate_SliceGroup_ThreeDNeverAnchors);
-  MITK_TEST(Gate_AllThreeDSliceGroup_ReconvergeIsNoOp);
+  MITK_TEST(Gate_SliceGroup_ThreeDNeverSeeds);
+  MITK_TEST(Gate_CrosshairGroup_ThreeDCarriesItsCursor);
   MITK_TEST(Routing_ThreeD_PrefersActiveThenFirst);
   MITK_TEST(Routing_Axial_PrefersTwoD);
   MITK_TEST(Routing_NoThreeDCell_ReturnsActive);
-  MITK_TEST(InitializeViews_ThreeDActive_BroadcastsTwoDPosition);
+  MITK_TEST(InitializeViews_ThreeDActive_KeepsEveryCellsSlice);
   MITK_TEST(InitializeViews_ThreeDActive_InitializesFirstTwoDCell);
   MITK_TEST(InitializeViews_ThreeDActive_ThreeDCellTakesGeometryAcrossRoundTrip);
   MITK_TEST(InitializeViews_AllThreeD_InitializesActive);
@@ -131,9 +135,12 @@ class QmitkMxN3DCellTestSuite : public mitk::TestFixture
   MITK_TEST(Relay_ThreeDToThreeD_StepsAddUpOnce);
   MITK_TEST(Relay_ThreeDToThreeD_WheelWithoutSteps);
   MITK_TEST(Relay_ThreeDToTwoD_PanFollowsInPlanePart);
+  MITK_TEST(Relay_ThreeDToTwoD_PanMovesTheGroupValue_NotAClamp);
+  MITK_TEST(Relay_ThreeDToTwoD_MixedPlanes_StepsTheValueOnItsOwnPlane);
+  MITK_TEST(Relay_ThreeDPanAndDollyInOneStep_ProjectsOnce);
   MITK_TEST(Relay_ThreeDToTwoD_DollyZoomsTwoD);
   MITK_TEST(Relay_TwoDToThreeD_PanTranslatesByWorldVector);
-  MITK_TEST(Relay_TwoDToThreeD_ZoomUsesEffectiveFactor);
+  MITK_TEST(Relay_TwoDToThreeD_ZoomStepsTheGroupValue_PastTheTwoDLimit);
   MITK_TEST(Relay_UnlinkedThreeDCell_MovesNoOtherCamera);
   MITK_TEST(FreeGroup_JoinerTakesAnchorDirection);
   MITK_TEST(FreeGroup_RotationRelaysDirection);
@@ -175,6 +182,7 @@ public:
     m_ImageNode->SetData(m_Image);
     m_ImageNode->SetIntProperty("layer", 0);
     m_DataStorage->Add(m_ImageNode);
+    QmitkMxNTest::SetGlobalPositionInto(m_Image->GetGeometry());
 
     m_Editor = this->MakeEditor("mxn");
     m_Editor->SetLayout(1, 3); // cells: mxn__widget0 .. mxn__widget2
@@ -609,11 +617,15 @@ public:
     auto* stepper = Snc(1)->GetStepper();
     stepper->SetPos(1);
     CPPUNIT_ASSERT_MESSAGE("precondition: off the middle slice", 1u != stepper->GetSteps() / 2);
-    Camera(Renderer(1))->SetParallelScale(3.5);
-    mitk::Point2D center;
-    center[0] = 5.0;
-    center[1] = 4.0;
-    controller->MoveCameraToPoint(center);
+    // Through the editor, as a client sets a camera: the cell's zoom and pan become its groups' values.
+    m_Editor->SetCamera(CellId(1), [](mitk::BaseRenderer* renderer)
+    {
+      renderer->GetVtkRenderer()->GetActiveCamera()->SetParallelScale(3.5);
+      mitk::Point2D center;
+      center[0] = 5.0;
+      center[1] = 4.0;
+      renderer->GetCameraController()->MoveCameraToPoint(center);
+    });
     const double scale = Camera(Renderer(1))->GetParallelScale();
     const auto position = controller->GetCameraPositionOnPlane();
     CPPUNIT_ASSERT_MESSAGE("precondition: zoomed", std::abs(scale - fittedScale) > 0.1);
@@ -645,6 +657,34 @@ public:
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The group's slice, not the remembered one", 5u, Snc(1)->GetStepper()->GetPos());
   }
 
+  void Switch_BackToTwoD_UnlinkedSliceShowsItsCursor()
+  {
+    // The crosshair stays on 'global', so another cell moves the cursor while this one renders 3D.
+    m_Editor->ClearSyncLink(CellId(1), QmitkMxNSyncDimension::Slice);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the cell is in no slice group",
+                           !m_Editor->GetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice).has_value());
+    this->Snc(1)->GetStepper()->SetPos(1);
+    mitk::Point3D index;
+    index[0] = 12.0;
+    index[1] = 6.0;
+    index[2] = 4.0;
+    mitk::Point3D cursor;
+    m_Image->GetGeometry()->IndexToWorld(index, cursor);
+    const auto cursorSlice = QmitkMxNTest::DisplayedSliceThrough(this->Renderer(1), cursor);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the cursor lies off the slice the cell shows",
+                           cursorSlice != QmitkMxNTest::ShownSlice(this->Renderer(1)));
+
+    m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
+    m_Editor->SetCursor(CellId(0), cursor);
+    const auto threeDCursor = m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(1));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the 3D cell's cursor moved along", mitk::Equal(cursor, threeDCursor));
+
+    m_Editor->SetRenderMode(CellId(1), RenderMode::TwoD);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Alone in its slice group, the cell shows the slice through its cursor",
+                                 cursorSlice, QmitkMxNTest::ShownSlice(this->Renderer(1)));
+  }
+
   void Switch_DirectionChangedInThreeD_FitsTheNewPlane()
   {
     m_Editor->SetViewDirection(CellId(1), mitk::AnatomicalPlane::Axial);
@@ -659,7 +699,7 @@ public:
                                  stepper->GetSteps() / 2, stepper->GetPos());
   }
 
-  void Switch_GeometryChangedInThreeD_FitsTheNewGeometry()
+  void Switch_GeometryChangedInThreeD_ShowsTheGroupsCutPoint()
   {
     Snc(1)->GetStepper()->SetPos(1);
     CPPUNIT_ASSERT_MESSAGE("precondition: off the middle slice", 1u != Snc(1)->GetStepper()->GetSteps() / 2);
@@ -669,8 +709,10 @@ public:
 
     m_Editor->SetRenderMode(CellId(1), RenderMode::TwoD);
 
-    auto* stepper = Snc(1)->GetStepper();
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("A slice of other data means nothing here", stepper->GetSteps() / 2, stepper->GetPos());
+    // A slice index of other data means nothing here; the cell's slice group holds the position.
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The cell shows its slice group's cut point on the new geometry",
+                                 QmitkMxNTest::DisplayedSliceThrough(Renderer(1), m_Editor->GetCutPoint(CellId(1))),
+                                 QmitkMxNTest::ShownSlice(Renderer(1)));
   }
 
   void Switch_FreeToTwoD_TakesNearestPlane()
@@ -971,21 +1013,21 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(5.0, Camera(Renderer(0))->GetParallelScale(), 1e-9);
   }
 
-  void Gate_PanGroup_ThreeDNeverAnchors()
+  void Gate_PanGroup_ThreeDNeverSeeds()
   {
     m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
     auto* controller = Renderer(1)->GetCameraController();
-    mitk::Point2D target;
-    target[0] = 3.0;
-    target[1] = 2.0;
-    controller->MoveCameraToPoint(target);
+    m_Editor->SetCamera(CellId(1), [](mitk::BaseRenderer* renderer)
+    {
+      mitk::Point2D target;
+      target[0] = 3.0;
+      target[1] = 2.0;
+      renderer->GetCameraController()->MoveCameraToPoint(target);
+    });
     const auto before = controller->GetCameraPositionOnPlane();
 
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, "nav");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "nav");
-    CPPUNIT_ASSERT((before - controller->GetCameraPositionOnPlane()).GetNorm() < 1e-9);
-
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Pan, "nav");
     CPPUNIT_ASSERT((before - controller->GetCameraPositionOnPlane()).GetNorm() < 1e-9);
   }
 
@@ -997,36 +1039,50 @@ public:
     const auto twoD = Renderer(0)->GetCameraController()->GetCameraPositionOnPlane();
 
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "nav");
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Pan, "nav");
 
     CPPUNIT_ASSERT((focalPoint - FocalPoint(Renderer(1))).GetNorm() < 1e-9);
     CPPUNIT_ASSERT((twoD - Renderer(0)->GetCameraController()->GetCameraPositionOnPlane()).GetNorm() < 1e-9);
   }
 
-  void Gate_SliceGroup_ThreeDNeverAnchors()
+  /** Off the image's centre in every coordinate, so a seed shows whichever way a cell cuts. */
+  static mitk::Point3D OffCentre()
   {
-    m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
-    Snc(1)->GetStepper()->SetPos(3);
-    Snc(0)->GetStepper()->SetPos(0);
-
-    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
-    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
-    CPPUNIT_ASSERT_EQUAL(3u, Snc(1)->GetStepper()->GetPos());
-
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "nav");
-    CPPUNIT_ASSERT_EQUAL(3u, Snc(1)->GetStepper()->GetPos());
+    mitk::Point3D point;
+    point[0] = 12.0;
+    point[1] = 2.0;
+    point[2] = 6.0;
+    return point;
   }
 
-  void Gate_AllThreeDSliceGroup_ReconvergeIsNoOp()
+  void Gate_SliceGroup_ThreeDNeverSeeds()
   {
     m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
-    m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
+    CPPUNIT_ASSERT_THROW_MESSAGE("A 3D member gives the group no cut point", m_Editor->GetCutPoint(CellId(0)),
+                                 mitk::Exception);
+
+    m_Editor->SetSelectedPosition(OffCentre(), mitk::SelectedPositionScope::Window, CellId(1));
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
-    m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "nav");
-    // A plane change re-converges the cell's groups; no member is applicable.
-    m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Axial);
-    CPPUNIT_ASSERT_THROW(m_Editor->ReconvergeSyncGroup(QmitkMxNSyncDimension::Slice, "unknown"), mitk::Exception);
+
+    CPPUNIT_ASSERT_MESSAGE("The first member that shows slices seeds the group",
+                           mitk::Equal(OffCentre(), m_Editor->GetCutPoint(CellId(1)), 1e-9, false));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The joiner keeps its slice", QmitkMxNTest::DisplayedSliceThrough(Renderer(1), OffCentre()),
+                                 QmitkMxNTest::ShownSlice(Renderer(1)));
+  }
+
+  void Gate_CrosshairGroup_ThreeDCarriesItsCursor()
+  {
+    m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
+    const auto cursor = m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(0));
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Crosshair, "cx");
+
+    m_Editor->SetSelectedPosition(OffCentre(), mitk::SelectedPositionScope::Window, CellId(1));
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
+
+    CPPUNIT_ASSERT_MESSAGE("A 3D cell takes its cursor into a new crosshair group",
+                           mitk::Equal(cursor, m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(0)),
+                                       1e-9, false));
   }
 
   QmitkRenderWindow* Window(std::size_t index) const
@@ -1067,25 +1123,28 @@ public:
     CPPUNIT_ASSERT_EQUAL(Window(1), m_Editor->GetRenderWindow("axial"));
   }
 
-  void InitializeViews_ThreeDActive_BroadcastsTwoDPosition()
+  void InitializeViews_ThreeDActive_KeepsEveryCellsSlice()
   {
-    // Cells 1 and 2 show the same plane, so the broadcast position selects the
-    // same slice in both; a position off the volume's center tells the first
-    // 2D cell's position from the 3D cell's.
+    // Cell 2 alone in its slice group, so the two 2D cells show different
+    // slices; a position off the volume's center tells them apart.
     m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
+    m_Editor->ClearSyncLink(CellId(2), QmitkMxNSyncDimension::Slice);
     mitk::Point3D position;
     position[0] = 2.0;
     position[1] = 2.0;
     position[2] = 2.0;
-    m_Editor->SetSelectedPosition(position, CellId(1));
-    CPPUNIT_ASSERT_MESSAGE("precondition: the cells start on different slices",
-                           Snc(1)->GetStepper()->GetPos() != Snc(2)->GetStepper()->GetPos());
+    m_Editor->SetSelectedPosition(position, mitk::SelectedPositionScope::Window, CellId(1));
+    const auto slice1 = Snc(1)->GetStepper()->GetPos();
+    const auto slice2 = Snc(2)->GetStepper()->GetPos();
+    CPPUNIT_ASSERT_MESSAGE("precondition: the cells show different slices", slice1 != slice2);
 
     this->Activate(0);
     m_Editor->InitializeViews(m_Image->GetTimeGeometry(), false);
 
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The other 2D cell is moved to the first 2D cell's position",
-                                 Snc(1)->GetStepper()->GetPos(), Snc(2)->GetStepper()->GetPos());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A re-initialization without fit keeps the first 2D cell's slice", slice1,
+                                 Snc(1)->GetStepper()->GetPos());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("No position is broadcast to the other cells", slice2,
+                                 Snc(2)->GetStepper()->GetPos());
   }
 
   /** A volume whose extents differ from the fixture image's. */
@@ -1145,23 +1204,26 @@ public:
 
   void SelectedPosition_EmptyNameFollowsTwoDCellWhileThreeDIsActive()
   {
+    // The 3D cell alone in its crosshair group, so its cursor can differ from the 2D cell's.
+    m_Editor->ClearSyncLink(CellId(0), QmitkMxNSyncDimension::Crosshair);
     m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
     mitk::Point3D position;
     position[0] = 2.0;
     position[1] = 2.0;
     position[2] = 2.0;
-    m_Editor->SetSelectedPosition(position, CellId(1));
-    const auto twoDPosition = m_Editor->GetSelectedPosition(CellId(1));
+    m_Editor->SetSelectedPosition(position, mitk::SelectedPositionScope::Window, CellId(1));
+    const auto twoDPosition = m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(1));
     CPPUNIT_ASSERT_MESSAGE("precondition: the 3D cell's position is stale",
-                           !mitk::Equal(twoDPosition, m_Editor->GetSelectedPosition(CellId(0))));
+                           !mitk::Equal(twoDPosition,
+                                        m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(0))));
 
     this->Activate(0);
-    CPPUNIT_ASSERT_MESSAGE("An empty name asks the first 2D cell while a 3D cell is active",
-                           mitk::Equal(twoDPosition, m_Editor->GetSelectedPosition("")));
+    CPPUNIT_ASSERT_MESSAGE("The active window is the first 2D cell while a 3D cell is active",
+                           mitk::Equal(twoDPosition, m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow)));
 
     this->Activate(1);
-    CPPUNIT_ASSERT_MESSAGE("An empty name asks the active cell when it is 2D",
-                           mitk::Equal(twoDPosition, m_Editor->GetSelectedPosition("")));
+    CPPUNIT_ASSERT_MESSAGE("The active window is the active cell when it is 2D",
+                           mitk::Equal(twoDPosition, m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::ActiveWindow)));
   }
 
   static QmitkMxNSyncBarcodeWidget::AxisSlot SlotOf(const QList<QmitkMxNSyncBarcodeWidget::AxisSlot>& axisSlots,
@@ -1342,6 +1404,146 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(inPlane[1], moved[1], 1e-6);
   }
 
+  /**
+   * Gives a 2D cell the window size and the camera setup of a first render. Headless, a VTK
+   * window has no size, and without one Core's constrained panning clamps nothing.
+   */
+  void GiveDisplay(std::size_t index) const
+  {
+    auto* window = this->Window(index);
+    window->GetVtkRenderWindow()->SetSize(200, 200);
+    window->GetRenderer()->PrepareRender();
+  }
+
+  bool IsPanLimited(std::size_t index) const
+  {
+    const auto projection = m_Editor->GetCameraProjection(CellId(index));
+    CPPUNIT_ASSERT_MESSAGE("The cell has a camera", projection.has_value());
+    return projection->panMissMm > 1e-6;
+  }
+
+  void Relay_ThreeDToTwoD_PanMovesTheGroupValue_NotAClamp()
+  {
+    for (const std::size_t index : { std::size_t(0), std::size_t(2) })
+    {
+      m_Editor->SetViewDirection(CellId(index), mitk::AnatomicalPlane::Axial);
+    }
+    m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
+    for (const std::size_t index : { std::size_t(0), std::size_t(2) })
+    {
+      this->GiveDisplay(index);
+      // Zoomed in, so the cell can pan in both directions.
+      m_Editor->SetCamera(CellId(index), [](mitk::BaseRenderer* renderer)
+      { renderer->GetVtkRenderer()->GetActiveCamera()->SetParallelScale(2.0); });
+    }
+    mitk::Vector2D offset;
+    offset[0] = 100.0;
+    offset[1] = 0.0;
+    // Cell 2 links first, so the group takes its value from a cell that can show it; with its
+    // offset, cell 0 shows the value beyond its panning range.
+    m_Editor->SetSyncLink(CellId(2), QmitkMxNSyncDimension::Pan, "nav");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "nav");
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, "nav", offset);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 0 is pan-limited", this->IsPanLimited(0));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 2 shows the group's value", !this->IsPanLimited(2));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 0 comes first in the editor's window order, which the relay follows",
+                           CellId(0) == m_Editor->GetRenderWindowWidgets().begin()->first);
+
+    auto* controller = this->Renderer(2)->GetCameraController();
+    const auto before = controller->GetCameraPositionOnPlane();
+    const auto* plane = this->Renderer(2)->GetCurrentWorldPlaneGeometry();
+    auto normal = plane->GetNormal();
+    normal.Normalize();
+    mitk::Vector2D inPlane;
+    inPlane[0] = 1.5;
+    inPlane[1] = -1.0;
+    const auto world = QmitkMxN3DCamera::PlaneToWorld(*plane, inPlane) + normal * 2.0;
+
+    auto* sender = this->Renderer(1);
+    Gesture(sender, [&](vtkCamera*) { QmitkMxN3DCamera::Translate(sender->GetVtkRenderer(), world); });
+
+    const auto moved = controller->GetCameraPositionOnPlane() - before;
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group's value moves by the gesture's in-plane step", inPlane[0], moved[0],
+                                         1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group's value moves by the gesture's in-plane step", inPlane[1], moved[1],
+                                         1e-6);
+  }
+
+  void Relay_ThreeDToTwoD_MixedPlanes_StepsTheValueOnItsOwnPlane()
+  {
+    m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Sagittal);
+    m_Editor->SetViewDirection(CellId(2), mitk::AnatomicalPlane::Axial);
+    m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
+    for (const std::size_t index : { std::size_t(0), std::size_t(2) })
+    {
+      this->GiveDisplay(index);
+      // Zoomed in, so the cell can pan in both directions.
+      m_Editor->SetCamera(CellId(index), [](mitk::BaseRenderer* renderer)
+      { renderer->GetVtkRenderer()->GetActiveCamera()->SetParallelScale(2.0); });
+    }
+    // Cell 2 links first, so the group's value is taken on the axial plane; the sagittal cell 0
+    // comes first in the window order.
+    m_Editor->SetSyncLink(CellId(2), QmitkMxNSyncDimension::Pan, "nav");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "nav");
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, "nav");
+    CPPUNIT_ASSERT_MESSAGE("Fixture: cell 0 comes first in the editor's window order",
+                           CellId(0) == m_Editor->GetRenderWindowWidgets().begin()->first);
+
+    auto* controller = this->Renderer(2)->GetCameraController();
+    const auto before = controller->GetCameraPositionOnPlane();
+    mitk::Vector2D inPlane;
+    inPlane[0] = 1.5;
+    inPlane[1] = -1.0;
+    const auto world = QmitkMxN3DCamera::PlaneToWorld(*this->Renderer(2)->GetCurrentWorldPlaneGeometry(), inPlane);
+
+    auto* sender = this->Renderer(1);
+    Gesture(sender, [&](vtkCamera*) { QmitkMxN3DCamera::Translate(sender->GetVtkRenderer(), world); });
+
+    const auto moved = controller->GetCameraPositionOnPlane() - before;
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The axial value moves by the gesture's axial step", inPlane[0], moved[0], 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The axial value moves by the gesture's axial step", inPlane[1], moved[1], 1e-6);
+
+    const auto stepped = controller->GetCameraPositionOnPlane();
+    m_Editor->SetViewDirection(CellId(0), mitk::AnatomicalPlane::Coronal);
+    CPPUNIT_ASSERT_MESSAGE("The value still belongs to the axial plane, which cell 2 shows",
+                           (stepped - controller->GetCameraPositionOnPlane()).GetNorm() < 1e-6);
+  }
+
+  void Relay_ThreeDPanAndDollyInOneStep_ProjectsOnce()
+  {
+    m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, "nav");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "nav");
+    auto* controller = this->Renderer(0)->GetCameraController();
+    const auto before = controller->GetCameraPositionOnPlane();
+    const double halfHeight = HalfHeight(this->Renderer(1));
+    const auto* plane = this->Renderer(0)->GetCurrentWorldPlaneGeometry();
+    auto normal = plane->GetNormal();
+    normal.Normalize();
+    mitk::Vector2D inPlane;
+    inPlane[0] = 1.5;
+    inPlane[1] = -1.0;
+    const auto world = QmitkMxN3DCamera::PlaneToWorld(*plane, inPlane) + normal * 2.0;
+
+    auto* style = Style(this->Renderer(1));
+    style->InvokeEvent(vtkCommand::StartInteractionEvent);
+    QmitkMxN3DCamera::Translate(this->Renderer(1)->GetVtkRenderer(), world);
+    Camera(this->Renderer(1))->Dolly(1.25);
+    int projections = 0;
+    const auto connection = QObject::connect(m_Editor.get(), &QmitkMxNMultiWidget::GroupValuesProjected,
+                                             [&projections]() { ++projections; });
+    Step(this->Renderer(1));
+    QObject::disconnect(connection);
+    style->InvokeEvent(vtkCommand::EndInteractionEvent);
+
+    const auto moved = controller->GetCameraPositionOnPlane() - before;
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 2D member pans by the in-plane part", inPlane[0], moved[0], 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 2D member pans by the in-plane part", inPlane[1], moved[1], 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The sender keeps its dolly", halfHeight / 1.25, HalfHeight(this->Renderer(1)),
+                                         1e-9);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("One step that pans and zooms shows the new values once", 1, projections);
+  }
+
   void Relay_ThreeDToTwoD_DollyZoomsTwoD()
   {
     m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
@@ -1382,7 +1584,7 @@ public:
     CPPUNIT_ASSERT_MESSAGE("moved " + ToString(moved) + ", expected " + ToString(expected), Near(moved, expected));
   }
 
-  void Relay_TwoDToThreeD_ZoomUsesEffectiveFactor()
+  void Relay_TwoDToThreeD_ZoomStepsTheGroupValue_PastTheTwoDLimit()
   {
     m_Editor->SetRenderMode(CellId(1), RenderMode::ThreeD);
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Zoom, "nav");
@@ -1396,14 +1598,18 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(twoDBefore / 2.0, Camera(Renderer(0))->GetParallelScale(), 1e-9);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(threeDBefore / 2.0, HalfHeight(Renderer(1)), 1e-9);
 
-    // Zooming far out is clamped in the 2D cell; the 3D cell follows the
-    // change the 2D cell actually made.
+    // Zooming far out is clamped in the 2D cell, but the 3D cell can show the
+    // whole step, so the group's value takes it.
+    const float factor = 0.01f;
     twoDBefore = Camera(Renderer(0))->GetParallelScale();
     threeDBefore = HalfHeight(Renderer(1));
-    Fire<mitk::DisplayZoomEvent>(0, 0.01f, center);
-    const double effective = twoDBefore / Camera(Renderer(0))->GetParallelScale();
-    CPPUNIT_ASSERT_MESSAGE("precondition: the 2D zoom was clamped", std::abs(effective - 0.01) > 1e-3);
-    CPPUNIT_ASSERT_DOUBLES_EQUAL(threeDBefore / effective, HalfHeight(Renderer(1)), 1e-6);
+    Fire<mitk::DisplayZoomEvent>(0, factor, center);
+    const double shownFactor = twoDBefore / Camera(Renderer(0))->GetParallelScale();
+    CPPUNIT_ASSERT_MESSAGE("precondition: the 2D zoom was clamped", std::abs(shownFactor - factor) > 1e-3);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 3D cell follows the whole step", threeDBefore / factor,
+                                         HalfHeight(Renderer(1)), 1e-6 * threeDBefore / factor);
+    const auto twoD = m_Editor->GetCameraProjection(CellId(0));
+    CPPUNIT_ASSERT_MESSAGE("The 2D cell shows its limit", twoD.has_value() && twoD->zoomLimited);
   }
 
   void Relay_UnlinkedThreeDCell_MovesNoOtherCamera()

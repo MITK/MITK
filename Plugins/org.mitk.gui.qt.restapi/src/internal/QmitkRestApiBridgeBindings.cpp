@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include "QmitkRestApiBridgeBindings.h"
 
+#include <mitkGlobalPositionBinding.h>
 #include <mitkRenderWindowBridge.h>
 #include <mitkRenderingManager.h>
 #include <mitkTimeNavigationController.h>
@@ -115,9 +116,6 @@ namespace
 
   /**
    * \brief Find the StdMultiWidgetEditor and return it as an IRenderWindowPart.
-   *
-   * The StdMultiWidgetEditor is the authoritative source of the global crosshair
-   * position. Other IRenderWindowPart implementations do not share this semantics.
    *
    * \return Pointer to IRenderWindowPart, or nullptr if not open.
    */
@@ -281,34 +279,6 @@ namespace
   }
 
   /**
-   * \brief Read the scene AABB from the TimeNavigationController's input world
-   *        time geometry. Returns nullopt if no input geometry is available.
-   */
-  std::optional<mitk::WorldBounds> ReadSceneBoundsFromTnc()
-  {
-    auto* const tnc = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
-    if (tnc == nullptr) return std::nullopt;
-    const auto tg = tnc->GetInputWorldTimeGeometry();
-    if (tg == nullptr) return std::nullopt;
-    const auto baseGeom = tg->GetGeometryForTimeStep(tnc->GetSelectedTimeStep());
-    if (baseGeom.IsNull()) return std::nullopt;
-
-    mitk::WorldBounds bounds;
-    bounds.minPosition.Fill(std::numeric_limits<double>::max());
-    bounds.maxPosition.Fill(std::numeric_limits<double>::lowest());
-    for (int cornerId = 0; cornerId < 8; ++cornerId)
-    {
-      const auto corner = baseGeom->GetCornerPoint(cornerId);
-      for (int i = 0; i < 3; ++i)
-      {
-        bounds.minPosition[i] = std::min(bounds.minPosition[i], corner[i]);
-        bounds.maxPosition[i] = std::max(bounds.maxPosition[i], corner[i]);
-      }
-    }
-    return bounds;
-  }
-
-  /**
    * \brief Encode a QPixmap to PNG/JPEG bytes, optionally scaling first.
    *
    * Shared by the editor and per-window screenshot providers. Scaling is done
@@ -430,29 +400,7 @@ namespace mitk
         return EncodePixmap(w->grab(), size, format);
       });
 
-    rwb->SetPositionGetter(
-      []() -> mitk::SelectedPositionInfo
-      {
-        auto* const rwp = GetStdMultiWidgetRenderWindowPart();
-        if (rwp == nullptr)
-          throw mitk::RenderWindowBridgeNoEditorException(
-            "StdMultiWidgetEditor is not open -- cannot read crosshair position");
-
-        mitk::SelectedPositionInfo info;
-        info.position = rwp->GetSelectedPosition();
-        info.bounds = ReadSceneBoundsFromTnc();
-        return info;
-      });
-
-    rwb->SetPositionSetter(
-      [](const mitk::Point3D& pos)
-      {
-        auto* const rwp = GetStdMultiWidgetRenderWindowPart();
-        if (rwp == nullptr)
-          throw mitk::RenderWindowBridgeNoEditorException(
-            "StdMultiWidgetEditor is not open -- cannot set crosshair position");
-        rwp->SetSelectedPosition(pos);
-      });
+    mitk::ConnectGlobalPosition(*rwb);
 
     rwb->SetStdMultiEditorScreenshotProvider(
       [](std::optional<std::pair<int, int>> size, mitk::ScreenshotFormat format) -> std::vector<unsigned char>
@@ -593,7 +541,7 @@ namespace mitk
         if (const auto* const plane = snc->GetCurrentPlaneGeometry())
           state.position = plane->GetCenter();
 
-        if (const auto b = ReadSceneBoundsFromTnc())
+        if (const auto b = mitk::ReadSceneWorldBounds())
         {
           state.bounds.minPosition = b->minPosition;
           state.bounds.maxPosition = b->maxPosition;
@@ -736,7 +684,7 @@ namespace mitk
         if (const auto* const plane = snc->GetCurrentPlaneGeometry())
           state.position = plane->GetCenter();
 
-        if (const auto b = ReadSceneBoundsFromTnc())
+        if (const auto b = mitk::ReadSceneWorldBounds())
         {
           state.bounds.minPosition = b->minPosition;
           state.bounds.maxPosition = b->maxPosition;
@@ -765,8 +713,8 @@ namespace mitk
         const auto snap = ResolveMxNRenderWindow(id);
 
         mitk::SelectedPositionInfo info;
-        info.position = snap.multiWidget->GetSelectedPosition(snap.id);
-        info.bounds = ReadSceneBoundsFromTnc();
+        info.position = snap.multiWidget->GetSelectedPosition(mitk::SelectedPositionScope::Window, snap.id);
+        info.bounds = mitk::ReadSceneWorldBounds();
         return info;
       });
 
@@ -774,7 +722,7 @@ namespace mitk
       [](const std::string& id, const mitk::Point3D& position)
       {
         const auto snap = ResolveMxNRenderWindow(id);
-        snap.multiWidget->SetSelectedPosition(position, snap.id);
+        snap.multiWidget->SetSelectedPosition(position, mitk::SelectedPositionScope::Window, snap.id);
       });
 
     rwb->SetMxNEditorScreenshotProvider(

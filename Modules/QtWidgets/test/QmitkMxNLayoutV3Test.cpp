@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxN3DCamera.h>
@@ -96,6 +97,8 @@ class QmitkMxNLayoutV3TestSuite : public mitk::TestFixture
   MITK_TEST(V2Doc_GroupsDeclaresGlobal_Throws);
   MITK_TEST(ReservedId_CaseVariants_Throw);
   MITK_TEST(V3_RoundTrip_AllDimensionsAndOffsets);
+  MITK_TEST(V3_RoundTrip_GlobalOnSliceAndCrosshair);
+  MITK_TEST(V3Doc_ReservedGroupInAnySpelling_StoredAsGlobal);
   MITK_TEST(V3_StrictMode_NavGroupUndeclared_Throws);
   MITK_TEST(V3_LazyMode_NavLinks_OK);
   MITK_TEST(GroupCosmetics_RoundTripVerbatim);
@@ -122,6 +125,7 @@ class QmitkMxNLayoutV3TestSuite : public mitk::TestFixture
   MITK_TEST(V3Doc_FreeOrientationGroup_LoadsAndRoundTrips);
   MITK_TEST(V3Doc_ThreeDWindows_Load);
   MITK_TEST(InTreeV3Documents_Load);
+  MITK_TEST(InTreeV3Documents_TurnSharedPlanesTogether);
   MITK_TEST(Apply_WithDataLoaded_CellsShowTheirDeclaredDirection);
   MITK_TEST(Apply_NarrowWindow_ShowsItsWholePlane);
   MITK_TEST(SetLayout_NarrowNewWindows_ShowTheirWholePlane);
@@ -353,7 +357,6 @@ public:
     const std::pair<nlohmann::json, std::string> targets[] = {
       { "main", "main" },
       { nlohmann::json{ { "target", "nav" } }, "nav" },
-      { "Global", "Global" },  // the reserved id is spelled exactly in a document
     };
     for (const auto& [time, group] : targets)
     {
@@ -449,12 +452,13 @@ public:
   static std::string GlobalOnLinkMessage(const std::string& key)
   {
     return "Layout window 'mxn__w0': 'links." + key
-           + "' targets the reserved group 'global'. 'global' is accepted only on: 'links.time'.";
+           + "' targets the reserved group 'global'. 'global' is accepted only on: 'links.slice', 'links.time', "
+             "'links.crosshair'.";
   }
 
   void V3Doc_GlobalOnOtherLink_Throws()
   {
-    for (const auto* key : { "selection", "pan", "zoom", "slice", "crosshair", "orientation", "windowing", "lut" })
+    for (const auto* key : { "selection", "pan", "zoom", "orientation", "windowing", "lut" })
     {
       for (const auto& target : { nlohmann::json("global"), nlohmann::json{ { "target", "global" } } })
       {
@@ -504,8 +508,8 @@ public:
     }
     {
       auto doc = SingleWindowDoc();
-      WindowLinks(doc)["slice"] = nlohmann::json{ { "target", "gLoBaL" }, { "offset", 1 } };
-      AssertLoadFails(doc, GlobalOnLinkMessage("slice"));
+      WindowLinks(doc)["zoom"] = nlohmann::json{ { "target", "gLoBaL" }, { "offset", 2.0 } };
+      AssertLoadFails(doc, GlobalOnLinkMessage("zoom"));
     }
     {
       auto doc = SingleWindowDoc();
@@ -567,6 +571,65 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(fixture.at("root").at("children").at(0).at("links"), w0);
     CPPUNIT_ASSERT_EQUAL(fixture.at("root").at("children").at(1).at("links"), w1);
+  }
+
+  void V3_RoundTrip_GlobalOnSliceAndCrosshair()
+  {
+    // Strict: 'groups' declares only the selection group; the reserved group takes no entry.
+    const auto fixture = nlohmann::json::parse(R"json({
+      "version": "3.0",
+      "groups": { "main": { "select_all": true } },
+      "root": {
+        "type": "split", "orientation": "horizontal",
+        "children": [
+          { "type": "window", "id": "mxn__w0", "view_direction": "axial",
+            "links": { "selection": "main", "time": "global",
+                       "slice": { "target": "global", "offset": -1 }, "crosshair": "global" } },
+          { "type": "window", "id": "mxn__w1", "view_direction": "axial",
+            "links": { "selection": "main", "time": "global", "slice": "global", "crosshair": "global" } }
+        ]
+      }
+    })json");
+
+    auto editor = MakeEditor();
+    editor->ApplyLayout(fixture);
+
+    for (const auto& info : editor->GetSyncGroupInfos())
+    {
+      CPPUNIT_ASSERT_MESSAGE("The reserved group is not among the user's groups", QmitkMxNGlobalGroupId != info.id);
+    }
+
+    const auto roundTrip = editor->SerializeLayout();
+    CPPUNIT_ASSERT_MESSAGE("The reserved group takes no entry", !roundTrip.at("groups").contains("global"));
+    CPPUNIT_ASSERT_EQUAL(fixture.at("root").at("children").at(0).at("links"),
+                         roundTrip.at("root").at("children").at(0).at("links"));
+    CPPUNIT_ASSERT_EQUAL(fixture.at("root").at("children").at(1).at("links"),
+                         roundTrip.at("root").at("children").at(1).at("links"));
+
+    editor->ApplyLayout(roundTrip);
+    CPPUNIT_ASSERT_EQUAL(roundTrip, editor->SerializeLayout());
+  }
+
+  void V3Doc_ReservedGroupInAnySpelling_StoredAsGlobal()
+  {
+    auto doc = SingleWindowDoc();
+    WindowLinks(doc)["time"] = "Global";
+    WindowLinks(doc)["slice"] = nlohmann::json{ { "target", "gLoBaL" }, { "offset", 1 } };
+    WindowLinks(doc)["crosshair"] = "GLOBAL";
+
+    auto editor = MakeEditor();
+    editor->ApplyLayout(doc);
+
+    const auto slice = editor->GetSyncLink(QStringLiteral("mxn__w0"), QmitkMxNSyncDimension::Slice);
+    const auto crosshair = editor->GetSyncLink(QStringLiteral("mxn__w0"), QmitkMxNSyncDimension::Crosshair);
+    CPPUNIT_ASSERT(slice.has_value() && crosshair.has_value());
+    CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId), slice->group);
+    CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId), crosshair->group);
+
+    const auto links = editor->SerializeLayout().at("root").at("children").at(0).at("links");
+    CPPUNIT_ASSERT_EQUAL(nlohmann::json("global"), links.at("time"));
+    CPPUNIT_ASSERT_EQUAL((nlohmann::json{ { "target", "global" }, { "offset", 1 } }), links.at("slice"));
+    CPPUNIT_ASSERT_EQUAL(nlohmann::json("global"), links.at("crosshair"));
   }
 
   void V3_StrictMode_NavGroupUndeclared_Throws()
@@ -666,9 +729,9 @@ public:
 
   void GroupCosmetics_ColorInReservedBandIgnored()
   {
-    // Near the reserved group's light gray and near black, the colour the
-    // reserved group takes in the Light style.
-    for (const auto* color : { "#F1F1F1", "#ffffff", "#d0d0d0", "#000000", "#202020" })
+    // Near the reserved group's gray and near black, the color the reserved
+    // group takes in the Light style.
+    for (const auto* color : { "#C7C7C7", "#e8e8e8", "#a0a0a0", "#000000", "#202020" })
     {
       auto doc = SingleWindowDoc();
       doc["groups"] = nlohmann::json{ { "main", { { "select_all", true }, { "color", color } } } };
@@ -1101,7 +1164,9 @@ public:
     return nlohmann::json::parse(stream);
   }
 
-  void InTreeV3Documents_Load()
+  /** Every 3.0 document in the tree that is applied as it is: the presets, the schema's
+   *  examples and the REST example, each with what it is. */
+  static std::vector<std::pair<std::string, nlohmann::json>> InTreeV3Documents()
   {
     std::vector<std::pair<std::string, nlohmann::json>> documents;
 
@@ -1125,8 +1190,12 @@ public:
     documents.emplace_back("openapi.json layout example",
       openApi.at("paths").at("/rendering/editors/mxn/layout").at("get").at("responses").at("200")
         .at("content").at("application/json").at("example"));
+    return documents;
+  }
 
-    for (const auto& [what, document] : documents)
+  void InTreeV3Documents_Load()
+  {
+    for (const auto& [what, document] : InTreeV3Documents())
     {
       auto editor = MakeEditor();
       try
@@ -1137,6 +1206,16 @@ public:
       {
         CPPUNIT_FAIL(what + " does not load: " + e.GetDescription());
       }
+    }
+  }
+
+  void InTreeV3Documents_TurnSharedPlanesTogether()
+  {
+    for (const auto& [what, document] : InTreeV3Documents())
+    {
+      auto editor = MakeEditor();
+      editor->ApplyLayout(document);
+      QmitkMxNTest::AssertSharedPlanesTurnTogether(*editor, " in " + what);
     }
   }
 
@@ -1587,10 +1666,10 @@ public:
 
   void Apply_WhileHidden_CamerasSetOnGroupMembers_EndAsSetWhileShown()
   {
-    // On a shown display a camera a client sets is passed on to no group: it
-    // stays on its window, and the window's group mates keep theirs. A layout
-    // applied while hidden must end the same, with the cameras set before the
-    // display is shown - also when they are set on members of one zoom group.
+    // On a shown display a camera a client sets becomes its window's zoom
+    // group's value, so the group shows the one set last. A layout applied
+    // while hidden must end the same, with the cameras set before the
+    // display is shown.
     AddSquareImage();
     const auto doc = nlohmann::json::parse(R"json({
       "version": "3.0",
@@ -1606,13 +1685,11 @@ public:
     const double converged = this->ParallelScalesAfterApplying(doc, true).at("mxn__a");
     const std::map<QString, double> zooms{ { "mxn__b", 0.5 * converged }, { "mxn__c", 0.75 * converged } };
 
+    // The wider windows show it as far as their zoom-out limit allows.
     const auto shown = this->ParallelScalesAfterSettingZooms(doc, zooms, true);
-    for (const auto& [windowId, zoom] : zooms)
-    {
-      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: on a shown display " + windowId.toStdString()
-                                             + " keeps the zoom set for it",
-                                           zoom, shown.at(windowId), 1e-6);
-    }
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: on a shown display the narrow window shows the zoom set last "
+                                         "in its group",
+                                         zooms.at("mxn__c"), shown.at("mxn__a"), 1e-6);
     const auto hidden = this->ParallelScalesAfterSettingZooms(doc, zooms, false);
     for (const auto& [windowId, scale] : shown)
     {

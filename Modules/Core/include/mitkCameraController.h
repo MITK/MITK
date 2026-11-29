@@ -114,6 +114,47 @@ namespace mitk
      */
     void AdjustCameraToPlane();
 
+    /**
+     * \brief Compute the maximum parallel scale that fits the entire plane into the viewport.
+     *
+     * Fit() sets it. While the renderer constrains zooming and panning
+     * (BaseRenderer::GetConstrainZoomingAndPanning()) it is the zoom-out limit of a 2D
+     * renderer: MoveCameraToPoint() lowers a larger parallel scale to it, and Zoom() never zooms
+     * out past it, but leaves a scale that is already above it (after the viewport changed shape,
+     * for example) unchanged on a zoom-out. Expects a renderer with a current world plane
+     * geometry.
+     *
+     * \return The maximum parallel scale value in mm.
+     */
+    ScalarType ComputeMaxParallelScale() const;
+
+    /**
+     * \brief Compute the camera position on the plane that Fit() moves a 2D renderer's camera
+     *        to: the center of the plane.
+     *
+     * Expects a renderer with a current world plane geometry.
+     *
+     * \return The camera position in plane coordinates (mm).
+     */
+    Point2D ComputeFittedCameraPosition() const;
+
+    /**
+     * \brief Compute the camera position on the plane that MoveCameraToPoint(planePoint) leaves
+     *        a 2D renderer's camera at, for the camera's parallel scale 'parallelScale'.
+     *
+     * While the renderer constrains zooming and panning, each plane axis of 'planePoint' is
+     * clamped so that the view stays on the plane (or, along an axis where the view is larger
+     * than the plane, so that the plane stays in the view); otherwise 'planePoint' is returned
+     * unchanged. MoveCameraToPoint() first limits the parallel scale to
+     * ComputeMaxParallelScale(); pass the scale the camera has after that. Expects a renderer
+     * with a current world plane geometry.
+     *
+     * \param planePoint The requested camera position, in plane coordinates (mm).
+     * \param parallelScale The camera's parallel scale (half the visible height) in mm.
+     * \return The camera position in plane coordinates (mm).
+     */
+    Point2D ComputeConstrainedCameraPosition(const Point2D &planePoint, ScalarType parallelScale) const;
+
   protected:
     /** \brief Default constructor. */
     CameraController();
@@ -123,12 +164,6 @@ namespace mitk
 
     /** \brief The renderer whose camera is controlled. */
     const BaseRenderer *m_Renderer;
-
-    /**
-     * \brief Compute the maximum parallel scale that fits the entire plane into the viewport.
-     * \return The maximum parallel scale value in mm.
-     */
-    ScalarType ComputeMaxParallelScale();
 
   private:
     /**
@@ -140,12 +175,6 @@ namespace mitk
      * \param PlanePoint The point on the plane where the camera is positioned.
      */
     void AdjustCameraToPlane(const Point2D &PlanePoint);
-
-    /**
-     * \brief Clamp the given plane point to stay within the visible image bounds.
-     * \param planePoint The point to constrain (modified in-place).
-     */
-    void AdjustConstrainedCameraPosition(Point2D &planePoint);
   };
 
 } // namespace mitk

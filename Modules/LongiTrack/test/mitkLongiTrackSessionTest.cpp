@@ -32,6 +32,7 @@ found in the LICENSE file.
 #include <QStringList>
 #include <QTimer>
 
+#include <algorithm>
 #include <mutex>
 
 namespace
@@ -179,6 +180,7 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   MITK_TEST(SessionEndCancelsARunningRelease);
   MITK_TEST(ACancelOfTheTaskEndsTheCall);
   MITK_TEST(CancelFromTheViewMarksTheTask);
+  MITK_TEST(ACallStartedFromAFinisherSignalStaysBusy);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
@@ -860,6 +862,40 @@ public:
     timer.start();
     m_Session.reset();
     CPPUNIT_ASSERT_MESSAGE("the release ended with the session", timer.elapsed() < 5000);
+  }
+
+  void ACallStartedFromAFinisherSignalStaysBusy()
+  {
+    this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+
+    // The first call fails at once; the one its failure starts runs until cancelled.
+    m_Backend->FailCall("Propagate", 1, []() { mitkThrowException(mitk::LongiTrack::WorkerExitedException) << "gone"; });
+    m_Backend->AddDelay("Propagate", 30000ms);
+
+    bool restarted = false;
+    QObject::connect(m_Session.get(), &Session::Failed, m_Session.get(), [this, &restarted](const QString&)
+      {
+        if (!restarted)
+        {
+          restarted = true;
+          m_Session->Propagate();
+        }
+      }, Qt::DirectConnection);
+
+    std::vector<std::pair<bool, bool>> announced;
+    QObject::connect(m_Session.get(), &Session::BusyChanged, m_Session.get(),
+      [this, &announced](bool busy) { announced.emplace_back(busy, m_Session->IsBusy()); }, Qt::DirectConnection);
+
+    m_Session->Propagate();
+    WaitUntilIdle(m_Session.get(), 2000);
+    CPPUNIT_ASSERT(m_Backend->WaitForCall("Propagate", 2));
+
+    const bool idleWhileBusy = std::any_of(announced.begin(), announced.end(), [](const auto& entry) { return !entry.first && entry.second; });
+    CPPUNIT_ASSERT_MESSAGE("no \"not busy\" while the call started from the finisher runs", !idleWhileBusy);
+    CPPUNIT_ASSERT(m_Session->IsBusy());
+
+    m_Session->Cancel();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
   }
 };
 

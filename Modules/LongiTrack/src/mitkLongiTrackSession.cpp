@@ -589,10 +589,14 @@ void mitk::LongiTrack::Session::Finish(const Finisher& finisher, std::exception_
     }
   }
 
-  // The card and the busy state end together.
-  m_CancelPoll.stop();
-  m_Task.reset();
-  emit BusyChanged(false);
+  // The card and the busy state end together, unless a handler of the
+  // finisher's signals has started the next call, which they belong to now.
+  if (!m_Busy)
+  {
+    m_CancelPoll.stop();
+    m_Task.reset();
+    emit BusyChanged(false);
+  }
 }
 
 void mitk::LongiTrack::Session::Close(const QString& reason)

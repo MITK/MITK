@@ -215,9 +215,6 @@ mitk::LongiTrack::PairProgress mitk::LongiTrack::GetPairProgress(const Case& aCa
     if ((row.Followup.has_value() && row.Followup->PointStale) || ownedMaskStale)
       ++progress.Stale;
 
-    if (HasVerificationWork(row))
-      ++progress.ToVerify;
-
     if (NextStep::Pending == GetNextStep(row))
     {
       ++progress.Pending;

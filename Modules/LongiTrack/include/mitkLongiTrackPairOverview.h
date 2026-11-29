@@ -146,9 +146,6 @@ namespace mitk::LongiTrack
 
     /** Lesions pending in the previous pair. */
     std::size_t Pending = 0;
-
-    /** Lesions with verification work in the pair; see HasVerificationWork(). */
-    std::size_t ToVerify = 0;
   };
 
   /** \brief The lesions with an entry on the pair's baseline or follow-up, active ones first, each group by number. */

@@ -323,7 +323,6 @@ public:
     m_Case->ApplyPropagation(0, { { first, MakePoint(1, 1, 10) }, { second, std::nullopt }, { third, MakePoint(3, 1, 10) } });
 
     const auto startsWith = [](const std::string& text, const std::string& prefix) { return 0 == text.rfind(prefix, 0); };
-    CPPUNIT_ASSERT_EQUAL(std::size_t(3), mitk::LongiTrack::GetPairProgress(*m_Case, 0).ToVerify);
     CPPUNIT_ASSERT(startsWith(mitk::LongiTrack::GetHint(*m_Case, first, 0), "Verify 1 of 3: "));
 
     m_Case->Accept(first, 1);
@@ -332,14 +331,12 @@ public:
 
     m_Case->MarkAbsent(second, 1);
     CPPUNIT_ASSERT(startsWith(mitk::LongiTrack::GetHint(*m_Case, third, 0), "Verify 3 of 3: "));
-    CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::LongiTrack::GetPairProgress(*m_Case, 0).ToVerify);
 
     // Work on both of a lesion's points counts once.
     m_Case->Unlock(first, 0);
     const auto rows = mitk::LongiTrack::GetLesionRows(*m_Case, 0);
     const auto firstRow = std::find_if(rows.begin(), rows.end(), [&](const auto& row) { return row.Lesion == first; });
     CPPUNIT_ASSERT(mitk::LongiTrack::HasVerificationWork(*firstRow));
-    CPPUNIT_ASSERT_EQUAL(std::size_t(2), mitk::LongiTrack::GetPairProgress(*m_Case, 0).ToVerify);
     CPPUNIT_ASSERT(startsWith(mitk::LongiTrack::GetHint(*m_Case, third, 0), "Verify 2 of 3: "));
   }
 
@@ -547,7 +544,6 @@ public:
     }
 
     const auto progress = mitk::LongiTrack::GetPairProgress(*m_Case, 0);
-    CPPUNIT_ASSERT_EQUAL(std::size_t(2), progress.ToVerify);
     CPPUNIT_ASSERT_MESSAGE("a decision under review is no longer verified", 0 == progress.Verified);
     CPPUNIT_ASSERT(Phase::Verify == mitk::LongiTrack::GetPhase(*m_Case, 0));
 
@@ -880,7 +876,7 @@ public:
 
     const auto progress = mitk::LongiTrack::GetPairProgress(*m_Case, 0);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("pair 0 has no previous pair to wait in", std::size_t(0), progress.Pending);
-    CPPUNIT_ASSERT_EQUAL(std::size_t(1), progress.ToVerify);
+    CPPUNIT_ASSERT(mitk::LongiTrack::HasVerificationWork(this->RowOf(lesion, 0)));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("a decision behind an unlocked start is not verified", std::size_t(0), progress.Verified);
   }
 

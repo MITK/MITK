@@ -2005,7 +2005,7 @@ void QmitkLongiTrackView::OnOpenCase()
   QApplication::setOverrideCursor(Qt::WaitCursor);
   try
   {
-    opened = mitk::LongiTrack::Case::OpenFile(this->GetDataStorage(), QFile::encodeName(file).toStdString());
+    opened = mitk::LongiTrack::Case::OpenFile(this->GetDataStorage(), fs::path(file.toStdU16String()));
   }
   catch (const mitk::Exception& e)
   {
@@ -2040,7 +2040,7 @@ void QmitkLongiTrackView::RefreshSaveState()
     return;
 
   const bool unsaved = aCase->HasUnsavedChanges();
-  const auto path = QFile::decodeName(QByteArray::fromStdString(directory->string()));
+  const auto path = QString::fromStdU16String(directory->u16string());
   const auto suffix = unsaved ? tr(" (unsaved changes)") : QString();
   const auto width = std::max(m_WorkingDirectoryLabel->width(), 200) - m_WorkingDirectoryLabel->fontMetrics().horizontalAdvance(suffix);
 
@@ -2067,7 +2067,7 @@ bool QmitkLongiTrackView::ChooseWorkingDirectory()
   QApplication::setOverrideCursor(Qt::WaitCursor);
   try
   {
-    aCase->SetWorkingDirectory(QFile::encodeName(directory).toStdString());
+    aCase->SetWorkingDirectory(fs::path(directory.toStdU16String()));
   }
   catch (const mitk::Exception& e)
   {

@@ -1336,7 +1336,18 @@ public:
     const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
     m_Case->GetSegmentation(1)->AddLabel(mitk::Label::New(1, "drawn by hand"), 0, false, false);
 
-    CPPUNIT_ASSERT_THROW(m_Case->ApplyPropagation(0, { { lesion, MakePoint(4, 4, 14) } }), mitk::LongiTrack::InvalidActionException);
+    try
+    {
+      m_Case->ApplyPropagation(0, { { lesion, MakePoint(4, 4, 14) } });
+      CPPUNIT_FAIL("the label drawn by hand blocks the lesion's value");
+    }
+    catch (const mitk::LongiTrack::InvalidActionException& e)
+    {
+      const std::string description = e.GetDescription();
+      CPPUNIT_ASSERT_MESSAGE(description, std::string::npos != description.find("of L1."));
+      CPPUNIT_ASSERT_MESSAGE(description, std::string::npos == description.find("lesion 1"));
+    }
+
     CPPUNIT_ASSERT_EQUAL(std::string("drawn by hand"), m_Case->GetSegmentation(1)->GetLabel(1)->GetName());
     CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 1).has_value());
   }

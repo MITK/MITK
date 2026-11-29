@@ -1669,7 +1669,7 @@ mitk::Label* mitk::LongiTrack::Case::AddLesionLabel(const LesionUID& lesion, std
   // A label added outside LongiTrack can hold the lesion's value on another timepoint.
   if (segmentation->ExistLabel(existing->GetValue()))
     mitkThrowException(InvalidActionException) << this->GetTimepointLabel(timepoint) << " has a label \"" << segmentation->GetLabel(existing->GetValue())->GetName()
-      << "\" with the value " << existing->GetValue() << " of lesion " << existing->GetValue() << ". Remove or renumber it to continue the lesion there.";
+      << "\" with the value " << existing->GetValue() << " of " << this->DescribeLesion(lesion) << ". Remove or renumber it to continue the lesion there.";
 
   auto label = Label::New(existing->GetValue(), existing->GetName());
   label->SetTrackingID(existing->GetTrackingID());

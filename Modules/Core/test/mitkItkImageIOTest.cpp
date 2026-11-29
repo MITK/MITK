@@ -169,14 +169,15 @@ public:
     auto image = mitk::Image::New();
     image->Initialize(mitk::MakeScalarPixelType<short>(), *timeGeometry);
 
-    std::ofstream stream;
-    const auto path = mitk::IOUtil::CreateTemporaryFile(stream, "XXXXXX.nrrd");
-    stream.close();
-
+    std::string path;
     {
       const CommaLocale locale;
       if (SkipWithoutCommaLocale(locale))
         return;
+
+      std::ofstream stream;
+      path = mitk::IOUtil::CreateTemporaryFile(stream, "XXXXXX.nrrd");
+      stream.close();
 
       mitk::IOUtil::Save(image, path);
     }

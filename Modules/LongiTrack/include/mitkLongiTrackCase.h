@@ -376,7 +376,11 @@ namespace mitk::LongiTrack
      * lesion's later points.
      *
      * \throw mitk::LongiTrack::SegmentationReplacedException if a segmentation
-     *        of the pair was replaced from outside during the call.
+     *        of the pair, or of a later timepoint, was replaced from outside
+     *        during the call.
+     * \throw mitk::LongiTrack::InvalidActionException if a lesion is no longer
+     *        confirmed on the pair's baseline, or another label holds its value
+     *        on the follow-up.
      */
     void ApplyPropagation(std::size_t pair, const std::vector<PropagationOutcome>& outcomes);
 
@@ -464,10 +468,11 @@ namespace mitk::LongiTrack
      * the baseline. A mask that changed since the request was made is kept.
      *
      * \return The timepoints whose mask was kept.
+     * \throw mitk::LongiTrack::SegmentationReplacedException if a
+     *        segmentation of the pair was replaced from outside during the call.
      * \throw mitk::LongiTrack::InvalidActionException if the request segments
      *        nothing, the lesion's state or a point of the request changed
-     *        since, a segmentation of the pair was replaced meanwhile, or the
-     *        masks do not match the request.
+     *        since, or the masks do not match the request.
      * \throw mitk::Exception if a mask cannot be transferred.
      */
     std::vector<std::size_t> ApplySegmentation(const SegmentationRequest& request, const std::optional<TimepointMask>& followup,

@@ -146,6 +146,8 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
   MITK_TEST(AReplacedSegmentationIsTakenOver);
   MITK_TEST(RepropagatingAReplacedFollowupMakesItsOldMaskStale);
   MITK_TEST(AProposalIntoASegmentationReplacedDuringTheCallIsRefused);
+  MITK_TEST(AProposalWhoseLaterSegmentationWasReplacedIsRefused);
+  MITK_TEST(AMaskIntoASegmentationReplacedDuringTheCallIsRefused);
   MITK_TEST(DataOfAnotherKindInvalidatesTheCase);
   MITK_TEST(AReplacedImageInvalidatesTheCase);
   MITK_TEST(ABrokenRecordInvalidatesTheCase);
@@ -521,6 +523,42 @@ public:
     const auto inputs = m_Case->GetPropagationInputs(0);
     CPPUNIT_ASSERT(std::any_of(inputs.begin(), inputs.end(), [&lesion](const auto& input) { return input.Lesion == lesion; }));
     CPPUNIT_ASSERT(notices.isEmpty());
+  }
+
+  void AProposalWhoseLaterSegmentationWasReplacedIsRefused()
+  {
+    const auto lesion = this->TrackedLesion();
+    this->ProcessEvents();
+
+    m_Case->SetBusy(true);
+    auto replacement = m_Case->GetSegmentation(2)->Clone();
+    m_Case->GetSegmentationNode(2)->SetData(replacement);
+    this->ProcessEvents();
+    m_Case->SetBusy(false);
+
+    // The new point on TP2 would turn TP3's point and mask stale, in a segmentation the case no longer keeps.
+    CPPUNIT_ASSERT_THROW(m_Case->ApplyPropagation(0, { { lesion, MakePoint(4, 3, 13) } }),
+      mitk::LongiTrack::SegmentationReplacedException);
+    this->ProcessEvents();
+
+    CPPUNIT_ASSERT(replacement.GetPointer() == m_Case->GetSegmentation(2));
+    CPPUNIT_ASSERT(MakePoint(3, 3, 13) == m_Case->GetEntry(lesion, 1)->Point.value());
+  }
+
+  void AMaskIntoASegmentationReplacedDuringTheCallIsRefused()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(3, 3, 13) } });
+    m_Case->Accept(lesion, 1);
+    const auto request = m_Case->GetSegmentationRequests(0).front();
+    this->ProcessEvents();
+
+    m_Case->SetBusy(true);
+    m_Case->GetSegmentationNode(1)->SetData(m_Case->GetSegmentation(1)->Clone());
+    this->ProcessEvents();
+    m_Case->SetBusy(false);
+
+    CPPUNIT_ASSERT_THROW(this->Segment(request), mitk::LongiTrack::SegmentationReplacedException);
   }
 
   void DataOfAnotherKindInvalidatesTheCase()

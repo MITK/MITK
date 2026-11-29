@@ -1133,14 +1133,12 @@ void mitk::LongiTrack::Case::ApplyPropagation(std::size_t pair, const std::vecto
   this->EnsureNotBusy();
   this->EnsurePair(pair);
 
-  // The outcomes also write the start's entry on the baseline; the
-  // replacement is taken over only after the call, without them.
-  for (const auto timepoint : { pair, pair + 1 })
-  {
-    if (0 != m_ReplacedSegmentations.count(timepoint))
-      mitkThrowException(SegmentationReplacedException) << "The segmentation of " << this->GetShortTimepointLabel(timepoint)
-        << " was replaced during the call; propagate again.";
-  }
+  // The outcomes write the follow-up, the start's entry on the baseline and
+  // the lesion's later entries; a replacement is taken over only after the
+  // call, without them.
+  if (const auto replaced = m_ReplacedSegmentations.lower_bound(pair); replaced != m_ReplacedSegmentations.end())
+    mitkThrowException(SegmentationReplacedException) << "The segmentation of " << this->GetShortTimepointLabel(*replaced)
+      << " was replaced during the call; propagate again.";
 
   UndoStep step(this, "LongiTrack: Propagate " + TaskName(pair) + " -> " + TaskName(pair + 1));
 
@@ -1469,6 +1467,15 @@ std::vector<std::size_t> mitk::LongiTrack::Case::ApplySegmentation(const Segment
   this->EnsureNotBusy();
   this->EnsurePair(request.Pair);
 
+  // A segmentation replaced from outside meanwhile is taken over only after
+  // the call; the masks would go into the one it replaced.
+  for (const auto timepoint : { request.Pair, request.Pair + 1 })
+  {
+    if (0 != m_ReplacedSegmentations.count(timepoint))
+      mitkThrowException(SegmentationReplacedException) << "The segmentation of " << this->GetShortTimepointLabel(timepoint)
+        << " was replaced during the call; segment " << this->DescribeLesion(request.Lesion) << " again.";
+  }
+
   if (!request.FollowupPoint.has_value() && !request.SegmentBaseline)
     mitkThrowException(InvalidActionException) << "A request without follow-up point must segment the baseline.";
 
@@ -1479,14 +1486,11 @@ std::vector<std::size_t> mitk::LongiTrack::Case::ApplySegmentation(const Segment
 
   // A lesion's labels can change outside LongiTrack while the backend
   // computes, for example removed, or restored by undo with an older
-  // record; masks from the old points would no longer match them. A
-  // segmentation replaced from outside meanwhile is taken over only after
-  // the call.
+  // record; masks from the old points would no longer match them.
   const bool pointsAsRequested = baselineEntry.has_value() && baselineEntry->Point == request.BaselinePoint &&
     (!request.FollowupPoint.has_value() || (followupEntry.has_value() && followupEntry->Point == request.FollowupPoint));
-  const bool segmentationsHeld = 0 == m_ReplacedSegmentations.count(request.Pair) && 0 == m_ReplacedSegmentations.count(request.Pair + 1);
 
-  if (!baselineEntry.has_value() || !baselineEntry->IsConfirmed() || !followupAsRequested || !pointsAsRequested || !segmentationsHeld)
+  if (!baselineEntry.has_value() || !baselineEntry->IsConfirmed() || !followupAsRequested || !pointsAsRequested)
     mitkThrowException(InvalidActionException) << "The segmentation request of " << this->DescribeLesion(request.Lesion)
       << " no longer applies: the lesion changed since.";
 

@@ -14,6 +14,8 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackExceptions.h>
 
+#include "mitkLongiTrackErrorMessage.h"
+
 #include <mitkIOUtil.h>
 #include <mitkImageReadAccessor.h>
 #include <mitkItkImageIO.h>
@@ -120,7 +122,7 @@ mitk::LongiTrack::ScanFile::ScanFile(const Image* image, const fs::path& directo
   {
     std::error_code error;
     fs::remove(m_Path, error);
-    mitkThrowException(mitk::Exception) << "The scan file " << m_Path.string() << " could not be written: " << e.what();
+    mitkThrowException(mitk::Exception) << "The scan file " << m_Path.string() << " could not be written: " << ToMessage(e);
   }
 }
 

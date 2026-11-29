@@ -24,6 +24,8 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <itkMacro.h>
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -156,6 +158,7 @@ class mitkLongiTrackSessionTestSuite : public mitk::TestFixture
   MITK_TEST(CancelEndsTheBusyStateQuickly);
   MITK_TEST(SegmentationAppliesMasksComputedBeforeCancel);
   MITK_TEST(SegmentKeepsMasksComputedBeforeAFailure);
+  MITK_TEST(AFailureNamesNoSourceFile);
   MITK_TEST(SegmentGoesOnPastARejectedLesion);
   MITK_TEST(NodeRemovedDuringACallDiscardsTheResult);
   MITK_TEST(NodeRemovedDuringACallEndsTheCallQuickly);
@@ -551,6 +554,21 @@ public:
     CPPUNIT_ASSERT_EQUAL(1, segmented);
     CPPUNIT_ASSERT_EQUAL(qsizetype(1), failures.size());
     CPPUNIT_ASSERT_MESSAGE(failures.front().toStdString(), failures.front().contains("gone"));
+  }
+
+  void AFailureNamesNoSourceFile()
+  {
+    QStringList failures;
+    QObject::connect(m_Session.get(), &Session::Failed, [&failures](const QString& message) { failures << message; });
+
+    // As a full disk fails a write in ITK: a plain itk::ExceptionObject, whose what() names the source file.
+    m_Backend->FailCall("Propagate", 1, []() { throw itk::ExceptionObject(__FILE__, __LINE__, "The disk is full.", "Test"); });
+    this->GetCase()->Prompt(0, MakePoint(4, 5, 3));
+    m_Session->Propagate();
+    CPPUNIT_ASSERT(WaitUntilIdle(m_Session.get()));
+
+    CPPUNIT_ASSERT_EQUAL(qsizetype(1), failures.size());
+    CPPUNIT_ASSERT_EQUAL(std::string("The disk is full."), failures.front().toStdString());
   }
 
   void SegmentGoesOnPastARejectedLesion()

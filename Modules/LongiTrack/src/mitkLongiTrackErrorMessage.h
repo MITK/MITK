@@ -15,17 +15,19 @@ found in the LICENSE file.
 
 #include <mitkException.h>
 
+#include <itkMacro.h>
+
 #include <exception>
 #include <string>
 
 namespace mitk::LongiTrack
 {
-  /** \brief What the exception tells the user: an mitk::Exception's description, without the source location its
-   *  what() adds, otherwise what(). */
+  /** \brief What the exception tells the user: the description of an ITK exception, mitk::Exception included,
+   *  without the source location its what() adds, otherwise what(). */
   inline std::string ToMessage(const std::exception& e)
   {
-    if (const auto* mitkException = dynamic_cast<const mitk::Exception*>(&e))
-      return mitkException->GetDescription();
+    if (const auto* itkException = dynamic_cast<const itk::ExceptionObject*>(&e))
+      return itkException->GetDescription();
 
     return e.what();
   }

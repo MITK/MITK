@@ -265,6 +265,7 @@ class mitkLongiTrackScanFileTestSuite : public mitk::TestFixture
   MITK_TEST(FileIsGzipEncoded);
   MITK_TEST(FileIsRemovedWithTheObject);
   MITK_TEST(RejectsImagesThatAreNot3DWithOneTimeStep);
+  MITK_TEST(AFailedWriteNamesNoSourceFile);
   CPPUNIT_TEST_SUITE_END();
 
   std::string m_TempPath;
@@ -361,6 +362,24 @@ public:
   void RoundTrip_RotatedDirection() { this->CheckRoundTrip(true); }
   void IndicesMatchAPlainITKRead_IdentityDirection() { this->CheckAgainstITK(false); }
   void IndicesMatchAPlainITKRead_RotatedDirection() { this->CheckAgainstITK(true); }
+
+  void AFailedWriteNamesNoSourceFile()
+  {
+    // The pixels are locked for writing, so reading them for the file fails at once.
+    auto image = BuildImage(false);
+    const mitk::ImageWriteAccessor lock(image);
+
+    try
+    {
+      const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
+      CPPUNIT_FAIL("the write fails");
+    }
+    catch (const mitk::Exception& e)
+    {
+      const std::string description = e.GetDescription();
+      CPPUNIT_ASSERT_MESSAGE(description, std::string::npos == description.find(".cpp"));
+    }
+  }
 
   void ShapeIsZYX()
   {

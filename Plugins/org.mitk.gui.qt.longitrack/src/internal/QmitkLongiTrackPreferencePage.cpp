@@ -260,7 +260,7 @@ void QmitkLongiTrackPreferencePage::OnTestConnection()
         {
           backend->Connect({});
           backend->Close();
-          return QString("Connected to %1:%2: a LongiTrack backend that accepted the key.").arg(host).arg(port);
+          return QString("Connected to %1:%2: a LongiTrack backend that accepted the key.").arg(host, QString::number(port));
         }
         catch (const mitk::Exception& e)
         {

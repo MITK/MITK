@@ -90,9 +90,8 @@ void QmitkLongiTrackTimepointsDialog::Refresh()
     for (std::size_t tp = 0; tp < m_Case->GetNumberOfTimepoints(); ++tp)
     {
       const auto* image = m_Case->GetImageNode(tp);
-      m_Timepoints->addItem(QString("TP%1  %2  (%3)").arg(tp + 1)
-        .arg(QString::fromStdString(m_Case->GetDisplayName(tp)))
-        .arg(QString::fromStdString(image->GetName())));
+      m_Timepoints->addItem(QString("TP%1  %2  (%3)").arg(QString::number(tp + 1),
+        QString::fromStdString(m_Case->GetDisplayName(tp)), QString::fromStdString(image->GetName())));
       m_Images.push_back(image);
     }
 

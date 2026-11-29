@@ -381,9 +381,8 @@ void QmitkLongiTrackExplorationView::RefreshTable()
   QStringList headers = { tr("Lesion") };
   for (std::size_t timepoint = 0; timepoint < numberOfTimepoints; ++timepoint)
   {
-    headers << QString("TP%1\n%2\n%3").arg(timepoint + 1)
-      .arg(QString::fromStdString(aCase->GetDisplayName(timepoint)))
-      .arg(tr("%1 open").arg(openCounts[timepoint]));
+    headers << QString("TP%1\n%2\n%3").arg(QString::number(timepoint + 1),
+      QString::fromStdString(aCase->GetDisplayName(timepoint)), tr("%1 open").arg(openCounts[timepoint]));
   }
   headers << tr("Change since first");
   m_Table->setHorizontalHeaderLabels(headers);

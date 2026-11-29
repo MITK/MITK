@@ -431,7 +431,7 @@ namespace
   QString DescribeConnection(const mitk::LongiTrack::WorkerBackend& backend)
   {
     const auto& settings = backend.GetSettings();
-    auto text = QObject::tr("%1:%2, connected").arg(QString::fromStdString(settings.Host)).arg(settings.Port);
+    auto text = QObject::tr("%1:%2, connected").arg(QString::fromStdString(settings.Host), QString::number(settings.Port));
 
     if (const auto model = backend.GetModelInfo(); model.has_value())
     {
@@ -1122,10 +1122,9 @@ void QmitkLongiTrackView::RefreshCaseProfile()
 
   const auto timepoints = aCase->GetNumberOfTimepoints();
   const auto lesions = aCase->GetLesions().size();
-  auto profile = tr("%1 timepoints, %2 to %3, %4").arg(timepoints)
-    .arg(QString::fromStdString(aCase->GetDisplayName(0)))
-    .arg(QString::fromStdString(aCase->GetDisplayName(timepoints - 1)))
-    .arg(1 == lesions ? tr("1 lesion") : tr("%1 lesions").arg(lesions));
+  auto profile = tr("%1 timepoints, %2 to %3, %4").arg(QString::number(timepoints),
+    QString::fromStdString(aCase->GetDisplayName(0)), QString::fromStdString(aCase->GetDisplayName(timepoints - 1)),
+    1 == lesions ? tr("1 lesion") : tr("%1 lesions").arg(lesions));
 
   // Only what every timepoint agrees on: a value of one image would claim it for the whole case.
   std::vector<const mitk::DataNode*> images;
@@ -1156,7 +1155,7 @@ void QmitkLongiTrackView::RefreshBackend()
   else if (nullptr != backend)
     m_BackendStatus->setText(tr("mock backend"));
   else if (connectingTo.has_value())
-    m_BackendStatus->setText(tr("%1:%2, connecting").arg(QString::fromStdString(connectingTo->Host)).arg(connectingTo->Port));
+    m_BackendStatus->setText(tr("%1:%2, connecting").arg(QString::fromStdString(connectingTo->Host), QString::number(connectingTo->Port)));
   else
     m_BackendStatus->setText(m_ConnectError.isEmpty() ? tr("not connected") : tr("not connected: %1").arg(m_ConnectError));
 

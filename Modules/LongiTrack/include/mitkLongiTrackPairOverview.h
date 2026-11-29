@@ -59,15 +59,6 @@ namespace mitk::LongiTrack
     std::optional<LesionEntry> Baseline;
     std::optional<LesionEntry> Followup;
 
-    /** A point of the pair is stale. */
-    bool PointStale = false;
-
-    /** A mask of the pair is stale. */
-    bool MaskStale = false;
-
-    /** A mask of the pair differs from what its transfer wrote. */
-    bool EditedByHand = false;
-
     /** Segment would compute a mask of the lesion in this pair. */
     bool NeedsSegmentation = false;
 

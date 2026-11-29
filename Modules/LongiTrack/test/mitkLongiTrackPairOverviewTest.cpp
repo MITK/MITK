@@ -78,7 +78,6 @@ class mitkLongiTrackPairOverviewTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkLongiTrackPairOverviewTestSuite);
   MITK_TEST(RowsListActiveLesionsFirst);
-  MITK_TEST(RowsCarryTheFlags);
   MITK_TEST(ActionsFollowTheStateTable);
   MITK_TEST(UnlockAndCorrectOfferBothTimepoints);
   MITK_TEST(PhaseFollowsTheWorkLeft);
@@ -201,19 +200,6 @@ public:
     const auto pair0 = mitk::LongiTrack::GetLesionRows(*m_Case, 0);
     CPPUNIT_ASSERT_EQUAL(std::size_t(3), pair0.size());
     CPPUNIT_ASSERT_MESSAGE("a lesion starting on the follow-up has no work in the pair", pair0.back().Inactive);
-  }
-
-  void RowsCarryTheFlags()
-  {
-    const auto lesion = this->Accepted(0, 1);
-    this->Segment(m_Case->GetSegmentationRequests(0).front());
-    m_Case->Unlock(lesion, 0);
-
-    auto row = mitk::LongiTrack::GetLesionRows(*m_Case, 0).front();
-    CPPUNIT_ASSERT(row.PointStale);
-    CPPUNIT_ASSERT(row.MaskStale);
-    CPPUNIT_ASSERT(!row.EditedByHand);
-    CPPUNIT_ASSERT(!row.Inactive);
   }
 
   void ActionsFollowTheStateTable()
@@ -654,7 +640,7 @@ public:
     this->AcceptMasks(lesion, 1);
 
     const auto later = this->RowOf(lesion, 1);
-    CPPUNIT_ASSERT_MESSAGE("TP2's stale mask shows in the later pair's row", later.MaskStale);
+    CPPUNIT_ASSERT_MESSAGE("TP2's mask is stale", m_Case->GetEntry(lesion, 1)->MaskStale);
     CPPUNIT_ASSERT(mitk::LongiTrack::IsComplete(later));
     CPPUNIT_ASSERT_MESSAGE("nothing is left to do in TP2 -> TP3", !mitk::LongiTrack::HasOpenWork(later));
     CPPUNIT_ASSERT_EQUAL(std::size_t(0), mitk::LongiTrack::GetOpenWorkCount(*m_Case, 1));
@@ -793,6 +779,7 @@ public:
     const auto lesion = this->Accepted(0, 1);
     this->Segment(m_Case->GetSegmentationRequests(0).front());
     m_Case->Unlock(lesion, 0);
+    CPPUNIT_ASSERT_MESSAGE("an unlocked start keeps its row active", !this->RowOf(lesion, 0).Inactive);
 
     const auto progress = mitk::LongiTrack::GetPairProgress(*m_Case, 0);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("pair 0 has no previous pair to wait in", std::size_t(0), progress.Pending);

@@ -163,18 +163,6 @@ std::vector<mitk::LongiTrack::LesionRow> mitk::LongiTrack::GetLesionRows(const C
     if (!row.Baseline.has_value() && !row.Followup.has_value())
       continue;
 
-    for (const auto& entry : { row.Baseline, row.Followup })
-    {
-      if (!entry.has_value())
-        continue;
-
-      row.PointStale = row.PointStale || entry->PointStale;
-      row.MaskStale = row.MaskStale || (entry->MaskStale && entry->Basis.has_value());
-    }
-
-    for (const auto timepoint : { pair, pair + 1 })
-      row.EditedByHand = row.EditedByHand || aCase.IsEditedByHand(lesion, timepoint);
-
     row.NeedsSegmentation = std::any_of(requests.begin(), requests.end(),
       [&](const SegmentationRequest& request) { return request.Lesion == lesion; });
     row.FollowupUnderReview = aCase.IsUnderReview(lesion, pair + 1);
@@ -541,8 +529,6 @@ bool mitk::LongiTrack::ShowsVolumes(const LesionRow& row)
 
 bool mitk::LongiTrack::HasOpenWork(const LesionRow& row)
 {
-  // Not the row's stale flags: they include the baseline, whose point and
-  // mask the previous pair owns.
   return !row.Inactive && NextStep::None != GetNextStep(row);
 }
 

@@ -306,8 +306,8 @@ lesion on later timepoints. Nothing is recomputed by itself.
   lesion goes on, its mask is computed with the follow-up again.
 
 An unlocked point shows as a plain circle again, and Next names the step that
-brings the lesion back: Accept start or Verify point, then Propagate or
-Segment. A stale mask is drawn faded, at a third of a label's usual opacity;
+brings the lesion back: Accept start, Verify point or Accept point, then
+Propagate or Segment. A stale mask is drawn faded, at a third of a label's usual opacity;
 the next Segment or Re-segment brings its opacity back.
 
 When a start moves after its follow-up was decided (Accepted, Absent or Not

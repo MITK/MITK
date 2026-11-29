@@ -432,7 +432,11 @@ namespace mitk::LongiTrack
      */
     void Unskip(const LesionUID& lesion, std::size_t timepoint);
 
-    /** \brief Makes a confirmed point editable and marks what was derived from it as stale. */
+    /** \brief Makes a confirmed point editable and marks what was derived from it as stale.
+     *
+     * An Accepted point becomes Proposed, or NoProposal if the backend never
+     * proposed one; a Prompted point stays Prompted and is unlocked.
+     */
     void Unlock(const LesionUID& lesion, std::size_t timepoint);
 
     /** \brief The lesions Segment sends for the pair: Accepted on the follow-up without a mask or with a stale one,

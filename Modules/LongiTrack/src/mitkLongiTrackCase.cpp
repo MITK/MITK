@@ -1219,14 +1219,9 @@ void mitk::LongiTrack::Case::MovePoint(const LesionUID& lesion, std::size_t time
   if (!movable)
     mitkThrowException(InvalidActionException) << "Only a Proposed, a NoProposal, an unlocked Prompted point or a decision under review can be moved.";
 
+  // The decision reopens and waits for Accept, as after Unlock or Un-skip.
   if (underReview)
-  {
-    // The decision reopens and waits for Accept, as after Unlock or Un-skip.
-    if (entry.EndsChain())
-      entry.State = entry.Proposal.has_value() ? PointState::Proposed : PointState::NoProposal;
-    else
-      entry.State = PointState::Proposed;
-  }
+    entry.State = entry.Proposal.has_value() ? PointState::Proposed : PointState::NoProposal;
 
   // The point the user set is newer than any earlier point that changed.
   entry.PointStale = false;
@@ -1345,8 +1340,9 @@ void mitk::LongiTrack::Case::Unlock(const LesionUID& lesion, std::size_t timepoi
   if (!entry.IsConfirmed())
     mitkThrowException(InvalidActionException) << "Only a confirmed point can be unlocked.";
 
+  // Without a proposal the point is the user's own, which a propagation must not replace.
   if (PointState::Accepted == entry.State)
-    entry.State = PointState::Proposed;
+    entry.State = entry.Proposal.has_value() ? PointState::Proposed : PointState::NoProposal;
   else
     entry.Unlocked = true;
 

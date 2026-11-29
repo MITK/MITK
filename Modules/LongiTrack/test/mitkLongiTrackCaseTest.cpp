@@ -161,6 +161,7 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   MITK_TEST(AForeignLabelBlocksTheLesionsValue);
   MITK_TEST(OpenNeedsTwoTimepoints);
   MITK_TEST(OpenRejectsARecordWithoutItsPoint);
+  MITK_TEST(ReopeningAPointTheUserSetKeepsNoProposal);
   CPPUNIT_TEST_SUITE_END();
 
   std::string m_TempPath;
@@ -1373,6 +1374,29 @@ public:
     m_Case->GetSegmentation(1)->GetLabel(1)->RemoveProperty("org.mitk.longitrack.point");
 
     CPPUNIT_ASSERT_THROW(Case::Open(m_Storage, m_Case->GetTaskListNode()), mitk::LongiTrack::InvalidCaseException);
+  }
+
+  void ReopeningAPointTheUserSetKeepsNoProposal()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(1, 1, 1));
+    m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
+    m_Case->MovePoint(lesion, 1, MakePoint(7, 7, 17));
+    m_Case->Accept(lesion, 1);
+
+    m_Case->Unlock(lesion, 1);
+    CPPUNIT_ASSERT_MESSAGE("unlocking keeps that the backend never proposed a point", PointState::NoProposal == this->StateOf(lesion, 1));
+
+    // A point the user set is never replaced by a propagation, even after the start moved.
+    m_Case->Unlock(lesion, 0);
+    m_Case->MovePoint(lesion, 0, MakePoint(1, 2, 1));
+    m_Case->Accept(lesion, 0);
+    CPPUNIT_ASSERT(!Contains(m_Case->GetPropagationInputs(0), lesion));
+    CPPUNIT_ASSERT(MakePoint(7, 7, 17) == m_Case->GetEntry(lesion, 1)->Point.value());
+
+    m_Case->Accept(lesion, 1);
+    this->MoveTheStart(lesion);
+    m_Case->MovePoint(lesion, 1, MakePoint(8, 7, 17));
+    CPPUNIT_ASSERT_MESSAGE("moving it under review keeps it, too", PointState::NoProposal == this->StateOf(lesion, 1));
   }
 };
 

@@ -1366,8 +1366,11 @@ void mitk::LongiTrack::Case::MarkLaterEntriesAsAfterUnlock(const LesionUID& lesi
   if (timepoint > 0 && this->GetStart(lesion) == timepoint - 1)
   {
     auto previous = this->GetExistingEntry(lesion, timepoint - 1);
-    previous.MaskStale = previous.Basis.has_value();
-    this->SetEntry(lesion, timepoint - 1, previous);
+    if (previous.MaskStale != previous.Basis.has_value())
+    {
+      previous.MaskStale = previous.Basis.has_value();
+      this->SetEntry(lesion, timepoint - 1, previous);
+    }
   }
 
   this->MarkLaterEntriesStale(lesion, timepoint);

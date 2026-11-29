@@ -148,6 +148,7 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
   MITK_TEST(AProposalIntoASegmentationReplacedDuringTheCallIsRefused);
   MITK_TEST(AProposalWhoseLaterSegmentationWasReplacedIsRefused);
   MITK_TEST(AMaskIntoASegmentationReplacedDuringTheCallIsRefused);
+  MITK_TEST(UnlockLeavesAnUnchangedStartOutOfItsUndoStep);
   MITK_TEST(DataOfAnotherKindInvalidatesTheCase);
   MITK_TEST(AReplacedImageInvalidatesTheCase);
   MITK_TEST(ABrokenRecordInvalidatesTheCase);
@@ -559,6 +560,23 @@ public:
     m_Case->SetBusy(false);
 
     CPPUNIT_ASSERT_THROW(this->Segment(request), mitk::LongiTrack::SegmentationReplacedException);
+  }
+
+  void UnlockLeavesAnUnchangedStartOutOfItsUndoStep()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    m_Case->ApplyPropagation(0, { { lesion, MakePoint(3, 3, 13) } });
+    m_Case->Accept(lesion, 1);
+    m_Case->Unlock(lesion, 1);
+    this->ProcessEvents();
+
+    // Without a mask, the start has nothing to turn stale, so undoing the unlock leaves its labels alone.
+    int events = 0;
+    const mitk::ITKEventObserverGuard guard(m_Case->GetSegmentation(0), itk::AnyEvent(), [&events](const itk::EventObject&) { ++events; });
+    mitk::UndoController::GetCurrentUndoModel()->Undo();
+
+    CPPUNIT_ASSERT_EQUAL(0, events);
+    CPPUNIT_ASSERT(mitk::LongiTrack::PointState::Accepted == m_Case->GetEntry(lesion, 1)->State);
   }
 
   void DataOfAnotherKindInvalidatesTheCase()

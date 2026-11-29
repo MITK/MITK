@@ -148,6 +148,7 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
   MITK_TEST(AProposalIntoASegmentationReplacedDuringTheCallIsRefused);
   MITK_TEST(AProposalWhoseLaterSegmentationWasReplacedIsRefused);
   MITK_TEST(AMaskIntoASegmentationReplacedDuringTheCallIsRefused);
+  MITK_TEST(TakingOverASegmentationAfterTheCallIsAChange);
   MITK_TEST(UnlockLeavesAnUnchangedStartOutOfItsUndoStep);
   MITK_TEST(DataOfAnotherKindInvalidatesTheCase);
   MITK_TEST(AReplacedImageInvalidatesTheCase);
@@ -560,6 +561,25 @@ public:
     m_Case->SetBusy(false);
 
     CPPUNIT_ASSERT_THROW(this->Segment(request), mitk::LongiTrack::SegmentationReplacedException);
+  }
+
+  void TakingOverASegmentationAfterTheCallIsAChange()
+  {
+    const auto lesion = m_Case->Prompt(0, MakePoint(3, 3, 3));
+    this->ProcessEvents();
+
+    m_Case->SetBusy(true);
+    auto replacement = m_Case->GetSegmentation(0)->Clone();
+    m_Case->GetSegmentationNode(0)->SetData(replacement);
+    this->ProcessEvents();
+
+    m_Changes = 0;
+    m_Case->SetBusy(false);
+    this->ProcessEvents();
+
+    CPPUNIT_ASSERT(replacement.GetPointer() == m_Case->GetSegmentation(0));
+    CPPUNIT_ASSERT(m_Case->GetEntry(lesion, 0)->Unlocked);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("the views learn of the segmentation taken over", 1, m_Changes);
   }
 
   void UnlockLeavesAnUnchangedStartOutOfItsUndoStep()

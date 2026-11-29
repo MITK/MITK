@@ -1915,9 +1915,9 @@ void mitk::LongiTrack::Case::Reconcile()
     {
       this->ValidateRecords();
     }
-    catch (const InvalidCaseException& e)
+    catch (const std::exception& e)
     {
-      this->Invalidate(QString::fromStdString(e.GetDescription()));
+      this->Invalidate(QString::fromStdString(ToMessage(e)));
       return;
     }
 
@@ -2046,6 +2046,10 @@ void mitk::LongiTrack::Case::AdoptSegmentation(std::size_t timepoint)
 
   m_ScanCache.erase(m_Segmentations[timepoint]);
   m_Segmentations[timepoint] = segmentation;
+
+  // The views last read the old segmentation, and nothing observes the new
+  // one yet, so the writes onto it report nothing.
+  m_ChangePending = true;
 }
 
 void mitk::LongiTrack::Case::TreatAsUnlocked(const LesionUID& lesion, std::size_t timepoint)

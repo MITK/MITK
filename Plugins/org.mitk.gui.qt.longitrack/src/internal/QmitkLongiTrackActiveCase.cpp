@@ -430,9 +430,9 @@ void QmitkLongiTrackActiveCase::RebindExploration()
     for (const auto& column : columns)
       mitk::LongiTrack::ReinitColumn(m_ExplorationDisplay, column);
   }
-  catch (const mitk::Exception& e)
+  catch (const std::exception& e)
   {
-    MITK_ERROR << "The exploration display could not show the case: " << e.GetDescription();
+    MITK_ERROR << "The exploration display could not show the case: " << e.what();
     return;
   }
 
@@ -478,9 +478,9 @@ void QmitkLongiTrackActiveCase::Rebind()
     for (const auto& column : columns)
       mitk::LongiTrack::ReinitColumn(m_Display, column);
   }
-  catch (const mitk::Exception& e)
+  catch (const std::exception& e)
   {
-    MITK_ERROR << "The tracking display could not show the pair: " << e.GetDescription();
+    MITK_ERROR << "The tracking display could not show the pair: " << e.what();
     return;
   }
 
@@ -593,9 +593,9 @@ void QmitkLongiTrackActiveCase::RefreshNotices()
         exploration = noticesOf(this->GetExplorationColumns(), true, std::nullopt);
     }
   }
-  catch (const mitk::Exception& e)
+  catch (const std::exception& e)
   {
-    MITK_ERROR << "The LongiTrack displays could not say why they do not show the focused lesion: " << e.GetDescription();
+    MITK_ERROR << "The LongiTrack displays could not say why they do not show the focused lesion: " << e.what();
     tracking.clear();
     exploration.clear();
   }

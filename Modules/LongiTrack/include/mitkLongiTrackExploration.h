@@ -99,6 +99,9 @@ namespace mitk::LongiTrack
   /** \brief The rows of all lesions, ordered by number. */
   MITKLONGITRACK_EXPORT std::vector<ExplorationRow> GetExplorationRows(const Case& aCase, const VolumeLookup& volume);
 
+  /** \brief The change from \c from to \c to in percent; none if \c from is 0. */
+  MITKLONGITRACK_EXPORT std::optional<double> GetPercentChange(double from, double to);
+
   /** \brief The number of open cells per timepoint. */
   MITKLONGITRACK_EXPORT std::vector<unsigned int> GetOpenCounts(const std::vector<ExplorationRow>& rows, std::size_t numberOfTimepoints);
 

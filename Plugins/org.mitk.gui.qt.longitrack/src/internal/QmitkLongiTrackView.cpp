@@ -38,6 +38,7 @@ found in the LICENSE file.
 #include <mitkCoreServices.h>
 #include <mitkINodeSelectionService.h>
 #include <mitkLevelWindow.h>
+#include <mitkLongiTrackExploration.h>
 #include <mitkNodePredicateFunction.h>
 #include <mitkPropertyNameHelper.h>
 #include <mitkToolManagerProvider.h>
@@ -305,8 +306,11 @@ namespace
     text += " -> " + sideText(followup, row.Followup, pair + 1, QObject::tr("follow-up"));
     if (Kind::Value == followup.State)
       text += " ml";
-    if (Kind::Value == baseline.State && Kind::Value == followup.State && baseline.Milliliters > 0.0)
-      text += QString::asprintf(" (%+.1f%%)", 100.0 * (followup.Milliliters - baseline.Milliliters) / baseline.Milliliters);
+    if (Kind::Value == baseline.State && Kind::Value == followup.State)
+    {
+      if (const auto change = mitk::LongiTrack::GetPercentChange(baseline.Milliliters, followup.Milliliters); change.has_value())
+        text += QString::asprintf(" (%+.1f%%)", *change);
+    }
 
     auto* item = new QTableWidgetItem(text);
 
@@ -349,7 +353,7 @@ namespace
   /** Gives a node that just became a timepoint the window of the preferences, if they name one. */
   void ApplyNewTimepointWindow(mitk::DataNode* node)
   {
-    const auto setting = QmitkLongiTrackPreferences::GetNewTimepointWindow();
+    const auto setting = QmitkLongiTrackPreferences::GetWindow(QmitkLongiTrackPreferences::GetInitialWindow());
     if (!setting.has_value())
       return;
 
@@ -1876,10 +1880,10 @@ QString QmitkLongiTrackView::GetVolumeLine(const mitk::LongiTrack::LesionUID& le
   if (aCase->GetStart(lesion) < timepoint)
   {
     const auto previous = volumes->Get(lesion, timepoint - 1);
-    if (Kind::Value == previous.State && previous.Milliliters > 0.0)
+    if (Kind::Value == previous.State)
     {
-      line += tr(" (%1% since TP%2)").arg(QString::asprintf("%+.1f", 100.0 * (cell.Milliliters - previous.Milliliters) / previous.Milliliters))
-        .arg(timepoint);
+      if (const auto change = mitk::LongiTrack::GetPercentChange(previous.Milliliters, cell.Milliliters); change.has_value())
+        line += tr(" (%1% since TP%2)").arg(QString::asprintf("%+.1f", *change), QString::number(timepoint));
     }
   }
 

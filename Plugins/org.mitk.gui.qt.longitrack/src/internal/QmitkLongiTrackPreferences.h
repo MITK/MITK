@@ -283,10 +283,10 @@ namespace QmitkLongiTrackPreferences
     return arrangement;
   }
 
-  /** \brief The window for a new timepoint, or none to keep the image's own. */
-  inline std::optional<WindowSetting> GetNewTimepointWindow()
+  /** \brief The window the choice sets for a new timepoint, or none to keep the image's own. */
+  inline std::optional<WindowSetting> GetWindow(InitialWindow window)
   {
-    switch (GetInitialWindow())
+    switch (window)
     {
       case InitialWindow::AsLoaded:
         return std::nullopt;

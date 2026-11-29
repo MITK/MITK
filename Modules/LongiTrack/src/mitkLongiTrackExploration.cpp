@@ -101,14 +101,14 @@ namespace
         return Plain(Kind::Computing);
     }
   }
+}
 
-  std::optional<double> PercentChange(double from, double to)
-  {
-    if (0.0 == from)
-      return std::nullopt;
+std::optional<double> mitk::LongiTrack::GetPercentChange(double from, double to)
+{
+  if (0.0 == from)
+    return std::nullopt;
 
-    return (to / from - 1.0) * 100.0;
-  }
+  return (to / from - 1.0) * 100.0;
 }
 
 bool mitk::LongiTrack::ExplorationCell::IsFinal() const
@@ -141,12 +141,12 @@ std::vector<mitk::LongiTrack::ExplorationRow> mitk::LongiTrack::GetExplorationRo
       if (cell.HasValue())
       {
         if (Kind::Volume == cell.State && previous.has_value())
-          cell.PercentFromPrevious = PercentChange(*previous, cell.Milliliters);
+          cell.PercentFromPrevious = GetPercentChange(*previous, cell.Milliliters);
 
         if (!first.has_value())
           first = cell.Milliliters;
         else
-          row.PercentSinceFirst = PercentChange(*first, cell.Milliliters);
+          row.PercentSinceFirst = GetPercentChange(*first, cell.Milliliters);
 
         previous = cell.Milliliters;
       }
@@ -190,7 +190,8 @@ std::vector<mitk::LongiTrack::ChartSeries> mitk::LongiTrack::GetChartSeries(cons
     const auto first = firstCell->Milliliters;
     const auto toAxis = [axis, first](double milliliters)
       {
-        return ChartAxis::PercentSinceFirst == axis ? (milliliters / first - 1.0) * 100.0 : milliliters;
+        // The series are skipped above when the first value is 0.
+        return ChartAxis::PercentSinceFirst == axis ? *GetPercentChange(first, milliliters) : milliliters;
       };
 
     ChartSeries series;

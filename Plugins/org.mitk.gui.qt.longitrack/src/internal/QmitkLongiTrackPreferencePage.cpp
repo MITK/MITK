@@ -311,14 +311,12 @@ void QmitkLongiTrackPreferencePage::OnInitialWindowSelected()
   const auto window = static_cast<InitialWindow>(m_InitialWindow->currentData().toInt());
 
   // The fields show the window a choice sets; only Custom lets them be edited.
-  const auto setting = InitialWindow::Custom == window
-    ? QmitkLongiTrackPreferences::WindowSetting{
-        QmitkLongiTrackPreferences::Get()->GetDouble(QmitkLongiTrackPreferences::InitialWindowWidthKey, QmitkLongiTrackPreferences::SoftTissueLesionWidth),
-        QmitkLongiTrackPreferences::Get()->GetDouble(QmitkLongiTrackPreferences::InitialWindowLevelKey, QmitkLongiTrackPreferences::SoftTissueLesionLevel) }
-    : QmitkLongiTrackPreferences::WindowSetting{ QmitkLongiTrackPreferences::SoftTissueLesionWidth, QmitkLongiTrackPreferences::SoftTissueLesionLevel };
+  if (const auto setting = QmitkLongiTrackPreferences::GetWindow(window); setting.has_value())
+  {
+    m_WindowWidth->setValue(setting->Width);
+    m_WindowLevel->setValue(setting->Level);
+  }
 
-  m_WindowWidth->setValue(setting.Width);
-  m_WindowLevel->setValue(setting.Level);
   m_WindowWidth->setEnabled(InitialWindow::Custom == window);
   m_WindowLevel->setEnabled(InitialWindow::Custom == window);
   m_WindowForm->setRowVisible(m_WindowWidth, InitialWindow::AsLoaded != window);

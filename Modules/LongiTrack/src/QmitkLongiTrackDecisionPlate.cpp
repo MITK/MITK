@@ -264,7 +264,8 @@ void QmitkLongiTrackDecisionPlate::UpdatePlacement()
   const auto fits = [&area](const QSize& size) { return size.width() <= area.width() && size.height() <= area.height(); };
   const auto* renderer = mitk::BaseRenderer::GetInstance(m_VtkRenderWindow);
 
-  if (!m_Options.empty())
+  // The insets can leave no area in a small window, and the placement clamps to it.
+  if (!m_Options.empty() && !area.isEmpty())
   {
     if (!m_Point.has_value())
     {

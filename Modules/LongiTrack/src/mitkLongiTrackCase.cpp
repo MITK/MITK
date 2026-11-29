@@ -23,6 +23,7 @@ found in the LICENSE file.
 #include <mitkLog.h>
 #include <mitkNodePredicateDataProperty.h>
 #include <mitkNodePredicateDataType.h>
+#include <mitkNodePredicateGeometry.h>
 #include <mitkOperationEvent.h>
 #include <mitkProperties.h>
 #include <mitkPropertyNameHelper.h>
@@ -175,6 +176,9 @@ std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::Open(DataStorage
   std::unique_ptr<Case> result(new Case(storage, taskListNode));
   const auto numberOfTasks = result->GetTaskList()->GetNumberOfTasks();
 
+  if (numberOfTasks < 2)
+    mitkThrowException(InvalidCaseException) << "A case needs at least two timepoints.";
+
   auto isCaseSegmentation = NodePredicateDataProperty::New(CaseUIDKey.c_str(), StringProperty::New(result->GetUID()));
   std::map<int, DataNode::Pointer> segmentationsByTask;
 
@@ -208,6 +212,11 @@ std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::Open(DataStorage
     const auto parents = storage->GetSources(iter->second, nullptr, true);
     if (1 != parents->Size() || !IsValidTimepointImage(parents->front()))
       mitkThrowException(InvalidCaseException) << "The segmentation for task " << task << " is not the child of a 3D image with one time step.";
+
+    // Masks are transferred onto the image's grid; a segmentation off it would fail only then, or show them shifted.
+    if (!mitk::Equal(*parents->front()->GetData()->GetGeometry(), *iter->second->GetData()->GetGeometry(),
+          NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION, true))
+      mitkThrowException(InvalidCaseException) << "The segmentation for task " << task << " does not lie on its image's voxel grid.";
 
     result->m_ImageNodes.push_back(parents->front());
     result->m_SegmentationNodes.push_back(iter->second);

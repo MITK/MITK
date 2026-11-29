@@ -17,7 +17,9 @@ found in the LICENSE file.
 #include <mitkImagePixelReadAccessor.h>
 #include <mitkImageWriteAccessor.h>
 #include <mitkPropertyNameHelper.h>
+#include <mitkSegmentationTaskList.h>
 #include <mitkStandaloneDataStorage.h>
+#include <mitkStringProperty.h>
 #include <mitkTemporoSpatialStringProperty.h>
 
 #include <mitkTestFixture.h>
@@ -157,6 +159,8 @@ class mitkLongiTrackCaseTestSuite : public mitk::TestFixture
   MITK_TEST(PointWorkKeepsTheMaskScans);
   MITK_TEST(PromptSkipsValuesInUse);
   MITK_TEST(AForeignLabelBlocksTheLesionsValue);
+  MITK_TEST(OpenNeedsTwoTimepoints);
+  MITK_TEST(OpenRejectsARecordWithoutItsPoint);
   CPPUNIT_TEST_SUITE_END();
 
   std::string m_TempPath;
@@ -1350,6 +1354,25 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(std::string("drawn by hand"), m_Case->GetSegmentation(1)->GetLabel(1)->GetName());
     CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 1).has_value());
+  }
+
+  void OpenNeedsTwoTimepoints()
+  {
+    auto taskList = mitk::SegmentationTaskList::New();
+    taskList->SetProperty("org.mitk.longitrack.caseUID", mitk::StringProperty::New("1.2.3"));
+    auto node = mitk::DataNode::New();
+    node->SetData(taskList);
+    m_Storage->Add(node);
+
+    CPPUNIT_ASSERT_THROW(Case::Open(m_Storage, node), mitk::LongiTrack::InvalidCaseException);
+  }
+
+  void OpenRejectsARecordWithoutItsPoint()
+  {
+    this->PromptAndAccept(0);
+    m_Case->GetSegmentation(1)->GetLabel(1)->RemoveProperty("org.mitk.longitrack.point");
+
+    CPPUNIT_ASSERT_THROW(Case::Open(m_Storage, m_Case->GetTaskListNode()), mitk::LongiTrack::InvalidCaseException);
   }
 };
 

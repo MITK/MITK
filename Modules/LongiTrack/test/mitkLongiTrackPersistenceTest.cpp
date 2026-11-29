@@ -158,6 +158,7 @@ class mitkLongiTrackPersistenceTestSuite : public mitk::TestFixture
   MITK_TEST(OnlyANewOrEmptyFolderIsAccepted);
   MITK_TEST(WorkingDirectoryHoldsTheCase);
   MITK_TEST(OpeningTheCaseFileReproducesTheCase);
+  MITK_TEST(AResultOffItsImageGridIsRejected);
   MITK_TEST(LesionNumbersContinueAfterTheHighest);
   MITK_TEST(ProjectReproducesTheCase);
   MITK_TEST(AppendAndReorderReachTheCaseFile);
@@ -319,6 +320,22 @@ public:
       const auto parents = storage->GetSources(reopened->GetSegmentationNode(timepoint), nullptr, true);
       CPPUNIT_ASSERT(1 == parents->Size() && reopened->GetImageNode(timepoint) == parents->front());
     }
+  }
+
+  void AResultOffItsImageGridIsRejected()
+  {
+    this->Populate();
+    m_Case->SetWorkingDirectory(this->CaseFolder());
+
+    // As a damaged or hand-edited case holds it: a result on another voxel grid than its image's.
+    auto scratch = mitk::StandaloneDataStorage::New();
+    auto shifted = mitk::MultiLabelSegmentation::New();
+    shifted->Initialize(static_cast<mitk::Image*>(AddImage(scratch, "shifted", 15.0)->GetData()));
+    mitk::IOUtil::Save(shifted, (this->CaseFolder() / "results" / "2.nrrd").string());
+
+    mitk::StandaloneDataStorage::Pointer storage;
+    CPPUNIT_ASSERT_THROW(this->Reopen(storage), mitk::LongiTrack::InvalidCaseException);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("nothing of the case stays behind", 0u, storage->GetAll()->Size());
   }
 
   void LesionNumbersContinueAfterTheHighest()

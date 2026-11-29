@@ -165,6 +165,10 @@ mitk::LongiTrack::LesionEntry mitk::LongiTrack::ReadLesionEntry(const Label* lab
 
   entry.AcceptedMask = GetSnapshot(label, AcceptedVoxelsKey, AcceptedHashKey);
 
+  if (!entry.Point.has_value() &&
+      (PointState::Prompted == entry.State || PointState::Proposed == entry.State || PointState::Accepted == entry.State))
+    mitkThrowException(Exception) << "The label's record has no point for the state " << ToString(entry.State) << ".";
+
   return entry;
 }
 

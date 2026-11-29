@@ -208,8 +208,8 @@ namespace mitk::LongiTrack
      * result file that does not exist yet gives an empty segmentation.
      *
      * \throw mitk::LongiTrack::InvalidCaseException without a storage, if the
-     *        file is no case file, or the storage holds a case opened from it
-     *        already.
+     *        file is no case file, a result does not lie on its image's voxel
+     *        grid, or the storage holds a case opened from it already.
      * \throw mitk::Exception if a scene or result file of the case cannot be read.
      */
     static std::unique_ptr<Case> OpenFile(DataStorage* storage, const fs::path& caseFile);

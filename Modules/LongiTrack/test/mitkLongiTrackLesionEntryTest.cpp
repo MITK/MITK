@@ -33,6 +33,14 @@ namespace
     point[2] = z;
     return point;
   }
+
+  /** A complete record without a point, which only NoProposal, Absent and NotAssessable entries may lack. */
+  mitk::LongiTrack::LesionEntry EntryWithoutPoint()
+  {
+    mitk::LongiTrack::LesionEntry entry;
+    entry.State = mitk::LongiTrack::PointState::NoProposal;
+    return entry;
+  }
 }
 
 /** A lesion's record lives on its label and survives saving the segmentation as NRRD. */
@@ -46,6 +54,7 @@ class mitkLongiTrackLesionEntryTestSuite : public mitk::TestFixture
   MITK_TEST(BasisFromItsOwnTimepointHasNoFollowupPoint);
   MITK_TEST(StateNamesRoundTrip);
   MITK_TEST(TheBackendDefaultIsAnEmptyRequestedLocation);
+  MITK_TEST(AConfirmedOrProposedRecordNeedsAPoint);
   CPPUNIT_TEST_SUITE_END();
 
   std::string m_TempPath;
@@ -118,7 +127,7 @@ public:
   void EmptyOptionalsRemoveTheirProperties()
   {
     auto label = mitk::Label::New(1, "Lesion 1");
-    mitk::LongiTrack::LesionEntry entry;
+    auto entry = EntryWithoutPoint();
     entry.Point = MakePoint(1, 2, 3);
     entry.Proposal = MakePoint(1, 2, 3);
     entry.Basis = mitk::LongiTrack::MaskBasis{ MakePoint(0, 0, 0), MakePoint(1, 1, 1), { 1u, "0" } };
@@ -142,19 +151,19 @@ public:
   void IncompleteBasisIsRejected()
   {
     auto label = mitk::Label::New(1, "Lesion 1");
-    mitk::LongiTrack::WriteLesionEntry({}, label);
+    mitk::LongiTrack::WriteLesionEntry(EntryWithoutPoint(), label);
     label->SetProperty("org.mitk.longitrack.maskBasis.hash", mitk::StringProperty::New("0"));
 
     CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadLesionEntry(label), mitk::LongiTrack::Exception);
     CPPUNIT_ASSERT(!mitk::LongiTrack::HasLesionEntry(mitk::Label::New(2, "plain")));
 
     auto onlyFollowup = mitk::Label::New(3, "Lesion 3");
-    mitk::LongiTrack::WriteLesionEntry({}, onlyFollowup);
+    mitk::LongiTrack::WriteLesionEntry(EntryWithoutPoint(), onlyFollowup);
     onlyFollowup->SetProperty("org.mitk.longitrack.maskBasis.followupPoint", mitk::Point3dProperty::New(MakePoint(1, 1, 1)));
     CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadLesionEntry(onlyFollowup), mitk::LongiTrack::Exception);
 
     auto halfAccepted = mitk::Label::New(4, "Lesion 4");
-    mitk::LongiTrack::WriteLesionEntry({}, halfAccepted);
+    mitk::LongiTrack::WriteLesionEntry(EntryWithoutPoint(), halfAccepted);
     halfAccepted->SetProperty("org.mitk.longitrack.acceptedMask.voxels", mitk::UIntProperty::New(1u));
     CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadLesionEntry(halfAccepted), mitk::LongiTrack::Exception);
   }
@@ -164,7 +173,7 @@ public:
     for (const std::string flag : { "proposalOutOfBounds", "pointStale", "maskStale", "unlocked" })
     {
       auto label = mitk::Label::New(1, "Lesion 1");
-      mitk::LongiTrack::WriteLesionEntry({}, label);
+      mitk::LongiTrack::WriteLesionEntry(EntryWithoutPoint(), label);
       label->RemoveProperty("org.mitk.longitrack." + flag);
 
       CPPUNIT_ASSERT_THROW_MESSAGE(flag, mitk::LongiTrack::ReadLesionEntry(label), mitk::LongiTrack::Exception);
@@ -209,6 +218,30 @@ public:
     CPPUNIT_ASSERT(read.Basis.has_value());
     CPPUNIT_ASSERT(MakePoint(1, 2, 3) == read.Basis->BaselinePoint);
     CPPUNIT_ASSERT_MESSAGE("rewriting drops the follow-up point of the earlier basis", !read.Basis->FollowupPoint.has_value());
+  }
+
+  void AConfirmedOrProposedRecordNeedsAPoint()
+  {
+    using mitk::LongiTrack::PointState;
+    for (const auto state : { PointState::Prompted, PointState::Proposed, PointState::Accepted })
+    {
+      auto label = mitk::Label::New(1, "Lesion 1");
+      mitk::LongiTrack::LesionEntry entry;
+      entry.State = state;
+      mitk::LongiTrack::WriteLesionEntry(entry, label);
+
+      CPPUNIT_ASSERT_THROW_MESSAGE(mitk::LongiTrack::ToString(state), mitk::LongiTrack::ReadLesionEntry(label), mitk::LongiTrack::Exception);
+    }
+
+    for (const auto state : { PointState::NoProposal, PointState::Absent, PointState::NotAssessable })
+    {
+      auto label = mitk::Label::New(1, "Lesion 1");
+      mitk::LongiTrack::LesionEntry entry;
+      entry.State = state;
+      mitk::LongiTrack::WriteLesionEntry(entry, label);
+
+      CPPUNIT_ASSERT_NO_THROW_MESSAGE(mitk::LongiTrack::ToString(state), mitk::LongiTrack::ReadLesionEntry(label));
+    }
   }
 
   void StateNamesRoundTrip()

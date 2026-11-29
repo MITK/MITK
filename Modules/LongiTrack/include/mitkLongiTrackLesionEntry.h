@@ -39,7 +39,8 @@ namespace mitk::LongiTrack
   {
     PointState State = PointState::Prompted;
 
-    /** The current point in world coordinates; absent while there is none. */
+    /** The current point in world coordinates; absent while there is none. Prompted, Proposed and Accepted
+     *  entries always have one. */
     std::optional<Point3D> Point;
 
     /** The backend's proposal in world coordinates. */

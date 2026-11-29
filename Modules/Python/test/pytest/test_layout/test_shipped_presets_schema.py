@@ -15,15 +15,19 @@ schemas refuse what the loader refuses about `links.time` and the reserved
 group `global`. The v3 schema also refuses a group named like the reserved
 group, which the loader ignores with a warning.
 
-The documents are read as raw JSON: they are 3.0 documents, and the DSL
-targets 2.0. Nothing here imports MITK.
+The documents are the editor's own format, so the DSL reading each and
+writing it back unchanged, up to key order and the default `size` of child
+nodes, is the check that the two agree.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 
 import pytest
+
+from mitk.mxn.layout import MxNLayoutDocument
 
 
 def _load(path):
@@ -88,6 +92,38 @@ def test_every_in_tree_v3_document_validates_against_v3_schema(repo_root, v3_sch
     for name, document in _in_tree_v3_documents(repo_root, v3_schema_path):
         for error in validator.iter_errors(document):
             failures.append(f"{name}: {error.message} at {list(error.absolute_path)}")
+    assert not failures, "\n".join(failures)
+
+
+def _as_the_dsl_writes_it(document):
+    """`document` as the DSL writes it, up to key order: every child node carries its `size`
+    (1 when absent), the root none."""
+    expected = copy.deepcopy(document)
+    expected["root"].pop("size", None)
+
+    def add_sizes(node):
+        for child in node.get("children", []):
+            child.setdefault("size", 1)
+            add_sizes(child)
+
+    add_sizes(expected["root"])
+    return expected
+
+
+def test_every_in_tree_v3_document_round_trips_through_the_dsl(repo_root, v3_schema_path):
+    validator = _validator(v3_schema_path)
+
+    failures = []
+    for name, document in _in_tree_v3_documents(repo_root, v3_schema_path):
+        try:
+            written = MxNLayoutDocument.from_json(document).to_json()
+        except ValueError as error:
+            failures.append(f"{name}: refused: {error}")
+            continue
+        if written != _as_the_dsl_writes_it(document):
+            failures.append(f"{name}: written back differently:\n{json.dumps(written, indent=1)}")
+        for error in validator.iter_errors(written):
+            failures.append(f"{name}: written document: {error.message} at {list(error.absolute_path)}")
     assert not failures, "\n".join(failures)
 
 
@@ -229,8 +265,8 @@ def _v2_refused():
 
 
 @pytest.mark.parametrize("case", _v2_refused(), ids=lambda case: case[0])
-def test_v2_refuses(schema_path, case):
-    validator = _validator(schema_path)
+def test_v2_refuses(v2_schema_path, case):
+    validator = _validator(v2_schema_path)
     _, document, repaired = case
     assert validator.is_valid(repaired), "the repaired document must validate, or the refusal proves nothing"
     assert not validator.is_valid(document)

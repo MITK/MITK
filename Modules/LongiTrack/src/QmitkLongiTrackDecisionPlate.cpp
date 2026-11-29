@@ -180,7 +180,7 @@ void QmitkLongiTrackDecisionPlate::NotePointDrag()
   // The plate stays in view, so the decision is at hand once the point is
   // where it belongs; as a ghost it shows what is beneath it.
   m_PointDragging = true;
-  if (Form::Panel == m_Form && m_Point.has_value())
+  if (this->OffersOptions() && m_Point.has_value())
   {
     const auto anchor = mitk::LongiTrack::GetWindowAnchor(mitk::BaseRenderer::GetInstance(m_VtkRenderWindow), *m_Point,
       m_RenderWindow->devicePixelRatioF());

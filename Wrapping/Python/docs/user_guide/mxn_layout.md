@@ -319,6 +319,56 @@ changed = doc.select_windows.by_id("mxn__widget2").with_render_mode(
 Every window links `time` to `GLOBAL_GROUP_NAME`; `create` adds it, so
 there is no keyword for it.
 
+## Change a live hanging
+
+The DSL does no network I/O, but the documents it reads and writes are the
+bodies of the Workbench's REST endpoint
+`/api/v1/rendering/editors/mxn/layout`. To change the hanging of a running
+MxN editor, GET its layout, change the document with the DSL, and PUT it
+back whole:
+
+```python
+import json
+import urllib.request
+
+from mitk.mxn.layout import MxNLayoutDocument
+
+BASE = "http://localhost:8080/api/v1"
+HEADERS = {"Content-Type": "application/json"}  # add "Authorization": "Bearer <token>" if the server requires it
+
+def call(method, path, body=None):
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(BASE + path, data=data, headers=HEADERS, method=method)
+    with urllib.request.urlopen(request) as response:
+        return json.load(response)
+
+live = MxNLayoutDocument.from_json(call("GET", "/rendering/editors/mxn/layout"))
+
+# Let the axial windows zoom, pan and turn together; windows that share pan
+# share the orientation too, or turning one alone would send the shared pan
+# in another direction.
+changed = live.select_windows.by_view("axial").link_to("axial_view", dim="zoom")
+changed = changed.select_windows.by_view("axial").link_to("axial_view", dim="pan")
+changed = changed.select_windows.by_view("axial").link_to("axial_view", dim="orientation")
+
+# Let one window keep its own slice and cursor instead of following the
+# application's position; unlink the two together.
+changed = changed.select_windows.by_id("mxn__widget0").unlink(dim="slice")
+changed = changed.select_windows.by_id("mxn__widget0").unlink(dim="crosshair")
+
+applied = MxNLayoutDocument.from_json(call("PUT", "/rendering/editors/mxn/layout", changed.to_json()))
+```
+
+- `to_json()` raises `ValueError` before anything is sent if the document
+  breaks a rule of the format, so a refused PUT does not cost a round trip.
+  The one rule only the editor can check: window ids carry its name as
+  prefix (`mxn__` for the standard MxN editor).
+- The PUT rebuilds every window, so window ids cached before it are
+  invalid after it. It answers the layout as applied; `applied` is that
+  document, and needs no second GET.
+- While the editor is closed, both requests answer 503 `EDITOR_NOT_ACTIVE`;
+  `urllib` raises `HTTPError`, and the JSON in its body names the problem.
+
 ## See also
 
 - The runnable script `mitk.mxn.layout.examples.01_getting_started`

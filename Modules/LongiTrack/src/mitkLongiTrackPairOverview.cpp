@@ -134,6 +134,8 @@ namespace
         return "Shift+click or drag the point to its place on the baseline, then Accept to confirm it again.";
 
       case NextStep::Pending:
+        if (!row.Baseline.has_value())
+          return "Pending: the lesion was not propagated to the baseline; propagate it in the previous pair first.";
         return "Pending: verify the lesion in the previous pair first.";
 
       case NextStep::Propagate:
@@ -182,6 +184,7 @@ std::vector<mitk::LongiTrack::LesionRow> mitk::LongiTrack::GetLesionRows(const C
     row.NeedsSegmentation = std::any_of(requests.begin(), requests.end(),
       [&](const SegmentationRequest& request) { return request.Lesion == lesion; });
     row.FollowupUnderReview = aCase.IsUnderReview(lesion, pair + 1);
+    row.StartsOnFollowup = !row.Baseline.has_value() && aCase.GetStart(lesion) == pair + 1;
 
     row.Inactive = !row.Baseline.has_value() || !row.Baseline->IsConfirmed();
 
@@ -448,8 +451,9 @@ mitk::LongiTrack::NextStep mitk::LongiTrack::GetNextStep(const LesionRow& row)
   const auto& baseline = row.Baseline;
   const auto& followup = row.Followup;
 
+  // Without a baseline entry, a lesion that started earlier lost it to an outside change.
   if (!baseline.has_value())
-    return NextStep::StartsLater;
+    return row.StartsOnFollowup ? NextStep::StartsLater : NextStep::Pending;
 
   if (baseline->EndsChain())
     return NextStep::Ended;

@@ -450,6 +450,14 @@ public:
     const auto afterGap = mitk::LongiTrack::GetCellNotice(*m_Case, lesion, 2);
     CPPUNIT_ASSERT_MESSAGE("no earlier position across the gap",
       afterGap.has_value() && CellNoticeKind::NoPosition == afterGap->Kind && !afterGap->Timepoint.has_value());
+
+    // The pair table agrees: the lesion started on TP1, so in TP2 -> TP3 it waits for the gap to be filled.
+    const auto row = mitk::LongiTrack::GetLesionRows(*m_Case, 1).front();
+    CPPUNIT_ASSERT(mitk::LongiTrack::NextStep::Pending == mitk::LongiTrack::GetNextStep(row));
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::LongiTrack::GetPairProgress(*m_Case, 1).Pending);
+    const auto hint = mitk::LongiTrack::GetHint(*m_Case, lesion, 1);
+    CPPUNIT_ASSERT_MESSAGE(hint, 0 == hint.rfind("Pending", 0));
+    CPPUNIT_ASSERT_MESSAGE(hint, std::string::npos != hint.find("propagate"));
   }
 
   void ARemovedStartDeletesTheLesion()

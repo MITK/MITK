@@ -65,6 +65,9 @@ namespace mitk::LongiTrack
     /** The follow-up's decision waits to be verified again, see Case::IsUnderReview(). */
     bool FollowupUnderReview = false;
 
+    /** The lesion starts on the pair's follow-up, see Case::GetStart(); set only for a row without a baseline entry. */
+    bool StartsOnFollowup = false;
+
     /** The timepoints of the pair whose current mask of the lesion waits for review, baseline first; see
      *  GetOwnedMasks(). */
     std::vector<std::size_t> MasksToReview;
@@ -113,7 +116,8 @@ namespace mitk::LongiTrack
     /** A mask the pair computed waits for the user's decision: accept it, correct it, or segment again. */
     ReviewMask,
 
-    /** Inactive: the start waits in the previous pair. */
+    /** Inactive: the baseline's entry waits in the previous pair: not verified yet, or not propagated again after
+     *  an outside change removed it. */
     Pending,
 
     /** Inactive: the chain ended before the follow-up. */

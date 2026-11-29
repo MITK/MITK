@@ -136,8 +136,9 @@ pair with the arrows or the pair box. Each entry of the pair box names the
 timepoints with their dates, "TP1 2024-03-12 -> TP2 2024-09-01", and says
 where its pair stands:
 - "3 open": three lesions have a next step in the pair;
-- "2 pending": nothing is open, but two lesions wait for their start to be
-  verified in the previous pair;
+- "2 pending": nothing is open, but two lesions wait in the previous pair,
+  for their point there to be verified, or propagated again after an outside
+  change removed it;
 - "done": every lesion of the pair is finished, see below;
 - no state: the pair has no lesions to track yet.
 
@@ -235,8 +236,9 @@ what is possible for the lesion. The decisions carry the glyph of the state
 they lead to, on the buttons and in the menus; <i>Re-propagate</i> carries
 the plain circle of the new proposal.
 
-A lesion whose entry on the pair's baseline is not verified yet is pending:
-verify it in the previous pair first. Lesions without work in the pair are
+A lesion whose entry on the pair's baseline is not verified yet, or was
+removed outside LongiTrack, is pending: verify or propagate it in the previous
+pair first. Lesions without work in the pair are
 listed greyed at the end of the table, and Next says why.
 
 Prompting, verifying, correcting, reviewing and saving work without a backend.

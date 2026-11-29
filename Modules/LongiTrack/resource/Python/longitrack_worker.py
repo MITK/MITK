@@ -59,9 +59,10 @@ _settings = None
 _client = None
 _model_location = ''
 
-# The location of the last initialize this worker started, None before the
-# first. Each worker initializes once: that also clears what an earlier
-# worker left in the backend's scan cache, which no session end does.
+# The location of the last initialize this worker started. None before the
+# first, so that every worker initializes before its first request sequence
+# (see _with_backend): that also clears what an earlier worker left in the
+# backend's scan cache, which no session end does.
 _initialized_location = None
 _model = None
 

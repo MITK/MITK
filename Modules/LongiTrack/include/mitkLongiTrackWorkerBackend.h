@@ -41,10 +41,11 @@ namespace mitk::LongiTrack
    * A call except ReleaseScan() starts a worker and connects it when there
    * is none. Connect() does so up front, replacing a running worker, so that
    * an unreachable or incompatible backend shows before the first call. The
-   * backend's model is initialized before the first call that needs it, and
-   * again after SetModelLocation() changed the location, but never after a
-   * cancel: every initialize rebuilds the backend's engine and clears what
-   * all its clients had loaded.
+   * backend's model is initialized before the first call that needs it,
+   * again after SetModelLocation() changed the location, and once more within
+   * a call when a server restart lost the model, but never after a cancel:
+   * every initialize rebuilds the backend's engine and clears what all its
+   * clients had loaded.
    *
    * A session the backend no longer knows, after an idle expiry or a server
    * restart, is opened anew once per call, and the call's scans are uploaded

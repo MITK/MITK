@@ -456,39 +456,60 @@ are data of their own. Registering is optional in the Workbench: if
 `mcp__mitk__api_get /api/v1/endpoints?path=/api/v1/registration` lists no
 endpoints, tell the user that it is not available. Work in this order:
 
-1. Choose an algorithm whose profile fits the data: GET
+1. Look at the images first, before any run, even when the user asked
+   to register. For those loaded from DICOM, GET
+   `/api/v1/datastorage/nodes/{uid}/properties?names=DICOM.0008.0060,DICOM.0020.0052`
+   gives their modality (`PT` is PET) and frame of reference. POST
+   `/api/v1/registration/evaluations` with `moving`, `target` and
+   `"style": "checkerboard"`, but no `registration`, shows the images as
+   they lie; judge it as in step 4. Keep screenshots of the slices you
+   will check the result on, then DELETE this evaluation. If the images
+   look aligned, as images of one frame of reference often are, like PET
+   and CT of one PET/CT scan, stop: say so and ask whether to register
+   anyway. If one looks turned or upside down against the other, start
+   from a manual rotation (see below).
+2. Choose an algorithm whose profile fits the data: GET
    `/api/v1/registration/algorithms?data_type=image&transform_model=rigid`
    lists the rigid ones for images. An algorithm's `modality.moving` and
    `modality.target` must name the modalities of your moving and target
-   data. `any` takes every modality; `any/monomodal` takes any modality,
-   but the same in both, like MR onto MR: such algorithms compare grey
-   values directly and fail between, for example, MR and CT. The
-   `modality` filter lists them as well. Start with a rigid one; take a
-   deformable one only if the user asks for it or the anatomy changed its
-   shape, like soft tissue between two scans. If no listed algorithm fits,
-   tell the user so and run none: the result of an algorithm that does not
-   fit tells nothing, not even as something to look at. Remember an
-   algorithm by its `id`, and reach its details through the `location` the
-   list gives. If MITK finds no algorithms at all, the list is empty and
-   `meta.hint` says where the user sets where MITK looks for algorithms.
-2. POST `/api/v1/registration/registrations?wait=120` with
+   data; without DICOM, judge them from the images and their names, or
+   ask the user. `any` takes every modality; `any/monomodal` takes any
+   modality, but the same in both, like MR onto MR: such algorithms
+   compare gray values directly and fail between, for example, MR and CT.
+   The `modality` filter lists them as well. Start with a rigid one; take
+   a deformable one only if the user asks for it or the anatomy changed
+   its shape, like soft tissue between two scans. MITK's deformable
+   algorithms start from the data as they lie: unless step 1 showed them
+   roughly aligned, register rigidly first, map the moving image with
+   that registration and register the mapped image deformably. Map other
+   moving data with both, the rigid one first. If no listed algorithm
+   fits, tell the user so and run none: the result of an algorithm that
+   does not fit tells nothing, not even as something to look at. Remember
+   an algorithm by its `id`, and reach its details through the `location`
+   the list gives. If MITK finds no algorithms at all, the list is empty
+   and `meta.hint` says where the user sets where MITK looks for
+   algorithms.
+3. POST `/api/v1/registration/registrations?wait=120` with
    `{"algorithm": id, "moving": uid, "target": uid}`. The run is a job; its
    result node is `result.node.uid`, since names can repeat. Use the
    algorithm's defaults. Change `parameters` only on the user's request or
    after a run that visibly failed: they have no documented meaning beyond
    their names.
-3. Check the result. GET `/api/v1/registration/registrations/{uid}` gives
+4. Check the result. GET `/api/v1/registration/registrations/{uid}` gives
    `translation_mm` and `rotation_deg` of a rigid result in
    `direct.affine`: are they plausible for these images? Then POST
    `/api/v1/registration/evaluations` with `{"registration": uid, "style":
    "checkerboard"}`, or `contour`, and look at screenshots of all three 2D
    windows: edges of bones and organs continue across the checkers where
-   the registration fits. For a deformable result, PATCH
+   the registration fits; a higher `checker_count` (default 3) gives more
+   borders to judge. Then compare each image alone at the same slices:
+   PATCH the evaluation with `"style": "blend"` and `blend_factor` 0
+   (target only), then 100 (moving only). For a deformable result, PATCH
    `/api/v1/registration/registrations/{uid}/visualization` with
-   `{"visible": true, "color_style": "magnitude"}`: the colours show how far
+   `{"visible": true, "color_style": "magnitude"}`: the colors show how far
    each region moved; implausible jumps are errors. Hide it again with
    `{"visible": false}`.
-4. Map what the user needs in target space. POST
+5. Map what the user needs in target space. POST
    `/api/v1/registration/mappings?wait=120` with `{"input": uid,
    "registration": uid}` maps an image, segmentation or point set of the
    moving data onto the target; images and segmentations get the grid of
@@ -497,7 +518,7 @@ endpoints, tell the user that it is not available. Work in this order:
    moving data reach target
    space with POST `/api/v1/registration/registrations/{uid}/map-points` and
    `"direction": "moving_to_target"`.
-5. Remove the evaluations you created when you are done (DELETE
+6. Remove the evaluations you created when you are done (DELETE
    `/api/v1/datastorage/nodes/{uid}`), unless the user wants to keep them.
 
 - One run at a time: `BUSY` means that another run is going on, possibly
@@ -528,20 +549,21 @@ endpoints, tell the user that it is not available. Work in this order:
   `/api/v1/registration/registrations/manual` with `moving`, `target`,
   `rotation_deg` and `translation_mm`; it starts with the centers of both
   on top of each other. A run of an algorithm does not start from such a
-  registration by itself: its `TransformParameters`, with
-  `PreinitTransform: false`, set where it starts; the run endpoint's
-  description gives their format.
+  registration by itself. To start `MultiModal.rigid.default` from its
+  rotation, give the run `"parameters": {"TransformParameters": [x, y,
+  z, 0, 0, 0]}`, x, y, z being its `inverse.affine.rotation_deg` in
+  radians; the run centers the data by their geometries itself.
 - Tune a rigid registration with PATCH
   `/api/v1/registration/registrations/{uid}` and `{"transform": {...}}`.
   Send absolute values, derived from what GET reports in `direct.affine`,
   never differences. `{"rotation_deg": [...], "center_target_mm": [x, y,
-  z]}` rotates around a point of the target that you read off a
-  screenshot. `center_target_mm` takes no `translation_mm` in the same
-  PATCH; send the translation in a second PATCH. An open evaluation shows
-  each change at once. There is no undo: to keep the original, copy it
-  first (POST `/api/v1/registration/registrations/manual` with only
-  `"base": uid`) and tune the copy. Ask the user before you change a
-  registration you did not create.
+  z]}` rotates around a point of the target, in mm as `pick` tells it
+  for a pixel of a screenshot. `center_target_mm` takes no `translation_mm`
+  in the same PATCH; send the translation in a second PATCH. An open
+  evaluation shows each change at once. There is no undo: to keep the
+  original, copy it first (POST `/api/v1/registration/registrations/manual`
+  with only `"base": uid`) and tune the copy. Ask the user before you
+  change a registration you did not create.
 - After a PATCH of its transform, data mapped with a registration is out of
   date. GET `/api/v1/registration/relations/{uid of the registration}`
   lists it (`other_role` "mapped data"); map it again if it is still
@@ -550,9 +572,12 @@ endpoints, tell the user that it is not available. Work in this order:
 - Evaluations show images only. To check a registration of point sets,
   name the images the points were placed on as `moving` and `target` of
   the evaluation, or use `map-points` or map the point set.
+- `RigidClosedForm` pairs the n-th points of both sets: they need the
+  same landmarks in the same order. Ask the user whether they do.
 
 When you report, name the algorithm, the translation and rotation of rigid
-results, and how you checked the result (evaluation style, windows, slices).
+results, how you checked the result (evaluation style, windows, slices),
+and where the alignment fits less well.
 
 ## Reports
 

@@ -41,7 +41,8 @@ namespace mitk
      *       SliceNavigationController::ReorientSlices leaves the input world geometry
      *       untouched, so oblique slices of the given geometry count as aligned.
      *
-     * \param[in] renderer      The base renderer whose world geometry is compared.
+     * \param[in] renderer      The base renderer whose slice navigation controller provides the
+     *                          world geometry to compare against.
      * \param[in] timeGeometry  The time geometry to compare against. May be nullptr.
      * \return False if there is no renderer. True if timeGeometry is nullptr. Otherwise false if
      *         the renderer has not created a world geometry yet, else whether the geometries

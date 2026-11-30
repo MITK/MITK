@@ -19,12 +19,10 @@ found in the LICENSE file.
 
 #include <mitkBaseRenderer.h>
 #include <mitkCameraController.h>
-#include <mitkDisplayActionEvents.h>
 #include <mitkImage.h>
-#include <mitkInteractionEvent.h>
-#include <mitkInteractionEventHandler.h>
 #include <mitkPlaneGeometry.h>
 #include <mitkRenderingManager.h>
+#include <mitkSelectedPositionScope.h>
 #include <mitkTransferFunctionPresets.h>
 #include <mitkTransferFunctionProperty.h>
 #include <mitkVolumeBlendMode.h>
@@ -163,12 +161,16 @@ namespace
       return window;
     }
 
-    // Zoom is shared within the column and across the timepoints. Pan is not
-    // linked: MxN pans in each plane's own coordinates, so a sagittal cell
-    // would follow an axial one to an unrelated region.
+    // A click sets the cursor of its crosshair group and the cut point of its
+    // slice group, so a column shares both: its other cells then show the
+    // clicked point. Zoom is shared within the column and across the
+    // timepoints. Pan is not linked: MxN pans in each plane's own
+    // coordinates, so a sagittal cell would follow an axial one to an
+    // unrelated region.
     window["links"] = {
       { "selection", group },
       { "time", "global" },
+      { "slice", group },
       { "crosshair", group },
       { "zoom", "all2d" },
       { "windowing", "all2d" },
@@ -440,12 +442,10 @@ void mitk::LongiTrack::ReinitColumn(QmitkMxNMultiWidget* widget, const DisplayCo
 
 void mitk::LongiTrack::JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column, const Point3D& point, JumpMode mode)
 {
-  auto* sender = RendererOf(column.CrosshairWindowId);
-  if (nullptr == sender)
+  if (nullptr == RendererOf(column.CrosshairWindowId))
     return;
 
-  auto interactionEvent = InteractionEvent::New(sender);
-  widget->GetInteractionEventHandler()->InvokeEvent(DisplaySetCrosshairEvent(interactionEvent, point));
+  widget->SetSelectedPosition(point, SelectedPositionScope::Window, column.CrosshairWindowId);
 
   if (JumpMode::CrosshairOnly == mode)
     return;
@@ -757,6 +757,7 @@ nlohmann::json mitk::LongiTrack::CreateExplorationLayout(const std::string& widg
       { "links", {
         { "selection", group },
         { "time", "global" },
+        { "slice", group },
         { "crosshair", group },
         { "zoom", "all" },
         { "windowing", "all" },

@@ -90,8 +90,8 @@ namespace mitk::LongiTrack
   /** \brief The layout document of the tracking editor.
    *
    * Two columns of equal width, each with a large primary cell over the two
-   * sub cells, all as the arrangement says. Selection and crosshair are
-   * linked within a column; zoom, windowing and colormap across the 2D cells
+   * sub cells, all as the arrangement says. Selection, slice and crosshair
+   * are linked within a column; zoom, windowing and colormap across the 2D cells
    * of both columns, zoom across the 3D cells. The selection groups show no
    * data on their own (select_all false); BindColumns() decides what each
    * cell shows.
@@ -185,12 +185,10 @@ namespace mitk::LongiTrack
    * reaches no other cell: MxN relays only camera changes made by the
    * user, so the other column's 3D cell stays on its own point.
    *
-   * The crosshair is set through the editor's interaction event handler,
-   * with the column's crosshair cell as sender, so it reaches exactly the
-   * cells crosshair-linked to that cell. QmitkMxNMultiWidget::SetSelectedPosition()
-   * would not do: without a window id it moves every cell of the editor to one
-   * world point, although each column shows another timepoint, and with an id
-   * it bypasses the links.
+   * The point is set as a click in the column's crosshair cell would set it
+   * (QmitkMxNMultiWidget::SetSelectedPosition() for that window), so it
+   * reaches exactly the cells linked to that cell and leaves the other
+   * column, which shows another timepoint, alone.
    *
    * Call it after any reinit, which would put the crosshair back on the
    * plane's centre.
@@ -370,10 +368,10 @@ namespace mitk::LongiTrack
    *
    * One axial cell per timepoint in chain order, at most four per row,
    * spread evenly over the rows: 5 timepoints give 3 + 2, 7 give 4 + 3.
-   * Selection and crosshair are linked per cell only, and its selection
-   * group shows no data on its own (select_all false). Zoom, windowing and
-   * colormap are linked across all cells; slice, orientation and pan are
-   * not.
+   * Selection, slice and crosshair are linked per cell only, and its
+   * selection group shows no data on its own (select_all false). Zoom,
+   * windowing and colormap are linked across all cells; orientation and pan
+   * are not.
    */
   MITKLONGITRACK_EXPORT nlohmann::json CreateExplorationLayout(const std::string& widgetName, std::size_t numberOfTimepoints);
 

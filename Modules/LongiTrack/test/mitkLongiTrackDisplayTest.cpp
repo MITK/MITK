@@ -353,6 +353,11 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::string("bl"), m_Widget->GetSyncLink(blAxial, QmitkMxNSyncDimension::Crosshair).value().group);
     CPPUNIT_ASSERT_EQUAL(std::string("bl"), m_Widget->GetSyncLink(blSagittal, QmitkMxNSyncDimension::Crosshair).value().group);
     CPPUNIT_ASSERT_EQUAL(std::string("fu"), m_Widget->GetSyncLink(fuAxial, QmitkMxNSyncDimension::Crosshair).value().group);
+    // A click moves the cut point of its slice group, so each column's cells share one.
+    CPPUNIT_ASSERT_EQUAL(std::string("bl"), m_Widget->GetSyncLink(blAxial, QmitkMxNSyncDimension::Slice).value().group);
+    CPPUNIT_ASSERT_EQUAL(std::string("bl"), m_Widget->GetSyncLink(blSagittal, QmitkMxNSyncDimension::Slice).value().group);
+    CPPUNIT_ASSERT_EQUAL(std::string("fu"), m_Widget->GetSyncLink(fuAxial, QmitkMxNSyncDimension::Slice).value().group);
+    CPPUNIT_ASSERT(!m_Widget->GetSyncLink(bl3d, QmitkMxNSyncDimension::Slice).has_value());
     // Zoom is shared by every 2D cell: within a column and across the timepoints.
     for (const auto& id : { blAxial, blSagittal, fuAxial })
       CPPUNIT_ASSERT_EQUAL(std::string("all2d"), m_Widget->GetSyncLink(id, QmitkMxNSyncDimension::Zoom).value().group);
@@ -361,7 +366,6 @@ public:
 
     // Not linked: MxN pans in each plane's own coordinates, which differ between axial and sagittal.
     CPPUNIT_ASSERT(!m_Widget->GetSyncLink(blAxial, QmitkMxNSyncDimension::Pan).has_value());
-    CPPUNIT_ASSERT(!m_Widget->GetSyncLink(blAxial, QmitkMxNSyncDimension::Slice).has_value());
   }
 
   void DeclaredLayoutIsTheGeneratedOne()
@@ -727,9 +731,9 @@ public:
         CPPUNIT_ASSERT_EQUAL(id.toStdString(), descriptors[timepoint].id.toStdString());
         CPPUNIT_ASSERT_EQUAL("TP" + std::to_string(timepoint + 1) + " axial", descriptors[timepoint].displayName.toStdString());
         CPPUNIT_ASSERT_EQUAL(group, widget->GetSyncLink(id, QmitkMxNSyncDimension::Crosshair).value().group);
+        CPPUNIT_ASSERT_EQUAL(group, widget->GetSyncLink(id, QmitkMxNSyncDimension::Slice).value().group);
         CPPUNIT_ASSERT_EQUAL(std::string("all"), widget->GetSyncLink(id, QmitkMxNSyncDimension::Zoom).value().group);
         CPPUNIT_ASSERT_EQUAL(std::string("all"), widget->GetSyncLink(id, QmitkMxNSyncDimension::Windowing).value().group);
-        CPPUNIT_ASSERT(!widget->GetSyncLink(id, QmitkMxNSyncDimension::Slice).has_value());
         CPPUNIT_ASSERT(!widget->GetSyncLink(id, QmitkMxNSyncDimension::Pan).has_value());
       }
     }

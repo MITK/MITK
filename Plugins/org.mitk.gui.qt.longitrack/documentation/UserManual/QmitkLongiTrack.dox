@@ -532,9 +532,12 @@ every request to the backend takes about 2 s longer.
 \section org_mitk_views_longitrack_Limitations Limitations
 
 - New lesions cannot be prompted on the last timepoint.
-- Jumps of other views, such as "go to label" in the Segmentation view or the
-  Image Navigator, move every window of the tracking display to the same
-  point, although its columns show different timepoints.
+- Jumps of other views do not know the columns. While the tracking display is
+  the active display, "go to label" in the Segmentation view acts as a click
+  in its active window: it moves that window's column to the label, also when
+  the label belongs to the other column's timepoint. Views that move the
+  application's position, such as the Image Navigator, leave the tracking
+  display alone.
 - A <tt>case.json</tt> opened through <i>File > Open</i> is not taken up by
   LongiTrack; use <i>Open case</i> in the LongiTrack view.
 - Do not export LongiTrack segmentations as DICOM SEG yet. Lesions without

@@ -28,6 +28,7 @@ found in the LICENSE file.
 #include <vtkType.h>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 class vtkActor;
@@ -56,11 +57,15 @@ namespace mitk
    * does not freeze the GUI. Until its new surface arrives, a group keeps showing its
    * previous one. Without such a thread, the extraction runs during rendering.
    *
+   * A group surface with more than MAX_NUMBER_OF_TRIANGLES triangles is not shown, as it
+   * would make every frame slow, and a warning tells the user how to show it anyway.
+   *
    * Properties consumed:
    *   - "visible" (BoolProperty)
    *   - "opacity" (FloatProperty)
    *   - "org.mitk.multilabel.3D.hide" (BoolProperty)
    *   - PROPERTY_NAME_3D_HIDDEN_LABELS() (IntVectorProperty)
+   *   - PROPERTY_NAME_3D_IGNORE_SIZE_LIMIT() (BoolProperty)
    *   - "org.mitk.multilabel.3D.smoothed" (BoolProperty)
    *   - "/org.mitk.views.segmentation" -> "activate 3D rendering" preference
    *   - "/org.mitk.views.segmentation" -> "3D rendering smoothed" preference
@@ -222,6 +227,27 @@ namespace mitk
       return "labels.3D.hidden";
     }
 
+    /** \brief Name of the node property that shows group surfaces of any size.
+     *
+     * Without it, a group surface with more than MAX_NUMBER_OF_TRIANGLES triangles is not shown.
+     *
+     * \remark The 3D-visualization context-menu action (Qmitk3DMultiSegVisStyleAction) spells
+     * the name out, as org.mitk.gui.qt.application must not depend on MitkMultilabel.
+     *
+     * \return The property name string "org.mitk.multilabel.3D.ignoreSizeLimit".
+     */
+    constexpr static const char* PROPERTY_NAME_3D_IGNORE_SIZE_LIMIT()
+    {
+      return "org.mitk.multilabel.3D.ignoreSizeLimit";
+    }
+
+    /** \brief The most triangles a group surface may have to be shown, unless
+     * PROPERTY_NAME_3D_IGNORE_SIZE_LIMIT() is set.
+     *
+     * At the default opacity, a mid-range GPU takes about 50 ms to draw this many.
+     */
+    static constexpr vtkIdType MAX_NUMBER_OF_TRIANGLES = 10'000'000;
+
   protected:
     /** \brief Default constructor. */
     MultiLabelSegmentationVtkMapper3D();
@@ -240,19 +266,21 @@ namespace mitk
     /** \brief Check if groups are outdated or obsolete.
       *
       * Obsolete groups will be removed. A group is outdated when its surface was
-      * extracted from other group image contents, another time step or another
-      * smoothing, or when its position changed. New groups will be added to the local
-      * storage and also marked as outdated.
+      * extracted from other group image contents, another time step, another
+      * smoothing or another size limit, or when its position changed. New groups will
+      * be added to the local storage and also marked as outdated.
       *
       * \param ls The local storage to check.
       * \param seg The multi-label segmentation to check against.
       * \param fadedPipelineChanged Whether the faded pipeline state has changed.
       * \param timeStep The time step to show.
       * \param smoothed The smoothing to show.
+      * \param maxNumberOfTriangles The size limit to apply, or std::nullopt for none.
       * \return A vector of outdated group index / image pairs.
       */
     OutdatedGroupVectorType CheckForOutdatedGroups(mitk::MultiLabelSegmentationVtkMapper3D::LocalStorage* ls,
-      mitk::MultiLabelSegmentation* seg, bool fadedPipelineChanged, TimeStepType timeStep, bool smoothed);
+      mitk::MultiLabelSegmentation* seg, bool fadedPipelineChanged, TimeStepType timeStep, bool smoothed,
+      std::optional<vtkIdType> maxNumberOfTriangles);
 
     /** \brief Show the newest surfaces of the given outdated groups, and request extractions
       * where they are still outdated.
@@ -260,10 +288,11 @@ namespace mitk
       * \param outdatedData The outdated group data to process.
       * \param timeStep The time step to show.
       * \param smoothed The smoothing to show.
+      * \param maxNumberOfTriangles The size limit to apply, or std::nullopt for none.
       * \return Whether any of the groups is still waiting for its surface.
       */
     bool UpdateSurfaceMapping(LocalStorage* localStorage, const OutdatedGroupVectorType& outdatedData,
-      TimeStepType timeStep, bool smoothed);
+      TimeStepType timeStep, bool smoothed, std::optional<vtkIdType> maxNumberOfTriangles);
 
     /** \brief The LocalStorageHandler holds all (three) LocalStorages for the three 2D render windows. */
     mitk::LocalStorageHandler<LocalStorage> m_LSH;

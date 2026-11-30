@@ -31,6 +31,8 @@ class mitkMultiLabelSurfaceNetsExtractorTestSuite : public mitk::TestFixture
   MITK_TEST(Extract_EmptyLabels_ReturnsEmpty);
   MITK_TEST(Extract_SingleLabel_ProducesBoundaryCells);
   MITK_TEST(Extract_TwoLabels_BoundaryLabelsCarryForegroundValue);
+  MITK_TEST(Extract_MoreTrianglesThanAllowed_ReturnsOnlyTheSize);
+  MITK_TEST(Extract_AsManyTrianglesAsAllowed_ReturnsTheSurface);
   MITK_TEST(ExtractPerLabel_ReturnsOnePolyDataPerPresentLabel);
   MITK_TEST(ExtractPerLabel_OmitsLabelsWithNoBoundary);
   MITK_TEST(ExtractPerLabel_NoCellData);
@@ -105,7 +107,7 @@ public:
   void Extract_NullInput_ReturnsEmpty()
   {
     mitk::MultiLabelSurfaceNetsExtractor extractor;
-    auto result = extractor.Extract(nullptr, {1});
+    auto result = extractor.Extract(nullptr, {1}, std::nullopt).m_Surface;
     CPPUNIT_ASSERT(result != nullptr);
     CPPUNIT_ASSERT_EQUAL(vtkIdType(0), result->GetNumberOfCells());
   }
@@ -114,7 +116,7 @@ public:
   {
     auto image = MakeLabeledImage(false);
     mitk::MultiLabelSurfaceNetsExtractor extractor;
-    auto result = extractor.Extract(image, {});
+    auto result = extractor.Extract(image, {}, std::nullopt).m_Surface;
     CPPUNIT_ASSERT(result != nullptr);
     CPPUNIT_ASSERT_EQUAL(vtkIdType(0), result->GetNumberOfCells());
   }
@@ -123,7 +125,7 @@ public:
   {
     auto image = MakeLabeledImage(false);
     mitk::MultiLabelSurfaceNetsExtractor extractor;
-    auto result = extractor.Extract(image, {1});
+    auto result = extractor.Extract(image, {1}, std::nullopt).m_Surface;
 
     CPPUNIT_ASSERT(result != nullptr);
     CPPUNIT_ASSERT_MESSAGE("Single-label cube should yield boundary cells", result->GetNumberOfCells() > 0);
@@ -137,7 +139,7 @@ public:
   {
     auto image = MakeLabeledImage(true);
     mitk::MultiLabelSurfaceNetsExtractor extractor;
-    auto result = extractor.Extract(image, {1, 2});
+    auto result = extractor.Extract(image, {1, 2}, std::nullopt).m_Surface;
 
     auto* boundaryLabels = result->GetCellData()->GetArray("BoundaryLabels");
     CPPUNIT_ASSERT(boundaryLabels != nullptr);
@@ -151,6 +153,35 @@ public:
       else if (fg == 2.0) sawLabel2 = true;
     }
     CPPUNIT_ASSERT_MESSAGE("Component 0 should hold each label's foreground value", sawLabel1 && sawLabel2);
+  }
+
+  void Extract_MoreTrianglesThanAllowed_ReturnsOnlyTheSize()
+  {
+    auto image = MakeLabeledImage(false);
+    mitk::MultiLabelSurfaceNetsExtractor extractor;
+    const auto unlimited = extractor.Extract(image, {1}, std::nullopt);
+
+    const auto limited = extractor.Extract(image, {1}, unlimited.m_NumberOfTriangles - 1);
+
+    CPPUNIT_ASSERT_MESSAGE("A surface with more triangles than allowed must not be returned",
+                           limited.m_Surface == nullptr);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The size of a surface that is not returned must still be reported",
+                                 unlimited.m_NumberOfTriangles, limited.m_NumberOfTriangles);
+  }
+
+  void Extract_AsManyTrianglesAsAllowed_ReturnsTheSurface()
+  {
+    auto image = MakeLabeledImage(false);
+    mitk::MultiLabelSurfaceNetsExtractor extractor;
+    const auto unlimited = extractor.Extract(image, {1}, std::nullopt);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The reported size has to be that of the surface",
+                                 unlimited.m_Surface->GetNumberOfCells(), unlimited.m_NumberOfTriangles);
+
+    const auto limited = extractor.Extract(image, {1}, unlimited.m_NumberOfTriangles);
+
+    CPPUNIT_ASSERT_MESSAGE("A surface at the limit has to be returned", limited.m_Surface != nullptr);
+    CPPUNIT_ASSERT_EQUAL(unlimited.m_NumberOfTriangles, limited.m_Surface->GetNumberOfCells());
   }
 
   void ExtractPerLabel_ReturnsOnePolyDataPerPresentLabel()
@@ -194,7 +225,7 @@ public:
 
     mitk::MultiLabelSurfaceNetsExtractor extractor;
     extractor.SetSmoothing(false);
-    auto result = extractor.Extract(image, {1});
+    auto result = extractor.Extract(image, {1}, std::nullopt).m_Surface;
 
     CPPUNIT_ASSERT(result != nullptr);
     CPPUNIT_ASSERT_MESSAGE("A single-slice image must still yield boundary cells", result->GetNumberOfCells() > 0);
@@ -212,7 +243,7 @@ public:
 
     mitk::MultiLabelSurfaceNetsExtractor smoothExtractor;
     smoothExtractor.SetSmoothing(true);
-    auto smoothResult = smoothExtractor.Extract(image, {1});
+    auto smoothResult = smoothExtractor.Extract(image, {1}, std::nullopt).m_Surface;
     CPPUNIT_ASSERT_MESSAGE("Smoothing must also work on a single-slice image", smoothResult->GetNumberOfCells() > 0);
   }
 
@@ -232,11 +263,11 @@ public:
 
     mitk::MultiLabelSurfaceNetsExtractor smoothExtractor;
     smoothExtractor.SetSmoothing(true);
-    auto smoothPoly = smoothExtractor.Extract(image, {1});
+    auto smoothPoly = smoothExtractor.Extract(image, {1}, std::nullopt).m_Surface;
 
     mitk::MultiLabelSurfaceNetsExtractor exactExtractor;
     exactExtractor.SetSmoothing(false);
-    auto exactPoly = exactExtractor.Extract(image, {1});
+    auto exactPoly = exactExtractor.Extract(image, {1}, std::nullopt).m_Surface;
 
     CPPUNIT_ASSERT(exactPoly->GetNumberOfPoints() > 0);
     CPPUNIT_ASSERT(smoothPoly->GetNumberOfPoints() > 0);

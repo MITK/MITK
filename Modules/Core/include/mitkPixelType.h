@@ -41,8 +41,8 @@ namespace mitk
    * \brief Return the ITK pixel type name for the given pixel type.
    *
    * It is ITK's name of the pixel type that MapPixelType assigns to
-   * \a PixelT, so that a pixel type has the same name whether it was made
-   * from a C++ type or from an itk::ImageIOBase.
+   * \a PixelT. For the pixel types that MapPixelType maps, that is the name
+   * an itk::ImageIOBase gives them as well.
    *
    * \tparam PixelT The pixel type.
    * \return A string such as "scalar", "rgb" or "vector", and "unknown" for

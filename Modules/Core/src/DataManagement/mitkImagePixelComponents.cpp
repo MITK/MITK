@@ -63,10 +63,14 @@ std::vector<double> mitk::ReadPixelComponents(const Image* image, const itk::Ind
     mitkThrow() << "The image has no data at time step " << timeStep << '.';
 
   const ImageReadAccessor accessor(Image::ConstPointer(image), volume, ImageAccessorBase::IgnoreLock);
-  const auto pixelType = image->GetPixelType();
+  const auto pixelType = volume->GetPixelType();
 
   const auto offset = static_cast<std::size_t>(index[0])
     + image->GetDimension(0) * (static_cast<std::size_t>(index[1]) + image->GetDimension(1) * static_cast<std::size_t>(index[2]));
+
+  // The dimensions above are those of the image, which another thread may have changed since the volume was taken.
+  if ((offset + 1) * pixelType.GetSize() > volume->GetSize())
+    mitkThrow() << "The image changed while its pixel at " << index << " was read.";
 
   const auto* pixel = static_cast<const char*>(accessor.GetData()) + offset * pixelType.GetSize();
 

@@ -47,9 +47,10 @@ namespace mitk
    *
    * \return The components of the pixel.
    *
-   * \throw Exception if the index or the time step lies outside the image,
-   *        if the image has no data at the time step, or if its component
-   *        type is none of the integer types, float or double.
+   * \throw Exception if there is no image, if the index or the time step lies
+   *        outside the image, if the image has no data at the time step, or
+   *        if its component type is none of the integer types, float or
+   *        double, or does not have the size of that type.
    *
    * \ingroup Data
    */

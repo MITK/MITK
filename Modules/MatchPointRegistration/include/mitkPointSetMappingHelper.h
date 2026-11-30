@@ -41,7 +41,8 @@ namespace mitk
      *        world coordinates.
      *
      * The ITK point set of a PointSet stores its points in index coordinates of the time step's
-     * geometry; registrations map world coordinates. The points keep their ids.
+     * geometry; registrations map world coordinates. The points are numbered 0..N-1 in ascending order
+     * of their ids, so that an id gap gives no extra points; each point's data holds its id.
      *
      * \param[in] pointSet The point set to convert.
      * \param[in] timeStep The time step to convert.

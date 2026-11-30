@@ -31,16 +31,17 @@ found in the LICENSE file.
   const auto mitkSet = pointSet->GetPointSet(timeStep);
   const auto* points = mitkSet->GetPoints();
 
-  // Ids need not be contiguous: removing a point leaves a gap.
-  for (auto pos = points->Begin(); pos != points->End(); ++pos)
+  // MatchPoint's point container is a vector: an id gap would become extra points at the origin.
+  MAPPointSetType::PointIdentifier position = 0;
+  for (auto pos = points->Begin(); pos != points->End(); ++pos, ++position)
   {
     const auto pointId = pos->Index();
-    mapSet->SetPoint(pointId, pointSet->GetPoint(pointId, timeStep));
+    mapSet->SetPoint(position, pointSet->GetPoint(pointId, timeStep));
 
     mitk::PointSet::PointDataType data;
     if (mitkSet->GetPointData(pointId, &data))
     {
-      mapSet->SetPointData(pointId, data.id);
+      mapSet->SetPointData(position, data.id);
     }
   }
 
@@ -99,13 +100,14 @@ found in the LICENSE file.
 
     const auto* inputPoints = input->GetPointSet(timePos)->GetPoints();
 
-    for (auto pos = inputPoints->Begin(); pos != inputPoints->End(); ++pos)
+    MAPPointSetType::PointIdentifier position = 0;
+    for (auto pos = inputPoints->Begin(); pos != inputPoints->End(); ++pos, ++position)
     {
       const auto pointId = pos->Index();
-      result->SetPoint(pointId, mappedSet->GetPoint(pointId), timePos);
+      result->SetPoint(pointId, mappedSet->GetPoint(position), timePos);
       bool invalid = true;
       MAPPointSetType::PixelType mappedData;
-      if (mappedSet->GetPointData(pointId,&mappedData))
+      if (mappedSet->GetPointData(position,&mappedData))
       {
         invalid = mappedData == internalErrorValue;
       }

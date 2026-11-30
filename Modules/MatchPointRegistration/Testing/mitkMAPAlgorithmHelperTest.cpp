@@ -34,10 +34,11 @@ class mitkMAPAlgorithmHelperTestSuite : public mitk::TestFixture
   MITK_TEST(CheckData_2DImagesFor3DImageAlgorithm);
   MITK_TEST(CheckData_2DMovingFor3DImageAlgorithm);
   MITK_TEST(CheckData_RGBImagesForImageAlgorithm);
+  MITK_TEST(SetData_PointSetsWithIdGap);
   CPPUNIT_TEST_SUITE_END();
 
-  using PointSetAlgorithmType =
-    mitk::RigidClosedFormPointsDefaultRegistrationAlgorithm<::map::core::continuous::Elements<3>::InternalPointSetType>;
+  using MAPPointSetType = ::map::core::continuous::Elements<3>::InternalPointSetType;
+  using PointSetAlgorithmType = mitk::RigidClosedFormPointsDefaultRegistrationAlgorithm<MAPPointSetType>;
   using ImageAlgorithmType =
     mitk::MultiModalRigidDefaultRegistrationAlgorithm<::map::core::discrete::Elements<3>::InternalImageType>;
 
@@ -140,6 +141,43 @@ public:
     CPPUNIT_ASSERT_NO_THROW(result = Check(ImageAlgorithmType::New(), moving, target, error));
     CPPUNIT_ASSERT(!result);
     CPPUNIT_ASSERT_EQUAL(mitk::MAPAlgorithmHelper::CheckError::unsupportedDataType, error);
+  }
+
+  void SetData_PointSetsWithIdGap()
+  {
+    // CreatePointSet() puts id 0 at the origin, where a padded gap would put its point.
+    const double coordinates[4][3] = { { 1, 2, 3 }, { 11, 2, 3 }, { 1, 22, 3 }, { 1, 2, 33 } };
+    auto moving = mitk::PointSet::New();
+
+    for (int i = 0; i < 4; ++i)
+    {
+      mitk::Point3D point;
+      mitk::FillVector3D(point, coordinates[i][0], coordinates[i][1], coordinates[i][2]);
+      moving->InsertPoint(i, point);
+    }
+
+    moving->RemovePointIfExists(1);
+
+    auto algorithm = PointSetAlgorithmType::New();
+    mitk::MAPAlgorithmHelper(algorithm).SetData(moving, CreatePointSet());
+
+    const auto movingSet = algorithm->getMovingPointSet();
+    CPPUNIT_ASSERT(movingSet.IsNotNull());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The id gap gives no extra point", MAPPointSetType::PointIdentifier(3),
+                                 movingSet->GetNumberOfPoints());
+
+    const mitk::PointSet::PointIdentifier ids[3] = { 0, 2, 3 };
+
+    for (MAPPointSetType::PointIdentifier position = 0; position < 3; ++position)
+    {
+      MAPPointSetType::PointType point;
+      CPPUNIT_ASSERT(movingSet->GetPoint(position, &point));
+
+      const mitk::Point3D expected = moving->GetPoint(ids[position]);
+      CPPUNIT_ASSERT_MESSAGE("Position " + std::to_string(position) + " holds the point of id " +
+                               std::to_string(ids[position]),
+                             point.EuclideanDistanceTo(expected) < 1e-9);
+    }
   }
 };
 

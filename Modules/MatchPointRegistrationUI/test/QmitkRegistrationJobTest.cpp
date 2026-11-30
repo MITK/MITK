@@ -163,6 +163,7 @@ class QmitkRegistrationJobTestSuite : public mitk::TestFixture
   MITK_TEST(RegistrationJob_ReportsProgressAndStopCondition);
   MITK_TEST(RegistrationJob_ProgressNeverFallsBack);
   MITK_TEST(RegistrationJob_RegistersPointSetsInWorldCoordinates);
+  MITK_TEST(RegistrationJob_RegistersPointSetsWithIdGap);
   MITK_TEST(FramesRegistrationJob_CountsAsRunAndShowsTask);
   MITK_TEST(MappingJob_TaskIsIndeterminateAndNotCancelable);
   MITK_TEST(MappingJob_ReleasesItsUseWhenDone);
@@ -568,6 +569,37 @@ public:
       CPPUNIT_ASSERT((result->MapPoint<3, 3>(movingWorld, mapped)));
       CPPUNIT_ASSERT_MESSAGE("A moving point maps onto its target point in world coordinates",
                              mapped.EuclideanDistanceTo(target->GetPoint(id)) < 1e-3);
+    }
+  }
+
+  void RegistrationJob_RegistersPointSetsWithIdGap()
+  {
+    auto target = CreatePointSet(0.0);
+    auto moving = CreatePointSet(5.0);
+    target->RemovePointIfExists(1);
+    moving->RemovePointIfExists(1);
+
+    auto* job = new QmitkRegistrationJob(PointSetAlgorithmType::New(), "gap");
+    job->m_spMovingData = moving;
+    job->m_spTargetData = target;
+
+    mitk::MAPRegistrationWrapper::Pointer result;
+    QObject::connect(job, &QmitkRegistrationJob::RegResultIsAvailable,
+                     [&result](mitk::MAPRegistrationWrapper::Pointer registration, const QmitkRegistrationJob*) { result = registration; });
+
+    job->run();
+    delete job;
+
+    CPPUNIT_ASSERT(result.IsNotNull());
+
+    const mitk::PointSet::PointIdentifier remainingIds[] = { 0, 2, 3 };
+
+    for (const auto id : remainingIds)
+    {
+      mitk::Point3D mapped;
+      CPPUNIT_ASSERT((result->MapPoint<3, 3>(moving->GetPoint(id), mapped)));
+      CPPUNIT_ASSERT_MESSAGE("Moving point " + std::to_string(id) + " maps onto its target partner",
+                             mapped.EuclideanDistanceTo(target->GetPoint(id)) < 1e-6);
     }
   }
 

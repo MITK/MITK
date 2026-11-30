@@ -371,7 +371,7 @@ namespace
 
 nlohmann::json mitk::ToRestJson(const std::vector<double>& components, itk::IOComponentEnum componentType)
 {
-  // Up to 2^53, every integer is a double.
+  // Below 2^53, a double holds a single integer. 2^53 may have been 2^53 + 1, which is no double.
   constexpr double exactIntegerLimit = 9007199254740992.0;
 
   if (itk::IOComponentEnum::UNKNOWNCOMPONENTTYPE == componentType)
@@ -393,7 +393,7 @@ nlohmann::json mitk::ToRestJson(const std::vector<double>& components, itk::IOCo
     {
       json.push_back(component > 0 ? "Infinity" : "-Infinity");
     }
-    else if (isInteger && std::abs(component) <= exactIntegerLimit)
+    else if (isInteger && std::abs(component) < exactIntegerLimit)
     {
       json.push_back(static_cast<std::int64_t>(component));
     }

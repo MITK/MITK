@@ -112,10 +112,10 @@ namespace
 
   QString FormatValue(mitk::ScalarType value, bool isInteger)
   {
-    // Up to 2^53, every integer is a double. Beyond, a 64-bit integer is approximate, and is shown as such.
+    // Below 2^53, a double holds a single integer. From 2^53 on, a 64-bit integer is approximate, and is shown as such.
     constexpr double exactIntegerLimit = 9007199254740992.0;
 
-    if (isInteger && std::fabs(value) <= exactIntegerLimit)
+    if (isInteger && std::fabs(value) < exactIntegerLimit)
       return QString::number(static_cast<qlonglong>(value));
 
     std::ostringstream stream;

@@ -739,13 +739,11 @@ public:
     for (const auto componentType : { Component::FLOAT, Component::DOUBLE })
       CPPUNIT_ASSERT_EQUAL(std::string(R"(["NaN","Infinity","-Infinity",1.0])"), mitk::ToRestJson({ notANumber, infinity, -infinity, 1.0 }, componentType).dump());
 
-    // 2^53 is the last integer whose neighbors are doubles, too; 2^64 stands for the largest 64-bit integer.
-    const auto large = mitk::ToRestJson({ 9007199254740992.0, -9007199254740992.0, 18446744073709551616.0 }, Component::ULONGLONG);
+    // 2^53 - 1 is the largest integer that is a double together with its successor. 2^53 may have been 2^53 + 1, and
+    // 2^64 stands for the largest 64-bit integer.
+    const auto large = mitk::ToRestJson({ 9007199254740991.0, -9007199254740991.0, 9007199254740992.0, 18446744073709551616.0 }, Component::ULONGLONG);
 
-    CPPUNIT_ASSERT(large[0].is_number_integer() && large[1].is_number_integer());
-    CPPUNIT_ASSERT_EQUAL(std::string("9007199254740992"), large[0].dump());
-    CPPUNIT_ASSERT(large[2].is_number_float());
-    CPPUNIT_ASSERT_EQUAL(18446744073709551616.0, large[2].get<double>());
+    CPPUNIT_ASSERT_EQUAL(std::string("[9007199254740991,-9007199254740991,9.007199254740992e+15,1.8446744073709552e+19]"), large.dump());
 
     CPPUNIT_ASSERT_THROW(mitk::ToRestJson({ 0.5 }, Component::UNKNOWNCOMPONENTTYPE), mitk::Exception);
   }

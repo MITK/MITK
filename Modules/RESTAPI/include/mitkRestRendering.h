@@ -213,11 +213,11 @@ namespace mitk
   /**
    * \brief The components of a pixel as clients read them, a JSON array.
    *
-   * Components of an integer type are integers (255, not 255.0); beyond 2^53,
-   * where 64-bit integers are no longer exact as double, they are numbers
-   * with an exponent. Components of type float have the digits of a float
-   * (0.1, not 0.10000000149011612). NaN and infinity, which JSON has no
-   * numbers for, are the strings "NaN", "Infinity" and "-Infinity", which
+   * Components of an integer type are integers (255, not 255.0); from 2^53
+   * on, where 64-bit integers are no longer exact as double, they are
+   * numbers with an exponent. Components of type float have the digits of
+   * a float (0.1, not 0.10000000149011612). NaN and infinity, which JSON has
+   * no numbers for, are the strings "NaN", "Infinity" and "-Infinity", which
    * Python's float(), JavaScript's Number() and mitk::LexicalCast read as
    * numbers.
    *

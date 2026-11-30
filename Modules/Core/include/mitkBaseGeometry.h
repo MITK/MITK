@@ -980,8 +980,9 @@ namespace mitk
   * The parameter eps is a tolerance value for all methods which are internally used for comparison.
   * @param testGeo Geometry that should be checked if it is a sub geometry of referenceGeo.
   * @param referenceGeo Geometry that should contain testedGeometry as sub geometry.
-  * @param coordinateEps Tolerance for comparison of all spatial aspects (spacing, origin and grid alignment).
-  * You can use mitk::eps in most cases.
+  * @param coordinateEps Tolerance in mm for comparison of all spatial aspects (spacing, origin, containment
+  * and grid alignment). For the grid alignment, it is limited to a hundredth of the voxel size. You can use
+  * mitk::eps in most cases.
   * @param directionEps Tolerance for comparison of all directional aspects (axis). You can use mitk::eps in most cases.
   * @param verbose Flag indicating if the user wants detailed console output or not.
   * @return True, if all comparisons are true. False otherwise.
@@ -1009,6 +1010,34 @@ namespace mitk
     const mitk::BaseGeometry& referenceGeo,
     ScalarType eps = mitk::eps,
     bool verbose = false);
+
+  /**
+  * @brief Checks if two geometries are on the same voxel grid in world coordinates, regardless
+  * of their extents.
+  *
+  * Both geometries must have the same voxel step vectors (spacing times axis direction),
+  * regardless of the order and the direction of their index axes, and their corner points must
+  * lie a whole number of voxels apart. The extents may differ, so a geometry cropped from
+  * another one is on its grid. The geometries do not even need to overlap.
+  *
+  * Corner points account for the half-voxel offset of image geometries, so an image geometry
+  * and a non-image geometry spanning the same voxels are on the same grid.
+  *
+  * Unlike Equal and IsSubGeometry, the function requires neither equal index-to-world
+  * transforms nor equal image geometry flags. This makes it suitable for testing whether a
+  * geometry built for rendering, which orders and orients its index axes along the world
+  * axes, is on the voxel grid of an image.
+  *
+  * @param leftHandSide Compare this against rightHandSide.
+  * @param rightHandSide Compare this against leftHandSide.
+  * @param eps Tolerance in mm for the voxel step vectors and the offset of the corner points
+  * from the grid, limited to a hundredth of the voxel size so that it stays meaningful at tiny
+  * spacings.
+  * @return True if both geometries are on the same voxel grid; false otherwise.
+  */
+  MITKCORE_EXPORT bool IsSameVoxelGrid(const mitk::BaseGeometry& leftHandSide,
+    const mitk::BaseGeometry& rightHandSide,
+    ScalarType eps);
 
 } // namespace mitk
 

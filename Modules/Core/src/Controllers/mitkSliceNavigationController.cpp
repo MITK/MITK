@@ -431,5 +431,6 @@ namespace mitk
     createdTimeGeometry->ReplaceTimeStepGeometries(slicedWorldGeometry);
     createdTimeGeometry->Update();
     m_CreatedWorldGeometry = createdTimeGeometry;
+    m_SlicedInputWorldGeometry = currentGeometry;
   }
 } // namespace mitk

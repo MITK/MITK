@@ -270,9 +270,11 @@ namespace mitk
     itkGetConstObjectMacro(InteractionReferenceGeometry, TimeGeometry);
 
     /**
-     * \brief Return if the reference geometry aligns with the base renderer's world geometry.
-     *        If true, the interaction reference geometry aligns with the base renderer's
-     *        current world geometry. False otherwise.
+     * \brief Return whether the interaction reference geometry is on the voxel grid of the
+     *        world geometry this renderer was initialized with, at the renderer's time point
+     *        (see BaseRendererHelper::IsRendererGeometryAlignedWithGeometry). Rotating or
+     *        reorienting the slices and the extents of both geometries do not affect it.
+     *        True if there is no interaction reference geometry.
      */
     itkGetMacro(ReferenceGeometryAligned, bool);
 

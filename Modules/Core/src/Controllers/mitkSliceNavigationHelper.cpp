@@ -199,18 +199,9 @@ bool mitk::SliceNavigationHelper::IsDisplayedSliceInverted(BaseRenderer* rendere
     return false;
   }
 
-  const auto* inputTimeGeometry = sliceNavigation->GetInputWorldTimeGeometry();
-  const auto* timeNavigation = RenderingManager::GetInstance()->GetTimeNavigationController();
-  if (nullptr == inputTimeGeometry || nullptr == timeNavigation || 0 == inputTimeGeometry->CountTimeSteps())
-  {
-    return false;
-  }
-
-  // The same time step CreateWorldGeometry uses to build the renderer planes.
-  const BaseGeometry::ConstPointer referenceGeometry = inputTimeGeometry->GetGeometryForTimeStep(
-    inputTimeGeometry->TimePointToClampedTimeStep(timeNavigation->GetSelectedTimePoint()));
+  const auto* referenceGeometry = sliceNavigation->GetSlicedInputWorldGeometry();
   const auto* rendererGeometry = renderer->GetCurrentWorldGeometry();
-  if (referenceGeometry.IsNull() || nullptr == rendererGeometry)
+  if (nullptr == referenceGeometry || nullptr == rendererGeometry)
   {
     return false;
   }

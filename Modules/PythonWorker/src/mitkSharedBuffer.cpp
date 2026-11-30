@@ -72,7 +72,7 @@ namespace
   std::string ToNumPyType(const mitk::PixelType& pixelType)
   {
     if (pixelType.GetNumberOfComponents() != 1)
-      mitkThrow() << "Shared buffers support single-component pixel types only, not " << pixelType.GetPixelTypeAsString() << '.';
+      mitkThrow() << "Shared buffers support single-component pixel types only, not " << pixelType.GetNumberOfComponents() << " components.";
 
     using Component = itk::IOComponentEnum;
     char kind = '\0';

@@ -23,8 +23,9 @@ found in the LICENSE file.
 /**
  * \brief Utility functions for managing unique identifiers (UIDs) on DataNodes and BaseData objects.
  *
- * These helpers ensure that data nodes and data objects carry a persistent UID property
- * used by the MatchPoint registration framework to track provenance and associations.
+ * These helpers ensure that data nodes and data objects carry the persistent UID property that
+ * the deprecated legacy relation properties of mitkMatchPointPropertyTags.h refer to. The
+ * registration relation rules (mitkRegistrationRelationRules.h) use the Identifiable UID instead.
  *
  * \sa mitk::MAPRegistrationWrapper, mitk::mitkMatchPointPropertyTags
  */
@@ -46,6 +47,7 @@ namespace mitk
    * \pre \p node must point to a valid instance.
    * \throw mitk::Exception if \p node is nullptr.
    * \sa CheckUID(const mitk::DataNode*, const NodeUIDType&)
+   * \deprecated The node UID is unused; will be removed.
    */
   NodeUIDType MITKMATCHPOINTREGISTRATION_EXPORT EnsureUID(mitk::DataNode* node);
 
@@ -57,6 +59,7 @@ namespace mitk
    * \return True if the node's "matchpoint.UID" property equals \p uid, false otherwise
    *         (including when the node is nullptr or the property does not exist).
    * \sa EnsureUID(mitk::DataNode*)
+   * \deprecated The node UID is unused; will be removed.
    */
   bool MITKMATCHPOINTREGISTRATION_EXPORT CheckUID(const mitk::DataNode* node, const NodeUIDType& uid);
 
@@ -70,6 +73,9 @@ namespace mitk
    * \pre \p data must point to a valid instance.
    * \throw mitk::Exception if \p data is nullptr.
    * \sa CheckUID(const mitk::BaseData*, const NodeUIDType&)
+   * \deprecated Only the deprecated relation properties of mitkMatchPointPropertyTags.h refer to
+   * the data UID; the registration relation rules use the Identifiable UID. Will be removed with
+   * them.
    */
   NodeUIDType MITKMATCHPOINTREGISTRATION_EXPORT EnsureUID(mitk::BaseData* data);
 
@@ -81,6 +87,7 @@ namespace mitk
    * \return True if the data's "data.UID" property equals \p uid, false otherwise
    *         (including when the data is nullptr or the property does not exist).
    * \sa EnsureUID(mitk::BaseData*)
+   * \deprecated See EnsureUID(mitk::BaseData*).
    */
   bool MITKMATCHPOINTREGISTRATION_EXPORT CheckUID(const mitk::BaseData* data, const NodeUIDType& uid);
 }

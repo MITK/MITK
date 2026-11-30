@@ -346,8 +346,8 @@ RestServer::RestServer()
     "Query parameters: path (optional) lists only endpoints whose path starts with it, like "
     "/api/v1/manual; details=true adds what each endpoint takes and returns. "
     "Returns {data: [{method, path, summary, description?, experimental?}]}. Path parameters are written {name}. "
-    "The endpoints marked experimental are those that plugins add; the others are those of the REST API "
-    "specification. Both may change with a release of MITK.";
+    "The endpoints marked experimental are those that plugins add, and those of the jobs; the others are those of "
+    "the REST API specification. Both may change with a release of MITK.";
   endpoints.Handler = [this](const RestRequest& request) { return this->HandleGET_endpoints(request); };
   m_Router->Add(std::move(endpoints));
 
@@ -369,9 +369,9 @@ RestServer::RestServer()
     "Query parameter: wait (optional), seconds to wait for the job to end, at most 120. At most half as many "
     "requests as the server has threads (4 of the default 8) wait at the same time; a further one answers at "
     "once. Status 200 in either case: state tells whether the job still runs. Returns {data: job}, "
-    "a job being {id, description, state: running|succeeded|failed|canceled, seconds, and cancelable while it "
-    "runs, with cancel_also_discards if a cancel loses more than the work of the job, like a session, result once "
-    "it succeeded, error once it failed}.";
+    "a job being {id, description, state: running|succeeded|failed|canceled, seconds, and progress (0 to 1, or "
+    "null if unknown), message (if set) and cancelable while it runs, with cancel_also_discards if a cancel "
+    "loses more than the work of the job, like a session, result once it succeeded, error once it failed}.";
   job.Handler = [this](const RestRequest& request) { return this->HandleGET_job(request); };
   m_Router->Add(std::move(job));
 
@@ -854,12 +854,36 @@ RestResponse RestServer::HandleRequest(RestRequest request)
 
 std::shared_ptr<RestJob> RestServer::CreateJob(const std::string& description)
 {
+  return this->CreateJob(description, 0);
+}
+
+std::shared_ptr<RestJob> RestServer::CreateJob(const std::string& description, ProgressTaskId taskId)
+{
   // Ended jobs beyond this many are forgotten, oldest first.
   constexpr std::size_t MaxEndedJobs = 100;
 
   std::lock_guard<std::mutex> lock(m_JobMutex);
 
-  auto job = std::make_shared<RestJob>("job_" + std::to_string(m_NextJobNumber++), description);
+  // A job and its task are one unit of work under one id. Task ids are decimal digits only and
+  // "job_N" never is, so the two kinds of ids cannot clash.
+  std::string id;
+
+  if (0 != taskId)
+  {
+    id = std::to_string(taskId);
+
+    if (m_Jobs.end() != std::find_if(m_Jobs.begin(), m_Jobs.end(),
+      [&id](const std::shared_ptr<RestJob>& item) { return item->GetId() == id; }))
+    {
+      mitkThrow() << "Cannot create a job for progress task " << id << ". There is a job of that task already.";
+    }
+  }
+  else
+  {
+    id = "job_" + std::to_string(m_NextJobNumber++);
+  }
+
+  auto job = std::make_shared<RestJob>(id, description);
   m_Jobs.push_back(job);
 
   job->SetWaitsInterrupted(m_StopGate->IsStopping());
@@ -1002,7 +1026,9 @@ RestResponse RestServer::HandleDELETE_job(const RestRequest& request)
       job->HasEnded() ? "The job has ended already." : "The job cannot be canceled.", 409, request.Path));
   }
 
-  return RestResponse::FromData(job->ToJson());
+  auto response = RestResponse::FromData(job->ToJson());
+  response.Headers["Content-Location"] = "/api/v1/jobs/" + job->GetId();
+  return response;
 }
 
 std::string RestServer::GetStartedBy() const

@@ -1,5 +1,5 @@
 /**
-\page org_mitk_views_matchpoint_evaluator The MatchPoint Registration Evaluation View
+\page org_mitk_views_matchpoint_evaluator The MatchPoint Registration Evaluator View
 
 \imageMacro{map_evaluator_doc.svg, "Icon of the MatchPoint Registration Evaluator", 3}
 
@@ -15,7 +15,7 @@ It is one of several MatchPoint registration plug-ins.\n
 \imageMacro{map_view_evaluator_example.png, "Example screenshot showing the main elements of the view.", 14}
 (1) The currently selected registration that should be used to map the moving image for evaluation. Click to change. If no registration is selected, a direct evaluation will be performed.\n
 (2) Reset button will remove the currently selected registration.\n
-(3) Auto select option. If active the view will try to deduce and automatically select (if loaded in the application) the moving and target image when the registration changes. The view assumes that the moving and target images used to determine the registration should be used.\n
+(3) Auto select option. If active the view will try to deduce and automatically select (if loaded in the application) the moving and target image when the registration changes. The view assumes that the moving and target images used to determine the registration should be used. An empty moving or target slot is filled from the selected registration also with the option off.\n
 (4) The currently selected moving data. Click to change.\n
 (5) The currently selected target data. Click to change.\n
 (6) Start/Stop button used to activate/deactivate the evaluation. This button become active when at least the moving and the target image are selected.\n

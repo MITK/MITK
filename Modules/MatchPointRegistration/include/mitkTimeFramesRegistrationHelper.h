@@ -152,13 +152,13 @@ namespace mitk
 
     /**Indicates if the mapper should allow undefined pixels (true) or mapping should fail (false)*/
     bool m_AllowUndefPixels;
-    /** Value of undefined pixels. Only relevant if m_allowUndefPixels is true. */
+    /** Value of undefined pixels. Only relevant if m_AllowUndefPixels is true. */
     double m_PaddingValue;
     /**Indicates if the mapper should allow pixels that are not covered by the registration (true) or mapping should fail (false)*/
     bool m_AllowUnregPixels;
-    /** Value of unreged pixels. Only relevant if m_allowUnregPixels is true. */
+    /** Value of unreged pixels. Only relevant if m_AllowUnregPixels is true. */
     double m_ErrorValue;
-    /** Type of interpolator. Only relevant for images and if m_doGeometryRefinement is false. */
+    /** Type of interpolator. Only relevant for images. */
     mitk::ImageMappingInterpolator::Type m_InterpolatorType;
 
     double m_Progress;

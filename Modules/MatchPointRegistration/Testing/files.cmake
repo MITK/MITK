@@ -4,4 +4,23 @@ SET(MODULE_TESTS
   itkStitchImageFilterTest.cpp
   mitkRegPropertySerializerTest.cpp
   mitkRegEvaluationMapper2DTimeStepTest.cpp
+  mitkRegEvaluationMapper2DOutsideTargetTest.cpp
+  mitkMAPAlgorithmHelperTest.cpp
+  mitkMAPAlgorithmParameterHelperTest.cpp
+  mitkMAPAlgorithmProfileTest.cpp
+  mitkDataMappingHelperTest.cpp
+  mitkRegistrationTimeSelectionTest.cpp
+  mitkRegVisHelperTest.cpp
+  mitkRegEvaluationObjectTest.cpp
+  mitkRigidRegistrationHelperTest.cpp
+  mitkRegistrationKernelHelperTest.cpp
+  mitkRegistrationRelationRulesTest.cpp
+  mitkResultNodeGenerationHelperTest.cpp
+  mitkMAPRegistrationWrapperIOTest.cpp
+  mitkRegistrationRelationsSceneTest.cpp
+)
+
+SET(MODULE_RENDERING_TESTS
+  mitkRegistrationWrapperMapper2DTest.cpp
+  mitkRegistrationWrapperMapper3DTest.cpp
 )

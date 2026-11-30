@@ -113,7 +113,8 @@ mitk::RestJob::RestJob(const std::string& id, const std::string& description)
     m_Description(description),
     m_Start(std::chrono::steady_clock::now()),
     m_State(State::Running),
-    m_WaitsInterrupted(false)
+    m_WaitsInterrupted(false),
+    m_Progress(-1.0)
 {
 }
 
@@ -131,6 +132,17 @@ mitk::RestJob::State mitk::RestJob::GetState() const
 bool mitk::RestJob::HasEnded() const
 {
   return this->GetState() != State::Running;
+}
+
+void mitk::RestJob::SetProgress(double fraction, const std::string& message)
+{
+  std::lock_guard<std::mutex> lock(m_Mutex);
+
+  if (m_State != State::Running)
+    return;
+
+  m_Progress = fraction < 0.0 ? -1.0 : std::min(fraction, 1.0);
+  m_Message = message;
 }
 
 void mitk::RestJob::Succeed(const nlohmann::json& result)
@@ -236,6 +248,11 @@ nlohmann::json mitk::RestJob::ToJson() const
 
   if (m_State == State::Running)
   {
+    json["progress"] = m_Progress < 0.0 ? nlohmann::json() : nlohmann::json(m_Progress);
+
+    if (!m_Message.empty())
+      json["message"] = m_Message;
+
     json["cancelable"] = static_cast<bool>(m_CancelHandler);
 
     if (m_CancelHandler && !m_CancelAlsoDiscards.empty())
@@ -258,7 +275,7 @@ void mitk::RestJob::SetMaxConcurrentWaits(int count)
   MaxConcurrentWaits = std::max(1, count);
 }
 
-mitk::RestResponse mitk::RestJob::Respond(const RestRequest& request, const std::shared_ptr<RestJob>& job)
+std::chrono::milliseconds mitk::RestJob::GetWait(const RestRequest& request)
 {
   double wait = 0.0;
 
@@ -272,20 +289,30 @@ mitk::RestResponse mitk::RestJob::Respond(const RestRequest& request, const std:
     wait = std::clamp(*seconds, 0.0, MaxWaitSeconds);
   }
 
+  return std::chrono::milliseconds(static_cast<long long>(wait * 1000.0));
+}
+
+mitk::RestResponse mitk::RestJob::Respond(const RestRequest& request, const std::shared_ptr<RestJob>& job)
+{
+  const auto wait = GetWait(request);
   bool ended = job->HasEnded();
 
-  if (!ended && wait > 0.0)
+  if (!ended && wait > std::chrono::milliseconds(0))
   {
     const WaitPlace place;
 
     if (place.IsTaken())
-      ended = job->WaitUntilEnded(std::chrono::milliseconds(static_cast<long long>(wait * 1000.0)), request.WaitInterruption.get());
+      ended = job->WaitUntilEnded(wait, request.WaitInterruption.get());
   }
 
   auto response = RestResponse::FromData(job->ToJson(), ended ? 200 : 202);
+  const auto resource = "/api/v1/jobs/" + job->GetId();
+
+  // Names the job the body describes, whatever form its id has.
+  response.Headers["Content-Location"] = resource;
 
   if (!ended)
-    response.Headers["Location"] = "/api/v1/jobs/" + job->GetId();
+    response.Headers["Location"] = resource;
 
   return response;
 }

@@ -20,6 +20,8 @@ found in the LICENSE file.
 #include <mitkImageMappingHelper.h>
 #include <mitkRegistrationHelper.h>
 
+#include <vector>
+
 
 
 mitk::MultiLabelSegmentation::Pointer
@@ -53,7 +55,9 @@ mitk::MultiLabelSegmentation::Pointer
     resultLabelSetImage->AddGroup(mappedGroupImage, input->GetConstLabelsByValue(input->GetLabelValuesByGroup(groupID)));
   }
 
-  resultLabelSetImage->SetActiveLabel(input->GetActiveLabel()->GetValue());
+  // A segmentation without an active label, as after its active label was removed, maps to one without either.
+  if (const auto* activeLabel = input->GetActiveLabel(); nullptr != activeLabel)
+    resultLabelSetImage->SetActiveLabel(activeLabel->GetValue());
 
   return resultLabelSetImage;
 }
@@ -77,5 +81,46 @@ mitk::MultiLabelSegmentation::Pointer
   }
 
   return map(input, registration->GetRegistration(), throwOnOutOfInputAreaError, resultGeometry, throwOnMappingError, errorValue);
+}
+
+mitk::MultiLabelSegmentation::Pointer
+  mitk::MultiLabelSegmentationMappingHelper::refineGeometry(const MultiLabelSegmentation* input, const RegistrationType* registration)
+{
+  if (!registration)
+  {
+    mitkThrow() << "Cannot refine segmentation geometry. Passed registration pointer is nullptr.";
+  }
+  if (!input)
+  {
+    mitkThrow() << "Cannot refine segmentation geometry. Passed segmentation pointer is nullptr.";
+  }
+
+  const auto transform = mitk::MITKRegistrationHelper::getAffineMatrix(registration, false);
+
+  if (transform.IsNull())
+  {
+    mitkThrow() << "Cannot refine segmentation geometry. Registration does not contain a suitable direct mapping kernel (3D affine transformation or compatible required).";
+  }
+
+  auto result = input->Clone();
+
+  // Each group image carries a geometry of its own, which has to stay equal to the segmentation's.
+  std::vector<mitk::BaseData*> geometryOwners = { result.GetPointer() };
+
+  for (MultiLabelSegmentation::GroupIndexType groupID = 0; groupID < result->GetNumberOfGroups(); ++groupID)
+  {
+    geometryOwners.push_back(result->GetGroupImage(groupID));
+  }
+
+  for (auto* owner : geometryOwners)
+  {
+    for (unsigned int step = 0; step < owner->GetTimeSteps(); ++step)
+    {
+      owner->GetGeometry(step)->Compose(transform);
+    }
+    owner->GetTimeGeometry()->Update();
+  }
+
+  return result;
 }
 

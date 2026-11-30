@@ -305,7 +305,8 @@ mitk::TimeGeometry::Pointer mitk::ImageMappingHelper::CreateResultTimeGeometry(c
   const auto timeGeometry = input->GetTimeGeometry();
   auto mappedTimeGeometry = timeGeometry->Clone();
 
-  mappedTimeGeometry->ReplaceTimeStepGeometries(resultGeometry);
+  if (nullptr != resultGeometry)
+    mappedTimeGeometry->ReplaceTimeStepGeometries(resultGeometry);
 
   return mappedTimeGeometry;
 }

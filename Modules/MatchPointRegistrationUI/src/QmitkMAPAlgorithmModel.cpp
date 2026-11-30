@@ -12,7 +12,67 @@ found in the LICENSE file.
 
 #include <QmitkMAPAlgorithmModel.h>
 
-#include <mapMetaProperty.h>
+#include <mitkLog.h>
+#include <mitkMAPAlgorithmParameterHelper.h>
+#include <mitkProperties.h>
+#include <mitkStringProperty.h>
+
+#include <type_traits>
+#include <utility>
+
+namespace
+{
+  using ParameterType = mitk::MAPAlgorithmParameterHelper::ParameterType;
+
+  /** The model has no editor for array parameters, so it offers only the scalar ones. */
+  std::optional<ParameterType> GetEditableParameterType(const map::algorithm::MetaPropertyInfo &info)
+  {
+    const auto type = mitk::MAPAlgorithmParameterHelper::GetParameterType(info);
+
+    if (type.has_value() && ParameterType::DoubleArray == *type)
+    {
+      return std::nullopt;
+    }
+
+    return type;
+  }
+
+  template <typename TProperty>
+  typename TProperty::ValueType GetPropertyValueAs(const mitk::BaseProperty &property)
+  {
+    return dynamic_cast<const TProperty &>(property).GetValue();
+  }
+
+  template <typename TProperty, typename TValue>
+  mitk::BaseProperty::Pointer CreatePropertyFromVariant(const QVariant &value)
+  {
+    if constexpr (std::is_integral_v<TValue> && !std::is_same_v<TValue, bool>)
+    {
+      bool ok = false;
+
+      if constexpr (std::is_signed_v<TValue>)
+      {
+        const auto number = value.toLongLong(&ok);
+        if (!ok || !std::in_range<TValue>(number))
+          return nullptr;
+        return TProperty::New(static_cast<TValue>(number)).GetPointer();
+      }
+      else
+      {
+        const auto number = value.toULongLong(&ok);
+        if (!ok || !std::in_range<TValue>(number))
+          return nullptr;
+        return TProperty::New(static_cast<TValue>(number)).GetPointer();
+      }
+    }
+    else
+    {
+      if (!value.canConvert<TValue>())
+        return nullptr;
+      return TProperty::New(value.value<TValue>()).GetPointer();
+    }
+  }
+}
 
 QmitkMAPAlgorithmModel::QmitkMAPAlgorithmModel(QObject *parent) : QAbstractTableModel(parent), m_pMetaInterface(nullptr)
 {
@@ -171,111 +231,59 @@ QVariant QmitkMAPAlgorithmModel::GetPropertyValue(const map::algorithm::MetaProp
     return QVariant();
   }
 
-  map::algorithm::facet::MetaPropertyAlgorithmInterface::MetaPropertyPointer prop =
-    m_pMetaInterface->getProperty(pInfo);
+  const auto type = GetEditableParameterType(*pInfo);
 
-  if (!prop)
-  {
-    return QVariant();
-  }
-
-  QVariant result;
-
-  if (role == Qt::DisplayRole)
-  {
-    result = QVariant(QString("Error. Cannot unwrap MetaProperty. Name: ") + QString::fromStdString(pInfo->getName()));
-  }
-
-  if (prop->getMetaPropertyTypeInfo() == typeid(bool))
-  {
-    bool val;
-    if (map::core::unwrapCastedMetaProperty(prop, val))
-    {
-      result = QVariant(val);
-    }
-  }
-  else if (prop->getMetaPropertyTypeInfo() == typeid(int))
-  {
-    int val;
-    if (map::core::unwrapCastedMetaProperty(prop, val))
-    {
-      result = QVariant(val);
-    }
-  }
-  else if (prop->getMetaPropertyTypeInfo() == typeid(unsigned int))
-  {
-    unsigned int val;
-    if (map::core::unwrapCastedMetaProperty(prop, val))
-    {
-      result = QVariant(val);
-    }
-  }
-  else if (prop->getMetaPropertyTypeInfo() == typeid(long))
-  {
-    long val;
-    if (map::core::unwrapCastedMetaProperty(prop, val))
-    {
-      result = QVariant(qlonglong(val));
-    }
-  }
-  else if (prop->getMetaPropertyTypeInfo() == typeid(unsigned long))
-  {
-    unsigned long val;
-    if (map::core::unwrapCastedMetaProperty(prop, val))
-    {
-      result = QVariant(qulonglong(val));
-    }
-  }
-  else if (prop->getMetaPropertyTypeInfo() == typeid(float))
-  {
-    float val;
-    if (map::core::unwrapCastedMetaProperty(prop, val))
-    {
-      result = QVariant(val);
-    }
-  }
-  else if (prop->getMetaPropertyTypeInfo() == typeid(double))
-  {
-    double val;
-    if (map::core::unwrapCastedMetaProperty(prop, val))
-    {
-      result = QVariant(val);
-    }
-  }
-  else if (prop->getMetaPropertyTypeInfo() == typeid(map::core::String))
-  {
-    map::core::String val;
-    if (map::core::unwrapCastedMetaProperty(prop, val))
-    {
-      result = QVariant(QString::fromStdString(val));
-    }
-  }
-  else
+  if (!type.has_value())
   {
     if (role == Qt::DisplayRole)
     {
-      result = QVariant(QString("Error. Cannot offer MetaProperty because of unsupported type. Property name: ") +
-                        QString::fromStdString(pInfo->getName()) + QString("; type name: ") +
-                        QString(prop->getMetaPropertyTypeName()));
+      return QVariant(QString("Error. Cannot offer MetaProperty because of unsupported type. Property name: ") +
+                      QString::fromStdString(pInfo->getName()) + QString("; type name: ") +
+                      QString(pInfo->getTypeName()));
     }
-  }
-  return result;
-};
 
-template <typename TValueType>
-bool QmitkMAPAlgorithmModel::CheckCastAndSetProp(const map::algorithm::MetaPropertyInfo *pInfo, const QVariant &value)
-{
-  bool result = false;
-  if (pInfo->getTypeInfo() == typeid(TValueType) && value.canConvert<TValueType>())
+    return QVariant();
+  }
+
+  mitk::BaseProperty::Pointer value;
+
+  try
   {
-    /**@TODO: Not save, because canConvert may say true but the actual value is not really convertible (e.g. string to
-     * int for the value "a")*/
-    TValueType val = value.value<TValueType>();
-    map::core::MetaPropertyBase::Pointer spMetaProp = map::core::MetaProperty<TValueType>::New(val).GetPointer();
-
-    result = m_pMetaInterface->setProperty(pInfo, spMetaProp);
+    value = mitk::MAPAlgorithmParameterHelper::GetParameterValue(*m_pMetaInterface, *pInfo);
   }
-  return result;
+  catch (const mitk::MAPAlgorithmParameterException &)
+  {
+    if (role == Qt::DisplayRole)
+    {
+      return QVariant(QString("Error. Cannot unwrap MetaProperty. Name: ") + QString::fromStdString(pInfo->getName()));
+    }
+
+    return QVariant();
+  }
+
+  // The variant type follows the declared parameter type, not the MITK property, because the
+  // delegate chooses its editor by the variant type.
+  switch (*type)
+  {
+    case ParameterType::Bool:
+      return QVariant(GetPropertyValueAs<mitk::BoolProperty>(*value));
+    case ParameterType::Int:
+      return QVariant(GetPropertyValueAs<mitk::IntProperty>(*value));
+    case ParameterType::UnsignedInt:
+      return QVariant(GetPropertyValueAs<mitk::UIntProperty>(*value));
+    case ParameterType::Long:
+      return QVariant(qlonglong(GetPropertyValueAs<mitk::IntProperty>(*value)));
+    case ParameterType::UnsignedLong:
+      return QVariant(qulonglong(GetPropertyValueAs<mitk::UIntProperty>(*value)));
+    case ParameterType::Float:
+      return QVariant(GetPropertyValueAs<mitk::FloatProperty>(*value));
+    case ParameterType::Double:
+      return QVariant(GetPropertyValueAs<mitk::DoubleProperty>(*value));
+    case ParameterType::String:
+      return QVariant(QString::fromStdString(value->GetValueAsString()));
+    default:
+      return QVariant();
+  }
 };
 
 bool QmitkMAPAlgorithmModel::SetPropertyValue(const map::algorithm::MetaPropertyInfo *pInfo, const QVariant &value)
@@ -285,27 +293,59 @@ bool QmitkMAPAlgorithmModel::SetPropertyValue(const map::algorithm::MetaProperty
     return false;
   }
 
-  bool result = CheckCastAndSetProp<bool>(pInfo, value);
+  const auto type = GetEditableParameterType(*pInfo);
 
-  if (!result)
-    result = CheckCastAndSetProp<int>(pInfo, value);
-  if (!result)
-    result = CheckCastAndSetProp<unsigned int>(pInfo, value);
-  if (!result)
-    result = CheckCastAndSetProp<long>(pInfo, value);
-  if (!result)
-    result = CheckCastAndSetProp<unsigned long>(pInfo, value);
-  if (!result)
-    result = CheckCastAndSetProp<float>(pInfo, value);
-  if (!result)
-    result = CheckCastAndSetProp<double>(pInfo, value);
-  if (!result && pInfo->getTypeInfo() == typeid(map::core::String))
+  if (!type.has_value())
   {
-    map::core::String val = value.toString().toStdString();
-    map::core::MetaPropertyBase::Pointer spMetaProp = map::core::MetaProperty<map::core::String>::New(val).GetPointer();
+    return false;
+  }
 
-    result = m_pMetaInterface->setProperty(pInfo, spMetaProp);
-  };
+  mitk::BaseProperty::Pointer property;
 
-  return result;
+  switch (*type)
+  {
+    case ParameterType::Bool:
+      property = CreatePropertyFromVariant<mitk::BoolProperty, bool>(value);
+      break;
+    case ParameterType::Int:
+      property = CreatePropertyFromVariant<mitk::IntProperty, int>(value);
+      break;
+    case ParameterType::UnsignedInt:
+      property = CreatePropertyFromVariant<mitk::UIntProperty, unsigned int>(value);
+      break;
+    case ParameterType::Long:
+      property = CreatePropertyFromVariant<mitk::IntProperty, int>(value);
+      break;
+    case ParameterType::UnsignedLong:
+      property = CreatePropertyFromVariant<mitk::UIntProperty, unsigned int>(value);
+      break;
+    case ParameterType::Float:
+      property = CreatePropertyFromVariant<mitk::FloatProperty, float>(value);
+      break;
+    case ParameterType::Double:
+      property = CreatePropertyFromVariant<mitk::DoubleProperty, double>(value);
+      break;
+    case ParameterType::String:
+      property = mitk::StringProperty::New(value.toString().toStdString());
+      break;
+    default:
+      break;
+  }
+
+  if (property.IsNull())
+  {
+    return false;
+  }
+
+  try
+  {
+    mitk::MAPAlgorithmParameterHelper::SetParameterValue(*m_pMetaInterface, *pInfo, *property);
+  }
+  catch (const mitk::MAPAlgorithmParameterException &e)
+  {
+    MITK_WARN << e.GetDescription();
+    return false;
+  }
+
+  return true;
 };

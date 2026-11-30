@@ -930,7 +930,7 @@
           "Data"
         ],
         "summary": "Download node data",
-        "description": "Downloads the data attached to a node (e.g., image, surface, point set).\n\nTransfer mode is determined by:\n1. `X-MITK-Transfer-Mode` header (takes precedence)\n2. `Accept` header\n3. Default: `direct` mode\n\n**Direct mode**: Returns binary data with `application/octet-stream` content type.\n**File-reference mode**: Returns JSON with a server file path.\n",
+        "description": "Downloads the data attached to a node (e.g., image, surface, point set).\n\nTransfer mode is determined by:\n1. `X-MITK-Transfer-Mode` header (takes precedence)\n2. `Accept` header\n3. Default: `direct` mode\n\n**Direct mode**: Returns binary data with `application/octet-stream` content type.\n**File-reference mode**: Returns JSON with a server file path.\n\nData that this route cannot write answers 415 UNSUPPORTED_FORMAT with the data type in the message: data types without a serializer, and data types that cannot be copied, since the route writes a copy of the data (e.g. registrations).\n",
         "operationId": "getNodeData",
         "parameters": [
           {
@@ -1025,7 +1025,24 @@
             }
           },
           "415": {
-            "$ref": "#/components/responses/UnsupportedFormat"
+            "description": "The data cannot be written: its type has no serializer, or it cannot be copied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "https://rest-api.mitk.org/errors/UNSUPPORTED_FORMAT",
+                    "code": "UNSUPPORTED_FORMAT",
+                    "title": "Unsupported Format",
+                    "message": "Data of type MAPRegistrationWrapper cannot be downloaded: this route writes a copy of the data, and data of this type cannot be copied.",
+                    "status": 415,
+                    "instance": "/api/v1/datastorage/nodes/node_1/data"
+                  }
+                }
+              }
+            }
           },
           "500": {
             "description": "Internal server error or serialization failure",

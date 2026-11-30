@@ -15,26 +15,28 @@ To use the plugin a registration algorithm must be loaded and moving data as wel
 
 The type of data supported depends on the chosen algorithm. Basically the plugin supports the registration of images and point sets.
 The moving data is registered onto the target data. Thus in case of images, the result is a mapped input image in the geometry (field of view, orientation, spacing) defined by the target image.\n
-All inputs that should be used for the registration are selected via the respective selection widgets shown in the image below. The box with the mask input selectors are only shown if the chosen algorithm supports masks. It is also optional to set only one or both masks. (Remark: implications of which mask to set may depend on the specific algorithms; e.g. sometimes it is computationally more efficient to set at least the moving mask if possible.)
+All inputs that should be used for the registration are selected via the respective selection widgets shown in the image below. The box with the mask input selectors are only shown if the chosen algorithm supports masks. A mask is a segmentation; below its selector you choose the label that serves as mask. It is also optional to set only one or both masks. (Remark: implications of which mask to set may depend on the specific algorithms; e.g. sometimes it is computationally more efficient to set at least the moving mask if possible.)
 
 \imageMacro{map_control_inputs.png, "Input selections for the registration. Moving and target inputs are mandatory. Moving and target masks are only available if the algorithm supports them and are optional.", 5}
 
-If an algorithm is loaded and inputs are selected, the plugin will automatically switch to the "Execution" tab.
+When an algorithm is loaded, the plugin automatically switches to the "Execution" tab.
 
 \subsection MAP_RUN_Usage_selection Selection tab
 \imageMacro{map_control_step1_selection.png, "Details of the selection tab.", 5}
-In this tab registration algorithms that are selected in the MatchPoint Algorithm Browser can be chosen. In the tab you see the ID of the algorithm selected by the browser and its profile information.\n
-If you press the button "Load selected algorithm", the algorithm will be used by the control plugin. The name of the algorithm occurs in the text field "Loaded algorithm" (at the top of the plugin view).\n
+In this tab registration algorithms that are selected in the MatchPoint Algorithm Browser can be chosen. In the tab you see the name of the algorithm selected by the browser and its profile information.\n
+If you press the button "Load selected algorithm", the algorithm will be used by the control plugin. The ID of the algorithm occurs in the text field "Loaded algorithm" (at the top of the plugin view).\n
 At this point, it has no effect if you change the selection in the browser. The control plugin will keep the loaded algorithm until you choose to load another one.
 
 \subsection MAP_RUN_Usage_exec Execution tab
 \imageMacro{map_control_step2_execution.png, "Details of the execution tab.", 5}
 In this tab you can specify a name for the registration job (this will determine the names of the result nodes in the Data Manager View and the data selection widgets).\n
-You can also choose to "store registration" (which is normally the goal of the whole process, because this is the very result of the algorithm ;).\n
-Additionally you can choose "Generate + store mapped result". This is a convenience feature which often saves you the time to use the mapper plugin afterwards. It will do the same like using the mapper plugin with the moving and target image, setting padding value "0" and using "linear interpolation". If you need other settings, skip the convenience generation and use the MatchPoint mapper plugin directly.\n
-"Start" will trigger the registration process. Some algorithms can be stopped while processing takes place. In those cases, there is a "Stop" button enabled, as soon as the registration process starts.
+The registration, the very result of the algorithm, is always stored in the Data Manager under this name.\n
+Additionally you can choose "Generate + store mapped result". This is a convenience feature which often saves you the time to use the mapper plugin afterwards. It will do the same like using the mapper plugin with the moving and target image, using "linear interpolation", padding value 100 for pixels outside the moving image and error value 200 for pixels the registration cannot map. If you need other settings, skip the convenience generation and use the MatchPoint mapper plugin directly.\n
+"Start" will trigger the registration process. Some algorithms can be stopped while processing takes place. In those cases, there is a "Stop" button enabled, as soon as the registration process starts.\n
+While the registration runs, a progress notification shows it if it takes longer than about a second. For algorithms that can be stopped, the notification offers to cancel the run, which stops the algorithm like "Stop". A canceled run ends without a registration, also if the algorithm had already completed its last iteration. If "Generate + store mapped result" is chosen, the mapping that follows shows a notification of its own; it cannot be canceled.
 
 \subsection MAP_RUN_Usage_settings Settings tab
 \imageMacro{map_control_step3_settings.png, "Details of the settings tab.", 5}
 In this tab, you can change the parametrization of the loaded algorithm (before it starts), if it offers any possibility to do so.
+The registration keeps the parameter values its run started with, as properties <tt>matchpoint.Registration.Algorithm.Parameter.&lt;name&gt;</tt> (see the Properties view).
 */

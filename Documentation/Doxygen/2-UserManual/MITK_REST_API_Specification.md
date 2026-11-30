@@ -1,7 +1,7 @@
 # MITK Workbench REST API Specification {#MITKRESTAPISpec}
 
-**Version:** 1.2.0
-**Date:** May 2, 2026
+**Version:** 1.3.0
+**Date:** October 23, 2026
 **Status:** Experimental, see [Versioning Strategy](#sec-3-base-url-and-versioning)
 
 ---
@@ -114,17 +114,81 @@ Returns API metadata including supported versions and deprecation notices.
 
 ### Plugin Endpoints
 
-Besides the endpoints of this specification, the Workbench and its plugins add endpoints below `/api/v1`, like `/api/v1/workbench/views` or `/api/v1/segmentation/session`. This specification does not describe them, and like its own endpoints they may change or go away without a new major version. The plugins offer these prefixes: Segmentation `/segmentation`, Measurement Toolbox `/statistics` and `/planar-figures`, Reports `/reports`, the REST API plugin `/workbench`, `/manual` and the window, crosshair and layout endpoints below `/rendering`. The endpoints of a prefix exist once their plugin is active, so a prefix can be missing from a Workbench that has not activated the plugin yet. An open Agent view adds `/mcp` for its own agent, which only that agent's token can use. They describe themselves:
+Besides the endpoints of this specification, the Workbench and its plugins add endpoints below `/api/v1`, like `/api/v1/workbench/views` or `/api/v1/segmentation/session`. This specification does not describe them, and like its own endpoints they may change or go away without a new major version. The plugins offer these prefixes: Segmentation `/segmentation`, Measurement Toolbox `/statistics` and `/planar-figures`, Reports `/reports`, MatchPoint Registration `/registration`, the REST API plugin `/workbench`, `/manual` and the window, crosshair and layout endpoints below `/rendering`. The endpoints of a prefix exist once their plugin is active, so a prefix can be missing from a Workbench that has not activated the plugin yet. An open Agent view adds `/mcp` for its own agent, which only that agent's token can use. They describe themselves:
 
 ```http
 GET /api/v1/endpoints
 ```
 
-lists all endpoints with method, path and summary, and marks the plugin endpoints, those that this specification does not describe, with `"experimental": true`. The query parameter `path` limits the list to paths that start with it; `details=true` adds what each endpoint takes and returns.
+lists all endpoints with method, path and summary, and marks the plugin endpoints and the jobs endpoints (see [Jobs](#sec-3-base-url-and-versioning)) with `"experimental": true`. The query parameter `path` limits the list to paths that start with it; `details=true` adds what each endpoint takes and returns.
 
 Plugin endpoints refuse requests that a web page could send (403 `ACCESS_DENIED`): requests that carry an `Origin` header, requests with a `Sec-Fetch-Site` header other than `none` and `same-origin`, and requests whose `Host` header names neither `localhost`, an IP address, the host the server is configured with, the host name of the machine nor, over HTTPS, a name that the server's certificate covers (a browser reaches an HTTPS server only under such a name). Over HTTP, address the machine by its IP address or host name, or configure the server with its domain name as host. Browsers send these headers, other clients do not, so web pages cannot use these endpoints through the user's browser. A request without a `Host` header is not refused.
 
-Long-running work of these endpoints, like running a model, is a job below `/api/v1/jobs`. Jobs are shared by all clients of the server: every client can list and cancel them. A canceled job ends at once, while its work may still finish the step it is in, a download for example; it starts no further step. Until then the tool answers 409 `BUSY`, and `/api/v1/workbench/tasks` shows the work.
+Long-running work of these endpoints, like running a model, is a job below `/api/v1/jobs`. Jobs are shared by all clients of the server: every client can list and cancel them. A canceled job ends at once, while its work may still finish the step it is in, a download for example; it starts no further step. Until then the endpoint answers 409 `BUSY`, and `/api/v1/workbench/tasks` shows the work.
+
+#### Jobs
+
+Plugin endpoints run work that takes longer than a request should, like computing a registration or running a segmentation model, as a job. The endpoints below `/api/v1/jobs` follow such jobs for all of them. `GET /api/v1/endpoints` marks them as experimental like the plugin endpoints, but they are described here because every endpoint that starts a job relies on them.
+
+An endpoint that starts a job answers with the job. It takes the query parameter `wait`, the seconds to wait for the job to end (a number, at most 120, default 0):
+
+| Status | Meaning |
+|--------|---------|
+| 200 | The job ended within `wait`; the body holds its outcome |
+| 202 | The job still runs; the `Location` header gives `/api/v1/jobs/{id}` |
+
+Every answer that is a job, from the endpoint that started it, `GET /api/v1/jobs/{id}` or `DELETE /api/v1/jobs/{id}`, names the job's resource in the `Content-Location` header, `/api/v1/jobs/{id}`. Clients can tell a job from other answers by it without knowing the form of job ids.
+
+At most half as many requests as the server has threads wait for jobs at the same time, rounded down (4 with the default 8 threads; the REST API preference Thread Pool Size sets them, at least 2), as each one occupies a thread of the server. A further request does not wait and answers as if its wait had run out.
+
+**Job:**
+
+```json
+{
+  "data": {
+    "id": "17",
+    "description": "Register 'MR' onto 'CT' as 'Reg #1'",
+    "state": "running",
+    "seconds": 4.2,
+    "progress": 0.35,
+    "message": "Level 2 of 3, iteration 10 of 200",
+    "cancelable": true
+  }
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `id` | The job's id. Endpoints that say so in their description give their job the id of its progress task, written as decimal digits (`"17"`); `/api/v1/workbench/tasks` lists the task under the same number while its work runs, and the user sees it as a progress notification; the job can read `running` a moment longer, while the Workbench stores the result, so only the job tells the outcome. Other jobs have ids of the form `job_N`; take a job's id from the answer that started it. Ids are not reused while the Workbench runs |
+| `description` | What the job does, as the endpoint that started it names it |
+| `state` | `running`, `succeeded`, `failed` or `canceled`. A job canceled through `DELETE /api/v1/jobs/{id}` ends `canceled`; work the user stops in the Workbench ends `failed`, with an error saying so |
+| `seconds` | Time since the job started, until it ended; tenths of a second |
+| `progress` | Only while running: the part of the work that is done, from 0 to 1, or `null` if unknown |
+| `message` | Only while running, optional: what the job is doing |
+| `cancelable` | Only while running: whether `DELETE /api/v1/jobs/{id}` can cancel it |
+| `cancel_also_discards` | Only while running, optional: what a cancel discards beyond the job's own work, like `"the session"`. A client that only stops waiting for the job, rather than wanting its work undone, leaves such a job running |
+| `result` | Only once succeeded: what the endpoint that started the job describes |
+| `error` | Only once failed: the error message |
+
+**Endpoints:**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v1/jobs` | The running jobs and the ended ones still kept, most recently started first: `{data: [job]}` |
+| `GET` | `/api/v1/jobs/{id}` | One job, `{data: job}`, always with status 200. `wait` waits for it to end as above |
+| `DELETE` | `/api/v1/jobs/{id}` | Cancel a job; answers 200 with `{data: job}` |
+
+Canceling ends the job as `canceled` at once, while the work behind it may take a moment to stop; endpoints that run one piece of work at a time say how they treat work that is still stopping. If the work delivered its result while the cancel was on its way, the job stays `succeeded` and the answer holds the result: the `state` in the answer of the `DELETE` counts.
+
+Running jobs are always kept. Whenever a job is started and more than 100 jobs have ended, the server forgets the ended jobs that were started earliest, until 100 are left.
+
+**Error responses:**
+
+| Status | Code | Description |
+|--------|------|-------------|
+| 400 | `INVALID_REQUEST` | `wait` is not a number |
+| 404 | `JOB_NOT_FOUND` | No job has the id, or it ended long ago and was forgotten |
+| 409 | `JOB_NOT_CANCELABLE` | `DELETE` of a job that cannot be canceled or has ended |
 
 ---
 
@@ -960,6 +1024,8 @@ DELETE /api/v1/datastorage/nodes/node-001?recursive=true
 ##### GET /api/v1/datastorage/nodes/{uid}/data
 
 Retrieve the actual data (image, mesh, etc.) of a node.
+
+Data that this route cannot write answers `415 UNSUPPORTED_FORMAT` with the data type in the message: data types without a serializer, and data types that cannot be copied, since the route writes a copy of the data. Registrations are such data; save them in the Workbench (Data Manager, *Save...*).
 
 **Headers:**
 
@@ -2628,11 +2694,13 @@ Following RFC 9457 (Problem Details for HTTP APIs):
 | 404 | `NODE_NOT_FOUND` | Node with given UID does not exist |
 | 404 | `PROPERTY_NOT_FOUND` | Property does not exist on node |
 | 404 | `NO_DATA` | Node exists but has no data attached (422 in `/rendering` endpoints) |
+| 404 | `JOB_NOT_FOUND` | No job has the id, or it ended long ago and was forgotten (see [Jobs](#sec-3-base-url-and-versioning)) |
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Addressed render window id is not known to the editor |
 | 404 | `UNSUPPORTED_OPERATION` | Sub-resource does not apply to the addressed editor (e.g. a screenshot of an editor without a render window canvas) |
 | 406 | `TRANSFER_MODE_NOT_AVAILABLE` | Requested transfer mode not supported |
 | 409 | `CIRCULAR_HIERARCHY_REFERENCE` | Target parent is a descendant of the node being reparented |
 | 409 | `NODE_HAS_CHILDREN` | Cannot delete node with children |
+| 409 | `JOB_NOT_CANCELABLE` | `DELETE` of a job that cannot be canceled or has ended (see [Jobs](#sec-3-base-url-and-versioning)) |
 | 415 | `UNSUPPORTED_FORMAT` | Data format not supported |
 | 422 | `FILE_NOT_FOUND` | Referenced file path does not exist; told only to clients that may use the path, others get 403 `FILE_ACCESS_DENIED` |
 | 422 | `FILE_READ_ERROR` | Cannot read referenced file |

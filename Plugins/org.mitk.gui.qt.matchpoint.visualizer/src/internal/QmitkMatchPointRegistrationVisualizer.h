@@ -114,15 +114,9 @@ private:
      * node is selected.*/
     mitk::DataNode::Pointer GetSelectedDataNode();
 
-    /** Methods checks if the given gridRes is larger than maxGridRes and scales down the spacing if necessary.
-     * @param gridRes the resolution of the "grid".
-     * @param spacing the spacing that would be used on the grid.
-     * @param maxGridRes the maximum resolution of the "grid".*/
-    mitk::ScalarType GetSaveSpacing(mitk::ScalarType gridRes, mitk::ScalarType spacing,
-        unsigned int maxGridRes) const;
-
     /**
-     * Checks for mandatory node properties and defines them with default values if they are missing.*/
+     * Applies mitk::InitializeRegVisProperties() to the selected registration node, if one is
+     * selected, so that LoadStateFromNode() can read its visualization settings.*/
     void InitRegNode();
 
     /**
@@ -135,8 +129,10 @@ private:
     void ConfigureNodePredicates();
 
     /**
-     * Updates the properties of the selected node according to the states of the gui controls.*/
-    void StoreStateInNode();
+     * Updates the properties of the selected node according to the states of the gui controls.
+     * Returns false, after reporting the error, if the visualization cannot be drawn with them;
+     * the node is not changed then.*/
+    bool StoreStateInNode();
 
     /**
      * Updates the state of the gui controls according to the properties of the selected node.*/

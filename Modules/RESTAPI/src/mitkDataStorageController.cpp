@@ -1655,7 +1655,17 @@ void DataStorageController::HandleGET_nodes_uid_data(const httplib::Request& req
 
   if (dataResult.data.IsNull())
   {
-    this->SendErrorResponse(res, 404, ErrorResponse::NoData(uid, req.path));
+    if (dataResult.dataType.empty())
+    {
+      this->SendErrorResponse(res, 404, ErrorResponse::NoData(uid, req.path));
+    }
+    else
+    {
+      // The route writes a copy of the data, so data whose class gives no copy cannot be written.
+      this->SendErrorResponse(res, 415, ErrorResponse::UnsupportedFormat(
+        "Data of type " + dataResult.dataType + " cannot be downloaded: this route writes a copy of the data,"
+        " and data of this type cannot be copied.", req.path));
+    }
     return;
   }
 

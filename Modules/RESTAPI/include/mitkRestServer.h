@@ -108,6 +108,7 @@ namespace mitk
     RestResponse HandleRequest(RestRequest request) override;
 
     std::shared_ptr<RestJob> CreateJob(const std::string& description) override;
+    std::shared_ptr<RestJob> CreateJob(const std::string& description, ProgressTaskId taskId) override;
     DataNodeHandle FindNode(const std::string& uid) const override;
     DataNodeHandle HoldNode(DataNode* node) const override;
     std::string GetNodeUid(DataNode* node) const override;

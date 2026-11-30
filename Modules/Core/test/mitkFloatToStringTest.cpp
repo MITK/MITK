@@ -52,6 +52,7 @@ namespace
 //!   - not-a-number converted to "nan", parsed from "nan" (case-independent)
 //! - Default round-trip conversion double-to-string-to-double compares equal given
 //!   the MITK default epsilon value (mitk::Equal)
+//! - mitk::ToShortestString writes few digits and reads back exactly
 //!
 class mitkFloatToStringTestSuite : public mitk::TestFixture
 {
@@ -64,6 +65,8 @@ class mitkFloatToStringTestSuite : public mitk::TestFixture
   MITK_TEST(RejectsInvalidInput<double>);
   MITK_TEST(LocaleIndependence<float>);
   MITK_TEST(LocaleIndependence<double>);
+  MITK_TEST(ShortestString<float>);
+  MITK_TEST(ShortestString<double>);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -172,6 +175,7 @@ public:
     CPPUNIT_ASSERT_EQUAL(expectedExponent, mitk::LexicalCast<DATATYPE>("1.234e2"));
     CPPUNIT_ASSERT_EQUAL(expectedString, mitk::ToString(number));
     CPPUNIT_ASSERT_EQUAL(number, mitk::LexicalCast<DATATYPE>(mitk::ToString(number)));
+    CPPUNIT_ASSERT_EQUAL(std::string("1234.5"), mitk::ToShortestString(number));
 
     // the special values from ConfirmStringValues must work under any locale
     ConfirmStringToNumber("inf", std::numeric_limits<DATATYPE>::infinity());
@@ -204,6 +208,27 @@ public:
     CheckRoundTrip<DATATYPE>("1.1");
     CheckRoundTrip<DATATYPE>("1.12121212");
     CheckRoundTrip<DATATYPE>("1.1e-2");
+  }
+
+  template <typename DATATYPE>
+  void ShortestString()
+  {
+    CPPUNIT_ASSERT_EQUAL(std::string("0.7"), mitk::ToShortestString(static_cast<DATATYPE>(0.7)));
+    CPPUNIT_ASSERT_EQUAL(std::string("100"), mitk::ToShortestString(static_cast<DATATYPE>(100)));
+    CPPUNIT_ASSERT_EQUAL(std::string("-0"), mitk::ToShortestString(static_cast<DATATYPE>(-0.0)));
+    CPPUNIT_ASSERT_EQUAL(std::string("inf"), mitk::ToShortestString(std::numeric_limits<DATATYPE>::infinity()));
+    CPPUNIT_ASSERT_EQUAL(std::string("-inf"), mitk::ToShortestString(-std::numeric_limits<DATATYPE>::infinity()));
+    CPPUNIT_ASSERT_EQUAL(std::string("nan"), mitk::ToShortestString(mitk::LexicalCast<DATATYPE>("nan")));
+
+    using Limits = std::numeric_limits<DATATYPE>;
+    const DATATYPE numbers[] = { Limits::lowest(), Limits::max(), Limits::min(), Limits::denorm_min(),
+      Limits::epsilon(), static_cast<DATATYPE>(1) / 3, static_cast<DATATYPE>(std::sqrt(2.0)) };
+
+    for (const auto number : numbers)
+    {
+      const auto text = mitk::ToShortestString(number);
+      CPPUNIT_ASSERT_EQUAL_MESSAGE(text, number, mitk::LexicalCast<DATATYPE>(text));
+    }
   }
 
 }; // class

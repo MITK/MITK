@@ -24,11 +24,22 @@ found in the LICENSE file.
 #include <mapExceptionObjectMacros.h>
 #include <mapContinuousElements.h>
 
+#include <shared_mutex>
+
 //MITK
 #include <MitkMatchPointRegistrationExports.h>
 
+#include <mitkExceptionMacro.h>
+
 namespace mitk
 {
+/** \brief Thrown for a registration whose kernels are read by running work, so that they cannot be replaced now. */
+class MITKMATCHPOINTREGISTRATION_EXPORT RegistrationInUseException : public Exception
+{
+public:
+  mitkExceptionClassMacro(RegistrationInUseException, Exception);
+};
+
 /**
  * \brief Wrapper class that adapts MatchPoint registration objects to the MITK data model.
  *
@@ -48,6 +59,14 @@ public:
   mitkClassMacro( MAPRegistrationWrapper, BaseData );
 
   mitkNewMacro1Param( Self, ::map::core::RegistrationBase*);
+
+  /** \brief How a mapping direction of the registration can be used. */
+  enum class KernelStatus
+  {
+    Available, /**< Concrete kernel, or a lazy kernel that has been generated. */
+    Lazy,      /**< Generated on first use, which can take minutes for a field. */
+    Missing    /**< No kernel: the direction cannot be mapped. */
+  };
 
   /**
    * \brief Returns the unique identifier of the wrapped registration.
@@ -254,47 +273,110 @@ public:
    * \brief Returns the field representation of the direct mapping kernel as a Geometry3D.
    *
    * The field representation defines the part of the moving space that is guaranteed to
-   * be mapped by the direct mapping kernel. This method converts the internal MatchPoint
-   * field representation descriptor into a mitk::Geometry3D.
+   * be mapped by the direct mapping kernel. Never generates a lazy kernel.
    *
-   * \return A Geometry3D describing the supported registration space in the moving domain.
-   *         Returns a default-constructed Geometry3D if the direct kernel is global (unlimited).
-   * \pre A valid registration instance must be set.
+   * \return A Geometry3D describing the supported registration space in the moving domain,
+   *         or nullptr if the direct kernel is global (unlimited).
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the registration is not 3D.
    */
-  mitk::Geometry3D GetDirectFieldRepresentation() const;
+  mitk::Geometry3D::Pointer GetDirectFieldRepresentation() const;
 
   /**
    * \brief Returns the field representation of the inverse mapping kernel as a Geometry3D.
    *
    * The field representation defines the part of the target space that is guaranteed to
-   * be mapped by the inverse mapping kernel. This method converts the internal MatchPoint
-   * field representation descriptor into a mitk::Geometry3D.
+   * be mapped by the inverse mapping kernel. Never generates a lazy kernel.
    *
-   * \return A Geometry3D describing the supported registration space in the target domain.
-   *         Returns a default-constructed Geometry3D if the inverse kernel is global (unlimited).
-   * \pre A valid registration instance must be set.
+   * \return A Geometry3D describing the supported registration space in the target domain,
+   *         or nullptr if the inverse kernel is global (unlimited).
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the registration is not 3D.
    */
-  mitk::Geometry3D GetInverseFieldRepresentation() const;
+  mitk::Geometry3D::Pointer GetInverseFieldRepresentation() const;
+
+  /**
+   * \brief The status of the direct (moving to target) kernel.
+   *
+   * Never generates a kernel.
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the registration is not 3D.
+   */
+  KernelStatus GetDirectKernelStatus() const;
+
+  /**
+   * \brief The status of the inverse (target to moving) kernel.
+   *
+   * Never generates a kernel.
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the registration is not 3D.
+   */
+  KernelStatus GetInverseKernelStatus() const;
 
   /**
    * \brief Forces the direct mapping kernel to precompute its deformation field.
    *
-   * This is useful for lazy field-based kernels that defer computation until first use.
-   * Calling this method ensures the field is computed immediately.
+   * Generates a lazy kernel now; does nothing for an available one. Takes no use guard: outside
+   * the rendering thread, hold AcquireUse() around the call.
    *
-   * \pre A valid registration instance must be set.
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the direct kernel is missing or the registration is not 3D.
    */
   void PrecomputeDirectMapping();
 
   /**
    * \brief Forces the inverse mapping kernel to precompute its deformation field.
    *
-   * This is useful for lazy field-based kernels that defer computation until first use.
-   * Calling this method ensures the field is computed immediately.
+   * Generates a lazy kernel now; does nothing for an available one. Takes no use guard: outside
+   * the rendering thread, hold AcquireUse() around the call.
    *
-   * \pre A valid registration instance must be set.
+   * \pre A valid 3D registration instance must be set.
+   * \throw mitk::Exception if the inverse kernel is missing or the registration is not 3D.
    */
   void PrecomputeInverseMapping();
+
+  /** \brief Kernel type of the 3D registrations whose kernels ReplaceKernels() replaces. */
+  using Kernel3DType = ::map::core::RegistrationKernelBase<3, 3>;
+
+  /**
+   * \brief Tells, for as long as it exists, that work reads the kernels outside the rendering
+   *        thread; ReplaceKernels() refuses meanwhile. Move-only; see AcquireUse().
+   */
+  class UseGuard
+  {
+  public:
+    UseGuard(UseGuard&&) = default;
+    UseGuard& operator=(UseGuard&&) = default;
+
+  private:
+    friend class MAPRegistrationWrapper;
+    explicit UseGuard(std::shared_mutex& mutex) : m_Lock(mutex) {}
+
+    std::shared_lock<std::shared_mutex> m_Lock;
+  };
+
+  /**
+   * \brief Marks the kernels as in use until the guard is destroyed: for work that reads them
+   *        outside the rendering thread, as mapping or precomputing.
+   *
+   * Waits while ReplaceKernels() replaces them. The guard, not the job that runs the work, tells
+   * whether the kernels are in use: a job handle may already report a canceled job as ended while
+   * its worker still reads. Hold at most one guard per thread, and none in the thread that calls
+   * ReplaceKernels().
+   */
+  [[nodiscard]] UseGuard AcquireUse() const;
+
+  /**
+   * \brief Replaces both kernels of the registration in place, unless work holds a UseGuard; never
+   *        waits for it.
+   *
+   * Sets the AlgorithmUID tag of the registration and the property Prop_RegAlgUsed to
+   * algorithmUID; keeps the UID and the other tags. Call in the rendering thread.
+   *
+   * \throw RegistrationInUseException if a UseGuard exists; nothing changes then.
+   * \throw mitk::Exception if the wrapper holds no 3D registration.
+   */
+  void ReplaceKernels(Kernel3DType* direct, Kernel3DType* inverse, const std::string& algorithmUID);
 
   /**
    * \brief Returns a mutable pointer to the wrapped MatchPoint registration.
@@ -319,6 +401,7 @@ protected:
     ::map::core::RegistrationBase::Pointer m_spRegistration;
 
 private:
+    mutable std::shared_mutex m_UseLock;
 
     MAPRegistrationWrapper& operator = (const MAPRegistrationWrapper&);
     MAPRegistrationWrapper(const MAPRegistrationWrapper&);

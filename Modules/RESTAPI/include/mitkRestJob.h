@@ -65,7 +65,7 @@ namespace mitk
    *
    * Clients follow jobs below /api/v1/jobs. An endpoint makes one with
    * IRestServerService::CreateJob(), answers with Respond(), and reports
-   * the outcome through the job. All methods are thread-safe.
+   * progress and the outcome through the job. All methods are thread-safe.
    */
   class MITKRESTAPI_EXPORT RestJob
   {
@@ -88,6 +88,16 @@ namespace mitk
     bool HasEnded() const;
 
     /**
+     * \brief Tell clients how far the work has come. Changes nothing once the job has ended.
+     *
+     * \param fraction The part of the work that is done, from 0 to 1, or
+     *        negative if that is unknown.
+     * \param message What the work is doing, for example "Level 2 of 3,
+     *        iteration 37 of 200"; empty for none.
+     */
+    void SetProgress(double fraction, const std::string& message = "");
+
+    /**
      * \brief End the job with a result.
      *
      * The first of Succeed(), Fail() and Cancel() ends the job; later calls
@@ -101,7 +111,9 @@ namespace mitk
     /**
      * \brief Make the job cancelable.
      *
-     * \param handler Stops the work. Runs on a thread of the server.
+     * \param handler Stops the work. Runs in the thread that calls Cancel(): a thread of the server
+     *        for DELETE /api/v1/jobs/{id}, or the thread of the work if the endpoint cancels the
+     *        job itself.
      */
     void SetCancelHandler(std::function<void()> handler);
 
@@ -145,22 +157,38 @@ namespace mitk
 
     /**
      * \brief The job as clients see it: {id, description, state, seconds,
-     *        cancelable and cancel_also_discards (if set) while it runs,
-     *        result | error}.
+     *        while it runs progress (null if unknown), message (if set),
+     *        cancelable and cancel_also_discards (if set), result | error}.
      */
     nlohmann::json ToJson() const;
+
+    /**
+     * \brief How long the query parameter "wait" of a request asks to wait for
+     *        a job: its seconds, at most 120; 0 without it.
+     *
+     * Endpoints that start a job should call it before they start any work, so
+     * that a malformed value is refused before the job exists; Respond() reads
+     * it only after the work has started.
+     *
+     * \throw RestException with status 400 if wait is not a number.
+     */
+    static std::chrono::milliseconds GetWait(const RestRequest& request);
 
     /**
      * \brief The answer of an endpoint that started a job.
      *
      * Waits up to the seconds that the query parameter "wait" of the request
-     * gives, at most 120. Then answers with the job: status 200 if it has
-     * ended, 202 and its location if it still runs.
+     * gives (GetWait()). Then answers with the job: status 200 if it has
+     * ended, 202 and its location if it still runs. Either way, header
+     * Content-Location names the job's resource, so clients can tell a job
+     * from other answers without knowing what form its id has.
      *
      * Only so many requests wait at the same time (see
      * SetMaxConcurrentWaits()), as each one occupies a thread of the server.
      * A further request does not wait and answers as if its wait had run out,
      * as does one whose RestRequest::WaitInterruption is interrupted.
+     *
+     * \throw RestException with status 400 if wait is not a number.
      */
     static RestResponse Respond(const RestRequest& request, const std::shared_ptr<RestJob>& job);
 
@@ -188,6 +216,8 @@ namespace mitk
     mutable std::condition_variable m_Ended;
     State m_State;
     bool m_WaitsInterrupted;
+    double m_Progress;
+    std::string m_Message;
     nlohmann::json m_Result;
     std::string m_Error;
     std::chrono::steady_clock::time_point m_End;

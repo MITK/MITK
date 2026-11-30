@@ -16,14 +16,12 @@ found in the LICENSE file.
 
 // Mitk
 #include <mitkStatusBar.h>
-#include <mitkNodePredicateDataProperty.h>
+#include <mitkRelationDestinationResolver.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkRegVisPropertyTags.h>
-#include <mitkMatchPointPropertyTags.h>
-#include <mitkRegEvaluationObject.h>
+#include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationHelper.h>
-#include <mitkRegEvaluationMapper2D.h>
-#include <mitkMAPAlgorithmHelper.h>
+#include <mitkDataMappingHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
 #include <mitkUIDHelper.h>
 #include <mitkProperties.h>
@@ -40,6 +38,7 @@ found in the LICENSE file.
 #include <usModuleRegistry.h>
 
 #include <algorithm>
+#include <optional>
 
 // Qmitk
 #include <QmitkRenderWindow.h>
@@ -184,39 +183,28 @@ void QmitkMatchPointRegistrationManipulator::CheckInputs()
 
     if (this->m_SelectedPreRegNode.IsNotNull() && (this->m_SelectedMovingNode.IsNull() || autoSelectInput))
     {
-      mitk::BaseProperty* uidProp = m_SelectedPreRegNode->GetData()->GetProperty(mitk::Prop_RegAlgMovingData);
-
-      if (uidProp)
+      const auto moving = mitk::ResolveRelationDestination(*mitk::RegistrationMovingDataRelationRule::New(),
+        this->m_SelectedPreRegNode, *this->GetDataStorage());
+      // A preselection the user can change, so an ambiguous relation preselects a candidate too.
+      mitk::DataNode::Pointer movingNode = mitk::RelationDestination::Status::Ambiguous == moving.status ? moving.candidates.front() : moving.node;
+      if (movingNode.IsNotNull())
       {
-        //search for the moving node
-        mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-          uidProp);
-        mitk::DataNode::Pointer movingNode = this->GetDataStorage()->GetNode(predicate);
-        if (movingNode.IsNotNull())
-        {
-          this->m_SelectedMovingNode = movingNode;
-          QmitkSingleNodeSelectionWidget::NodeList selection({ movingNode });
-          m_Controls->movingNodeSelector->SetCurrentSelection(selection);
-        }
+        QmitkSingleNodeSelectionWidget::NodeList selection({ movingNode });
+        m_Controls->movingNodeSelector->SetCurrentSelection(selection);
+        this->m_SelectedMovingNode = m_Controls->movingNodeSelector->GetSelectedNode();
       }
     }
 
     if (this->m_SelectedPreRegNode.IsNotNull() && (this->m_SelectedTargetNode.IsNull() || autoSelectInput))
     {
-      mitk::BaseProperty* uidProp = m_SelectedPreRegNode->GetData()->GetProperty(mitk::Prop_RegAlgTargetData);
-
-      if (uidProp)
+      const auto target = mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(),
+        this->m_SelectedPreRegNode, *this->GetDataStorage());
+      mitk::DataNode::Pointer targetNode = mitk::RelationDestination::Status::Ambiguous == target.status ? target.candidates.front() : target.node;
+      if (targetNode.IsNotNull())
       {
-        //search for the target node
-        mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-          uidProp);
-        mitk::DataNode::Pointer targetNode = this->GetDataStorage()->GetNode(predicate);
-        if (targetNode.IsNotNull())
-        {
-          this->m_SelectedTargetNode = targetNode;
-          QmitkSingleNodeSelectionWidget::NodeList selection({ targetNode });
-          m_Controls->targetNodeSelector->SetCurrentSelection(selection);
-        }
+        QmitkSingleNodeSelectionWidget::NodeList selection({ targetNode });
+        m_Controls->targetNodeSelector->SetCurrentSelection(selection);
+        this->m_SelectedTargetNode = m_Controls->targetNodeSelector->GetSelectedNode();
       }
     }
   }
@@ -256,13 +244,12 @@ void QmitkMatchPointRegistrationManipulator::ConfigureControls()
 {
   if (!m_activeManipulation)
   {
-    QString name = "ManualRegistration";
+    const auto baseName = m_SelectedPreRegNode.IsNotNull()
+      ? std::optional<std::string>(m_SelectedPreRegNode->GetName())
+      : std::nullopt;
 
-    if (m_SelectedPreRegNode.IsNotNull())
-    {
-      name = QString::fromStdString(m_SelectedPreRegNode->GetName()) + " manual refined";
-    }
-    m_Controls->lbNewRegName->setText(name);
+    m_Controls->lbNewRegName->setText(
+      QString::fromStdString(mitk::DataMappingHelper::GenerateManualRegistrationName(baseName)));
   }
 
   //config settings widget
@@ -324,16 +311,8 @@ void QmitkMatchPointRegistrationManipulator::InitSession()
 
   //generate evaluation node
 
-  mitk::RegEvaluationObject::Pointer regEval = mitk::RegEvaluationObject::New();
-  regEval->SetRegistration(this->m_CurrentRegistrationWrapper);
-  regEval->SetTargetNode(this->m_SelectedTargetNode);
-  regEval->SetMovingNode(this->m_SelectedMovingNode);
-
-  this->m_EvalNode = mitk::DataNode::New();
-  this->m_EvalNode->SetData(regEval);
-
-  mitk::RegEvaluationMapper2D::SetDefaultProperties(this->m_EvalNode);
-  this->m_EvalNode->SetName(HelperNodeName);
+  this->m_EvalNode = mitk::generateRegEvaluationNode(HelperNodeName, this->m_CurrentRegistrationWrapper,
+    this->m_SelectedMovingNode, this->m_SelectedTargetNode);
   this->m_EvalNode->SetBoolProperty("helper object", true);
   this->GetDataStorage()->Add(this->m_EvalNode);
 
@@ -473,30 +452,34 @@ void QmitkMatchPointRegistrationManipulator::OnStoreBtnPushed()
   map::core::RegistrationBase::Pointer newReg = m_Controls->manipulationWidget->GenerateRegistration();
   auto newRegWrapper = mitk::MAPRegistrationWrapper::New(newReg);
 
+  // The result node writers copy these into the deprecated legacy relation properties.
+  mitk::EnsureUID(m_SelectedMovingNode->GetData());
+  mitk::EnsureUID(m_SelectedTargetNode->GetData());
+
   mitk::DataNode::Pointer spResultRegistrationNode = mitk::generateRegistrationResultNode(
     m_Controls->lbNewRegName->text().toStdString(), newRegWrapper, "org.mitk::manual_registration",
-    mitk::EnsureUID(m_SelectedMovingNode->GetData()), mitk::EnsureUID(m_SelectedTargetNode->GetData()));
+    m_SelectedMovingNode->GetData(), m_SelectedTargetNode->GetData());
 
   this->GetDataStorage()->Add(spResultRegistrationNode);
 
   if (m_Controls->checkMapEntity->checkState() == Qt::Checked)
   {
-    QmitkMappingJob* pMapJob = new QmitkMappingJob();
+    const std::string mappedName = m_Controls->lbNewRegName->text().toStdString() + std::string(" mapped moving data");
+    QmitkMappingJob* pMapJob = new QmitkMappingJob(
+      "Map '" + m_SelectedMovingNode->GetName() + "' as '" + mappedName + "'");
     pMapJob->setAutoDelete(true);
 
     pMapJob->m_spInputData = this->m_SelectedMovingNode->GetData();
-    pMapJob->m_InputDataUID = mitk::EnsureUID(m_SelectedMovingNode->GetData());
     pMapJob->m_spRegNode = spResultRegistrationNode;
-    pMapJob->m_doGeometryRefinement = false;
+    pMapJob->m_MappingSettings.m_RefineGeometry = false;
     pMapJob->m_spRefGeometry = this->m_SelectedTargetNode->GetData()->GetGeometry()->Clone().GetPointer();
 
-    pMapJob->m_MappedName = m_Controls->lbNewRegName->text().toStdString() + std::string(" mapped moving data");
-    pMapJob->m_allowUndefPixels = true;
-    pMapJob->m_paddingValue = 100;
-    pMapJob->m_allowUnregPixels = true;
-    pMapJob->m_errorValue = 200;
-    pMapJob->m_InterpolatorLabel = "Linear Interpolation";
-    pMapJob->m_InterpolatorType = mitk::ImageMappingInterpolator::Linear;
+    pMapJob->m_MappedName = mappedName;
+    pMapJob->m_MappingSettings.m_AllowUndefinedPixels = true;
+    pMapJob->m_MappingSettings.m_PaddingValue = 100;
+    pMapJob->m_MappingSettings.m_AllowUnregisteredPixels = true;
+    pMapJob->m_MappingSettings.m_ErrorValue = 200;
+    pMapJob->m_MappingSettings.m_Interpolator = mitk::ImageMappingInterpolator::Linear;
 
     connect(pMapJob, SIGNAL(Error(QString)), this, SLOT(Error(QString)));
     connect(pMapJob, SIGNAL(MapResultIsAvailable(mitk::BaseData::Pointer, const QmitkMappingJob*)),
@@ -525,9 +508,9 @@ void QmitkMatchPointRegistrationManipulator::OnStoreBtnPushed()
 
         mitk::DataNode::Pointer spRefinedNode = mitk::generateMappedResultNode(
           refinedName, refinedImage,
-          newReg->getRegistrationUID(),
-          mitk::EnsureUID(m_SelectedMovingNode->GetData()),
-          true, "geometry refinement");
+          newRegWrapper,
+          m_SelectedMovingNode->GetData(),
+          true, mitk::ImageMappingInterpolator::Linear);
 
         this->GetDataStorage()->Add(spRefinedNode);
       }
@@ -557,8 +540,8 @@ void QmitkMatchPointRegistrationManipulator::OnMapResultIsAvailable(mitk::BaseDa
   const QmitkMappingJob* job)
 {
   mitk::DataNode::Pointer spMappedNode = mitk::generateMappedResultNode(job->m_MappedName,
-    spMappedData, job->GetRegistration()->getRegistrationUID(), job->m_InputDataUID,
-    job->m_doGeometryRefinement, job->m_InterpolatorLabel);
+    spMappedData, dynamic_cast<const mitk::MAPRegistrationWrapper*>(job->m_spRegNode->GetData()),
+    job->m_spInputData, job->m_MappingSettings.m_RefineGeometry, job->m_MappingSettings.m_Interpolator);
   this->GetDataStorage()->Add(spMappedNode);
 
   auto* renderWindowPart = this->GetRenderWindowPart();

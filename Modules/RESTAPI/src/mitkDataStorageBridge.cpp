@@ -1061,6 +1061,8 @@ namespace mitk
         return result;  // nodeFound = true, data = nullptr
       }
 
+      result.dataType = data->GetNameOfClass();
+
       // Clone the data for thread-safe processing outside the lock
       // This allows the caller to serialize/process the data without
       // blocking other DataStorage operations

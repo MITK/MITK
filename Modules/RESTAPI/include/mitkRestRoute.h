@@ -102,6 +102,9 @@ namespace mitk
     /** \brief A JSON body in the envelope of the API: {"data": data}. */
     static RestResponse FromData(const nlohmann::json& data, int status = 200);
 
+    /** \brief A JSON body in the envelope of the API with metadata: {"data": data, "meta": meta}. */
+    static RestResponse FromDataWithMeta(const nlohmann::json& data, const nlohmann::json& meta, int status = 200);
+
     /** \brief An error made by mitk::ErrorResponse. Its status becomes the response's status. */
     static RestResponse FromError(const nlohmann::json& error);
 

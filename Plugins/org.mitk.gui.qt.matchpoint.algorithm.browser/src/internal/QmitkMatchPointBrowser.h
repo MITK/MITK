@@ -28,6 +28,7 @@ found in the LICENSE file.
 #include <QmitkMAPAlgorithmModel.h>
 #include <QmitkAlgorithmListModel.h>
 #include "mitkAlgorithmInfoSelectionProvider.h"
+#include <mitkMAPAlgorithmCatalog.h>
 #include <memory>
 
 namespace Ui
@@ -61,8 +62,9 @@ public:
     ~QmitkMatchPointBrowser() override;
 
     /**
-    * \brief Called by the framework to indicate that the preferences have changed.
-    * \param prefs not used, as we call RetrievePreferenceValues().
+    * \brief Rescans the algorithm catalogue and shows its algorithms; the framework also calls
+    *        this once when the view is created, which fills the list.
+    * \param prefs not used; MAPAlgorithmCatalog::Scan() reads the preferences itself.
     */
     void OnPreferencesChanged(const mitk::IPreferences* prefs) override;
 
@@ -73,7 +75,7 @@ public:
     */
     virtual void CreateConnections();
 
-    /// \brief Called when the user clicks the GUI button
+    /** \brief Called when the user clicks the GUI button. */
 
     void OnSearchFolderButtonPushed();
 
@@ -95,27 +97,10 @@ protected:
 private:
     void SetSelectionProvider() override;
 
-    void Error(QString msg);
-
-    /**
-    * \brief Called on startup and by OnPreferencesChanged to load all
-    * preferences except the temporary folder into member variables.
-    */
-    void RetrieveAndStorePreferenceValues();
-
-    void OnInvalidDeploymentEvent(const ::itk::Object *, const itk::EventObject &event);
-    void OnValidDeploymentEvent(const ::itk::Object *, const itk::EventObject &event);
-
-    /**
-    * \brief Called to get hold of the actual preferences node.
-    */
-    mitk::IPreferences* RetrievePreferences();
-
     QWidget* m_Parent;
 
-    ::map::deployment::DLLDirectoryBrowser::DLLInfoListType m_DLLInfoList;
+    mitk::MAPAlgorithmCatalog::DLLInfoListType m_DLLInfoList;
 
-    QStringList m_currentSearchPaths;
     QmitkAlgorithmListModel* m_algModel;
     QSortFilterProxyModel* m_filterProxy;
 

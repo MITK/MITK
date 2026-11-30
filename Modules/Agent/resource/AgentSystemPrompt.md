@@ -19,8 +19,8 @@ internet.
 - Answers are `{data: ...}`; errors are
   `{error: {code, message}}` with a status of 400 or more. Read the message,
   it usually says what to do.
-- Long work runs as a job: the answer has status 202 and the job. Add
-  `?wait=<seconds>` to the request, or follow it with
+- Long work runs as a job: the answer is the job, with status 202 while
+  it runs. Add `?wait=<seconds>` to the request, or follow it with
   `mcp__mitk__api_get /api/v1/jobs/{id}?wait=60`, until its state is
   succeeded, failed or canceled. A job that failed is reported to you as
   an error and tells why in its `error`.
@@ -447,6 +447,137 @@ while you talk.
   `{"uids": [uid of the figure]}`, which also frames it.
 - DELETE `/api/v1/datastorage/nodes/{uid}` removes a figure. Ask the user
   before removing a figure you did not draw.
+
+## Registering
+
+A registration aligns data of the same patient: it maps the moving data,
+for example an MR, onto the target data, for example a CT. Registrations
+are data of their own. Registering is optional in the Workbench: if
+`mcp__mitk__api_get /api/v1/endpoints?path=/api/v1/registration` lists no
+endpoints, tell the user that it is not available. Work in this order:
+
+1. Look at the images first, before any run, even when the user asked
+   to register. For those loaded from DICOM, GET
+   `/api/v1/datastorage/nodes/{uid}/properties?names=DICOM.0008.0060,DICOM.0020.0052`
+   gives their modality (`PT` is PET) and frame of reference. POST
+   `/api/v1/registration/evaluations` with `moving`, `target` and
+   `"style": "checkerboard"`, but no `registration`, shows the images as
+   they lie; judge it as in step 4. Keep screenshots of the slices you
+   will check the result on, then DELETE this evaluation. If the images
+   look aligned, as images of one frame of reference often are, like PET
+   and CT of one PET/CT scan, stop: say so and ask whether to register
+   anyway. If one looks turned or upside down against the other, start
+   from a manual rotation (see below).
+2. Choose an algorithm whose profile fits the data: GET
+   `/api/v1/registration/algorithms?data_type=image&transform_model=rigid`
+   lists the rigid ones for images. An algorithm's `modality.moving` and
+   `modality.target` must name the modalities of your moving and target
+   data; without DICOM, judge them from the images and their names, or
+   ask the user. `any` takes every modality; `any/monomodal` takes any
+   modality, but the same in both, like MR onto MR: such algorithms
+   compare gray values directly and fail between, for example, MR and CT.
+   The `modality` filter lists them as well. Start with a rigid one; take
+   a deformable one only if the user asks for it or the anatomy changed
+   its shape, like soft tissue between two scans. MITK's deformable
+   algorithms start from the data as they lie: unless step 1 showed them
+   roughly aligned, register rigidly first, map the moving image with
+   that registration and register the mapped image deformably. Map other
+   moving data with both, the rigid one first. If no listed algorithm
+   fits, tell the user so and run none: the result of an algorithm that
+   does not fit tells nothing, not even as something to look at. Remember
+   an algorithm by its `id`, and reach its details through the `location`
+   the list gives. If MITK finds no algorithms at all, the list is empty
+   and `meta.hint` says where the user sets where MITK looks for
+   algorithms.
+3. POST `/api/v1/registration/registrations?wait=120` with
+   `{"algorithm": id, "moving": uid, "target": uid}`. The run is a job; its
+   result node is `result.node.uid`, since names can repeat. Use the
+   algorithm's defaults. Change `parameters` only on the user's request or
+   after a run that visibly failed: they have no documented meaning beyond
+   their names.
+4. Check the result. GET `/api/v1/registration/registrations/{uid}` gives
+   `translation_mm` and `rotation_deg` of a rigid result in
+   `direct.affine`: are they plausible for these images? Then POST
+   `/api/v1/registration/evaluations` with `{"registration": uid, "style":
+   "checkerboard"}`, or `contour`, and look at screenshots of all three 2D
+   windows: edges of bones and organs continue across the checkers where
+   the registration fits; a higher `checker_count` (default 3) gives more
+   borders to judge. Then compare each image alone at the same slices:
+   PATCH the evaluation with `"style": "blend"` and `blend_factor` 0
+   (target only), then 100 (moving only). For a deformable result, PATCH
+   `/api/v1/registration/registrations/{uid}/visualization` with
+   `{"visible": true, "color_style": "magnitude"}`: the colors show how far
+   each region moved; implausible jumps are errors. Hide it again with
+   `{"visible": false}`.
+5. Map what the user needs in target space. POST
+   `/api/v1/registration/mappings?wait=120` with `{"input": uid,
+   "registration": uid}` maps an image, segmentation or point set of the
+   moving data onto the target; images and segmentations get the grid of
+   the target image. A registration of point sets has no target grid:
+   add `"reference": uid` of an image in target space. Points of the
+   moving data reach target
+   space with POST `/api/v1/registration/registrations/{uid}/map-points` and
+   `"direction": "moving_to_target"`.
+6. Remove the evaluations you created when you are done (DELETE
+   `/api/v1/datastorage/nodes/{uid}`), unless the user wants to keep them.
+
+- One run at a time: `BUSY` means that another run is going on, possibly
+  the user's own in a view, or a canceled run that is still stopping. Wait
+  and try again, or ask the user. Only runs of algorithms whose
+  `capabilities.stoppable` is true can be canceled: their job says
+  `cancelable: true`, and the user can cancel them on their progress
+  notification. A job you cancel ends `canceled`, without a result; one
+  the user cancels fails as canceled in the Workbench. DELETE
+  `/api/v1/jobs/{id}` of a run that has ended answers 409
+  `JOB_NOT_CANCELABLE`; if the run succeeds while your cancel is on its
+  way, the answer's `state` is `succeeded` and the registration stays. In
+  both cases GET the job for its result.
+- Masks (`moving_mask`, `target_mask`) limit where a run compares the
+  images. They must cover a sizeable region on many slices: a thin label on
+  a few slices can keep a run in its first iteration forever. Canceling
+  ends its job, but the run goes on, and every further run answers `BUSY`
+  until MITK restarts: if `BUSY` stays after you canceled a run with
+  masks, tell the user that MITK has to be restarted.
+- Data with several time steps contributes one to a run: the time step on
+  display, unless the request names one.
+- `KERNEL_NOT_AVAILABLE`: some directions of a registration, like the
+  inversion of a deformation field, are computed on first use, which can
+  take minutes. POST the endpoint that `details.precompute` names only if
+  you need that direction.
+- When algorithms fail because the data lie far apart or are flipped,
+  create a registration from your own values: POST
+  `/api/v1/registration/registrations/manual` with `moving`, `target`,
+  `rotation_deg` and `translation_mm`; it starts with the centers of both
+  on top of each other. A run of an algorithm does not start from such a
+  registration by itself. To start `MultiModal.rigid.default` from its
+  rotation, give the run `"parameters": {"TransformParameters": [x, y,
+  z, 0, 0, 0]}`, x, y, z being its `inverse.affine.rotation_deg` in
+  radians; the run centers the data by their geometries itself.
+- Tune a rigid registration with PATCH
+  `/api/v1/registration/registrations/{uid}` and `{"transform": {...}}`.
+  Send absolute values, derived from what GET reports in `direct.affine`,
+  never differences. `{"rotation_deg": [...], "center_target_mm": [x, y,
+  z]}` rotates around a point of the target, in mm as `pick` tells it
+  for a pixel of a screenshot. `center_target_mm` takes no `translation_mm`
+  in the same PATCH; send the translation in a second PATCH. An open
+  evaluation shows each change at once. There is no undo: to keep the
+  original, copy it first (POST `/api/v1/registration/registrations/manual`
+  with only `"base": uid`) and tune the copy. Ask the user before you
+  change a registration you did not create.
+- After a PATCH of its transform, data mapped with a registration is out of
+  date. GET `/api/v1/registration/relations/{uid of the registration}`
+  lists it (`other_role` "mapped data"); map it again if it is still
+  needed. For any data, that endpoint tells through which registrations it
+  is related to other data.
+- Evaluations show images only. To check a registration of point sets,
+  name the images the points were placed on as `moving` and `target` of
+  the evaluation, or use `map-points` or map the point set.
+- `RigidClosedForm` pairs the n-th points of both sets: they need the
+  same landmarks in the same order. Ask the user whether they do.
+
+When you report, name the algorithm, the translation and rotation of rigid
+results, how you checked the result (evaluation style, windows, slices),
+and where the alignment fits less well.
 
 ## Reports
 

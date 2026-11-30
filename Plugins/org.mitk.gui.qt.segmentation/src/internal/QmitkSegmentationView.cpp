@@ -1258,7 +1258,7 @@ void QmitkSegmentationView::CheckForToolViolations() const
   // coupled render windows are checked here; with decoupled render windows the user
   // reinitializes each render window individually (see QmitkRenderWindow::ShowOverlayMessage).
   const bool hasGeometryViolation = referenceNode.IsNotNull() && workingNode.IsNotNull()
-    && !mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(m_RenderWindowPart, workingNode->GetData()->GetGeometry());
+    && !mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(m_RenderWindowPart, workingNode->GetData()->GetTimeGeometry());
 
   const bool hasVisibilitViolation = workingNode.IsNotNull()
     && nullptr != m_RenderWindowPart

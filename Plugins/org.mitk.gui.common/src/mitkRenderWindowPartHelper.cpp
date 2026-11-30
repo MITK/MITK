@@ -15,8 +15,10 @@ found in the LICENSE file.
 #include "mitkIRenderWindowPart.h"
 
 #include <mitkBaseGeometry.h>
+#include <mitkBaseRendererHelper.h>
 #include <mitkNodePredicateGeometry.h>
 #include <mitkSliceNavigationController.h>
+#include <mitkTimeGeometry.h>
 
 #include <QmitkRenderWindow.h>
 
@@ -27,22 +29,13 @@ found in the LICENSE file.
 
 namespace
 {
-  /** The geometry the coupled render windows of the part slice, or nullptr if there is none. */
-  const mitk::BaseGeometry* GetCoupledWorldGeometry(const mitk::IRenderWindowPart* renderWindowPart)
+  /** The 3D render window of a part with coupled render windows, or nullptr if there is none. */
+  QmitkRenderWindow* GetCoupled3DRenderWindow(const mitk::IRenderWindowPart* renderWindowPart)
   {
     if (nullptr == renderWindowPart || !renderWindowPart->HasCoupledRenderWindows())
       return nullptr;
 
-    auto* renderWindow = renderWindowPart->GetQmitkRenderWindow("3d");
-
-    if (nullptr == renderWindow)
-      return nullptr;
-
-    // Coupled render windows share the geometry they were initialized with. The world
-    // geometry the 3D window creates from it is not comparable: unless that input is
-    // already a SlicedGeometry3D, SlicedGeometry3D::InitializePlanes rebuilds it with its
-    // bounding box starting at the center of the first slice.
-    return renderWindow->GetSliceNavigationController()->GetSlicedInputWorldGeometry();
+    return renderWindowPart->GetQmitkRenderWindow("3d");
   }
 
   using IndexRange = std::array<std::pair<mitk::ScalarType, mitk::ScalarType>, 3>;
@@ -69,28 +62,42 @@ namespace
   }
 }
 
-bool mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(const IRenderWindowPart* renderWindowPart, const BaseGeometry* geometry)
+bool mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(const IRenderWindowPart* renderWindowPart, const TimeGeometry* timeGeometry)
 {
-  if (nullptr == geometry)
+  if (nullptr == timeGeometry)
     return true;
 
-  const auto* renderWindowGeometry = GetCoupledWorldGeometry(renderWindowPart);
+  auto* renderWindow = GetCoupled3DRenderWindow(renderWindowPart);
 
-  if (nullptr == renderWindowGeometry)
+  // Render windows without a world geometry have nothing to check yet, whereas the
+  // renderer check reports them as not aligned.
+  if (nullptr == renderWindow || nullptr == renderWindow->GetSliceNavigationController()->GetSlicedInputWorldGeometry())
     return true;
 
-  return IsSameVoxelGrid(*geometry, *renderWindowGeometry, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION);
+  return BaseRendererHelper::IsRendererGeometryAlignedWithGeometry(renderWindow->GetRenderer(), timeGeometry);
 }
 
-bool mitk::RenderWindowPartHelper::IsGeometryInsideRenderWindowPart(const IRenderWindowPart* renderWindowPart, const BaseGeometry* geometry)
+bool mitk::RenderWindowPartHelper::IsGeometryInsideRenderWindowPart(const IRenderWindowPart* renderWindowPart, const TimeGeometry* timeGeometry)
 {
-  if (nullptr == geometry)
+  if (nullptr == timeGeometry)
     return true;
 
-  const auto* renderWindowGeometry = GetCoupledWorldGeometry(renderWindowPart);
+  auto* renderWindow = GetCoupled3DRenderWindow(renderWindowPart);
+
+  if (nullptr == renderWindow)
+    return true;
+
+  // Coupled render windows share the geometry they were initialized with. The world
+  // geometry the 3D window creates from it is not comparable: unless that input is
+  // already a SlicedGeometry3D, SlicedGeometry3D::InitializePlanes rebuilds it with its
+  // bounding box starting at the center of the first slice.
+  const auto* renderWindowGeometry = renderWindow->GetSliceNavigationController()->GetSlicedInputWorldGeometry();
 
   if (nullptr == renderWindowGeometry)
     return true;
+
+  const auto geometry = timeGeometry->GetGeometryForTimeStep(
+    timeGeometry->TimePointToClampedTimeStep(renderWindow->GetRenderer()->GetTime()));
 
   // Both ranges in the index coordinates of the render window geometry, so the order and
   // sign of the axes of the given geometry do not matter.

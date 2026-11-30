@@ -23,6 +23,7 @@ found in the LICENSE file.
 
 #include <QmitkPipInstallDialog.h>
 #include <QmitkIconTheme.h>
+#include <QmitkLinkHandler.h>
 #include <QmitkInfoCard.h>
 
 #include <QComboBox>
@@ -31,6 +32,7 @@ found in the LICENSE file.
 #include <QSignalBlocker>
 #include <QStyledItemDelegate>
 #include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 
@@ -87,11 +89,7 @@ QmitkTotalSegmentatorToolGUI::QmitkTotalSegmentatorToolGUI()
   m_EnableConfirmSegBtnFnc = [this](bool enabled)
   {
     auto tool = this->GetTool();
-    if (tool == nullptr)
-      return false;
-
-    auto preview = tool->GetPreviewSegmentation();
-    if (preview == nullptr || preview->GetAllLabelValues().empty())
+    if (tool == nullptr || !tool->HasResultToConfirm())
       return false;
 
     return enabled;
@@ -554,7 +552,7 @@ void QmitkTotalSegmentatorToolGUI::OnInstallButtonClicked()
 
 void QmitkTotalSegmentatorToolGUI::OnSettingsButtonClicked()
 {
-  mitk::CoreServices::GetPreferencesService()->OpenPreferencesDialog(PREFERENCE_PAGE_ID.toStdString());
+  QmitkLinkHandler::Open(QUrl("mitk:preferences/" + PREFERENCE_PAGE_ID));
 
   // The preferences dialog is modal; on return the user may have uninstalled,
   // cleared weights, or changed the license, so re-evaluate what the tool shows.

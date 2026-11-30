@@ -52,42 +52,6 @@ void mitk::CrosshairManager::SetCrosshairPosition(const Point3D& selectedPoint)
   m_CrosshairData->SetPosition(selectedPoint);
 }
 
-void mitk::CrosshairManager::UpdateCrosshairPosition(const SliceNavigationController* sliceNavigationController)
-{
-  if (m_CrosshairData.IsNull())
-  {
-    mitkThrow() << "No crosshair data available. Crosshair is in an invalid state.";
-  }
-
-  Point3D crosshairPosition = m_CrosshairData->GetPosition();
-
-  auto viewDirection = sliceNavigationController->GetViewDirection();
-  unsigned int slicePosition = sliceNavigationController->GetStepper()->GetPos();
-
-  switch (viewDirection)
-  {
-    case AnatomicalPlane::Original:
-      return;
-    case AnatomicalPlane::Axial:
-    {
-      crosshairPosition[2] = slicePosition;
-      break;
-    }
-    case AnatomicalPlane::Coronal:
-    {
-      crosshairPosition[1] = slicePosition;
-      break;
-    }
-    case AnatomicalPlane::Sagittal:
-    {
-      crosshairPosition[0] = slicePosition;
-      break;
-    }
-  }
-
-  m_CrosshairData->SetPosition(crosshairPosition);
-}
-
 mitk::Point3D mitk::CrosshairManager::GetCrosshairPosition() const
 {
   if (m_CrosshairData.IsNull())

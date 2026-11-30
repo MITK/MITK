@@ -17,7 +17,9 @@
         "view_direction": "axial",
         "links": {
           "selection": "main",
-          "crosshair": "main",
+          "time": "global",
+          "crosshair": "global",
+          "slice": "global",
           "zoom": "main",
           "windowing": "main",
           "lut": "main"
@@ -35,7 +37,9 @@
             "view_direction": "sagittal",
             "links": {
               "selection": "main",
-              "crosshair": "main",
+              "time": "global",
+              "crosshair": "global",
+              "slice": "global",
               "windowing": "main",
               "lut": "main"
             }
@@ -47,7 +51,9 @@
             "view_direction": "coronal",
             "links": {
               "selection": "main",
-              "crosshair": "main",
+              "time": "global",
+              "crosshair": "global",
+              "slice": "global",
               "windowing": "main",
               "lut": "main"
             }
@@ -60,6 +66,7 @@
             "render_mode": "3d",
             "links": {
               "selection": "main",
+              "time": "global",
               "zoom": "main"
             }
           }

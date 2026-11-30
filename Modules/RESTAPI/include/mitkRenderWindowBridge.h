@@ -21,6 +21,7 @@ found in the LICENSE file.
 #include <mitkWeakPointer.h>
 
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -30,6 +31,8 @@ found in the LICENSE file.
 
 namespace mitk
 {
+  class RestStopGate;
+
   /**
    * \brief Format for screenshot capture.
    */
@@ -58,7 +61,7 @@ namespace mitk
    * \brief Position and world-bounds snapshot read atomically on the UI thread. */
   struct SelectedPositionInfo
   {
-    /** Current crosshair position in world coordinates. */
+    /** The cursor in world coordinates: the global one, or that of a cell's crosshair group. */
     Point3D position;
 
     /** World bounding box, if available at read time. */
@@ -82,7 +85,7 @@ namespace mitk
   /**
    * \brief Thrown by bridge callbacks when the target editor is open but
    *        temporarily cannot serve requests (e.g. the MxN editor while it
-   *        rebuilds its layout).
+   *        rebuilds or lays out its windows).
    *
    * The condition is transient; a retry after it has cleared succeeds.
    * Mapped by the controller layer to HTTP 503 EDITOR_BUSY.
@@ -106,7 +109,8 @@ namespace mitk
 
   /**
    * \brief Thrown by bridge callbacks when the requested sub-resource does not
-   *        apply to the addressed window (e.g. selected-slice on a 3D window).
+   *        apply to the addressed editor or window (e.g. a screenshot of an
+   *        editor without a render window canvas).
    *
    * Mapped by the controller layer to HTTP 404 UNSUPPORTED_OPERATION.
    */
@@ -313,7 +317,7 @@ namespace mitk
         ScreenshotFormat format)>;
 
     /**
-     * \brief Callback type for reading the current global crosshair position and scene bounds.
+     * \brief Callback type for reading the application's global cursor and the scene bounds.
      *
      * Both pieces of data are read atomically within one callback invocation so
      * that position and bounds always correspond to the same UI-thread snapshot.
@@ -328,7 +332,8 @@ namespace mitk
     using PositionGetter = std::function<SelectedPositionInfo()>;
 
     /**
-     * \brief Callback type for setting the global crosshair position.
+     * \brief Callback type for moving the application's global position (cursor and cut point)
+     *        to a point, as a click there would.
      *
      * \pre Must be called on the UI thread.
      * \pre Must not re-enter RenderWindowBridge methods.
@@ -370,8 +375,7 @@ namespace mitk
      * \brief Callback type: set the selected slice of a StdMulti 2D window by step index.
      *
      * StdMulti only supports step-based slice selection; world-position
-     * addressing is reserved for /rendering/selected-position. If MxN later
-     * needs position-based addressing, add a separate setter alias for it.
+     * addressing is reserved for /rendering/selected-position.
      */
     using StdMultiSelectedSliceStepSetter = std::function<void(const std::string& windowId, unsigned int step)>;
 
@@ -404,14 +408,15 @@ namespace mitk
      * \brief Callback type: set the selected slice of a 2D MxN cell by step index.
      *
      * Position-based slice navigation is intentionally not exposed on the
-     * slice resource; per-cell world anchors live on the dedicated
-     * selected-position resource (see \c MxNSelectedPositionSetter).
+     * slice resource; moving a cell to a world point, as a click there would,
+     * lives on the dedicated selected-position resource (see
+     * \c MxNSelectedPositionSetter).
      */
     using MxNSelectedSliceStepSetter = std::function<void(const std::string& windowId, unsigned int step)>;
 
     /**
-     * \brief Callback type: read the per-cell selected position (cell anchor)
-     *        plus scene bounds atomically.
+     * \brief Callback type: read the cursor of a cell's crosshair group plus
+     *        scene bounds atomically.
      *
      * Mirrors the global \c PositionGetter shape but window-id-keyed. The
      * returned bounds are the global scene AABB at the active timestep
@@ -421,7 +426,7 @@ namespace mitk
     using MxNSelectedPositionGetter =
       std::function<SelectedPositionInfo(const std::string& windowId)>;
 
-    /** Callback type: set the per-cell selected position (cell anchor). */
+    /** Callback type: move a cell as a click at a world point would. */
     using MxNSelectedPositionSetter =
       std::function<void(const std::string& windowId, const Point3D& position)>;
 
@@ -459,6 +464,14 @@ namespace mitk
     void SetDispatcher(StorageThreadDispatcherBase* dispatcher);
 
     /**
+     * \brief Set the gate that ends waits for the dispatcher when the server stops.
+     *
+     * To be called before requests arrive. Callbacks that wait for the
+     * dispatcher then throw a RestException (503) instead.
+     */
+    void SetStopGate(std::shared_ptr<RestStopGate> gate);
+
+    /**
      * \brief Set or clear the screenshot provider callback.
      *
      * \param provider The callback to use, or an empty function to clear.
@@ -468,20 +481,20 @@ namespace mitk
     /**
      * \brief Set or clear the position getter callback.
      *
-     * Should read the global crosshair position from the StdMultiWidgetEditor
-     * via IRenderWindowPart::GetSelectedPosition().
+     * Reads the application's global position; ConnectGlobalPosition()
+     * (mitkGlobalPositionBinding.h) sets it up.
      *
-     * \param getter Callback to read current crosshair position, or empty to clear.
+     * \param getter Callback to read the global cursor and scene bounds, or empty to clear.
      */
     void SetPositionGetter(PositionGetter getter);
 
     /**
      * \brief Set or clear the position setter callback.
      *
-     * Should update the global crosshair position via
-     * IRenderWindowPart::SetSelectedPosition() on the StdMultiWidgetEditor.
+     * Moves the application's global position; ConnectGlobalPosition()
+     * (mitkGlobalPositionBinding.h) sets it up.
      *
-     * \param setter Callback to move crosshair to a position, or empty to clear.
+     * \param setter Callback to move the global position to a point, or empty to clear.
      */
     void SetPositionSetter(PositionSetter setter);
 
@@ -613,7 +626,7 @@ namespace mitk
       ScreenshotFormat format) const;
 
     /**
-     * \brief Read the current global crosshair position and scene bounds atomically.
+     * \brief Read the application's global cursor and the scene bounds atomically.
      *
      * Dispatches to the UI thread if a dispatcher is set.
      *
@@ -624,7 +637,8 @@ namespace mitk
     SelectedPositionInfo GetSelectedPosition() const;
 
     /**
-     * \brief Move the crosshair to the given world position.
+     * \brief Move the application's global position (cursor and cut point) to the given world
+     *        position.
      *
      * Dispatches to the UI thread if a dispatcher is set.
      *
@@ -757,10 +771,11 @@ namespace mitk
     SelectedPositionInfo GetMxNSelectedPosition(const std::string& windowId) const;
 
     /**
-     * \brief Set the per-cell selected position (cell anchor).
+     * \brief Move a cell as a click at 'position' would: the cursor of its crosshair group
+     *        and the cut point of its slice group.
      *
      * \param windowId Canonical fully-qualified window id.
-     * \param position World coordinate for the cell's anchor.
+     * \param position The clicked point in world coordinates.
      * \pre HasMxNSelectedPositionSetter() is true.
      * \throws std::runtime_error if no setter is set.
      * \throws RenderWindowBridgeNoEditorException / RenderWindowBridgeUnknownWindowException.
@@ -805,6 +820,7 @@ namespace mitk
     MxNLayoutSetter m_MxNLayoutSetter;
     mutable std::mutex m_Mutex;
     WeakPointer<StorageThreadDispatcherBase> m_Dispatcher;
+    std::shared_ptr<RestStopGate> m_StopGate;
   };
 }
 

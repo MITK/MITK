@@ -84,10 +84,11 @@ namespace mitk
     MITKCORE_EXPORT StdFunctionCommand::ActionFunction MoveSenderCameraAction(const std::string& prefixFilter = "");
 
     /**
-     * \brief Create an action that sets the crosshair position for all 2D render windows.
+     * \brief Create an action that selects the slice through the clicked point in the sending
+     *        renderer.
      *
-     * Reacts to DisplaySetCrosshairEvent. Performs slice selection via the
-     * slice navigation controller.
+     * Reacts to DisplaySetCrosshairEvent. Sets no cursor; an editor that shows
+     * a crosshair handles DisplaySetCrosshairEvent itself.
      *
      * \param prefixFilter Only react to events from renderers whose name starts with this prefix.
      * \return An action function for use with DisplayActionEventHandler.
@@ -141,10 +142,11 @@ namespace mitk
     MITKCORE_EXPORT StdFunctionCommand::ActionFunction MoveCameraSynchronizedAction(TargetPredicate isTarget);
 
     /**
-     * \brief Create a synchronized action that sets the crosshair position.
+     * \brief Create a synchronized action that selects the slice through the clicked point.
      *
-     * Reacts to DisplaySetCrosshairEvent. Sets the crosshair for all
-     * 2D render windows.
+     * Reacts to DisplaySetCrosshairEvent. Selects the slice through the
+     * clicked point in every 2D renderer whose name starts with the prefix;
+     * sets no cursor.
      *
      * \param prefixFilter Only react to / send changes to renderers whose name starts with this prefix.
      * \return An action function for use with DisplayActionEventHandler.
@@ -154,11 +156,11 @@ namespace mitk
     MITKCORE_EXPORT StdFunctionCommand::ActionFunction SetCrosshairSynchronizedAction(const std::string& prefixFilter = "");
 
     /**
-     * \brief Create a synchronized action that sets the crosshair position for
-     *        a set of 2D renderers.
+     * \brief Create a synchronized action that selects the slice through the
+     *        clicked point in a set of 2D renderers.
      *
-     * Reacts to DisplaySetCrosshairEvent. The target set is decided per event
-     * by the given predicate.
+     * Reacts to DisplaySetCrosshairEvent; sets no cursor. The target set
+     * is decided per event by the given predicate.
      *
      * \param isTarget Scoping predicate; see TargetPredicate. Must not be null.
      * \return An action function for use with DisplayActionEventHandler.

@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxNDynamicLayoutDialog.h>
@@ -43,6 +44,7 @@ found in the LICENSE file.
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -63,10 +65,13 @@ class QmitkMxNPresetsTestSuite : public mitk::TestFixture
   MITK_TEST(DynamicLayoutEntry_NeedsImageData);
   MITK_TEST(DynamicLayoutEntry_OpensTheDialog);
   MITK_TEST(Presets_AreIdentifiedWithoutTheirOrderingPrefix);
+  MITK_TEST(Presets_HaveUniqueIds);
   MITK_TEST(DocumentFor_QualifiesTheWindowIds);
   MITK_TEST(Presets_MatchTheirSpecification_OnTheDefaultNamedEditor);
   MITK_TEST(Presets_MatchTheirSpecification_OnAnotherNamedEditor);
+  MITK_TEST(Presets_LinkTheOrientationWhereWindowsAssumeOnePlane);
   MITK_TEST(Lightbox_StartsOneSliceApartPerWindow);
+  MITK_TEST(Lightbox_TurnsAsOneSheet);
   MITK_TEST(OverviewDetail_StartsTheDetailAtFourTimesTheZoom);
 
   CPPUNIT_TEST_SUITE_END();
@@ -115,6 +120,9 @@ public:
     imageNode->SetData(mitk::ImageGenerator::GenerateGradientImage<short>(32, 32, 32, 1.0f, 1.0f, 1.0f));
     imageNode->SetIntProperty("layer", 0);
     m_DataStorage->Add(imageNode);
+    // The presets' windows show the global position; at the image's center the
+    // lightbox's slices around it stay clear of both ends of the stack.
+    QmitkMxNTest::SetGlobalPositionInto(imageNode->GetData()->GetGeometry());
 
     m_Editor = this->MakeEditor(QStringLiteral("mxn"));
     m_LayoutEditor = std::make_unique<QmitkMxNLayoutEditorWidget>();
@@ -191,14 +199,19 @@ public:
 
   static std::vector<Preset> Specification()
   {
-    const auto mpr = [](const char* name, ViewDirection direction) {
+    // Every 2D window shows the application's position, so that the Image
+    // Navigator, REST and jumps from other views reach it.
+    const std::string global = QmitkMxNGlobalGroupId;
+    const auto mpr = [global](const char* name, ViewDirection direction) {
       return Window{ name, direction, false, "main",
-                     { { Dimension::Crosshair, "main" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } };
+                     { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Windowing, "main" },
+                       { Dimension::Lut, "main" } } };
     };
-    const auto look = [](const char* name, ViewDirection direction, const char* selection, const char* column) {
+    const auto look = [global](const char* name, ViewDirection direction, const char* selection, const char* column) {
       return Window{ name, direction, false, selection,
-                     { { Dimension::Crosshair, "nav" }, { Dimension::Slice, column }, { Dimension::Zoom, column },
-                       { Dimension::Pan, column }, { Dimension::Windowing, selection }, { Dimension::Lut, selection } } };
+                     { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, column },
+                       { Dimension::Pan, column }, { Dimension::Orientation, column },
+                       { Dimension::Windowing, selection }, { Dimension::Lut, selection } } };
     };
     const auto side = [](const char* name, ViewDirection direction) {
       return Window{ name, direction, true, "main", { { Dimension::Zoom, "main" }, { Dimension::Pan, "main" } } };
@@ -209,9 +222,9 @@ public:
     for (int i = 0; i < 9; ++i)
     {
       lightbox.push_back({ QString(), ViewDirection::Axial, false, "main",
-                           { { Dimension::Crosshair, "main" }, { Dimension::Slice, "main", i - 4 },
-                             { Dimension::Zoom, "main" },
-                             { Dimension::Pan, "main" }, { Dimension::Windowing, "main" },
+                           { { Dimension::Crosshair, global }, { Dimension::Slice, global, i - 4 },
+                             { Dimension::Zoom, "main" }, { Dimension::Pan, "main" },
+                             { Dimension::Orientation, "main" }, { Dimension::Windowing, "main" },
                              { Dimension::Lut, "main" } } });
     }
 
@@ -223,8 +236,8 @@ public:
         mainOnly },
       { "Focus + context",
         { { "Working plane", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Zoom, "main" }, { Dimension::Windowing, "main" },
-              { Dimension::Lut, "main" } } },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "main" },
+              { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           mpr("Context 1", ViewDirection::Sagittal), mpr("Context 2", ViewDirection::Coronal),
           { "3D check", ViewDirection::Coronal, true, "main", { { Dimension::Zoom, "main" } } } },
         mainOnly },
@@ -233,24 +246,26 @@ public:
           look("Look A", ViewDirection::Coronal, "main", "cor"), look("Look B", ViewDirection::Axial, "lookB", "ax"),
           look("Look B", ViewDirection::Sagittal, "lookB", "sag"),
           look("Look B", ViewDirection::Coronal, "lookB", "cor") },
-        { { "main", "Look A" }, { "lookB", "Look B" }, { "nav", "Crosshair" }, { "ax", "Axial column" },
+        { { "main", "Look A" }, { "lookB", "Look B" }, { "ax", "Axial column" },
           { "sag", "Sagittal column" }, { "cor", "Coronal column" } } },
       { "Lightbox 3x3", lightbox, mainOnly },
       { "Slice context",
         { { "Previous slice", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Slice, "ctx", -1 }, { Dimension::Zoom, "ctx" }, { Dimension::Pan, "ctx" },
-              { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global, -1 }, { Dimension::Zoom, "ctx" }, { Dimension::Pan, "ctx" },
+              { Dimension::Orientation, "ctx" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           { "Working slice", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Slice, "ctx" }, { Dimension::Zoom, "ctx" },
-              { Dimension::Pan, "ctx" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "ctx" },
+              { Dimension::Pan, "ctx" }, { Dimension::Orientation, "ctx" }, { Dimension::Windowing, "main" },
+              { Dimension::Lut, "main" } } },
           { "Next slice", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Slice, "ctx", 1 }, { Dimension::Zoom, "ctx" }, { Dimension::Pan, "ctx" },
-              { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global, 1 }, { Dimension::Zoom, "ctx" }, { Dimension::Pan, "ctx" },
+              { Dimension::Orientation, "ctx" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           mpr("Context 1", ViewDirection::Sagittal), mpr("Context 2", ViewDirection::Coronal) },
         { { "main", "main" }, { "ctx", "Slice context" } } },
       { "2D | 3D",
         { { "Edit", ViewDirection::Axial, false, "main",
-            { { Dimension::Zoom, "main" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "main" },
+              { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
           { "3D check", ViewDirection::Coronal, true, "main", { { Dimension::Zoom, "main" } } } },
         mainOnly },
       { "3D from three sides",
@@ -259,11 +274,13 @@ public:
         mainOnly },
       { "Overview + detail",
         { { "Overview", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Slice, "main" }, { Dimension::Zoom, "main" },
-              { Dimension::Pan, "main" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "main" },
+              { Dimension::Pan, "main" }, { Dimension::Orientation, "main" }, { Dimension::Windowing, "main" },
+              { Dimension::Lut, "main" } } },
           { "Detail", ViewDirection::Axial, false, "main",
-            { { Dimension::Crosshair, "main" }, { Dimension::Slice, "main" }, { Dimension::Zoom, "main", 0, 4.0 },
-              { Dimension::Pan, "main" }, { Dimension::Windowing, "main" }, { Dimension::Lut, "main" } } } },
+            { { Dimension::Crosshair, global }, { Dimension::Slice, global }, { Dimension::Zoom, "main", 0, 4.0 },
+              { Dimension::Pan, "main" }, { Dimension::Orientation, "main" }, { Dimension::Windowing, "main" },
+              { Dimension::Lut, "main" } } } },
         mainOnly },
     };
   }
@@ -325,6 +342,39 @@ public:
       groups[info.id] = info.displayName;
     }
     CPPUNIT_ASSERT_MESSAGE("Exactly the preset's groups, with their display names" + where, preset.groups == groups);
+  }
+
+  /** The `links` objects of the windows below 'node', in pre-order. */
+  static void CollectWindowLinks(const nlohmann::json& node, std::vector<nlohmann::json>& links)
+  {
+    if ("window" == node.value("type", std::string()))
+    {
+      links.push_back(node.at("links"));
+    }
+    for (const auto& child : node.value("children", nlohmann::json::array()))
+    {
+      CollectWindowLinks(child, links);
+    }
+  }
+
+  /** Saving the applied preset writes its file's links and groups back unchanged. */
+  static void CheckSavedAsShipped(const QmitkMxNMultiWidget& editor, const QmitkMxNPresets::Preset& shipped)
+  {
+    const std::string where = " (" + shipped.name.toStdString() + ")";
+    const auto saved = editor.SerializeLayout();
+
+    std::vector<nlohmann::json> savedLinks;
+    std::vector<nlohmann::json> shippedLinks;
+    CollectWindowLinks(saved.at("root"), savedLinks);
+    CollectWindowLinks(shipped.document.at("root"), shippedLinks);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The window count" + where, shippedLinks.size(), savedLinks.size());
+    for (std::size_t i = 0; i < shippedLinks.size(); ++i)
+    {
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("The links of window " + std::to_string(i) + where, shippedLinks[i].dump(),
+                                   savedLinks[i].dump());
+    }
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The groups" + where, shipped.document.at("groups").dump(),
+                                 saved.at("groups").dump());
   }
 
   // --- The menu --------------------------------------------------------------
@@ -432,6 +482,18 @@ public:
                          names.join(QStringLiteral(" | ")).toStdString());
   }
 
+  void Presets_HaveUniqueIds()
+  {
+    // Preferences and the start preset find a preset by its id. Without the
+    // ordering prefix, two resources can end in the same name.
+    std::set<QString> ids;
+    for (const auto& preset : QmitkMxNPresets::All())
+    {
+      CPPUNIT_ASSERT_MESSAGE("The preset id '" + preset.id.toStdString() + "' occurs once",
+                             ids.insert(preset.id).second);
+    }
+  }
+
   /** The window ids below 'node'. */
   static void CollectWindowIds(const nlohmann::json& node, std::vector<std::string>& ids)
   {
@@ -470,10 +532,14 @@ public:
 
   void Presets_MatchTheirSpecification_OnTheDefaultNamedEditor()
   {
-    for (const auto& preset : Specification())
+    const auto specification = Specification();
+    const auto& shipped = QmitkMxNPresets::All();
+    CPPUNIT_ASSERT_EQUAL(specification.size(), shipped.size());
+    for (std::size_t i = 0; i < specification.size(); ++i)
     {
-      ApplyPreset(*m_LayoutEditor, *m_Editor, preset.menuName);
-      CheckPreset(*m_Editor, preset);
+      ApplyPreset(*m_LayoutEditor, *m_Editor, specification[i].menuName);
+      CheckPreset(*m_Editor, specification[i]);
+      CheckSavedAsShipped(*m_Editor, shipped[i]);
     }
   }
 
@@ -487,6 +553,15 @@ public:
     {
       ApplyPreset(customLayoutEditor, *custom, preset.menuName);
       CheckPreset(*custom, preset);
+    }
+  }
+
+  void Presets_LinkTheOrientationWhereWindowsAssumeOnePlane()
+  {
+    for (const auto& preset : Specification())
+    {
+      ApplyPreset(*m_LayoutEditor, *m_Editor, preset.menuName);
+      QmitkMxNTest::AssertSharedPlanesTurnTogether(*m_Editor, " in '" + preset.menuName.toStdString() + "'");
     }
   }
 
@@ -516,6 +591,26 @@ public:
     for (std::size_t i = 1; i < 9; ++i)
     {
       CPPUNIT_ASSERT_EQUAL_MESSAGE("Window " + std::to_string(i) + " shows the slice after its predecessor's",
+                                   this->ShownSlice(i - 1) + 1, this->ShownSlice(i));
+    }
+  }
+
+  void Lightbox_TurnsAsOneSheet()
+  {
+    ApplyPreset(*m_LayoutEditor, *m_Editor, QStringLiteral("Lightbox 3x3"));
+
+    m_Editor->SetViewDirection(QStringLiteral("mxn__widget4"), ViewDirection::Sagittal);
+    Pump();
+
+    for (std::size_t i = 0; i < 9; ++i)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Window " + std::to_string(i) + " turned with the sheet",
+                             ViewDirection::Sagittal
+                               == m_Editor->GetViewDirection(QStringLiteral("mxn__widget") + QString::number(i)));
+    }
+    for (std::size_t i = 1; i < 9; ++i)
+    {
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Window " + std::to_string(i) + " still shows the slice after its predecessor's",
                                    this->ShownSlice(i - 1) + 1, this->ShownSlice(i));
     }
   }

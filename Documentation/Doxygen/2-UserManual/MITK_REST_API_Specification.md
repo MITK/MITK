@@ -2,6 +2,7 @@
 
 **Version:** 1.2.0
 **Date:** May 2, 2026
+**Status:** Experimental, see [Versioning Strategy](#sec-3-base-url-and-versioning)
 
 ---
 
@@ -100,9 +101,8 @@ http(s)://{host}:{port}/api/v{major}
 ### Versioning Strategy
 
 - Major version in URL path: `/api/v1/`, `/api/v2/`
-- Minor/patch versions are backwards-compatible (no URL change)
-- Breaking changes require new major version
-- Deprecation period: minimum 6 months
+- The API is experimental in this release of MITK: endpoints, answers and error codes may change from one MITK release to the next without a new major version and without a deprecation period
+- The release notes of MITK list such changes
 
 ### Version Discovery
 
@@ -111,6 +111,20 @@ GET /api/v1/info
 ```
 
 Returns API metadata including supported versions and deprecation notices.
+
+### Plugin Endpoints
+
+Besides the endpoints of this specification, the Workbench and its plugins add endpoints below `/api/v1`, like `/api/v1/workbench/views` or `/api/v1/segmentation/session`. This specification does not describe them, and like its own endpoints they may change or go away without a new major version. The plugins offer these prefixes: Segmentation `/segmentation`, Measurement Toolbox `/statistics` and `/planar-figures`, Reports `/reports`, the REST API plugin `/workbench`, `/manual` and the window, crosshair and layout endpoints below `/rendering`. The endpoints of a prefix exist once their plugin is active, so a prefix can be missing from a Workbench that has not activated the plugin yet. An open Agent view adds `/mcp` for its own agent, which only that agent's token can use. They describe themselves:
+
+```http
+GET /api/v1/endpoints
+```
+
+lists all endpoints with method, path and summary, and marks the plugin endpoints, those that this specification does not describe, with `"experimental": true`. The query parameter `path` limits the list to paths that start with it; `details=true` adds what each endpoint takes and returns.
+
+Plugin endpoints refuse requests that a web page could send (403 `ACCESS_DENIED`): requests that carry an `Origin` header, requests with a `Sec-Fetch-Site` header other than `none` and `same-origin`, and requests whose `Host` header names neither `localhost`, an IP address, the host the server is configured with, the host name of the machine nor, over HTTPS, a name that the server's certificate covers (a browser reaches an HTTPS server only under such a name). Over HTTP, address the machine by its IP address or host name, or configure the server with its domain name as host. Browsers send these headers, other clients do not, so web pages cannot use these endpoints through the user's browser. A request without a `Host` header is not refused.
+
+Long-running work of these endpoints, like running a model, is a job below `/api/v1/jobs`. Jobs are shared by all clients of the server: every client can list and cancel them. A canceled job ends at once, while its work may still finish the step it is in, a download for example; it starts no further step. Until then the tool answers 409 `BUSY`, and `/api/v1/workbench/tasks` shows the work.
 
 ---
 
@@ -252,7 +266,7 @@ GET /api/v1/datastorage/nodes?filter.visible=true&context=stdmulti.widget0&prope
 
 The API follows standard REST conventions with the following deliberate deviations:
 
-**404 for "operation not applicable" on a valid resource.** When a sub-resource path is well-formed and the addressed resource exists, but the requested operation does not apply to that particular resource variant, the API returns **404 `UNSUPPORTED_OPERATION`** rather than 405 / 409 / 422. Example: `GET /rendering/editors/stdmulti/windows/3d/selected-slice` returns 404 `UNSUPPORTED_OPERATION` because slice navigation is meaningless on the 3D window. Rationale: the conceptual sub-resource (`selected-slice` of the `3d` window) does not exist for that variant, so 404 communicates absence consistently with `RENDER_WINDOW_NOT_FOUND`. Clients should treat any 404 from a per-window sub-resource as "this variant does not expose this operation" and inspect `error.code` to disambiguate from genuine "window not found".
+**404 for "operation not applicable" on a valid resource.** When a sub-resource path is well-formed and the addressed resource exists, but the requested operation does not apply to that particular resource variant, the API returns **404 `UNSUPPORTED_OPERATION`** rather than 405 / 409 / 422. Example: a screenshot of an editor that shows no render window canvas returns 404 `UNSUPPORTED_OPERATION`. Rationale: the conceptual sub-resource does not exist for that variant, so 404 communicates absence consistently with `RENDER_WINDOW_NOT_FOUND`. Clients should treat any 404 from a per-window sub-resource as "this variant does not expose this operation" and inspect `error.code` to disambiguate from genuine "window not found". A request that needs a 2D window but names the 3D window, such as `GET /rendering/editors/stdmulti/windows/3d/selected-slice`, is a mistake of the request and returns 400 `INVALID_REQUEST`.
 
 **DELETE returns 200 with body, not 204 No Content.** `DELETE /datastorage/nodes/{uid}` and `DELETE /datastorage/nodes/{uid}/properties/{name}` return **200** with a JSON body rather than the conventional 204. Rationale: the response body carries client-useful information (node deletes return `deleted_uid` and `deleted_children`; property deletes echo the resolved `meta.property_scope`) that lets the client confirm what was actually removed without an extra round-trip. Clients should not assume any DELETE in this API returns 204.
 
@@ -466,6 +480,8 @@ X-MITK-Transfer-Mode: file-reference
 
 **Use case:** Large data, co-located processes, existing file I/O workflows.
 
+**File access:** File references need file access, in both directions. A path outside the allowed directories (see `GET /api/v1/config/file-access`) answers 403 `FILE_ACCESS_DENIED`. So does every file reference of a client that the server gave a token without file access, like the agent of the Agent view; such a client uses the direct mode. Access is checked before the file is looked for: 422 `FILE_NOT_FOUND` only tells a client with access that a file is missing.
+
 **File lifetime and per-client quota:** Exported files are stored in a server-managed temporary directory. Each client (identified by its IP address) may hold at most **N active file-reference results simultaneously** (default: 5; configurable by the server operator). When a client exceeds this limit, the server automatically deletes its *oldest* active temp directory to make room for the new one. Files are additionally cleaned up when the server stops.
 
 > **Implication for clients:** Fetch or copy the file referenced by `transfer.file_path` before issuing more than N subsequent file-reference requests from the same IP. Clients from different IP addresses do not affect each other's quotas.
@@ -536,6 +552,8 @@ Content-Type: application/json
 **File ownership:** When uploading via file-reference mode, the sender (client) always retains ownership of the source file. The server reads the file but does not delete it. The sender can assume the file is no longer needed by the server after receiving the response, and is responsible for cleanup if desired.
 
 The server accepts any file format supported by MITK I/O. Format detection is based on file extension.
+
+**Uploads that refer to other files:** Some data makes its reader open further files: an NRRD or MetaImage header with a detached data file, the parallel VTK formats (`.pvti`, `.pvtp`) and MITK scenes (`.mitk`, `.mitkscene.json`). Such a direct upload names files on the server like a file reference does. It answers 403 `FILE_ACCESS_DENIED` unless file access is unrestricted and the client has file access. Upload data that is complete in one file instead.
 
 ---
 
@@ -810,7 +828,8 @@ If some properties in the request could not be deserialized, the node is still c
 | Status | Code | Description |
 |--------|------|-------------|
 | 201 | — | Node created |
-| 400 | `INVALID_REQUEST` | Malformed JSON body or invalid parameters |
+| 400 | `INVALID_REQUEST` | Malformed JSON body or invalid parameters, or an `X-MITK-Data-Format` that is no file extension |
+| 403 | `FILE_ACCESS_DENIED` | The client may not use the referenced file path, or the upload refers to other files (see [Section 7.3](#sec-73-mode-file-reference) and Section 7.6) |
 | 406 | `TRANSFER_MODE_NOT_AVAILABLE` | Requested transfer mode not supported |
 | 415 | `UNSUPPORTED_FORMAT` | Content-Type or data format not supported |
 | 422 | `FILE_NOT_FOUND` / `FILE_READ_ERROR` | Referenced file path could not be loaded |
@@ -982,7 +1001,7 @@ Replace or set node data. This endpoint can be used on nodes that currently have
 |--------|----------|-------------|
 | `Content-Type` | Yes | `application/json` for file-reference, `application/octet-stream` for direct |
 | `Content-Disposition` | For direct | Filename with extension for format detection |
-| `X-MITK-Data-Format` | No | Explicit format identifier (optional) |
+| `X-MITK-Data-Format` | No | File extension of the format, like `nrrd` or `nii.gz`, for a direct upload without a filename; anything else answers 400 `INVALID_REQUEST` |
 
 **Request (file reference):**
 ```http
@@ -1147,6 +1166,15 @@ Content-Type: application/json
 
 #### 8.2.4 Node Properties {#sec-824-node-properties}
 
+Requests give property values in the form GET returns them. A simple value
+(boolean, number, string) takes the type of the property it changes, so `3`
+sets a `FloatProperty` like `opacity` to 3.0: JSON does not tell `3` from
+`3.0`, and clients in JavaScript send `3` for both. A `{type, value}` object
+has to name the type of the property it changes, as a property keeps its
+type; a value of another type fails for that property. A new property gets
+its type from the value: a whole number makes an `IntProperty`, any other
+number a `FloatProperty`, and other types need a `{type, value}` object.
+
 ##### GET /api/v1/datastorage/nodes/{uid}/properties
 
 Get all properties of a node.
@@ -1275,13 +1303,13 @@ GET /api/v1/datastorage/nodes/node-001/properties?context=stdmulti.widget0&prope
 
 ##### PUT /api/v1/datastorage/nodes/{uid}/properties
 
-Replace all properties of a node (full replacement).
+Replace all properties of a node (full replacement). All or nothing: if a value is refused (it does not fit the type of the property it changes, or cannot be converted), the answer is 400 and names the key and the reason; no property is changed or removed.
 
 **Query Parameters:**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `context` | string | (none) | Renderer context. The context is only relevant/valid at property_scope `node` and will be ignored at data scope (always default). |
+| `context` | string | (none) | Renderer context. The context is only relevant/valid at property_scope `node` and will be ignored at data scope (always default). A name that is neither an existing render window nor a context that the node has properties for answers 400 and lists the known ones. |
 | `property_scope` | string | `node` | `node`, `data` |
 
 **Request:**
@@ -1328,13 +1356,13 @@ Content-Type: application/json
 
 ##### PATCH /api/v1/datastorage/nodes/{uid}/properties
 
-Update multiple properties at once (merge semantics).
+Update multiple properties at once (merge semantics). A refused value is listed in `failed` with the reason in `error`; the other values are applied.
 
 **Query Parameters:**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `context` | string | (none) | Renderer context The context is only relevant/valid at property_scope `node` and will be ignored at data scope (always default). |
+| `context` | string | (none) | Renderer context The context is only relevant/valid at property_scope `node` and will be ignored at data scope (always default). A name that is neither an existing render window nor a context that the node has properties for is listed in `failed` with the known ones. |
 | `property_scope` | string | `node` | `node`, `data` |
 
 **Request:**
@@ -1379,11 +1407,11 @@ Content-Type: application/json
 ```json
 {
   "data": {
-    "updated": ["visible", "opacity"],
+    "updated": ["visible", "color"],
     "failed": [
       {
-        "property": "color",
-        "error": "Invalid color value: expected array of 3 floats"
+        "property": "opacity",
+        "error": "Property \"opacity\" of type FloatProperty cannot take the value \"half\"."
       }
     ]
   },
@@ -1454,13 +1482,13 @@ Get a single property value.
 
 ##### PUT /api/v1/datastorage/nodes/{uid}/properties/{property_key}
 
-Set a single property value (create or replace).
+Set a single property value (create or replace). A refused value answers 400 with the reason in the message.
 
 **Query Parameters:**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `context` | string | (none) | Renderer context The context is only relevant/valid at property_scope `node` and will be ignored at data scope (always default). |
+| `context` | string | (none) | Renderer context The context is only relevant/valid at property_scope `node` and will be ignored at data scope (always default). A name that is neither an existing render window nor a context that the node has properties for answers 400 and lists the known ones. |
 | `property_scope` | string | `node` | `node`, `data` |
 
 **Request (simple property):**
@@ -1515,7 +1543,7 @@ Remove a property from a node.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `context` | string | (none) | Renderer context. The context is only relevant/valid at property_scope `node` and will be ignored at data scope (always default). |
+| `context` | string | (none) | Renderer context. The context is only relevant/valid at property_scope `node` and will be ignored at data scope (always default). A name that is neither an existing render window nor a context that the node has properties for answers 400 and lists the known ones. |
 | `property_scope` | string | `node` | `node`, `data` |
 
 **Response (200 OK):**
@@ -1589,7 +1617,7 @@ Fit all render windows to the bounding box of all currently visible data, or to 
 
 Three operating modes:
 - **No body**: fits all render windows to the bounding box of all visible data.
-- **`{"uids": ["node-001"]}`**: fits render windows to that node's geometry.
+- **`{"uids": ["node-001"]}`**: fits render windows to that node's geometry. If the node's data is image-like (sliced data), the views adopt the data's own time geometry, as the Data Manager does, which rectifies askew geometries. For other data, the bounding geometry of the node is used.
 - **`{"uids": ["node-001", "node-002"]}`**: fits render windows to the combined bounding geometry of all listed nodes.
 
 Every UID in the `uids` array must identify an existing node with data and a valid time geometry; the first failure returns an error.
@@ -1636,9 +1664,9 @@ Content-Type: application/json
 
 #### GET /api/v1/rendering/selected-position
 
-Returns the current crosshair position via `IRenderWindowPart::GetSelectedPosition()` on the StdMultiWidgetEditor, and the world-space axis-aligned bounding box (AABB) of the geometry the views are currently fitted to (TimeNavigationController input world time geometry).
+Returns the application's global cursor, the point the user picked, and the world-space axis-aligned bounding box (AABB) of the geometry the views are currently fitted to (TimeNavigationController input world time geometry). The global position is shared by the StdMultiWidget and every MxN window linked to the reserved group `global` on slice or crosshair; no editor needs to be open.
 
-Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise) and the StdMultiWidgetEditor to be open (503 `EDITOR_NOT_ACTIVE` otherwise). If no input geometry is available, `bounds.min_position` and `bounds.max_position` are `null`.
+Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise). If no input geometry is available, `bounds.min_position` and `bounds.max_position` are `null`. Until the global position is first set (the first initialization of views to data, a click, or a PUT), `position` is `[0, 0, 0]` and `bounds` are `null`.
 
 **Response 200 (`application/json`):**
 
@@ -1657,22 +1685,23 @@ Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE
 | Status | Code | Description |
 |--------|------|-------------|
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No callback registered (headless mode or Qt workbench plugin not loaded) |
-| 503 | `EDITOR_NOT_ACTIVE` | StdMultiWidgetEditor is not currently open in the workbench |
-| 500 | `INTERNAL_ERROR` | Unexpected error reading crosshair or geometry state |
+| 500 | `INTERNAL_ERROR` | Unexpected error reading the position or geometry state |
 
 ---
 
 #### PUT /api/v1/rendering/selected-position
 
-Moves the crosshair to the given 3D world position via `IRenderWindowPart::SetSelectedPosition()` on the StdMultiWidgetEditor, which updates all synchronized views.
+Moves the application's global position to the given 3D world position, as a click there would: the cursor and the slice position. Every window that follows the global position moves: the StdMultiWidget and every MxN window linked to the reserved group `global` on slice or crosshair, in every editor. No editor needs to be open.
 
-Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise) and the StdMultiWidgetEditor to be open (503 `EDITOR_NOT_ACTIVE` otherwise).
+No range checking: the global position keeps the point as given; a window whose stack does not reach it shows its edge slice instead.
+
+Requires the Qt workbench plugin to be running (503 `RENDER_WINDOW_NOT_AVAILABLE` otherwise).
 
 **Request body (required, `application/json`):**
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `position` | array of number (length 3) | New crosshair position in world coordinates |
+| `position` | array of number (length 3) | The point to move the global position (cursor and slice position) to, in world coordinates |
 
 **Example:**
 ```http
@@ -1690,8 +1719,7 @@ Content-Type: application/json
 |--------|------|-------------|
 | 400 | `INVALID_REQUEST` | Body missing, not valid JSON, `position` field absent, or not an array of exactly 3 numbers |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No callback registered (headless mode or Qt workbench plugin not loaded) |
-| 503 | `EDITOR_NOT_ACTIVE` | StdMultiWidgetEditor is not currently open in the workbench |
-| 500 | `INTERNAL_ERROR` | Unexpected error setting crosshair position |
+| 500 | `INTERNAL_ERROR` | Unexpected error setting the position |
 
 ---
 
@@ -2027,9 +2055,11 @@ Content-Type: application/json
 
 #### GET /api/v1/rendering/editors/stdmulti/windows/{id}/selected-slice
 
-Returns the currently selected step, the world position of the slice center, and the scene navigation bounds. Not applicable to the 3D window.
+Returns the currently selected step, the world position of the slice center, and the scene navigation bounds. The 3D window has no slices and is answered with 400.
 
-**Path parameter:** `name` ∈ {`axial`, `sagittal`, `coronal`} (`3d` returns 404 `UNSUPPORTED_OPERATION`).
+The step is the position of the window's slice stepper. Depending on the orientation of the image, it can run opposite to the slice index that the Image Navigator shows. The plugin endpoints below `/api/v1/rendering/windows` count slices like the Image Navigator.
+
+**Path parameter:** `name` ∈ {`axial`, `sagittal`, `coronal`} (`3d` returns 400 `INVALID_REQUEST`).
 
 **Response 200 (`application/json`):**
 
@@ -2051,8 +2081,8 @@ When no geometry is loaded, `bounds.min_position` and `bounds.max_position` seri
 
 | Status | Code | Description |
 |--------|------|-------------|
+| 400 | `INVALID_REQUEST` | `{id}` is `3d`, which has no slices |
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Unknown `{id}` |
-| 404 | `UNSUPPORTED_OPERATION` | `{id}` is `3d` |
 | 503 | `EDITOR_NOT_ACTIVE` | StdMultiWidgetEditor is not currently open |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No callback registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
@@ -2061,9 +2091,9 @@ When no geometry is loaded, `bounds.min_position` and `bounds.max_position` seri
 
 #### PUT /api/v1/rendering/editors/stdmulti/windows/{id}/selected-slice
 
-For StdMulti only `{"step": N}` is accepted — the three 2D slices are coupled, so moving by world coordinate is done via `PUT /rendering/selected-position`. Sending a `position` field returns 400 with a hint. `step` is not range-checked; out-of-range values are clamped/snapped by MITK.
+For StdMulti only `{"step": N}` is accepted — the three 2D slices are coupled, so moving by world coordinate is done via `PUT /rendering/selected-position`. Sending a `position` field returns 400 with a hint. The step moves the global slice position along that window's normal, so every window that follows the global position moves too. `step` is not range-checked; out-of-range values are clamped/snapped by MITK.
 
-**Path parameter:** `name` ∈ {`axial`, `sagittal`, `coronal`} (`3d` returns 404 `UNSUPPORTED_OPERATION`).
+**Path parameter:** `name` ∈ {`axial`, `sagittal`, `coronal`} (`3d` returns 400 `INVALID_REQUEST`).
 
 **Request body (required, `application/json`):**
 
@@ -2086,9 +2116,8 @@ Content-Type: application/json
 
 | Status | Code | Description |
 |--------|------|-------------|
-| 400 | `INVALID_REQUEST` | Invalid JSON; missing `step`; non-integer or negative `step`; `position` field present (with hint to use `/rendering/selected-position`); unknown field |
+| 400 | `INVALID_REQUEST` | Invalid JSON; missing `step`; non-integer or negative `step`; `position` field present (with hint to use `/rendering/selected-position`); unknown field; `{id}` is `3d`, which has no slices |
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Unknown `{id}` |
-| 404 | `UNSUPPORTED_OPERATION` | `{id}` is `3d` |
 | 422 | `RENDERING_ERROR` | MITK raised an error while applying the step |
 | 503 | `EDITOR_NOT_ACTIVE` | StdMultiWidgetEditor is not currently open |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No callback registered |
@@ -2140,7 +2169,7 @@ Returns metadata about the MxN multi-widget editor, including the current cell i
 | Status | Code | Description |
 |--------|------|-------------|
 | 503 | `EDITOR_NOT_ACTIVE` | MxN multi-widget editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No editor list provider registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
 
@@ -2166,7 +2195,7 @@ Returns the MxN editor's cells in pre-order traversal of the current layout. Eac
 | `name` | string | *Optional.* Human-readable display label. Mirrors the optional `name` field of the corresponding `window` leaf. Free-form, not unique. Omitted when the cell has no display name set. |
 | `kind` | string | `"2d"` (the only value today; `"3d"` reserved for forward-compat) |
 | `view_direction` | string | One of `"axial"`, `"sagittal"`, `"coronal"`, `"original"`. Persisted state from the layout document — *authoring intent*, not live orientation. Read live orientation from `/camera` if needed. |
-| `links` | object | The cell's data-selection link from the layout document. Carries only the `selection` key; the per-dimension synchronization links (pan, zoom, slice, crosshair, orientation, windowing, LUT) are in the layout document (`GET .../layout`). |
+| `links` | object | The cell's data-selection link from the layout document. Carries only the `selection` key; the other links (time, pan, zoom, slice, crosshair, orientation, windowing, LUT) are in the layout document (`GET .../layout`), where `time` always targets the reserved group `global` (the application's time), and `slice` and `crosshair` may target it too (the application's position). No user group is named `global`. |
 
 Distinct from the StdMulti window list: MxN cells carry the persisted `view_direction` and `links` because they are part of the on-disk layout document; StdMulti has fixed window ids whose live anatomical mapping is dynamic (under crosshair rotation) and intentionally not asserted by `view_direction`.
 
@@ -2175,7 +2204,7 @@ Distinct from the StdMulti window list: MxN cells carry the persisted `view_dire
 | Status | Code | Description |
 |--------|------|-------------|
 | 503 | `EDITOR_NOT_ACTIVE` | MxN multi-widget editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No window list provider registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
 
@@ -2197,20 +2226,20 @@ Ids must match `^[A-Za-z][A-Za-z0-9.-]*__[A-Za-z0-9_.-]+$` and be unique within 
 - Hand-authored presets are first-class REST citizens: PUT a preset directly, no translation needed.
 - Per-cell `view_direction` and `links` are part of the layout document: they are *persisted authoring intent*, not live state. The MxN windows list (`GET .../windows`) reports them so REST clients don't need to fetch the full layout for a quick overview.
 
-**No `/sync` endpoint.** The MxN editor's "Synchronize" toolbar bool (a workbench UX setting that controls how interactive mouse/keyboard input on one cell propagates to others) is intentionally **not** exposed via REST. REST clients always operate on per-cell primitives. The Python `mitk-workbench-remote` client adds ergonomic helpers (e.g. iterate cells to apply a change to all) on top of these primitives. The per-cell synchronization links of every dimension are part of the layout document, which is the only REST surface for synchronization state.
+**No `/sync` endpoint.** How a change in one MxN window propagates to others is defined only by the windows' synchronization links in the layout document, including links to the reserved group `global`. There is no separate on/off switch, so there is nothing for a `/sync` endpoint to expose. To change synchronization, a client edits the links and PUTs the layout. Otherwise REST clients operate on per-cell primitives; the Python `mitk-workbench-remote` client adds ergonomic helpers (e.g. iterate cells to apply a change to all) on top of them.
 
 **Per-cell selected position vs. global selected position.** Two distinct resources, two distinct concepts:
 
 | Resource | Scope | Engine path |
 |---|---|---|
-| `GET/PUT /api/v1/rendering/selected-position` | Global anchor; drives the StdMulti editor's coupled views | `IRenderWindowPart::Get/SetSelectedPosition()` on the StdMulti editor part |
-| `GET/PUT /api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Single MxN cell's anchor | `QmitkAbstractMultiWidget::Get/SetSelectedPosition(point, widgetName)` on the MxN multi-widget |
+| `GET/PUT /api/v1/rendering/selected-position` | The application's global position, shared by the StdMultiWidget and every MxN window linked to the reserved group `global` on slice and crosshair, in every editor; no editor needs to be open | the global position in Core (`RenderingManager::GetGlobalPosition()`) |
+| `GET/PUT /api/v1/rendering/editors/mxn/windows/{id}/selected-position` | One MxN window: the cursor of its crosshair group; a PUT acts as a click in that window | `QmitkAbstractMultiWidget::Get/SetSelectedPosition(point, SelectedPositionScope::Window, id)` |
 
-Their values may legitimately diverge — an unsynced MxN cell can have a different anchor than the global one. Whether changes to one resource visibly affect the other depends on the workbench coupling state described above; clients that need a deterministic per-cell observation read each cell's `selected-position` after their PUT.
+For a window linked to `global` on crosshair both report the same cursor; a window in a named crosshair group, or in none, may hold a different one. A PUT on a window moves the cursor of its crosshair group and the cut point of its slice group; when either group is `global`, the global position moves, and with it every window that follows it.
 
-**Selected slice on MxN cells is step-only.** `PUT .../selected-slice` accepts only `{"step": N}`. World-anchor moves on a single cell live at the per-cell `selected-position` resource; global anchor moves at `/rendering/selected-position`. Sending `position` to slice returns 400 with a hint pointing to both primitives.
+**Selected slice on MxN cells is step-only.** `PUT .../selected-slice` accepts only `{"step": N}`; the step is a slice step of that window, so its slice group follows. World-position moves on a single window live at the per-cell `selected-position` resource; global ones at `/rendering/selected-position`. Sending `position` to slice returns 400 with a hint pointing to both primitives.
 
-**Layout PUT tears down all cells.** Applying a layout via PUT destroys the existing cell tree and rebuilds from the document. Any cached cell `id` a client held before the PUT is invalid afterwards. The PUT response body is the freshly serialized layout (same shape as GET), so clients can refresh their cell list from the response without an additional GET round-trip. While the workbench GUI applies a layout (a preset, a file or a dynamic layout), every MxN endpoint, this PUT included, returns 503 `EDITOR_BUSY`; the rebuild typically takes 1-2 s, and a request repeated after it succeeds. Requests that arrive while a REST PUT is being applied are not rejected: they wait and are served once it has finished.
+**Layout PUT tears down all cells.** Applying a layout via PUT destroys the existing cell tree and rebuilds from the document. Any cached cell `id` a client held before the PUT is invalid afterwards. The PUT response body is the freshly serialized layout (same shape as GET), so clients can refresh their cell list from the response without an additional GET round-trip. While the workbench GUI applies a layout (a preset, a file or a dynamic layout) or changes the grid, and while the editor, once shown, fits the windows built while it was hidden, every MxN endpoint, this PUT included, returns 503 `EDITOR_BUSY`; a rebuild typically takes 1-2 s, and a request repeated after it succeeds. Requests that arrive while a REST PUT is being applied are not rejected: they wait and are served once it has finished.
 
 **Camera is always 2D for MxN cells.** The layout schema's `view_direction` enum has no `3d` value. The camera GET response carries `parallel_scale`; PUT rejects `perspective_angle`. A 3D cell type may arrive in a future version, at which point the per-window summary's `kind` flips to `"3d"` for those cells and the camera shape switches accordingly. The per-window summary already reports `kind` so clients can be forwards-compatible today.
 
@@ -2219,11 +2248,10 @@ Their values may legitimately diverge — an unsynced MxN cell can have a differ
 | Status | Code | When |
 |--------|------|------|
 | 503 | `EDITOR_NOT_ACTIVE` | The MxN editor is not currently open in the workbench |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | The bridge callback is not registered (headless / Qt plugin not loaded), or the registered editor list does not expose the `mxn` alias |
 | 400 | `INVALID_REQUEST` | The cell `{id}` is malformed — does not match the canonical fully-qualified form `<prefix>__<bare>` with URL-segment-safe characters. Rejected controller-side before any bridge dispatch |
 | 404 | `RENDER_WINDOW_NOT_FOUND` | The cell `id` is well-formed but unknown to the editor |
-| 404 | `UNSUPPORTED_OPERATION` | The sub-resource does not apply to this cell (reserved for future 3D MxN cells on `/selected-slice`) |
 
 Per-endpoint error tables list any additional codes (400 for bad bodies, 422 for engine-side rendering failures, etc.).
 
@@ -2240,7 +2268,7 @@ Query parameters, request body, response content-types and shared error shapes a
 | Status | Code | Description |
 |--------|------|-------------|
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 
 ---
 
@@ -2258,7 +2286,7 @@ Query parameters, request body, response content-types and shared error shapes a
 |--------|------|-------------|
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Unknown `{id}` (malformed `{id}` returns 400 `INVALID_REQUEST`; see §8.3.1) |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 
 ---
 
@@ -2278,11 +2306,11 @@ Returns the current MxN layout as a version 3.0 document, of the same shape as a
     "orientation": "horizontal",
     "children": [
       { "type": "window", "id": "mxn__widget0", "name": "Tumor axial", "view_direction": "axial",
-        "links": { "selection": "main", "slice": "nav", "windowing": "main", "lut": "main" }, "size": 210 },
+        "links": { "selection": "main", "time": "global", "slice": "nav", "orientation": "nav", "windowing": "main", "lut": "main" }, "size": 210 },
       { "type": "window", "id": "mxn__widget1", "view_direction": "axial",
-        "links": { "selection": "main", "slice": { "target": "nav", "offset": 1 }, "windowing": "main", "lut": "main" }, "size": 210 },
+        "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": 1 }, "orientation": "nav", "windowing": "main", "lut": "main" }, "size": 210 },
       { "type": "window", "id": "mxn__widget2", "view_direction": "coronal",
-        "links": { "selection": "main", "windowing": "main", "lut": "main" }, "size": 210 }
+        "links": { "selection": "main", "time": "global", "windowing": "main", "lut": "main" }, "size": 210 }
     ]
   }
 }
@@ -2293,7 +2321,7 @@ Returns the current MxN layout as a version 3.0 document, of the same shape as a
 | Status | Code | Description |
 |--------|------|-------------|
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No layout getter registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
 
@@ -2325,9 +2353,9 @@ Applies a layout document of version 3.0 or 2.0. **All existing cells are torn d
 
 | Status | Code | Description |
 |--------|------|-------------|
-| 400 | `INVALID_REQUEST` | Empty body; invalid JSON; schema / structural failure (version other than 2.0 or 3.0, duplicate window ids, unknown view direction, missing group reference in strict mode, type errors). The `detail` field carries the engine's diagnostic message. |
+| 400 | `INVALID_REQUEST` | Empty body; invalid JSON; schema / structural failure, e.g. version other than 2.0 or 3.0, duplicate window ids, unknown view direction, missing group reference in strict mode, a 3.0 window whose `links.time` is missing or targets anything but `global`, the reserved group `global` in any spelling as a `groups` key or as the target of a link other than `time`, `slice` and `crosshair` (also in 2.0 documents, which read only `links.selection`), type errors; the full rule set is in the schema descriptions. The `detail` field carries the engine's diagnostic message. |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No layout setter registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
 
@@ -2358,7 +2386,7 @@ Returns the camera state of the addressed MxN cell. Every MxN cell is 2D, so the
 |--------|------|-------------|
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Unknown `{id}` (malformed `{id}` returns 400 `INVALID_REQUEST`; see §8.3.1) |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No camera getter registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
 
@@ -2386,7 +2414,7 @@ Partial update. At least one camera field must be present. `standard_view` is ap
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Unknown `{id}` (malformed `{id}` returns 400 `INVALID_REQUEST`; see §8.3.1) |
 | 422 | `RENDERING_ERROR` | MITK rendering framework raised `mitk::Exception` while applying the patch |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No camera setter registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
 
@@ -2394,7 +2422,7 @@ Partial update. At least one camera field must be present. `standard_view` is ap
 
 #### GET /api/v1/rendering/editors/mxn/windows/{id}/selected-slice
 
-Returns the cell's selected-slice state: integer step, the live world position on the slice plane, and navigator bounds (`steps`, `min_position`, `max_position`). `bounds.min_position` / `bounds.max_position` are `null` when no geometry is loaded.
+Returns the cell's selected-slice state: integer step, the live world position on the slice plane, and navigator bounds (`steps`, `min_position`, `max_position`). `bounds.min_position` / `bounds.max_position` are `null` when no geometry is loaded. As for StdMulti, the step is the position of the cell's slice stepper, which can run opposite to the slice index that the Image Navigator shows.
 
 **Path parameter:** canonical fully-qualified MxN cell `id` from the layout document.
 
@@ -2418,7 +2446,7 @@ Returns the cell's selected-slice state: integer step, the live world position o
 |--------|------|-------------|
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Unknown `{id}` (malformed `{id}` returns 400 `INVALID_REQUEST`; see §8.3.1) |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No selected-slice getter registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
 
@@ -2426,7 +2454,7 @@ Returns the cell's selected-slice state: integer step, the live world position o
 
 #### PUT /api/v1/rendering/editors/mxn/windows/{id}/selected-slice
 
-**Body shape: `{"step": N}` only.** World-anchor moves on a single MxN cell live at the per-cell `selected-position` resource (below); global anchor moves at `PUT /rendering/selected-position`. Sending `position` here returns 400 with a hint pointing at both. No range checking — out-of-range step values are clamped/snapped by the navigator.
+**Body shape: `{"step": N}` only.** The step is a slice step of that window: its slice group follows, as on a scroll. World-position moves on a single MxN cell live at the per-cell `selected-position` resource (below); global ones at `PUT /rendering/selected-position`. Sending `position` here returns 400 with a hint pointing at both. No range checking — out-of-range step values are clamped/snapped by the navigator.
 
 **Path parameter:** canonical fully-qualified MxN cell `id` from the layout document.
 
@@ -2446,7 +2474,7 @@ Returns the cell's selected-slice state: integer step, the live world position o
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Unknown `{id}` (malformed `{id}` returns 400 `INVALID_REQUEST`; see §8.3.1) |
 | 422 | `RENDERING_ERROR` | MITK navigator raised `mitk::Exception` |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No selected-slice step setter registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
 
@@ -2454,9 +2482,9 @@ Returns the cell's selected-slice state: integer step, the live world position o
 
 #### GET /api/v1/rendering/editors/mxn/windows/{id}/selected-position
 
-Returns the cell's selected position (3D world anchor) plus scene bounds.
+Returns the cursor of the cell's crosshair group, the point the user picked there, plus scene bounds.
 
-This is **distinct** from the global `/rendering/selected-position` resource: that one targets the StdMulti anchor; this one targets a single MxN cell's anchor via `QmitkAbstractMultiWidget::Get/SetSelectedPosition(point, widgetName)`. An unsynced MxN cell may legitimately have a different anchor than the global one — that's meaningful state, exposed accordingly.
+This is **distinct** from the global `/rendering/selected-position` resource (see §8.3.1): for a window linked to the reserved group `global` on crosshair both report the global cursor; a window in a named crosshair group, or in none, may hold a different one. A window on `global` reports the global cursor also before the global position is first set: `[0, 0, 0]` with `bounds` `null`.
 
 **Path parameter:** canonical fully-qualified MxN cell `id` from the layout document.
 
@@ -2477,7 +2505,7 @@ This is **distinct** from the global `/rendering/selected-position` resource: th
 |--------|------|-------------|
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Unknown `{id}` (malformed `{id}` returns 400 `INVALID_REQUEST`; see §8.3.1) |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No selected-position getter registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
 
@@ -2485,11 +2513,9 @@ This is **distinct** from the global `/rendering/selected-position` resource: th
 
 #### PUT /api/v1/rendering/editors/mxn/windows/{id}/selected-position
 
-Sets the cell's per-cell 3D anchor.
+Moves the cell as a click at the given point would: the cursor of its crosshair group goes to the point, and the cut point of its slice group moves so that the cell shows the point, its offset kept. The other windows of both groups follow. When a group is the reserved `global`, the global position moves (`/rendering/selected-position`), and with it the StdMultiWidget and every window that follows it, in every editor. A 3D cell moves only the cursor of its crosshair group.
 
-**Propagation note (observed but not contracted).** Whether the change visibly propagates to other cells (or to the global `/rendering/selected-position` anchor) depends on the workbench's interactive coupling toolbar state — that state is intentionally not exposed via REST. Clients that need a deterministic per-cell observation read each cell's `selected-position` after their PUT.
-
-No range checking — out-of-range values are clamped/snapped by MITK.
+No range checking: a window whose stack does not reach the point shows its edge slice instead, and its group keeps the point.
 
 **Path parameter:** canonical fully-qualified MxN cell `id` from the layout document.
 
@@ -2509,7 +2535,7 @@ No range checking — out-of-range values are clamped/snapped by MITK.
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Unknown `{id}` (malformed `{id}` returns 400 `INVALID_REQUEST`; see §8.3.1) |
 | 422 | `RENDERING_ERROR` | MITK engine raised `mitk::Exception` (e.g., geometry validation failure) |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No selected-position setter registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
 
@@ -2558,7 +2584,7 @@ Per-cell summary plus capability flags.
 | 400 | `INVALID_REQUEST` | `{id}` is malformed (rejected controller-side before bridge dispatch) |
 | 404 | `RENDER_WINDOW_NOT_FOUND` | `{id}` is well-formed but not a known MxN cell |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN multi-widget editor is not currently open |
-| 503 | `EDITOR_BUSY` | The MxN editor is applying a layout; transient, retry once it has finished |
+| 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No window list provider registered |
 | 500 | `INTERNAL_ERROR` | Unexpected error |
 
@@ -2593,18 +2619,18 @@ Following RFC 9457 (Problem Details for HTTP APIs):
 | 400 | `INVALID_REQUEST` | Malformed request body or parameters |
 | 400 | `PROPERTY_PROTECTED` | Cannot modify/delete protected property |
 | 401 | `UNAUTHORIZED` | Missing or invalid authentication |
-| 403 | `ACCESS_DENIED` | Client IP not permitted to access the server |
-| 403 | `FILE_ACCESS_DENIED` | Requested file path is outside the allowed directories |
+| 403 | `ACCESS_DENIED` | Client IP not permitted to access the server, or a request to a plugin endpoint that a web page could send (see [Plugin Endpoints](#sec-3-base-url-and-versioning)) |
+| 403 | `FILE_ACCESS_DENIED` | Requested file path is outside the allowed directories, the client has no file access, or an upload refers to other files |
 | 404 | `NODE_NOT_FOUND` | Node with given UID does not exist |
 | 404 | `PROPERTY_NOT_FOUND` | Property does not exist on node |
 | 404 | `NO_DATA` | Node exists but has no data attached (422 in `/rendering` endpoints) |
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Addressed render window id is not known to the editor |
-| 404 | `UNSUPPORTED_OPERATION` | Sub-resource does not apply to the addressed window (e.g. `selected-slice` on `3d`) |
+| 404 | `UNSUPPORTED_OPERATION` | Sub-resource does not apply to the addressed editor (e.g. a screenshot of an editor without a render window canvas) |
 | 406 | `TRANSFER_MODE_NOT_AVAILABLE` | Requested transfer mode not supported |
 | 409 | `CIRCULAR_HIERARCHY_REFERENCE` | Target parent is a descendant of the node being reparented |
 | 409 | `NODE_HAS_CHILDREN` | Cannot delete node with children |
 | 415 | `UNSUPPORTED_FORMAT` | Data format not supported |
-| 422 | `FILE_NOT_FOUND` | Referenced file path does not exist |
+| 422 | `FILE_NOT_FOUND` | Referenced file path does not exist; told only to clients that may use the path, others get 403 `FILE_ACCESS_DENIED` |
 | 422 | `FILE_READ_ERROR` | Cannot read referenced file |
 | 422 | `NO_GEOMETRY` | Node data has no usable time geometry |
 | 422 | `RENDERING_ERROR` | Rendering the requested view failed |
@@ -2616,7 +2642,7 @@ Following RFC 9457 (Problem Details for HTTP APIs):
 | 503 | `DATASTORAGE_NOT_AVAILABLE` | DataStorage not connected to REST server |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No render window bridge callback registered (headless mode or Qt plugin not loaded) |
 | 503 | `EDITOR_NOT_ACTIVE` | Addressed editor (e.g. StdMultiWidgetEditor) is not currently open in the workbench |
-| 503 | `EDITOR_BUSY` | Addressed editor is open but temporarily cannot serve requests (e.g. the MxN editor while it applies a layout); retry once it has finished |
+| 503 | `EDITOR_BUSY` | Addressed editor is open but temporarily cannot serve requests (e.g. the MxN editor while it rebuilds or lays out its windows); retry once it has finished |
 | 503 | `TIME_NAVIGATION_NOT_AVAILABLE` | TimeNavigationController is not available |
 
 ### 9.3 Validation Errors
@@ -2893,8 +2919,8 @@ The API is designed for extension:
 | `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/camera` | Update camera state of an MxN cell |
 | `GET` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-slice` | Get selected slice index of a 2D MxN cell |
 | `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-slice` | Set selected slice index of a 2D MxN cell (`step` only) |
-| `GET` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Get the per-cell 3D world anchor of an MxN cell |
-| `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Set the per-cell 3D world anchor of an MxN cell |
+| `GET` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Get the cursor of an MxN cell's crosshair group |
+| `PUT` | `/api/v1/rendering/editors/mxn/windows/{id}/selected-position` | Move an MxN cell as a click at a world point would |
 
 ### Query Parameters Summary
 

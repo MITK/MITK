@@ -24,13 +24,15 @@
             "view_direction": "axial",
             "links": {
               "selection": "main",
-              "crosshair": "main",
+              "time": "global",
+              "crosshair": "global",
               "slice": {
-                "target": "ctx",
+                "target": "global",
                 "offset": -1
               },
               "zoom": "ctx",
               "pan": "ctx",
+              "orientation": "ctx",
               "windowing": "main",
               "lut": "main"
             },
@@ -43,10 +45,12 @@
             "view_direction": "axial",
             "links": {
               "selection": "main",
-              "crosshair": "main",
-              "slice": "ctx",
+              "time": "global",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "ctx",
               "pan": "ctx",
+              "orientation": "ctx",
               "windowing": "main",
               "lut": "main"
             },
@@ -59,13 +63,15 @@
             "view_direction": "axial",
             "links": {
               "selection": "main",
-              "crosshair": "main",
+              "time": "global",
+              "crosshair": "global",
               "slice": {
-                "target": "ctx",
+                "target": "global",
                 "offset": 1
               },
               "zoom": "ctx",
               "pan": "ctx",
+              "orientation": "ctx",
               "windowing": "main",
               "lut": "main"
             },
@@ -85,7 +91,9 @@
             "view_direction": "sagittal",
             "links": {
               "selection": "main",
-              "crosshair": "main",
+              "time": "global",
+              "crosshair": "global",
+              "slice": "global",
               "windowing": "main",
               "lut": "main"
             }
@@ -97,7 +105,9 @@
             "view_direction": "coronal",
             "links": {
               "selection": "main",
-              "crosshair": "main",
+              "time": "global",
+              "crosshair": "global",
+              "slice": "global",
               "windowing": "main",
               "lut": "main"
             }

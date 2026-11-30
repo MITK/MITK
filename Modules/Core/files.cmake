@@ -11,6 +11,7 @@ set(H_FILES
   Colortables/Viridis.h
   itkImportMitkImageContainer.h
   itkVtkAbstractTransform.h
+  mitkActionOriginScope.h
   mitkAnatomicalPlanes.h
   mitkAntiAliasing.h
   mitkArray.h
@@ -57,6 +58,7 @@ set(H_FILES
   mitkReferenceCountWatcher.h
   mitkRenderingManagerFactory.h
   mitkScopedProgressTask.h
+  mitkSelectedPositionScope.h
   mitkServiceInterface.h
   mitkStatusBarImplementation.h
   mitkStdFunctionCommand.h
@@ -104,11 +106,13 @@ set(CPP_FILES
   Algorithms/mitkUIDGenerator.cpp
   Algorithms/mitkVolumeCalculator.cpp
 
+  Controllers/mitkActionOriginScope.cpp
   Controllers/mitkBaseController.cpp
   Controllers/mitkCallbackFromGUIThread.cpp
   Controllers/mitkCameraController.cpp
   Controllers/mitkCameraRotationController.cpp
   Controllers/mitkCrosshairManager.cpp
+  Controllers/mitkGlobalPosition.cpp
   Controllers/mitkIProgressListener.cpp
   Controllers/mitkIProgressService.cpp
   Controllers/mitkLimitedLinearUndo.cpp
@@ -117,6 +121,7 @@ set(CPP_FILES
   Controllers/mitkProgressService.cpp
   Controllers/mitkProgressTask.cpp
   Controllers/mitkRenderingManager.cpp
+  Controllers/mitkSelectedPositionScope.cpp
   Controllers/mitkSliceNavigationController.cpp
   Controllers/mitkSliceNavigationHelper.cpp
   Controllers/mitkStatusBar.cpp
@@ -368,6 +373,7 @@ set(CPP_FILES
   Rendering/mitkAnnotationUtils.cpp
   Rendering/mitkBaseRenderer.cpp
   Rendering/mitkBaseRendererHelper.cpp
+  Rendering/mitkCrosshairDisplay.cpp
   Rendering/mitkCrosshairVtkMapper2D.cpp
   Rendering/mitkImageVtkMapper2D.cpp
   Rendering/mitkIMapperProvider.cpp

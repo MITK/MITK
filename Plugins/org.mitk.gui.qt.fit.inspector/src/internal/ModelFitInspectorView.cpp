@@ -46,12 +46,11 @@ const std::string DEFAULT_X_AXIS = "Time [s]";
 
 ModelFitInspectorView::ModelFitInspectorView() :
   m_Controls(std::make_unique<Ui::ModelFitInspectorViewControls>()),
-  m_renderWindowPart(nullptr),
   m_internalUpdateFlag(false),
   m_currentFit(nullptr),
   m_currentModelParameterizer(nullptr),
   m_currentModelProviderService(nullptr),
-  m_currentSelectedTimeStep(0),
+  m_currentSelectedTimePoint(0.0),
   m_currentSelectedNode(nullptr)
 {
   m_currentSelectedPosition.Fill(0.0);
@@ -60,23 +59,6 @@ ModelFitInspectorView::ModelFitInspectorView() :
 
 ModelFitInspectorView::~ModelFitInspectorView()
 {
-}
-
-void ModelFitInspectorView::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  if (m_renderWindowPart != renderWindowPart)
-  {
-    m_renderWindowPart = renderWindowPart;
-  }
-
-  this->m_SliceChangeListener.RenderWindowPartActivated(renderWindowPart);
-}
-
-void ModelFitInspectorView::RenderWindowPartDeactivated(
-  mitk::IRenderWindowPart* renderWindowPart)
-{
-  m_renderWindowPart = nullptr;
-  this->m_SliceChangeListener.RenderWindowPartDeactivated(renderWindowPart);
 }
 
 void ModelFitInspectorView::CreateQtPartControl(QWidget* parent)
@@ -104,8 +86,8 @@ void ModelFitInspectorView::CreateQtPartControl(QWidget* parent)
   connect(m_SelectionServiceConnector.get(), &QmitkSelectionServiceConnector::ServiceSelectionChanged, m_Controls->inputNodeSelector, &QmitkSingleNodeSelectionWidget::SetCurrentSelection);
   connect(m_Controls->inputNodeSelector, &QmitkAbstractNodeSelectionWidget::CurrentSelectionChanged, this, &ModelFitInspectorView::OnInputChanged);
 
-  this->m_SliceChangeListener.RenderWindowPartActivated(this->GetRenderWindowPart());
-  connect(&m_SliceChangeListener, SIGNAL(SliceChanged()), this, SLOT(OnSliceChanged()));
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedPositionChanged, this, &ModelFitInspectorView::OnSliceChanged);
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, &ModelFitInspectorView::OnSliceChanged);
 
   connect(m_Controls->cmbFit, SIGNAL(currentIndexChanged(int)), this,
           SLOT(OnFitSelectionChanged(int)));
@@ -167,10 +149,6 @@ void ModelFitInspectorView::CreateQtPartControl(QWidget* parent)
   m_ErrorOverlay->setVisible(false);
   m_ErrorOverlay->setOpacity(180);
   m_ErrorOverlay->SetOverlayText(QStringLiteral());
-
-
-  mitk::IRenderWindowPart* renderWindowPart = GetRenderWindowPart();
-  RenderWindowPartActivated(renderWindowPart);
 }
 
 void ModelFitInspectorView::SetFocus()
@@ -417,17 +395,17 @@ ModelFitInspectorView::GetInputNode(mitk::DataNode::ConstPointer node)
 
 void ModelFitInspectorView::ValidateAndSetCurrentPosition()
 {
-  const mitk::Point3D currentSelectedPosition = GetRenderWindowPart(mitk::WorkbenchUtil::OPEN)->GetSelectedPosition(nullptr);
-  const mitk::TimeStepType currentSelectedTimestep =
-    mitk::RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimeStep();
+  const mitk::Point3D currentSelectedPosition = m_SliceChangeListener.GetCurrentSelectedPosition();
+  const mitk::TimePointType currentSelectedTimePoint =
+    mitk::RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
 
   if (m_currentSelectedPosition != currentSelectedPosition
-      || m_currentSelectedTimeStep != currentSelectedTimestep
+      || m_currentSelectedTimePoint != currentSelectedTimePoint
       || m_selectedNodeTime > m_currentPositionTime)
   {
     //the current position has been changed or the selected node has been changed since the last position validation -> check position
     m_currentSelectedPosition = currentSelectedPosition;
-    m_currentSelectedTimeStep = currentSelectedTimestep;
+    m_currentSelectedTimePoint = currentSelectedTimePoint;
     m_currentPositionTime.Modified();
     m_validSelectedPosition = false;
 
@@ -438,14 +416,9 @@ void ModelFitInspectorView::ValidateAndSetCurrentPosition()
       return;
     }
 
-    mitk::BaseGeometry::ConstPointer geometry = inputImage->GetTimeGeometry()->GetGeometryForTimeStep(
-      m_currentSelectedTimeStep).GetPointer();
-
-    // check for invalid time step
-    if (geometry.IsNull())
-    {
-      geometry = inputImage->GetTimeGeometry()->GetGeometryForTimeStep(0);
-    }
+    const auto timeGeometry = inputImage->GetTimeGeometry();
+    const mitk::BaseGeometry::ConstPointer geometry =
+      timeGeometry->GetGeometryForTimeStep(timeGeometry->TimePointToClampedTimeStep(currentSelectedTimePoint));
 
     if (geometry.IsNull())
     {
@@ -614,8 +587,6 @@ bool ModelFitInspectorView::RefreshPlotData()
     }
     else
     {
-      assert(GetRenderWindowPart() != NULL);
-
       const mitk::Image* input = GetCurrentInputImage();
       const mitk::ModelBase::TimeGridType timeGrid = GetCurrentTimeGrid();
 
@@ -687,8 +658,6 @@ bool ModelFitInspectorView::RefreshPlotData()
 
 void ModelFitInspectorView::RenderFitInfo()
 {
-    assert(m_renderWindowPart != nullptr);
-
     // configure fit information
 
     if (m_currentFit.IsNull())

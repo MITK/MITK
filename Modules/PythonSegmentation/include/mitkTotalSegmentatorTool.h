@@ -140,6 +140,9 @@ namespace mitk
     /** \brief TotalSegmentator runs with no per-image human input, so AUTOMATIC. */
     mitk::Label::AlgorithmType GetAlgorithmType() const override;
 
+    /** \brief Leads to the README of TotalSegmentator, since many of its tasks ask for further papers. */
+    std::string GetCustomCitationGuideline() const override;
+
     us::ModuleResource GetIconResource() const override;
     void Activated() override;
 
@@ -148,6 +151,9 @@ namespace mitk
 
     /** \brief Tells that a run can be cancelled. */
     bool IsCancelable() const override;
+
+    /** \brief Tells that the preview has labels, which a cancelled or empty run does not leave. */
+    bool HasResultToConfirm() const override;
 
     /**
      * \brief Starts the worker and learns the tasks of TotalSegmentator.

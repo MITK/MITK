@@ -6,8 +6,11 @@
 
   The plug-in declares the editor `org.mitk.example.editors.mxndemo` with the stock
   editor class `QmitkMxNMultiWidgetEditor`, fully locked and with a two-cell layout
-  embedded in the plug-in. It runs next to the stock MxN display without sharing its
-  state. Start it from the example launcher with the `MxNEditor` configuration.
+  embedded in the plug-in. It runs next to the stock MxN display; its layouts link slice and
+  crosshair to the plug-in's own group `demo` instead of Global, so it navigates on its own
+  while it follows the application's time. The views that read the selected position, such
+  as Pixel Value, do not follow its windows. Start it from the example launcher with the
+  `MxNEditor` configuration.
 
   The declaration in `plugin.xml` sets the editor's starting locks and layout, and adds a
   "MxN Demo Display" preference page for the editor's own preference node. The

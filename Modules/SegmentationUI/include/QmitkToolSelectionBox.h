@@ -20,10 +20,12 @@ found in the LICENSE file.
 
 #include <QButtonGroup>
 #include <QGridLayout>
+#include <QPointer>
 #include <QWidget>
 
 #include <map>
 
+class QmitkInfoCard;
 class QmitkMultiLabelInspector;
 class QmitkToolGUI;
 
@@ -85,6 +87,9 @@ public:
 
   /** \brief Destroys and recreates all tool buttons based on the current ToolManager state. */
   void RecreateButtons();
+
+  /** \brief Whether the box has a button for the tool with the id \p toolId of its ToolManager. */
+  bool HasTool(int toolId) const;
 
 signals:
 
@@ -154,6 +159,7 @@ protected:
 
   QWidget *m_ToolGUIWidget;
   QmitkToolGUI *m_LastToolGUI;
+  QPointer<QmitkInfoCard> m_CitationCard;
   QmitkMultiLabelInspector *m_MultiLabelInspector = nullptr;
 
   // store buttons in this group
@@ -161,6 +167,9 @@ protected:
   QGridLayout *m_ButtonLayout;
 
 private:
+  /** Asks to cite a tool and MITK above the GUI of the tool, unless the user closed this card before. */
+  void AddCitationCard(const mitk::Tool *tool, QLayout *layout);
+
   /** Tracks whether a tool of the manager is computing, to keep it from being switched away. */
   void OnToolBusyStateChanged(bool isBusy);
 

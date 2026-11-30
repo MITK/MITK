@@ -1,7 +1,7 @@
 /**
 \page org_mitk_views_mxnlayouteditor The MxN Layout Editor
 
-\imageMacro{QmitkMxNMultiWidgetEditor.svg,"Icon of the MxN Layout Editor",16.00}
+\imageMacro{QmitkMxNLayoutEditorView.svg,"Icon of the MxN Layout Editor",16.00}
 
 \tableofcontents
 
@@ -47,14 +47,15 @@
 
 	Applying a preset, a file or a dynamic layout replaces the window arrangement
 	and discards the current synchronization groups, so the view asks for confirmation
-	first when synchronization goes beyond the default: a second group, any link other
-	than the default group's windowing, LUT and data selection, or a window detached from
-	windowing or LUT. The window arrangement itself is not protected; save it first if
+	first when synchronization goes beyond what a new window has: a second group, any link
+	other than a new window's (windowing, LUT and data selection in the default group,
+	slice and crosshair in Global without an offset), or a window unlinked from one of
+	these. The window arrangement itself is not protected; save it first if
 	you want to keep it.
 
 	The grid of the arrangement is edited in the row below: the row and column buttons
 	add or remove a trailing row or column in place, which leaves the existing windows
-	and their settings untouched, while <b>Edit grid...</b> opens the picker for a grid of
+	and their settings untouched, while the last button, <b>Edit grid</b>, opens the picker for a grid of
 	a chosen size or for a dynamic layout (see \ref org_mitk_views_mxnlayouteditor_Dynamic).
 
 	A new grid size keeps the remaining windows and their synchronization; a dynamic layout
@@ -64,16 +65,23 @@
 	A preset is a starting point for one way of working: it sets up the windows, their
 	names and their synchronization, and all of it can be changed afterwards. Every window
 	of a preset shows all data, and its name is its title in the display (see
-	\ref org_mitk_editors_mxnmultiwidget_Readouts).
+	\ref org_mitk_editors_mxnmultiwidget_Readouts). Where a preset shares the slice position
+	and the crosshair, it does so in the group Global: these windows follow the application's
+	position, which the Standard Display and the Image Navigator move as well. A position
+	chosen in another view - a label in the Segmentation view, a figure in the Measurement
+	view, a point in a point list - acts as a click in the active window: it moves Global, and
+	with it these windows and the views that read the position, only when that window is in
+	Global.
 
-	<b>MPR + 3D.</b> Axial, sagittal and coronal windows that share the crosshair, the
-	level/window and the colormap, and a 3D window. The arrangement of the Standard Display,
+	<b>MPR + 3D.</b> Axial, sagittal and coronal windows that share the slice position, the
+	crosshair, the level/window and the colormap, and a 3D window. The arrangement of the Standard Display,
 	as a starting point that can be grown.
 
 	\imageMacroEx{QmitkMxN_Preset_MprAnd3D.png, "The MPR + 3D preset", 16, 720px}
 
 	<b>Focus + context.</b> One large axial working plane, and beside it two small context
-	planes (sagittal and coronal) on the same crosshair, level/window and colormap, and a
+	planes (sagittal and coronal) on the same slice position, crosshair, level/window and
+	colormap, and a
 	"3D check" that zooms with the working plane. For manual segmentation, annotation and
 	reading, which happen in one plane; a 2x2 grid would spend three quarters of the screen
 	on aids.
@@ -81,25 +89,26 @@
 	\imageMacroEx{QmitkMxN_Preset_FocusContext.png, "The Focus + context preset", 16, 720px}
 
 	<b>Same data, two looks.</b> Two rows of axial, sagittal and coronal windows. All six
-	share the crosshair, each column shares slice, zoom and pan, and each row has a
-	level/window and colormap of its own ("Look A" and "Look B"). For the lung and the
+	share the slice position and the crosshair, each column shares zoom, pan and view direction, and
+	each row has a level/window and colormap of its own ("Look A" and "Look B"). For the lung and the
 	soft-tissue window of one CT side by side, or a parametric map in gray and in color.
 	Curating the data selection of the "Look B" group shows a second dataset below the
 	first.
 
 	\imageMacroEx{QmitkMxN_Preset_TwoLooks.png, "The Same data\, two looks preset", 16, 720px}
 
-	<b>Lightbox 3x3.</b> Nine axial windows that share the crosshair, zoom, pan,
-	level/window and colormap and show nine consecutive slices: their slice offsets run
-	from -4 to +4 in reading order, so scrolling any of them, or setting the crosshair in
-	one, moves the whole sheet. "Ramp" in the <b>Advanced</b> matrix sets larger steps. The
-	film sheet, for figures, quality control and teaching.
+	<b>Lightbox 3x3.</b> Nine axial windows that share the slice position, the crosshair,
+	zoom, pan, view direction, level/window and colormap and show nine consecutive slices: their
+	slice offsets run from -4 to +4 in reading order, so scrolling any of them moves the whole
+	sheet, while a click sets the crosshair and leaves the sheet where it is. Turning any of them
+	to another plane turns the whole sheet. The ramp ("Ramp from ... by ... Set") in the <b>Advanced</b> matrix sets larger
+	steps. The film sheet, for figures, quality control and teaching.
 
 	\imageMacroEx{QmitkMxN_Preset_Lightbox.png, "The Lightbox 3x3 preset", 16, 720px}
 
 	<b>Slice context.</b> The working slice with the previous and the next slice beside
-	it, all axial and sharing zoom and pan, above a sagittal and a coronal context window,
-	all five on one crosshair. For manual segmentation and delineation: whether a structure
+	it, all axial and sharing zoom, pan and view direction, above a sagittal and a coronal context window,
+	all five on one slice position and crosshair. For manual segmentation and delineation: whether a structure
 	continues, splits or ends shows in the neighboring slices. A click in a context window
 	puts the working slice where the crosshair is, and the previous and next slices follow.
 
@@ -119,40 +128,34 @@
 	\imageMacroEx{QmitkMxN_Preset_3DThreeSides.png, "The 3D from three sides preset", 16, 720px}
 
 	<b>Overview + detail.</b> A narrow overview beside a wide detail window on the same
-	slice, crosshair and pan, with the detail zoomed four times as far: a live minimap for
+	slice, crosshair, pan and view direction, with the detail zoomed four times as far: a live minimap for
 	work on small structures.
 
 	\imageMacroEx{QmitkMxN_Preset_OverviewDetail.png, "The Overview + detail preset", 16, 720px}
 
 	Things to know:
 	<ul>
-		<li> A jump to a position that comes from outside the display - the Image Navigator,
-			a label's position chosen in the Segmentation view, resetting the views - puts all
-			windows of "Slice context" and "Lightbox 3x3" on one slice. "Re-converge sync groups"
-			in a window's context menu restores their offsets.
-		<li> The first window of a slice group keeps the slice the display shows when the
-			preset is applied, and the others take their offsets from it. The middle window of
-			"Lightbox 3x3" therefore starts four slices after that slice, and the working slice of
-			"Slice context" one slice after it.
+		<li> A preset shows the application's current position: the window without a slice
+			offset shows its slice - the middle window of "Lightbox 3x3", the working slice of
+			"Slice context" - and the others their offsets from it.
 		<li> 3D windows show segmentations, surfaces and volume renderings; on a plain image
 			they stay empty.
 		<li> Each 3D window of "3D from three sides" looks from one side of its axis only; the
 			free window shows the others.
-		<li> Zooming at the pointer moves the centers of "Overview + detail" apart;
-			"Re-converge sync groups" brings them back together.
 	</ul>
 
 \subsection org_mitk_views_mxnlayouteditor_Dynamic Dynamic layouts
 	A dynamic layout is built from the data it is to show: its windows, their
 	synchronization and the data every window shows. <b>Dynamic layout...</b>, the last entry
-	of the <b>Presets</b> menu and a button in the <b>Edit grid...</b> picker, opens a dialog
+	of the <b>Presets</b> menu and a button in the picker that the <b>Edit grid</b> button opens, opens a dialog
 	with four templates; the menu entry is available as soon as an image is loaded. Select
 	the data in the Data Manager first: the dialog fills the template's data slots from that
 	selection, in
 	the order the Data Manager reports it, and sets the options from the data. Everything
 	can be changed there; an option you set keeps your choice while you change the data,
 	and switching the template starts it afresh. <b>Apply</b> stays disabled, with a line
-	naming the missing data, until every slot holds what it needs. Applying replaces the
+	naming the missing data, until every slot holds what it needs. A line under the slots
+	names selected data the layout leaves out. Applying replaces the
 	layout like a preset and asks for the same confirmation.
 
 	The options follow the data's structure. Datasets count as aligned when they have
@@ -166,30 +169,35 @@
 	from another one is a dataset of its own.
 
 	<b>Datasets x planes.</b> Up to four datasets, one row each, with an axial, a sagittal
-	and a coronal window and, when a dataset has a segmentation or a surface, a 3D window.
-	The windows of a dataset share the crosshair, the level/window and the colormap. Aligned
-	datasets share the crosshair across the rows as well, and every plane shares slice,
-	zoom and pan with the same plane of the other datasets. "Datasets as columns" turns the
+	and a coronal window and, when a dataset has a multi-label segmentation or a surface, a
+	3D window.
+	The windows of a dataset share the slice position, the crosshair, the level/window and
+	the colormap. Aligned datasets share the slice position and the crosshair across the rows
+	as well, in Global, and every plane shares zoom, pan and view direction with the same plane
+	of the other datasets. "Datasets as columns" turns the
 	rows into columns.
 
 	<b>One view per dataset.</b> Two to sixteen datasets, one window each, in a grid shaped
-	to the display. Aligned datasets share slice, zoom, pan and the crosshair; every window
+	to the display. Aligned datasets share zoom, pan and view direction, and the slice position
+	and the crosshair in Global; every window
 	keeps its image's own level/window. The view is axial, sagittal, coronal, or 3D when
-	every dataset has a segmentation or a surface - the 3D windows then turn and zoom
+	every dataset has a multi-label segmentation or a surface - the 3D windows then turn and zoom
 	together. When every dataset has an acquisition date, the earliest comes first.
 
 	<b>Shared base, varying segmentation.</b> One image and up to four segmentations (here
 	also masks, surfaces or point sets): one axial window per segmentation, showing the
 	image with that segmentation, optionally a last window with all of them, and a row of
-	3D windows under them when one is a segmentation or a surface. All windows share the
-	crosshair, slice, zoom and pan, and the image's level/window and colormap. The image is
+	3D windows under them when one is a multi-label segmentation or a surface. All 2D windows share the
+	slice position and the crosshair in Global, zoom, pan and view direction, and the image's level/window and colormap. The image is
 	the selected one, or the one the selected segmentations derive from; the segmentations
 	are the selected ones, or those of the image. Images are not taken as segmentations:
 	to see a map such as ADC or PET on top of an image, use the fusion pair.
 
 	<b>Fusion pair.</b> An anatomy and a fused image, typically CT and PET: an axial and a
-	coronal row with the anatomy, the fused image and the fusion of both, all on one
-	crosshair, and a maximum intensity projection (MIP) of the fused image. "Swap roles"
+	coronal row with the anatomy, the fused image and the fusion of both, all on one slice
+	position and crosshair in Global, each row zooming, panning and turning together, and a
+	maximum intensity projection (MIP) of the fused
+	image. "Swap roles"
 	exchanges the two images. With the Modality tag, the CT is the anatomy and the PT the
 	fused image, and a fused image that is not a PT gets hot iron and no MIP window. With
 	the PET colour colormap, the fused column shows the PET in inverted gray. Both images
@@ -204,9 +212,13 @@
 			was applied: transparent at the lower bound, opaque at the upper one. The curve is
 			the window's own, so the Volume Visualization view does not change it; applying the
 			layout again takes the current level/window.
-		<li> The windows of a dataset show the planes its image was acquired in, also for an
-			oblique series. Aligned datasets of different extents, such as a CT and a PET with a
-			longer scan range, are shown along the world axes, in a frame that holds all of them.
+		<li> In Datasets x planes and One view per dataset, the windows of a dataset show the
+			planes its image was acquired in, also for an oblique series. Windows that zoom and
+			pan together - those of aligned datasets, of the shared base and of the fusion pair -
+			show the planes of the first image when all their data have the same geometry, such
+			as an image and a segmentation on its grid. Data of different geometries, such as a
+			CT and a PET with a longer scan range, are shown along the world axes, in a frame
+			that holds all of them.
 		<li> Data created later from a bound image appears in every window that shows that
 			image: a new segmentation of the shared image or of the anatomy appears in every
 			column.
@@ -225,9 +237,10 @@
 	\ref org_mitk_editors_mxnmultiwidget_Utility) - and keeps it up. Closing the view,
 	hiding it behind another view, clicking any window's sync barcode, or clicking the
 	close button on a plate ends arrange mode and takes the plates away. Each plate
-	shows the window's eight synchronization axes in the fixed order pan, zoom, slice,
-	crosshair, orientation, windowing, LUT and data selection, tinted with the hue of
-	the group the window is linked to, and the window's name.
+	shows the window's nine synchronization axes in three rows, one family each - orientation,
+	pan and zoom; slice, time and crosshair; data selection, windowing and LUT - tinted with
+	the hue of the group the window is linked to, and the window's name on top. An axis the
+	window cannot follow carries a red dot (see \ref org_mitk_editors_mxnmultiwidget_Synchronization).
 
 	\imageMacroEx{QmitkMxN_ArrangeMode.png, "Arrange mode: the plates while the view is open with two windows selected and the pointer on the zoom axis", 16, 800px}
 
@@ -235,14 +248,20 @@
 	scrolling, the crosshair, zoom and pan work everywhere else in the window exactly as
 	before, so a synchronization can be tried out the moment it is made.
 
-	Pointing at a glyph on a plate enlarges that axis on every plate, names it above the
-	row, and draws the frame of every window that shares this window's synchronization on
-	that axis bold in the group's hue - which windows belong together is visible at a
-	glance. The thin frames keep showing each window's group as always; only the bold ones
-	answer the axis you point at. Pointing at a glyph on a group card, a chip in the
-	<b>Advanced</b> matrix or a window's sync barcode does the same; the bold frames always
-	answer the last thing pointed at. A group card dragged over a window marks that
-	window's frame as the drop target.
+	Pointing at a glyph on a plate enlarges that axis on every plate and draws the frame of
+	every window that shares this window's synchronization on that axis bold in the group's
+	hue - which windows belong together is visible at a glance. The thin frames keep showing
+	each window's group as always; only the bold ones answer the axis you point at. Pointing
+	at a glyph on a group card, a chip in the <b>Advanced</b> matrix or a window's sync
+	barcode does the same; the bold frames always answer the last thing pointed at. A group
+	card dragged over a window marks that window's frame as the drop target.
+
+	The axis you point at is named in the top line of one plate only: the plate of the
+	window the pointed-at glyph or chip belongs to - the plate itself, the window whose
+	barcode it is, or the window of the matrix row - followed by that window's offset on it,
+	if any and if the line has room for it; the enlarged glyph's ribbon shows the offset in
+	any case. Every other plate keeps its window's name. A group card's glyph belongs to no
+	window, so no plate names its axis; the card does in its tooltip.
 
 \subsection org_mitk_views_mxnlayouteditor_Selection Selecting windows
 	Selection follows the file-explorer model: a click on a plate selects that window,
@@ -261,13 +280,20 @@
 	selection; dropped on any other, just that window. "Remove from group" in the plate
 	menu, or "Remove selected windows" in the card's menu, takes windows out again; the
 	plate menu lists every group the window is on, because a window can be linked to
-	different groups on different axes.
+	different groups on different axes. Taken out of a group, a window's links to it return to
+	where a new window has them: slice and crosshair to Global, level/window, colormap and
+	data selection to the default group; its pan, zoom and view-direction links to the group
+	are removed. Taken out of the default group, a window's level/window and colormap are
+	unlinked; its data selection stays there.
 
 	A drop can join in three ways. A plain drop <b>replaces</b>: the window leaves its
-	other groups and wholly joins the target. Holding <i>Alt</i> <b>merges</b>, keeping
-	the window's links on dimensions the target group does not cover. Holding
-	<i>Shift</i> <b>fills</b> only the dimensions on which the window is not yet
-	synchronized. Dragging with the right mouse button instead asks for the mode in a
+	other groups - its links to them return to where a new window has them, as when it is
+	taken out - and joins the target on every dimension the target synchronizes. Holding
+	<i>Alt</i> <b>merges</b>, keeping the window's links on dimensions the target group does
+	not cover. Holding <i>Shift</i> <b>fills</b> only the dimensions on which the window is
+	not yet synchronized; Global and the default group count as synchronized, so a new window
+	filled into a navigation group links only pan and zoom there and keeps its slice and
+	crosshair in Global. Dragging with the right mouse button instead asks for the mode in a
 	menu when the drop happens. The plate menu's "Add to group" replaces, like a plain
 	drop.
 
@@ -281,7 +307,8 @@
 	<b>Advanced</b> matrix.
 
 \subsection org_mitk_views_mxnlayouteditor_PlateButtons The plate buttons
-	The plate under the pointer carries two buttons in its top-right corner: the menu
+	Every plate carries two buttons in its top-right corner, faint until the pointer
+	is on the plate: the menu
 	button (three dots) opens the plate menu, which a right-click on the plate opens as
 	well, and the close button ends arrange mode.
 
@@ -311,41 +338,63 @@
 		<li> The header bar is drawn in the group's hue - the color that identifies the group
 			on every synchronization surface - and carries the group's display name and how
 			many windows it has.
-		<li> The axis strip below shows which of the eight axes the group synchronizes.
-			Clicking an axis links or unlinks it for every window in the group; an axis
-			drawn dashed is linked for only some of them, and one with a filled upper
+		<li> The axis strip below shows which of the nine axes the group synchronizes.
+			Clicking an axis links or unlinks it for every window in the group; switching
+			slice or crosshair off puts the windows back on Global there, and switching
+			level/window or colormap off on the default group unlinks them. An axis drawn
+			dashed is linked for only some of them, and one with a cut-away lower-right
 			corner has at least one member sitting at an offset - the card speaks for
 			several windows, so it marks that a shift exists without saying whose. For
 			a group that has no windows yet, clicking an axis only prepares which
-			dimensions the first windows assigned to it will get.
+			dimensions the first windows assigned to it will get. Time is struck through:
+			every window follows the application's time through the group Global, and no
+			other group can take it. Pointing at an axis fades the strip's other axes and
+			names the axis in a tooltip.
 	</ul>
 	The "..." button in the header opens the less frequent actions:
 	<ul>
 		<li> "Rename..." and "Change color..." set the display name and the hue. Both are
-			saved with the layout.
+			saved with the layout. The name "Global" and colors too close to its gray,
+			to black or to the current style's icon color belong to the reserved group Global;
+			the editor refuses them and says why in a notice.
 		<li> "Add selected windows" and "Remove selected windows" act on the windows
 			selected on the plates.
 		<li> "Link navigation" links the pan, zoom, slice and crosshair bundle for every
 			member at once.
-		<li> "Re-converge" re-establishes reference + offset for the group's
-			slice/zoom/pan members after drift (e.g. from boundary clamping or zooming).
 		<li> "Fit views to visible data" frames the group's slice/orientation
 			neighborhood around the data visible in its first window; only these windows
 			are affected, unlike the application-wide "Fit views to ..." actions.
-		<li> "Delete group" unsynchronizes the group's windows and removes the group, after
-			asking when it still has windows. The default group cannot be deleted,
+		<li> "Delete group" removes the group, after asking when it still has windows. Its
+			windows leave it and return to Global on slice and crosshair and to the default
+			group on windowing, LUT and data selection; their other links to it are cleared. The default group cannot be deleted,
 			because it is where every window's data selection falls back to.
 	</ul>
+
+	The first card is always <b>Global</b>, the reserved group whose windows follow the
+	application's value instead of a value of their own. Its bar is drawn in the icon
+	color of the Workbench style, and a lock marked "reserved" stands where the "..." button
+	would be: it cannot be renamed, recolored or deleted. It holds every window on Time, and
+	on Slice and Crosshair every window linked to it: there it is the application's
+	position, shared with the Standard Display, the Image Navigator and other MxN displays.
+	A new window starts in it, and a window whose tie to a named slice or crosshair group is
+	dropped - it leaves the group, the group's axis is switched off or the group is deleted -
+	returns to it. Its strip shows these three axes and strikes the others through. Windows can neither be added to nor removed from it
+	on the card, by drag and drop or by the plate menus; to take a window out of Global on
+	Slice or Crosshair, put it into a named group, or unlink it in the <b>Advanced</b>
+	matrix. An unlinked window is independent: it keeps a slice position and crosshair of
+	its own until it is linked again, and choosing Global there puts it back.
 
 \section org_mitk_views_mxnlayouteditor_Advanced The advanced matrix
 	The <b>Advanced</b> tab is the power-user face: every window as a row, every
 	dimension as a column. Each cell shows the group the window links on that dimension
 	as a chip in the group's color, carrying the group's name and, where one was
-	authored, the offset. An empty cell is a window that is not synchronized on that
+	authored, the offset. The columns follow the axes' family order, the same as on the
+	barcodes and the plates. An empty cell is a window that is not synchronized on that
 	dimension. The data-selection column is never empty, because a window's selection
-	always belongs to some group. A column widens to keep its chips whole, so names
-	are only ever shortened by a width you set yourself - widen the view rather than
-	read an abbreviation.
+	always belongs to some group. The Time column holds a locked "Global" chip for every
+	window: every window follows the application's time, so those chips cannot be selected
+	or edited. A "Global" chip on Slice or Crosshair is edited like any other. A column widens to keep its chips whole, so names are only ever shortened
+	by a width you set yourself - widen the view rather than read an abbreviation.
 
 	A dashed "n/a" cell is a dimension that has no meaning for the window: a 3D view
 	has no slice, crosshair, level/window or colormap to synchronize. Such a cell cannot
@@ -371,31 +420,33 @@
 
 	Selecting windows on their plates selects their rows here, and selecting cells here
 	selects those windows on the plates. Hovering a chip marks every window sharing that
-	synchronization, here and in the display at once. Clicking an axis header takes that
-	whole column, clicking a window header that whole row, so linking every window on
-	one dimension, or unlinking one window entirely, is two gestures.
+	synchronization, here and in the display at once; here, every other chip fades.
+	Clicking an axis header takes that whole column, clicking a window header that whole
+	row, so linking every window on one dimension, or unlinking one window entirely, is
+	two gestures.
 
 	<ul>
 		<li> <b>Group</b> assigns every selected cell. The list holds the groups that
-			exist; groups are created with <b>+ Group</b>, in the same corner as on the
+			exist, and Global when only slice and crosshair cells are selected; groups are
+			created with <b>+ Group</b>, in the same corner as on the
 			<b>Sync groups</b> tab. Choosing "(not linked)" unlinks the selection, and
 			on the data-selection axis returns the windows to the default group. The
 			same list opens as a popup on right-click or double-click for a single
 			quick edit, and <i>Del</i> or the <b>Clear</b> button beside the list unlinks
 			the selection.
 		<li> <b>Offset</b> appears for a selection that sits wholly on slice, zoom or pan
-			and whose cells are all linked - an offset is relative to the group's reference,
+			and whose cells are all linked - an offset is relative to the group's value,
 			so an unlinked cell has nothing for it to be relative to. This is how a
 			detail view is kept twice as zoomed, or a window parked a fixed distance
 			from its group. Where the selected cells carry different offsets the editor
 			reads "multiple" rather than any one of them, and that marker cannot be
 			applied: dial a real value to give the whole selection one.
-		<li> <b>Ramp</b> spreads slice offsets over the selected cells in the order the
+		<li> The ramp (<b>Ramp from</b> ... <b>by</b> ... <b>Set</b>) spreads slice offsets over the selected cells in the order the
 			windows are listed in the line above, which authors a movie-frame layout
 			showing slices -1 / 0 / +1 in one step. The offsets it would write are
 			previewed beside it, so the effect reads against that window list before it
 			is applied. It needs a selection wholly in one group: offsets in different
-			groups are measured from different references, so a series spread across them
+			groups are measured from different values, so a series spread across them
 			would mean nothing. Slice only, for the same reason in a different form -
 			zoom composes multiplicatively rather than by steps, and a pan ramp has no
 			unambiguous direction in two dimensions.

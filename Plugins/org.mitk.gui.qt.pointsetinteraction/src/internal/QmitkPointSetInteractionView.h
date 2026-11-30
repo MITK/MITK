@@ -14,7 +14,7 @@ found in the LICENSE file.
 #define QmitkPointSetInteractionView_h
 
 #include <mitkDataNode.h>
-#include <mitkIRenderWindowPartListener.h>
+#include <mitkPoint.h>
 
 #include <QmitkAbstractView.h>
 #include <QmitkSingleNodeSelectionWidget.h>
@@ -26,7 +26,7 @@ namespace Ui
   class QmitkPointSetInteractionViewControls;
 }
 
-class QmitkPointSetInteractionView : public QmitkAbstractView, public mitk::IRenderWindowPartListener
+class QmitkPointSetInteractionView : public QmitkAbstractView
 {
   Q_OBJECT
 
@@ -39,13 +39,11 @@ public:
 
   void SetFocus() override;
 
-  void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
-
 private Q_SLOT:
 
   void OnCurrentSelectionChanged(QmitkSingleNodeSelectionWidget::NodeList nodes);
   void OnAddPointSetClicked();
+  void OnPointSelectedInList(const mitk::Point3D& point);
 
 private:
 

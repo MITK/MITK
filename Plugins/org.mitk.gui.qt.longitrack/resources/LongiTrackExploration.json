@@ -23,6 +23,7 @@
         "view_direction": "axial",
         "links": {
           "selection": "tp1",
+          "time": "global",
           "crosshair": "tp1",
           "zoom": "all",
           "windowing": "all",
@@ -36,6 +37,7 @@
         "view_direction": "axial",
         "links": {
           "selection": "tp2",
+          "time": "global",
           "crosshair": "tp2",
           "zoom": "all",
           "windowing": "all",

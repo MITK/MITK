@@ -25,12 +25,12 @@ namespace mitk
    * \brief Handler that connects synchronized display actions across a
    *        predicate-defined set of renderers.
    *
-   * Camera moves, zooms, slice scrolls, crosshair updates, and level-window
-   * changes are propagated to every renderer admitted by the respective
-   * dimension's target predicate (see SetPredicates). The predicates are
-   * supplied by the editor that owns the synchronization group membership;
-   * each dimension scopes independently. Without the level-window pair
-   * (levelWindowScope and levelWindow) the level-window action keeps its
+   * Camera moves, zooms, slice scrolls, slice selection at a clicked point,
+   * and level-window changes are propagated to every renderer admitted by
+   * the respective dimension's target predicate (see SetPredicates). The
+   * predicates are supplied by the editor that owns the synchronization group
+   * membership; each dimension scopes independently. Without the level-window
+   * pair (levelWindowScope and levelWindow) the level-window action keeps its
    * classic node-global property write, gated by the prefix filter passed to
    * InitActions.
    *

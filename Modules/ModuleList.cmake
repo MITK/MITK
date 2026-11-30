@@ -23,6 +23,7 @@ set(MITK_MODULES
   PlanarFigure
   ImageDenoising
   SceneSerialization
+  UserFeedback
   Gizmo
   GraphAlgorithms
   Multilabel
@@ -68,4 +69,9 @@ set(MITK_MODULES
   PythonSegmentationUI
   LongiTrack
   RESTAPI
+  SegmentationREST
+  MeasurementREST
+  Reports
+  Agent
+  AgentUI
 )

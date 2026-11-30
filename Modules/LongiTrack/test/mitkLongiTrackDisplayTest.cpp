@@ -547,8 +547,8 @@ public:
     const auto stock = this->MakeWidget("mxn", {
       { "version", "3.0" },
       { "root", { { "type", "split" }, { "orientation", "horizontal" }, { "children", {
-        { { "type", "window" }, { "id", "mxn__left" }, { "view_direction", "axial" }, { "links", { { "selection", "main" } } } },
-        { { "type", "window" }, { "id", "mxn__right" }, { "view_direction", "sagittal" }, { "links", { { "selection", "main" } } } }
+        { { "type", "window" }, { "id", "mxn__left" }, { "view_direction", "axial" }, { "links", { { "selection", "main" }, { "time", "global" } } } },
+        { { "type", "window" }, { "id", "mxn__right" }, { "view_direction", "sagittal" }, { "links", { { "selection", "main" }, { "time", "global" } } } }
       } } } }
     });
 
@@ -621,7 +621,7 @@ public:
         const auto* plane = renderer->GetCurrentWorldPlaneGeometry();
         CPPUNIT_ASSERT_MESSAGE(windowId.toStdString() + " shows the plane through the point", plane->Distance(points[i]) < 1.01);
 
-        const auto crosshair = m_Widget->GetSelectedPosition(windowId);
+        const auto crosshair = m_Widget->GetSelectedPosition(mitk::SelectedPositionScope::Window, windowId);
         CPPUNIT_ASSERT_MESSAGE(windowId.toStdString() + " has its crosshair on the point", crosshair.EuclideanDistanceTo(points[i]) < 1.01);
 
         mitk::Point2D expected;
@@ -648,7 +648,7 @@ public:
     mitk::LongiTrack::JumpColumn(m_Widget.get(), columns[0], point, mitk::LongiTrack::JumpMode::CrosshairOnly);
     Pump();
 
-    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(windowId).EuclideanDistanceTo(point) < 1.01);
+    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(mitk::SelectedPositionScope::Window, windowId).EuclideanDistanceTo(point) < 1.01);
     CPPUNIT_ASSERT_MESSAGE("the camera stays", cameraBefore.EuclideanDistanceTo(renderer->GetCameraController()->GetCameraPositionOnPlane()) < 1e-6);
   }
 
@@ -762,14 +762,14 @@ public:
     const auto lesion = m_Case->Prompt(0, MakePoint(10.0, 20.0, 8.0));
     m_Case->ApplyPropagation(0, { { lesion, MakePoint(14.0, 9.0, 118.0) } });
 
-    const auto untouched = widget->GetSelectedPosition(columns[2].CrosshairWindowId);
+    const auto untouched = widget->GetSelectedPosition(mitk::SelectedPositionScope::Window, columns[2].CrosshairWindowId);
     mitk::LongiTrack::JumpToLesion(widget.get(), *m_Case, columns, lesion);
     Pump();
 
-    CPPUNIT_ASSERT(widget->GetSelectedPosition(columns[0].CrosshairWindowId).EuclideanDistanceTo(MakePoint(10.0, 20.0, 8.0)) < 1.01);
-    CPPUNIT_ASSERT(widget->GetSelectedPosition(columns[1].CrosshairWindowId).EuclideanDistanceTo(MakePoint(14.0, 9.0, 118.0)) < 1.01);
+    CPPUNIT_ASSERT(widget->GetSelectedPosition(mitk::SelectedPositionScope::Window, columns[0].CrosshairWindowId).EuclideanDistanceTo(MakePoint(10.0, 20.0, 8.0)) < 1.01);
+    CPPUNIT_ASSERT(widget->GetSelectedPosition(mitk::SelectedPositionScope::Window, columns[1].CrosshairWindowId).EuclideanDistanceTo(MakePoint(14.0, 9.0, 118.0)) < 1.01);
     CPPUNIT_ASSERT_MESSAGE("TP3 has no point, so it stays where it was",
-      widget->GetSelectedPosition(columns[2].CrosshairWindowId).EuclideanDistanceTo(untouched) < 1e-6);
+      widget->GetSelectedPosition(mitk::SelectedPositionScope::Window, columns[2].CrosshairWindowId).EuclideanDistanceTo(untouched) < 1e-6);
   }
 
   void UnbindingHidesTheCase()
@@ -999,7 +999,7 @@ public:
     mitk::LongiTrack::JumpToLesion(m_Widget.get(), *m_Case, columns, lesion);
     Pump();
 
-    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(columns[1].CrosshairWindowId).EuclideanDistanceTo(start) < 1.01);
+    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(mitk::SelectedPositionScope::Window, columns[1].CrosshairWindowId).EuclideanDistanceTo(start) < 1.01);
   }
 
   void JumpLeavesAColumnWhoseScanMissesTheTarget()
@@ -1015,12 +1015,12 @@ public:
     const auto lesion = m_Case->Prompt(0, start);
     m_Case->ApplyPropagation(0, { { lesion, std::nullopt } });
 
-    const auto untouched = m_Widget->GetSelectedPosition(columns[1].CrosshairWindowId);
+    const auto untouched = m_Widget->GetSelectedPosition(mitk::SelectedPositionScope::Window, columns[1].CrosshairWindowId);
     mitk::LongiTrack::JumpToLesion(m_Widget.get(), *m_Case, columns, lesion);
     Pump();
 
-    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(columns[0].CrosshairWindowId).EuclideanDistanceTo(start) < 1.01);
-    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(columns[1].CrosshairWindowId).EuclideanDistanceTo(untouched) < 1e-6);
+    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(mitk::SelectedPositionScope::Window, columns[0].CrosshairWindowId).EuclideanDistanceTo(start) < 1.01);
+    CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(mitk::SelectedPositionScope::Window, columns[1].CrosshairWindowId).EuclideanDistanceTo(untouched) < 1e-6);
   }
 
   /** Three scans of one frame: the same world position is the same place in the body. */

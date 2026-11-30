@@ -29,7 +29,7 @@ mitk::CameraController::~CameraController()
 {
 }
 
-mitk::ScalarType mitk::CameraController::ComputeMaxParallelScale()
+mitk::ScalarType mitk::CameraController::ComputeMaxParallelScale() const
 {
   double widthInMM = this->GetRenderer()->GetCurrentWorldPlaneGeometry()->GetExtentInMM(0);
   double heightInMM = this->GetRenderer()->GetCurrentWorldPlaneGeometry()->GetExtentInMM(1);
@@ -52,13 +52,33 @@ mitk::ScalarType mitk::CameraController::ComputeMaxParallelScale()
   return heightInMM * 0.5;
 }
 
-void mitk::CameraController::AdjustConstrainedCameraPosition(mitk::Point2D &planePoint)
+mitk::Point2D mitk::CameraController::ComputeFittedCameraPosition() const
 {
+  const auto* plane = this->GetRenderer()->GetCurrentWorldPlaneGeometry();
+  Point2D planePoint;
+  planePoint[0] = plane->GetExtentInMM(0) * 0.5;
+  planePoint[1] = plane->GetExtentInMM(1) * 0.5;
+  return planePoint;
+}
+
+mitk::Point2D mitk::CameraController::ComputeConstrainedCameraPosition(const mitk::Point2D &planePoint,
+                                                                      ScalarType parallelScale) const
+{
+  if (!this->GetRenderer()->GetConstrainZoomingAndPanning())
+  {
+    return planePoint;
+  }
+
   // TODO: GetExtentInMM is calculated wrong for rotated planes, e.g. crosshair rotation (bug 19105)
   double widthInMM = this->GetRenderer()->GetCurrentWorldPlaneGeometry()->GetExtentInMM(0);
   double heightInMM = this->GetRenderer()->GetCurrentWorldPlaneGeometry()->GetExtentInMM(1);
 
-  mitk::Point2D dispSizeInMM = this->GetRenderer()->GetViewportSizeInMM();
+  // BaseRenderer::GetViewportSizeInMM(), for 'parallelScale' instead of the camera's own.
+  const int *viewportSize = this->GetRenderer()->GetViewportSize();
+  const double mmPerDisplayUnit = parallelScale * 2.0 / viewportSize[1];
+  mitk::Point2D dispSizeInMM;
+  dispSizeInMM[0] = viewportSize[0] * mmPerDisplayUnit;
+  dispSizeInMM[1] = viewportSize[1] * mmPerDisplayUnit;
 
   double xMin, xMax, yMin, yMax;
 
@@ -87,22 +107,24 @@ void mitk::CameraController::AdjustConstrainedCameraPosition(mitk::Point2D &plan
     yMax = heightInMM - 0.5 * dispSizeInMM[1];
   }
 
-  if (planePoint[0] < xMin)
+  mitk::Point2D constrained = planePoint;
+  if (constrained[0] < xMin)
   {
-    planePoint[0] = xMin;
+    constrained[0] = xMin;
   }
-  if (planePoint[1] < yMin)
+  if (constrained[1] < yMin)
   {
-    planePoint[1] = yMin;
+    constrained[1] = yMin;
   }
-  if (planePoint[0] > xMax)
+  if (constrained[0] > xMax)
   {
-    planePoint[0] = xMax;
+    constrained[0] = xMax;
   }
-  if (planePoint[1] > yMax)
+  if (constrained[1] > yMax)
   {
-    planePoint[1] = yMax;
+    constrained[1] = yMax;
   }
+  return constrained;
 }
 
 void mitk::CameraController::SetViewToAnterior()
@@ -266,7 +288,8 @@ void mitk::CameraController::AdjustCameraToPlane(const Point2D &PlanePoint)
       {
         this->GetRenderer()->GetVtkRenderer()->GetActiveCamera()->SetParallelScale(maxParallelScale);
       }
-      AdjustConstrainedCameraPosition(_planePoint);
+      _planePoint = this->ComputeConstrainedCameraPosition(
+        _planePoint, this->GetRenderer()->GetVtkRenderer()->GetActiveCamera()->GetParallelScale());
     }
     const PlaneGeometry *planeGeometry = this->GetRenderer()->GetCurrentWorldPlaneGeometry();
     if (planeGeometry != nullptr)
@@ -325,10 +348,7 @@ void mitk::CameraController::Fit()
     // Reason for huge range: VTK seems to calculate the clipping planes wrong for small values. See VTK bug (id #7823)
     // in VTK bugtracker.
 
-    Point2D planePoint;
-    planePoint[0] = this->GetRenderer()->GetCurrentWorldPlaneGeometry()->GetExtentInMM(0) * 0.5;
-    planePoint[1] = this->GetRenderer()->GetCurrentWorldPlaneGeometry()->GetExtentInMM(1) * 0.5;
-    MoveCameraToPoint(planePoint);
+    this->MoveCameraToPoint(this->ComputeFittedCameraPosition());
   }
 }
 

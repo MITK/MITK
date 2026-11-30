@@ -22,6 +22,7 @@
               "crosshair": "bl",
               "lut": "all2d",
               "selection": "bl",
+              "time": "global",
               "windowing": "all2d",
               "zoom": "all2d"
             },
@@ -38,6 +39,7 @@
                   "crosshair": "bl",
                   "lut": "all2d",
                   "selection": "bl",
+                  "time": "global",
                   "windowing": "all2d",
                   "zoom": "all2d"
                 },
@@ -51,6 +53,7 @@
                   "crosshair": "bl",
                   "lut": "all2d",
                   "selection": "bl",
+                  "time": "global",
                   "windowing": "all2d",
                   "zoom": "all2d"
                 },
@@ -75,6 +78,7 @@
               "crosshair": "fu",
               "lut": "all2d",
               "selection": "fu",
+              "time": "global",
               "windowing": "all2d",
               "zoom": "all2d"
             },
@@ -91,6 +95,7 @@
                   "crosshair": "fu",
                   "lut": "all2d",
                   "selection": "fu",
+                  "time": "global",
                   "windowing": "all2d",
                   "zoom": "all2d"
                 },
@@ -104,6 +109,7 @@
                   "crosshair": "fu",
                   "lut": "all2d",
                   "selection": "fu",
+                  "time": "global",
                   "windowing": "all2d",
                   "zoom": "all2d"
                 },

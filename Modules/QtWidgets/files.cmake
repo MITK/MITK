@@ -33,6 +33,7 @@ set(CPP_FILES
   QmitkLevelWindowWidget.cpp
   QmitkLineCompletionTextEdit.cpp
   QmitkLineEditLevelWindowWidget.cpp
+  QmitkLinkHandler.cpp
   QmitkMemoryUsageIndicatorView.cpp
   QmitkMimeTypes.cpp
   QmitkMultiNodeSelectionWidget.cpp
@@ -46,6 +47,7 @@ set(CPP_FILES
   QmitkNodeSelectionPreferenceHelper.cpp
   QmitkColoredNodeDescriptor.cpp
   QmitkNodeDescriptorManager.cpp
+  QmitkPartLock.cpp
   QmitkProgressNotification.cpp
   QmitkProgressNotificationOverlay.cpp
   QmitkPropertiesTableEditor.cpp
@@ -65,10 +67,12 @@ set(CPP_FILES
   mitkRenderWindowLayerController.cpp
   mitkRenderWindowLayerUtilities.cpp
   mitkRenderWindowViewDirectionController.cpp
+  mitkMxNSliceAxis.cpp
   QmitkServiceListWidget.cpp
   QmitkSingleNodeSelectionWidget.cpp
   QmitkSliceNavigationWidget.cpp
   QmitkSliderLevelWindowWidget.cpp
+  QmitkSpeechBubbleFrame.cpp
   QmitkStdMultiWidget.cpp
   QmitkStepperAdapter.cpp
   QmitkMxN3DCamera.cpp
@@ -82,6 +86,7 @@ set(CPP_FILES
   QmitkMxNMultiWidget.cpp
   QmitkMxNPresets.cpp
   QmitkMxNSyncBarcodeWidget.cpp
+  QmitkVeil.cpp
   QmitkDataStorageComboBoxWithSelectNone.cpp
   QmitkDataStorageFilterProxyModel.cpp
   QmitkPropertyItem.cpp

@@ -31,6 +31,7 @@ found in the LICENSE file.
 #include <iostream>
 #include <map>
 #include <string>
+#include <vector>
 
 #include <itkObject.h>
 
@@ -142,6 +143,29 @@ namespace mitk
     tools. (What other reason could there be?)
     */
     virtual const char *GetGroup() const;
+
+    /** \brief A publication that users of a tool are asked to cite. */
+    struct Citation
+    {
+      /** \brief Short form of the reference, like "Isensee et al., 2025". */
+      std::string Reference;
+
+      /** \brief Where the publication is found, preferably a DOI URL. */
+      std::string URL;
+    };
+
+    /** \brief Returns the publications that users of this tool are asked to cite. Empty by default. */
+    virtual std::vector<Citation> GetCitations() const;
+
+    /**
+    \brief Returns a request to cite this tool, for requirements that a list of publications cannot express.
+
+    A complete sentence in rich text, so it can contain links, like "If you use the tool in a
+    publication, please ...". The citation guidelines of MITK are appended to it.
+
+    Empty by default. If set, it is shown instead of GetCitations().
+    */
+    virtual std::string GetCustomCitationGuideline() const;
 
     /**
     \brief Returns whether this tool is eligible for auto-initialization by ToolManager.

@@ -125,6 +125,16 @@ const char *mitk::Tool::GetGroup() const
   return "default";
 }
 
+std::vector<mitk::Tool::Citation> mitk::Tool::GetCitations() const
+{
+  return {};
+}
+
+std::string mitk::Tool::GetCustomCitationGuideline() const
+{
+  return {};
+}
+
 mitk::Label::AlgorithmType mitk::Tool::GetAlgorithmType() const
 {
   return mitk::Label::AlgorithmType::MANUAL;

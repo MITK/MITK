@@ -15,6 +15,7 @@ found in the LICENSE file.
 
 #include <MitkQtWidgetsExports.h>
 
+#include <mitkMxNSliceAxis.h>
 #include <QmitkMxNSyncDimension.h>
 #include <QmitkOverlayWidget.h>
 #include <QmitkRenderWindowProximity.h>
@@ -33,6 +34,7 @@ found in the LICENSE file.
 #include <QRect>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 
 #include <array>
 #include <optional>
@@ -62,18 +64,30 @@ class vtkRenderWindow;
  *     here, in the same layer as the slice readout, so the two align; the
  *     VTK corner annotation is blanked at the cell), tracking the cell's
  *     current view direction; line 2 is `slice N/max` and, for time-resolved
- *     data, a clock glyph and `t n/m`.
+ *     data, the Time axis glyph and `t n/m`.
  *   - Intensity lives on the right edge and bottom-right: the colorbar (the
  *     cell's actual LUT) is a 2 px passive strip that widens into a legend +
- *     control on reveal (a value tick scale with the level marked in hue, an
- *     on-bar colormap picker), and the `W <window> L <level>` readout sits
- *     bottom-right beside it. Dragging the colorbar body shifts the level and
- *     dragging its ends moves the window bounds, routed through the editor's
- *     synchronized per-renderer level-window path so group members follow;
- *     clicking the readout opens numeric entry (the by-value setter).
+ *     control on reveal (a value tick scale, an on-bar colormap picker), and
+ *     the `W <window> L <level>` readout sits bottom-right beside it, with
+ *     the name of the image they act on above it while revealed. Dragging
+ *     the colorbar body shifts the level and dragging its ends moves the
+ *     window bounds, routed through the editor's synchronized per-renderer
+ *     level-window path so group members follow; clicking the W/L readout
+ *     opens numeric entry (the by-value setter).
  *   - The bottom hairline carries the slice-position tick (a solid bar); for
  *     time-resolved data the time-step position rides the same hairline as a
  *     distinct triangle marker.
+ *
+ * A value of the cell's groups that the cell cannot show is marked in the
+ * warning red (QmitkMxNWarningColor): every such axis stands as a red glyph in
+ * the warning stack above the navigator band, with its reason once the frame
+ * reveals. A parked slice, where the image itself is not at the group's
+ * position, adds the veil (QmitkPaintVeil), a chip under the title, and a red slice number,
+ * navigator knob and hairline tick. The
+ * veil is the one piece painted outside this overlay, on a layer under it that
+ * never takes input: it covers the whole image, which the input mask described
+ * below, clipping painting as well, could not cover without taking the image's
+ * input.
  *
  * A 3D cell has no slice and no image plane: line 1 reads `3D | <name>`,
  * line 2 shows the time alone, the colorbar and the `W/L` readout are
@@ -190,11 +204,15 @@ public:
 
   /**
    * \brief Programmatic navigator drives, also used by the painted sliders and
-   *        the coordinate entry. Slice goes through the slice stepper and the
-   *        crosshair through the world position, both by firing the same
-   *        display-action events an interaction would - so a linked cell
-   *        follows its group and an unlinked cell moves alone. Exposed for
-   *        headless verification.
+   *        the coordinate entry, through the editor: NavigatorSetSlice moves
+   *        the cell's slice group so that the cell shows the slice (absolute,
+   *        also back from a parked edge); NavigatorSetCrosshair and
+   *        NavigatorSetVoxelIndex act as a click at the point;
+   *        NavigatorMoveInPlane moves the cursor within the shown slice. A
+   *        linked cell moves its groups, an unlinked cell moves alone. A move
+   *        the editor refuses (a cell it no longer knows, a cell that shows
+   *        no slices) moves nothing and is logged as a warning. Exposed
+   *        for headless verification.
    *
    *        NavigatorSetSlice takes the displayed slice index, which follows
    *        the slice axis of the cell's reference (slice navigation input)
@@ -237,13 +255,16 @@ public:
 
   /**
   * \brief Show or hide this cell's sync peek plate at the layout-wide 'glyphBox'
-  *        side and glyph arrangement 'rows', emphasising 'axis' - or none of
-  *        them without one, which is how the plate looks while the pointer rests
-  *        on the barcode between two glyphs. The geometry is handed in rather
-  *        than derived here: every plate in the layout must share one, or the
-  *        rows stop being comparable.
+  *        side, emphasising 'axis' - or none of them without one, which is how
+  *        the plate looks while the pointer rests on the barcode between two
+  *        glyphs. The geometry is handed in rather than derived here: every
+  *        plate in the layout must share one, or the plates stop being
+  *        comparable. The plate of 'namingWindowId', the window the pointed-at
+  *        element belongs to, names the axis in its top line; every other plate
+  *        keeps its window's name there.
   */
-  void SetSyncPeek(bool visible, std::optional<QmitkMxNSyncAxis> axis, int glyphBox, QmitkMxNPeekRows rows);
+  void SetSyncPeek(bool visible, std::optional<QmitkMxNSyncAxis> axis, int glyphBox,
+                   const QString& namingWindowId = QString());
 
   /** \brief Whether this cell's peek plate is up. Exposed for verification. */
   bool IsSyncPeekVisible() const;
@@ -256,51 +277,69 @@ public:
    *         verification. */
   int SyncPeekGlyphBox() const;
 
-  /** \brief The glyph arrangement this cell's peek was given. Exposed for
+  /** \brief What the plate's top line says: the pointed-at axis's label and,
+   *         if this window is offset on it, the offset - on the plate that names
+   *         the axis; otherwise the window's name, with no offset. An offset
+   *         wider than the line is left out; the pointed-at glyph's ribbon
+   *         shows it. */
+  struct PeekLineContent
+  {
+    QString text;
+    QString offset;
+  };
+
+  /** \brief This cell's top line as it is painted now. Exposed for
    *         verification. */
-  QmitkMxNPeekRows SyncPeekRows() const;
+  PeekLineContent SyncPeekLine() const;
 
   /** \brief Where a peek plate and its parts land in a cell of 'cellSize'. */
   struct PeekPlateLayout
   {
     QRect plate;                              // invalid when the cell cannot host a plate
-    std::array<QRect, PeekAxisCount> glyphs;  // axis order; the pumped one is the large rect
-    QRect caption;                            // the pointed-at axis name, above the row
-    QRect values;                             // the per-axis offsets, under the first row
-    QRect name;                               // the window name, below the values
+    std::array<QRect, PeekAxisCount> glyphs;  // slot order; the pumped one is the large rect
+    QRect line;                               // the top line, above the glyph grid
   };
 
   /**
   * \brief The plate geometry for one cell: the plate centred in 'cellSize', the
-  *        eight glyph rects for 'glyphBox' with 'pumpedAxis' enlarged around its
-  *        own slot, and the text rects. Every other glyph keeps its slot, so
-  *        the pumped one may overlap its neighbours. A negative 'pumpedAxis' lays
-  *        the row out with nothing emphasised. 'rows' lays the glyphs out in one
-  *        row or two. Returns an invalid plate when the cell cannot host one.
-  *        Static so the geometry is testable without a realized overlay.
+  *        glyph rects for 'glyphBox' in a 3x3 grid - one family per row, in
+  *        slot order - with 'pumpedAxis' enlarged around its own slot, and the
+  *        top line. Every other glyph keeps its slot, so the pumped one may
+  *        overlap its neighbours. A negative 'pumpedAxis' lays the grid out with
+  *        nothing emphasised. Returns an invalid plate when the cell cannot host
+  *        one. Static so the geometry is testable without a realized overlay.
   *
-  *   The plate reserves the pumped glyph's overhang and all three text lines -
-  *   axis name, offset values, window name - whatever the pumped axis is and
-  *   whatever this window is offset by, so its rect depends only on 'cellSize',
-  *   'glyphBox', 'textLineHeight' and 'rows': switching axes while the peek is up
-  *   moves and resizes nothing.
+  *   The plate reserves the pumped glyph's overhang whatever the pumped axis
+  *   is, so its rect depends only on 'cellSize', 'glyphBox' and
+  *   'textLineHeight': switching axes while the peek is up moves and resizes
+  *   nothing. One text line, and offsets carried by ribbons on their glyphs
+  *   instead of value lines, keep the plate short enough for the narrow and
+  *   short windows of a lightbox to host one.
   */
-  static PeekPlateLayout ComputePeekPlate(const QSize& cellSize, int glyphBox,
-                                          int pumpedAxis, int textLineHeight, QmitkMxNPeekRows rows);
+  static PeekPlateLayout ComputePeekPlate(const QSize& cellSize, int glyphBox, int pumpedAxis,
+                                          int textLineHeight);
 
   /**
   * \brief The largest glyph box a cell of 'cellSize' can host within the plate's
-  *        share of the cell with the glyphs in 'rows', or 0 below the legible
-  *        floor. The multi widget calls this per cell and arrangement to derive
-  *        the one geometry the whole layout uses.
+  *        share of the cell, or 0 below the legible floor. The multi widget calls
+  *        this per cell to derive the one geometry the whole layout uses.
   */
-  static int MaxPeekGlyphBox(const QSize& cellSize, int textLineHeight, QmitkMxNPeekRows rows);
+  static int MaxPeekGlyphBox(const QSize& cellSize, int textLineHeight);
+
+  /**
+  * \brief The ribbon that carries an axis's offset 'text' on the plate: a tab
+  *        at the lower-right corner of 'glyph', sized for the resting
+  *        'glyphBox', a little larger on an enlarged glyph, and growing to the
+  *        left for longer text. It moves with the drawn glyph's corner. Static
+  *        so it is testable without a realized overlay.
+  */
+  static QRect PeekRibbonRect(const QRect& glyph, int glyphBox, const QString& text, const QFont& baseFont);
 
   /**
   * \brief The height of one peek text line for a widget whose font is
-  *        'baseFont'. The plate's lines are set in the peripheral readout font,
-  *        which the multi widget cannot measure on its own: it passes its own
-  *        font, the one every cell inherits.
+  *        'baseFont'. The plate's line is set one step above the peripheral
+  *        readout font, which the multi widget cannot measure on its own: it
+  *        passes its own font, the one every cell inherits.
   */
   static int PeekTextLineHeight(const QFont& baseFont);
 
@@ -312,14 +351,20 @@ public:
    *         verification. */
   QRect SyncPeekPlateRect() const;
 
-  /** \brief The plate's close button in overlay coordinates: valid only in
-   *         arrange mode while the pointer is on this cell's plate. Exposed
-   *         for verification. */
+  /** \brief The plate's close button in overlay coordinates: valid in arrange
+   *         mode whenever the plate shows, hovered or not. Exposed for
+   *         verification. */
   QRect PlateCloseButtonRect() const;
 
   /** \brief The plate's menu button, left of the close button, valid under
    *         the same condition. Exposed for verification. */
   QRect PlateMenuButtonRect() const;
+
+  /** \brief The rect the plate's top line is elided and centred into, in
+   *         overlay coordinates: the grid's width, narrowed on both sides in
+   *         arrange mode to keep clear of the plate's buttons. Invalid
+   *         without a plate. Exposed for verification. */
+  QRect SyncPeekLineRect() const;
 
   /** \brief Whether this cell's frame is bumped: arrange mode is on and the
    *         cell shares the pointed-at synchronization, or a group drag hovers
@@ -330,7 +375,19 @@ public:
    *         it opens the direction picker. Exposed for verification. */
   QRect PlaneLabelRect() const;
 
-  /** \brief The `slice N/max` readout, followed by a clock glyph and the time
+  /** \brief The `W <window> L <level>` readout, bottom-right beside the
+   *         colorbar. Exposed for verification. */
+  QRect WindowLevelRect() const;
+
+  /** \brief The name of the image the level/window furniture acts on (see
+   *         LevelWindowNode), directly above the W/L readout and right-aligned
+   *         with it, elided in the middle to at most half the window's width
+   *         and to the room right of the plane label on the same line.
+   *         Painted only while the furniture is revealed, and invalid
+   *         otherwise or without room. Exposed for verification. */
+  QRect ImageNameRect() const;
+
+  /** \brief The `slice N/max` readout, followed by the Time glyph and the time
    *         readout when there is more than one time step; bottom-left line 2.
    *         A 3D cell has no slice, so it shows the time alone, and nothing
    *         without several time steps. Exposed for verification. */
@@ -345,6 +402,33 @@ public:
    *         bar, or a 3D cell with several time steps (the time marker alone).
    *         Exposed for verification. */
   bool ShowsHairline() const;
+
+  /**
+  * \brief The chip under the title that says the image is not at its slice
+  *        group's position: the cell is parked on an edge slice. The
+  *        veil over the image goes with it, and the slice number, the
+  *        navigator knob and the hairline tick turn red. Invalid while the
+  *        cell is not parked and in clean view. Exposed for verification.
+  */
+  QRect OutOfRangeChipRect() const;
+
+  /**
+  * \brief The warning stack at the lower left, above the navigator band: one
+  *        red axis glyph per axis on which the cell cannot show its group's
+  *        value (see QmitkMxNMultiWidget::GetOutOfRange), in slot order, each
+  *        followed by its reason while the frame is revealed. It does not move
+  *        when the navigator reveals, and takes no input. Invalid without a
+  *        warning and in clean view. Exposed for verification.
+  */
+  QRect WarningStackRect() const;
+
+  /**
+  * \brief The warning badge of a plate glyph: in the upper-right corner of the
+  *        drawn glyph, sized for the resting 'glyphBox' (see
+  *        QmitkMxNWarningBadgeRect), pinned to the drawn corner like the
+  *        offset's ribbon. Static so it is testable without a realized overlay.
+  */
+  static QRect PeekBadgeRect(const QRect& glyph, int glyphBox);
 
   /** \brief Whether the furniture is laid out for a 3D cell, as of the last
    *         value refresh. Exposed for verification. */
@@ -448,11 +532,11 @@ private:
    *         tick scale, and colormap-chip anchor. */
   QRect RibbonRect() const;
 
-  /** \brief The `W <window> L <level>` readout, bottom-right beside the colorbar. */
-  QRect WindowLevelRect() const;
+  /** \brief The text ImageNameRect holds; empty while it is invalid. */
+  QString ElidedImageName() const;
 
-  /** \brief The colormap picker chip on the colorbar (active layer only),
-   *         below the top strip so the two never overlap. */
+  /** \brief The colormap picker chip of the colorbar (active layer only),
+   *         beneath the shortened bar, beside the image name. */
   QRect ColormapChipRect() const;
 
   /** \brief Hot region along the cell's top edge revealing the toolbar. */
@@ -504,7 +588,7 @@ private:
    *         row's action (slice step, in-plane move, or time step). */
   void ApplyNavigatorRow(const NavRow& row, double normalized);
 
-  /** \brief The cell's current crosshair world position (via the editor). */
+  /** \brief The world point the cell's crosshair marks: its cursor. */
   mitk::Point3D CrosshairWorld() const;
 
   /** \brief Opens the coordinate entry above the coordinate line, or at
@@ -598,6 +682,19 @@ private:
   /** \brief Show the plane label's tooltip when 'position' is on it and it has one. */
   bool ShowPlaneLabelToolTip(const QPoint& position, const QPoint& globalPosition);
 
+  /** \brief Show the tooltip of the plate glyph at 'position', the one its
+   *         strip slot carries, out-of-range reason included. */
+  bool ShowPlateGlyphToolTip(const QPoint& position, const QPoint& globalPosition);
+
+  /** \brief The two lines of the parked-slice chip. */
+  QStringList OutOfRangeChipLines() const;
+
+  /** \brief Paint the warning stack (see WarningStackRect). */
+  void PaintWarningStack(QPainter& painter);
+
+  /** \brief Show the veil over the image while the cell is parked, outside clean view. */
+  void UpdateVeil();
+
   /**
   * \brief Arrange-mode input on the plate, from wherever it arrives: the render
   *        window's event filter while the overlay is mouse-transparent, the
@@ -688,18 +785,18 @@ private:
   bool m_FrameRevealed = false;
 
   // The sync peek: whether the plate is up, which axis it emphasises (-1 for
-  // none), the layout-wide glyph box it was handed, and the fade driven by
-  // m_PeekAnimation.
+  // none), whether this plate names that axis, the layout-wide glyph box it was
+  // handed, and the fade driven by m_PeekAnimation.
   bool m_SyncPeekVisible = false;
   int m_SyncPeekAxis = -1;
+  bool m_SyncPeekNamesAxis = false;
   int m_SyncPeekGlyphBox = 0;
-  QmitkMxNPeekRows m_SyncPeekRows = QmitkMxNPeekRows::One;
   qreal m_PeekProgress = 0.0;
   // The geometry the plate is painted at: the request's while it is up, kept
   // through the fade-out after it is lowered.
   int m_PeekPaintAxis = -1;
+  bool m_PeekPaintNamesAxis = false;
   int m_PeekPaintBox = 0;
-  QmitkMxNPeekRows m_PeekPaintRows = QmitkMxNPeekRows::One;
   QPointer<QPropertyAnimation> m_PeekAnimation;
 
   bool m_ReadoutVisible = true;
@@ -708,6 +805,7 @@ private:
   bool m_RefreshPending = false;
 
   mitk::DataNode::Pointer m_TopNode;
+  QString m_TopNodeName;
   mitk::LevelWindow m_LevelWindow;
   bool m_HasLevelWindow = false;
   QImage m_LutStrip;
@@ -728,6 +826,15 @@ private:
   // The cell renders 3D: no slice, no level/window, no colormap to show,
   // although the slice navigation controller of a 3D cell still has steps.
   bool m_ThreeD = false;
+
+  // What the cell cannot show of its groups' values, as of the last value
+  // refresh: the axes with their reasons, and the parked slice, if any.
+  std::vector<std::pair<QmitkMxNSyncAxis, QString>> m_OutOfRange;
+  std::optional<mitk::MxNSliceProjection> m_ParkedSlice;
+
+  // The veil over a parked image: a sibling layer under this overlay, which the
+  // input mask cannot clip and which takes no input.
+  QPointer<QmitkOverlayWidget> m_Veil;
 
   bool m_NavigatorExpanded = false;
   int m_NavDragRow = -1;                    // index into NavigatorRows() while dragging

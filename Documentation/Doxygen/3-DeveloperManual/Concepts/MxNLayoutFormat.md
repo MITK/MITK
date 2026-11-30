@@ -58,7 +58,8 @@ data nodes simply applies the new geometry; the data stays.
         "id": "mxn__widget0",
         "name": "Tumor axial",
         "view_direction": "axial",
-        "links": { "selection": "main" },
+        "links": { "selection": "main", "time": "global",
+                   "slice": "global", "crosshair": "global" },
         "size": 1
       }
     ]
@@ -67,10 +68,11 @@ data nodes simply applies the new geometry; the data stays.
 ```
 
 - `version`: the exact string `"3.0"` or `"2.0"`. The C++ loader rejects any
-  other value, and `SerializeLayout` always writes `"3.0"`. A v2.0 document is
-  a v3.0 document that only uses the selection dimension and loads unchanged
-  (see "Versions and closure" below). v1.x files are upgraded out-of-band
-  (see "Migrating from v1.x" below).
+  other value, and `SerializeLayout` always writes `"3.0"`. A v2.0 document
+  uses only the selection dimension and loads as it always did, unless it
+  names a group `global` (see "Versions and closure" below). Relabeled as
+  `"3.0"`, it additionally needs `links.time` in every window. v1.x files are
+  upgraded out-of-band (see "Migrating from v1.x" below).
 - `name`: optional human-readable preset name. Pure metadata; ignored by the
   loader and not used for routing. (The window leaves carry an optional
   `name` of their own, used the same way; see "Window identity and display
@@ -100,7 +102,7 @@ A node in the tree is one of two kinds, distinguished by `type`:
   "name": "Tumor axial",  // optional display label; omit if absent
   "view_direction": "axial",
   "render_mode": "3d",    // optional (v3.0); "2d" when omitted
-  "links": { "selection": "<groupName>" },
+  "links": { "selection": "<groupName>", "time": "global" },
   "size": 1               // optional; defaults to 1 when omitted
 }
 ```
@@ -132,10 +134,11 @@ A `window` is a leaf render-window. Every window must declare:
   three standard planes. Unknown strings throw at load time; there is no
   silent fallback.
 - `links`: per-dimension synchronization references. v2.0 has one dimension,
-  `selection`; v3.0 adds seven navigation and appearance dimensions (see
-  "Navigation and appearance links" below). Every window must declare
-  `links.selection` explicitly -- there are no implicit singletons. The other
-  dimensions are optional; a window without one is unsynchronized on it.
+  `selection`; v3.0 adds the navigation and appearance dimensions and
+  `time` (see "Navigation and appearance links" below). Every window must
+  declare `links.selection` and, in v3.0, `links.time` explicitly -- there are
+  no implicit singletons. Every other key is optional; a window without one is
+  unsynchronized on it.
 
 A window may additionally declare:
 
@@ -180,12 +183,17 @@ share the connector that mediates selection list, visibility, and stack
 order. Group names are arbitrary URL-segment-safe strings (alphanumeric,
 underscore, dot, hyphen). The same group name can be used across multiple
 dimensions in v3 (e.g. `"selection": "main", "zoom": "main"`); group names
-live in a single namespace and dimensions are orthogonal.
+live in a single namespace and dimensions are orthogonal. The id `global` is
+reserved in that namespace (see "The reserved group `global`" below).
 
 One selection group is the *default group*: the one every fresh cell joins
 and an unlinked selection reverts to. A selection group named `main`
 becomes the default when the document declares one; otherwise the
 alphabetically first selection group referenced by any cell takes that role.
+A fresh cell also links `windowing` and `lut` to the default group, and a tie
+on these dimensions that the cell drops (it leaves a group, or the group is
+deleted) falls back there. In a document, a window without one of these keys
+is independent on that dimension.
 
 Per-group persisted state lives once at the top level:
 
@@ -206,9 +214,12 @@ The properties of a group entry:
   the user or the code that owns the layout adds them.
 - `color` (v3.0): optional hue as `"#RRGGBB"`, shown verbatim by the sync
   furniture. Without it the editor assigns a default hue by group creation
-  order. A malformed value is ignored with a warning, never rejected.
+  order. A malformed value, or one too close to the reserved group's colors
+  (see below), is ignored with a warning, never rejected.
 - `name` (v3.0): optional display name, shown instead of the group id on
-  every surface. The id (the dict key) stays the URL-safe identity.
+  every surface. The id (the dict key) stays the URL-safe identity. The
+  reserved group's display name "Global" is ignored with a warning (see
+  below).
 
 Groups referenced only by navigation dimensions may use an empty entry `{}`;
 such a group exists while some window links it and goes with its last link.
@@ -222,47 +233,74 @@ any one of its members.
 
 ## Navigation and appearance links
 
-v3.0 adds seven dimensions beside `selection`, each linking a window into a
-group independently of the others:
+Beside `selection`, v3.0 knows the navigation and appearance dimensions
+below, each linking a window into a group independently of the others, and
+the `time` key:
 
-| Dimension | What the group shares | Offset |
+| Key | What the group shares | Offset |
 | --- | --- | --- |
-| `slice` | the slice position | integer, in displayed slices |
-| `zoom` | the zoom factor | number > 0, a multiplicative factor |
-| `pan` | the in-plane position | `[x, y]`, in world mm along the window's own plane axes |
-| `crosshair` | the selected world position | none |
+| `slice` | the cut point: a world point; each member shows the slice of its own orientation through it | integer, in displayed slices |
+| `zoom` | the visible height | number > 0, a multiplicative factor |
+| `pan` | the camera position on the plane | `[x, y]`, in world mm along the window's own plane axes |
+| `crosshair` | the cursor: a world point, which moves no slice | none |
 | `orientation` | the view direction | none |
 | `windowing` | level/window | none |
 | `lut` | the colormap | none |
+| `time` | the application's time; only the reserved group `global` | none |
 
-Every dimension accepts the bare group name. `slice`, `zoom` and `pan` also
+A slice group of orthogonal windows is plain MPR: scrolling the axial member
+moves the cut point along the axial normal, which the sagittal and coronal
+members contain, so they stay. A click in a window sets the cursor of its
+crosshair group and the cut point of its slice group, so that the window
+shows the clicked point; no other group moves. A 2D window that links
+`crosshair` therefore links `slice` to the same group, or a click in it moves
+its partners' cursor without showing it in their slices; every in-tree
+document follows this rule. A slice step drags the cursor
+along when it lay in the slice of a member whose slice is not locked: by the
+slice step when that slice moves along with the sender's, so the cursor
+stays on it, and with the cut point when it lay only in slices across it.
+
+Every key accepts the bare group name. `slice`, `zoom` and `pan` also
 accept an object form carrying an offset:
 
 ```json
 "links": {
   "selection": "main",
-  "slice": { "target": "nav", "offset": -1 },
-  "zoom": "nav"
+  "time": "global",
+  "slice": { "target": "global", "offset": -1 },
+  "crosshair": "global",
+  "zoom": "nav",
+  "orientation": "nav"
 }
 ```
 
-Every member's offset, the first member's included, is relative to one
-common group reference, so only the differences between the offsets carry
+The editor presents the nine synchronization axes - these keys and
+`selection` - in three families, in this order on the barcodes, the group
+cards, the advanced matrix and the sync peek plates: View (`orientation`,
+`pan`, `zoom`), Position (`slice`, `time`, `crosshair`) and Content
+(`selection`, `windowing`, `lut`). The order is presentation only; the
+document addresses links by key, in any order.
+
+Every window follows the application's time, which the reserved group
+`global` stands for, so `time` takes `"global"` or `{"target": "global"}` and
+no modifier. It is required in every window of a `"3.0"` document while
+`global` is the only time group, and `SerializeLayout` always writes it. Once
+time groups ship, `time` becomes optional under the rule every other key
+follows - a window without the key is independent on it - so no document
+written now changes its meaning.
+
+Every member's offset, the first member's included, is relative to the
+group's value, so only the differences between the offsets carry
 meaning: offsets of `-1`, `0` and `+1` and offsets of `0`, `+1` and `+2`
 describe the same layout. The group's *seed* is its first member in document
-order. When the layout is applied, the seed stays where it is and defines
-the reference (its live state minus its own offset); every other member
-converges to the reference combined with its own offset. From then on the
-group moves together, which keeps the offsets. A member clamped at the end of
-its slice range or camera bounds can lose its offset; the editor's
-re-converge action restores it. For slices, re-converge takes the reference
-from the members that sit strictly inside their slice range, following the
-reference most of them agree on, so a clamped member is moved back rather
-than the group shifted to it. Members that cannot show the reference this
-way (fewer than three slices, or not set up yet) are left out; on a tie, the
-reference whose first member comes first in document order wins. Only when no
-member sits strictly inside its range does the seed define the reference,
-clamped or not.
+order. When the layout is applied, a named group's seed stays where it is
+and gives the group its value (its live state minus its own offset), while
+the slice group `global` keeps the application's position; every member
+shows the value combined with its own offset. From then on a gesture in any
+member changes the group's value, which every member shows. A member that
+cannot show the value at the end of its slice range or camera bounds shows
+the nearest it can; the group's value stays, and the member returns to its
+offset once the value is back within its reach.
 
 A slice offset counts displayed slices: the index the navigator shows, which
 follows the slice axis of the window's reference (slice navigation input)
@@ -275,12 +313,60 @@ window's own plane. They therefore point the same way in the patient only
 across windows that show the same plane; across planes the in-plane vector is
 applied as is.
 
+Both make a rule for authoring: 2D windows that share a `pan` group, or that
+show one plane at different offsets of one `slice` group (a stack of
+neighbouring slices, `global` included), share an `orientation` group too.
+They assume one plane, which stays one only while they turn together; turning
+one of them alone would break the stack or send the shared pan in another
+direction. The "Lightbox 3x3" preset is the example: nine axial windows at
+slice offsets `-4` to `+4` of `global` that share pan, zoom and orientation.
+Every shipped preset and dynamic layout follows the rule.
+
 `orientation` aligns a joining window to its group's view direction; a 3D
 member turns its camera to that direction, and in a `"free"` group (see "3D
 windows") takes the group's camera direction.
 `windowing` and `lut` relay changes to every member but do not converge a
 joining window, which keeps its own value until the group's next change.
-`time` is reserved as a future key and rejected by v3.0.
+
+## The reserved group `global`
+
+`global` names the group whose members follow the application's value
+instead of a value of their own - on `time`, the application's time point; on
+`slice` and `crosshair`, the application's global position: a cut point and a
+cursor shared with the StdMultiWidget, the windows of every other editor, the
+Image Navigator and REST's `/rendering/selected-position`. The views that read
+the selected position (Pixel Value and others) follow it too.
+
+- It always exists and takes no entry in `groups`; a `groups` key `global` is
+  rejected.
+- A link may target it only under a key that accepts it: `time`, `slice`
+  (with an `offset` too) and `crosshair`. Every other key that targets
+  `global` is rejected. The keys that accept it may grow without a format
+  change.
+- A window joining `global` never moves the global position: it shows it, on
+  its edge slice if its stack does not reach it.
+- It shares a world point, not a grid. A named `slice` or `orientation`
+  group ties its members to one reference geometry: a member showing data of
+  another geometry is re-initialized onto it. `global` ties no geometry; each
+  member shows the global position on its own geometry. Windows of unaligned
+  data therefore keep their own geometry in `global`, and share one in a
+  named slice group.
+- Every window starts in `global` on `slice` and `crosshair`; a window
+  without the key in a document is independent on it.
+- It is never a user group: the id is reserved in every spelling (`Global`,
+  `GLOBAL`, ...), in `"2.0"` documents as well. As a link target it is
+  written `global`, the only spelling the v3.0 schema accepts there; the
+  loader also reads any other spelling as `global`, and a save writes it
+  canonically.
+- Its display name is "Global". Its color is the gray `#c7c7c7` (the Dark
+  style's icon color) on the barcodes, plates and arrange-mode frames, which
+  are dark in every style, and the current style's icon color on the
+  surfaces that follow the style, such as the layout editor.
+- No user group can take either: a group `name` "Global" (in any case,
+  ignoring surrounding blanks) or a `color` at a CIE76 distance below 15 to
+  `#c7c7c7` or to black is ignored with a warning when a layout is loaded,
+  like a malformed one. The band is the same in every style, so a layout
+  loads the same in each. The v3.0 schema refuses such a `name`.
 
 ## 3D windows
 
@@ -306,6 +392,7 @@ A 3D window synchronizes only what has a meaning for it:
 | Dimension | 2D window | 3D window |
 | --- | --- | --- |
 | `selection` | yes | yes |
+| `time` | yes | yes |
 | `orientation` | yes | yes, including `"free"` |
 | `pan` | yes | yes, relative |
 | `zoom` | yes | yes |
@@ -318,11 +405,11 @@ extent there (`zoom`) and its direction with view-up (`orientation`):
 
 - `pan` is relative for 3D windows: a pan gesture moves every member by the
   same world vector (a 2D member by its part in the window's plane), but a
-  3D window never takes or defines a group's pan reference, so joining a
-  pan group or re-converging it moves no 3D camera. An absolute reference
-  would pull the 3D view onto a 2D slice plane.
+  3D window never takes or defines a pan group's value, so joining a pan
+  group moves no 3D camera. An absolute value would pull the 3D view onto a
+  2D slice plane.
 - `zoom` compares the visible half-height at the camera's focal point (a
-  2D window's view height): a 3D window converges to its zoom group and
+  2D window's view height): a 3D window shows its zoom group's value and
   carries zoom offsets like a 2D window.
 - `orientation` with a standard direction locks the rotation of the 3D
   members. All members of an orientation group whose direction is `"free"`
@@ -330,9 +417,10 @@ extent there (`zoom`) and its direction with view-up (`orientation`):
 
 A link on a dimension that is not applicable is kept, written back and shown
 as not applicable, but it has no effect: the window neither follows the
-group, nor drives it, nor defines its reference when the group converges.
-Switching the window back to 2D makes the link take effect again, and the
-window converges to its groups like a window that just joined them.
+group, nor drives it, nor gives it its value. Switching the window back to 2D
+makes the link take effect again, and the window shows its groups' values
+like a window that just joined them; alone in its slice group, it shows the
+slice through its cursor.
 
 The loader rejects what a layout cannot honour:
 
@@ -352,8 +440,8 @@ The top-level `groups` dict is optional:
 
 - **Strict (recommended for tool output and REST GET responses).** `groups`
   is present. Every label appearing in any cell's `links` must be a key in
-  `groups`; missing labels throw at load time. This catches typos and tool
-  drift early.
+  `groups`, except the reserved group `global`, which never is; missing
+  labels throw at load time. This catches typos and tool drift early.
 - **Lazy (for hand-authoring).** `groups` is omitted. Every referenced label
   becomes an implicit group with property defaults (`select_all: true`).
   Cells still declare `links.selection` explicitly.
@@ -361,8 +449,9 @@ The top-level `groups` dict is optional:
 Per-cell `links` is **always** required: laziness applies only to the
 group-properties block at the top, never to per-cell linking.
 
-`QmitkMxNMultiWidget::SerializeLayout` always emits strict mode (full
-`groups` dict, every property explicit), so a serialize → apply round trip
+`QmitkMxNMultiWidget::SerializeLayout` always emits strict mode (a full
+`groups` dict: every registered group with its `select_all`, a group that only
+navigation links name as `{}`), so a serialize → apply round trip
 is stable and reviewer-friendly.
 
 ## A worked two-row example
@@ -384,9 +473,9 @@ is stable and reviewer-friendly.
         "orientation": "horizontal",
         "size": 1,
         "children": [
-          { "type": "window", "id": "mxn__widget0", "name": "Row 1 - Axial",    "view_direction": "axial",    "links": { "selection": "main" }, "size": 1 },
-          { "type": "window", "id": "mxn__widget1", "view_direction": "sagittal", "links": { "selection": "main" }, "size": 1 },
-          { "type": "window", "id": "mxn__widget2", "view_direction": "coronal",  "links": { "selection": "main" }, "size": 1 }
+          { "type": "window", "id": "mxn__widget0", "name": "Row 1 - Axial",    "view_direction": "axial",    "links": { "selection": "main", "time": "global" }, "size": 1 },
+          { "type": "window", "id": "mxn__widget1", "view_direction": "sagittal", "links": { "selection": "main", "time": "global" }, "size": 1 },
+          { "type": "window", "id": "mxn__widget2", "view_direction": "coronal",  "links": { "selection": "main", "time": "global" }, "size": 1 }
         ]
       },
       {
@@ -394,9 +483,9 @@ is stable and reviewer-friendly.
         "orientation": "horizontal",
         "size": 1,
         "children": [
-          { "type": "window", "id": "mxn__widget3", "view_direction": "axial",    "links": { "selection": "row2" }, "size": 1 },
-          { "type": "window", "id": "mxn__widget4", "view_direction": "sagittal", "links": { "selection": "row2" }, "size": 1 },
-          { "type": "window", "id": "mxn__widget5", "view_direction": "coronal",  "links": { "selection": "row2" }, "size": 1 }
+          { "type": "window", "id": "mxn__widget3", "view_direction": "axial",    "links": { "selection": "row2", "time": "global" }, "size": 1 },
+          { "type": "window", "id": "mxn__widget4", "view_direction": "sagittal", "links": { "selection": "row2", "time": "global" }, "size": 1 },
+          { "type": "window", "id": "mxn__widget5", "view_direction": "coronal",  "links": { "selection": "row2", "time": "global" }, "size": 1 }
         ]
       }
     ]
@@ -410,6 +499,12 @@ row 2 (`mxn__widget3..mxn__widget5`) shares its own bundle named `row2`.
 Changing the selection in any row-1 cell propagates only to the other two
 row-1 cells; row 2 is independent.
 
+The example links only `selection` and `time`, so all six windows navigate on
+their own: a scroll or a click moves no other window. Add
+`"slice": "global", "crosshair": "global"` to a window's `links` to make it
+follow the application's position, as a new window in the editor and every
+2D window of the shipped presets does.
+
 To make the top row twice as tall as the bottom row, change the outer
 children's sizes to `2` and `1` (or omit one and leave the other at `2`,
 since the omitted child defaults to `1`).
@@ -421,7 +516,8 @@ for per-renderer node properties (per-node `visible` and `layer`) is seeded
 from the cell that appears first in document order whose `links.selection`
 names that group. After seeding, every other group member is normalised to
 the seed cell's values for those keys. The navigation dimensions use the
-same seed rule to decide which window stays put while the others converge
+same seed rule to decide which window's state gives a named group its
+initial value; `global` takes no seed and keeps the application's position
 (see "Navigation and appearance links" above).
 
 - **Document order** = pre-order traversal of the splitter tree (splits'
@@ -532,9 +628,10 @@ inside `links`, link objects and `groups` entries. This is deliberate: a
 loader that cannot honour a synchronization should not silently load the
 file and drop part of the contract.
 
-v2.0 to v3.0 is additive: more dimension keys inside `links`, the object
-form for offsets, the cosmetic `color` / `name` group properties, and
-`render_mode` with the `"free"` view direction for 3D windows. The
+v2.0 to v3.0 is additive but for one required key: more dimension keys
+inside `links`, the object form for offsets, the cosmetic `color` / `name`
+group properties, and `render_mode` with the `"free"` view direction for 3D
+windows - and `links.time`, which every v3.0 window must carry. The
 selection link and `select_all` keep their v2 shape, so tooling that learned
 the v2 shape keeps working. The loader reads both versions in one code path;
 there is no mandatory migration. A v2-only loader refuses a `"3.0"` document
@@ -546,11 +643,14 @@ windows and of `links` at runtime, and only for `"3.0"` documents: an unknown
 window key, an unknown link key, an unknown modifier, or an offset on a
 dimension that does not take one (or of the wrong type) throws. `"2.0"`
 documents keep their historical leniency, so unknown window and link keys in
-them are ignored and existing v2 files are never newly rejected. The one
-exception is the v3.0 vocabulary for 3D windows: a `"2.0"` document with
-`render_mode` or a `"free"` view direction is rejected, because ignoring it
-would load a 3D window as 2D. Unknown keys inside a group entry are
-tolerated in both versions.
+them are ignored (`time` among them). There are two exceptions. A `"2.0"`
+document with `render_mode` or a `"free"` view direction is rejected,
+because ignoring it would load a 3D window as 2D. And a `"2.0"` document that
+names a group `global`, as a `links.selection` target or a `groups` key, is
+rejected: `global` is meant to follow the application's value on selection
+as well, and a file that loaded it as an ordinary group would then silently
+change its meaning. Unknown keys
+inside a group entry are tolerated in both versions.
 
 ## Where to look in the source
 

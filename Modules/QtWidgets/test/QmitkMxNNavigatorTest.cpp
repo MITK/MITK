@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestPopupProbe.h"
 #include "QmitkTestQApplication.h"
 
@@ -52,10 +53,11 @@ found in the LICENSE file.
 
 /**
  * Engine-facing tests for the per-cell navigator's synchronization contract:
- * the navigator drives the slice stepper (Slice dimension) and the world
- * crosshair (Crosshair dimension) by firing the same display-action events an
- * interaction would, so a linked cell follows its group and an unlinked cell
- * moves alone. Presentation and gesture are manual acceptance.
+ * the navigator sets the cell's slice group (Slice dimension) and crosshair
+ * group (Crosshair dimension) through the editor, as a scroll or a click would,
+ * so a linked cell follows its group and an unlinked cell moves alone. The
+ * depth row of a slice-locked cell moves nothing, like its scroll.
+ * Presentation and gesture are manual acceptance.
  */
 class QmitkMxNNavigatorTestSuite : public mitk::TestFixture
 {
@@ -65,6 +67,11 @@ class QmitkMxNNavigatorTestSuite : public mitk::TestFixture
   MITK_TEST(NavigatorMode_TogglesEditorWide);
   MITK_TEST(NavigatorDepthLabel_OmitsRedundantOrientation);
   MITK_TEST(NavigatorSlice_DrivesStepperAndGroup);
+  MITK_TEST(NavigatorSlice_LockedCellMovesNoGroup);
+  MITK_TEST(NavigatorSlice_RemovedCellDoesNotThrow);
+  MITK_TEST(NavigatorCrosshair_RemovedCellDoesNotThrow);
+  MITK_TEST(NavigatorInPlaneMove_RemovedCellDoesNotThrow);
+  MITK_TEST(NavigatorSlice_ThreeDCellMovesNothing);
   MITK_TEST(NavigatorSlice_FollowsImageIndexDirection);
   MITK_TEST(NavigatorInPlaneMove_MapsToLocalAxes);
   MITK_TEST(NavigatorVoxelIndex_SetsCrosshair);
@@ -126,26 +133,22 @@ public:
 
   static QString CellId(std::size_t index)
   {
-    return QStringLiteral("mxn__widget") + QString::number(index);
+    return QmitkMxNTest::CellId(index);
   }
 
   mitk::BaseRenderer* Renderer(std::size_t index) const
   {
-    const auto cell = m_Editor->GetRenderWindowWidget(CellId(index));
-    CPPUNIT_ASSERT(nullptr != cell);
-    return mitk::BaseRenderer::GetInstance(cell->GetRenderWindow()->GetVtkRenderWindow());
+    return QmitkMxNTest::Renderer(*m_Editor, index);
   }
 
   mitk::Stepper* SliceStepper(std::size_t index) const
   {
-    auto* stepper = Renderer(index)->GetSliceNavigationController()->GetStepper();
-    CPPUNIT_ASSERT(nullptr != stepper);
-    return stepper;
+    return QmitkMxNTest::SliceStepper(*m_Editor, index);
   }
 
   mitk::Point3D Crosshair(std::size_t index) const
   {
-    return m_Editor->GetSelectedPosition(CellId(index));
+    return m_Editor->GetSelectedPosition(mitk::SelectedPositionScope::Window, CellId(index));
   }
 
   QmitkMxNCellOverlay* Overlay(std::size_t index) const
@@ -160,9 +163,7 @@ public:
   template <typename TDisplayEvent, typename... TArgs>
   void Fire(std::size_t senderIndex, TArgs&&... args)
   {
-    auto interactionEvent = mitk::InteractionEvent::New(Renderer(senderIndex));
-    m_Editor->GetInteractionEventHandler()->InvokeEvent(
-      TDisplayEvent(interactionEvent, std::forward<TArgs>(args)...));
+    QmitkMxNTest::Fire<TDisplayEvent>(*m_Editor, Renderer(senderIndex), std::forward<TArgs>(args)...);
   }
 
   static double Distance(const mitk::Point3D& a, const mitk::Point3D& b)
@@ -242,13 +243,95 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
 
-    // The depth row drives the cell's own slice stepper (through the display
-    // broadcast, so the slice group follows and an unlinked cell does not).
+    // The depth row moves the cell's slice group to the chosen slice, so the
+    // group follows and an unlinked cell does not.
     this->Overlay(0)->NavigatorSetSlice(6);
 
     CPPUNIT_ASSERT_EQUAL(6u, SliceStepper(0)->GetPos());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Slice-group peer follows the navigator", 6u, SliceStepper(1)->GetPos());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Unlinked cell stays put", 4u, SliceStepper(2)->GetPos());
+  }
+
+  void NavigatorSlice_LockedCellMovesNoGroup()
+  {
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
+    auto* controller = this->Renderer(0)->GetSliceNavigationController();
+    controller->SetSliceLocked(true);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the cell's slice is locked", controller->GetSliceLocked());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the locked cell starts on slice 4", 4u, this->SliceStepper(0)->GetPos());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: its slice-group peer starts on slice 4", 4u,
+                                 this->SliceStepper(1)->GetPos());
+
+    // As a scroll in a locked cell, the depth row moves nothing; a locked cell is no error.
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("The navigator of a locked cell does not throw",
+                                    this->Overlay(0)->NavigatorSetSlice(6));
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The locked cell stays", 4u, this->SliceStepper(0)->GetPos());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Its slice group stays", 4u, this->SliceStepper(1)->GetPos());
+  }
+
+  /** Removes cell 0 from the editor while the returned pointer keeps it alive, as during a layout
+   *  replacement: its overlay still handles input, but the editor no longer knows the cell. The
+   *  caller must drop the pointer before tearDown destroys the editor. */
+  QmitkAbstractMultiWidget::RenderWindowWidgetPointer RemoveCellZero(QmitkMxNCellOverlay*& overlay)
+  {
+    auto held = m_Editor->GetRenderWindowWidget(CellId(0));
+    overlay = this->Overlay(0);
+    m_Editor->RemoveRenderWindowWidget(CellId(0));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the editor no longer knows the cell",
+                           nullptr == m_Editor->GetRenderWindowWidget(CellId(0)));
+    return held;
+  }
+
+  void NavigatorSlice_RemovedCellDoesNotThrow()
+  {
+    QmitkMxNCellOverlay* overlay = nullptr;
+    const auto held = this->RemoveCellZero(overlay);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the overlay's own checks pass for slice 2",
+                           held->GetSliceNavigationController()->GetStepper()->GetSteps() > 2
+                             && !held->GetSliceNavigationController()->GetSliceLocked());
+
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("A slice the editor refuses does not leave the navigator",
+                                    overlay->NavigatorSetSlice(2));
+  }
+
+  void NavigatorCrosshair_RemovedCellDoesNotThrow()
+  {
+    QmitkMxNCellOverlay* overlay = nullptr;
+    const auto held = this->RemoveCellZero(overlay);
+    mitk::Point3D inside;
+    inside.Fill(5.0);
+
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("A position the editor refuses does not leave the navigator",
+                                    overlay->NavigatorSetCrosshair(inside));
+  }
+
+  void NavigatorInPlaneMove_RemovedCellDoesNotThrow()
+  {
+    QmitkMxNCellOverlay* overlay = nullptr;
+    const auto held = this->RemoveCellZero(overlay);
+
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("A cursor the editor refuses does not leave the navigator",
+                                    overlay->NavigatorMoveInPlane(1.0, 0.0));
+  }
+
+  void NavigatorSlice_ThreeDCellMovesNothing()
+  {
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "nav");
+    m_Editor->SetRenderMode(CellId(0), QmitkMxNMultiWidget::RenderMode::ThreeD);
+    auto* controller = this->Renderer(0)->GetSliceNavigationController();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the 3D cell's stepper still offers slice 2",
+                           controller->GetStepper()->GetSteps() > 2 && !controller->GetSliceLocked());
+    const auto before1 = this->SliceStepper(1)->GetPos();
+    const auto before2 = this->SliceStepper(2)->GetPos();
+
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("The navigator of a 3D cell does not throw",
+                                    this->Overlay(0)->NavigatorSetSlice(2));
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Its slice group stays", before1, this->SliceStepper(1)->GetPos());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("An unlinked cell stays", before2, this->SliceStepper(2)->GetPos());
   }
 
   void NavigatorSlice_FollowsImageIndexDirection()
@@ -319,10 +402,18 @@ public:
 
   void SyncBarcode_ReflectsMembership()
   {
-    // The Synchronize macro links the navigation bundle (pan/zoom/slice/
-    // crosshair) editor-wide and fires SyncLinksChanged, which refreshes the
-    // per-cell utility-strip barcodes.
-    m_Editor->Synchronize(true);
+    // Every cell links the navigation bundle (pan/zoom/slice/crosshair) to one
+    // group. SetSyncLink stays silent; RefreshSyncControls fires
+    // SyncLinksChanged, which refreshes the per-cell utility-strip barcodes.
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      for (const auto dimension : { QmitkMxNSyncDimension::Pan, QmitkMxNSyncDimension::Zoom,
+                                    QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair })
+      {
+        m_Editor->SetSyncLink(this->CellId(i), dimension, "nav");
+      }
+    }
+    m_Editor->RefreshSyncControls();
 
     const auto cell = m_Editor->GetRenderWindowWidget(CellId(0));
     CPPUNIT_ASSERT(nullptr != cell);
@@ -332,29 +423,27 @@ public:
     CPPUNIT_ASSERT(nullptr != barcode);
 
     const auto axisSlots = barcode->Slots();
-    // Seven per-dimension axes plus the selection axis.
-    CPPUNIT_ASSERT_EQUAL(static_cast<int>(QmitkMxNAllSyncDimensions.size()) + 1,
-                         static_cast<int>(axisSlots.size()));
-    for (std::size_t i = 0; i < QmitkMxNAllSyncDimensions.size(); ++i)
+    CPPUNIT_ASSERT_EQUAL(QmitkMxNSyncAxisCount, static_cast<int>(axisSlots.size()));
+    for (const auto dimension : QmitkMxNAllSyncDimensions)
     {
-      const auto dimension = QmitkMxNAllSyncDimensions[i];
+      const int slot = QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxisOf(dimension));
       const bool inNavigationBundle =
         dimension == QmitkMxNSyncDimension::Pan || dimension == QmitkMxNSyncDimension::Zoom
         || dimension == QmitkMxNSyncDimension::Slice || dimension == QmitkMxNSyncDimension::Crosshair;
-      // Synchronize links the navigation bundle to "sync"; a fresh cell also links
-      // Windowing and LUT to "main" by default. Only Orientation stays unsynced.
+      // The navigation bundle is linked above; a fresh cell also links Windowing
+      // and LUT to "main" by default. Only Orientation stays unsynced.
       const bool expectedFilled = inNavigationBundle
         || dimension == QmitkMxNSyncDimension::Windowing || dimension == QmitkMxNSyncDimension::Lut;
       CPPUNIT_ASSERT_EQUAL_MESSAGE(
         "A linked dimension is a filled barcode slot in the group hue; an unsynced one is a gap",
-        expectedFilled, axisSlots[static_cast<int>(i)].color.isValid());
+        expectedFilled, axisSlots[slot].color.isValid());
     }
     // The selection slot shows the cell's selection group consistently, including
     // the default group every cell starts in (it is a real, shared selection
     // group, not a "no sync" placeholder).
     CPPUNIT_ASSERT_MESSAGE(
       "The selection slot shows the cell's (default) selection group",
-      axisSlots.back().color.isValid());
+      axisSlots[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Selection)].color.isValid());
   }
 
   QString DataScopeText(std::size_t index) const
@@ -407,7 +496,7 @@ public:
   {
     using Layout = QmitkMxNSyncBarcodeWidget::BarcodeLayout;
     // 'slotCount', not 'slots': the latter is the Qt macro and expands to nothing.
-    const int slotCount = static_cast<int>(QmitkMxNAllSyncDimensions.size()) + 1;  // 8
+    const int slotCount = QmitkMxNSyncAxisCount;
 
     // A wide, short strip (the per-cell utility row) draws a glyph row.
     const auto strip = QmitkMxNSyncBarcodeWidget::ComputeLayout(200, 18, slotCount);
@@ -658,7 +747,8 @@ public:
       QStringLiteral(":/Qmitk/mxn-axis-pan.svg"),         QStringLiteral(":/Qmitk/mxn-axis-zoom.svg"),
       QStringLiteral(":/Qmitk/mxn-axis-slice.svg"),       QStringLiteral(":/Qmitk/mxn-axis-crosshair.svg"),
       QStringLiteral(":/Qmitk/mxn-axis-orientation.svg"), QStringLiteral(":/Qmitk/mxn-axis-windowing.svg"),
-      QStringLiteral(":/Qmitk/mxn-axis-lut.svg"),         QStringLiteral(":/Qmitk/mxn-axis-selection.svg") };
+      QStringLiteral(":/Qmitk/mxn-axis-lut.svg"),         QStringLiteral(":/Qmitk/mxn-axis-selection.svg"),
+      QStringLiteral(":/Qmitk/mxn-axis-time.svg") };
     for (const auto& path : paths)
     {
       QFile file(path);

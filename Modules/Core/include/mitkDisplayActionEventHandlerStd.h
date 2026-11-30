@@ -24,7 +24,7 @@ namespace mitk
    * \brief Handler that connects a standard mix of synchronized and desynchronized display actions.
    *
    * Uses:
-   * - SetCrosshairSynchronizedAction (synchronized crosshair)
+   * - SetCrosshairSynchronizedAction (slice selection through the clicked point in all 2D windows whose name starts with the prefix)
    * - MoveSenderCameraAction (per-renderer move)
    * - ZoomSenderCameraAction (per-renderer zoom)
    * - ScrollSliceStepperAction (per-renderer scroll)

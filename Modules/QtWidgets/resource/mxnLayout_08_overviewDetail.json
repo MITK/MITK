@@ -17,10 +17,12 @@
         "view_direction": "axial",
         "links": {
           "selection": "main",
-          "crosshair": "main",
-          "slice": "main",
+          "time": "global",
+          "crosshair": "global",
+          "slice": "global",
           "zoom": "main",
           "pan": "main",
+          "orientation": "main",
           "windowing": "main",
           "lut": "main"
         },
@@ -33,13 +35,15 @@
         "view_direction": "axial",
         "links": {
           "selection": "main",
-          "crosshair": "main",
-          "slice": "main",
+          "time": "global",
+          "crosshair": "global",
+          "slice": "global",
           "zoom": {
             "target": "main",
             "offset": 4.0
           },
           "pan": "main",
+          "orientation": "main",
           "windowing": "main",
           "lut": "main"
         },

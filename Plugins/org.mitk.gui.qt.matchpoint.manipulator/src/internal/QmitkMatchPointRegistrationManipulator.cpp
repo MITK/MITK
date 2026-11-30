@@ -144,8 +144,8 @@ void QmitkMatchPointRegistrationManipulator::CreateQtPartControl(QWidget* parent
   connect(m_Controls->movingNodeSelector, &QmitkAbstractNodeSelectionWidget::CurrentSelectionChanged, this, &QmitkMatchPointRegistrationManipulator::OnNodeSelectionChanged);
   connect(m_Controls->targetNodeSelector, &QmitkAbstractNodeSelectionWidget::CurrentSelectionChanged, this, &QmitkMatchPointRegistrationManipulator::OnNodeSelectionChanged);
 
-  this->m_SliceChangeListener.RenderWindowPartActivated(this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN));
-  connect(&m_SliceChangeListener, SIGNAL(SliceChanged()), this, SLOT(OnSliceChanged()));
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedPositionChanged, this, &QmitkMatchPointRegistrationManipulator::OnSliceChanged);
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, &QmitkMatchPointRegistrationManipulator::OnSliceChanged);
 
   m_Controls->radioNewReg->setChecked(true);
 
@@ -154,17 +154,6 @@ void QmitkMatchPointRegistrationManipulator::CreateQtPartControl(QWidget* parent
   this->CheckInputs();
   this->StopSession();
   this->ConfigureControls();
-}
-
-void QmitkMatchPointRegistrationManipulator::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceChangeListener.RenderWindowPartActivated(renderWindowPart);
-}
-
-void QmitkMatchPointRegistrationManipulator::RenderWindowPartDeactivated(
-  mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceChangeListener.RenderWindowPartDeactivated(renderWindowPart);
 }
 
 void QmitkMatchPointRegistrationManipulator::ConfigureNodePredicates()
@@ -415,9 +404,8 @@ void QmitkMatchPointRegistrationManipulator::OnRegistrationChanged()
 
 void QmitkMatchPointRegistrationManipulator::OnSliceChanged()
 {
-  auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
-  auto currentSelectedPosition = renderWindowPart->GetSelectedPosition(nullptr);
-  auto currentTimePoint = renderWindowPart->GetSelectedTimePoint();
+  const auto currentSelectedPosition = m_SliceChangeListener.GetCurrentSelectedPosition();
+  const auto currentTimePoint = m_SliceChangeListener.GetCurrentSelectedTimePoint();
 
   if (m_currentSelectedPosition != currentSelectedPosition
     || m_currentSelectedTimePoint != currentTimePoint
@@ -832,7 +820,14 @@ void QmitkMatchPointRegistrationManipulator::OnInteractorSelectPosition()
   auto* rwPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
   if (rwPart != nullptr)
   {
-    rwPart->SetSelectedPosition(m_Interactor->GetSelectPosition(), nullptr);
+    try
+    {
+      rwPart->SetSelectedPosition(m_Interactor->GetSelectPosition(), mitk::SelectedPositionScope::ActiveWindow);
+    }
+    catch (const mitk::NoRenderWindowException& e)
+    {
+      MITK_WARN << "Cannot select the position: " << e.GetDescription();
+    }
   }
 }
 

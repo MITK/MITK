@@ -35,16 +35,14 @@ found in the LICENSE file.
 #include <vtkRenderWindow.h>
 
 /**
- * Tests the scope of QmitkMxNMultiWidget::Synchronize(bool):
+ * Guards the editor scope of MxN navigation links:
  *
- *   - Synchronize(true) couples pan / zoom / slice / crosshair across this
- *     editor's cells (the degenerate one-group-per-dimension case).
- *   - The coupling is editor-scoped: render windows that do not belong to
- *     this editor are neither driven by the editor's gestures nor able to
- *     drive the editor's cells.
- *   - Synchronize(false) restores sender-only behavior.
+ *   - Render windows that do not belong to the editor are neither driven by
+ *     the gestures of its linked cells nor able to drive those cells.
  *   - Two MxN widgets whose names are prefixes of each other ('mxn' and
- *     'mxn2') stay apart: no gesture in one reaches the other's cells.
+ *     'mxn2') keep groups of the same name apart: no gesture in one reaches
+ *     the other's cells. Editors are told apart only by the renderer-name
+ *     prefix, so a group name alone must never couple them.
  *
  * The display-action pipeline is driven synthetically: the multi widget's
  * DisplayActionEventBroadcast is an itk::Object holding the handler's
@@ -55,14 +53,9 @@ class QmitkMxNSynchronizeScopeTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(QmitkMxNSynchronizeScopeTestSuite);
 
-  MITK_TEST(Slice_Synchronized_CouplesEditorCells);
   MITK_TEST(Slice_Synchronized_LeavesForeignWindowUntouched);
   MITK_TEST(Slice_ForeignSender_DoesNotDriveEditorCells);
-  MITK_TEST(Pan_Synchronized_CouplesEditorCells_NotForeign);
-  MITK_TEST(Zoom_Synchronized_CouplesEditorCells_NotForeign);
-  MITK_TEST(Crosshair_Synchronized_CouplesEditorCells_NotForeign);
   MITK_TEST(LevelWindow_ForeignSender_DoesNotChangeTheImage);
-  MITK_TEST(Desynchronized_ScrollMovesOnlySender);
   MITK_TEST(TwoWidgets_Slice_DoesNotCrossOver);
   MITK_TEST(TwoWidgets_Pan_DoesNotCrossOver);
   MITK_TEST(TwoWidgets_Zoom_DoesNotCrossOver);
@@ -144,12 +137,31 @@ public:
     m_DataStorage = nullptr;
   }
 
+  static QString CellIdOf(const QmitkMxNMultiWidget& widget, std::size_t index)
+  {
+    return widget.GetMultiWidgetName() + QStringLiteral("__widget") + QString::number(index);
+  }
+
   static mitk::BaseRenderer* RendererOf(const QmitkMxNMultiWidget& widget, std::size_t index)
   {
-    const auto name = widget.GetMultiWidgetName() + QStringLiteral("__widget") + QString::number(index);
+    const auto name = CellIdOf(widget, index);
     const auto cell = widget.GetRenderWindowWidget(name);
     CPPUNIT_ASSERT_MESSAGE("Editor cell must exist: " + name.toStdString(), nullptr != cell);
     return mitk::BaseRenderer::GetInstance(cell->GetRenderWindow()->GetVtkRenderWindow());
+  }
+
+  /** Link both cells of 'widget' to the group "nav" on each of 'dimensions'.
+   *  Both editors take the same name, so only the editor scope keeps their
+   *  groups apart. */
+  static void LinkCells(QmitkMxNMultiWidget& widget, std::initializer_list<QmitkMxNSyncDimension> dimensions)
+  {
+    for (const auto dimension : dimensions)
+    {
+      for (const std::size_t index : { std::size_t{0}, std::size_t{1} })
+      {
+        widget.SetSyncLink(CellIdOf(widget, index), dimension, "nav");
+      }
+    }
   }
 
   mitk::BaseRenderer* CellRenderer(std::size_t index) const
@@ -208,19 +220,9 @@ public:
     }
   }
 
-  void Slice_Synchronized_CouplesEditorCells()
-  {
-    m_Editor->Synchronize(true);
-
-    this->Fire<mitk::DisplayScrollEvent>(this->CellRenderer(0), 1, false);
-
-    CPPUNIT_ASSERT_EQUAL(3u, this->SlicePos(this->CellRenderer(0)));
-    CPPUNIT_ASSERT_EQUAL(3u, this->SlicePos(this->CellRenderer(1)));
-  }
-
   void Slice_Synchronized_LeavesForeignWindowUntouched()
   {
-    m_Editor->Synchronize(true);
+    this->LinkCells(*m_Editor, { QmitkMxNSyncDimension::Slice });
 
     this->Fire<mitk::DisplayScrollEvent>(this->CellRenderer(0), 1, false);
 
@@ -231,7 +233,7 @@ public:
 
   void Slice_ForeignSender_DoesNotDriveEditorCells()
   {
-    m_Editor->Synchronize(true);
+    this->LinkCells(*m_Editor, { QmitkMxNSyncDimension::Slice });
 
     this->Fire<mitk::DisplayScrollEvent>(m_ForeignRenderer, 1, false);
 
@@ -241,70 +243,6 @@ public:
     CPPUNIT_ASSERT_EQUAL_MESSAGE(
       "A foreign window's gesture must not scroll a synchronized MxN editor's cells",
       2u, this->SlicePos(this->CellRenderer(1)));
-  }
-
-  void Pan_Synchronized_CouplesEditorCells_NotForeign()
-  {
-    m_Editor->Synchronize(true);
-
-    double cell0Before[3];
-    double cell1Before[3];
-    double foreignBefore[3];
-    this->Camera(this->CellRenderer(0))->GetPosition(cell0Before);
-    this->Camera(this->CellRenderer(1))->GetPosition(cell1Before);
-    this->Camera(m_ForeignRenderer)->GetPosition(foreignBefore);
-
-    mitk::Vector2D moveVector;
-    moveVector[0] = 5.0;
-    moveVector[1] = 5.0;
-    this->Fire<mitk::DisplayMoveEvent>(this->CellRenderer(0), moveVector);
-
-    CPPUNIT_ASSERT_MESSAGE("Pan must move the sending cell's camera",
-                           this->Moved(cell0Before, this->Camera(this->CellRenderer(0))));
-    CPPUNIT_ASSERT_MESSAGE("Pan must move the synchronized sibling cell's camera",
-                           this->Moved(cell1Before, this->Camera(this->CellRenderer(1))));
-    CPPUNIT_ASSERT_MESSAGE("Pan must not move a foreign window's camera",
-                           !this->Moved(foreignBefore, this->Camera(m_ForeignRenderer)));
-  }
-
-  void Zoom_Synchronized_CouplesEditorCells_NotForeign()
-  {
-    m_Editor->Synchronize(true);
-
-    const double cell0Before = this->Camera(this->CellRenderer(0))->GetParallelScale();
-    const double cell1Before = this->Camera(this->CellRenderer(1))->GetParallelScale();
-    const double foreignBefore = this->Camera(m_ForeignRenderer)->GetParallelScale();
-
-    mitk::Point2D startCoordinate;
-    startCoordinate.Fill(8.0);
-    this->Fire<mitk::DisplayZoomEvent>(this->CellRenderer(0), 2.0f, startCoordinate);
-
-    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Zoom must halve the sending cell's parallel scale",
-      cell0Before / 2.0, this->Camera(this->CellRenderer(0))->GetParallelScale(), 1e-6);
-    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Zoom must halve the synchronized sibling cell's parallel scale",
-      cell1Before / 2.0, this->Camera(this->CellRenderer(1))->GetParallelScale(), 1e-6);
-    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Zoom must not change a foreign window's parallel scale",
-      foreignBefore, this->Camera(m_ForeignRenderer)->GetParallelScale(), 1e-6);
-  }
-
-  void Crosshair_Synchronized_CouplesEditorCells_NotForeign()
-  {
-    m_Editor->Synchronize(true);
-
-    mitk::Point3D position;
-    position[0] = 8.0;
-    position[1] = 8.0;
-    position[2] = 6.0;
-    this->Fire<mitk::DisplaySetCrosshairEvent>(this->CellRenderer(0), position);
-
-    const auto cell0Pos = this->SlicePos(this->CellRenderer(0));
-    const auto cell1Pos = this->SlicePos(this->CellRenderer(1));
-    CPPUNIT_ASSERT_MESSAGE("Crosshair must move the sending cell off the baseline slice",
-                           2u != cell0Pos);
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Crosshair must move synchronized cells to the same slice",
-                                 cell0Pos, cell1Pos);
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Crosshair must not move a foreign window's slice",
-                                 2u, this->SlicePos(m_ForeignRenderer));
   }
 
   void LevelWindow_ForeignSender_DoesNotChangeTheImage()
@@ -341,22 +279,10 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(50.0, levelWindow.GetWindow(), 1e-6);
   }
 
-  void Desynchronized_ScrollMovesOnlySender()
-  {
-    m_Editor->Synchronize(false);
-
-    this->Fire<mitk::DisplayScrollEvent>(this->CellRenderer(0), 1, false);
-
-    CPPUNIT_ASSERT_EQUAL(3u, this->SlicePos(this->CellRenderer(0)));
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Desynchronized cells must not follow a sibling's scroll",
-                                 2u, this->SlicePos(this->CellRenderer(1)));
-    CPPUNIT_ASSERT_EQUAL(2u, this->SlicePos(m_ForeignRenderer));
-  }
-
   void TwoWidgets_Slice_DoesNotCrossOver()
   {
-    m_Editor->Synchronize(true);
-    m_Second->Synchronize(true);
+    this->LinkCells(*m_Editor, { QmitkMxNSyncDimension::Slice });
+    this->LinkCells(*m_Second, { QmitkMxNSyncDimension::Slice });
 
     this->FireOnBoth<mitk::DisplayScrollEvent>(this->CellRenderer(0), 1, false);
 
@@ -376,8 +302,8 @@ public:
 
   void TwoWidgets_Pan_DoesNotCrossOver()
   {
-    m_Editor->Synchronize(true);
-    m_Second->Synchronize(true);
+    this->LinkCells(*m_Editor, { QmitkMxNSyncDimension::Pan });
+    this->LinkCells(*m_Second, { QmitkMxNSyncDimension::Pan });
 
     double ownBefore[3];
     double secondBefore[3];
@@ -404,8 +330,8 @@ public:
 
   void TwoWidgets_Zoom_DoesNotCrossOver()
   {
-    m_Editor->Synchronize(true);
-    m_Second->Synchronize(true);
+    this->LinkCells(*m_Editor, { QmitkMxNSyncDimension::Zoom });
+    this->LinkCells(*m_Second, { QmitkMxNSyncDimension::Zoom });
 
     const double ownBefore = this->Camera(this->CellRenderer(1))->GetParallelScale();
     const double secondBefore = this->Camera(this->SecondRenderer(0))->GetParallelScale();
@@ -428,8 +354,10 @@ public:
 
   void TwoWidgets_Crosshair_DoesNotCrossOver()
   {
-    m_Editor->Synchronize(true);
-    m_Second->Synchronize(true);
+    // A click moves the sender's slice group as well as its cursor. Left on
+    // 'global', the slices would follow into the other editor by design.
+    this->LinkCells(*m_Editor, { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair });
+    this->LinkCells(*m_Second, { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair });
 
     mitk::Point3D position;
     position[0] = 8.0;

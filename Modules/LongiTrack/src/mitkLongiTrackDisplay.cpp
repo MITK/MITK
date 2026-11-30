@@ -159,7 +159,7 @@ namespace
     if (CellView::ThreeD == view)
     {
       window["render_mode"] = "3d";
-      window["links"] = { { "selection", group }, { "zoom", "3d" } };
+      window["links"] = { { "selection", group }, { "time", "global" }, { "zoom", "3d" } };
       return window;
     }
 
@@ -168,6 +168,7 @@ namespace
     // would follow an axial one to an unrelated region.
     window["links"] = {
       { "selection", group },
+      { "time", "global" },
       { "crosshair", group },
       { "zoom", "all2d" },
       { "windowing", "all2d" },
@@ -755,6 +756,7 @@ nlohmann::json mitk::LongiTrack::CreateExplorationLayout(const std::string& widg
       { "view_direction", "axial" },
       { "links", {
         { "selection", group },
+        { "time", "global" },
         { "crosshair", group },
         { "zoom", "all" },
         { "windowing", "all" },

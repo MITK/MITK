@@ -312,14 +312,14 @@ public:
         "type": "split", "orientation": "vertical",
         "children": [
           { "type": "split", "orientation": "horizontal", "children": [
-            { "type": "window", "id": "mxn__a", "view_direction": "axial", "links": { "selection": "main" } },
+            { "type": "window", "id": "mxn__a", "view_direction": "axial", "links": { "selection": "main", "time": "global" } },
             { "type": "split", "orientation": "vertical", "children": [
-              { "type": "window", "id": "mxn__b", "view_direction": "axial", "links": { "selection": "main" } },
-              { "type": "window", "id": "mxn__c", "view_direction": "axial", "links": { "selection": "main" } }
+              { "type": "window", "id": "mxn__b", "view_direction": "axial", "links": { "selection": "main", "time": "global" } },
+              { "type": "window", "id": "mxn__c", "view_direction": "axial", "links": { "selection": "main", "time": "global" } }
             ]}
           ]},
           { "type": "split", "orientation": "horizontal", "children": [
-            { "type": "window", "id": "mxn__d", "view_direction": "axial", "links": { "selection": "main" } }
+            { "type": "window", "id": "mxn__d", "view_direction": "axial", "links": { "selection": "main", "time": "global" } }
           ]}
         ]
       }
@@ -520,6 +520,9 @@ public:
     {
       CPPUNIT_ASSERT_MESSAGE("Every cell's crosshair reaches the data storage: " + id.toStdString(),
                              nullptr != this->CrosshairNodeOf(id));
+      const auto link = m_Editor->GetSyncLink(id, QmitkMxNSyncDimension::Crosshair);
+      CPPUNIT_ASSERT_MESSAGE("Every cell shows the global cursor: " + id.toStdString(),
+                             link.has_value() && QmitkMxNGlobalGroupId == link->group);
     }
   }
 
@@ -625,9 +628,9 @@ public:
       "root": {
         "type": "split", "orientation": "horizontal",
         "children": [
-          { "type": "window", "id": "mxn__a", "view_direction": "axial", "links": { "selection": "main" } },
-          { "type": "window", "id": "mxn__b", "view_direction": "axial", "links": { "selection": "main" } },
-          { "type": "window", "id": "mxn__c", "view_direction": "axial", "links": { "selection": "main" } }
+          { "type": "window", "id": "mxn__a", "view_direction": "axial", "links": { "selection": "main", "time": "global" } },
+          { "type": "window", "id": "mxn__b", "view_direction": "axial", "links": { "selection": "main", "time": "global" } },
+          { "type": "window", "id": "mxn__c", "view_direction": "axial", "links": { "selection": "main", "time": "global" } }
         ]
       }
     })json"));
@@ -821,12 +824,12 @@ public:
         "type": "split", "orientation": "vertical",
         "children": [
           { "type": "split", "orientation": "horizontal", "children": [
-            { "type": "window", "id": "mxn__zeta",  "view_direction": "axial", "links": { "selection": "main" } },
-            { "type": "window", "id": "mxn__alpha", "view_direction": "axial", "links": { "selection": "main" } }
+            { "type": "window", "id": "mxn__zeta",  "view_direction": "axial", "links": { "selection": "main", "time": "global" } },
+            { "type": "window", "id": "mxn__alpha", "view_direction": "axial", "links": { "selection": "main", "time": "global" } }
           ]},
           { "type": "split", "orientation": "horizontal", "children": [
-            { "type": "window", "id": "mxn__mid",  "view_direction": "axial", "links": { "selection": "main" } },
-            { "type": "window", "id": "mxn__beta", "view_direction": "axial", "links": { "selection": "main" } }
+            { "type": "window", "id": "mxn__mid",  "view_direction": "axial", "links": { "selection": "main", "time": "global" } },
+            { "type": "window", "id": "mxn__beta", "view_direction": "axial", "links": { "selection": "main", "time": "global" } }
           ]}
         ]
       }
@@ -918,11 +921,15 @@ public:
       CPPUNIT_ASSERT_EQUAL(std::string("sg") + std::to_string(i), link.value().group);
     }
 
-    // The two new trailing cells are empty: no links, default selection group.
+    // The two new trailing cells are fresh: they show the global position, link
+    // no other navigation axis and rest on the default selection group.
     for (int i = 4; i <= 5; ++i)
     {
       CPPUNIT_ASSERT(nullptr != m_Editor->GetRenderWindowWidget(CellId(i)));
-      CPPUNIT_ASSERT(!m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Slice).has_value());
+      const auto slice = m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Slice);
+      CPPUNIT_ASSERT(slice.has_value());
+      CPPUNIT_ASSERT_EQUAL(std::string(QmitkMxNGlobalGroupId), slice->group);
+      CPPUNIT_ASSERT(!m_Editor->GetSyncLink(CellId(i), QmitkMxNSyncDimension::Zoom).has_value());
       CPPUNIT_ASSERT_EQUAL(std::string("main"), m_Editor->GetCellSelectionGroup(CellId(i)));
     }
   }
@@ -1045,8 +1052,8 @@ public:
           {
             "type": "split", "orientation": "horizontal",
             "children": [
-              { "type": "window", "id": "mxn__left", "view_direction": "axial", "links": { "selection": "left" } },
-              { "type": "window", "id": "mxn__right", "view_direction": "axial", "links": { "selection": "right" } }
+              { "type": "window", "id": "mxn__left", "view_direction": "axial", "links": { "selection": "left", "time": "global" } },
+              { "type": "window", "id": "mxn__right", "view_direction": "axial", "links": { "selection": "right", "time": "global" } }
             ]
           }
         ]
@@ -1131,9 +1138,9 @@ public:
       "root": {
         "type": "split", "orientation": "horizontal",
         "children": [
-          { "type": "window", "id": "mxn__a", "view_direction": "axial", "links": { "selection": "main" } },
-          { "type": "window", "id": "mxn__b", "view_direction": "axial", "links": { "selection": "left" } },
-          { "type": "window", "id": "mxn__c", "view_direction": "axial", "links": { "selection": "right" } }
+          { "type": "window", "id": "mxn__a", "view_direction": "axial", "links": { "selection": "main", "time": "global" } },
+          { "type": "window", "id": "mxn__b", "view_direction": "axial", "links": { "selection": "left", "time": "global" } },
+          { "type": "window", "id": "mxn__c", "view_direction": "axial", "links": { "selection": "right", "time": "global" } }
         ]
       }
     })json");
@@ -1251,8 +1258,8 @@ public:
       "root": {
         "type": "split", "orientation": "horizontal",
         "children": [
-          { "type": "window", "id": "mxn__a", "view_direction": "axial", "links": { "selection": "main" } },
-          { "type": "window", "id": "mxn__b", "view_direction": "axial", "links": { "selection": "main" } }
+          { "type": "window", "id": "mxn__a", "view_direction": "axial", "links": { "selection": "main", "time": "global" } },
+          { "type": "window", "id": "mxn__b", "view_direction": "axial", "links": { "selection": "main", "time": "global" } }
         ]
       }
     })json");

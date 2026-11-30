@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxNDynamicLayout.h>
@@ -29,6 +30,7 @@ found in the LICENSE file.
 #include <mitkRenderingManager.h>
 #include <mitkRotationOperation.h>
 #include <mitkSliceNavigationController.h>
+#include <mitkSlicedGeometry3D.h>
 #include <mitkStandaloneDataStorage.h>
 #include <mitkStepper.h>
 #include <mitkStringProperty.h>
@@ -72,6 +74,7 @@ class QmitkMxNDynamicLayoutTestSuite : public mitk::TestFixture
 
   MITK_TEST(DataClasses_ImagesSegmentationsAndNeither);
   MITK_TEST(R1_Prefill_TakesTheSelectionInItsOrderPerDataClass);
+  MITK_TEST(UnshownSelection_NamesWhatNoWindowWouldShow);
   MITK_TEST(R2_DatasetIsTheImageWithItsSegmentationDerivations);
   MITK_TEST(R3_SharedBase_FromTheSelectionOrTheDataTree);
   MITK_TEST(R4_Aligned_ByIdenticalGeometry);
@@ -97,6 +100,10 @@ class QmitkMxNDynamicLayoutTestSuite : public mitk::TestFixture
   MITK_TEST(Apply_AlignedStaticFirst_DynamicWindowsStepThroughTime);
   MITK_TEST(Apply_DynamicSeriesOnDifferentGrids_EveryWindowShowsTheSelectedTime);
   MITK_TEST(Apply_ObjectFormSelectionLinks_Accepted);
+  MITK_TEST(Apply_MalformedSelectionLinks_ReportTheLoadersMessage);
+  MITK_TEST(Apply_NonObjectGroups_ReportsTheLoadersMessage);
+  MITK_TEST(Apply_UndeclaredSelectionGroup_ReportsTheLoadersMessage);
+  MITK_TEST(Apply_LazyModeDocument_BindsItsGroups);
   MITK_TEST(Apply_ValidationFailuresChangeNothing);
   MITK_TEST(Cleanup_ReusedIdInheritsNoRendererState);
   MITK_TEST(Cleanup_UnlinkKeepsTheCellsOtherRendererState);
@@ -251,6 +258,28 @@ public:
     return groups;
   }
 
+  /** The windows 'indices' each fit, alone rather than as a component, to one geometry they all share. */
+  static void AssertFitToOneSharedGeometry(const QmitkMxNDynamicLayout& layout, const std::vector<nlohmann::json>& windows,
+                                           const std::vector<std::size_t>& indices, const std::string& message)
+  {
+    const mitk::TimeGeometry* shared = nullptr;
+    for (const auto index : indices)
+    {
+      const auto id = QString::fromStdString(windows[index].at("id").get<std::string>());
+      const auto fit = std::find_if(layout.fits.begin(), layout.fits.end(),
+                                    [&id](const auto& candidate) { return candidate.windowId == id; });
+      const auto where = message + " (window " + std::to_string(index) + ")";
+      CPPUNIT_ASSERT_MESSAGE(where + ": fitted", fit != layout.fits.end());
+      CPPUNIT_ASSERT_MESSAGE(where + ": alone", !fit->wholeComponent);
+      CPPUNIT_ASSERT_MESSAGE(where + ": to a geometry", fit->geometry.IsNotNull());
+      if (nullptr == shared)
+      {
+        shared = fit->geometry;
+      }
+      CPPUNIT_ASSERT_MESSAGE(where + ": the shared one", shared == fit->geometry.GetPointer());
+    }
+  }
+
   static std::string Link(const nlohmann::json& window, const char* key)
   {
     const auto& links = window.at("links");
@@ -322,6 +351,42 @@ public:
                            (std::vector<mitk::DataNode::Pointer>{ c }) == fusion.at(QmitkMxNSlot::Anatomy));
     CPPUNIT_ASSERT_MESSAGE("...the next one the first match no earlier slot took",
                            (std::vector<mitk::DataNode::Pointer>{ a }) == fusion.at(QmitkMxNSlot::FusedImage));
+  }
+
+  void UnshownSelection_NamesWhatNoWindowWouldShow()
+  {
+    using QmitkMxNDynamicLayouts::Prefill;
+    using QmitkMxNDynamicLayouts::UnshownSelection;
+    using NodeList = std::vector<mitk::DataNode::Pointer>;
+    const auto a = this->AddImage("a");
+    const auto b = this->AddImage("b");
+    const auto c = this->AddImage("c");
+    const auto d = this->AddImage("d");
+    const auto e = this->AddImage("e");
+    const auto mask = this->AddMask(a, "mask", 1);
+    const auto strayMask = this->AddMask(e, "stray mask", 1);
+    auto helper = this->AddImage("helper");
+    helper->SetBoolProperty("helper object", true);
+
+    const auto unshown = [this](QmitkMxNDynamicTemplate templateId, const NodeList& selection) {
+      return UnshownSelection(templateId, selection, Prefill(templateId, selection, *m_DataStorage), *m_DataStorage);
+    };
+
+    CPPUNIT_ASSERT_MESSAGE("Datasets x planes: images beyond the maximum and segmentations of no bound dataset; "
+                           "a bound dataset's own segmentation is shown",
+                           (NodeList{ e, strayMask })
+                             == unshown(QmitkMxNDynamicTemplate::DatasetsByPlanes, { mask, c, a, b, d, e, strayMask, helper }));
+    CPPUNIT_ASSERT_MESSAGE("Shared base: every image but the base",
+                           (NodeList{ b, c }) == unshown(QmitkMxNDynamicTemplate::SharedBase, { a, b, c, mask }));
+    CPPUNIT_ASSERT_MESSAGE("Fusion pair: a third image and every segmentation",
+                           (NodeList{ c, mask }) == unshown(QmitkMxNDynamicTemplate::FusionPair, { a, b, c, mask }));
+    CPPUNIT_ASSERT_MESSAGE("Nothing left out",
+                           unshown(QmitkMxNDynamicTemplate::OneViewPerDataset, { a, b, mask }).empty());
+
+    const QmitkMxNSlotBindings edited{ { QmitkMxNSlot::Anatomy, { b } }, { QmitkMxNSlot::FusedImage, { c } } };
+    CPPUNIT_ASSERT_MESSAGE("The slots as they are, not as prefilled",
+                           (NodeList{ a }) == UnshownSelection(QmitkMxNDynamicTemplate::FusionPair, { a, b, c }, edited,
+                                                               *m_DataStorage));
   }
 
   void R2_DatasetIsTheImageWithItsSegmentationDerivations()
@@ -539,6 +604,7 @@ public:
       CPPUNIT_ASSERT_EQUAL_MESSAGE("The window's data group" + where, Link(window, "selection"),
                                    m_Editor->GetCellSelectionGroup(id));
     }
+    QmitkMxNTest::AssertSharedPlanesTurnTogether(*m_Editor, where);
   }
 
   void Documents_EveryCombinationLoadsWithExactlyItsGroups()
@@ -612,22 +678,25 @@ public:
       CPPUNIT_ASSERT_EQUAL(std::string("ds00"), Link(window, "selection"));
       CPPUNIT_ASSERT_EQUAL(std::string("ds00"), Link(window, "windowing"));
       CPPUNIT_ASSERT_EQUAL(std::string("ds00"), Link(window, "lut"));
-      CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(window, "crosshair"));
-      CPPUNIT_ASSERT_EQUAL(std::string(planes[i]), Link(window, "slice"));
-      CPPUNIT_ASSERT_EQUAL(std::string(planes[i]), Link(window, "zoom"));
-      CPPUNIT_ASSERT_EQUAL(std::string(planes[i]), Link(window, "pan"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Aligned: the global cursor", std::string("global"), Link(window, "crosshair"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Aligned: the global cut point", std::string("global"), Link(window, "slice"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Zoom per plane", std::string(planes[i]), Link(window, "zoom"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Pan per plane", std::string(planes[i]), Link(window, "pan"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("View direction per plane", std::string(planes[i]), Link(window, "orientation"));
       CPPUNIT_ASSERT_EQUAL_MESSAGE("Dataset windows are unnamed", std::string(), Name(window));
     }
     CPPUNIT_ASSERT_MESSAGE("The 3D column", IsThreeD(windows[3]) && "ds00" == Link(windows[3], "selection")
-                                              && Link(windows[3], "zoom").empty());
+                                              && Link(windows[3], "zoom").empty()
+                                              && Link(windows[3], "slice").empty()
+                                              && Link(windows[3], "crosshair").empty());
     CPPUNIT_ASSERT_EQUAL(std::string("ds01"), Link(windows[4], "selection"));
-    CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[4], "crosshair"));
-    std::size_t componentFits = 0;
-    for (const auto& fit : layout.fits)
-    {
-      componentFits += fit.wholeComponent ? 1 : 0;
-    }
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("Aligned: one fit per plane group", std::size_t(3), componentFits);
+    CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[4], "crosshair"));
+    CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[4], "slice"));
+    CPPUNIT_ASSERT_EQUAL(std::string("ax"), Link(windows[4], "zoom"));
+    CPPUNIT_ASSERT_EQUAL(std::string("ax"), Link(windows[4], "orientation"));
+    CPPUNIT_ASSERT_MESSAGE("No group carries only the crosshair any more", 0 == DeclaredGroups(layout.document).count("nav"));
+    // 'global' ties no grids, so the windows that zoom and pan together share one by their fits.
+    AssertFitToOneSharedGeometry(layout, windows, { 0, 1, 2, 4, 5, 6 }, "Aligned: every 2D window fits the shared world");
 
     layout = this->Generate(datasets, QmitkMxNDatasetsByPlanesOptions{ false, false, true });
     windows = Windows(layout.document);
@@ -635,7 +704,10 @@ public:
                                  layout.document.at("root").at("orientation").get<std::string>());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Not aligned: the crosshair stays in the dataset", std::string("ds01"),
                                  Link(windows[3], "crosshair"));
-    CPPUNIT_ASSERT_MESSAGE("...and nothing else is shared", Link(windows[3], "slice").empty());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("...and so does the cut point", std::string("ds01"), Link(windows[3], "slice"));
+    CPPUNIT_ASSERT_MESSAGE("...and the camera is not shared",
+                           Link(windows[3], "zoom").empty() && Link(windows[3], "pan").empty()
+                             && Link(windows[3], "orientation").empty());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Every window fits itself", windows.size(), layout.fits.size());
   }
 
@@ -655,14 +727,20 @@ public:
     for (const auto& window : Windows(layout.document))
     {
       CPPUNIT_ASSERT_EQUAL(std::string("coronal"), window.at("view_direction").get<std::string>());
-      for (const auto* key : { "pan", "zoom", "slice", "crosshair" })
+      for (const auto* key : { "pan", "zoom", "orientation" })
       {
         CPPUNIT_ASSERT_EQUAL_MESSAGE(std::string("Aligned: ") + key + " on one group", std::string("nav"),
                                      Link(window, key));
       }
+      for (const auto* key : { "slice", "crosshair" })
+      {
+        CPPUNIT_ASSERT_EQUAL_MESSAGE(std::string("Aligned: the global position on ") + key, std::string("global"),
+                                     Link(window, key));
+      }
       CPPUNIT_ASSERT_MESSAGE("No look shared across datasets", Link(window, "windowing").empty() && Link(window, "lut").empty());
     }
-    CPPUNIT_ASSERT_MESSAGE("One component fit", 1 == layout.fits.size() && layout.fits.front().wholeComponent);
+    AssertFitToOneSharedGeometry(layout, Windows(layout.document), { 0, 1, 2 },
+                                 "Aligned: every window fits the shared world");
 
     layout = this->Generate(datasets, QmitkMxNOneViewPerDatasetOptions{ false, QmitkMxNDatasetView::ThreeD,
                                                                         QmitkMxNDatasetOrder::Selection });
@@ -672,6 +750,8 @@ public:
       CPPUNIT_ASSERT_EQUAL(std::string("spin"), Link(window, "orientation"));
       CPPUNIT_ASSERT_EQUAL(std::string("spin"), Link(window, "zoom"));
       CPPUNIT_ASSERT_MESSAGE("Not aligned: no pan link", Link(window, "pan").empty());
+      CPPUNIT_ASSERT_MESSAGE("3D: no slice or crosshair link",
+                             Link(window, "slice").empty() && Link(window, "crosshair").empty());
     }
     CPPUNIT_ASSERT_MESSAGE("Not aligned: every window fits itself",
                            3 == layout.fits.size()
@@ -692,12 +772,20 @@ public:
     for (std::size_t i = 0; i < 3; ++i)
     {
       CPPUNIT_ASSERT_EQUAL(std::string(groups[i]), Link(windows[i], "selection"));
-      CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[i], "crosshair"));
+      CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[i], "crosshair"));
+      CPPUNIT_ASSERT_EQUAL(std::string("global"), Link(windows[i], "slice"));
+      CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[i], "zoom"));
+      CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[i], "pan"));
+      CPPUNIT_ASSERT_EQUAL(std::string("nav"), Link(windows[i], "orientation"));
       CPPUNIT_ASSERT_EQUAL(std::string("look"), Link(windows[i], "windowing"));
       CPPUNIT_ASSERT_EQUAL(std::string("look"), Link(windows[i], "lut"));
       CPPUNIT_ASSERT_EQUAL_MESSAGE("The 3D row in the same columns", std::string(groups[i]),
                                    Link(windows[i + 3], "selection"));
       CPPUNIT_ASSERT_EQUAL(std::string("spin"), Link(windows[i + 3], "orientation"));
+      CPPUNIT_ASSERT_EQUAL(std::string("spin"), Link(windows[i + 3], "zoom"));
+      CPPUNIT_ASSERT_EQUAL(std::string("spin"), Link(windows[i + 3], "pan"));
+      CPPUNIT_ASSERT_MESSAGE("The 3D row links no slice or crosshair",
+                             Link(windows[i + 3], "slice").empty() && Link(windows[i + 3], "crosshair").empty());
     }
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The all-segmentations window comes last", std::string("All segmentations"), Name(windows[2]));
     CPPUNIT_ASSERT_EQUAL(std::string("All segmentations"), Name(windows[5]));
@@ -706,9 +794,10 @@ public:
                            (std::vector<mitk::DataNode::Pointer>{ base, second }) == layout.groupNodes.at("seg1"));
     CPPUNIT_ASSERT_MESSAGE("The all-segmentations group shows them all",
                            (std::vector<mitk::DataNode::Pointer>{ base, first, second }) == layout.groupNodes.at("all"));
-    CPPUNIT_ASSERT_MESSAGE("Fitted from the all-segmentations window and the first 3D window",
-                           2 == layout.fits.size() && windows[2].at("id").get<std::string>() == layout.fits[0].windowId.toStdString()
-                             && windows[3].at("id").get<std::string>() == layout.fits[1].windowId.toStdString());
+    AssertFitToOneSharedGeometry(layout, windows, { 0, 1, 2 }, "The 2D row fits one world");
+    CPPUNIT_ASSERT_MESSAGE("The 3D row is fitted as its component, from its first window",
+                           4 == layout.fits.size() && layout.fits[3].wholeComponent
+                             && windows[3].at("id").get<std::string>() == layout.fits[3].windowId.toStdString());
   }
 
   void FusionPair_Design()
@@ -726,8 +815,21 @@ public:
       CPPUNIT_ASSERT_EQUAL(std::string(names[i]), Name(windows[i]));
       CPPUNIT_ASSERT_MESSAGE("No windowing link anywhere", Link(windows[i], "windowing").empty());
     }
-    CPPUNIT_ASSERT_EQUAL(std::string("ax"), Link(windows[0], "slice"));
-    CPPUNIT_ASSERT_EQUAL(std::string("cor"), Link(windows[3], "slice"));
+    for (std::size_t i = 0; i < 6; ++i)
+    {
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Both rows show the global cut point", std::string("global"),
+                                   Link(windows[i], "slice"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("and the global cursor", std::string("global"), Link(windows[i], "crosshair"));
+      const std::string row = i < 3 ? "ax" : "cor";
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Each row zooms on its own", row, Link(windows[i], "zoom"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("and pans on its own", row, Link(windows[i], "pan"));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("and turns on its own", row, Link(windows[i], "orientation"));
+    }
+    CPPUNIT_ASSERT_MESSAGE("The MIP window links no navigation",
+                           Link(windows[6], "slice").empty() && Link(windows[6], "crosshair").empty()
+                             && Link(windows[6], "zoom").empty());
+    CPPUNIT_ASSERT_MESSAGE("No group carries only the crosshair any more", 0 == DeclaredGroups(layout.document).count("nav"));
+    AssertFitToOneSharedGeometry(layout, windows, { 0, 1, 2, 3, 4, 5 }, "Both rows fit the world both images span");
     CPPUNIT_ASSERT_EQUAL(std::string("fusedlook"), Link(windows[1], "lut"));
     CPPUNIT_ASSERT_EQUAL(std::string("fusionlook"), Link(windows[5], "lut"));
     CPPUNIT_ASSERT_MESSAGE("The MIP window", IsThreeD(windows[6]) && "fused" == Link(windows[6], "selection"));
@@ -958,6 +1060,21 @@ public:
       auto* renderer = this->Renderer(descriptor.id);
       CPPUNIT_ASSERT_EQUAL_MESSAGE("The slices" + where, image->GetDimension(normal),
                                    renderer->GetSliceNavigationController()->GetStepper()->GetSteps());
+
+      // A fit puts the dataset's slice group on the centered slice of every window it fits: the
+      // group's cut point lies on all their centered planes, whichever window was fitted last.
+      const auto link = m_Editor->GetSyncLink(descriptor.id, QmitkMxNSyncDimension::Slice);
+      CPPUNIT_ASSERT_MESSAGE("Fixture: the dataset's windows share a slice group" + where,
+                             link.has_value() && descriptor.selectionGroup.toStdString() == link->group);
+      auto* controller = renderer->GetSliceNavigationController();
+      const auto* sliced = dynamic_cast<const mitk::SlicedGeometry3D*>(controller->GetCurrentGeometry3D());
+      CPPUNIT_ASSERT_MESSAGE("Fixture: the window shows slices" + where, nullptr != sliced);
+      const auto steps = controller->GetStepper()->GetSteps();
+      const double distance =
+        sliced->GetPlaneGeometry(static_cast<int>(steps / 2))->DistanceFromPlane(m_Editor->GetCutPoint(descriptor.id));
+      CPPUNIT_ASSERT_MESSAGE("The group's cut point lies on the centered plane" + where + ", "
+                               + std::to_string(distance) + " mm off",
+                             distance < 1e-6);
 
       const auto data = image->GetTimeGeometry()->GetBoundsInWorld();
       const auto view = renderer->GetWorldTimeGeometry()->GetBoundsInWorld();
@@ -1302,6 +1419,113 @@ public:
     CPPUNIT_ASSERT_MESSAGE("Every window shows its group", (std::set<std::string>{ "anat", "fused", "fusion" }) == bound);
   }
 
+  /** Every window's selection link 's' rewritten as '{"group": s}', an
+   *  object without the 'target' the layout format requires. */
+  static void UseTargetlessSelectionLinks(nlohmann::json& node)
+  {
+    if ("window" == node.at("type").get<std::string>())
+    {
+      auto& links = node.at("links");
+      links["selection"] = nlohmann::json{ { "group", links.at("selection") } };
+      return;
+    }
+    for (auto& child : node.at("children"))
+    {
+      UseTargetlessSelectionLinks(child);
+    }
+  }
+
+  void Apply_MalformedSelectionLinks_ReportTheLoadersMessage()
+  {
+    // A dynamic layout is validated by the layout format's own rules, so a
+    // malformed link is reported as such, not as a consequence of it.
+    const auto anatomy = this->AddImage("anatomy");
+    const auto fused = this->AddImage("fused");
+    auto layout = this->Generate({ { QmitkMxNSlot::Anatomy, { anatomy } }, { QmitkMxNSlot::FusedImage, { fused } } },
+                                 QmitkMxNFusionPairOptions{});
+    UseTargetlessSelectionLinks(layout.document.at("root"));
+
+    std::string message;
+    try
+    {
+      m_Editor->ApplyDynamicLayout(layout);
+    }
+    catch (const mitk::Exception& e)
+    {
+      message = e.GetDescription();
+    }
+    CPPUNIT_ASSERT_MESSAGE("Rejected with the loader's message, got: '" + message + "'",
+                           std::string::npos != message.find("without the required 'target' string"));
+  }
+
+  /** The message 'ApplyDynamicLayout' rejects 'layout' with; empty if it
+   *  accepts it. */
+  std::string RejectionOf(const QmitkMxNDynamicLayout& layout)
+  {
+    try
+    {
+      m_Editor->ApplyDynamicLayout(layout);
+    }
+    catch (const mitk::Exception& e)
+    {
+      return e.GetDescription();
+    }
+    return {};
+  }
+
+  void Apply_NonObjectGroups_ReportsTheLoadersMessage()
+  {
+    const auto anatomy = this->AddImage("anatomy");
+    const auto fused = this->AddImage("fused");
+    auto layout = this->Generate({ { QmitkMxNSlot::Anatomy, { anatomy } }, { QmitkMxNSlot::FusedImage, { fused } } },
+                                 QmitkMxNFusionPairOptions{});
+    layout.document["groups"] = nlohmann::json::array();
+
+    const auto message = this->RejectionOf(layout);
+    CPPUNIT_ASSERT_MESSAGE("Rejected with the loader's message, got: '" + message + "'",
+                           std::string::npos != message.find("'groups' field must be a JSON object"));
+  }
+
+  void Apply_UndeclaredSelectionGroup_ReportsTheLoadersMessage()
+  {
+    const auto anatomy = this->AddImage("anatomy");
+    const auto fused = this->AddImage("fused");
+    auto layout = this->Generate({ { QmitkMxNSlot::Anatomy, { anatomy } }, { QmitkMxNSlot::FusedImage, { fused } } },
+                                 QmitkMxNFusionPairOptions{});
+    layout.document.at("groups").erase("anat");
+
+    const auto message = this->RejectionOf(layout);
+    CPPUNIT_ASSERT_MESSAGE("Rejected with the loader's message, got: '" + message + "'",
+                           std::string::npos != message.find("not declared in the 'groups' dict"));
+  }
+
+  void Apply_LazyModeDocument_BindsItsGroups()
+  {
+    // Without 'groups' the layout format registers every group a window
+    // links on selection, so the data bound to those groups has a place.
+    const auto base = this->AddImage("base");
+    const auto first = this->AddMask(base, "first", 5);
+    const auto other = this->AddImage("other");
+    this->ShowEditor();
+    auto layout = this->Generate({ { QmitkMxNSlot::BaseImage, { base } }, { QmitkMxNSlot::Segmentations, { first } } },
+                                 QmitkMxNSharedBaseOptions{ false, true });
+    layout.document.erase("groups");
+
+    CPPUNIT_ASSERT_NO_THROW(m_Editor->ApplyDynamicLayout(layout));
+    Pump();
+    for (const auto& descriptor : m_Editor->ListWindowDescriptors())
+    {
+      auto* renderer = this->Renderer(descriptor.id);
+      const auto& shown = layout.groupNodes.at(descriptor.selectionGroup.toStdString());
+      for (const auto& node : { base, first, other })
+      {
+        const bool expected = std::find(shown.begin(), shown.end(), node) != shown.end();
+        CPPUNIT_ASSERT_EQUAL_MESSAGE(node->GetName() + " in " + descriptor.id.toStdString(), expected,
+                                     node->IsVisible(renderer));
+      }
+    }
+  }
+
   void Apply_ValidationFailuresChangeNothing()
   {
     const auto anatomy = this->AddImage("anatomy");
@@ -1366,7 +1590,7 @@ public:
       "version": "3.0",
       "groups": { "main": { "select_all": true } },
       "root": { "type": "split", "orientation": "horizontal", "children": [
-        { "type": "window", "id": "mxn__widget0", "view_direction": "axial", "links": { "selection": "main" } }
+        { "type": "window", "id": "mxn__widget0", "view_direction": "axial", "links": { "selection": "main", "time": "global" } }
       ] }
     })json");
   }

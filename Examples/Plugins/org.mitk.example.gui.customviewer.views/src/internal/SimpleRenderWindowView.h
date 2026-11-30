@@ -17,6 +17,8 @@ found in the LICENSE file.
 #include <berryQtViewPart.h>
 #include <mitkIRenderWindowPart.h>
 
+#include <optional>
+
 class QmitkRenderWindow;
 class AbstractRenderWindowViewPrivate;
 
@@ -115,12 +117,14 @@ public:
   /**
    * \see mitk::IRenderWindowPart::GetSelectionPosition()
    */
-  mitk::Point3D GetSelectedPosition(const QString& id = QString()) const override;
+  mitk::Point3D GetSelectedPosition(mitk::SelectedPositionScope scope, const QString& id = QString()) const override;
 
   /**
    * \see mitk::IRenderWindowPart::SetSelectedPosition()
    */
-  void SetSelectedPosition(const mitk::Point3D& pos, const QString& id = QString()) override;
+  void SetSelectedPosition(const mitk::Point3D& pos,
+                           mitk::SelectedPositionScope scope,
+                           const QString& id = QString()) override;
 
   /**
   * \see mitk::IRenderWindowPart::GetSelectedTimePoint()
@@ -155,6 +159,11 @@ private:
    * The view's render window.
    */
   QmitkRenderWindow *m_RenderWindow;
+
+  /** The window draws no crosshair, so only SetSelectedPosition places the cursor. It counts while
+   *  the shown slice contains it; before, and once the slice moves away from it, the center of the
+   *  shown slice stands in for it. */
+  std::optional<mitk::Point3D> m_Cursor;
 
   QScopedPointer<AbstractRenderWindowViewPrivate> d;
 };

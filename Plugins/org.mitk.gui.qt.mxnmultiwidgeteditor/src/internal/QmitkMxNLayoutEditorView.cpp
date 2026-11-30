@@ -124,7 +124,7 @@ void QmitkMxNLayoutEditorView::CreateQtPartControl(QWidget* parent)
   m_NoDisplayOverlay = new QmitkButtonOverlayWidget(parent);
   m_NoDisplayOverlay->SetButtonText(tr(" Open MxN display"));
   m_NoDisplayOverlay->SetButtonIcon(
-    QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/mwLayout.svg")));
+    QmitkIconTheme::GetIcon(QStringLiteral(":/org.mitk.gui.qt.mxnmultiwidgeteditor/MxNMultiWidgetEditor.svg")));
   m_NoDisplayOverlay->setOpacity(200);
   m_NoDisplayOverlay->setVisible(false);
   connect(m_NoDisplayOverlay, &QmitkButtonOverlayWidget::Clicked,

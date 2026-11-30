@@ -75,11 +75,13 @@ public:
   /**
   * @brief Overridden from QmitkAbstractRenderEditor : IRenderWindowPart
   */
-  mitk::Point3D GetSelectedPosition(const QString& id = QString()) const override;
+  mitk::Point3D GetSelectedPosition(mitk::SelectedPositionScope scope, const QString& id = QString()) const override;
   /**
   * @brief Overridden from QmitkAbstractRenderEditor : IRenderWindowPart
   */
-  void SetSelectedPosition(const mitk::Point3D& pos, const QString& id = QString()) override;
+  void SetSelectedPosition(const mitk::Point3D& pos,
+                           mitk::SelectedPositionScope scope,
+                           const QString& id = QString()) override;
   /**
   * @brief Overridden from QmitkAbstractRenderEditor : IRenderWindowPart
   */
@@ -127,6 +129,12 @@ public Q_SLOTS:
   *        Finally 'FirePropertyChange' is called to inform the workbench about an input change.
   */
   virtual void OnLayoutSet(int row, int column);
+  /**
+  * @brief Calls 'Synchronize' of the multi widget.
+  *
+  * \deprecated QmitkAbstractMultiWidget::Synchronize does nothing in the StdMultiWidget and the
+  *             MxN editor; couple MxN windows with QmitkMxNMultiWidget::SetSyncLink.
+  */
   virtual void OnSynchronize(bool synchronized);
   virtual void OnInteractionSchemeChanged(mitk::InteractionSchemeSwitcher::InteractionScheme scheme);
 

@@ -29,6 +29,7 @@ set(MODULE_TESTS
   mitkDisplayActionEventFunctionsTest.cpp
   mitkEnumerationPropertyTest.cpp
   mitkFileReaderRegistryTest.cpp
+  mitkFileReaderWriterChoiceOptionTest.cpp
   #mitkFileWriterRegistryTest.cpp
   mitkFloatToStringTest.cpp
   mitkGenericPropertyTest.cpp
@@ -46,12 +47,14 @@ set(MODULE_TESTS
   mitkITKEventObserverGuardTest.cpp
   mitkBaseDataTest.cpp
   mitkBaseRendererTest.cpp
+  mitkCameraControllerTest.cpp
   mitkMapperOwnTimeStepTest.cpp
   mitkImportItkImageTest.cpp
   mitkGrabItkImageMemoryTest.cpp
   mitkMemoryUtilitiesTest.cpp
   mitkInstantiateAccessFunctionTest.cpp
   mitkLevelWindowTest.cpp
+  mitkLevelWindowTimeStepsTest.cpp
   mitkMapperProviderRegistryTest.cpp
   mitkMessageTest.cpp
   mitkPixelTypeTest.cpp
@@ -92,6 +95,10 @@ set(MODULE_TESTS
   mitkRenderingManagerTest.cpp
   mitkRenderingManagerSuspendTest.cpp
   mitkRenderingManagerAnimationTest.cpp
+  mitkRenderingManagerViewGeometryChangeTest.cpp
+  mitkGlobalPositionTest.cpp
+  mitkSliceNavigationHelperTest.cpp
+  mitkCrosshairDisplayTest.cpp
   mitkCompositePixelValueToStringTest.cpp
   vtkMitkThickSlicesFilterTest.cpp
   vtkMitkLevelWindowFilterTest.cpp

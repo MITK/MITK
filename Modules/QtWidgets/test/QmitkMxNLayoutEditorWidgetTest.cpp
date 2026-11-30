@@ -12,8 +12,11 @@ found in the LICENSE file.
 
 #include "QmitkTestQApplication.h"
 
+#include "QmitkMxNTestSupport.h"
+
 #include <QmitkInfoCard.h>
 #include <QmitkMxNArrangeMode.h>
+#include <QmitkMxNCellOverlay.h>
 #include <QmitkMxNDynamicLayoutDialog.h>
 #include <QmitkMxNGroupJoinMode.h>
 #include <QmitkMxNLayoutEditorWidget.h>
@@ -37,23 +40,29 @@ found in the LICENSE file.
 
 #include <QApplication>
 #include <QColor>
+#include <QColorDialog>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDoubleSpinBox>
 #include <QDropEvent>
 #include <QElapsedTimer>
 #include <QHeaderView>
+#include <QImage>
+#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLayout>
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPointer>
 #include <QPointF>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSpinBox>
+#include <QStyleOptionViewItem>
 #include <QTableWidget>
 #include <QTabWidget>
 #include <QTimer>
@@ -61,8 +70,11 @@ found in the LICENSE file.
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <memory>
 #include <string>
+#include <typeinfo>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -110,6 +122,11 @@ class QmitkMxNLayoutEditorWidgetTestSuite : public mitk::TestFixture
 
   MITK_TEST(Assign_ReplaceMode_ClearsOthers);
   MITK_TEST(Assign_FillEmptyMode_KeepsLinkedAxes);
+  MITK_TEST(Assign_ReplaceMode_DropsASliceTieBackToGlobal);
+  MITK_TEST(Remove_PutsSliceAndCrosshairBackOnGlobal);
+  MITK_TEST(ToggleAxisOff_PutsSliceAndCrosshairBackOnGlobal);
+  MITK_TEST(ToggleAxisOff_OnTheDefaultGroup_UnlinksWindowing);
+  MITK_TEST(Remove_FromTheDefaultGroup_UnlinksWindowingAndLut);
   MITK_TEST(Assign_FillEmptyMode_SelectionOnlyWhenResting);
   MITK_TEST(Assign_MergeMode_OverwritesCoveredKeepsRest);
   MITK_TEST(Selection_TogglesForUserGroup);
@@ -119,7 +136,9 @@ class QmitkMxNLayoutEditorWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(NonTrivialConfig_TrueOnceASecondGroupExists);
   MITK_TEST(NonTrivialSyncConfig_FalseForSingleCustomDefaultGroup);
   MITK_TEST(NonTrivialConfig_TrueForNavigationLinksOnDefaultGroup);
+  MITK_TEST(NonTrivialConfig_TrueForUnlinkedSliceOrGlobalOffset);
   MITK_TEST(NonTrivialConfig_TrueForDetachedWindowing);
+  MITK_TEST(NonTrivialConfig_FalseAfterACreatedGroupIsDeleted);
   MITK_TEST(MultiTileDrop_AssignsEverySelectedCell);
   MITK_TEST(CardDrop_AskMenuIsParentless);
   MITK_TEST(CardDrop_AskMenuSurvivesCardRemoval);
@@ -134,9 +153,11 @@ class QmitkMxNLayoutEditorWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(DeleteGroup_RemovesEmptyCreatedGroup);
   MITK_TEST(DeleteGroup_RecreatedGroupStartsClean);
   MITK_TEST(DeleteGroup_MainIsNoOp);
+  MITK_TEST(DeleteGroup_NotifiesOnce);
 
   MITK_TEST(Matrix_UnlinkedCellCarriesNoChipOrOffset);
   MITK_TEST(Matrix_IsOnlyAsTallAsItsRows);
+  MITK_TEST(Matrix_HeaderGlyphsFollowAPaletteChange);
   MITK_TEST(ArrangeHint_WarnsWhileAWindowIsMaximized);
   MITK_TEST(Matrix_LinkedCellChipNamesGroupAndOffset);
   MITK_TEST(Matrix_AxisAssignAndClearRoundTrip);
@@ -160,6 +181,7 @@ class QmitkMxNLayoutEditorWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(Matrix_BatchNotifiesOnceForTheWholeGesture);
   MITK_TEST(SyncHighlight_MatrixMarksTheSharedCells);
   MITK_TEST(SyncHighlight_MatrixMarkingClearsWithTheMap);
+  MITK_TEST(Matrix_HighlightFadesTheOtherChips);
   MITK_TEST(Offset_CellBarcodeMarksAndWordsTheOffset);
   MITK_TEST(Offset_GroupBarcodeMarksWithoutNumbering);
   MITK_TEST(Offset_WordingIsTheSameOnEverySurface);
@@ -192,6 +214,28 @@ class QmitkMxNLayoutEditorWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(ThreeD_MatrixChipKeepsPanOffsetOutOfSight);
   MITK_TEST(ThreeD_GroupBarcodeMarksPanOffsetOnlyForConvergingMembers);
   MITK_TEST(ThreeD_ActionBarHidesPanOffsetForThreeDSelection);
+
+  MITK_TEST(SetCellAxisGroup_Time_ThrowsAndKeepsSelection);
+  MITK_TEST(ClearCellAxis_Time_ThrowsAndKeepsSelection);
+  MITK_TEST(CellAxisTime_WithoutMultiWidget_Throws);
+  MITK_TEST(UserCard_TimeSlotIsInert);
+  MITK_TEST(EmptyUserCard_TimeTakesNoIntent);
+  MITK_TEST(GlobalCard_IsFirstAndReserved);
+  MITK_TEST(GlobalCard_ShowsWindowsLinkedOnSliceAndCrosshair);
+  MITK_TEST(GlobalCard_IsNoDragSourceOrDropTarget);
+  MITK_TEST(GlobalCard_RefusesAssign);
+  MITK_TEST(GlobalCard_RefusesSelectionToggle);
+  MITK_TEST(GlobalGroup_ActionsChangeNothing);
+  MITK_TEST(GlobalGroup_ReinitLeavesGeometry);
+  MITK_TEST(GlobalCard_FollowsAStyleSwitch);
+  MITK_TEST(GlobalCard_TimeAxisHoversWithoutOfferingAClick);
+  MITK_TEST(PlateMenu_OmitsGlobal);
+  MITK_TEST(Matrix_PickerOffersGlobalOnSliceAndCrosshairOnly);
+  MITK_TEST(Matrix_ContextMenuOffersGlobal);
+  MITK_TEST(Matrix_NineColumnsInFamilyOrder);
+  MITK_TEST(Matrix_TimeChipIsGlobalAndNotSelectable);
+  MITK_TEST(RenameToGlobal_ShowsTheReasonInTheNotice);
+  MITK_TEST(ReservedColor_ShowsTheReasonInTheNotice);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -241,7 +285,7 @@ public:
     QCoreApplication::processEvents();
   }
 
-  /** The barcode axis index of a sync dimension (selection is the last axis). */
+  /** The barcode slot of a sync dimension. */
   static int AxisIndexOf(QmitkMxNSyncDimension dimension)
   {
     return QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxisOf(dimension));
@@ -369,8 +413,8 @@ public:
       CPPUNIT_ASSERT_MESSAGE("Windowing is not part of the navigation bundle",
                              !IsLinked(cell, QmitkMxNSyncDimension::Windowing, id));
     }
-    CPPUNIT_ASSERT_MESSAGE("A non-member stays unlinked",
-                           !m_Editor->GetSyncLink(CellId(2), QmitkMxNSyncDimension::Slice).has_value());
+    CPPUNIT_ASSERT_MESSAGE("A non-member keeps showing the global position",
+                           IsLinked(2, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
   }
 
   void Assign_GroupWithDimensions_LinksThoseDimensions()
@@ -394,8 +438,8 @@ public:
 
     CPPUNIT_ASSERT(IsLinked(0, QmitkMxNSyncDimension::Slice, id));
     CPPUNIT_ASSERT(IsLinked(2, QmitkMxNSyncDimension::Slice, id));
-    CPPUNIT_ASSERT_MESSAGE("The unassigned cell stays unlinked",
-                           !m_Editor->GetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice).has_value());
+    CPPUNIT_ASSERT_MESSAGE("The unassigned cell keeps showing the global position",
+                           IsLinked(1, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
   }
 
   void Remove_ClearsEveryDimension()
@@ -406,8 +450,10 @@ public:
 
     m_Widget->RemoveCellsFromGroup(QStringList{ CellId(0) }, "nav");
 
-    CPPUNIT_ASSERT(!m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice).has_value());
-    CPPUNIT_ASSERT(!m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Windowing).has_value());
+    CPPUNIT_ASSERT_MESSAGE("Leaving puts the slice back where a new cell rests",
+                           IsLinked(0, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+    CPPUNIT_ASSERT_MESSAGE("Leaving puts the windowing back on the default group, where a new cell rests",
+                           IsLinked(0, QmitkMxNSyncDimension::Windowing, "main"));
     CPPUNIT_ASSERT_MESSAGE("Links to other groups survive leaving",
                            IsLinked(0, QmitkMxNSyncDimension::Zoom, "other"));
   }
@@ -424,8 +470,9 @@ public:
                            IsLinked(2, QmitkMxNSyncDimension::Windowing, "main"));
 
     m_Widget->ApplyDimensionToGroup("nav", QmitkMxNSyncDimension::Windowing, false);
-    CPPUNIT_ASSERT(!m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Windowing).has_value());
-    CPPUNIT_ASSERT(!m_Editor->GetSyncLink(CellId(1), QmitkMxNSyncDimension::Windowing).has_value());
+    CPPUNIT_ASSERT_MESSAGE("Switching windowing off puts the members back on the default group",
+                           IsLinked(0, QmitkMxNSyncDimension::Windowing, "main")
+                             && IsLinked(1, QmitkMxNSyncDimension::Windowing, "main"));
     CPPUNIT_ASSERT_MESSAGE("Disabling a dimension keeps the membership dimension",
                            IsLinked(0, QmitkMxNSyncDimension::Slice, "nav"));
   }
@@ -444,20 +491,10 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, id);
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, id);
 
-    const auto slotIndex = [](QmitkMxNSyncDimension dimension)
-    {
-      for (std::size_t i = 0; i < QmitkMxNAllSyncDimensions.size(); ++i)
-      {
-        if (QmitkMxNAllSyncDimensions[i] == dimension)
-        {
-          return static_cast<int>(i);
-        }
-      }
-      return -1;
-    };
+    const auto slotIndex = [](QmitkMxNSyncDimension dimension) { return AxisIndexOf(dimension); };
 
     const auto axisSlots = m_Widget->BuildGroupBarcodeSlots(id);
-    CPPUNIT_ASSERT_EQUAL(static_cast<int>(QmitkMxNAllSyncDimensions.size()) + 1,
+    CPPUNIT_ASSERT_EQUAL(QmitkMxNSyncAxisCount,
                          static_cast<int>(axisSlots.size()));
 
     const auto& sliceSlot = axisSlots[slotIndex(QmitkMxNSyncDimension::Slice)];
@@ -490,16 +527,7 @@ public:
     auto* barcode = utility->findChild<QmitkMxNSyncBarcodeWidget*>();
     CPPUNIT_ASSERT(nullptr != barcode);
 
-    int windowingSlot = -1;
-    for (std::size_t i = 0; i < QmitkMxNAllSyncDimensions.size(); ++i)
-    {
-      if (QmitkMxNAllSyncDimensions[i] == QmitkMxNSyncDimension::Windowing)
-      {
-        windowingSlot = static_cast<int>(i);
-        break;
-      }
-    }
-    CPPUNIT_ASSERT(windowingSlot >= 0);
+    const int windowingSlot = AxisIndexOf(QmitkMxNSyncDimension::Windowing);
 
     const QColor navHue = m_Editor->GetSyncGroupColor("nav");
     CPPUNIT_ASSERT_MESSAGE("The two groups must be told apart by hue",
@@ -629,7 +657,8 @@ public:
     m_Widget->AssignCellsToGroup(QStringList{ CellId(1) }, "beta");
     Pump();
 
-    QStringList expected;
+    // The reserved group's card leads; the user's groups follow in engine order.
+    QStringList expected{ QStringLiteral("global") };
     for (const auto& info : m_Editor->GetSyncGroupInfos())
     {
       expected << QString::fromStdString(info.id);
@@ -653,7 +682,7 @@ public:
 
     // The barcode reflects exactly those two axes as linked (a valid hue).
     const auto barcodeSlots = m_Widget->BuildGroupBarcodeSlots(group);
-    CPPUNIT_ASSERT_EQUAL(static_cast<int>(QmitkMxNAllSyncDimensions.size()) + 1,
+    CPPUNIT_ASSERT_EQUAL(QmitkMxNSyncAxisCount,
                          static_cast<int>(barcodeSlots.size()));
     for (int i = 0; i < barcodeSlots.size(); ++i)
     {
@@ -752,24 +781,28 @@ public:
                            m_Editor->GetCellSelectionGroup(CellId(0)) != "G");
   }
 
-  // --- Selection as the 8th axis, "main" default, Replace join -----------------
+  // --- Selection as an axis, "main" default, Replace join ----------------------
 
   void NewCell_DefaultLinksWindowingAndLutToMain()
   {
     // A fresh interactive cell auto-links the appearance axes to "main" so its
     // level/window and LUT stay inside the editor's group instead of the classic
-    // node-global write. The other axes stay unlinked; selection is "main".
+    // node-global write, and shows the global position on slice and crosshair.
+    // The other axes stay unlinked; selection is "main".
     for (std::size_t cell = 0; cell < 3; ++cell)
     {
       CPPUNIT_ASSERT_MESSAGE("A fresh cell links Windowing to 'main'",
                              IsLinked(cell, QmitkMxNSyncDimension::Windowing, "main"));
       CPPUNIT_ASSERT_MESSAGE("A fresh cell links LUT to 'main'",
                              IsLinked(cell, QmitkMxNSyncDimension::Lut, "main"));
+      CPPUNIT_ASSERT_MESSAGE("A fresh cell links Slice to 'global'",
+                             IsLinked(cell, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+      CPPUNIT_ASSERT_MESSAGE("A fresh cell links Crosshair to 'global'",
+                             IsLinked(cell, QmitkMxNSyncDimension::Crosshair, QmitkMxNGlobalGroupId));
       for (const auto dimension : { QmitkMxNSyncDimension::Pan, QmitkMxNSyncDimension::Zoom,
-                                    QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair,
                                     QmitkMxNSyncDimension::Orientation })
       {
-        CPPUNIT_ASSERT_MESSAGE("A fresh cell leaves the navigation/orientation axes unlinked",
+        CPPUNIT_ASSERT_MESSAGE("A fresh cell leaves pan, zoom and orientation unlinked",
                                !m_Editor->GetSyncLink(CellId(cell), dimension).has_value());
       }
       CPPUNIT_ASSERT_EQUAL_MESSAGE("A fresh cell's selection group is 'main'",
@@ -780,7 +813,7 @@ public:
   void NewCell_FrameIsMonoMain()
   {
     // The fresh cell reads a solid "main" frame: it links Windowing, LUT, and
-    // selection to "main", so the eight-axis resolve is Mono("main").
+    // selection to "main", so the frame resolves to Mono("main").
     const auto identity = m_Editor->ResolveCellGroupIdentity(CellId(0));
     CPPUNIT_ASSERT_MESSAGE("A fresh cell's frame is Mono",
                            QmitkMxNMultiWidget::CellGroupIdentityKind::Mono == identity.kind);
@@ -790,7 +823,7 @@ public:
 
   void Frame_SelectionDivergesFromNav_IsComplex()
   {
-    // Selection is the 8th frame axis: a cell whose navigation/intensity axes all
+    // Selection is a frame axis too: a cell whose navigation/intensity axes all
     // name one group but whose selection stays on "main" is an honest split ->
     // Complex (gray). With selection excluded it would misread as Mono.
     for (const auto dimension : QmitkMxNAllSyncDimensions)
@@ -806,7 +839,7 @@ public:
 
   void Frame_WhollyOneGroup_IsMono()
   {
-    // A cell wholly on one group across all eight axes reads Mono.
+    // A cell wholly on one group across all its axes reads Mono.
     for (const auto dimension : QmitkMxNAllSyncDimensions)
     {
       m_Editor->ClearSyncLink(CellId(0), dimension);
@@ -815,7 +848,7 @@ public:
     m_Editor->SetCellSelectionGroup(CellId(0), "X");
 
     const auto identity = m_Editor->ResolveCellGroupIdentity(CellId(0));
-    CPPUNIT_ASSERT_MESSAGE("All eight axes on X -> Mono(X)",
+    CPPUNIT_ASSERT_MESSAGE("All axes on X -> Mono(X)",
                            QmitkMxNMultiWidget::CellGroupIdentityKind::Mono == identity.kind);
     CPPUNIT_ASSERT_MESSAGE("Mono hue is X's color",
                            identity.hue == m_Editor->GetSyncGroupColor("X"));
@@ -823,8 +856,9 @@ public:
 
   void AssignReplace_ClearsOtherGroupLinks()
   {
-    // The default join mode is Replace: assigning a cell to a group clears its
-    // links to every other group, so it ends synchronized only on the target.
+    // The default join mode is Replace: assigning a cell to a group drops its
+    // ties to every other group, so it ends synchronized only on the target and
+    // on the groups where a new window rests.
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, "X");
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Windowing, "Y");
     // Give G a known synchronized dimension (Slice) via a second cell.
@@ -836,13 +870,13 @@ public:
                            IsLinked(0, QmitkMxNSyncDimension::Slice, "G"));
     CPPUNIT_ASSERT_MESSAGE("Replace clears the cell's link to another group (Pan/X)",
                            !m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan).has_value());
-    CPPUNIT_ASSERT_MESSAGE("Replace clears the cell's link to another group (Windowing/Y)",
-                           !m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Windowing).has_value());
+    CPPUNIT_ASSERT_MESSAGE("Replace puts the cell's windowing back on the default group (Windowing/Y)",
+                           IsLinked(0, QmitkMxNSyncDimension::Windowing, m_Editor->GetDefaultSyncGroupName()));
   }
 
   void Membership_SelectionTieCountsAsMember()
   {
-    // Membership counts the selection tie (the 8th axis): a cell tied to a group
+    // Membership counts the selection tie: a cell tied to a group
     // only through data selection is a member, so a group axis toggle reaches it.
     // Driven through the public ApplyDimensionToGroup, whose members come from
     // GroupMembers.
@@ -939,14 +973,8 @@ public:
     CPPUNIT_ASSERT(nullptr != barcode);
 
     const auto axisSlots = barcode->Slots();
-    int windowingSlot = -1;
-    int lutSlot = -1;
-    for (std::size_t i = 0; i < QmitkMxNAllSyncDimensions.size(); ++i)
-    {
-      if (QmitkMxNAllSyncDimensions[i] == QmitkMxNSyncDimension::Windowing) { windowingSlot = static_cast<int>(i); }
-      if (QmitkMxNAllSyncDimensions[i] == QmitkMxNSyncDimension::Lut) { lutSlot = static_cast<int>(i); }
-    }
-    CPPUNIT_ASSERT(windowingSlot >= 0 && lutSlot >= 0);
+    const int windowingSlot = AxisIndexOf(QmitkMxNSyncDimension::Windowing);
+    const int lutSlot = AxisIndexOf(QmitkMxNSyncDimension::Lut);
     CPPUNIT_ASSERT_MESSAGE("A fresh cell's Windowing barcode slot is filled (main hue), no manual refresh",
                            axisSlots[windowingSlot].color.isValid());
     CPPUNIT_ASSERT_MESSAGE("A fresh cell's LUT barcode slot is filled (main hue), no manual refresh",
@@ -1001,18 +1029,115 @@ public:
   void Assign_FillEmptyMode_KeepsLinkedAxes()
   {
     // FillEmpty sets only the cell's currently-unlinked axes; an axis already
-    // linked (to any group) is left untouched.
+    // linked (to any group, the global one included) is left untouched.
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Pan, "X");
-    // G synchronizes Pan and Slice (established via a second cell).
+    // G synchronizes Pan, Zoom and Slice (established via a second cell).
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "G");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Zoom, "G");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "G");
 
     m_Widget->AssignCellsToGroup(QStringList{ CellId(0) }, "G", QmitkMxNGroupJoinMode::FillEmpty);
 
     CPPUNIT_ASSERT_MESSAGE("FillEmpty leaves an already-linked axis on its group",
                            IsLinked(0, QmitkMxNSyncDimension::Pan, "X"));
+    CPPUNIT_ASSERT_MESSAGE("FillEmpty leaves an axis on the global group alone",
+                           IsLinked(0, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
     CPPUNIT_ASSERT_MESSAGE("FillEmpty sets a previously-unlinked covered axis to the group",
-                           IsLinked(0, QmitkMxNSyncDimension::Slice, "G"));
+                           IsLinked(0, QmitkMxNSyncDimension::Zoom, "G"));
+  }
+
+  void Assign_ReplaceMode_DropsASliceTieBackToGlobal()
+  {
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "X");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Pan, "G");
+
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(0) }, "G", QmitkMxNGroupJoinMode::Replace);
+
+    CPPUNIT_ASSERT(IsLinked(0, QmitkMxNSyncDimension::Pan, "G"));
+    CPPUNIT_ASSERT_MESSAGE("Replace drops the slice tie back where a new cell rests",
+                           IsLinked(0, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+  }
+
+  void Remove_PutsSliceAndCrosshairBackOnGlobal()
+  {
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "nav");
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Crosshair, "nav");
+
+    m_Widget->RemoveCellsFromGroup(QStringList{ CellId(0) }, "nav");
+
+    CPPUNIT_ASSERT(IsLinked(0, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+    CPPUNIT_ASSERT(IsLinked(0, QmitkMxNSyncDimension::Crosshair, QmitkMxNGlobalGroupId));
+  }
+
+  void ToggleAxisOff_PutsSliceAndCrosshairBackOnGlobal()
+  {
+    // Switching an axis off on a card drops the members' tie on it, as leaving
+    // the group does: slice and crosshair go back where a new window rests.
+    const auto group = m_Widget->CreateGroup();
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(0), CellId(1) }, group);
+    for (std::size_t cell = 0; cell < 2; ++cell)
+    {
+      for (const auto dimension : { QmitkMxNSyncDimension::Pan, QmitkMxNSyncDimension::Zoom,
+                                    QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair })
+      {
+        CPPUNIT_ASSERT_MESSAGE(std::string("Fixture: joining links the navigation bundle, here ")
+                                 + QmitkMxNSyncDimensionToLinkKey(dimension),
+                               this->IsLinked(cell, dimension, group));
+      }
+    }
+
+    m_Widget->ToggleGroupAxis(group, QmitkMxNSyncAxis::Slice);
+    m_Widget->ToggleGroupAxis(group, QmitkMxNSyncAxis::Crosshair);
+    m_Widget->ToggleGroupAxis(group, QmitkMxNSyncAxis::Pan);
+
+    for (std::size_t cell = 0; cell < 2; ++cell)
+    {
+      CPPUNIT_ASSERT_MESSAGE("Switching Slice off puts the member's slice back on the global group",
+                             this->IsLinked(cell, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+      CPPUNIT_ASSERT_MESSAGE("Switching Crosshair off puts the member's crosshair back on the global group",
+                             this->IsLinked(cell, QmitkMxNSyncDimension::Crosshair, QmitkMxNGlobalGroupId));
+      CPPUNIT_ASSERT_MESSAGE("Switching Pan off unlinks the member's pan",
+                             !m_Editor->GetSyncLink(CellId(cell), QmitkMxNSyncDimension::Pan).has_value());
+      CPPUNIT_ASSERT_MESSAGE("An axis left on stays on the group",
+                             this->IsLinked(cell, QmitkMxNSyncDimension::Zoom, group));
+    }
+  }
+
+  void ToggleAxisOff_OnTheDefaultGroup_UnlinksWindowing()
+  {
+    // Windowing rests on the default group, so switching it off there cannot
+    // fall back to where the window rests: it unlinks.
+    const auto defaultGroup = m_Editor->GetDefaultSyncGroupName();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: a new window links windowing to the default group",
+                           this->IsLinked(0, QmitkMxNSyncDimension::Windowing, defaultGroup));
+
+    m_Widget->ToggleGroupAxis(defaultGroup, QmitkMxNSyncAxis::Windowing);
+
+    CPPUNIT_ASSERT_MESSAGE("Switching windowing off on the default group unlinks it",
+                           !m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Windowing).has_value());
+  }
+
+  void Remove_FromTheDefaultGroup_UnlinksWindowingAndLut()
+  {
+    // Windowing and LUT rest on the default group, so taking a window out of it cannot fall
+    // back to where the window rests: they unlink, as switching the axis off there does.
+    const auto defaultGroup = m_Editor->GetDefaultSyncGroupName();
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, defaultGroup);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: a new window links windowing to the default group",
+                           this->IsLinked(0, QmitkMxNSyncDimension::Windowing, defaultGroup));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: and its LUT", this->IsLinked(0, QmitkMxNSyncDimension::Lut, defaultGroup));
+
+    m_Widget->RemoveCellsFromGroup(QStringList{ CellId(0) }, defaultGroup);
+
+    CPPUNIT_ASSERT_MESSAGE("Its windowing is unlinked",
+                           !m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Windowing).has_value());
+    CPPUNIT_ASSERT_MESSAGE("Its LUT is unlinked", !m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Lut).has_value());
+    CPPUNIT_ASSERT_MESSAGE("Its slice goes back on the global group",
+                           this->IsLinked(0, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Its data selection stays on the default group (it has no unlinked state)",
+                                 defaultGroup, m_Editor->GetCellSelectionGroup(CellId(0)));
+    CPPUNIT_ASSERT_MESSAGE("Another window's windowing stays",
+                           this->IsLinked(1, QmitkMxNSyncDimension::Windowing, defaultGroup));
   }
 
   void Assign_FillEmptyMode_SelectionOnlyWhenResting()
@@ -1096,15 +1221,17 @@ public:
     // A document whose sole group is not literally named "main" (a custom
     // default label, here "left") is still the fresh/clean configuration when
     // its windows link exactly what a fresh window links: windowing, LUT and
-    // selection on that group, nothing else. The predicate must not warn just
-    // because that group's name differs from the literal "main".
+    // selection on that group, slice and crosshair on the global group,
+    // nothing else. The predicate must not warn just because that group's
+    // name differs from the literal "main".
     const auto doc = nlohmann::json::parse(R"json({
       "version": "3.0",
       "root": {
         "type": "split", "orientation": "horizontal",
         "children": [
           { "type": "window", "id": "mxn__w0", "view_direction": "axial",
-            "links": { "windowing": "left", "lut": "left", "selection": "left" } }
+            "links": { "windowing": "left", "lut": "left", "selection": "left", "time": "global",
+                       "slice": "global", "crosshair": "global" } }
         ]
       }
     })json");
@@ -1137,10 +1264,32 @@ public:
       CPPUNIT_ASSERT_MESSAGE(std::string("A '") + QmitkMxNSyncDimensionToLinkKey(dimension)
                                + "' link on the default group makes the configuration non-trivial",
                              m_Widget->HasNonTrivialSyncConfig());
-      m_Editor->ClearSyncLink(CellId(0), dimension);
-      CPPUNIT_ASSERT_MESSAGE("Clearing the link restores the trivial default",
+      // A fresh window rests on the global group on slice and crosshair, and is unlinked otherwise.
+      if (QmitkMxNSyncDimension::Slice == dimension || QmitkMxNSyncDimension::Crosshair == dimension)
+      {
+        m_Editor->SetSyncLink(CellId(0), dimension, QmitkMxNGlobalGroupId);
+      }
+      else
+      {
+        m_Editor->ClearSyncLink(CellId(0), dimension);
+      }
+      CPPUNIT_ASSERT_MESSAGE("Restoring the fresh link restores the trivial default",
                              !m_Widget->HasNonTrivialSyncConfig());
     }
+  }
+
+  void NonTrivialConfig_TrueForUnlinkedSliceOrGlobalOffset()
+  {
+    m_Editor->ClearSyncLink(CellId(0), QmitkMxNSyncDimension::Slice);
+    CPPUNIT_ASSERT_MESSAGE("A slice taken off the global group is user-built",
+                           m_Widget->HasNonTrivialSyncConfig());
+
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId, 2);
+    CPPUNIT_ASSERT_MESSAGE("A slice offset on the global group is user-built",
+                           m_Widget->HasNonTrivialSyncConfig());
+
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId);
+    CPPUNIT_ASSERT(!m_Widget->HasNonTrivialSyncConfig());
   }
 
   void NonTrivialConfig_TrueForDetachedWindowing()
@@ -1155,6 +1304,31 @@ public:
     m_Editor->ClearSyncLink(CellId(2), QmitkMxNSyncDimension::Lut);
     CPPUNIT_ASSERT_MESSAGE("A window detached from the LUT makes the configuration non-trivial",
                            m_Widget->HasNonTrivialSyncConfig());
+  }
+
+  void NonTrivialConfig_FalseAfterACreatedGroupIsDeleted()
+  {
+    const auto group = m_Widget->CreateGroup();
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(0) }, group);
+    for (const auto dimension : { QmitkMxNSyncDimension::Pan, QmitkMxNSyncDimension::Zoom,
+                                  QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair })
+    {
+      CPPUNIT_ASSERT_MESSAGE(std::string("Fixture: the window joined the group on ")
+                               + QmitkMxNSyncDimensionToLinkKey(dimension),
+                             this->IsLinked(0, dimension, group));
+    }
+    const auto defaultGroup = m_Editor->GetDefaultSyncGroupName();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the window keeps windowing and LUT on the default group",
+                           this->IsLinked(0, QmitkMxNSyncDimension::Windowing, defaultGroup)
+                             && this->IsLinked(0, QmitkMxNSyncDimension::Lut, defaultGroup));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the group makes the configuration non-trivial",
+                           m_Widget->HasNonTrivialSyncConfig());
+
+    m_Widget->DeleteGroup(group);
+
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the group is gone", !this->RegistryHasGroup(group));
+    CPPUNIT_ASSERT_MESSAGE("Creating and deleting a group leaves the configuration trivial",
+                           !m_Widget->HasNonTrivialSyncConfig());
   }
 
   // --- Multi-tile drag-and-drop -----------------------------------------------
@@ -1347,7 +1521,16 @@ public:
   void DeleteGroup_RemovesMemberBearingGroup()
   {
     m_Widget->AssignCellsToGroup(QStringList{ CellId(0), CellId(1) }, "grp");  // nav-links them
-    CPPUNIT_ASSERT(IsLinked(0, QmitkMxNSyncDimension::Slice, "grp"));
+    for (std::size_t cell = 0; cell < 2; ++cell)
+    {
+      for (const auto dimension : { QmitkMxNSyncDimension::Pan, QmitkMxNSyncDimension::Zoom,
+                                    QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair })
+      {
+        CPPUNIT_ASSERT_MESSAGE(std::string("Fixture: joining links the navigation bundle, here ")
+                                 + QmitkMxNSyncDimensionToLinkKey(dimension),
+                               this->IsLinked(cell, dimension, "grp"));
+      }
+    }
     CPPUNIT_ASSERT(this->RegistryHasGroup("grp"));
 
     m_Widget->DeleteGroup("grp");
@@ -1359,8 +1542,27 @@ public:
         CPPUNIT_ASSERT_MESSAGE("Deleting a group clears every member link to it",
                                !IsLinked(cell, dimension, "grp"));
       }
+      // Deleting drops the members' ties as leaving the group does.
+      CPPUNIT_ASSERT_MESSAGE("A former member's slice goes back on the global group",
+                             this->IsLinked(cell, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+      CPPUNIT_ASSERT_MESSAGE("A former member's crosshair goes back on the global group",
+                             this->IsLinked(cell, QmitkMxNSyncDimension::Crosshair, QmitkMxNGlobalGroupId));
+      CPPUNIT_ASSERT_MESSAGE("A former member's pan is unlinked",
+                             !m_Editor->GetSyncLink(CellId(cell), QmitkMxNSyncDimension::Pan).has_value());
+      CPPUNIT_ASSERT_MESSAGE("A former member's zoom is unlinked",
+                             !m_Editor->GetSyncLink(CellId(cell), QmitkMxNSyncDimension::Zoom).has_value());
     }
     CPPUNIT_ASSERT_MESSAGE("A deleted group leaves the registry", !this->RegistryHasGroup("grp"));
+  }
+
+  void DeleteGroup_NotifiesOnce()
+  {
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(0), CellId(1) }, "grp");
+
+    SyncNotificationCounter counter(m_Editor.get());
+    m_Widget->DeleteGroup("grp");
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Deleting a group notifies once", 1, counter.Count());
   }
 
   void DeleteGroup_RemovesEmptyCreatedGroup()
@@ -1577,6 +1779,50 @@ public:
                            matrix->height() <= rowsHeight + matrix->horizontalScrollBar()->sizeHint().height());
   }
 
+  void Matrix_HeaderGlyphsFollowAPaletteChange()
+  {
+    // A style switch that leaves the cells and groups alone only refreshes the
+    // matrix; its header glyphs must still take the new text color.
+    m_Widget->show();
+    this->RaiseAdvancedFace();
+    Pump();
+
+    const auto inkOf = [this](int column)
+    {
+      const QImage glyph = Matrix()->horizontalHeaderItem(column)->icon().pixmap(16).toImage();
+      QColor ink;
+      int alpha = 0;
+      for (int y = 0; y < glyph.height(); ++y)
+      {
+        for (int x = 0; x < glyph.width(); ++x)
+        {
+          const QColor pixel = glyph.pixelColor(x, y);
+          if (pixel.alpha() > alpha)
+          {
+            alpha = pixel.alpha();
+            ink = pixel;
+          }
+        }
+      }
+      return ink;
+    };
+
+    for (const QColor text : { QColor(Qt::red), QColor(Qt::blue) })
+    {
+      auto palette = m_Widget->palette();
+      palette.setColor(QPalette::Text, text);
+      m_Widget->setPalette(palette);
+      Pump();
+
+      for (int column = 0; column < Matrix()->columnCount(); ++column)
+      {
+        const QColor ink = inkOf(column);
+        CPPUNIT_ASSERT_EQUAL_MESSAGE("Header glyph " + std::to_string(column) + " takes the new text color",
+                                     text.name().toStdString(), QColor(ink.rgb()).name().toStdString());
+      }
+    }
+  }
+
   void Matrix_UnlinkedCellCarriesNoChipOrOffset()
   {
     // A cell that is not linked on a dimension has no group and no offset to
@@ -1632,7 +1878,7 @@ public:
 
   void Matrix_SelectionAxisClearReturnsToDefault()
   {
-    // Data selection has no unlinked state, so clearing the last axis returns
+    // Data selection has no unlinked state, so clearing its axis returns
     // the cell to the default group rather than leaving it in none.
     const auto id = m_Widget->CreateGroup();
 
@@ -1756,6 +2002,7 @@ public:
   {
     // An offset is relative to a group's reference, so a cell with no group has
     // nothing for it to be relative to.
+    m_Editor->ClearSyncLink(CellId(1), QmitkMxNSyncDimension::Slice);
     m_Widget->SetCellDimensionOffset(CellId(1), QmitkMxNSyncDimension::Slice, 5);
 
     CPPUNIT_ASSERT_MESSAGE("An unlinked cell is not linked by setting an offset",
@@ -1842,10 +2089,9 @@ public:
     m_Widget->RemoveCellsFromGroup(QStringList{ CellId(2) }, id);
     Pump();
 
-    CPPUNIT_ASSERT_MESSAGE(
-      "The chip clears when the cell leaves the group",
-      m_Widget->AdvancedMatrixCell(CellId(2), QmitkMxNSyncAxis::Slice)
-        .group.empty());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE(
+      "The chip follows the cell back to the global group when it leaves the group",
+      std::string(QmitkMxNGlobalGroupId), m_Widget->AdvancedMatrixCell(CellId(2), QmitkMxNSyncAxis::Slice).group);
   }
 
   void Matrix_DetachLeavesNoChipsBehind()
@@ -2089,6 +2335,62 @@ public:
                            !m_Widget->AdvancedMatrixCell(CellId(0), QmitkMxNSyncAxis::Slice).highlighted);
   }
 
+  /** The chip at ('row', 'axis') as the matrix's delegate paints it, unselected, on black. */
+  QImage PaintChip(int row, QmitkMxNSyncAxis axis) const
+  {
+    auto* matrix = Matrix();
+    QStyleOptionViewItem option;
+    option.initFrom(matrix);
+    option.rect = QRect(0, 0, 90, 24);
+    option.state &= ~QStyle::State_Selected;
+
+    QImage canvas(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
+    canvas.fill(Qt::black);
+    QPainter painter(&canvas);
+    matrix->itemDelegate()->paint(&painter, option,
+                                  matrix->model()->index(row, QmitkMxNSyncAxisToSlot(axis)));
+    return canvas;
+  }
+
+  static qint64 ImageInk(const QImage& image)
+  {
+    qint64 ink = 0;
+    for (int y = 0; y < image.height(); ++y)
+    {
+      for (int x = 0; x < image.width(); ++x)
+      {
+        const QRgb pixel = image.pixel(x, y);
+        ink += qRed(pixel) + qGreen(pixel) + qBlue(pixel);
+      }
+    }
+    return ink;
+  }
+
+  void Matrix_HighlightFadesTheOtherChips()
+  {
+    this->RaiseAdvancedFace();
+    const auto id = m_Widget->CreateGroup();
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(0), CellId(2) }, id);
+    Pump();
+
+    // Row 0's slice chip shares the synchronization the highlight names; row
+    // 1's windowing chip (the default group) does not.
+    const QImage sharingAtRest = PaintChip(0, QmitkMxNSyncAxis::Slice);
+    const QImage otherAtRest = PaintChip(1, QmitkMxNSyncAxis::Windowing);
+    CPPUNIT_ASSERT_MESSAGE("Both chips are drawn", ImageInk(sharingAtRest) > 0 && ImageInk(otherAtRest) > 0);
+
+    m_Widget->HighlightGroupAxis(QString::fromStdString(id), QmitkMxNSyncAxis::Slice);
+    CPPUNIT_ASSERT_MESSAGE("A chip sharing the synchronization keeps its look",
+                           sharingAtRest == PaintChip(0, QmitkMxNSyncAxis::Slice));
+    const double ratio = static_cast<double>(ImageInk(PaintChip(1, QmitkMxNSyncAxis::Windowing)))
+                         / static_cast<double>(ImageInk(otherAtRest));
+    CPPUNIT_ASSERT_MESSAGE("Every other chip fades to 35 % of its look", ratio > 0.28 && ratio < 0.42);
+
+    m_Widget->ClearSyncHighlight();
+    CPPUNIT_ASSERT_MESSAGE("Clearing the highlight restores the other chips",
+                           otherAtRest == PaintChip(1, QmitkMxNSyncAxis::Windowing));
+  }
+
   void Offset_CellBarcodeMarksAndWordsTheOffset()
   {
     // An offset is otherwise invisible outside the matrix: a window parked at
@@ -2137,7 +2439,7 @@ public:
     CPPUNIT_ASSERT_MESSAGE("but the group perspective names no number",
                            axisSlots[sliceAxis].offsetText.isEmpty());
 
-    const int selectionAxis = static_cast<int>(QmitkMxNAllSyncDimensions.size());
+    const int selectionAxis = QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Selection);
     CPPUNIT_ASSERT_MESSAGE("Data selection never takes the mark",
                            !axisSlots[selectionAxis].hasOffset);
   }
@@ -2295,7 +2597,7 @@ public:
   void Matrix_OffsetFocusPassWritesNothing()
   {
     // Focus passing through an offset editor commits it. Without an edit that
-    // must not write, or it silently re-converges a member that drifted.
+    // must not write: a write re-links the member and notifies every listener.
     this->RaiseAdvancedFace();
     const auto id = m_Widget->CreateGroup();
     m_Widget->AssignCellsToGroup(QStringList{ CellId(0), CellId(1) }, id);
@@ -2475,7 +2777,7 @@ public:
   static bool AppliesIn3D(QmitkMxNSyncAxis axis)
   {
     return QmitkMxNSyncAxis::Pan == axis || QmitkMxNSyncAxis::Zoom == axis || QmitkMxNSyncAxis::Orientation == axis
-           || QmitkMxNSyncAxis::Selection == axis;
+           || QmitkMxNSyncAxis::Selection == axis || QmitkMxNSyncAxis::Time == axis;
   }
 
   void ThreeD_CellBarcodeMarksTwoDOnlyAxes()
@@ -2604,10 +2906,9 @@ public:
     m_Widget->ToggleGroupAxis(group, QmitkMxNSyncAxis::Slice);
     Pump();
 
-    CPPUNIT_ASSERT_MESSAGE("Toggling an n/a axis links no slice for cell 0",
-                           !m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice).has_value());
-    CPPUNIT_ASSERT_MESSAGE("nor for cell 1",
-                           !m_Editor->GetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice).has_value());
+    CPPUNIT_ASSERT_MESSAGE("Toggling an n/a axis links no slice to the group for cell 0",
+                           IsLinked(0, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+    CPPUNIT_ASSERT_MESSAGE("nor for cell 1", IsLinked(1, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
     CPPUNIT_ASSERT_MESSAGE("The group's applicable axis stays linked", IsLinked(0, QmitkMxNSyncDimension::Zoom, group));
   }
 
@@ -2893,6 +3194,699 @@ public:
     }
     CPPUNIT_ASSERT_MESSAGE("The preset's windows exist after the apply",
                            nullptr != custom.GetRenderWindowWidget(QString::fromStdString(ids.front())));
+  }
+
+  // ---------- Time ----------
+
+  void SetCellAxisGroup_Time_ThrowsAndKeepsSelection()
+  {
+    const auto group = m_Widget->CreateGroup();
+    const auto selectionBefore = m_Editor->GetCellSelectionGroup(CellId(0));
+
+    CPPUNIT_ASSERT_THROW(m_Widget->SetCellAxisGroup(CellId(0), QmitkMxNSyncAxis::Time, group),
+                         QmitkMxNReservedGroupException);
+    CPPUNIT_ASSERT_THROW(m_Widget->SetCellAxisGroup(CellId(0), QmitkMxNSyncAxis::Time, QmitkMxNGlobalGroupId),
+                         QmitkMxNReservedGroupException);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Time has no other group, and selection is not Time",
+                                 selectionBefore, m_Editor->GetCellSelectionGroup(CellId(0)));
+  }
+
+  void ClearCellAxis_Time_ThrowsAndKeepsSelection()
+  {
+    const auto group = m_Widget->CreateGroup();
+    m_Widget->SetCellAxisGroup(CellId(0), QmitkMxNSyncAxis::Selection, group);
+    CPPUNIT_ASSERT_EQUAL(group, m_Editor->GetCellSelectionGroup(CellId(0)));
+
+    CPPUNIT_ASSERT_THROW(m_Widget->ClearCellAxis(CellId(0), QmitkMxNSyncAxis::Time), QmitkMxNReservedGroupException);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Clearing Time leaves the selection group alone",
+                                 group, m_Editor->GetCellSelectionGroup(CellId(0)));
+  }
+
+  void CellAxisTime_WithoutMultiWidget_Throws()
+  {
+    // Time is refused for the argument alone, before the editor looks at what
+    // it is attached to.
+    m_Widget->SetMultiWidget(nullptr);
+    Pump();
+
+    CPPUNIT_ASSERT_THROW(m_Widget->SetCellAxisGroup(CellId(0), QmitkMxNSyncAxis::Time, "g"),
+                         QmitkMxNReservedGroupException);
+    CPPUNIT_ASSERT_THROW(m_Widget->SetCellAxisGroup(CellId(0), QmitkMxNSyncAxis::Time, QmitkMxNGlobalGroupId),
+                         QmitkMxNReservedGroupException);
+    CPPUNIT_ASSERT_THROW(m_Widget->ClearCellAxis(CellId(0), QmitkMxNSyncAxis::Time), QmitkMxNReservedGroupException);
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("Other axes stay a no-op without a multi widget",
+                                    m_Widget->SetCellAxisGroup(CellId(0), QmitkMxNSyncAxis::Pan, "g"));
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("...also when cleared",
+                                    m_Widget->ClearCellAxis(CellId(0), QmitkMxNSyncAxis::Pan));
+  }
+
+  void UserCard_TimeSlotIsInert()
+  {
+    const auto group = m_Widget->CreateGroup();
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(0), CellId(1) }, group);
+    Pump();
+    std::vector<std::string> selectionBefore;
+    for (std::size_t cell = 0; cell < 3; ++cell)
+    {
+      selectionBefore.push_back(m_Editor->GetCellSelectionGroup(CellId(cell)));
+    }
+
+    const auto timeSlot = m_Widget->BuildGroupBarcodeSlots(group)[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time)];
+    CPPUNIT_ASSERT_MESSAGE("A user card strikes Time through", !timeSlot.applicable);
+
+    m_Widget->ToggleGroupAxis(group, QmitkMxNSyncAxis::Time);
+    Pump();
+    for (std::size_t cell = 0; cell < 3; ++cell)
+    {
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Toggling Time changes no window's selection",
+                                   selectionBefore[cell], m_Editor->GetCellSelectionGroup(CellId(cell)));
+    }
+  }
+
+  void EmptyUserCard_TimeTakesNoIntent()
+  {
+    // An empty group records the axes its first windows get. Time is no such
+    // axis, so toggling it must leave the group without a recorded intent and
+    // the first window joins the way it would have without the toggle.
+    const auto group = m_Widget->CreateGroup();
+    m_Widget->ToggleGroupAxis(group, QmitkMxNSyncAxis::Time);
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(0) }, group);
+    Pump();
+
+    for (const auto dimension : { QmitkMxNSyncDimension::Pan, QmitkMxNSyncDimension::Zoom,
+                                  QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Crosshair })
+    {
+      CPPUNIT_ASSERT_MESSAGE(std::string("The window takes the navigation default on ")
+                               + QmitkMxNSyncDimensionToLinkKey(dimension),
+                             IsLinked(0, dimension, group));
+    }
+  }
+
+  // ---------- The reserved group's card ----------
+
+  void GlobalCard_IsFirstAndReserved()
+  {
+    Pump();
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The reserved group's card leads", std::string("global"),
+                                 CardOrder().value(0).toStdString());
+    auto* card = CardFor("global");
+    CPPUNIT_ASSERT(nullptr != card);
+
+    QStringList texts;
+    for (const auto* label : card->findChildren<QLabel*>())
+    {
+      texts << label->text();
+    }
+    CPPUNIT_ASSERT_MESSAGE("Its name is the reserved display name", texts.contains(QStringLiteral("Global")));
+    CPPUNIT_ASSERT_MESSAGE("Its members are every window", texts.contains(QStringLiteral("3 window(s)")));
+
+    auto* badge = card->findChild<QWidget*>(QStringLiteral("mxnReservedBadge"));
+    CPPUNIT_ASSERT_MESSAGE("A badge stands where the menu would be", nullptr != badge);
+    CPPUNIT_ASSERT_MESSAGE("saying it is reserved", texts.contains(QStringLiteral("reserved")));
+    CPPUNIT_ASSERT_EQUAL(std::string("Reserved group: follows the application's value. It can't be renamed, "
+                                     "recolored or deleted."),
+                         badge->toolTip().toStdString());
+    for (const auto* button : card->findChildren<QToolButton*>())
+    {
+      CPPUNIT_ASSERT_MESSAGE("The card offers no menu", nullptr == button->menu());
+    }
+
+    const auto axisSlots = m_Widget->BuildGroupBarcodeSlots("global");
+    CPPUNIT_ASSERT_EQUAL(QmitkMxNSyncAxisCount, static_cast<int>(axisSlots.size()));
+    for (const auto axis : QmitkMxNAllSyncAxes)
+    {
+      const auto& slot = axisSlots[QmitkMxNSyncAxisToSlot(axis)];
+      if (QmitkMxNSyncAxis::Time == axis)
+      {
+        CPPUNIT_ASSERT_MESSAGE("Time is lit for every window", slot.applicable && !slot.partial);
+        CPPUNIT_ASSERT(m_Editor->GetSyncGroupColor("global") == slot.color);
+      }
+      else if (QmitkMxNSyncAxis::Slice == axis || QmitkMxNSyncAxis::Crosshair == axis)
+      {
+        CPPUNIT_ASSERT_MESSAGE("Slice and crosshair are lit for every window, which a new window links",
+                               slot.applicable && !slot.partial && slot.color.isValid());
+      }
+      else
+      {
+        CPPUNIT_ASSERT_MESSAGE("Every other axis is struck through", !slot.applicable);
+      }
+    }
+
+    // Its axes are not the user's to toggle.
+    std::vector<std::string> selectionBefore;
+    for (std::size_t cell = 0; cell < 3; ++cell)
+    {
+      selectionBefore.push_back(m_Editor->GetCellSelectionGroup(CellId(cell)));
+    }
+    for (const auto axis : QmitkMxNAllSyncAxes)
+    {
+      m_Widget->ToggleGroupAxis("global", axis);
+    }
+    for (std::size_t cell = 0; cell < 3; ++cell)
+    {
+      CPPUNIT_ASSERT_EQUAL(selectionBefore[cell], m_Editor->GetCellSelectionGroup(CellId(cell)));
+    }
+  }
+
+  void GlobalCard_ShowsWindowsLinkedOnSliceAndCrosshair()
+  {
+    for (std::size_t cell = 0; cell < 3; ++cell)
+    {
+      m_Editor->ClearSyncLink(CellId(cell), QmitkMxNSyncDimension::Slice);
+      m_Editor->ClearSyncLink(CellId(cell), QmitkMxNSyncDimension::Crosshair);
+    }
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "global");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Crosshair, "Global");
+    Pump();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("One card for the reserved group", 1,
+                                 static_cast<int>(CardOrder().count(QStringLiteral("global"))));
+
+    const auto axisSlots = m_Widget->BuildGroupBarcodeSlots("global");
+    for (const auto axis : { QmitkMxNSyncAxis::Slice, QmitkMxNSyncAxis::Crosshair })
+    {
+      const auto& slot = axisSlots[QmitkMxNSyncAxisToSlot(axis)];
+      CPPUNIT_ASSERT_MESSAGE("A window linked to it lights the axis", slot.applicable && slot.color.isValid());
+      CPPUNIT_ASSERT_MESSAGE("for one of the three windows", slot.partial);
+    }
+  }
+
+  void GlobalCard_IsNoDragSourceOrDropTarget()
+  {
+    Pump();
+    const auto id = m_Widget->CreateGroup();
+    Pump();
+    auto* reserved = CardFor("global");
+    auto* user = CardFor(id);
+    CPPUNIT_ASSERT(nullptr != reserved && nullptr != user);
+    CPPUNIT_ASSERT_MESSAGE("A user card takes window drops", user->acceptDrops());
+    CPPUNIT_ASSERT_MESSAGE("The reserved card takes none", !reserved->acceptDrops());
+    // The user cards are a QFrame subclass that starts a group drag; the
+    // reserved card is a plain frame, which starts none.
+    CPPUNIT_ASSERT_MESSAGE("The reserved card is no drag source", typeid(*reserved) == typeid(QFrame));
+    CPPUNIT_ASSERT_MESSAGE("unlike a user card", typeid(*user) != typeid(QFrame));
+  }
+
+  void GlobalCard_FollowsAStyleSwitch()
+  {
+    // The reserved group takes the style's icon color, so a switch between
+    // the Dark and the Light style recolours its card and its matrix chips.
+    this->RaiseAdvancedFace();
+    const QColor icon(QStringLiteral("#123456"));
+    const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(icon.name()));
+    Pump();
+
+    bool barRecoloured = false;
+    for (const auto* frame : CardFor("global")->findChildren<QFrame*>())
+    {
+      barRecoloured = barRecoloured || frame->styleSheet().contains(icon.name());
+    }
+    CPPUNIT_ASSERT_MESSAGE("The card's bar takes the new icon color", barRecoloured);
+
+    // The chip's fill, right of its label.
+    const QImage chip = PaintChip(0, QmitkMxNSyncAxis::Time);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The Time chips take it too", icon.name().toStdString(),
+                                 QColor(chip.pixel(chip.width() - 6, chip.height() - 6)).name().toStdString());
+  }
+
+  void GlobalCard_RefusesAssign()
+  {
+    const auto other = m_Widget->CreateGroup();
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(0) }, other);
+    Pump();
+
+    const auto snapshot = [this]()
+    {
+      std::vector<std::string> state;
+      for (std::size_t cell = 0; cell < 3; ++cell)
+      {
+        state.push_back(m_Editor->GetCellSelectionGroup(CellId(cell)));
+        for (const auto dimension : QmitkMxNAllSyncDimensions)
+        {
+          const auto link = m_Editor->GetSyncLink(CellId(cell), dimension);
+          state.push_back(link.has_value() ? link->group : std::string("-"));
+        }
+      }
+      return state;
+    };
+    const auto before = snapshot();
+    // The engine reserves the id in every spelling, so a Replace join under any
+    // of them must be refused before it clears a window's other links.
+    for (const std::string spelling : { "global", "Global", "GLOBAL", " global " })
+    {
+      for (const auto mode : { QmitkMxNGroupJoinMode::Replace, QmitkMxNGroupJoinMode::MergeOverwriteCollisions,
+                               QmitkMxNGroupJoinMode::FillEmpty })
+      {
+        m_Widget->AssignCellsToGroup(QStringList{ CellId(0), CellId(1) }, spelling, mode);
+        Pump();
+        CPPUNIT_ASSERT_MESSAGE("Assigning to the reserved group, spelled '" + spelling + "', changes no link (mode "
+                                 + std::to_string(static_cast<int>(mode)) + ")",
+                               before == snapshot());
+      }
+    }
+  }
+
+  void GlobalCard_RefusesSelectionToggle()
+  {
+    // Every window counts as a member of the reserved group, so toggling
+    // selection on it would move or reset every window's selection group.
+    const auto other = m_Widget->CreateGroup();
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(0), CellId(1) }, other);
+    m_Widget->ApplySelectionToGroup(other, true);
+    Pump();
+    std::vector<std::string> before;
+    for (std::size_t cell = 0; cell < 3; ++cell)
+    {
+      before.push_back(m_Editor->GetCellSelectionGroup(CellId(cell)));
+    }
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A window must sit in a user group's selection for the test to mean anything",
+                                 other, before[0]);
+
+    for (const std::string spelling : { "global", "Global" })
+    {
+      for (const bool enabled : { false, true })
+      {
+        m_Widget->ApplySelectionToGroup(spelling, enabled);
+        Pump();
+        for (std::size_t cell = 0; cell < 3; ++cell)
+        {
+          CPPUNIT_ASSERT_EQUAL_MESSAGE("Toggling selection on the reserved group, spelled '" + spelling + "', to "
+                                         + (enabled ? "on" : "off") + ", keeps every window's selection group",
+                                       before[cell], m_Editor->GetCellSelectionGroup(CellId(cell)));
+        }
+      }
+    }
+  }
+
+  void GlobalGroup_ActionsChangeNothing()
+  {
+    // Every window counts as a member of the reserved group, which the user
+    // cannot edit: a group action on it must neither touch a window nor tell
+    // the surfaces that something changed.
+    const auto other = m_Widget->CreateGroup();
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(0) }, other);
+    Pump();
+    const auto snapshot = [this]()
+    {
+      std::vector<std::string> state;
+      for (std::size_t cell = 0; cell < 3; ++cell)
+      {
+        state.push_back(m_Editor->GetCellSelectionGroup(CellId(cell)));
+        for (const auto dimension : QmitkMxNAllSyncDimensions)
+        {
+          const auto link = m_Editor->GetSyncLink(CellId(cell), dimension);
+          state.push_back(link.has_value() ? link->group : std::string("-"));
+        }
+      }
+      return state;
+    };
+    const auto before = snapshot();
+
+    std::vector<std::pair<std::string, std::function<void()>>> actions;
+    for (const auto dimension : QmitkMxNAllSyncDimensions)
+    {
+      for (const bool enabled : { true, false })
+      {
+        actions.emplace_back(std::string("ApplyDimensionToGroup ") + QmitkMxNSyncDimensionToLinkKey(dimension)
+                               + (enabled ? " on" : " off"),
+                             [this, dimension, enabled]()
+                             { m_Widget->ApplyDimensionToGroup(QmitkMxNGlobalGroupId, dimension, enabled); });
+      }
+    }
+    actions.emplace_back("LinkNavigationBundle", [this]() { m_Widget->LinkNavigationBundle(QmitkMxNGlobalGroupId); });
+    actions.emplace_back("RemoveCellsFromGroup",
+                         [this]()
+                         { m_Widget->RemoveCellsFromGroup(QStringList{ CellId(0), CellId(1) }, QmitkMxNGlobalGroupId); });
+    for (const auto& [name, action] : actions)
+    {
+      const SyncNotificationCounter notifications(m_Editor.get());
+      action();
+      Pump();
+      CPPUNIT_ASSERT_EQUAL_MESSAGE(name + " on the reserved group reports no change", 0, notifications.Count());
+      CPPUNIT_ASSERT_MESSAGE(name + " on the reserved group changes no link", before == snapshot());
+    }
+  }
+
+  void GlobalGroup_ReinitLeavesGeometry()
+  {
+    auto image = mitk::DataNode::New();
+    image->SetName("image");
+    image->SetData(mitk::ImageGenerator::GenerateGradientImage<short>(16, 16, 8, 1.0f, 1.0f, 1.0f));
+    image->SetIntProperty("layer", 0);
+    m_DataStorage->Add(image);
+    for (const auto& [windowId, cell] : m_Editor->GetRenderWindowWidgets())
+    {
+      mitk::RenderingManager::GetInstance()->InitializeView(cell->GetRenderWindow()->GetVtkRenderWindow(),
+                                                            image->GetData()->GetTimeGeometry());
+    }
+    const auto* navigation = m_Editor->GetRenderWindowWidget(CellId(0))->GetSliceNavigationController();
+    const auto* before = navigation->GetInputWorldTimeGeometry();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the window has a geometry", nullptr != before);
+
+    m_Widget->ReinitGroupGeometry(QmitkMxNGlobalGroupId);
+
+    CPPUNIT_ASSERT_MESSAGE("Re-initializing the reserved group leaves the first window's geometry alone",
+                           before == navigation->GetInputWorldTimeGeometry());
+  }
+
+  static void MoveTo(QWidget& target, const QPoint& position)
+  {
+    const QPointF local(position);
+    QMouseEvent move(QEvent::MouseMove, local, local, local, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    static_cast<QObject&>(target).event(&move);
+  }
+
+  static void ClickAt(QWidget& target, const QPoint& position)
+  {
+    const QPointF local(position);
+    QMouseEvent press(QEvent::MouseButtonPress, local, local, local, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, local, local, local, Qt::LeftButton, Qt::NoButton,
+                        Qt::NoModifier);
+    static_cast<QObject&>(target).event(&press);
+    static_cast<QObject&>(target).event(&release);
+  }
+
+  /** Move across 'strip''s middle until it reports hovering 'slot'; returns
+   *  where it did, or a null point when it never does. */
+  static QPoint HoverSlot(QmitkMxNSyncBarcodeWidget& strip, int slot, const QList<int>& hovered)
+  {
+    for (int x = 0; x < strip.width(); ++x)
+    {
+      const QPoint position(x, strip.height() / 2);
+      MoveTo(strip, position);
+      if (!hovered.isEmpty() && slot == hovered.back())
+      {
+        return position;
+      }
+    }
+    return QPoint();
+  }
+
+  void GlobalCard_TimeAxisHoversWithoutOfferingAClick()
+  {
+    const auto user = m_Widget->CreateGroup();
+    Pump();
+    auto* reservedStrip = CardFor("global")->findChild<QmitkMxNSyncBarcodeWidget*>();
+    auto* userStrip = CardFor(user)->findChild<QmitkMxNSyncBarcodeWidget*>();
+    CPPUNIT_ASSERT(nullptr != reservedStrip && nullptr != userStrip);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The reserved card's strip must show its axes for the test to mean anything",
+                                 QmitkMxNSyncAxisCount, static_cast<int>(reservedStrip->Slots().size()));
+    CPPUNIT_ASSERT_MESSAGE("and Time must apply, or no slot would offer a click anyway",
+                           reservedStrip->Slots()[QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time)].applicable);
+    reservedStrip->resize(240, 24);
+    userStrip->resize(240, 24);
+
+    QList<int> hovered;
+    int clicks = 0;
+    QObject::connect(reservedStrip, &QmitkMxNSyncBarcodeWidget::AxisHovered,
+                     [&hovered](int index) { hovered.append(index); });
+    QObject::connect(reservedStrip, &QmitkMxNSyncBarcodeWidget::AxisClicked, [&clicks](int) { ++clicks; });
+    QObject::connect(reservedStrip, &QmitkMxNSyncBarcodeWidget::Clicked, [&clicks]() { ++clicks; });
+
+    const QPoint onTime = HoverSlot(*reservedStrip, QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time), hovered);
+    CPPUNIT_ASSERT_MESSAGE("Pointing at Time is reported, so the windows that follow it light up", !onTime.isNull());
+    CPPUNIT_ASSERT_MESSAGE("but the slot offers no click",
+                           Qt::PointingHandCursor != reservedStrip->cursor().shape());
+    ClickAt(*reservedStrip, onTime);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("and a click on it reports nothing", 0, clicks);
+
+    QList<int> userHovered;
+    QObject::connect(userStrip, &QmitkMxNSyncBarcodeWidget::AxisHovered,
+                     [&userHovered](int index) { userHovered.append(index); });
+    CPPUNIT_ASSERT(!HoverSlot(*userStrip, QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Slice), userHovered).isNull());
+    CPPUNIT_ASSERT_MESSAGE("A user card's axis still invites a click",
+                           Qt::PointingHandCursor == userStrip->cursor().shape());
+  }
+
+  void PlateMenu_OmitsGlobal()
+  {
+    // Window 0 is as new: on Global for slice and crosshair. Window 1 is in a named group.
+    const auto group = m_Widget->CreateGroup();
+    m_Widget->AssignCellsToGroup(QStringList{ CellId(1) }, group);
+    Pump();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: window 0 rests on Global",
+                           IsLinked(0, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+
+    for (const std::size_t cell : { std::size_t{ 0 }, std::size_t{ 1 } })
+    {
+      auto* overlay = m_Editor->GetRenderWindowWidget(CellId(cell))->findChild<QmitkMxNCellOverlay*>();
+      CPPUNIT_ASSERT(nullptr != overlay);
+      QMenu menu;
+      overlay->PopulatePlateMenu(&menu);
+      int submenus = 0;
+      for (const auto* action : menu.actions())
+      {
+        if (nullptr == action->menu())
+        {
+          continue;
+        }
+        ++submenus;
+        for (const auto* entry : action->menu()->actions())
+        {
+          // The entries show display names, or the raw id where a group has none.
+          CPPUNIT_ASSERT_MESSAGE("Window " + std::to_string(cell) + ": " + action->text().toStdString()
+                                   + " does not offer the reserved group",
+                                 0 != entry->text().compare(QString::fromLatin1(QmitkMxNGlobalGroupId),
+                                                            Qt::CaseInsensitive));
+        }
+      }
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Add to group and Remove from group", 2, submenus);
+    }
+  }
+
+  void Matrix_PickerOffersGlobalOnSliceAndCrosshairOnly()
+  {
+    this->RaiseAdvancedFace();
+    auto* picker = m_Widget->findChild<QComboBox*>(QStringLiteral("mxnMatrixGroupPicker"));
+    CPPUNIT_ASSERT(nullptr != picker);
+    const auto globalId = QString::fromUtf8(QmitkMxNGlobalGroupId);
+    const int sliceAxis = AxisIndexOf(QmitkMxNSyncDimension::Slice);
+    const int crosshairAxis = AxisIndexOf(QmitkMxNSyncDimension::Crosshair);
+    const int zoomAxis = AxisIndexOf(QmitkMxNSyncDimension::Zoom);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: a new window rests on the global group on slice",
+                           this->IsLinked(0, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+
+    this->SelectMatrixCells({ { 0, sliceAxis } });
+    const int globalIndex = picker->findData(globalId);
+    CPPUNIT_ASSERT_MESSAGE("The picker offers the global group on slice", globalIndex >= 0);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("and rests on it for a window that is on it", globalIndex, picker->currentIndex());
+    const int defaultIndex = picker->findData(QString::fromStdString(m_Editor->GetDefaultSyncGroupName()));
+    CPPUNIT_ASSERT_MESSAGE("The user's groups follow it", defaultIndex > globalIndex);
+
+    this->SelectMatrixCells({ { 0, crosshairAxis } });
+    CPPUNIT_ASSERT_MESSAGE("The picker offers the global group on crosshair", picker->findData(globalId) >= 0);
+
+    this->SelectMatrixCells({ { 0, zoomAxis } });
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Zoom cannot take the global group", -1, picker->findData(globalId));
+
+    this->SelectMatrixCells({ { 0, sliceAxis }, { 0, zoomAxis } });
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Nor can a selection holding an axis that cannot take it", -1,
+                                 picker->findData(globalId));
+
+    m_Widget->ClearCellAxis(CellId(0), QmitkMxNSyncAxis::Slice);
+    Pump();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the window's slice is unlinked",
+                           !m_Editor->GetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice).has_value());
+    this->SelectMatrixCells({ { 0, sliceAxis } });
+    const int offeredIndex = picker->findData(globalId);
+    CPPUNIT_ASSERT_MESSAGE("An unlinked slice is offered the global group as well", offeredIndex >= 0);
+
+    emit picker->activated(offeredIndex);
+    Pump();
+
+    CPPUNIT_ASSERT_MESSAGE("Choosing it puts the slice back on the global group",
+                           this->IsLinked(0, QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId));
+  }
+
+  void Matrix_ContextMenuOffersGlobal()
+  {
+    this->RaiseAdvancedFace();
+    auto* matrix = this->Matrix();
+    const int crosshairAxis = AxisIndexOf(QmitkMxNSyncDimension::Crosshair);
+    m_Widget->ClearCellAxis(CellId(1), QmitkMxNSyncAxis::Crosshair);
+    Pump();
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the window's crosshair is unlinked",
+                           !m_Editor->GetSyncLink(CellId(1), QmitkMxNSyncDimension::Crosshair).has_value());
+
+    this->SelectMatrixCells({ { 1, crosshairAxis } });
+    const auto selectsOnlyTheCrosshairCell = [matrix, crosshairAxis]()
+    {
+      const auto selected = matrix->selectionModel()->selectedIndexes();
+      return 1 == selected.size() && 1 == selected.front().row() && crosshairAxis == selected.front().column();
+    };
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the window's crosshair cell is the selection", selectsOnlyTheCrosshairCell());
+
+    // The menu runs its own loop; the poll answers it. It always closes the
+    // menu, so a missing entry fails below instead of blocking the test.
+    const auto globalName = QString::fromStdString(m_Editor->GetSyncGroupDisplayName(QmitkMxNGlobalGroupId));
+    bool opened = false;
+    bool selectionKept = false;
+    bool offered = false;
+    QStringList entries;
+    QTimer poll;
+    poll.setInterval(5);
+    QObject::connect(&poll, &QTimer::timeout, [&]()
+    {
+      auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+      if (opened || nullptr == menu)
+      {
+        return;
+      }
+      opened = true;
+      selectionKept = selectsOnlyTheCrosshairCell();
+      QAction* global = nullptr;
+      for (auto* action : menu->actions())
+      {
+        if (action->isSeparator())
+        {
+          continue;
+        }
+        entries << action->text();
+        if (nullptr == global && globalName == action->text())
+        {
+          global = action;
+        }
+      }
+      offered = nullptr != global;
+      if (offered)
+      {
+        global->trigger();
+      }
+      menu->close();
+    });
+    poll.start();
+    // An invalid index leaves the selection as it is (see the matrix's
+    // customContextMenuRequested handler), so the menu edits exactly that cell.
+    emit matrix->customContextMenuRequested(QPoint(-1, -1));
+    poll.stop();
+
+    CPPUNIT_ASSERT_MESSAGE("Fixture: a right click on the matrix opens its group menu", opened);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the menu opened on the selected crosshair cell", selectionKept);
+    CPPUNIT_ASSERT_MESSAGE("The menu offers '" + globalName.toStdString() + "' on crosshair; it offers: "
+                             + entries.join(QStringLiteral(", ")).toStdString(),
+                           offered);
+    CPPUNIT_ASSERT_MESSAGE("Choosing it puts the crosshair back on the global group",
+                           this->IsLinked(1, QmitkMxNSyncDimension::Crosshair, QmitkMxNGlobalGroupId));
+  }
+
+  void Matrix_NineColumnsInFamilyOrder()
+  {
+    this->RaiseAdvancedFace();
+    auto* matrix = Matrix();
+    CPPUNIT_ASSERT_EQUAL(QmitkMxNSyncAxisCount, matrix->columnCount());
+    const QStringList expected{ "Orientation", "Pan", "Zoom", "Slice", "Time", "Crosshair",
+                                "Data selection", "Windowing", "LUT" };
+    QStringList headers;
+    for (int column = 0; column < matrix->columnCount(); ++column)
+    {
+      headers << matrix->horizontalHeaderItem(column)->toolTip();
+    }
+    CPPUNIT_ASSERT_EQUAL(expected.join(QLatin1Char(',')).toStdString(), headers.join(QLatin1Char(',')).toStdString());
+  }
+
+  void Matrix_TimeChipIsGlobalAndNotSelectable()
+  {
+    this->RaiseAdvancedFace();
+    const int timeColumn = QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Time);
+    for (std::size_t cell = 0; cell < 3; ++cell)
+    {
+      const auto chip = m_Widget->AdvancedMatrixCell(CellId(cell), QmitkMxNSyncAxis::Time);
+      CPPUNIT_ASSERT_EQUAL(std::string("global"), chip.group);
+      CPPUNIT_ASSERT_EQUAL(std::string("Locked: every window follows the application's time"),
+                           chip.toolTip.toStdString());
+      const auto* item = Matrix()->item(static_cast<int>(cell), timeColumn);
+      CPPUNIT_ASSERT_EQUAL(std::string("Global"), item->text().toStdString());
+      CPPUNIT_ASSERT_MESSAGE("A Time chip cannot be selected", !(item->flags() & Qt::ItemIsSelectable));
+    }
+
+    SelectMatrixCells({ { 0, timeColumn }, { 1, timeColumn } });
+    CPPUNIT_ASSERT_MESSAGE("so the action bar never edits Time",
+                           Matrix()->selectionModel()->selectedIndexes().isEmpty());
+  }
+
+  // ---------- Refused edits ----------
+
+  /** The menu of 'group''s card, populated as it is when it opens. */
+  QMenu* CardMenu(const std::string& group) const
+  {
+    auto* card = CardFor(group);
+    CPPUNIT_ASSERT(nullptr != card);
+    for (auto* button : card->findChildren<QToolButton*>())
+    {
+      if (nullptr != button->menu())
+      {
+        emit button->menu()->aboutToShow();
+        return button->menu();
+      }
+    }
+    CPPUNIT_FAIL("The card has a menu");
+    return nullptr;
+  }
+
+  static QAction* ActionNamed(QMenu* menu, const QString& text)
+  {
+    for (auto* action : menu->actions())
+    {
+      if (action->text() == text)
+      {
+        return action;
+      }
+    }
+    CPPUNIT_FAIL("The menu offers " + text.toStdString());
+    return nullptr;
+  }
+
+  void RenameToGlobal_ShowsTheReasonInTheNotice()
+  {
+    const auto group = m_Widget->CreateGroup();
+    Pump();
+    CPPUNIT_ASSERT_MESSAGE("precondition: no notice", !this->ConflictNoticeShown());
+
+    // The dialog runs its own loop; the poll answers it.
+    QTimer poll;
+    poll.setInterval(5);
+    QObject::connect(&poll, &QTimer::timeout, []()
+    {
+      if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget()))
+      {
+        dialog->setTextValue(QStringLiteral(" global "));
+        dialog->accept();
+      }
+    });
+    poll.start();
+    ActionNamed(CardMenu(group), QStringLiteral("Rename..."))->trigger();
+    poll.stop();
+
+    CPPUNIT_ASSERT_MESSAGE("The reason is shown, not only logged", this->ConflictNoticeShown());
+    CPPUNIT_ASSERT_MESSAGE("It names the reserved name: " + this->ConflictNotice()->GetMessage().toStdString(),
+                           this->ConflictNotice()->GetMessage().contains(QStringLiteral("reserved")));
+    CPPUNIT_ASSERT_EQUAL(group, m_Editor->GetSyncGroupDisplayName(group));
+  }
+
+  void ReservedColor_ShowsTheReasonInTheNotice()
+  {
+    const auto group = m_Widget->CreateGroup();
+    Pump();
+    const auto before = m_Editor->GetSyncGroupColor(group);
+
+    QTimer poll;
+    poll.setInterval(5);
+    QObject::connect(&poll, &QTimer::timeout, []()
+    {
+      if (auto* dialog = qobject_cast<QColorDialog*>(QApplication::activeModalWidget()))
+      {
+        dialog->setCurrentColor(QColor(QStringLiteral("#c7c7c7")));
+        dialog->accept();
+      }
+    });
+    poll.start();
+    ActionNamed(CardMenu(group), QStringLiteral("Change color..."))->trigger();
+    poll.stop();
+
+    CPPUNIT_ASSERT_MESSAGE("The reason is shown, not only logged", this->ConflictNoticeShown());
+    CPPUNIT_ASSERT_MESSAGE("It names the reserved colour: " + this->ConflictNotice()->GetMessage().toStdString(),
+                           this->ConflictNotice()->GetMessage().contains(QStringLiteral("reserved")));
+    CPPUNIT_ASSERT(before == m_Editor->GetSyncGroupColor(group));
   }
 };
 

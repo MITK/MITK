@@ -63,8 +63,9 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class Group:
     """Synchronization group: a named entry holding shared state for cells
-    that link to it. v2.0 carries one property (``select_all``); v3.0 will
-    add further per-group properties additively as defaulted fields.
+    that link to it. v2.0, which the DSL writes, carries one property
+    (``select_all``); v3.0 adds the optional ``color`` and ``name``, which
+    the DSL does not model.
     """
 
     name: str
@@ -84,10 +85,10 @@ class Link:
     """Per-cell link to a synchronisation group on a single dimension.
 
     v2 has no modifiers; the bare-string form (``selection="main"``) is
-    sufficient and is the canonical wire shape. v3 will additively
-    introduce modifier fields (offset, polarity, ...) as defaulted
-    optional members; callers compose ``Link(...)`` only when a modifier
-    needs to be non-default.
+    sufficient and is the canonical wire shape. v3.0 knows one modifier,
+    ``offset`` (on slice, zoom and pan), which the DSL does not write; a
+    modifier would become a defaulted optional member here, so callers
+    compose ``Link(...)`` only when a modifier needs to be non-default.
     """
 
     group: str
@@ -110,8 +111,8 @@ def _normalise_link_value(value: LinkLike) -> str:
     function validates the resulting group name against the schema pattern
     so a bad token is caught at the cell-construction boundary.
 
-    When v3 dimensions with modifiers land, this helper becomes
-    dimension-aware: dimensions that carry modifiers will keep the
+    Should the DSL write v3.0 dimensions with modifiers, this helper
+    becomes dimension-aware: dimensions that carry modifiers keep the
     ``Link`` shape on storage; dimensions without modifiers stay as
     strings.
     """

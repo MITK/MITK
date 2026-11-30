@@ -123,6 +123,12 @@ It is just the plain pixel value of the label instance, which is unique across a
 
 \imageMacro{QmitkSegmentation_LabelInstances.png,"Label instances",16.00}
 
+Tools like TotalSegmentator or VoxTell put all findings of a kind, for example lung nodules, into a single label.
+To get one label instance per finding, choose <em>Split into instances</em> from the context menu of the label.
+The label keeps its largest separate part and every further part becomes a new instance, ordered by size.
+Voxels belong to the same part if they touch at a face, an edge or a corner.
+In a segmentation with several time steps, only the current time step is split.
+
 \section org_mitk_views_segmentationlock_color_visibility Unlocking, changing color of, and hiding label instances
 
 Label instances are locked by default: label instances from the same group cannot accidentally override pixels from other label instances.
@@ -460,11 +466,19 @@ After restarting the application and load your project you can click on "Reinit 
 
 The 3D tools operate on the whole image and require usually a small amount of interaction like placing seed-points or specifying certain parameters. All 3D tools provide
 an immediate segmentation feedback, which is displayed as a transparent green overlay. For accepting a preview you have to press the <i>Confirm</i> button of the selected tool.
+Tools whose authors ask to be cited in a publication show a blue card above their controls, with links to the papers or to the citation guidelines of the tool. Closing the card hides it until you restart the application. The Citation sections of these tools below tell what to cite.
+Additionally, please cite MITK itself using its software DOI https://doi.org/10.5281/zenodo.1303375.
 The following 3D tools are available:
 
 \subsection org_mitk_views_segmentation3dnninteractive nnInteractive
 
 \imageMacro{QmitkSegmentation_IMGIconnnInteractive.png,"nnInteractive tool",2.00}
+
+\subsubsection org_mitk_views_segmentation3dnninteractive_citation Citation
+
+If you use nnInteractive in a publication, please cite: Isensee, F., Rokuss, M., Krämer, L., et al.: nnInteractive: Redefining 3D Promptable Segmentation. arXiv:2503.08373 (2025), https://doi.org/10.48550/arXiv.2503.08373
+
+\subsubsection org_mitk_views_segmentation3dnninteractive_overview Overview
 
 <table>
 <tr><th>Category</th><th>Action</th><th>Shortcut</th></tr>
@@ -576,6 +590,12 @@ To discard all current interactions and start over, use <b>Reset</b> (or press <
 Within a single session, you can switch the active label at any time to segment multiple structures without reinitializing nnInteractive.
 Two automation options on the preferences page streamline this workflow: <i>Auto-create next label</i> prepares a new empty label as soon as you confirm one, so you can keep segmenting, and <i>Auto-confirm after single interaction</i> confirms automatically after your first interaction, which is convenient when a single interaction per label is enough.
 
+With <i>Auto-create next label</i>, confirming adds a new, empty label to the same group and selects it, so that your next interactions segment the next structure.
+It gets the default label name, which you can change at any time.
+If you uncheck <i>Ignore label naming preferences</i> on the preferences page, the label naming preferences of the Segmentation view apply instead, so that you may be asked for a name.
+If the label is still empty when you close nnInteractive or switch to another tool, it is removed again and the label you confirmed last becomes active.
+The label is kept if you select a different label or click <b>Reset</b> in the meantime, or once it has content.
+
 The tool's <b>Undo</b> and the application-wide undo work at different levels, and both stay available while the tool is active.
 The tool's <b>Undo</b> (<tt>U</tt>) reverts only your most recent interaction within the current, unconfirmed result; there is no further interaction history to step back through.
 Confirming a segmentation is recorded as a single step on the application-wide undo stack, just like the other editing tools, so a confirmed label is reverted with the application-wide <b>Undo</b> in the toolbar (<tt>CTRL+Z</tt>) rather than with the tool's <b>Undo</b>.
@@ -583,6 +603,12 @@ While you have an unconfirmed result in progress, the application-wide <b>Undo</
 In short, press <tt>U</tt> to take back your last interaction and <tt>CTRL+Z</tt> to take back a confirmed label.
 
 \subsection org_mitk_views_segmentationVoxTell VoxTell Tool
+
+\subsubsection org_mitk_views_segmentationVoxTellCitation Citation
+
+If you use VoxTell in a publication, please cite: Rokuss, M., Langenberg, M., et al.: VoxTell: Free-Text Promptable Universal 3D Medical Image Segmentation. In: Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), 2026. Preprint: https://doi.org/10.48550/arXiv.2511.11450
+
+\subsubsection org_mitk_views_segmentationVoxTellOverview Overview
 
 VoxTell segments anatomical structures in a 3D image from free-text descriptions, called prompts. Instead of placing points or choosing from a fixed list of structures, you type what you are looking for, for example <i>liver</i> or <i>left kidney</i>, and VoxTell outlines it. The tool works with CT and MR images of any format that MITK can load. For more information on the model, refer to https://github.com/MIC-DKFZ/VoxTell
 
@@ -619,6 +645,12 @@ The text model is downloaded during the installation if you ask for it there, or
 Click "Settings" in the tool (or open Preferences (Ctrl+P) > Segmentation > VoxTell) to choose the compute device (automatic, a specific GPU, or the CPU), to use a model folder on your computer instead of the download, to check for a newer version of VoxTell, or to uninstall the managed environment. The device and the model are part of what is loaded, so changing one of them unloads the model; initialize it again to apply the change. The downloaded model stays in the cache of Hugging Face when you uninstall VoxTell.
 
 \subsection org_mitk_views_segmentationTotalSegmentator TotalSegmentator Tool
+
+\subsubsection org_mitk_views_segmentationTotalSegmentatorCitation Citation
+
+If you use TotalSegmentator in a publication, please follow its general citation guidelines at https://github.com/wasserth/TotalSegmentator#reference and cite the task-specific publications listed at https://github.com/wasserth/TotalSegmentator#subtasks.
+
+\subsubsection org_mitk_views_segmentationTotalSegmentatorOverview Overview
 
 \imageMacroEx{QmitkSegmentation_TotalsegmentatorTool.png,"The TotalSegmentator tool with some of the structures of the task total checked",9.00,356}
 

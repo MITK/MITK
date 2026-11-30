@@ -1,3 +1,5 @@
+include_directories(../autoload/DICOMSegIO)
+
 MITK_CREATE_MODULE_TESTS(PACKAGE_DEPENDS DCMQI DCMTK|dcmseg+dcmsr)
 
 # The DICOM SEG regression tests pull their input straight out of dcmqi's
@@ -25,6 +27,20 @@ else()
   message(STATUS "MITK DICOM SEG: skipping mitkDICOMSegmentationIORegressionTest_Liver "
     "and mitkDICOMSegmentationIONonZOrderedTest_Liver "
     "(dcmqi fixture not found: ${_dicomSegFixture}).")
+endif()
+
+# A binary DICOM SEG that MITK did not write, checked against its own content:
+# five segments with SegmentsOverlap UNDEFINED, so one group per segment.
+set(_dicomSegPartialOverlapsFixture
+  "${MITK_EXTERNAL_PROJECT_PREFIX}/src/DCMQI/data/segmentations/partial_overlaps.dcm")
+
+if(EXISTS "${_dicomSegPartialOverlapsFixture}")
+  mitkAddCustomModuleTest(mitkDICOMSegmentationIOFileContentTest_PartialOverlaps
+    mitkDICOMSegmentationIOFileContentTest
+    ${_dicomSegPartialOverlapsFixture})
+else()
+  message(STATUS "MITK DICOM SEG: skipping mitkDICOMSegmentationIOFileContentTest_PartialOverlaps "
+    "(dcmqi fixture not found: ${_dicomSegPartialOverlapsFixture}).")
 endif()
 
 # Labelmap (Sup 243) regression test. The labelmap-format DICOM SEG is built

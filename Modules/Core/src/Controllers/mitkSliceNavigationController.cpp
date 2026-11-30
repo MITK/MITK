@@ -238,8 +238,6 @@ namespace mitk
     m_Stepper->SetPos(selectedSlice);
 
     this->SendCreatedWorldGeometryUpdate();
-    // send crosshair event
-    SetCrosshairEvent.Send(point);
   }
 
   void SliceNavigationController::ReorientSlices(const Point3D& point, const Vector3D& normal)

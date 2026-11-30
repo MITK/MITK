@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include "QmitkRestApiBridgeBindings.h"
 
+#include <mitkGlobalPositionBinding.h>
 #include <mitkRenderWindowBridge.h>
 #include <mitkRenderingManager.h>
 #include <mitkTimeNavigationController.h>
@@ -116,9 +117,6 @@ namespace
   /**
    * \brief Find the StdMultiWidgetEditor and return it as an IRenderWindowPart.
    *
-   * The StdMultiWidgetEditor is the authoritative source of the global crosshair
-   * position. Other IRenderWindowPart implementations do not share this semantics.
-   *
    * \return Pointer to IRenderWindowPart, or nullptr if not open.
    */
   mitk::IRenderWindowPart* GetStdMultiWidgetRenderWindowPart()
@@ -156,14 +154,14 @@ namespace
    * to 503 EDITOR_NOT_ACTIVE.
    *
    * Every MxN endpoint resolves the editor here, so this is also where they
-   * are all refused while a layout is being applied: the rebuild pumps the
-   * event loop, which delivers queued REST calls against a half-built cell
-   * tree.
+   * are all refused while the editor is busy ('IsBusy'): its layout
+   * operations pump the event loop, which delivers queued REST calls while
+   * the cells are built or laid out.
    *
    * \throws mitk::RenderWindowBridgeNoEditorException if the MxN editor is
    *         not open or has no live multi-widget.
-   * \throws mitk::RenderWindowBridgeEditorBusyException while the editor is
-   *         applying a layout.
+   * \throws mitk::RenderWindowBridgeEditorBusyException while 'IsBusy'
+   *         holds.
    */
   MxNEditor ResolveMxNEditor()
   {
@@ -180,9 +178,9 @@ namespace
       throw mitk::RenderWindowBridgeNoEditorException(
         "MxN editor has no live multi-widget");
 
-    if (multiWidget->IsApplyingLayout())
+    if (multiWidget->IsBusy())
       throw mitk::RenderWindowBridgeEditorBusyException(
-        "MxN editor is applying a layout; retry once it has finished");
+        "MxN editor is busy rebuilding or laying out its windows; retry once it has finished");
 
     return { rwp, multiWidget };
   }
@@ -278,34 +276,6 @@ namespace
       throw mitk::RenderWindowBridgeRendererUnavailableException(windowName);
 
     return renderer;
-  }
-
-  /**
-   * \brief Read the scene AABB from the TimeNavigationController's input world
-   *        time geometry. Returns nullopt if no input geometry is available.
-   */
-  std::optional<mitk::WorldBounds> ReadSceneBoundsFromTnc()
-  {
-    auto* const tnc = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
-    if (tnc == nullptr) return std::nullopt;
-    const auto tg = tnc->GetInputWorldTimeGeometry();
-    if (tg == nullptr) return std::nullopt;
-    const auto baseGeom = tg->GetGeometryForTimeStep(tnc->GetSelectedTimeStep());
-    if (baseGeom.IsNull()) return std::nullopt;
-
-    mitk::WorldBounds bounds;
-    bounds.minPosition.Fill(std::numeric_limits<double>::max());
-    bounds.maxPosition.Fill(std::numeric_limits<double>::lowest());
-    for (int cornerId = 0; cornerId < 8; ++cornerId)
-    {
-      const auto corner = baseGeom->GetCornerPoint(cornerId);
-      for (int i = 0; i < 3; ++i)
-      {
-        bounds.minPosition[i] = std::min(bounds.minPosition[i], corner[i]);
-        bounds.maxPosition[i] = std::max(bounds.maxPosition[i], corner[i]);
-      }
-    }
-    return bounds;
   }
 
   /**
@@ -430,29 +400,7 @@ namespace mitk
         return EncodePixmap(w->grab(), size, format);
       });
 
-    rwb->SetPositionGetter(
-      []() -> mitk::SelectedPositionInfo
-      {
-        auto* const rwp = GetStdMultiWidgetRenderWindowPart();
-        if (rwp == nullptr)
-          throw mitk::RenderWindowBridgeNoEditorException(
-            "StdMultiWidgetEditor is not open -- cannot read crosshair position");
-
-        mitk::SelectedPositionInfo info;
-        info.position = rwp->GetSelectedPosition();
-        info.bounds = ReadSceneBoundsFromTnc();
-        return info;
-      });
-
-    rwb->SetPositionSetter(
-      [](const mitk::Point3D& pos)
-      {
-        auto* const rwp = GetStdMultiWidgetRenderWindowPart();
-        if (rwp == nullptr)
-          throw mitk::RenderWindowBridgeNoEditorException(
-            "StdMultiWidgetEditor is not open -- cannot set crosshair position");
-        rwp->SetSelectedPosition(pos);
-      });
+    mitk::ConnectGlobalPosition(*rwb);
 
     rwb->SetStdMultiEditorScreenshotProvider(
       [](std::optional<std::pair<int, int>> size, mitk::ScreenshotFormat format) -> std::vector<unsigned char>
@@ -593,7 +541,7 @@ namespace mitk
         if (const auto* const plane = snc->GetCurrentPlaneGeometry())
           state.position = plane->GetCenter();
 
-        if (const auto b = ReadSceneBoundsFromTnc())
+        if (const auto b = mitk::ReadSceneWorldBounds())
         {
           state.bounds.minPosition = b->minPosition;
           state.bounds.maxPosition = b->maxPosition;
@@ -709,15 +657,18 @@ namespace mitk
     rwb->SetMxNCameraSetter(
       [](const std::string& id, const mitk::CameraPatch& patch)
       {
-        ApplyCameraPatchToRenderer(ResolveMxNRenderer(id), patch, id);
+        // Resolved first for the bridge's typed errors.
+        ResolveMxNRenderer(id);
+        // The editor's tab may be hidden; the editor applies the patch again
+        // after the fit it defers until the tab is shown.
+        const auto snap = ResolveMxNRenderWindow(id);
+        snap.multiWidget->SetCamera(snap.id, [patch, id](mitk::BaseRenderer* renderer)
+                                    { ApplyCameraPatchToRenderer(renderer, patch, id); });
       });
 
     rwb->SetMxNSelectedSliceGetter(
       [](const std::string& id) -> mitk::SliceState
       {
-        // Defensive: v2 has no 3D MxN cell; if a v3 3D cell ever shows up here,
-        // surface as UNSUPPORTED_OPERATION so the controller maps to 404.
-        // (Matches the StdMulti pattern for /selected-slice on the 3D window.)
         auto* const renderer = ResolveMxNRenderer(id);
         auto* const snc = renderer->GetSliceNavigationController();
         if (snc == nullptr)
@@ -733,7 +684,7 @@ namespace mitk
         if (const auto* const plane = snc->GetCurrentPlaneGeometry())
           state.position = plane->GetCenter();
 
-        if (const auto b = ReadSceneBoundsFromTnc())
+        if (const auto b = mitk::ReadSceneWorldBounds())
         {
           state.bounds.minPosition = b->minPosition;
           state.bounds.maxPosition = b->maxPosition;
@@ -762,8 +713,8 @@ namespace mitk
         const auto snap = ResolveMxNRenderWindow(id);
 
         mitk::SelectedPositionInfo info;
-        info.position = snap.multiWidget->GetSelectedPosition(snap.id);
-        info.bounds = ReadSceneBoundsFromTnc();
+        info.position = snap.multiWidget->GetSelectedPosition(mitk::SelectedPositionScope::Window, snap.id);
+        info.bounds = mitk::ReadSceneWorldBounds();
         return info;
       });
 
@@ -771,7 +722,7 @@ namespace mitk
       [](const std::string& id, const mitk::Point3D& position)
       {
         const auto snap = ResolveMxNRenderWindow(id);
-        snap.multiWidget->SetSelectedPosition(position, snap.id);
+        snap.multiWidget->SetSelectedPosition(position, mitk::SelectedPositionScope::Window, snap.id);
       });
 
     rwb->SetMxNEditorScreenshotProvider(

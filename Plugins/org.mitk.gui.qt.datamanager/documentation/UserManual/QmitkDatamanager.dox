@@ -105,7 +105,8 @@ Hidden together with the context menu entry, see QmitkDataNodeContextMenu::InitD
 Belongs back as the first item of the list below; Doxygen rejects a comment
 between <ul> and its first <li>, hence the position here.
   <li> <em>Align views to image</em>: Makes the render windows adopt the slice grid of the selected image, that is its orientation, spacing and extent.
-    The crosshair position, the current time step and the zoom are kept. Use this to display an image without resampling artifacts, for example to
+    The slice position, the crosshair, the current time step and the zoom are kept; a slice position outside the image moves to the image's
+    middle along each direction it lies outside. Use this to display an image without resampling artifacts, for example to
     work on it with the <em>Segmentation</em> plugin. Requires a single selected image.
 -->
 <ul>

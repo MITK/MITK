@@ -10,9 +10,6 @@
       "select_all": true,
       "name": "Look B"
     },
-    "nav": {
-      "name": "Crosshair"
-    },
     "ax": {
       "name": "Axial column"
     },
@@ -38,10 +35,12 @@
             "view_direction": "axial",
             "links": {
               "selection": "main",
-              "crosshair": "nav",
-              "slice": "ax",
+              "time": "global",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "ax",
               "pan": "ax",
+              "orientation": "ax",
               "windowing": "main",
               "lut": "main"
             }
@@ -53,10 +52,12 @@
             "view_direction": "sagittal",
             "links": {
               "selection": "main",
-              "crosshair": "nav",
-              "slice": "sag",
+              "time": "global",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "sag",
               "pan": "sag",
+              "orientation": "sag",
               "windowing": "main",
               "lut": "main"
             }
@@ -68,10 +69,12 @@
             "view_direction": "coronal",
             "links": {
               "selection": "main",
-              "crosshair": "nav",
-              "slice": "cor",
+              "time": "global",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "cor",
               "pan": "cor",
+              "orientation": "cor",
               "windowing": "main",
               "lut": "main"
             }
@@ -89,10 +92,12 @@
             "view_direction": "axial",
             "links": {
               "selection": "lookB",
-              "crosshair": "nav",
-              "slice": "ax",
+              "time": "global",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "ax",
               "pan": "ax",
+              "orientation": "ax",
               "windowing": "lookB",
               "lut": "lookB"
             }
@@ -104,10 +109,12 @@
             "view_direction": "sagittal",
             "links": {
               "selection": "lookB",
-              "crosshair": "nav",
-              "slice": "sag",
+              "time": "global",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "sag",
               "pan": "sag",
+              "orientation": "sag",
               "windowing": "lookB",
               "lut": "lookB"
             }
@@ -119,10 +126,12 @@
             "view_direction": "coronal",
             "links": {
               "selection": "lookB",
-              "crosshair": "nav",
-              "slice": "cor",
+              "time": "global",
+              "crosshair": "global",
+              "slice": "global",
               "zoom": "cor",
               "pan": "cor",
+              "orientation": "cor",
               "windowing": "lookB",
               "lut": "lookB"
             }

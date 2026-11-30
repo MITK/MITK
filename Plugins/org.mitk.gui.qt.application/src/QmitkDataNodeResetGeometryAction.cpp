@@ -24,9 +24,11 @@ found in the LICENSE file.
 // namespace that contains the concrete action
 namespace ResetGeometryAction
 {
-  void Run(berry::IWorkbenchPartSite::Pointer workbenchPartSite, const mitk::TimeGeometry* referenceGeometry, mitk::BaseRenderer* baseRenderer)
+  /** The re-initialization resets the global time navigation; the time step selected before is
+   *  restored afterwards. */
+  void Run(berry::IWorkbenchPartSite::Pointer workbenchPartSite, const mitk::TimeGeometry* referenceGeometry,
+           mitk::BaseRenderer* baseRenderer)
   {
-
     if (workbenchPartSite.IsNull())
     {
       return;
@@ -49,11 +51,6 @@ namespace ResetGeometryAction
     }
 
     mitk::TimeStepType imageTimeStep = 0;
-
-    // store the current position to set it again later, if the camera should not be reset
-    mitk::Point3D currentPosition = renderWindowPart->GetSelectedPosition();
-
-    // store the current time step to set it again later, if the camera should not be reset
     auto* renderingManager = mitk::RenderingManager::GetInstance();
     const mitk::TimePointType currentTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
     if (referenceGeometry->IsValidTimePoint(currentTimePoint))
@@ -70,7 +67,6 @@ namespace ResetGeometryAction
       renderingManager->InitializeView(baseRenderer->GetRenderWindow(), referenceGeometry, false);
     }
 
-    renderWindowPart->SetSelectedPosition(currentPosition);
     renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(static_cast<unsigned int>(imageTimeStep));
   }
 } // namespace ResetGeometryAction

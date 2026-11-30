@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include "QmitkMxNTestSupport.h"
 #include "QmitkTestQApplication.h"
 
 #include <QmitkMxNMultiWidget.h>
@@ -39,13 +40,14 @@ found in the LICENSE file.
  *     unlinked cells alone.
  *   - Joining an orientation group aligns the joining cell's plane to the
  *     group's, wherever the joining cell sits in the layout.
- *   - A plane change re-converges the cell's slice / zoom / pan offsets even
- *     without an orientation link, and the changed cell adapts to its group.
+ *   - After a plane change, even without an orientation link, the changed
+ *     cell shows its slice group's cut point in its new plane, and the
+ *     group does not move.
  *   - Aligning a cell's geometry keeps its camera and slice position.
  *   - The MxN group reinit re-initializes the connected component of the
  *     slice/orientation link graph (the A-slice-B, B-orientation-C chain
  *     converges as one) to a shared geometry, leaves singletons untouched,
- *     and re-converges the component's slice offsets.
+ *     and keeps the component's slice offsets.
  *   - An application-global reinit still resets every cell (the documented
  *     Data-Manager quirk).
  */
@@ -57,17 +59,19 @@ class QmitkMxNGeometryAuthorityTestSuite : public mitk::TestFixture
   MITK_TEST(Orientation_UnlinkedCellDoesNotPropagate);
   MITK_TEST(Orientation_MixedGroup_TurnsThreeDCameraInPlace);
   MITK_TEST(GeometryComponent_ThreeDSliceLinkConnectsNothing);
+  MITK_TEST(GeometryComponent_GlobalSliceLinkConnectsNothing);
   MITK_TEST(OrientationLink_AlignsJoiningCellToSeedPlane);
   MITK_TEST(OrientationLink_JoinFromEarlierCell_AdoptsGroupPlane);
   MITK_TEST(OrientationLink_JoinOnSamePlane_KeepsSliceOffset);
-  MITK_TEST(OrientationLink_JoinAdoptingPlane_ReconvergesSliceOffset);
-  MITK_TEST(PlaneChange_UnlinkedOrientation_ReconvergesSliceOffset);
+  MITK_TEST(OrientationLink_JoinAdoptingPlane_ShowsTheCutPointWithItsOffset);
+  MITK_TEST(PlaneChange_UnlinkedOrientation_ShowsTheCutPointWithItsOffset);
   MITK_TEST(PlaneChange_UnlinkedOrientationOnSeed_KeepsGroup);
+  MITK_TEST(OrientationTurn_CellsShowingOtherData_KeepTheComponentGrid);
   MITK_TEST(SliceLink_GeometryAlignment_KeepsMemberZoom);
   MITK_TEST(SliceLink_GeometryAlignment_KeepsTimeStep);
   MITK_TEST(SliceLink_GeometryAlignment_TimeOutsideReference);
   MITK_TEST(GroupReinit_ChainConvergesComponentOnly);
-  MITK_TEST(GroupReinit_ReconvergesSliceOffsets);
+  MITK_TEST(GroupReinit_KeepsSliceOffsets);
   MITK_TEST(GlobalReinit_StillResetsAllCells);
 
   CPPUNIT_TEST_SUITE_END();
@@ -105,6 +109,9 @@ public:
     m_Editor->SetDataStorage(m_DataStorage);
     m_Editor->InitializeMultiWidget();
     m_Editor->SetLayout(1, 4); // cells: mxn__widget0 .. mxn__widget3
+    // Components come from the links under test only: new cells would share
+    // the global slice group, and with it one geometry component.
+    QmitkMxNTest::UnlinkFromGlobal(*m_Editor);
 
     for (const auto& [name, cell] : m_Editor->GetRenderWindowWidgets())
     {
@@ -216,9 +223,10 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Orientation, "planes");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Orientation, "planes");
 
-    // A camera a reset would refit.
+    // A camera a reset would refit, set as a client sets one.
     auto* camera = Renderer(1)->GetVtkRenderer()->GetActiveCamera();
-    camera->Dolly(1.5);
+    m_Editor->SetCamera(CellId(1), [](mitk::BaseRenderer* renderer)
+                        { renderer->GetVtkRenderer()->GetActiveCamera()->Dolly(1.5); });
     const double distance = camera->GetDistance();
     mitk::Point3D focalPoint;
     camera->GetFocalPoint(focalPoint.GetDataPointer());
@@ -270,6 +278,22 @@ public:
     CPPUNIT_ASSERT_MESSAGE("The 2D cell keeps its geometry", twoDGeometry == Snc(0)->GetInputWorldTimeGeometry());
   }
 
+  void GeometryComponent_GlobalSliceLinkConnectsNothing()
+  {
+    // A geometry of its own, so an alignment to the other cell would show.
+    const auto other = mitk::ImageGenerator::GenerateGradientImage<short>(10, 10, 10, 2.0f, 2.0f, 2.0f);
+    mitk::RenderingManager::GetInstance()->InitializeView(Renderer(1)->GetRenderWindow(), other->GetTimeGeometry());
+    const mitk::TimeGeometry* firstGeometry = Snc(0)->GetInputWorldTimeGeometry();
+    const mitk::TimeGeometry* secondGeometry = Snc(1)->GetInputWorldTimeGeometry();
+
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId);
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, QmitkMxNGlobalGroupId);
+
+    CPPUNIT_ASSERT_MESSAGE("The global group shares a point, not a grid: the first cell keeps its geometry",
+                           firstGeometry == Snc(0)->GetInputWorldTimeGeometry());
+    CPPUNIT_ASSERT_MESSAGE("...and so does the second", secondGeometry == Snc(1)->GetInputWorldTimeGeometry());
+  }
+
   void OrientationLink_AlignsJoiningCellToSeedPlane()
   {
     const auto target = OtherPlane();
@@ -314,7 +338,7 @@ public:
                                  ShownSlice(0) + 1, ShownSlice(1));
   }
 
-  void OrientationLink_JoinAdoptingPlane_ReconvergesSliceOffset()
+  void OrientationLink_JoinAdoptingPlane_ShowsTheCutPointWithItsOffset()
   {
     InitializeCellsByBoundingObjects();
     // Off the middle slice, so a reset is told apart.
@@ -325,30 +349,34 @@ public:
     m_Editor->SetViewDirection(CellId(2), target); // unlinked: local only
     m_Editor->SetSyncLink(CellId(2), QmitkMxNSyncDimension::Orientation, "o");
     const unsigned int anchorPos = Snc(0)->GetStepper()->GetPos();
+    const auto cutPoint = m_Editor->GetCutPoint(CellId(0));
 
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Orientation, "o");
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the joiner adopted the group's plane", target, Plane(1));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The slice group does not move for a member's orientation join",
                                  anchorPos, Snc(0)->GetStepper()->GetPos());
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The joiner is re-converged to its offset after adopting the plane",
-                                 ShownSlice(0) + 1, ShownSlice(1));
+    CPPUNIT_ASSERT_MESSAGE("The group's cut point stays", cutPoint == m_Editor->GetCutPoint(CellId(0)));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The joiner shows the cut point in its new plane, with its offset",
+                                 QmitkMxNTest::DisplayedSliceThrough(Renderer(1), cutPoint) + 1, ShownSlice(1));
   }
 
-  void PlaneChange_UnlinkedOrientation_ReconvergesSliceOffset()
+  void PlaneChange_UnlinkedOrientation_ShowsTheCutPointWithItsOffset()
   {
     // Off the middle slice, so a plane change's reset is told apart.
     Snc(0)->GetStepper()->SetPos(5);
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "s");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "s", 1);
     const unsigned int anchorPos = Snc(0)->GetStepper()->GetPos();
+    const auto cutPoint = m_Editor->GetCutPoint(CellId(0));
 
     m_Editor->SetViewDirection(CellId(1), OtherPlane());
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The group does not move for a member's plane change",
                                  anchorPos, Snc(0)->GetStepper()->GetPos());
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The member is re-converged to its offset after the plane change",
-                                 ShownSlice(0) + 1, ShownSlice(1));
+    CPPUNIT_ASSERT_MESSAGE("The group's cut point stays", cutPoint == m_Editor->GetCutPoint(CellId(0)));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The member shows the cut point in its new plane, with its offset",
+                                 QmitkMxNTest::DisplayedSliceThrough(Renderer(1), cutPoint) + 1, ShownSlice(1));
   }
 
   void PlaneChange_UnlinkedOrientationOnSeed_KeepsGroup()
@@ -358,13 +386,55 @@ public:
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "s");
     m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Slice, "s", 1);
     const unsigned int memberPos = Snc(1)->GetStepper()->GetPos();
+    const auto cutPoint = m_Editor->GetCutPoint(CellId(0));
 
     m_Editor->SetViewDirection(CellId(0), OtherPlane());
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The group is not pulled to the first window's reset state",
                                  memberPos, Snc(1)->GetStepper()->GetPos());
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The first window adapts to the group after its plane change",
-                                 ShownSlice(1) - 1, ShownSlice(0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The first window shows the group's cut point in its new plane",
+                                 QmitkMxNTest::DisplayedSliceThrough(Renderer(0), cutPoint), ShownSlice(0));
+  }
+
+  /**
+   * Turning windows that turn together re-initializes each from the data it shows. In a column of
+   * "Same data, two looks" with a second dataset, or a row of "Fusion pair", that is different data
+   * per window; the windows must keep the grid they share, not take one window's data extent.
+   */
+  void OrientationTurn_CellsShowingOtherData_KeepTheComponentGrid()
+  {
+    auto other = mitk::ImageGenerator::GenerateGradientImage<short>(10, 10, 10, 2.0f, 2.0f, 2.0f);
+    mitk::Point3D origin;
+    origin.Fill(30.0);
+    other->GetGeometry()->SetOrigin(origin);
+    auto otherNode = mitk::DataNode::New();
+    otherNode->SetName("other");
+    otherNode->SetData(other);
+    otherNode->SetIntProperty("layer", 1);
+    m_DataStorage->Add(otherNode);
+    m_ImageNode->SetVisibility(false, Renderer(1));
+    otherNode->SetVisibility(false, Renderer(0));
+
+    const auto shared = m_DataStorage->ComputeBoundingGeometry3D(m_DataStorage->GetAll());
+    for (const std::size_t i : { std::size_t(0), std::size_t(1) })
+    {
+      mitk::RenderingManager::GetInstance()->InitializeView(
+        m_Editor->GetRenderWindowWidget(CellId(i))->GetRenderWindow()->GetVtkRenderWindow(), shared);
+    }
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Orientation, "o");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Orientation, "o");
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the windows share the grid of both datasets",
+                           mitk::Equal(*shared, *Snc(0)->GetInputWorldTimeGeometry(), mitk::eps, false)
+                           && mitk::Equal(*shared, *Snc(1)->GetInputWorldTimeGeometry(), mitk::eps, false));
+
+    const auto target = OtherPlane();
+    m_Editor->SetViewDirection(CellId(0), target);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: the group turned", target, Plane(1));
+    CPPUNIT_ASSERT_MESSAGE("The turned window keeps the shared grid",
+                           mitk::Equal(*shared, *Snc(0)->GetInputWorldTimeGeometry(), mitk::eps, false));
+    CPPUNIT_ASSERT_MESSAGE("The window turned with it keeps the shared grid",
+                           mitk::Equal(*shared, *Snc(1)->GetInputWorldTimeGeometry(), mitk::eps, false));
   }
 
   void SliceLink_GeometryAlignment_KeepsMemberZoom()
@@ -385,7 +455,8 @@ public:
 
     auto* camera = Renderer(2)->GetVtkRenderer()->GetActiveCamera();
     const double zoomedScale = camera->GetParallelScale() / 4.0;
-    camera->SetParallelScale(zoomedScale);
+    m_Editor->SetCamera(CellId(2), [zoomedScale](mitk::BaseRenderer* renderer)
+                        { renderer->GetVtkRenderer()->GetActiveCamera()->SetParallelScale(zoomedScale); });
     Snc(3)->GetStepper()->SetPos(1);
     const auto* slicePlane = Snc(3)->GetCurrentPlaneGeometry();
     mitk::Point3D slicePoint;
@@ -467,7 +538,7 @@ public:
                            singletonGeometryBefore == Snc(3)->GetInputWorldTimeGeometry());
   }
 
-  void GroupReinit_ReconvergesSliceOffsets()
+  void GroupReinit_KeepsSliceOffsets()
   {
     Snc(0)->GetStepper()->SetPos(4);
     m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Slice, "s");
@@ -496,7 +567,7 @@ public:
 
     // The Data Manager's global reinit path: initializes ALL registered
     // render windows, collapsing per-component scoping. Documented quirk,
-    // remedied by the MxN group reinit / re-converge.
+    // remedied by the MxN group reinit.
     mitk::RenderingManager::GetInstance()->InitializeViews(m_Image->GetTimeGeometry());
 
     CPPUNIT_ASSERT_MESSAGE("A global reinit reaches even unlinked singleton cells",

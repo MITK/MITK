@@ -20,6 +20,7 @@ found in the LICENSE file.
 #include <QmitkRenderWindow.h>
 #include <QmitkRenderWindowUtilityWidget.h>
 #include <QmitkRenderWindowWidget.h>
+#include <QmitkVeil.h>
 
 #include <mitkAnatomicalPlanes.h>
 #include <mitkBaseRenderer.h>
@@ -99,24 +100,41 @@ namespace
   constexpr int NavKnobHotRadius = NavKnobRadius + 1;  // the hovered or dragged knob
   constexpr int NavLabelGap = 6;          // between a row's label and its knob travel
   constexpr int NavTrackThickness = 2;
-  // The active colorbar does not span the whole edge: it is inset top and
-  // bottom so the range labels never crowd the top chrome or the W/L readout,
-  // and so the colormap chip has room below it.
+  // The active colorbar does not span the whole edge: it is inset at the top so
+  // the range labels never crowd the top chrome; see ColorbarInsetBottom.
   constexpr int ColorbarInsetTop = 30;
-  constexpr int ColorbarInsetBottom = 46;
 
   const QColor IdleText(255, 255, 255, 140);    // 55 % white
   const QColor ActiveText(255, 255, 255, 216);  // 85 % white
 
+  // Out of range: a parked image is veiled and named by a chip under the title;
+  // every axis the cell cannot show stands in the warning stack.
+  const QColor ChipFill(7, 9, 11, 190);
+  constexpr int ChipPadX = 8;
+  constexpr int ChipPadY = 4;
+  constexpr int ChipGap = 6;              // below the strip the title sits on
+  constexpr int ChipRadius = 5;
+  constexpr int WarningStackGap = 4;      // above the navigator band
+  constexpr int WarningRowGap = 2;
+  constexpr int WarningTextGap = 4;       // a glyph to its reason
+  constexpr int ChevronLength = 5;        // the parked knob's pointer out of its track
+
   // ---- Sync peek plate ----
-  constexpr int PeekGlyphGap = 8;         // between two glyph boxes in the row
-  constexpr int PeekPlatePadX = 14;
-  constexpr int PeekPlatePadY = 12;
-  constexpr int PeekCaptionGap = 6;       // caption baseline block to glyph row
-  constexpr int PeekValueGap = 1;         // a glyph to the ink of the value under it
-  constexpr int PeekNameGap = 7;          // glyph row to the window name
+  constexpr int PeekGlyphGap = 8;         // between two glyph boxes of the grid
+  constexpr int PeekPlatePadX = 12;
+  constexpr int PeekPlatePadY = 8;
+  constexpr int PeekLineGap = 4;          // the top line to the glyph grid
   constexpr int PeekPlateRadius = 7;
+  const QColor PeekRibbonEdge(0x0b, 0x0d, 0x0f);  // the sticker's dark ring
+  constexpr double PeekRibbonFontPx = 9.0;  // at the smallest box
+  // A larger tab crowds the grid for no gain: the plate's line spells the
+  // offset out where the pointer is.
+  constexpr double PeekRibbonMaxFontPx = 11.0;
+  // The axis glyphs are drawn inside 4.5..19.5 of their 24 unit grid.
+  constexpr double PeekGlyphArtInset = 4.5 / 24.0;
   constexpr double PeekPumpScale = 1.75;  // the pointed-at glyph's side, in boxes
+  // The pointed-at glyph's ribbon grows with it, but far less than the glyph.
+  constexpr double PeekRibbonPumpScale = 1.25;
   // The plate is content-sized, never a scrim: it may claim this much of the
   // cell and no more, which is also what decides whether a cell hosts one.
   constexpr double PeekPlateWidthFraction = 0.86;
@@ -137,6 +155,7 @@ namespace
   constexpr int PlateButtonInset = 5;   // from the plate's top and right edge
   constexpr int PlateButtonGap = 2;     // between the menu and the close button
   const QColor PlateButtonHover(255, 255, 255, 56);
+  const QColor PlateButtonIdle(255, 255, 255, 90);  // 35 % white, below IdleText
   // Twice the cell frame's stylesheet border, painted over it: the frame that
   // already names a cell's group is the one that answers "who shares this".
   constexpr int ArrangeFrameWidth = 4;
@@ -154,84 +173,46 @@ namespace
     return (PeekPumpedSide(box) - box + 1) / 2;
   }
 
-  /** \brief A glyph row's width: its slots plus the pumped glyph's overhang
-   *         at either end, so the row is the same width whichever axis is
-   *         pumped. */
-  int PeekRowWidth(int box, QmitkMxNPeekRows rows)
+  /** \brief The glyph grid's side, three slots per row and per column: its
+   *         slots plus the pumped glyph's overhang at either end, so the grid
+   *         is the same size whichever axis is pumped. */
+  constexpr int PeekGridColumns = 3;
+  static_assert(PeekGridColumns * PeekGridColumns == QmitkMxNSyncAxisCount,
+                "The plate shows one family of three axes per row");
+
+  int PeekGridSide(int box)
   {
-    const int columns = QmitkMxNPeekColumns(rows);
-    return columns * box + (columns - 1) * PeekGlyphGap + 2 * PeekPumpOverhang(box);
+    return PeekGridColumns * box + (PeekGridColumns - 1) * PeekGlyphGap + 2 * PeekPumpOverhang(box);
   }
 
-  int PeekRowHeight(int box)
+  /** \brief The grid's top, measured from the plate's: below the top line. */
+  int PeekGridTop(int textLineHeight)
   {
-    return PeekPumpedSide(box);
+    return PeekPlatePadY + textLineHeight + PeekLineGap;
   }
 
-  /** \brief A pumped offset value's line height: the value grows with the glyph
-   *         it belongs to, so it is legible exactly where the pointer is. */
-  int PeekValueLineHeight(int textLineHeight)
+  QSize PeekPlateSize(int box, int textLineHeight)
   {
-    return qRound(PeekPumpScale * textLineHeight);
+    return QSize(2 * PeekPlatePadX + PeekGridSide(box),
+                 PeekGridTop(textLineHeight) + PeekGridSide(box) + PeekPlatePadY);
   }
 
-  /** \brief Where a plate's parts sit vertically, measured from its top. */
-  struct PeekPlateVertical
+  /** \brief The scale of the ribbon on 'glyph': drawn for the smallest glyph
+   *         box, it grows with the resting box up to its largest text, and by
+   *         PeekRibbonPumpScale on an enlarged glyph. */
+  double PeekRibbonScale(const QRect& glyph, int glyphBox)
   {
-    int captionTop;
-    int firstRowTop;   // the top of the first row's band, which fits a pumped glyph
-    int secondRowTop;  // likewise for the second row; equals firstRowTop for one row
-    int valuesTop;
-    int valuesBottom;
-    int nameTop;
-    int height;
-  };
-
-  /**
-   * \brief The plate's vertical layout, shared by its size and its parts so the
-   *        two cannot drift. Every text line is reserved even when the window
-   *        has no name or no offset, so every plate of a layout is one object
-   *        repeated rather than eight differently sized ones.
-   *
-   * One row reserves the value line at its pumped height under the row, so
-   * nothing overlaps. Two rows are packed instead: between them sits only a
-   * resting value line and a gap that scales with the box, and the pumped
-   * glyph's overhang and its grown value may reach into the other row - they
-   * are painted in front. Reserving the pumped extent there would put a gap of
-   * more than two glyphs between small rows. Only pan, zoom and slice carry
-   * offsets, and they all sit in the first row, so the second needs no value
-   * line.
-   */
-  PeekPlateVertical PeekPlateVerticalLayout(int box, int textLineHeight, QmitkMxNPeekRows rows)
-  {
-    const int rowHeight = PeekRowHeight(box);
-    PeekPlateVertical v;
-    v.captionTop = PeekPlatePadY;
-    v.firstRowTop = v.captionTop + textLineHeight + PeekCaptionGap;
-    v.valuesTop = v.firstRowTop + (rowHeight + box) / 2;
-    int rowsBottom = 0;
-    if (QmitkMxNPeekRows::One == rows)
-    {
-      v.valuesBottom = v.firstRowTop + rowHeight + PeekValueGap + PeekValueLineHeight(textLineHeight);
-      v.secondRowTop = v.firstRowTop;
-      rowsBottom = v.valuesBottom;
-    }
-    else
-    {
-      v.valuesBottom = v.valuesTop + PeekValueGap + textLineHeight;
-      const int secondRestingTop = v.valuesBottom + std::max(2, box / 5);
-      v.secondRowTop = secondRestingTop - (rowHeight - box) / 2;
-      rowsBottom = v.secondRowTop + rowHeight;
-    }
-    v.nameTop = rowsBottom + PeekNameGap;
-    v.height = v.nameTop + textLineHeight + PeekPlatePadY;
-    return v;
+    const double resting = std::min(static_cast<double>(glyphBox) / QmitkMxNCellOverlay::PeekGlyphBoxMin,
+                                    PeekRibbonMaxFontPx / PeekRibbonFontPx);
+    return glyph.width() > glyphBox ? PeekRibbonPumpScale * resting : resting;
   }
 
-  QSize PeekPlateSize(int box, int textLineHeight, QmitkMxNPeekRows rows)
+  QFont PeekRibbonFont(const QFont& base, double scale)
   {
-    return QSize(PeekRowWidth(box, rows) + 2 * PeekPlatePadX,
-                 PeekPlateVerticalLayout(box, textLineHeight, rows).height);
+    QFont font(base);
+    font.setPixelSize(std::max(1, qRound(PeekRibbonFontPx * scale)));
+    font.setWeight(QFont::DemiBold);
+    return font;
   }
 
   /** \brief A navigator row's grab area: its track plus the knob's reach at
@@ -261,6 +242,26 @@ namespace
     return font;
   }
 
+  /** \brief The room the active colorbar leaves beneath itself: two readout
+   *         lines, the W/L readout and the image name above it with the
+   *         colormap chip beside the name, and a margin, so the lowest range
+   *         label never runs into the name. Taken from the font, as the lines
+   *         are. */
+  int ColorbarInsetBottom(const QFont& base)
+  {
+    const int lineHeight = QFontMetrics(ReadoutFont(base)).height() + 4;
+    return ReadoutMargin + 2 * lineHeight + LineGap + ReadoutMargin;
+  }
+
+  /** \brief The peek plate's line, one step above the readouts: it is not read
+   *         from the periphery but where the pointer is, over the image. */
+  QFont PeekLineFont(const QFont& base)
+  {
+    QFont font = ReadoutFont(base);
+    font.setPointSize(font.pointSize() + 1);
+    return font;
+  }
+
   QString FormatValue(double value)
   {
     return QString::number(std::llround(value));
@@ -274,19 +275,35 @@ namespace
     return color;
   }
 
-  /** \brief The clock glyph preceding the 4D time readout: a ring with two
-   *         hands, drawn to fit 'box'. Antialiasing is expected to be on. */
-  void DrawClockGlyph(QPainter& painter, const QRect& box, const QColor& color)
+  /** The veil over a window whose image is not at its group's position, on a layer of its own
+   *  under the furniture: the furniture's input mask clips its painting too, and it cannot
+   *  cover the whole image without taking the image's input. */
+  class OutOfRangeVeilLayer : public QmitkOverlayWidget
   {
-    QPen pen(color, 1.2);
-    painter.setPen(pen);
-    painter.setBrush(Qt::NoBrush);
-    const QRect ring = box.adjusted(1, 1, -1, -1);
-    painter.drawEllipse(ring);
-    const QPointF center = QRectF(ring).center();
-    painter.drawLine(center, center + QPointF(0, -ring.height() * 0.30));
-    painter.drawLine(center, center + QPointF(ring.width() * 0.24, 0));
-  }
+  public:
+    OutOfRangeVeilLayer(QWidget* cell, QWidget* renderWindow)
+      : QmitkOverlayWidget(cell),
+        m_RenderWindow(renderWindow)
+    {
+      this->setObjectName(QStringLiteral("mxnOutOfRangeVeil"));
+      this->setFocusPolicy(Qt::NoFocus);
+      this->setTransparentForMouseEvents(true);
+      this->hide();
+    }
+
+  protected:
+    void paintEvent(QPaintEvent* /*event*/) override
+    {
+      if (!m_RenderWindow.isNull())
+      {
+        QPainter painter(this);
+        QmitkPaintVeil(painter, m_RenderWindow->geometry());
+      }
+    }
+
+  private:
+    QPointer<QWidget> m_RenderWindow;
+  };
 
   /** Holds the cell's furniture revealed while a modal popup opened from it
    *  runs: the popup's grab reads to the cell as the pointer leaving. */
@@ -346,6 +363,9 @@ QmitkMxNCellOverlay::QmitkMxNCellOverlay(QmitkRenderWindowWidget* cell,
 
   this->setFocusPolicy(Qt::NoFocus);
 
+  m_Veil = new OutOfRangeVeilLayer(cell, cell->GetRenderWindow());
+  m_Veil->stackUnder(this);
+
   // While the overlay is interactive (masked), pointer events land here
   // instead of on the render window; feeding them back keeps the proximity
   // state alive while the pointer rests on the furniture itself.
@@ -378,9 +398,10 @@ QmitkMxNCellOverlay::QmitkMxNCellOverlay(QmitkRenderWindowWidget* cell,
   connect(proximity, &QmitkRenderWindowProximity::StateChanged,
           this, &QmitkMxNCellOverlay::OnProximityStateChanged);
 
-  // The colorbar's level-marker hue is resolved live from the group state at
-  // paint time, but a grouping change in the layout editor need not trigger a
-  // render - so repaint on the editor's link-change signal to keep it current.
+  // The plate and the peek line read the cell's barcode slots, and a 3D plane
+  // label its orientation lock, from the group state at paint time, but a
+  // grouping change in the layout editor need not trigger a render - so
+  // refresh on the editor's link-change signal to keep them current.
   connect(m_Editor, &QmitkMxNMultiWidget::SyncLinksChanged, this, [this]()
   {
     // A render-mode switch is announced here too, and changes which readouts
@@ -389,6 +410,12 @@ QmitkMxNCellOverlay::QmitkMxNCellOverlay(QmitkRenderWindowWidget* cell,
     this->UpdateInteractivity();
     this->update();
   });
+
+  // A member that cannot follow its group does not move, so it does not render
+  // either; its out-of-range state changes all the same.
+  connect(m_Editor, &QmitkMxNMultiWidget::GroupValuesProjected, this, &QmitkMxNCellOverlay::ScheduleValueRefresh);
+  connect(m_Editor, &QmitkMxNMultiWidget::CrosshairVisibilityChanged, this,
+          &QmitkMxNCellOverlay::ScheduleValueRefresh);
 
   // A layout load names the cell only after this overlay exists, and a rename
   // changes the name later; the title and its share of the mask follow.
@@ -446,6 +473,7 @@ QmitkMxNCellOverlay::QmitkMxNCellOverlay(QmitkRenderWindowWidget* cell,
       m_PlateDragArmed = false;
       m_PlateHovered = false;
       m_PlateHoverAxis = -1;
+      m_PlateHoverButton = PlateButton::None;
       m_DropTarget = false;
     }
     this->UpdateInteractivity();
@@ -498,6 +526,7 @@ QmitkMxNCellOverlay::~QmitkMxNCellOverlay()
       }
     }
   }
+  delete m_Veil.data();
 }
 
 void QmitkMxNCellOverlay::SetReadoutVisible(bool visible)
@@ -575,7 +604,18 @@ void QmitkMxNCellOverlay::SetCleanView(bool cleanView)
   // frame down, and then emits nothing more for the pointer resting where it is.
   this->UpdateReveal();
   this->UpdateInteractivity();
+  this->UpdateVeil();
   this->update();
+}
+
+void QmitkMxNCellOverlay::UpdateVeil()
+{
+  if (m_Veil.isNull())
+  {
+    return;
+  }
+  m_Veil->setVisible(m_ParkedSlice.has_value() && !m_CleanView);
+  m_Veil->update();
 }
 
 QRect QmitkMxNCellOverlay::RenderWindowRect() const
@@ -594,10 +634,11 @@ QRect QmitkMxNCellOverlay::RibbonRect() const
 
   // The interactive colorbar (drag / tick scale / chip anchor) is the revealed
   // wide bar, inset top and bottom so its range labels clear the top chrome
-  // and the W/L readout and the colormap chip has room below it. The passive
-  // idle strip is painted separately by paintEvent as the reveal animates.
+  // and the readouts beneath it, and the colormap chip has room below. The
+  // passive idle strip is painted separately by paintEvent as the reveal
+  // animates.
   return QRect(area.right() - ActiveRibbonWidth + 1, area.top() + ColorbarInsetTop,
-               ActiveRibbonWidth, area.height() - ColorbarInsetTop - ColorbarInsetBottom);
+               ActiveRibbonWidth, area.height() - ColorbarInsetTop - ColorbarInsetBottom(this->font()));
 }
 
 QRect QmitkMxNCellOverlay::SliceReadoutRect() const
@@ -672,6 +713,43 @@ QRect QmitkMxNCellOverlay::WindowLevelRect() const
   return QRect(right - width, area.bottom() - ReadoutMargin - lineHeight, width, lineHeight);
 }
 
+QString QmitkMxNCellOverlay::ElidedImageName() const
+{
+  const QRect area = this->RenderWindowRect();
+  const QRect readout = this->WindowLevelRect();
+  if (!area.isValid() || !readout.isValid() || m_RevealProgress <= 0.0 || m_TopNodeName.isEmpty())
+  {
+    return QString();
+  }
+
+  // Half the window at most, and clear of the plane label, which shares the line.
+  const QRect plane = this->PlaneLabelRect();
+  const int left = std::max(area.right() - area.width() / 2,
+                            plane.isValid() ? plane.right() + 1 + ReadoutMargin : area.left());
+  const QFontMetrics metrics(ReadoutFont(this->font()));
+  const int budget = readout.right() + 1 - left - ReadoutMargin;
+  if (budget < TitleMinimumCharacters * metrics.averageCharWidth())
+  {
+    return QString();
+  }
+  return metrics.elidedText(m_TopNodeName, Qt::ElideMiddle, budget);
+}
+
+QRect QmitkMxNCellOverlay::ImageNameRect() const
+{
+  const QString name = this->ElidedImageName();
+  const QRect readout = this->WindowLevelRect();
+  if (name.isEmpty() || !readout.isValid())
+  {
+    return QRect();
+  }
+
+  // Line 1 of the intensity cluster, as the plane label is of the navigation one.
+  const QFontMetrics metrics(ReadoutFont(this->font()));
+  const int width = metrics.horizontalAdvance(name) + ReadoutMargin;
+  return QRect(readout.right() - width + 1, readout.top() - LineGap - readout.height(), width, readout.height());
+}
+
 QRect QmitkMxNCellOverlay::ColormapChipRect() const
 {
   const QRect ribbon = this->RibbonRect();
@@ -680,8 +758,9 @@ QRect QmitkMxNCellOverlay::ColormapChipRect() const
     return QRect();
   }
 
-  // In the room the bottom inset leaves beneath the shortened bar, so it never
-  // overlaps the range labels above or the W/L readout to its left.
+  // In the room the bottom inset leaves beneath the shortened bar, beside the
+  // image name, so it never overlaps the range labels above or the readouts
+  // to its left.
   return QRect(ribbon.left(), ribbon.bottom() + ReadoutMargin, ChipSize, ChipSize);
 }
 
@@ -763,6 +842,13 @@ void QmitkMxNCellOverlay::UpdateReveal()
   }
   m_FrameRevealed = revealed;
 
+  // Some readouts change without a render, such as the image name on a rename
+  // in the Data Manager; the reveal shows them current.
+  if (revealed)
+  {
+    this->RefreshValues();
+  }
+
   // The auto-hidden utility strip is part of the one frame: it reveals and
   // collapses together with the painted furniture, not on its own top-edge
   // proximity.
@@ -800,19 +886,19 @@ void QmitkMxNCellOverlay::SetRevealProgress(qreal progress)
 
 int QmitkMxNCellOverlay::PeekTextLineHeight(const QFont& baseFont)
 {
-  return QFontMetrics(ReadoutFont(baseFont)).height();
+  return QFontMetrics(PeekLineFont(baseFont)).height();
 }
 
-int QmitkMxNCellOverlay::MaxPeekGlyphBox(const QSize& cellSize, int textLineHeight, QmitkMxNPeekRows rows)
+int QmitkMxNCellOverlay::MaxPeekGlyphBox(const QSize& cellSize, int textLineHeight)
 {
   // Both plate dimensions grow monotonically with the box, so walking up from
   // the legible floor and stopping at the first box that overflows gives the
-  // largest that fits. A row is wider than its boxes, which bounds the walk.
-  const int ceiling = cellSize.width() / QmitkMxNPeekColumns(rows) + 1;
+  // largest that fits. A grid is wider than its boxes, which bounds the walk.
+  const int ceiling = cellSize.width() / PeekGridColumns + 1;
   int best = 0;
   for (int box = PeekGlyphBoxMin; box <= ceiling; ++box)
   {
-    const QSize plate = PeekPlateSize(box, textLineHeight, rows);
+    const QSize plate = PeekPlateSize(box, textLineHeight);
     if (plate.width() > PeekPlateWidthFraction * cellSize.width()
         || plate.height() > PeekPlateHeightFraction * cellSize.height())
     {
@@ -824,8 +910,7 @@ int QmitkMxNCellOverlay::MaxPeekGlyphBox(const QSize& cellSize, int textLineHeig
 }
 
 QmitkMxNCellOverlay::PeekPlateLayout
-QmitkMxNCellOverlay::ComputePeekPlate(const QSize& cellSize, int glyphBox, int pumpedAxis,
-                                      int textLineHeight, QmitkMxNPeekRows rows)
+QmitkMxNCellOverlay::ComputePeekPlate(const QSize& cellSize, int glyphBox, int pumpedAxis, int textLineHeight)
 {
   PeekPlateLayout layout;
   if (glyphBox < PeekGlyphBoxMin || pumpedAxis >= PeekAxisCount)
@@ -833,7 +918,7 @@ QmitkMxNCellOverlay::ComputePeekPlate(const QSize& cellSize, int glyphBox, int p
     return layout;
   }
 
-  const QSize plateSize = PeekPlateSize(glyphBox, textLineHeight, rows);
+  const QSize plateSize = PeekPlateSize(glyphBox, textLineHeight);
   if (plateSize.width() > cellSize.width() || plateSize.height() > cellSize.height())
   {
     return layout;
@@ -843,63 +928,72 @@ QmitkMxNCellOverlay::ComputePeekPlate(const QSize& cellSize, int glyphBox, int p
                               (cellSize.height() - plateSize.height()) / 2),
                        plateSize);
 
-  const int rowWidth = PeekRowWidth(glyphBox, rows);
-  const int rowHeight = PeekRowHeight(glyphBox);
-  const int rowLeft = layout.plate.left() + PeekPlatePadX;
-
-  // Each value hugs its own glyph rather than sharing one baseline far below the
-  // resting ones - at the row's full height they would sit as far from their
-  // glyphs as from the window name, and read as belonging to neither. The band
-  // therefore starts right under the resting glyphs.
-  const PeekPlateVertical v = PeekPlateVerticalLayout(glyphBox, textLineHeight, rows);
-  const int top = layout.plate.top();
-  const int rowTop = top + v.firstRowTop;
-  const int secondRowTop = top + v.secondRowTop;
-  layout.caption = QRect(rowLeft, top + v.captionTop, rowWidth, textLineHeight);
-  layout.values = QRect(rowLeft, top + v.valuesTop, rowWidth, v.valuesBottom - v.valuesTop);
-  layout.name = QRect(rowLeft, top + v.nameTop, rowWidth, textLineHeight);
+  const int gridLeft = layout.plate.left() + PeekPlatePadX;
+  const int gridTop = layout.plate.top() + PeekGridTop(textLineHeight);
+  layout.line = QRect(gridLeft, layout.plate.top() + PeekPlatePadY, PeekGridSide(glyphBox), textLineHeight);
 
   // The pumped glyph grows in place over its neighbours rather than making room
   // among them. Nothing else moves, so the rect a glyph occupies never depends
   // on which axis is pumped: the pointer cannot end up on a neighbour that slid
   // under it, and emphasis looks the same wherever it comes from.
   const int pumpedSide = PeekPumpedSide(glyphBox);
-  const int columns = QmitkMxNPeekColumns(rows);
+  const int overhang = PeekPumpOverhang(glyphBox);
   for (int axis = 0; axis < PeekAxisCount; ++axis)
   {
-    const int bandTop = axis < columns ? rowTop : secondRowTop;
-    const int nominalLeft =
-      rowLeft + PeekPumpOverhang(glyphBox) + (axis % columns) * (glyphBox + PeekGlyphGap);
+    const int nominalLeft = gridLeft + overhang + (axis % PeekGridColumns) * (glyphBox + PeekGlyphGap);
+    const int nominalTop = gridTop + overhang + (axis / PeekGridColumns) * (glyphBox + PeekGlyphGap);
     layout.glyphs[axis] = axis == pumpedAxis
-      ? QRect(nominalLeft + glyphBox / 2 - pumpedSide / 2, bandTop, pumpedSide, pumpedSide)
-      : QRect(nominalLeft, bandTop + (rowHeight - glyphBox) / 2, glyphBox, glyphBox);
+      ? QRect(nominalLeft + glyphBox / 2 - pumpedSide / 2, nominalTop + glyphBox / 2 - pumpedSide / 2,
+              pumpedSide, pumpedSide)
+      : QRect(nominalLeft, nominalTop, glyphBox, glyphBox);
   }
   return layout;
 }
 
+QRect QmitkMxNCellOverlay::PeekRibbonRect(const QRect& glyph, int glyphBox, const QString& text,
+                                          const QFont& baseFont)
+{
+  const double scale = PeekRibbonScale(glyph, glyphBox);
+  const QFont font = PeekRibbonFont(baseFont, scale);
+  const int height = font.pixelSize() + 3;
+  const int width = QFontMetrics(font).horizontalAdvance(text) + 5;
+  // At the lower right, where an index sits, so the offset reads after its
+  // axis like "slice +2"; the upper right is where a badge asks for attention.
+  // Anchored by its right edge, so a longer offset grows into the glyph and
+  // the tab never leaves the corner it marks. It is pinned to the drawn
+  // corner, not the box's: an enlarged glyph's artwork reaches out less far
+  // than its box, and a tab following the box would fly off the glyph.
+  const int pull = qRound(PeekGlyphArtInset * (glyph.width() - glyphBox));
+  const int right = glyph.right() - pull + qRound(3.0 * scale);
+  const int bottom = glyph.bottom() - pull + qRound(3.0 * scale);
+  return QRect(right - width + 1, bottom - height + 1, width, height);
+}
+
 void QmitkMxNCellOverlay::SetSyncPeek(bool visible, std::optional<QmitkMxNSyncAxis> axis, int glyphBox,
-                                      QmitkMxNPeekRows rows)
+                                      const QString& namingWindowId)
 {
   const bool up = visible && glyphBox >= PeekGlyphBoxMin;
   const int slot = up && axis.has_value() ? QmitkMxNSyncAxisToSlot(*axis) : -1;
   const int box = up ? glyphBox : 0;
-  if (up == m_SyncPeekVisible && slot == m_SyncPeekAxis && box == m_SyncPeekGlyphBox && rows == m_SyncPeekRows)
+  const bool namesAxis = slot >= 0 && !namingWindowId.isEmpty() && namingWindowId == m_Cell->GetWidgetName();
+  if (up == m_SyncPeekVisible && slot == m_SyncPeekAxis && box == m_SyncPeekGlyphBox
+      && namesAxis == m_SyncPeekNamesAxis)
   {
     return;
   }
-  m_SyncPeekRows = rows;
 
   const bool wasUp = m_SyncPeekVisible;
   m_SyncPeekVisible = up;
   m_SyncPeekAxis = slot;
+  m_SyncPeekNamesAxis = namesAxis;
   m_SyncPeekGlyphBox = box;
   // A lowered plate fades out where it stood, so the geometry it is painted at
   // outlives the request until the fade has finished.
   if (up)
   {
     m_PeekPaintAxis = slot;
+    m_PeekPaintNamesAxis = namesAxis;
     m_PeekPaintBox = box;
-    m_PeekPaintRows = rows;
   }
   else if (m_PeekProgress <= 0.0)
   {
@@ -946,9 +1040,28 @@ int QmitkMxNCellOverlay::SyncPeekGlyphBox() const
   return m_SyncPeekGlyphBox;
 }
 
-QmitkMxNPeekRows QmitkMxNCellOverlay::SyncPeekRows() const
+QmitkMxNCellOverlay::PeekLineContent QmitkMxNCellOverlay::SyncPeekLine() const
 {
-  return m_SyncPeekRows;
+  PeekLineContent content;
+  const auto* utilityWidget = m_Cell->GetUtilityWidget();
+  const auto axisSlots = nullptr != utilityWidget ? utilityWidget->GetSyncBarcodeSlots()
+                                                  : QList<QmitkMxNSyncBarcodeWidget::AxisSlot>();
+  if (m_PeekPaintNamesAxis && m_PeekPaintAxis >= 0 && m_PeekPaintAxis < axisSlots.size())
+  {
+    const auto& axisSlot = axisSlots[m_PeekPaintAxis];
+    content.text = axisSlot.label;
+    // An offset wider than the line would run over the arrange buttons. The
+    // pointed-at glyph's ribbon shows it then.
+    if (axisSlot.color.isValid() && axisSlot.applicable
+        && QFontMetrics(PeekLineFont(this->font())).horizontalAdvance(QLatin1Char(' ') + axisSlot.offsetText)
+             <= this->SyncPeekLineRect().width())
+    {
+      content.offset = axisSlot.offsetText;
+    }
+    return content;
+  }
+  content.text = m_Editor->CellLabel(m_Cell->GetWidgetName());
+  return content;
 }
 
 qreal QmitkMxNCellOverlay::PeekProgress() const
@@ -981,6 +1094,7 @@ void QmitkMxNCellOverlay::SetPeekProgress(qreal progress)
 void QmitkMxNCellOverlay::ClearPeekPaintGeometry()
 {
   m_PeekPaintAxis = -1;
+  m_PeekPaintNamesAxis = false;
   m_PeekPaintBox = 0;
 }
 
@@ -1047,6 +1161,150 @@ bool QmitkMxNCellOverlay::ShowsHairline() const
   return m_SliceSteps > 0 || (m_ThreeD && m_TimeSteps > 1);
 }
 
+QStringList QmitkMxNCellOverlay::OutOfRangeChipLines() const
+{
+  if (!m_ParkedSlice.has_value())
+  {
+    return {};
+  }
+  const auto distance = QString::number(m_ParkedSlice->distanceMm, 'f', 1);
+  if (m_ParkedSlice->pastLastSlice)
+  {
+    return { tr("Outside this image: %1 mm past the last slice").arg(distance),
+             tr("Showing the last slice instead") };
+  }
+  return { tr("Outside this image: %1 mm before the first slice").arg(distance),
+           tr("Showing the first slice instead") };
+}
+
+QRect QmitkMxNCellOverlay::OutOfRangeChipRect() const
+{
+  const QRect area = this->RenderWindowRect();
+  if (!m_ParkedSlice.has_value() || m_CleanView || !area.isValid())
+  {
+    return QRect();
+  }
+  const QFontMetrics metrics(ReadoutFont(this->font()));
+  int textWidth = 0;
+  for (const auto& line : this->OutOfRangeChipLines())
+  {
+    textWidth = std::max(textWidth, metrics.horizontalAdvance(line));
+  }
+  const int width = std::min(textWidth + 2 * ChipPadX, area.width() - 2 * ReadoutMargin);
+  if (width <= 2 * ChipPadX)
+  {
+    return QRect();
+  }
+  // Below the strip the title sits on, so it stays clear of the strip when that reveals.
+  const auto* strip = m_Cell->GetUtilityWidget();
+  const int stripBottom = m_Cell->contentsRect().top() + (nullptr != strip ? strip->sizeHint().height() : TopStripHeight);
+  const int top = std::max(area.top(), stripBottom) + ChipGap;
+  return QRect(area.left() + (area.width() - width) / 2, top, width, 2 * metrics.height() + 2 * ChipPadY);
+}
+
+QRect QmitkMxNCellOverlay::WarningStackRect() const
+{
+  const QRect area = this->RenderWindowRect();
+  if (m_OutOfRange.empty() || m_CleanView || !area.isValid())
+  {
+    return QRect();
+  }
+  const QFontMetrics metrics(ReadoutFont(this->font()));
+  const int glyph = metrics.height() + 2;
+  const int rows = static_cast<int>(m_OutOfRange.size());
+  const int height = rows * glyph + (rows - 1) * WarningRowGap;
+
+  // Anchored to the band whether it shows or not, so the stack stays put while the navigator
+  // reveals; without a band, where the band would start.
+  int bottom = 0;
+  if (const QRect band = this->NavigatorBandRect(); band.isValid())
+  {
+    bottom = band.top() - WarningStackGap;
+  }
+  else
+  {
+    const int readoutLineHeight = metrics.height() + 4;
+    bottom = area.bottom() - (ReadoutMargin + 2 * readoutLineHeight + LineGap) - NavRowGap;
+  }
+
+  const int left = area.left() + ReadoutMargin;
+  int width = glyph;
+  if (m_RevealProgress > 0.0)
+  {
+    int textWidth = 0;
+    for (const auto& [axis, reason] : m_OutOfRange)
+    {
+      textWidth = std::max(textWidth, metrics.horizontalAdvance(reason));
+    }
+    width += WarningTextGap + textWidth;
+  }
+  width = std::min(width, area.right() - ReadoutMargin - left + 1);
+  return QRect(left, bottom - height + 1, width, height);
+}
+
+void QmitkMxNCellOverlay::PaintWarningStack(QPainter& painter)
+{
+  const QRect stack = this->WarningStackRect();
+  if (!stack.isValid())
+  {
+    return;
+  }
+  const QFont font = ReadoutFont(this->font());
+  const QFontMetrics metrics(font);
+  const int glyph = metrics.height() + 2;
+  const qreal dpr = nullptr != painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+
+  painter.save();
+  painter.setFont(font);
+  int top = stack.top();
+  for (const auto& [axis, reason] : m_OutOfRange)
+  {
+    const QPixmap pixmap = QmitkMxNRenderAxisGlyph(axis, QmitkMxNWarningColor(), qRound(glyph * dpr), dpr);
+    if (!pixmap.isNull())
+    {
+      painter.drawPixmap(QPoint(stack.left(), top), pixmap);
+    }
+    const int textLeft = stack.left() + glyph + WarningTextGap;
+    if (m_RevealProgress > 0.0 && textLeft < stack.right())
+    {
+      const QRect text(textLeft, top, stack.right() - textLeft + 1, glyph);
+      painter.setPen(Faded(QmitkMxNWarningColor(), m_RevealProgress));
+      painter.drawText(text, Qt::AlignLeft | Qt::AlignVCenter, metrics.elidedText(reason, Qt::ElideRight, text.width()));
+    }
+    top += glyph + WarningRowGap;
+  }
+  painter.restore();
+}
+
+QRect QmitkMxNCellOverlay::PeekBadgeRect(const QRect& glyph, int glyphBox)
+{
+  // Pinned to the drawn corner, as the ribbon is: an enlarged glyph's artwork reaches out less
+  // far than its box.
+  const int pull = qRound(PeekGlyphArtInset * (glyph.width() - glyphBox));
+  return QmitkMxNWarningBadgeRect(QRectF(glyph.adjusted(0, pull, -pull, 0)), glyphBox).toAlignedRect();
+}
+
+bool QmitkMxNCellOverlay::ShowPlateGlyphToolTip(const QPoint& position, const QPoint& globalPosition)
+{
+  if (!this->SyncPeekPlateRect().contains(position))
+  {
+    return false;
+  }
+  const int slot = this->PlateGlyphAt(position);
+  const auto* utilityWidget = m_Cell->GetUtilityWidget();
+  if (slot < 0 || nullptr == utilityWidget)
+  {
+    return false;
+  }
+  const auto axisSlots = utilityWidget->GetSyncBarcodeSlots();
+  if (slot >= axisSlots.size() || axisSlots[slot].tooltip.isEmpty())
+  {
+    return false;
+  }
+  QToolTip::showText(globalPosition, axisSlots[slot].tooltip, this);
+  return true;
+}
+
 bool QmitkMxNCellOverlay::IsThreeD() const
 {
   return m_ThreeD;
@@ -1075,9 +1333,7 @@ bool QmitkMxNCellOverlay::IsNavigatorExpanded() const
 
 mitk::Point3D QmitkMxNCellOverlay::CrosshairWorld() const
 {
-  // GetSelectedPosition logs and returns the origin for an unknown window
-  // rather than throwing, which is a harmless fallback here.
-  return m_Editor->GetSelectedPosition(m_Cell->GetWidgetName());
+  return m_Cell->GetCrosshairPosition();
 }
 
 QString QmitkMxNCellOverlay::NavigatorDepthLabel() const
@@ -1263,38 +1519,37 @@ void QmitkMxNCellOverlay::NavigatorSetSlice(int position)
   {
     return;
   }
-  auto* stepper = renderer->GetSliceNavigationController()->GetStepper();
-  if (nullptr == stepper)
+  auto* controller = renderer->GetSliceNavigationController();
+  auto* stepper = controller->GetStepper();
+  // A locked cell's slice gestures move nothing, as its scroll does not.
+  if (nullptr == stepper || controller->GetSliceLocked() || position < 0
+      || position >= static_cast<int>(stepper->GetSteps()))
   {
     return;
   }
-  const int steps = static_cast<int>(stepper->GetSteps());
-  const int stepperPosition =
-    mitk::SliceNavigationHelper::IsDisplayedSliceInverted(renderer) ? steps - 1 - position : position;
-  const int delta = stepperPosition - static_cast<int>(stepper->GetPos());
-  if (0 == delta)
+  // Absolute: the cell's slice group moves so that the cell shows the slice, also when it was
+  // parked at that edge slice.
+  try
   {
-    return;
+    m_Editor->SetShownSlice(m_Cell->GetWidgetName(), static_cast<unsigned int>(position));
   }
-  // Go through the display-action broadcast so a slice-linked cell's group
-  // follows; an unlinked cell is a singleton group and moves alone.
-  auto interactionEvent = mitk::InteractionEvent::New(renderer);
-  m_Editor->GetInteractionEventHandler()->InvokeEvent(
-    mitk::DisplayScrollEvent(interactionEvent, delta, false));
+  catch (const mitk::Exception& e)
+  {
+    MITK_WARN << "Navigator slice ignored: " << e.GetDescription();
+  }
 }
 
 void QmitkMxNCellOverlay::NavigatorSetCrosshair(const mitk::Point3D& worldPosition)
 {
-  auto* renderer = mitk::BaseRenderer::GetInstance(m_VtkRenderWindow);
-  if (nullptr == renderer)
+  // As a click in the cell: its crosshair and slice groups follow, offsets kept.
+  try
   {
-    return;
+    m_Editor->SetSelectedPosition(worldPosition, mitk::SelectedPositionScope::Window, m_Cell->GetWidgetName());
   }
-  // Same broadcast path: a crosshair-linked cell follows, an unlinked cell
-  // moves alone.
-  auto interactionEvent = mitk::InteractionEvent::New(renderer);
-  m_Editor->GetInteractionEventHandler()->InvokeEvent(
-    mitk::DisplaySetCrosshairEvent(interactionEvent, worldPosition));
+  catch (const mitk::Exception& e)
+  {
+    MITK_WARN << "Navigator crosshair ignored: " << e.GetDescription();
+  }
 }
 
 void QmitkMxNCellOverlay::NavigatorSetVoxelIndex(const mitk::Point3D& voxelIndex)
@@ -1321,12 +1576,27 @@ void QmitkMxNCellOverlay::NavigatorMoveInPlane(double rightMm, double upMm)
   {
     return;
   }
-  mitk::Point3D world = this->CrosshairWorld();
+  // The cursor moves within the shown slice, starting from where it projects onto it: a cursor
+  // off the slice would otherwise take the slice to its depth. No slice moves.
+  auto* renderer = mitk::BaseRenderer::GetInstance(m_VtkRenderWindow);
+  const auto* plane = nullptr != renderer ? renderer->GetCurrentWorldPlaneGeometry() : nullptr;
+  if (nullptr == plane)
+  {
+    return;
+  }
+  mitk::Point3D world = plane->ProjectPointOntoPlane(this->CrosshairWorld());
   for (int axis = 0; axis < 3; ++axis)
   {
     world[axis] += rightMm * rightUnit[axis] + upMm * upUnit[axis];
   }
-  this->NavigatorSetCrosshair(world);
+  try
+  {
+    m_Editor->SetCursor(m_Cell->GetWidgetName(), world);
+  }
+  catch (const mitk::Exception& e)
+  {
+    MITK_WARN << "Navigator in-plane move ignored: " << e.GetDescription();
+  }
 }
 
 void QmitkMxNCellOverlay::ApplyNavigatorRow(const NavRow& row, double normalized)
@@ -1416,6 +1686,7 @@ void QmitkMxNCellOverlay::UpdateInteractivity()
   {
     mask += this->WindowLevelRect();
   }
+  mask += this->ImageNameRect();
   if (ribbon.isValid() && m_RevealProgress > 0.0)
   {
     // The value tick scale is painted left of the widened colorbar.
@@ -1459,6 +1730,9 @@ void QmitkMxNCellOverlay::UpdateInteractivity()
   // Masked while it is painted, at no cost to image interaction: the pointer
   // reveals the strip, which hides this title, before it gets this close.
   mask += this->TitleRect();
+  // Paint-only as the readouts; the veil, which covers the whole image, lies on a layer of its own.
+  mask += this->OutOfRangeChipRect();
+  mask += this->WarningStackRect();
 
   // This mask clips painting as well as input, and the cell whose barcode is
   // being pointed at is normally masked (the strip sits at the trailing edge,
@@ -1539,12 +1813,12 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
 
   // ---- Right edge: the colorbar, widening and insetting with the reveal ----
   // At rest a thin full-height strip; on reveal it widens and pulls in top and
-  // bottom so its range labels clear the top chrome and the W/L readout, and
-  // the colormap chip has room below.
+  // bottom so its range labels clear the top chrome and the readouts beneath
+  // it, and the colormap chip has room below.
   const int ribbonWidth =
     PassiveRibbonWidth + qRound((ActiveRibbonWidth - PassiveRibbonWidth) * m_RevealProgress);
   const int insetTop = qRound(ColorbarInsetTop * m_RevealProgress);
-  const int insetBottom = qRound(ColorbarInsetBottom * m_RevealProgress);
+  const int insetBottom = qRound(ColorbarInsetBottom(this->font()) * m_RevealProgress);
   const QRect ribbon(area.right() - ribbonWidth + 1, area.top() + insetTop,
                      ribbonWidth, area.height() - insetTop - insetBottom);
   // No image plane in 3D, so no intensity scale; the rest of the cluster
@@ -1563,7 +1837,7 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
 
   // Value tick scale left of the widened bar: labels on a few evenly-spaced
   // ticks (count scaled to the bar height), dimmed at rest and opaque under
-  // the pointer like the W/L readout; the level marked in the windowing hue.
+  // the pointer like the W/L readout.
   if (m_RevealProgress > 0.0 && m_HasLevelWindow && ribbon.height() > 1)
   {
     const double upper = m_LevelWindow.GetUpperWindowBound();
@@ -1597,24 +1871,6 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
         painter.drawText(QRect(labelRight - TickScaleWidth, labelTop, TickScaleWidth, metrics.height()),
                          Qt::AlignRight | Qt::AlignVCenter, FormatValue(upper - t * span));
       }
-
-      QColor levelColor = Faded(ActiveText, m_RevealProgress);
-      const auto windowingLink =
-        m_Editor->GetSyncLink(m_Cell->GetWidgetName(), QmitkMxNSyncDimension::Windowing);
-      if (windowingLink.has_value())
-      {
-        try
-        {
-          levelColor = Faded(m_Editor->GetSyncGroupColor(windowingLink->group), m_RevealProgress);
-        }
-        catch (const mitk::Exception&)
-        {
-        }
-      }
-      const int levelY =
-        ribbon.top() + qRound((upper - m_LevelWindow.GetLevel()) / span * (ribbon.height() - 1));
-      painter.setPen(QPen(levelColor, 2));
-      painter.drawLine(ribbon.left() - 7 - slideX, levelY, ribbon.right(), levelY);
     }
   }
 
@@ -1645,7 +1901,7 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
     painter.fillRect(QRect(ribbon.left(), ribbon.bottom() - 1, ribbon.width(), 2), ActiveText);
   }
 
-  // ---- Bottom-right: W/L readout beside the colorbar ----
+  // ---- Bottom-right: W/L readout and image name beside the colorbar ----
   if (m_HasLevelWindow && this->IsPassiveVisible(true))
   {
     painter.setFont(readoutFont);
@@ -1653,6 +1909,15 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
     painter.drawText(this->WindowLevelRect(), Qt::AlignRight | Qt::AlignVCenter,
                      QStringLiteral("W %1 L %2").arg(FormatValue(m_LevelWindow.GetWindow()),
                                                      FormatValue(m_LevelWindow.GetLevel())));
+  }
+
+  // Above it while revealed, the image these controls act on: with several
+  // images in a window, nothing else says which.
+  if (const QRect imageName = this->ImageNameRect(); imageName.isValid())
+  {
+    painter.setFont(readoutFont);
+    painter.setPen(Faded(IdleText, m_RevealProgress));
+    painter.drawText(imageName, Qt::AlignRight | Qt::AlignVCenter, this->ElidedImageName());
   }
 
   // ---- Bottom-left: navigation (plane label, slice + time) ----
@@ -1680,20 +1945,36 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
       painter.setPen(IdleText);
       if (m_SliceSteps > 0)
       {
-        const QString sliceText = QStringLiteral("%1/%2").arg(m_SlicePosition + 1).arg(m_SliceSteps);
-        painter.drawText(QRect(x, line2.top(), metrics.horizontalAdvance(sliceText), line2.height()),
-                         Qt::AlignLeft | Qt::AlignVCenter, sliceText);
-        x += metrics.horizontalAdvance(sliceText) + ReadoutMargin;
+        // A parked cell's number is red: the slice shown is not the group's. The distance is
+        // the chip's and the warning stack's to tell.
+        const QString number = QString::number(m_SlicePosition + 1);
+        const QString steps = QStringLiteral("/%1").arg(m_SliceSteps);
+        painter.setPen(m_ParkedSlice.has_value() ? QmitkMxNWarningColor() : IdleText);
+        painter.drawText(QRect(x, line2.top(), metrics.horizontalAdvance(number), line2.height()),
+                         Qt::AlignLeft | Qt::AlignVCenter, number);
+        x += metrics.horizontalAdvance(number);
+        painter.setPen(IdleText);
+        painter.drawText(QRect(x, line2.top(), metrics.horizontalAdvance(steps), line2.height()),
+                         Qt::AlignLeft | Qt::AlignVCenter, steps);
+        x += metrics.horizontalAdvance(steps) + ReadoutMargin;
       }
 
-      // Time rides the same line, prefixed by a small clock glyph; a 3D cell
-      // shows it alone.
+      // Time rides the same line, prefixed by the Time axis glyph; a 3D cell
+      // shows it alone. The glyph's recolour drops alpha, so it is rendered
+      // opaque and painted at the readout text's opacity.
       if (m_TimeSteps > 1)
       {
         const int glyph = metrics.height();
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        DrawClockGlyph(painter, QRect(x, line2.top() + (line2.height() - glyph) / 2, glyph, glyph), IdleText);
-        painter.setRenderHint(QPainter::Antialiasing, false);
+        const qreal dpr = nullptr != painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+        const QPixmap timeGlyph =
+          QmitkMxNRenderAxisGlyph(QmitkMxNSyncAxis::Time, QColor(Qt::white), qRound(glyph * dpr), dpr);
+        if (!timeGlyph.isNull())
+        {
+          painter.save();
+          painter.setOpacity(painter.opacity() * IdleText.alphaF());
+          painter.drawPixmap(QPoint(x, line2.top() + (line2.height() - glyph) / 2), timeGlyph);
+          painter.restore();
+        }
         x += glyph + 2;
         const QString timeText = QStringLiteral("%1/%2").arg(m_TimePosition + 1).arg(m_TimeSteps);
         painter.setPen(IdleText);
@@ -1711,7 +1992,8 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
     {
       const int tickX = area.left()
         + static_cast<int>((static_cast<double>(m_SlicePosition) / (m_SliceSteps - 1)) * (area.width() - 2));
-      painter.fillRect(QRect(tickX, area.bottom() - SliceTickHeight, 2, SliceTickHeight), IdleText);
+      painter.fillRect(QRect(tickX, area.bottom() - SliceTickHeight, 2, SliceTickHeight),
+                       m_ParkedSlice.has_value() ? QmitkMxNWarningColor() : IdleText);
     }
 
     // The time-step position rides the same hairline as a distinct triangle,
@@ -1771,10 +2053,23 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
 
         const int knobX = row.track.left() + qRound(row.normalized * row.track.width());
         const int knobRadius = rowHot ? NavKnobHotRadius : NavKnobRadius;
+        const bool parkedKnob = NavRow::Kind::Slice == row.kind && m_ParkedSlice.has_value();
         painter.setRenderHint(QPainter::Antialiasing, true);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(Faded(ActiveText, rowHot ? m_RevealProgress : baseAlpha));
+        painter.setBrush(parkedKnob ? Faded(QmitkMxNWarningColor(), m_RevealProgress)
+                                    : Faded(ActiveText, rowHot ? m_RevealProgress : baseAlpha));
         painter.drawEllipse(QPoint(knobX, centerY), knobRadius, knobRadius);
+        if (parkedKnob)
+        {
+          // The knob sits at the end of its track; the chevron points to where the group is.
+          // Dragging the knob brings the group back (the slice setter is absolute).
+          const int direction = m_ParkedSlice->pastLastSlice ? 1 : -1;
+          const int base = knobX + direction * (knobRadius + 2);
+          QPolygon chevron;
+          chevron << QPoint(base, centerY - ChevronLength) << QPoint(base + direction * ChevronLength, centerY)
+                  << QPoint(base, centerY + ChevronLength);
+          painter.drawPolygon(chevron);
+        }
         painter.setRenderHint(QPainter::Antialiasing, false);
       }
 
@@ -1809,6 +2104,28 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
       painter.drawText(titleRect, Qt::AlignCenter, title);
     }
   }
+
+  // ---- Out of range: the parked-slice chip under the title, the warning stack ----
+  if (const QRect chip = this->OutOfRangeChipRect(); chip.isValid())
+  {
+    const QStringList lines = this->OutOfRangeChipLines();
+    const QFontMetrics metrics(readoutFont);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(QPen(QmitkMxNWarningColor(), 1));
+    painter.setBrush(ChipFill);
+    painter.drawRoundedRect(QRectF(chip).adjusted(0.5, 0.5, -0.5, -0.5), ChipRadius, ChipRadius);
+    painter.setFont(readoutFont);
+    const QRect text = chip.adjusted(ChipPadX, ChipPadY, -ChipPadX, -ChipPadY);
+    painter.setPen(QmitkMxNWarningColor());
+    painter.drawText(QRect(text.left(), text.top(), text.width(), metrics.height()), Qt::AlignCenter,
+                     metrics.elidedText(lines.value(0), Qt::ElideRight, text.width()));
+    painter.setPen(ActiveText);
+    painter.drawText(QRect(text.left(), text.top() + metrics.height(), text.width(), metrics.height()),
+                     Qt::AlignCenter, metrics.elidedText(lines.value(1), Qt::ElideRight, text.width()));
+    painter.restore();
+  }
+  this->PaintWarningStack(painter);
 
   this->PaintArrangeFrame(painter);
 
@@ -1853,8 +2170,27 @@ QRect QmitkMxNCellOverlay::SyncPeekPlateRect() const
   }
   const QRect area = this->RenderWindowRect();
   const PeekPlateLayout layout = ComputePeekPlate(
-    area.size(), m_PeekPaintBox, m_PeekPaintAxis, PeekTextLineHeight(this->font()), m_PeekPaintRows);
+    area.size(), m_PeekPaintBox, m_PeekPaintAxis, PeekTextLineHeight(this->font()));
   return layout.plate.isValid() ? layout.plate.translated(area.topLeft()) : QRect();
+}
+
+QRect QmitkMxNCellOverlay::SyncPeekLineRect() const
+{
+  if (!m_SyncPeekVisible && m_PeekProgress <= 0.0)
+  {
+    return QRect();
+  }
+  const QRect area = this->RenderWindowRect();
+  const PeekPlateLayout layout = ComputePeekPlate(
+    area.size(), m_PeekPaintBox, m_PeekPaintAxis, PeekTextLineHeight(this->font()));
+  if (!layout.plate.isValid())
+  {
+    return QRect();
+  }
+  const int reserve = this->PlateCloseButtonRect().isValid()
+                        ? std::max(0, PlateButtonInset + 2 * PlateButtonSize + PlateButtonGap - PeekPlatePadX)
+                        : 0;
+  return layout.line.adjusted(reserve, 0, -reserve, 0).translated(area.topLeft());
 }
 
 void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
@@ -1866,7 +2202,7 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
 
   const QRect area = this->RenderWindowRect();
   const PeekPlateLayout layout = ComputePeekPlate(
-    area.size(), m_PeekPaintBox, m_PeekPaintAxis, PeekTextLineHeight(this->font()), m_PeekPaintRows);
+    area.size(), m_PeekPaintBox, m_PeekPaintAxis, PeekTextLineHeight(this->font()));
   if (!layout.plate.isValid())
   {
     return;
@@ -1903,9 +2239,9 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
   painter.drawRoundedRect(QRectF(layout.plate).adjusted(edge, edge, -edge, -edge),
                           PeekPlateRadius, PeekPlateRadius);
 
-  // Everything resting is painted first, glyphs and values; the pumped glyph and
-  // its value come last. They are lifted to the front and may overlap their
-  // neighbours - and, with two rows, the other row - so they must be on top.
+  // Everything resting is painted first, glyphs and then their ribbons; the
+  // pumped glyph and its ribbon come last. They are lifted to the front and may
+  // overlap their neighbours, so they must be on top.
   const qreal dpr = nullptr != painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
   const auto paintGlyph = [&](int axis)
   {
@@ -1913,7 +2249,7 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
     const bool synced = axisSlot.color.isValid() && axisSlot.applicable;
     // The two carriers are kept independent: opacity says whether this window
     // synchronizes the axis, size says which axis the pointer is on. That lets
-    // one row be read either way round - the window's whole coupling at a
+    // the grid be read either way round - the window's whole coupling at a
     // glance, and the pointed-at axis from the pump - instead of emphasis and
     // membership fighting over the same channel. The sticker's rings belong to
     // the size carrier, so they fade with the glyph they outline.
@@ -1924,7 +2260,7 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
     painter.setOpacity(m_PeekProgress * weight);
     if (axis == m_PeekPaintAxis)
     {
-      const QPixmap sticker = QmitkMxNRenderAxisGlyphSticker(axisSlot.glyph, color, sizePx, dpr);
+      const QPixmap sticker = QmitkMxNRenderAxisGlyphSticker(axisSlot.axis, color, sizePx, dpr);
       if (!sticker.isNull())
       {
         const QSizeF stickerSize = QSizeF(sticker.size()) / dpr;
@@ -1934,7 +2270,7 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
     }
     else
     {
-      const QPixmap glyph = QmitkMxNRenderAxisGlyph(axisSlot.glyph, color, sizePx, dpr);
+      const QPixmap glyph = QmitkMxNRenderAxisGlyph(axisSlot.axis, color, sizePx, dpr);
       if (!glyph.isNull())
       {
         painter.drawPixmap(box.topLeft(), glyph);
@@ -1947,6 +2283,40 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
       painter.drawLine(QRectF(box).bottomLeft(), QRectF(box).topRight());
     }
   };
+
+  // An offset rides a ribbon at its glyph's corner, in the group's colour - the
+  // colour the glyph already carries - so the number is tied to its axis and to
+  // what it is measured from without a line of its own under the grid.
+  const auto paintRibbon = [&](int axis)
+  {
+    const auto& axisSlot = axisSlots[axis];
+    if (axisSlot.offsetText.isEmpty() || !axisSlot.color.isValid() || !axisSlot.applicable)
+    {
+      return;
+    }
+    const QRect ribbon = PeekRibbonRect(layout.glyphs[axis], m_PeekPaintBox, axisSlot.offsetText, this->font());
+    const qreal radius = std::min(3.0, ribbon.height() / 3.0);
+    painter.setOpacity(m_PeekProgress);
+    painter.setPen(QPen(PeekRibbonEdge, 1));
+    painter.setBrush(axisSlot.color);
+    painter.drawRoundedRect(QRectF(ribbon).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+    painter.setFont(PeekRibbonFont(this->font(), PeekRibbonScale(layout.glyphs[axis], m_PeekPaintBox)));
+    painter.setPen(QmitkMxNInkFor(axisSlot.color));
+    painter.drawText(ribbon, Qt::AlignCenter, axisSlot.offsetText);
+  };
+
+  // A value the window cannot show is marked at the glyph's upper-right corner, opposite the
+  // offset's ribbon, so both can show at once; the reason is in the glyph's tooltip.
+  const auto paintBadge = [&](int axis)
+  {
+    if (axisSlots[axis].warning.isEmpty() || !axisSlots[axis].applicable)
+    {
+      return;
+    }
+    painter.setOpacity(m_PeekProgress);
+    QmitkMxNPaintWarningBadge(painter, QRectF(PeekBadgeRect(layout.glyphs[axis], m_PeekPaintBox)));
+  };
+
   for (int axis = 0; axis < PeekAxisCount; ++axis)
   {
     if (axis != m_PeekPaintAxis)
@@ -1954,27 +2324,55 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
       paintGlyph(axis);
     }
   }
-
-  // Both lines are elided into the width the glyph row dictates; measuring text
-  // into the plate would resize it as the pointed-at axis or the window changes.
-  painter.setOpacity(m_PeekProgress);
-  painter.setFont(ReadoutFont(this->font()));
-  const QFontMetrics metrics(painter.font());
-  painter.setPen(ActiveText);
-  // The caption names the emphasised axis. Reaching the strip between two glyphs
-  // emphasises none; the line stays reserved but empty so the plate never
-  // resizes under the pointer.
+  for (int axis = 0; axis < PeekAxisCount; ++axis)
+  {
+    if (axis != m_PeekPaintAxis)
+    {
+      paintRibbon(axis);
+      paintBadge(axis);
+    }
+  }
   if (m_PeekPaintAxis >= 0)
   {
-    // In arrange mode the caption stays clear of the button corner,
-    // symmetrically so it remains centred over the row.
-    const int reserve = arranging
-      ? std::max(0, PlateButtonInset + 2 * PlateButtonSize + PlateButtonGap - PeekPlatePadX)
-      : 0;
-    const QRect caption = layout.caption.adjusted(reserve, 0, -reserve, 0);
-    painter.drawText(caption, Qt::AlignHCenter | Qt::AlignVCenter,
-                     metrics.elidedText(axisSlots[m_PeekPaintAxis].label, Qt::ElideRight,
-                                        caption.width()));
+    paintGlyph(m_PeekPaintAxis);
+    paintRibbon(m_PeekPaintAxis);
+    paintBadge(m_PeekPaintAxis);
+  }
+
+  // One line, elided into the width the grid dictates: measuring text into the
+  // plate would resize it as the pointed-at axis or the window changes. While
+  // arranging it stays clear of the buttons, symmetrically so it remains
+  // centered over the grid.
+  painter.setOpacity(m_PeekProgress);
+  const QFont lineFont = PeekLineFont(this->font());
+  painter.setFont(lineFont);
+  const QFontMetrics metrics(lineFont);
+  const QRect line = this->SyncPeekLineRect().translated(-area.topLeft());
+  const PeekLineContent content = this->SyncPeekLine();
+  if (m_PeekPaintNamesAxis)
+  {
+    // The offset is the information, so the label gives way to it; the line
+    // carries only an offset it can hold.
+    const QString offset = content.offset.isEmpty() ? QString() : QLatin1Char(' ') + content.offset;
+    const int offsetWidth = metrics.horizontalAdvance(offset);
+    const QString label =
+      metrics.elidedText(content.text, Qt::ElideRight, std::max(0, line.width() - offsetWidth));
+    const int labelWidth = metrics.horizontalAdvance(label);
+    const int left = line.left() + std::max(0, (line.width() - labelWidth - offsetWidth) / 2);
+    painter.setPen(ActiveText);
+    painter.drawText(QRect(left, line.top(), labelWidth, line.height()), Qt::AlignLeft | Qt::AlignVCenter, label);
+    if (!offset.isEmpty())
+    {
+      painter.setPen(axisSlots[m_PeekPaintAxis].color);
+      painter.drawText(QRect(left + labelWidth, line.top(), offsetWidth, line.height()),
+                       Qt::AlignLeft | Qt::AlignVCenter, offset);
+    }
+  }
+  else
+  {
+    painter.setPen(IdleText);
+    painter.drawText(line, Qt::AlignHCenter | Qt::AlignVCenter,
+                     metrics.elidedText(content.text, Qt::ElideRight, line.width()));
   }
 
   const QRect closeButton = this->PlateCloseButtonRect();
@@ -1995,84 +2393,24 @@ void QmitkMxNCellOverlay::PaintSyncPeek(QPainter& painter)
       painter.drawEllipse(QRectF(menuButton.translated(-area.topLeft())));
     }
 
+    // Faint on every plate, so the way out and the actions are found before
+    // the pointer reaches a plate; full strength on the plate under it.
+    const QColor ink = m_PlateHovered ? ActiveText : PlateButtonIdle;
     const QRectF cross = QRectF(closeButton.translated(-area.topLeft())).adjusted(4.5, 4.5, -4.5, -4.5);
-    painter.setPen(QPen(ActiveText, 1.5, Qt::SolidLine, Qt::RoundCap));
+    painter.setPen(QPen(ink, 1.5, Qt::SolidLine, Qt::RoundCap));
     painter.drawLine(cross.topLeft(), cross.bottomRight());
     painter.drawLine(cross.topRight(), cross.bottomLeft());
 
     // A vertical ellipsis: three stacked bars would be the slice glyph.
     const QPointF dots = QRectF(menuButton.translated(-area.topLeft())).center();
     painter.setPen(Qt::NoPen);
-    painter.setBrush(ActiveText);
+    painter.setBrush(ink);
     for (const qreal dy : { -4.0, 0.0, 4.0 })
     {
       painter.drawEllipse(dots + QPointF(0.0, dy), 1.4, 1.4);
     }
     painter.restore();
   }
-
-  // The offsets, read straight off the row: each value directly under the glyph
-  // it belongs to and in that group's hue - the hue the glyph above it already
-  // carries - so the pair reads as one object and the shift is tied to what it
-  // is measured from without a word spent saying so. The pointed-at axis grows
-  // its value with its glyph, so the answer is largest exactly where the
-  // pointer is. Only slice, zoom and pan can be offset, so most of this line is
-  // empty and the few values on it are what the eye lands on. A value keeps its
-  // own size rather than shrinking to clear its neighbours: three adjacent
-  // shifts may crowd, which is rarer than needing to read one.
-  QFont valueFont = painter.font();
-  QFont pumpedValueFont = valueFont;
-  pumpedValueFont.setPointSizeF(PeekPumpScale * valueFont.pointSizeF());
-  const auto paintValue = [&](int axis)
-  {
-    const auto& axisSlot = axisSlots[axis];
-    if (axisSlot.offsetText.isEmpty() || !axisSlot.color.isValid() || !axisSlot.applicable)
-    {
-      return;
-    }
-    const bool pumped = axis == m_PeekPaintAxis;
-    const QFont& font = pumped ? pumpedValueFont : valueFont;
-    const QFontMetrics valueMetrics(font);
-    const QRect glyphRect = layout.glyphs[axis];
-    const int width = valueMetrics.horizontalAdvance(axisSlot.offsetText);
-    // A line box is taller than the digits sitting in it. Lifting the box by
-    // that slack makes PeekValueGap the gap the eye actually sees, which is what
-    // binds the value to its glyph rather than to the window name below.
-    const int slack =
-      (valueMetrics.height() - valueMetrics.tightBoundingRect(axisSlot.offsetText).height()) / 2;
-    const QRect at(glyphRect.center().x() - width / 2,
-                   glyphRect.bottom() + PeekValueGap - slack, width, valueMetrics.height());
-    if (pumped)
-    {
-      // The line box is exactly one line tall and exactly as wide as the text,
-      // so its top-left plus the ascent is where drawText would put the baseline.
-      QmitkMxNPaintStickerText(painter, QPointF(at.left(), at.top() + valueMetrics.ascent()), font,
-                               axisSlot.offsetText, axisSlot.color);
-      return;
-    }
-    painter.setFont(font);
-    painter.setPen(axisSlot.color);
-    painter.drawText(at, Qt::AlignHCenter | Qt::AlignVCenter, axisSlot.offsetText);
-  };
-  for (int axis = 0; axis < PeekAxisCount; ++axis)
-  {
-    if (axis != m_PeekPaintAxis)
-    {
-      paintValue(axis);
-    }
-  }
-  if (m_PeekPaintAxis >= 0)
-  {
-    paintGlyph(m_PeekPaintAxis);
-    painter.setOpacity(m_PeekProgress);
-    paintValue(m_PeekPaintAxis);
-  }
-  painter.setOpacity(m_PeekProgress);
-  painter.setFont(valueFont);
-  painter.setPen(IdleText);
-  painter.drawText(layout.name, Qt::AlignHCenter | Qt::AlignVCenter,
-                   metrics.elidedText(m_Editor->CellLabel(m_Cell->GetWidgetName()), Qt::ElideRight,
-                                      layout.name.width()));
   painter.restore();
 }
 
@@ -2886,6 +3224,7 @@ void QmitkMxNCellOverlay::RefreshValues()
   // nodes still a level window; neither is shown in a 3D view.
   const bool threeD = mitk::BaseRenderer::Standard3D == renderer->GetMapperID();
   const auto node = threeD ? mitk::DataNode::Pointer() : this->ResolveTopImageNode();
+  const QString nodeName = node.IsNotNull() ? QString::fromStdString(node->GetName()) : QString();
 
   mitk::LevelWindow levelWindow;
   const bool hasLevelWindow = node.IsNotNull() && node->GetLevelWindow(levelWindow, renderer);
@@ -2926,10 +3265,34 @@ void QmitkMxNCellOverlay::RefreshValues()
     }
   }
 
-  const bool changed = threeD != m_ThreeD || node != m_TopNode || hasLevelWindow != m_HasLevelWindow
+  std::vector<std::pair<QmitkMxNSyncAxis, QString>> outOfRange;
+  std::optional<mitk::MxNSliceProjection> parkedSlice;
+  try
+  {
+    const QString windowId = m_Cell->GetWidgetName();
+    for (const auto& entry : m_Editor->GetOutOfRange(windowId))
+    {
+      outOfRange.emplace_back(entry.axis, entry.reason);
+    }
+    if (const auto slice = m_Editor->GetSliceProjection(windowId); slice.has_value() && slice->parked)
+    {
+      parkedSlice = slice;
+    }
+  }
+  catch (const mitk::Exception&)
+  {
+    // The editor does not know the cell yet (a layout load in progress).
+  }
+  // The slice's reason carries the parked distance, so this also covers a parked member that
+  // stays on its edge slice while its group moves on.
+  const bool outOfRangeChanged = outOfRange != m_OutOfRange || parkedSlice.has_value() != m_ParkedSlice.has_value();
+
+  const bool changed = threeD != m_ThreeD || node != m_TopNode || nodeName != m_TopNodeName
+    || hasLevelWindow != m_HasLevelWindow
     || lutMTime != m_LutMTime
     || slicePosition != m_SlicePosition || sliceSteps != m_SliceSteps
     || timePosition != m_TimePosition || timeSteps != m_TimeSteps
+    || outOfRangeChanged
     || (hasLevelWindow
         && (levelWindow.GetLevel() != m_LevelWindow.GetLevel()
             || levelWindow.GetWindow() != m_LevelWindow.GetWindow()));
@@ -2939,8 +3302,18 @@ void QmitkMxNCellOverlay::RefreshValues()
     return;
   }
 
+  m_OutOfRange = std::move(outOfRange);
+  m_ParkedSlice = parkedSlice;
+  if (outOfRangeChanged)
+  {
+    // The strip and the plate read the reasons from the cell's barcode slots.
+    m_Editor->RefreshOutOfRangeIndicators(m_Cell->GetWidgetName());
+    this->UpdateVeil();
+  }
+
   m_ThreeD = threeD;
   m_TopNode = node;
+  m_TopNodeName = nodeName;
   m_HasLevelWindow = hasLevelWindow;
   if (hasLevelWindow)
   {
@@ -3047,6 +3420,13 @@ bool QmitkMxNCellOverlay::eventFilter(QObject* watched, QEvent* event)
     return true;
   }
 
+  // A filter also gets the input of a disabled render window, which only
+  // QWidget::event() drops.
+  if (watched == m_Cell->GetRenderWindow() && event->isInputEvent() && !m_Cell->GetRenderWindow()->isEnabled())
+  {
+    return QmitkOverlayWidget::eventFilter(watched, event);
+  }
+
   // Arrange mode takes plate input from the render window's own stream: the
   // overlay stays mouse-transparent there, so VTK keeps every pointer event
   // that does not start on a plate.
@@ -3073,7 +3453,8 @@ bool QmitkMxNCellOverlay::eventFilter(QObject* watched, QEvent* event)
       case QEvent::ToolTip:
       {
         auto* helpEvent = static_cast<QHelpEvent*>(event);
-        if (this->ShowPlateButtonToolTip(helpEvent->pos() + offset, helpEvent->globalPos()))
+        if (this->ShowPlateButtonToolTip(helpEvent->pos() + offset, helpEvent->globalPos())
+            || this->ShowPlateGlyphToolTip(helpEvent->pos() + offset, helpEvent->globalPos()))
         {
           return true;
         }
@@ -3103,6 +3484,10 @@ bool QmitkMxNCellOverlay::eventFilter(QObject* watched, QEvent* event)
         // without the cell resizing (a docked utility row shown or hidden).
         this->UpdateInteractivity();
         this->update();
+        if (!m_Veil.isNull())
+        {
+          m_Veil->update();
+        }
         break;
       case QEvent::MouseButtonPress:
       {
@@ -3251,7 +3636,7 @@ int QmitkMxNCellOverlay::PlateGlyphAt(const QPoint& position) const
 {
   const QRect area = this->RenderWindowRect();
   const PeekPlateLayout layout = ComputePeekPlate(
-    area.size(), m_PeekPaintBox, m_PeekPaintAxis, PeekTextLineHeight(this->font()), m_PeekPaintRows);
+    area.size(), m_PeekPaintBox, m_PeekPaintAxis, PeekTextLineHeight(this->font()));
   if (!layout.plate.isValid())
   {
     return -1;
@@ -3282,7 +3667,7 @@ void QmitkMxNCellOverlay::UpdatePlateHover(const QPoint& position)
   if (!m_PlateHovered)
   {
     m_PlateHovered = true;
-    this->update();  // the buttons show on the plate under the pointer
+    this->update();  // the buttons brighten on the plate under the pointer
   }
   const PlateButton button = this->PlateCloseButtonRect().contains(position) ? PlateButton::Close
                              : this->PlateMenuButtonRect().contains(position) ? PlateButton::Menu
@@ -3311,14 +3696,15 @@ void QmitkMxNCellOverlay::UpdatePlateHover(const QPoint& position)
     members = m_Editor->CellsSharingAxis(QString::fromStdString(group), *axis);
     try
     {
-      hue = m_Editor->GetSyncGroupColor(group);
+      hue = m_Editor->GetSyncGroupOverlayColor(group);
     }
     catch (const mitk::Exception&)
     {
       members.clear();
     }
   }
-  m_Editor->GetArrangeMode()->SetHighlight(QmitkMxNArrangeMode::HighlightSource::Plate, axis, members, hue);
+  m_Editor->GetArrangeMode()->SetHighlight(QmitkMxNArrangeMode::HighlightSource::Plate, axis, members, hue,
+                                           m_Cell->GetWidgetName());
 }
 
 void QmitkMxNCellOverlay::ClearPlateHover()
@@ -3336,7 +3722,7 @@ void QmitkMxNCellOverlay::ClearPlateHover()
 
 QRect QmitkMxNCellOverlay::PlateCloseButtonRect() const
 {
-  if (!m_PlateHovered || !this->IsArranging())
+  if (!this->IsArranging())
   {
     return QRect();
   }
@@ -3398,6 +3784,7 @@ bool QmitkMxNCellOverlay::event(QEvent* event)
   {
     auto* helpEvent = static_cast<QHelpEvent*>(event);
     if (this->ShowPlateButtonToolTip(helpEvent->pos(), helpEvent->globalPos())
+        || this->ShowPlateGlyphToolTip(helpEvent->pos(), helpEvent->globalPos())
         || this->ShowPlaneLabelToolTip(helpEvent->pos(), helpEvent->globalPos()))
     {
       return true;
@@ -3456,26 +3843,30 @@ void QmitkMxNCellOverlay::PopulatePlateMenu(QMenu* menu)
   addMenu->setEnabled(!addMenu->isEmpty());
 
   // A window can be on different groups on different axes, and removal (like
-  // the cards') is per group, so every group it is on is offered.
+  // the cards') is per group, so every group it is on is offered, except the
+  // reserved group: every window is on it for time, and every new one for slice
+  // and crosshair. A window leaves it there by joining a named group or in the
+  // Advanced matrix, as the Global card says.
   auto* removeMenu = menu->addMenu(tr("Remove from group"));
   std::vector<std::string> linked;
-  for (int slot = 0; slot < PeekAxisCount; ++slot)
+  for (const auto axis : QmitkMxNAllSyncAxes)
   {
     // Raw membership: a kept link on an axis that does not apply to the cell
     // still has to be removable.
     std::string group;
-    if (const auto dimension = QmitkMxNSyncAxisDimension(*QmitkMxNSyncAxisFromSlot(slot)); dimension.has_value())
+    if (QmitkMxNSyncAxis::Selection == axis)
+    {
+      group = m_Editor->GetCellSelectionGroup(windowId);
+    }
+    else if (const auto dimension = QmitkMxNSyncAxisDimension(axis); dimension.has_value())
     {
       if (const auto link = m_Editor->GetSyncLink(windowId, *dimension))
       {
         group = link->group;
       }
     }
-    else
-    {
-      group = m_Editor->GetCellSelectionGroup(windowId);
-    }
-    if (!group.empty() && std::find(linked.begin(), linked.end(), group) == linked.end())
+    if (!group.empty() && !QmitkMxNMultiWidget::NamesReservedGroup(group)
+        && std::find(linked.begin(), linked.end(), group) == linked.end())
     {
       linked.push_back(group);
     }
@@ -3710,43 +4101,6 @@ void QmitkMxNCellOverlay::PopulateContextMenu(QMenu* menu, const QPoint& globalP
     catch (const mitk::Exception& e)
     {
       MITK_WARN << "Context menu: geometry reinit ignored: " << e.GetDescription();
-    }
-  });
-
-  auto* reconvergeAction = menu->addAction(tr("Re-converge sync groups"));
-  bool hasOffsetLink = false;
-  for (const auto dimension : { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Zoom,
-                                QmitkMxNSyncDimension::Pan })
-  {
-    hasOffsetLink = hasOffsetLink
-                    || (m_Editor->GetSyncLink(windowId, dimension).has_value()
-                        && m_Editor->IsConvergenceApplicable(windowId, dimension));
-  }
-  reconvergeAction->setEnabled(hasOffsetLink);
-  connect(reconvergeAction, &QAction::triggered, this, [this, windowId]()
-  {
-    for (const auto dimension : { QmitkMxNSyncDimension::Slice, QmitkMxNSyncDimension::Zoom,
-                                  QmitkMxNSyncDimension::Pan })
-    {
-      const auto link = m_Editor->GetSyncLink(windowId, dimension);
-      if (!link.has_value())
-      {
-        continue;
-      }
-      try
-      {
-        // Re-converging means bringing this window back to its groups; a
-        // group it takes no part in converging is not its to move.
-        if (!m_Editor->IsConvergenceApplicable(windowId, dimension))
-        {
-          continue;
-        }
-        m_Editor->ReconvergeSyncGroup(dimension, link->group);
-      }
-      catch (const mitk::Exception& e)
-      {
-        MITK_WARN << "Context menu: re-converge ignored: " << e.GetDescription();
-      }
     }
   });
 

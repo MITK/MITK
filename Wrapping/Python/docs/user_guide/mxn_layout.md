@@ -5,9 +5,11 @@ transforming, and round-tripping the **multi-widget layout documents**
 that drive `QmitkMxNMultiWidget`, the workbench's configurable multi-window
 view.
 
-The DSL targets layout schema v2.0. Documents round-trip byte-stable with
-the JSON consumed by `QmitkMxNMultiWidget::ApplyLayout` and produced by
-`QmitkMxNMultiWidget::SerializeLayout`. The package is pure Python and
+The DSL targets layout schema v2.0. `QmitkMxNMultiWidget::ApplyLayout`
+accepts the documents it writes. `QmitkMxNMultiWidget::SerializeLayout` and
+the presets that ship with MITK write v3.0 (`mxn-layout-v3.schema.json`, see
+the MxN layout format page of the developer manual), which the DSL does not
+read. The package is pure Python and
 has no Qt or MITK-runtime dependency, so it is usable in scripts and
 notebooks without a built workbench.
 
@@ -24,11 +26,22 @@ A layout document is a tree:
 Cross-window synchronization is encoded through **groups** and **links**.
 Each window declares one or more links (today only the `selection`
 dimension) referencing a named `Group`. Windows linked to the same group
-share their selection state at runtime.
+share their selection state at runtime. Group names follow
+`GROUP_NAME_PATTERN`; `RESERVED_GROUP_ID` (`global`) is reserved in every
+spelling, so compare names to it ignoring letter case. It names the group
+that follows the application's value, and the DSL refuses it.
 
-Every public name (the dataclasses, the builders, the selector, the
-preset registry, and the file-I/O helpers) is re-exported from
-`mitk.mxn.layout` itself, so a single import covers the typical script.
+A v2.0 document links no navigation, so the windows of a layout built with
+the DSL navigate on their own: a scroll or a click in one window moves no
+other, and no window follows the application's position, which the Standard
+Display, the Image Navigator and every new window of the editor share. To
+link navigation, add the links in the editor's MxN Layout Editor after
+applying the layout, or write a v3.0 document.
+
+Every public name (the vocabulary, the dataclasses, the builders, the
+selector, the preset registry, and the file-I/O helpers) is re-exported
+from `mitk.mxn.layout` itself, so a single import covers the typical
+script.
 
 ## Build a layout
 

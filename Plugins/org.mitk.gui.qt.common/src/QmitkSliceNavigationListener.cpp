@@ -10,29 +10,43 @@ found in the LICENSE file.
 
 ============================================================================*/
 
-// Qmitk
-#include <QmitkRenderWindow.h>
 #include "QmitkSliceNavigationListener.h"
 
-#include <mitkIRenderWindowPart.h>
+#include <mitkGlobalPosition.h>
+#include <mitkRenderingManager.h>
 #include <mitkTimeNavigationController.h>
 
-// Qt
+#include <itkCommand.h>
+
 #include <QTimer>
-#include <QMessageBox>
 
-
-///**********************************************
-QmitkSliceNavigationListener::QmitkSliceNavigationListener() : m_renderWindowPart(nullptr),
-m_PendingSliceChangedEvent(false),
-m_CurrentSelectedPosition(std::numeric_limits<mitk::Point3D::ValueType>::lowest()),
-m_CurrentSelectedTimePoint(std::numeric_limits<mitk::TimePointType>::lowest())
+QmitkSliceNavigationListener::QmitkSliceNavigationListener()
+  : m_PendingGlobalPositionChange(false),
+    m_GlobalPositionObserverTag(0),
+    m_TimeObserverTag(0)
 {
+  auto* renderingManager = mitk::RenderingManager::GetInstance();
+  const auto* globalPosition = renderingManager->GetGlobalPosition();
+  auto* timeNavigationController = renderingManager->GetTimeNavigationController();
+
+  m_CurrentCutPoint = globalPosition->GetCutPoint();
+  m_CurrentSelectedPosition = globalPosition->GetCursor();
+  m_CurrentSelectedTimePoint = timeNavigationController->GetSelectedTimePoint();
+
+  auto positionCommand = itk::SimpleMemberCommand<QmitkSliceNavigationListener>::New();
+  positionCommand->SetCallbackFunction(this, &QmitkSliceNavigationListener::OnGlobalPositionChanged);
+  m_GlobalPositionObserverTag = renderingManager->GetGlobalPosition()->AddObserver(itk::ModifiedEvent(), positionCommand);
+
+  auto timeCommand = itk::MemberCommand<QmitkSliceNavigationListener>::New();
+  timeCommand->SetCallbackFunction(this, &QmitkSliceNavigationListener::OnTimeChanged);
+  m_TimeObserverTag = timeNavigationController->AddObserver(mitk::TimeNavigationController::TimeEvent(0), timeCommand);
 }
 
 QmitkSliceNavigationListener::~QmitkSliceNavigationListener()
 {
-  this->RemoveAllObservers();
+  auto* renderingManager = mitk::RenderingManager::GetInstance();
+  renderingManager->GetGlobalPosition()->RemoveObserver(m_GlobalPositionObserverTag);
+  renderingManager->GetTimeNavigationController()->RemoveObserver(m_TimeObserverTag);
 }
 
 mitk::TimePointType QmitkSliceNavigationListener::GetCurrentSelectedTimePoint() const
@@ -45,38 +59,44 @@ mitk::Point3D QmitkSliceNavigationListener::GetCurrentSelectedPosition() const
   return m_CurrentSelectedPosition;
 }
 
-void QmitkSliceNavigationListener::OnSliceChangedDelayed()
+mitk::Point3D QmitkSliceNavigationListener::GetCurrentCutPoint() const
 {
-  m_PendingSliceChangedEvent = false;
+  return m_CurrentCutPoint;
+}
 
-  emit SliceChanged();
-
-  if (nullptr != m_renderWindowPart)
+void QmitkSliceNavigationListener::OnGlobalPositionChanged()
+{
+  // Editors follow a change of the global position in its observers; reading it after the
+  // current event is done lets readers see what all windows show, once per change.
+  if (!m_PendingGlobalPositionChange)
   {
-    const auto newSelectedPosition = m_renderWindowPart->GetSelectedPosition();
-
-    if (newSelectedPosition != m_CurrentSelectedPosition)
-    {
-      m_CurrentSelectedPosition = newSelectedPosition;
-      emit SelectedPositionChanged(newSelectedPosition);
-    }
+    m_PendingGlobalPositionChange = true;
+    QTimer::singleShot(0, this, &QmitkSliceNavigationListener::OnGlobalPositionChangedDelayed);
   }
 }
 
-void QmitkSliceNavigationListener::OnSliceChangedInternal(const itk::EventObject&)
+void QmitkSliceNavigationListener::OnGlobalPositionChangedDelayed()
 {
-  // Since there are always 3 events arriving (one for each render window) every time the slice
-  // or time changes, the slot OnSliceChangedDelayed is triggered - and only if it hasn't been
-  // triggered yet - so it is only executed once for every slice/time change.
-  if (!m_PendingSliceChangedEvent)
-  {
-    m_PendingSliceChangedEvent = true;
+  m_PendingGlobalPositionChange = false;
 
-    QTimer::singleShot(0, this, SLOT(OnSliceChangedDelayed()));
+  const auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+  const auto cutPoint = globalPosition->GetCutPoint();
+  const auto cursor = globalPosition->GetCursor();
+
+  if (cutPoint != m_CurrentCutPoint)
+  {
+    m_CurrentCutPoint = cutPoint;
+    emit SliceChanged();
+  }
+
+  if (cursor != m_CurrentSelectedPosition)
+  {
+    m_CurrentSelectedPosition = cursor;
+    emit SelectedPositionChanged(cursor);
   }
 }
 
-void QmitkSliceNavigationListener::OnTimeChangedInternal(itk::Object* sender, const itk::EventObject& e)
+void QmitkSliceNavigationListener::OnTimeChanged(itk::Object* sender, const itk::EventObject& e)
 {
   if (!dynamic_cast<const mitk::TimeNavigationController::TimeEvent*>(&e))
   {
@@ -96,163 +116,4 @@ void QmitkSliceNavigationListener::OnTimeChangedInternal(itk::Object* sender, co
     emit SliceChanged();
     emit SelectedTimePointChanged(newSelectedTimePoint);
   }
-}
-
-void QmitkSliceNavigationListener::OnSliceNavigationControllerDeleted(const itk::Object* sender, const itk::EventObject& /*e*/)
-{
-  const mitk::SliceNavigationController* sendingSlicer =
-    dynamic_cast<const mitk::SliceNavigationController*>(sender);
-
-  this->RemoveObservers(sendingSlicer);
-}
-
-void QmitkSliceNavigationListener::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  if (m_renderWindowPart != renderWindowPart)
-  {
-    // A view may activate itself with one part and then be activated by the
-    // view coordinator with another, without a deactivation in between.
-    if (nullptr != m_renderWindowPart)
-    {
-      this->RemoveAllObservers(m_renderWindowPart);
-    }
-
-    m_renderWindowPart = renderWindowPart;
-
-    auto* timeNavigationController = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
-    itk::MemberCommand<QmitkSliceNavigationListener>::Pointer cmdTimeEvent =
-      itk::MemberCommand<QmitkSliceNavigationListener>::New();
-    cmdTimeEvent->SetCallbackFunction(this, &QmitkSliceNavigationListener::OnTimeChangedInternal);
-    m_ControllerToTimeObserverTag = timeNavigationController->AddObserver(mitk::TimeNavigationController::TimeEvent(0), cmdTimeEvent);
-
-    if (!InitObservers())
-    {
-      QMessageBox::information(nullptr, "Error", "Unable to set up the event observers.");
-    }
-
-    m_CurrentSelectedPosition = m_renderWindowPart->GetSelectedPosition();
-    m_CurrentSelectedTimePoint = timeNavigationController->GetSelectedTimePoint();
-  }
-}
-
-void QmitkSliceNavigationListener::RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  m_renderWindowPart = nullptr;
-  this->RemoveAllObservers(renderWindowPart);
-}
-
-void QmitkSliceNavigationListener::RenderWindowPartInputChanged(mitk::IRenderWindowPart* renderWindowPart)
-{
-  if (m_renderWindowPart == renderWindowPart)
-  {
-    if (!InitObservers())
-    {
-      QMessageBox::information(nullptr, "Error", "Unable to set up the event observers.");
-    }
-
-    m_CurrentSelectedPosition = m_renderWindowPart->GetSelectedPosition();
-
-    const auto* timeNavigationController = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
-    m_CurrentSelectedTimePoint = timeNavigationController->GetSelectedTimePoint();
-  }
-}
-
-bool QmitkSliceNavigationListener::InitObservers()
-{
-  bool result = true;
-
-  typedef QHash<QString, QmitkRenderWindow*> WindowMapType;
-  WindowMapType windowMap = m_renderWindowPart->GetQmitkRenderWindows();
-
-  auto i = windowMap.begin();
-
-  while (i != windowMap.end())
-  {
-    mitk::SliceNavigationController* sliceNavController = i.value()->GetSliceNavigationController();
-
-    if (nullptr != sliceNavController)
-    {
-      bool observersInitialized = this->ObserversInitialized(sliceNavController);
-      if (false == observersInitialized)
-      {
-        itk::ReceptorMemberCommand<QmitkSliceNavigationListener>::Pointer cmdSliceEvent =
-          itk::ReceptorMemberCommand<QmitkSliceNavigationListener>::New();
-        cmdSliceEvent->SetCallbackFunction(this, &QmitkSliceNavigationListener::OnSliceChangedInternal);
-        int tag = sliceNavController->AddObserver(
-          mitk::SliceNavigationController::GeometrySliceEvent(nullptr, 0),
-          cmdSliceEvent);
-
-        m_ObserverMap.insert(std::make_pair(sliceNavController, ObserverInfo(sliceNavController, tag,
-          i.key().toStdString(), m_renderWindowPart)));
-
-        itk::ReceptorMemberCommand<QmitkSliceNavigationListener>::Pointer cmdUpdateEvent =
-          itk::ReceptorMemberCommand<QmitkSliceNavigationListener>::New();
-        cmdUpdateEvent->SetCallbackFunction(this, &QmitkSliceNavigationListener::OnSliceChangedInternal);
-        tag = sliceNavController->AddObserver(
-          mitk::SliceNavigationController::GeometryUpdateEvent(nullptr, 0),
-          cmdUpdateEvent);
-
-        m_ObserverMap.insert(std::make_pair(sliceNavController, ObserverInfo(sliceNavController, tag,
-          i.key().toStdString(), m_renderWindowPart)));
-
-        itk::MemberCommand<QmitkSliceNavigationListener>::Pointer cmdDelEvent =
-          itk::MemberCommand<QmitkSliceNavigationListener>::New();
-        cmdDelEvent->SetCallbackFunction(this,
-          &QmitkSliceNavigationListener::OnSliceNavigationControllerDeleted);
-        tag = sliceNavController->AddObserver(
-          itk::DeleteEvent(), cmdDelEvent);
-
-        m_ObserverMap.insert(std::make_pair(sliceNavController, ObserverInfo(sliceNavController, tag,
-          i.key().toStdString(), m_renderWindowPart)));
-      }
-    }
-
-    ++i;
-
-    result = result && sliceNavController;
-  }
-
-  return result;
-}
-
-void QmitkSliceNavigationListener::RemoveObservers(const mitk::SliceNavigationController* deletedSlicer)
-{
-  std::pair < ObserverMapType::const_iterator, ObserverMapType::const_iterator> obsRange =
-    m_ObserverMap.equal_range(deletedSlicer);
-
-  for (ObserverMapType::const_iterator pos = obsRange.first; pos != obsRange.second; ++pos)
-  {
-    pos->second.controller->RemoveObserver(pos->second.observerTag);
-  }
-
-  m_ObserverMap.erase(deletedSlicer);
-}
-
-void QmitkSliceNavigationListener::RemoveAllObservers(mitk::IRenderWindowPart* deletedPart)
-{
-  for (ObserverMapType::const_iterator pos = m_ObserverMap.begin(); pos != m_ObserverMap.end();)
-  {
-    ObserverMapType::const_iterator delPos = pos++;
-
-    if (deletedPart == nullptr || deletedPart == delPos->second.renderWindowPart)
-    {
-      delPos->second.controller->RemoveObserver(delPos->second.observerTag);
-      m_ObserverMap.erase(delPos);
-    }
-  }
-
-  auto* timeNavigationController = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
-  timeNavigationController->RemoveObserver(m_ControllerToTimeObserverTag);
-}
-
-bool QmitkSliceNavigationListener::ObserversInitialized(mitk::SliceNavigationController* controller)
-{
-  auto it = m_ObserverMap.find(controller);
-  return it != m_ObserverMap.end();
-}
-
-QmitkSliceNavigationListener::ObserverInfo::ObserverInfo(mitk::SliceNavigationController* controller, int observerTag,
-  const std::string& renderWindowName, mitk::IRenderWindowPart* part) : controller(controller), observerTag(observerTag),
-  renderWindowName(renderWindowName), renderWindowPart(part)
-{
 }

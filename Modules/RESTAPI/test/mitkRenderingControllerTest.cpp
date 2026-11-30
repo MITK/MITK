@@ -53,10 +53,8 @@ class mitkRenderingControllerTestSuite : public mitk::TestFixture
   // GET /rendering/selected-position tests
   MITK_TEST(GetSelectedPositionWithoutBridgeReturns503);
   MITK_TEST(GetSelectedPositionWithGetterReturns200);
-  MITK_TEST(GetSelectedPositionEditorNotOpenReturns503EditorNotActive);
   MITK_TEST(PutSelectedPositionWithoutBridgeReturns503);
   MITK_TEST(PutSelectedPositionWithSetterReturns204);
-  MITK_TEST(PutSelectedPositionEditorNotOpenReturns503EditorNotActive);
   MITK_TEST(PutSelectedPositionMissingPositionFieldReturns400);
   MITK_TEST(PutSelectedPositionWrongArrayLengthReturns400);
   MITK_TEST(PutSelectedPositionInvalidJsonReturns400);
@@ -138,7 +136,7 @@ class mitkRenderingControllerTestSuite : public mitk::TestFixture
   MITK_TEST(PutMxnSelectedPositionForwardsToCell);
   MITK_TEST(PutMxnSelectedPositionMissingFieldReturns400);
   MITK_TEST(PutMxnSelectedPositionWrongShapeReturns400);
-  MITK_TEST(PerCellPositionDoesNotInvolveGlobalGetter);
+  MITK_TEST(PerCellPositionDoesNotCallGlobalSetter);
 
   // MxN screenshots
   MITK_TEST(GetMxnEditorScreenshotWithoutProviderReturns503);
@@ -179,12 +177,12 @@ class mitkRenderingControllerTestSuite : public mitk::TestFixture
 
   // StdMulti selected-slice tests
   MITK_TEST(GetSliceUnknownWindowReturns404);
-  MITK_TEST(GetSliceOn3dReturns404UnsupportedOperation);
+  MITK_TEST(GetSliceOn3dReturns400);
   MITK_TEST(GetSliceWithoutGetterReturns503);
   MITK_TEST(GetSliceForAxialReturns200);
   MITK_TEST(GetSliceNoGeometryBoundsNull);
   MITK_TEST(PutSliceUnknownWindowReturns404);
-  MITK_TEST(PutSliceOn3dReturns404UnsupportedOperation);
+  MITK_TEST(PutSliceOn3dReturns400);
   MITK_TEST(PutSliceInvalidJsonReturns400);
   MITK_TEST(PutSliceEmptyBodyReturns400);
   MITK_TEST(PutSliceMissingStepReturns400);
@@ -540,26 +538,6 @@ public:
     CPPUNIT_ASSERT(json["bounds"].contains("max_position"));
   }
 
-  void GetSelectedPositionEditorNotOpenReturns503EditorNotActive()
-  {
-    m_RenderWindowBridge->SetPositionGetter(
-      []() -> mitk::SelectedPositionInfo
-      {
-        throw mitk::RenderWindowBridgeNoEditorException(
-          "StdMultiWidgetEditor is not open -- cannot read crosshair position");
-      });
-
-    const auto req = this->MakeRequest("/api/v1/rendering/selected-position");
-    httplib::Response res;
-
-    m_Controller->HandleGET_selectedPosition(req, res);
-
-    CPPUNIT_ASSERT_EQUAL(503, res.status);
-    const auto json = nlohmann::json::parse(res.body);
-    CPPUNIT_ASSERT_EQUAL(std::string("EDITOR_NOT_ACTIVE"),
-                         json["error"]["code"].get<std::string>());
-  }
-
   void PutSelectedPositionWithoutBridgeReturns503()
   {
     m_Controller->SetRenderWindowBridge(nullptr);
@@ -593,27 +571,6 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(1.0, capturedPos[0], 1e-6);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(2.0, capturedPos[1], 1e-6);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(3.0, capturedPos[2], 1e-6);
-  }
-
-  void PutSelectedPositionEditorNotOpenReturns503EditorNotActive()
-  {
-    m_RenderWindowBridge->SetPositionSetter(
-      [](const mitk::Point3D&)
-      {
-        throw mitk::RenderWindowBridgeNoEditorException(
-          "StdMultiWidgetEditor is not open -- cannot set crosshair position");
-      });
-
-    const auto req = this->MakeRequest("/api/v1/rendering/selected-position",
-                                       R"({"position": [1.0, 2.0, 3.0]})");
-    httplib::Response res;
-
-    m_Controller->HandlePUT_selectedPosition(req, res);
-
-    CPPUNIT_ASSERT_EQUAL(503, res.status);
-    const auto json = nlohmann::json::parse(res.body);
-    CPPUNIT_ASSERT_EQUAL(std::string("EDITOR_NOT_ACTIVE"),
-                         json["error"]["code"].get<std::string>());
   }
 
   void PutSelectedPositionMissingPositionFieldReturns400()
@@ -1822,13 +1779,11 @@ public:
   }
 
   /**
-   * Cell-independence smoke test: a per-cell PUT must not invoke the global
-   * crosshair setter. Whether the per-cell change visibly propagates to
-   * other cells / the global anchor is workbench-UI state (observed but
-   * not contracted by REST). This test pins the contract bit: REST does
-   * not bake the propagation in itself.
+   * A per-cell PUT calls only the per-cell setter, never the global position setter. The PUT
+   * acts as a click in that window; when the window is in 'global', the editor behind the
+   * setter moves the global position, not the REST handler.
    */
-  void PerCellPositionDoesNotInvolveGlobalGetter()
+  void PerCellPositionDoesNotCallGlobalSetter()
   {
     bool globalSetterCalled = false;
     bool perCellSetterCalled = false;
@@ -2400,7 +2355,7 @@ public:
                          json["error"]["code"].get<std::string>());
   }
 
-  void GetSliceOn3dReturns404UnsupportedOperation()
+  void GetSliceOn3dReturns400()
   {
     const auto req = this->MakeRequest(
       "/api/v1/rendering/editors/stdmulti/windows/3d/selected-slice", "",
@@ -2408,9 +2363,9 @@ public:
     httplib::Response res;
     m_Controller->HandleGET_stdmultiSelectedSlice(req, res);
 
-    CPPUNIT_ASSERT_EQUAL(404, res.status);
+    CPPUNIT_ASSERT_EQUAL(400, res.status);
     const auto json = nlohmann::json::parse(res.body);
-    CPPUNIT_ASSERT_EQUAL(std::string("UNSUPPORTED_OPERATION"),
+    CPPUNIT_ASSERT_EQUAL(std::string("INVALID_REQUEST"),
                          json["error"]["code"].get<std::string>());
   }
 
@@ -2478,7 +2433,7 @@ public:
     CPPUNIT_ASSERT_EQUAL(404, res.status);
   }
 
-  void PutSliceOn3dReturns404UnsupportedOperation()
+  void PutSliceOn3dReturns400()
   {
     const auto req = this->MakeRequest(
       "/api/v1/rendering/editors/stdmulti/windows/3d/selected-slice",
@@ -2486,9 +2441,9 @@ public:
     httplib::Response res;
     m_Controller->HandlePUT_stdmultiSelectedSlice(req, res);
 
-    CPPUNIT_ASSERT_EQUAL(404, res.status);
+    CPPUNIT_ASSERT_EQUAL(400, res.status);
     const auto json = nlohmann::json::parse(res.body);
-    CPPUNIT_ASSERT_EQUAL(std::string("UNSUPPORTED_OPERATION"),
+    CPPUNIT_ASSERT_EQUAL(std::string("INVALID_REQUEST"),
                          json["error"]["code"].get<std::string>());
   }
 

@@ -22,9 +22,6 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
-#include <vtkCamera.h>
-#include <vtkRenderer.h>
-
 #include <algorithm>
 #include <memory>
 
@@ -78,11 +75,6 @@ namespace
     return mitk::BaseRenderer::GetInstance(helper.GetVtkRenderWindow());
   }
 
-  double ParallelScaleOf(mitk::RenderingTestHelper& helper)
-  {
-    return RendererOf(helper)->GetVtkRenderer()->GetActiveCamera()->GetParallelScale();
-  }
-
   mitk::LongiTrack::DisplayColumn ColumnOf(mitk::RenderingTestHelper& helper, std::size_t timepoint)
   {
     const auto id = QString::fromStdString(RendererOf(helper)->GetName());
@@ -108,10 +100,10 @@ class mitkLongiTrackFitTestSuite : public mitk::TestFixture
   MITK_TEST(ATargetOffTheMasksCentreMeasuresToTheFartherEdge);
   MITK_TEST(ASagittalCellShowsTheMasksHeightVertically);
   MITK_TEST(AVoxelSpansOneSpacing);
-  MITK_TEST(EveryCellGetsTheHeightTheLargestMaskNeeds);
-  MITK_TEST(AColumnWithoutTargetGetsTheHeightAndKeepsItsCentre);
+  MITK_TEST(TheHeightIsWhatTheLargestMaskNeeds);
+  MITK_TEST(AColumnWithoutTargetDoesNotDecideTheHeight);
   MITK_TEST(AMaskAsLargeAsTheImageStopsAtTheWholeImageFit);
-  MITK_TEST(NothingZoomsWithoutATarget);
+  MITK_TEST(NoHeightWithoutATarget);
   CPPUNIT_TEST_SUITE_END();
 
   std::unique_ptr<mitk::RenderingTestHelper> m_Wide;
@@ -270,37 +262,30 @@ public:
     }
   }
 
-  void EveryCellGetsTheHeightTheLargestMaskNeeds()
+  void TheHeightIsWhatTheLargestMaskNeeds()
   {
     const auto lesion = this->LesionOnBoth();
     this->PaintCube(0, lesion, 2);
     this->PaintCube(1, lesion, 20);
 
-    mitk::LongiTrack::ZoomToLesion(*m_Case, { ColumnOf(*m_Wide, 0), ColumnOf(*m_Tall, 1) }, lesion);
+    const auto halfHeight = mitk::LongiTrack::GetLesionFitHalfHeight(*m_Case, { ColumnOf(*m_Wide, 0), ColumnOf(*m_Tall, 1) }, lesion);
 
     // The follow-up's mask reaches 20.5 voxels of 2 mm from the target: 71 mm with the margin,
     // across a cell 1.5 times as tall as wide.
-    CPPUNIT_ASSERT_DOUBLES_EQUAL(71.0 * 1.5, ParallelScaleOf(*m_Tall), 1e-6);
-    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("one height for both timepoints", 71.0 * 1.5, ParallelScaleOf(*m_Wide), 1e-6);
+    CPPUNIT_ASSERT(halfHeight.has_value());
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(71.0 * 1.5, *halfHeight, 1e-6);
   }
 
-  void AColumnWithoutTargetGetsTheHeightAndKeepsItsCentre()
+  void AColumnWithoutTargetDoesNotDecideTheHeight()
   {
     const auto lesion = m_Case->Prompt(0, this->ImageCentre());
     this->PaintCube(0, lesion, 20);
 
-    double focalBefore[3];
-    RendererOf(*m_Tall)->GetVtkRenderer()->GetActiveCamera()->GetFocalPoint(focalBefore);
+    const auto halfHeight = mitk::LongiTrack::GetLesionFitHalfHeight(*m_Case, { ColumnOf(*m_Wide, 0), ColumnOf(*m_Tall, 1) }, lesion);
 
-    mitk::LongiTrack::ZoomToLesion(*m_Case, { ColumnOf(*m_Wide, 0), ColumnOf(*m_Tall, 1) }, lesion);
-
-    CPPUNIT_ASSERT_DOUBLES_EQUAL(71.0, ParallelScaleOf(*m_Wide), 1e-6);
-    CPPUNIT_ASSERT_DOUBLES_EQUAL(71.0, ParallelScaleOf(*m_Tall), 1e-6);
-
-    double focalAfter[3];
-    RendererOf(*m_Tall)->GetVtkRenderer()->GetActiveCamera()->GetFocalPoint(focalAfter);
-    for (unsigned int d = 0; d < 3; ++d)
-      CPPUNIT_ASSERT_DOUBLES_EQUAL(focalBefore[d], focalAfter[d], 1e-9);
+    // The tall cell would need 71 mm across its width, 1.5 times that in height.
+    CPPUNIT_ASSERT(halfHeight.has_value());
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(71.0, *halfHeight, 1e-6);
   }
 
   void AMaskAsLargeAsTheImageStopsAtTheWholeImageFit()
@@ -309,22 +294,19 @@ public:
     this->PaintBox(0, lesion, { 0, 0, 0 }, { 0, 0, 0 });
     this->PaintBox(0, lesion, { ImageSize - 1, ImageSize - 1, ImageSlices - 1 }, { ImageSize - 1, ImageSize - 1, ImageSlices - 1 });
 
-    mitk::LongiTrack::ZoomToLesion(*m_Case, { ColumnOf(*m_Wide, 0), ColumnOf(*m_Tall, 1) }, lesion);
+    const auto halfHeight = mitk::LongiTrack::GetLesionFitHalfHeight(*m_Case, { ColumnOf(*m_Wide, 0), ColumnOf(*m_Tall, 1) }, lesion);
 
     // The wide cell fits its 400 mm high plane at a half-height of 200 mm; the tall one would need 300 mm.
-    CPPUNIT_ASSERT_DOUBLES_EQUAL(200.0, ParallelScaleOf(*m_Wide), 1e-6);
-    CPPUNIT_ASSERT_DOUBLES_EQUAL(200.0, ParallelScaleOf(*m_Tall), 1e-6);
+    CPPUNIT_ASSERT(halfHeight.has_value());
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(200.0, *halfHeight, 1e-6);
   }
 
-  void NothingZoomsWithoutATarget()
+  void NoHeightWithoutATarget()
   {
     const auto lesion = m_Case->Prompt(0, this->ImageCentre());
     this->PaintCube(0, lesion, 20);
-    const auto before = ParallelScaleOf(*m_Tall);
 
-    mitk::LongiTrack::ZoomToLesion(*m_Case, { ColumnOf(*m_Tall, 1) }, lesion);
-
-    CPPUNIT_ASSERT_DOUBLES_EQUAL(before, ParallelScaleOf(*m_Tall), 1e-9);
+    CPPUNIT_ASSERT(!mitk::LongiTrack::GetLesionFitHalfHeight(*m_Case, { ColumnOf(*m_Tall, 1) }, lesion).has_value());
   }
 };
 

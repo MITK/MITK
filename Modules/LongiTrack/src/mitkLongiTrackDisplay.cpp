@@ -206,6 +206,11 @@ namespace
     return mitk::BaseRenderer::GetByName(windowId.toStdString());
   }
 
+  bool HasSize(const mitk::BaseRenderer* renderer)
+  {
+    return renderer->GetViewportSize()[0] > 0 && renderer->GetViewportSize()[1] > 0;
+  }
+
   /** The case's images and segmentations plus every column's extra nodes. */
   std::vector<mitk::DataNode*> BoundNodes(const mitk::LongiTrack::Case& aCase, const std::vector<mitk::LongiTrack::DisplayColumn>& columns)
   {
@@ -452,14 +457,15 @@ void mitk::LongiTrack::JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColu
 
   for (const auto& windowId : column.CentredWindowIds)
   {
-    auto* renderer = RendererOf(windowId);
-    if (nullptr == renderer)
+    if (nullptr == RendererOf(windowId))
       continue;
 
-    Point2D planePoint;
-    renderer->GetCurrentWorldPlaneGeometry()->Map(point, planePoint);
-    renderer->GetCameraController()->MoveCameraToPoint(planePoint);
-    RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
+    widget->SetCamera(windowId, [point](BaseRenderer* cell)
+      {
+        Point2D planePoint;
+        cell->GetCurrentWorldPlaneGeometry()->Map(point, planePoint);
+        cell->GetCameraController()->MoveCameraToPoint(planePoint);
+      });
   }
 
   for (const auto& windowId : column.WindowIds)
@@ -590,9 +596,9 @@ double mitk::LongiTrack::GetFitHalfHeight(const PlaneGeometry& plane, const Poin
   return std::max(halfHeight, halfWidth * height / width);
 }
 
-void mitk::LongiTrack::ZoomToLesion(const Case& aCase, const std::vector<DisplayColumn>& columns, const LesionUID& lesion)
+std::optional<double> mitk::LongiTrack::GetLesionFitHalfHeight(const Case& aCase, const std::vector<DisplayColumn>& columns,
+  const LesionUID& lesion)
 {
-  std::vector<BaseRenderer*> cells;
   std::optional<double> halfHeight;
   auto cap = std::numeric_limits<double>::max();
 
@@ -603,14 +609,13 @@ void mitk::LongiTrack::ZoomToLesion(const Case& aCase, const std::vector<Display
 
     for (const auto& windowId : column.CentredWindowIds)
     {
-      auto* renderer = RendererOf(windowId);
+      const auto* renderer = RendererOf(windowId);
       const auto* plane = nullptr != renderer ? renderer->GetCurrentWorldPlaneGeometry() : nullptr;
-      if (nullptr == plane || renderer->GetViewportSize()[0] <= 0 || renderer->GetViewportSize()[1] <= 0)
+      if (nullptr == plane || !HasSize(renderer))
         continue;
 
       const double width = renderer->GetViewportSize()[0];
       const double height = renderer->GetViewportSize()[1];
-      cells.push_back(renderer);
 
       // The whole plane fitted as CameraController::Fit() does.
       cap = std::min(cap, 0.5 * std::max(plane->GetExtentInMM(1), plane->GetExtentInMM(0) * height / width));
@@ -621,15 +626,32 @@ void mitk::LongiTrack::ZoomToLesion(const Case& aCase, const std::vector<Display
   }
 
   if (!halfHeight.has_value())
+    return std::nullopt;
+
+  return std::min(*halfHeight, cap);
+}
+
+void mitk::LongiTrack::ZoomToLesion(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns,
+  const LesionUID& lesion)
+{
+  const auto halfHeight = GetLesionFitHalfHeight(aCase, columns, lesion);
+  if (!halfHeight.has_value())
     return;
 
-  const auto shown = std::min(*halfHeight, cap);
-
-  // The scale is set from the renderer's own viewport height, which the controller multiplies back.
-  for (auto* renderer : cells)
+  for (const auto& column : columns)
   {
-    renderer->GetCameraController()->SetScaleFactorInMMPerDisplayUnit(2.0 * shown / renderer->GetViewportSize()[1]);
-    RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
+    for (const auto& windowId : column.CentredWindowIds)
+    {
+      const auto* renderer = RendererOf(windowId);
+      if (nullptr == renderer || !HasSize(renderer))
+        continue;
+
+      // The scale is set from the cell's own viewport height, which the controller multiplies back.
+      widget->SetCamera(windowId, [shown = *halfHeight](BaseRenderer* cell)
+        {
+          cell->GetCameraController()->SetScaleFactorInMMPerDisplayUnit(2.0 * shown / cell->GetViewportSize()[1]);
+        });
+    }
   }
 }
 
@@ -637,7 +659,7 @@ void mitk::LongiTrack::JumpToLesion(QmitkMxNMultiWidget* widget, const Case& aCa
   const LesionUID& lesion, JumpMode mode)
 {
   if (JumpMode::Centre == mode)
-    ZoomToLesion(aCase, columns, lesion);
+    ZoomToLesion(widget, aCase, columns, lesion);
 
   for (const auto& column : columns)
   {

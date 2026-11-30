@@ -181,9 +181,12 @@ namespace mitk::LongiTrack
   /** \brief Puts the column's crosshair on the point and, with JumpMode::Centre, centres the column's cells on it,
    *  keeping their zoom.
    *
-   * The 3D cells keep their orientation, too. Moving their cameras here
-   * reaches no other cell: MxN relays only camera changes made by the
-   * user, so the other column's 3D cell stays on its own point.
+   * The 2D cells are centred through QmitkMxNMultiWidget::SetCamera(), so
+   * the editor keeps their camera positions as the values of their pan
+   * groups and shows them again after a resize. The 3D cells keep their
+   * orientation, too. Moving their cameras here reaches no other cell: MxN
+   * relays only camera changes made by the user, so the other column's 3D
+   * cell stays on its own point.
    *
    * The point is set as a click in the column's crosshair cell would set it
    * (QmitkMxNMultiWidget::SetSelectedPosition() for that window), so it
@@ -279,7 +282,8 @@ namespace mitk::LongiTrack
   MITKLONGITRACK_EXPORT double GetFitHalfHeight(const PlaneGeometry& plane, const Point3D& target, const std::vector<Point3D>& corners,
     double width, double height);
 
-  /** \brief Zooms the 2D cells of all columns to the one visible height that shows the lesion's mask in each of them.
+  /** \brief The one visible half-height, in mm, that shows the lesion's mask in each 2D cell of the columns; none
+   *  without any jump target.
    *
    * The height is the largest GetFitHalfHeight() of the cells of the columns
    * that have a jump target (see GetJumpTarget()), each with its column's
@@ -287,14 +291,22 @@ namespace mitk::LongiTrack
    * a cell fits its whole plane, as a reinit does: a cell's centring clamps
    * its zoom to that, which would leave the cells at different heights. The
    * height keeps the timepoints comparable, and MxN's zoom link relates the
-   * cells by it.
-   *
-   * Every 2D cell gets the height, a column's without jump target, too; see
-   * GetCellNotice() for why such a column has none. Cells without a size
-   * neither count nor change. Without any jump target nothing changes. The
-   * cameras keep their position.
+   * cells by it. Cells without a size do not count.
    */
-  MITKLONGITRACK_EXPORT void ZoomToLesion(const Case& aCase, const std::vector<DisplayColumn>& columns, const LesionUID& lesion);
+  MITKLONGITRACK_EXPORT std::optional<double> GetLesionFitHalfHeight(const Case& aCase, const std::vector<DisplayColumn>& columns,
+    const LesionUID& lesion);
+
+  /** \brief Zooms the 2D cells of all columns to GetLesionFitHalfHeight().
+   *
+   * Every 2D cell with a size gets the height, a column's without jump
+   * target, too; see GetCellNotice() for why such a column has none.
+   * Without any jump target nothing changes. The cameras keep their
+   * position. The zoom goes through QmitkMxNMultiWidget::SetCamera(), so
+   * the editor keeps it as the value of the cells' zoom groups and shows it
+   * again after a resize.
+   */
+  MITKLONGITRACK_EXPORT void ZoomToLesion(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns,
+    const LesionUID& lesion);
 
   /** \brief Jumps each column to the lesion's jump target on its timepoint, see GetJumpTarget(); a column without one
    *  stays where it is, see GetCellNotice() for why.

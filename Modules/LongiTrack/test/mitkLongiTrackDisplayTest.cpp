@@ -40,6 +40,7 @@ found in the LICENSE file.
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QResizeEvent>
 
 #include <cmath>
 #include <fstream>
@@ -231,6 +232,8 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   MITK_TEST(JumpSetsEachColumnToItsOwnPoint);
   MITK_TEST(JumpCentresEachThreeDCellOnItsOwnPoint);
   MITK_TEST(ACrosshairOnlyJumpLeavesTheViewWhereItIs);
+  MITK_TEST(TheFitAndTheCentringSurviveAResize);
+  MITK_TEST(AColumnWithoutTargetIsZoomedInPlace);
   MITK_TEST(SelectionGroupsCarryTheTimepointLabel);
   MITK_TEST(UnbindingHidesTheCase);
   MITK_TEST(ExplorationLayoutAppliesForTwoToSixTimepoints);
@@ -263,16 +266,69 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   std::unique_ptr<mitk::LongiTrack::Case> m_Case;
   std::unique_ptr<QmitkMxNMultiWidget> m_Widget;
 
-  std::unique_ptr<QmitkMxNMultiWidget> MakeWidget(const QString& name, const nlohmann::json& layout) const
+  /** A shown editor on the given storage, the fixture's without one. */
+  std::unique_ptr<QmitkMxNMultiWidget> MakeWidget(const QString& name, const nlohmann::json& layout,
+    mitk::DataStorage* storage = nullptr) const
   {
     auto widget = std::make_unique<QmitkMxNMultiWidget>(nullptr, Qt::WindowFlags(), name);
-    widget->SetDataStorage(m_Storage);
+    widget->SetDataStorage(nullptr != storage ? storage : m_Storage.GetPointer());
     widget->InitializeMultiWidget();
     widget->ApplyLayout(layout);
     widget->resize(800, 600);
     widget->show();
     Pump();
     return widget;
+  }
+
+  /** A tracking display of its own over two scans of 256 mm in different frames, its 2D cells sized and fitted to
+   *  their scans. The fit to a lesion then zooms in from the whole scan, and the centring is not clamped. */
+  struct FitDisplay
+  {
+    /** Without a mask, the fit shows the 80 mm floor in the square cells. */
+    static constexpr double FloorHalfHeight = 40.0;
+
+    mitk::StandaloneDataStorage::Pointer Storage;
+    std::vector<mitk::DataNode::Pointer> Images;
+    std::unique_ptr<mitk::LongiTrack::Case> Case;
+    std::unique_ptr<QmitkMxNMultiWidget> Widget;
+    std::vector<mitk::LongiTrack::DisplayColumn> Columns;
+  };
+
+  FitDisplay MakeFitDisplay() const
+  {
+    FitDisplay display;
+    display.Storage = mitk::StandaloneDataStorage::New();
+    for (const double originZ : { 0.0, 300.0 })
+    {
+      auto image = mitk::ImageGenerator::GenerateGradientImage<short>(128, 128, 32, 2.0f, 2.0f, 4.0f);
+      image->GetGeometry()->SetOrigin(MakePoint(0.0, 0.0, originZ));
+      auto node = mitk::DataNode::New();
+      node->SetName("TP " + std::to_string(display.Images.size() + 1));
+      node->SetData(image);
+      display.Storage->Add(node);
+      display.Images.push_back(node);
+    }
+    display.Case = mitk::LongiTrack::Case::Create(display.Storage, { display.Images[0], display.Images[1] }, "patient");
+
+    const QString name = "fit";
+    display.Widget = this->MakeWidget(name, mitk::LongiTrack::CreateTrackingLayout(name.toStdString()), display.Storage);
+    display.Columns = mitk::LongiTrack::GetTrackingColumns(name, 0);
+    mitk::LongiTrack::BindColumns(display.Widget.get(), *display.Case, display.Columns);
+
+    // The minimal platform leaves the cells at 0x0.
+    for (const auto& column : display.Columns)
+    {
+      for (const auto& id : column.CentredWindowIds)
+      {
+        auto* renderWindow = display.Widget->GetRenderWindowWidget(id)->GetRenderWindow();
+        renderWindow->GetVtkRenderWindow()->SetSize(200, 200);
+        renderWindow->GetRenderer()->Resize(200, 200);
+        renderWindow->GetRenderer()->PrepareRender();
+      }
+      mitk::LongiTrack::ReinitColumn(display.Widget.get(), column);
+    }
+    Pump();
+    return display;
   }
 
   void Bind(std::size_t pair, const std::vector<mitk::DataNode*>& baselineExtras = {}, const std::vector<mitk::DataNode*>& followupExtras = {})
@@ -654,6 +710,69 @@ public:
 
     CPPUNIT_ASSERT(m_Widget->GetSelectedPosition(mitk::SelectedPositionScope::Window, windowId).EuclideanDistanceTo(point) < 1.01);
     CPPUNIT_ASSERT_MESSAGE("the camera stays", cameraBefore.EuclideanDistanceTo(renderer->GetCameraController()->GetCameraPositionOnPlane()) < 1e-6);
+  }
+
+  /** MxN keeps each cell's zoom and pan as values of its groups and shows them again whenever a cell is resized. */
+  void TheFitAndTheCentringSurviveAResize()
+  {
+    const auto display = this->MakeFitDisplay();
+    const std::array<mitk::Point3D, 2> targets = { MakePoint(60.0, 180.0, 40.0), MakePoint(200.0, 60.0, 340.0) };
+    const auto lesion = display.Case->Prompt(0, targets[0]);
+    display.Case->ApplyPropagation(0, { { lesion, targets[1] } });
+
+    mitk::LongiTrack::JumpToLesion(display.Widget.get(), *display.Case, display.Columns, lesion);
+    Pump();
+
+    const auto check = [&display, &targets](const std::string& when)
+    {
+      for (std::size_t i = 0; i < display.Columns.size(); ++i)
+      {
+        for (const auto& id : display.Columns[i].CentredWindowIds)
+        {
+          auto* renderer = mitk::BaseRenderer::GetByName(id.toStdString());
+          const auto message = id.toStdString() + " " + when;
+
+          CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE(message + " is fitted", FitDisplay::FloorHalfHeight,
+            renderer->GetVtkRenderer()->GetActiveCamera()->GetParallelScale(), 1e-6);
+
+          mitk::Point2D expected;
+          renderer->GetCurrentWorldPlaneGeometry()->Map(targets[i], expected);
+          CPPUNIT_ASSERT_MESSAGE(message + " is centred",
+            expected.EuclideanDistanceTo(renderer->GetCameraController()->GetCameraPositionOnPlane()) < 1e-3);
+        }
+      }
+    };
+
+    check("after the jump");
+
+    auto* window = display.Widget->GetRenderWindowWidget(display.Columns[1].CrosshairWindowId)->GetRenderWindow();
+    QResizeEvent resize(window->size(), window->size());
+    QCoreApplication::sendEvent(window, &resize);
+    Pump();
+
+    check("after a resize");
+  }
+
+  void AColumnWithoutTargetIsZoomedInPlace()
+  {
+    const auto display = this->MakeFitDisplay();
+    const auto lesion = display.Case->Prompt(0, MakePoint(60.0, 180.0, 40.0));
+
+    std::map<QString, mitk::Point2D> before;
+    for (const auto& id : display.Columns[1].CentredWindowIds)
+      before[id] = mitk::BaseRenderer::GetByName(id.toStdString())->GetCameraController()->GetCameraPositionOnPlane();
+
+    mitk::LongiTrack::JumpToLesion(display.Widget.get(), *display.Case, display.Columns, lesion);
+    Pump();
+
+    for (const auto& id : display.Columns[1].CentredWindowIds)
+    {
+      auto* renderer = mitk::BaseRenderer::GetByName(id.toStdString());
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE(id.toStdString() + " has the baseline's height", FitDisplay::FloorHalfHeight,
+        renderer->GetVtkRenderer()->GetActiveCamera()->GetParallelScale(), 1e-6);
+      CPPUNIT_ASSERT_MESSAGE(id.toStdString() + " stays where it is",
+        before[id].EuclideanDistanceTo(renderer->GetCameraController()->GetCameraPositionOnPlane()) < 1e-6);
+    }
   }
 
   void JumpCentresEachThreeDCellOnItsOwnPoint()

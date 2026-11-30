@@ -978,7 +978,9 @@
                       0.0,
                       0.0
                     ],
-                    "pixel_type": "short"
+                    "pixel_type": "scalar",
+                    "component_type": "short",
+                    "number_of_components": 1
                   }
                 }
               }
@@ -3724,7 +3726,15 @@
               },
               "pixel_type": {
                 "type": "string",
-                "description": "Pixel type (Image data only)"
+                "description": "Kind of the pixels, by ITK's name: scalar, rgb, rgba, vector, covariant_vector, diffusion_tensor_3D, symmetric_second_rank_tensor, complex, matrix, ... or unknown (Image data only)"
+              },
+              "component_type": {
+                "type": "string",
+                "description": "Type of each component of a pixel, by ITK's name: unsigned_char, short, int, float, double, ... (Image data only)"
+              },
+              "number_of_components": {
+                "type": "integer",
+                "description": "Number of components of a pixel: 1 for a gray value image, 3 for rgb (Image data only)"
               },
               "points_count": {
                 "type": "integer",

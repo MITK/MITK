@@ -32,6 +32,7 @@ set(H_FILES
   mitkImageCast.h
   mitkImageGenerator.h
   mitkImagePixelAccessor.h
+  mitkImagePixelComponents.h
   mitkImagePixelReadAccessor.h
   mitkImagePixelWriteAccessor.h
   mitkImageToItk.h
@@ -166,6 +167,7 @@ set(CPP_FILES
   DataManagement/mitkImageCastPart4.cpp
   DataManagement/mitkImageDataItem.cpp
   DataManagement/mitkImageDescriptor.cpp
+  DataManagement/mitkImagePixelComponents.cpp
   DataManagement/mitkImageReadAccessor.cpp
   DataManagement/mitkImageStatisticsHolder.cpp
   DataManagement/mitkImageVtkReadAccessor.cpp

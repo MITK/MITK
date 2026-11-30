@@ -21,6 +21,8 @@ found in the LICENSE file.
 #include <mitkRestRoute.h>
 #include <mitkTimeGeometry.h>
 
+#include <itkCommonEnums.h>
+
 #include <nlohmann/json.hpp>
 
 #include <array>
@@ -198,13 +200,40 @@ namespace mitk
   MITKRESTAPI_EXPORT void FocusRestRenderer3D(BaseRenderer* renderer, const std::vector<Point3D>& corners, double margin);
 
   /**
-   * \brief The gray value of the first component of the image at a point.
+   * \brief All components of the pixel of an image at a point, as
+   *        ReadPixelComponents() reads them for any pixel type.
    *
-   * \return No value if the time point is not covered by the image, the image
-   *         has fewer than three dimensions or the point lies outside of the
-   *         image at that time point.
+   * \return No value if the time point is not covered by the image or the
+   *         point lies outside of the image at that time point.
+   *
+   * \throw Exception if the pixel cannot be read.
    */
-  MITKRESTAPI_EXPORT std::optional<double> GetRestImageValue(const Image* image, const Point3D& point, TimePointType timePoint);
+  MITKRESTAPI_EXPORT std::optional<std::vector<double>> GetRestImageValues(const Image* image, const Point3D& point, TimePointType timePoint);
+
+  /**
+   * \brief The components of a pixel as clients read them, a JSON array.
+   *
+   * Components of an integer type are integers (255, not 255.0); from 2^53
+   * on, where 64-bit integers are no longer exact as double, they are
+   * numbers with an exponent. Components of type float have the digits of
+   * a float (0.1, not 0.10000000149011612). NaN and infinity, which JSON has
+   * no numbers for, are the strings "NaN", "Infinity" and "-Infinity", which
+   * Python's float(), JavaScript's Number() and mitk::LexicalCast read as
+   * numbers.
+   *
+   * \throw Exception if the component type is unknown.
+   */
+  MITKRESTAPI_EXPORT nlohmann::json ToRestJson(const std::vector<double>& components, itk::IOComponentEnum componentType);
+
+  /**
+   * \brief The component that a renderer shows of an image with several
+   *        components, as ImageVtkMapper2D picks it: the property
+   *        "Image.Displayed Component" of the node for that renderer.
+   *
+   * \return No value if the image has a single component, if the property is
+   *         not set, or if it names a component that the image does not have.
+   */
+  MITKRESTAPI_EXPORT std::optional<int> GetRestDisplayedComponent(const DataNode* node, const BaseRenderer* renderer, std::size_t numberOfComponents);
 }
 
 #endif

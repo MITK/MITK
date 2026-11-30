@@ -278,6 +278,7 @@ class mitkRestRouteTestSuite : public mitk::TestFixture
   MITK_TEST(DataStorageIsAvailableWhileARequestWaitsForTheDispatchThread);
   MITK_TEST(WorldPointsAreParsed);
   MITK_TEST(RestColorsAreParsedAndFormatted);
+  MITK_TEST(ErrorReasonsLeaveOutTheSourceLocation);
   MITK_TEST(TextThatIsNoUtf8IsReadAsLatin1);
   MITK_TEST(PixelsNeedTheViewStateOfTheirScreenshot);
   MITK_TEST(PixelsMapOntoTheWindowOfTheirScreenshot);
@@ -1368,6 +1369,22 @@ public:
       CPPUNIT_ASSERT(!mitk::ParseRestColor(text).has_value());
 
     CPPUNIT_ASSERT_THROW(mitk::ThrowRestError("CODE", "Title", "Detail", 400, "/path"), mitk::RestException);
+  }
+
+  void ErrorReasonsLeaveOutTheSourceLocation()
+  {
+    try
+    {
+      mitkThrow() << "The pixel cannot be read.";
+    }
+    catch (const std::exception& e)
+    {
+      // what() of an ITK exception begins with the file and the line that threw it.
+      CPPUNIT_ASSERT(std::string(e.what()) != "The pixel cannot be read.");
+      CPPUNIT_ASSERT_EQUAL(std::string("The pixel cannot be read."), mitk::GetRestErrorReason(e));
+    }
+
+    CPPUNIT_ASSERT_EQUAL(std::string("Out of range."), mitk::GetRestErrorReason(std::runtime_error("Out of range.")));
   }
 
   void WorldPointsAreParsed()

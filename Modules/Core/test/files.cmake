@@ -49,6 +49,7 @@ set(MODULE_TESTS
   mitkBaseRendererTest.cpp
   mitkCameraControllerTest.cpp
   mitkMapperOwnTimeStepTest.cpp
+  mitkImagePixelComponentsTest.cpp
   mitkImportItkImageTest.cpp
   mitkGrabItkImageMemoryTest.cpp
   mitkMemoryUtilitiesTest.cpp

@@ -133,14 +133,16 @@ namespace mitk::LongiTrack
    * - A lesion's entry that was removed is handled as after an Unlock of it:
    *   the lesion's later entries wait for verification again. A lesion whose
    *   start was removed is deleted, and Notice() says so.
-   * - A segmentation replaced by another one is taken over; every entry on
-   *   it is handled as if unlocked, and its masks need review again.
+   * - A segmentation replaced by another one on its image's voxel grid is
+   *   taken over; every entry on it is handled as if unlocked, and its masks
+   *   need review again.
    * - A well-formed record of a lesion the case does not know, as an undo
    *   brings it back, is taken over as that lesion if its first entry is
    *   Prompted and no other lesion has its label value.
-   * - Data of another type, a replaced image or task list, or a record that
-   *   is malformed or no longer matches its lesion make the case invalid;
-   *   see Invalidated(). It then emits nothing more.
+   * - Data of another type, a segmentation off its image's voxel grid, a
+   *   replaced image or task list, or a record that is malformed or no
+   *   longer matches its lesion make the case invalid; see Invalidated(). It
+   *   then emits nothing more.
    *
    * The handling waits while a backend call runs. The case reads only the
    * data it holds, so a node's replaced data is never misread meanwhile.

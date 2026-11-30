@@ -135,6 +135,13 @@ namespace
         mitkThrowException(mitk::LongiTrack::InvalidCaseException) << "The image \"" << node->GetName() << "\" is not in the data storage.";
     }
   }
+
+  // Masks are transferred onto the image's grid; a segmentation off it would fail only then, or show them shifted.
+  bool LiesOnGridOf(const mitk::BaseGeometry& segmentation, const mitk::BaseGeometry& image)
+  {
+    return mitk::Equal(image, segmentation, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION,
+      mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION, true);
+  }
 }
 
 std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::Create(DataStorage* storage,
@@ -213,9 +220,7 @@ std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::Open(DataStorage
     if (1 != parents->Size() || !IsValidTimepointImage(parents->front()))
       mitkThrowException(InvalidCaseException) << "The segmentation for task " << task << " is not the child of a 3D image with one time step.";
 
-    // Masks are transferred onto the image's grid; a segmentation off it would fail only then, or show them shifted.
-    if (!mitk::Equal(*parents->front()->GetData()->GetGeometry(), *iter->second->GetData()->GetGeometry(),
-          NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION, true))
+    if (!LiesOnGridOf(*iter->second->GetData()->GetGeometry(), *parents->front()->GetData()->GetGeometry()))
       mitkThrowException(InvalidCaseException) << "The segmentation for task " << task << " does not lie on its image's voxel grid.";
 
     result->m_ImageNodes.push_back(parents->front());
@@ -1858,9 +1863,17 @@ void mitk::LongiTrack::Case::OnNodeModified()
     if (m_SegmentationNodes[timepoint]->GetData() == m_Segmentations[timepoint])
       continue;
 
-    if (nullptr == dynamic_cast<MultiLabelSegmentation*>(m_SegmentationNodes[timepoint]->GetData()))
+    const auto* replacement = dynamic_cast<MultiLabelSegmentation*>(m_SegmentationNodes[timepoint]->GetData());
+    if (nullptr == replacement)
     {
       this->Invalidate(QString("The segmentation of %1 was replaced by data that is no segmentation.").arg(timepointLabel));
+      return;
+    }
+
+    // Open rejects a result off its image's grid, so a case that took one over could not be opened again.
+    if (!LiesOnGridOf(*replacement->GetGeometry(), *m_Images[timepoint]->GetGeometry()))
+    {
+      this->Invalidate(QString("The segmentation of %1 was replaced by one that does not lie on its image's voxel grid.").arg(timepointLabel));
       return;
     }
 

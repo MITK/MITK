@@ -361,11 +361,14 @@ recomputed by itself.
   wait for verification again, as after an Unlock, and Propagate offers the
   lesion again. A lesion whose start was removed is deleted on every
   timepoint, and a message says so.
-- A segmentation replaced by another one is taken over: its points wait for
-  verification and its masks for review again.
+- A segmentation replaced by another one on the same voxel grid is taken
+  over: its points wait for verification and its masks for review again.
 - A timepoint's image or the case's task list replaced, data that is no
-  segmentation, or a lesion's label whose Tracking UID or value no longer
-  matches the lesion's other labels close the case with a message.
+  segmentation, a segmentation on another voxel grid than its image, or a
+  lesion's label whose Tracking UID or value no longer matches the lesion's
+  other labels close the case with a message. Autocrop and the Image
+  Cropper with "Override original image" leave a segmentation on another
+  voxel grid, so do not use them on the case's segmentations.
 - Labels added in another view keep their values: a new lesion takes the
   next free number. A label in the way of a lesion's number on another
   timepoint stops that lesion there, with a message.

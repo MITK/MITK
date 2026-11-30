@@ -151,6 +151,7 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
   MITK_TEST(TakingOverASegmentationAfterTheCallIsAChange);
   MITK_TEST(UnlockLeavesAnUnchangedStartOutOfItsUndoStep);
   MITK_TEST(DataOfAnotherKindInvalidatesTheCase);
+  MITK_TEST(ASegmentationOffTheImageGridInvalidatesTheCase);
   MITK_TEST(AReplacedImageInvalidatesTheCase);
   MITK_TEST(ABrokenRecordInvalidatesTheCase);
   MITK_TEST(OpeningAnUntouchedCaseKeepsItSaved);
@@ -619,6 +620,29 @@ public:
 
     m_Changes = 0;
     this->ProcessEvents();
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("an invalid case is quiet", 0, m_Changes);
+    CPPUNIT_ASSERT_NO_THROW(this->ReadAsTheViewsDo());
+  }
+
+  void ASegmentationOffTheImageGridInvalidatesTheCase()
+  {
+    this->TrackedLesion();
+    this->ProcessEvents();
+    QString reason;
+    QObject::connect(m_Case.get(), &Case::Invalidated, [&reason](const QString& why) { reason = why; });
+
+    // As Autocrop leaves it: the labels with their records, on a grid of its own.
+    const auto* held = m_Case->GetSegmentation(1);
+    auto replacement = mitk::MultiLabelSegmentation::New();
+    replacement->Initialize(BuildImage(15.0));
+    replacement->ReplaceGroupLabels(0, held->GetConstLabelsByValue(held->GetLabelValuesByGroup(0)));
+    m_Case->GetSegmentationNode(1)->SetData(replacement);
+    CPPUNIT_ASSERT_MESSAGE("at once, as for data of another kind", reason.contains("voxel grid"));
+    CPPUNIT_ASSERT(reason == m_Case->GetInvalidReason());
+
+    m_Changes = 0;
+    this->ProcessEvents();
+    CPPUNIT_ASSERT_MESSAGE("not taken over", held == m_Case->GetSegmentation(1));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("an invalid case is quiet", 0, m_Changes);
     CPPUNIT_ASSERT_NO_THROW(this->ReadAsTheViewsDo());
   }

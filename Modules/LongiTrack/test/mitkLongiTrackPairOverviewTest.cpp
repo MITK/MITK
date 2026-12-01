@@ -790,6 +790,12 @@ public:
     CPPUNIT_ASSERT(Timepoints({ 2 }) == this->RowOf(lesion, 1).MasksToReview);
     CPPUNIT_ASSERT(Timepoints({ 0, 1 }) == mitk::LongiTrack::GetActionTimepoints(*m_Case, lesion, 0, LesionAction::AcceptMask));
 
+    // Correct is offered on every mask the pair shows; one the pair does not own is corrected in its owning pair.
+    CPPUNIT_ASSERT(Timepoints({ 1, 2 }) == mitk::LongiTrack::GetActionTimepoints(*m_Case, lesion, 1, LesionAction::Correct));
+    CPPUNIT_ASSERT(std::optional<std::size_t>(0) == mitk::LongiTrack::GetOwningPair(*m_Case, lesion, 0));
+    CPPUNIT_ASSERT(std::optional<std::size_t>(0) == mitk::LongiTrack::GetOwningPair(*m_Case, lesion, 1));
+    CPPUNIT_ASSERT(std::optional<std::size_t>(1) == mitk::LongiTrack::GetOwningPair(*m_Case, lesion, 2));
+
     m_Case->AcceptMask(lesion, 1);
     CPPUNIT_ASSERT_MESSAGE("accepting the follow-up's mask leaves the start's", Timepoints({ 0 }) == this->RowOf(lesion, 0).MasksToReview);
     CPPUNIT_ASSERT_MESSAGE("TP2's mask is no work of TP2 -> TP3", Timepoints({ 2 }) == this->RowOf(lesion, 1).MasksToReview);

@@ -1367,11 +1367,14 @@ void QmitkLongiTrackView::RefreshActions()
   const auto* aCase = m_ActiveCase->GetCase();
   const auto focused = m_ActiveCase->GetFocusedLesion();
 
-  // Accept also accepts the mask once no point waits for it.
+  // Accept also accepts the mask once no point waits for it, and the mask under correction, reviewed before or not.
+  const auto* session = m_ActiveCase->GetSession();
+  const bool correcting = m_Correction.has_value() && focused.has_value() && m_Correction->Lesion == *focused &&
+    nullptr != session && !session->IsBusy();
   for (const auto& [action, button] : m_ActionButtons)
   {
     button->setEnabled(!this->GetActionTimepoints(action).empty() ||
-      (LesionAction::Accept == action && !this->GetActionTimepoints(LesionAction::AcceptMask).empty()));
+      (LesionAction::Accept == action && (correcting || !this->GetActionTimepoints(LesionAction::AcceptMask).empty())));
   }
 
   const bool anyMore = std::any_of(Actions().begin(), Actions().end(), [this](const ActionInfo& info)
@@ -1391,7 +1394,6 @@ void QmitkLongiTrackView::RefreshActions()
     : QString::fromStdString(mitk::LongiTrack::GetHint(*aCase, m_Rows, *focused, m_ActiveCase->GetPair()));
 
   const auto row = std::find_if(m_Rows.begin(), m_Rows.end(), [&](const auto& candidate) { return candidate.Lesion == *focused; });
-  const auto* session = m_ActiveCase->GetSession();
   if (m_Rows.end() != row && mitk::LongiTrack::IsBackendStep(mitk::LongiTrack::GetNextStep(*row)) &&
       (nullptr == session || !session->HasBackend()))
     hint += tr(" Connect the backend first.");
@@ -1454,9 +1456,10 @@ void QmitkLongiTrackView::FillActionMenu(QMenu* menu, const std::vector<LesionAc
     // the user pick, or names the one it acts on.
     if (LesionAction::Unlock == action || LesionAction::Correct == action)
     {
-      const auto where = [this, pair](std::size_t timepoint)
+      const auto where = [this, pair, action](std::size_t timepoint)
         {
-          return tr("%1 (TP%2)").arg(timepoint == pair ? tr("baseline") : tr("follow-up")).arg(timepoint + 1);
+          return tr("%1 (TP%2)").arg(timepoint == pair ? tr("baseline") : tr("follow-up")).arg(timepoint + 1) +
+            (LesionAction::Correct == action ? this->CorrectedElsewhere(timepoint) : QString());
         };
 
       if (1 == timepoints.size())
@@ -2408,7 +2411,13 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
 
   if (LesionAction::Accept == action && !chosenTimepoint.has_value() &&
       mitk::LongiTrack::GetActionTimepoints(*aCase, lesion, pair, LesionAction::Accept).empty())
+  {
     action = LesionAction::AcceptMask;
+
+    // As the correction's plate: the button accepts the mask under correction.
+    if (m_Correction.has_value() && m_Correction->Lesion == lesion)
+      chosenTimepoint = m_Correction->Timepoint;
+  }
 
   auto timepoints = mitk::LongiTrack::GetActionTimepoints(*aCase, lesion, pair, action);
 
@@ -2429,7 +2438,8 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
     for (const auto tp : timepoints)
     {
       const auto role = tp == pair ? tr("baseline") : tr("follow-up");
-      menu.addAction(tr("%1 (TP%2)").arg(role).arg(tp + 1))->setData(static_cast<qulonglong>(tp));
+      const auto elsewhere = LesionAction::Correct == action ? this->CorrectedElsewhere(tp) : QString();
+      menu.addAction(tr("%1 (TP%2)").arg(role).arg(tp + 1) + elsewhere)->setData(static_cast<qulonglong>(tp));
     }
 
     const auto* chosen = menu.exec(QCursor::pos());
@@ -2451,7 +2461,14 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
       done = this->Run([&]() { aCase->AcceptMask(lesion, timepoint); });
       if (done)
       {
-        m_Correction.reset();
+        // Accepting another mask leaves the correction open.
+        if (m_Correction.has_value() && m_Correction->Lesion == lesion && m_Correction->Timepoint == timepoint)
+        {
+          const auto returnPair = m_Correction->ReturnPair;
+          m_Correction.reset();
+          if (returnPair.has_value())
+            this->Run([&]() { m_ActiveCase->SetPair(*returnPair); });
+        }
         this->DeactivateSegmentationTool({ timepoint });
       }
       break;
@@ -2532,7 +2549,8 @@ void QmitkLongiTrackView::OnAction(LesionAction action, std::optional<std::size_
   // A start that was just accepted again may leave its follow-up to verify again, and a lesion that starts on the
   // baseline has its follow-up's mask to review after its own: the walk stays then.
   const auto hasWork = LesionAction::AcceptMask == action ? &mitk::LongiTrack::HasReviewWork : &mitk::LongiTrack::HasVerificationWork;
-  const auto rows = mitk::LongiTrack::GetLesionRows(*aCase, pair);
+  // The current pair: accepting a corrected mask can return the display to the pair the correction came from.
+  const auto rows = mitk::LongiTrack::GetLesionRows(*aCase, m_ActiveCase->GetPair());
   const auto row = std::find_if(rows.begin(), rows.end(), [&](const auto& candidate) { return candidate.Lesion == lesion; });
   if (rows.end() == row || !hasWork(*row))
     this->FocusWork(true, hasWork);
@@ -2543,6 +2561,24 @@ void QmitkLongiTrackView::Correct(const mitk::LongiTrack::LesionUID& lesion, std
   const QPointer<mitk::LongiTrack::Session> session = m_ActiveCase->GetSession();
   if (session.isNull())
     return;
+
+  // A mask is reviewed and corrected in the pair that computed it, beside the scan it was computed from.
+  const auto owner = mitk::LongiTrack::GetOwningPair(*session->GetCase(), lesion, timepoint);
+  if (owner.has_value() && *owner != m_ActiveCase->GetPair())
+  {
+    const auto returnPair = m_ActiveCase->GetPair();
+    if (!this->Run([&]() { m_ActiveCase->SetPair(*owner); }))
+      return;
+
+    // Queued after the pair change's own handling, which ends any correction.
+    QMetaObject::invokeMethod(this, [this, lesion, timepoint, returnPair]()
+      {
+        this->Correct(lesion, timepoint);
+        if (m_Correction.has_value() && m_Correction->Lesion == lesion && m_Correction->Timepoint == timepoint)
+          m_Correction->ReturnPair = returnPair;
+      }, Qt::QueuedConnection);
+    return;
+  }
 
   this->ShowTrackingDisplay();
   if (session.isNull())
@@ -2574,6 +2610,20 @@ void QmitkLongiTrackView::Correct(const mitk::LongiTrack::LesionUID& lesion, std
     }, Qt::QueuedConnection);
 
   this->Refresh();
+}
+
+QString QmitkLongiTrackView::CorrectedElsewhere(std::size_t timepoint) const
+{
+  const auto* aCase = m_ActiveCase->GetCase();
+  const auto focused = m_ActiveCase->GetFocusedLesion();
+  if (nullptr == aCase || !focused.has_value())
+    return {};
+
+  const auto owner = mitk::LongiTrack::GetOwningPair(*aCase, *focused, timepoint);
+  if (!owner.has_value() || *owner == m_ActiveCase->GetPair())
+    return {};
+
+  return tr(", in TP%1 -> TP%2").arg(*owner + 1).arg(*owner + 2);
 }
 
 void QmitkLongiTrackView::DeactivateSegmentationTool(const std::vector<std::size_t>& timepoints)

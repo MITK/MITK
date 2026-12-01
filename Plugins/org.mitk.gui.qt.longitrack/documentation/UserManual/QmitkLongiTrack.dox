@@ -202,7 +202,9 @@ their tooltip says why.
    Accept selects the next mask to review; a lesion that starts on the
    baseline has its baseline mask reviewed first, then its follow-up mask.
    A continuing lesion's baseline mask is reviewed in the previous pair,
-   which computed it.
+   which computed it. <i>Correct</i> on such a mask names that pair,
+   switches to it for the correction, and comes back once you accept the
+   mask.
 
 A lesion is finished in a pair once its follow-up is decided and every mask
 the pair computed of it is accepted. Absent and Not assessable are final, as
@@ -236,7 +238,7 @@ point on the baseline (BL) and on the follow-up (FU), and what is next.
 <i>Accept</i>, <i>Absent</i> and <i>Not assessable</i> are buttons, the last
 one labelled <i>N/A</i>; the other actions are in <i>More</i> and in the
 table's context menu. Once no point of the lesion waits for Accept, the
-Accept button accepts its next mask to review. <i>Unlock</i> and
+Accept button accepts the mask you correct, or else its next mask to review. <i>Unlock</i> and
 <i>Correct</i> name the timepoint they act on, "Correct follow-up (TP2)";
 where both timepoints apply, you choose in a submenu. Both list only
 what is possible for the lesion. The decisions carry the glyph of the state
@@ -344,7 +346,8 @@ Statistics view.
 view with the timepoint's image and segmentation and selects the lesion's
 label; the tracking display keeps its columns. While you correct, the plate
 stays in the top-left corner of the mask's primary window and offers Accept,
-which finishes the mask, and Re-segment. Selecting another lesion or pair
+which finishes the mask, as do the Accept button and Ctrl+Alt+A, and
+Re-segment. Selecting another lesion or pair
 ends the correction, too. While the Segmentation view works on one of the
 case's segmentations, its selected label follows the lesion you select.
 
@@ -410,7 +413,7 @@ means the same as in the Segmentation Task List view, it uses the same keys.
 
 <table>
 <tr><th>Action</th><th>Keys</th></tr>
-<tr><td>Accept the point, or else the next mask to review</td><td>Ctrl+Alt+A</td></tr>
+<tr><td>Accept the point, or else the mask you correct or the next mask to review</td><td>Ctrl+Alt+A</td></tr>
 <tr><td>Absent</td><td>Ctrl+Alt+R</td></tr>
 <tr><td>Not assessable</td><td>Ctrl+Alt+X</td></tr>
 <tr><td>Next / previous lesion</td><td>Ctrl+Alt+N / Ctrl+Alt+P</td></tr>

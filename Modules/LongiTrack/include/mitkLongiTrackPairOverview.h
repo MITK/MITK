@@ -165,6 +165,14 @@ namespace mitk::LongiTrack
    */
   MITKLONGITRACK_EXPORT std::vector<std::size_t> GetOwnedMasks(const Case& aCase, const LesionUID& lesion, std::size_t pair);
 
+  /** \brief The pair that computes the lesion's mask on the timepoint and in which the user reviews and corrects it,
+   *  see GetOwnedMasks(); none without a mask.
+   *
+   * A pair that shows a mask it does not own hands a correction of it to
+   * this pair.
+   */
+  MITKLONGITRACK_EXPORT std::optional<std::size_t> GetOwningPair(const Case& aCase, const LesionUID& lesion, std::size_t timepoint);
+
   /** \brief The timepoints of the pair the action applies to for the lesion, in order of preference.
    *
    * Empty if the action is not available. Accept prefers an unlocked Prompted

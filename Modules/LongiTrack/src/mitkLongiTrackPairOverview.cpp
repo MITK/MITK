@@ -272,6 +272,16 @@ std::vector<std::size_t> mitk::LongiTrack::GetOwnedMasks(const Case& aCase, cons
   return timepoints;
 }
 
+std::optional<std::size_t> mitk::LongiTrack::GetOwningPair(const Case& aCase, const LesionUID& lesion, std::size_t timepoint)
+{
+  const auto entry = aCase.GetEntry(lesion, timepoint);
+  if (!entry.has_value() || !entry->Basis.has_value())
+    return std::nullopt;
+
+  // The first timepoint holds only start masks, so its pair is always the first one.
+  return aCase.GetStart(lesion) == timepoint ? timepoint : timepoint - 1;
+}
+
 std::vector<std::size_t> mitk::LongiTrack::GetActionTimepoints(const Case& aCase, const LesionUID& lesion,
   std::size_t pair, LesionAction action)
 {

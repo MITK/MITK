@@ -186,6 +186,10 @@ private:
    *  again, or the focus or the pair changes. */
   void Correct(const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint);
 
+  /** For a Correct entry: where a mask that another pair owns is corrected, e.g. ", in TP1 -> TP2"; empty for a mask
+   *  of the current pair. */
+  QString CorrectedElsewhere(std::size_t timepoint) const;
+
   /** \brief Selects the focused lesion's label in the Segmentation view while that works on one of the case's
    *  segmentations. */
   void SelectFocusInSegmentationView();
@@ -237,6 +241,10 @@ private:
   {
     mitk::LongiTrack::LesionUID Lesion;
     std::size_t Timepoint = 0;
+
+    /** The pair the user asked for the correction in, when another pair owns the mask; the display returns to it
+     *  once the mask is accepted. */
+    std::optional<std::size_t> ReturnPair;
   };
 
   std::optional<Correction> m_Correction;

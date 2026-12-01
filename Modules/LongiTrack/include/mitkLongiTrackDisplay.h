@@ -164,7 +164,15 @@ namespace mitk::LongiTrack
   /** \brief Hides the case's nodes and the columns' extra nodes in every cell of the columns, e.g. before another case is bound. */
   MITKLONGITRACK_EXPORT void UnbindColumns(const Case& aCase, const std::vector<DisplayColumn>& columns);
 
-  /** \brief Fits each cell of the column to what it shows. Puts the crosshair back on the plane's centre. */
+  /** \brief Re-initialises the column's cells to what they show (QmitkMxNMultiWidget::ReinitSyncGroupGeometry()),
+   *  which moves the column's slices to the centre of its data.
+   *
+   * It is a fit whose zoom groups take the fitted values, and those groups
+   * span the columns ("all2d" and "3d" in the tracking layout, "all" in the
+   * exploration layout). The column reinitialised last therefore sets the
+   * zoom of every cell in those groups; another column shows that height as
+   * far as its zoom-out limit allows, so a larger scan is cropped.
+   */
   MITKLONGITRACK_EXPORT void ReinitColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column);
 
   /** \brief How a jump moves the cells. */
@@ -181,10 +189,11 @@ namespace mitk::LongiTrack
   /** \brief Puts the column's crosshair on the point and, with JumpMode::Centre, centres the column's cells on it,
    *  keeping their zoom.
    *
-   * The 2D cells are centred through QmitkMxNMultiWidget::SetCamera(), so
-   * the editor keeps their camera positions as the values of their pan
-   * groups and shows them again after a resize. The 3D cells keep their
-   * orientation, too. Moving their cameras here reaches no other cell: MxN
+   * The 2D cells are centred through QmitkMxNMultiWidget::SetCameraPosition(),
+   * so the editor keeps their camera positions as the values of their pan
+   * groups and shows them again after a resize; their zoom group keeps its
+   * value, also where a cell stands at its zoom-out limit. The 3D cells keep
+   * their orientation, too. Moving their cameras here reaches no other cell: MxN
    * relays only camera changes made by the user, so the other column's 3D
    * cell stays on its own point.
    *
@@ -193,8 +202,8 @@ namespace mitk::LongiTrack
    * reaches exactly the cells linked to that cell and leaves the other
    * column, which shows another timepoint, alone.
    *
-   * Call it after any reinit, which would put the crosshair back on the
-   * plane's centre.
+   * Call it after any reinit, which moves the column's slices back to the
+   * centre of its data.
    */
   MITKLONGITRACK_EXPORT void JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColumn& column, const Point3D& point,
     JumpMode mode = JumpMode::Centre);
@@ -202,10 +211,13 @@ namespace mitk::LongiTrack
   /** \brief Where the display looks for the lesion on the timepoint.
    *
    * The entry's point. For an entry without one (no proposal, Absent, Not
-   * assessable) it is the lesion's last earlier point at the same world
-   * position, which finds the lesion only if the scans share a frame. None
-   * without an entry, or if the timepoint's image does not contain the
-   * position. There is a target exactly where GetCellNotice() gives none or
+   * assessable) it is the point of the nearest earlier entry that has one,
+   * searched back over entries without a point but not past a timepoint
+   * without entry (a gap left by an entry removed from outside), taken at the
+   * same world position, which finds the lesion only if the scans share a
+   * frame. None without an entry, without such an earlier point, or if the
+   * timepoint's image does not contain the position. There is a target
+   * exactly where GetCellNotice() gives none or
    * CellNoticeKind::BorrowedPosition.
    */
   MITKLONGITRACK_EXPORT std::optional<Point3D> GetJumpTarget(const Case& aCase, const LesionUID& lesion, std::size_t timepoint);

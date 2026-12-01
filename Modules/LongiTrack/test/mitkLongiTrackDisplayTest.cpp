@@ -233,6 +233,7 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   MITK_TEST(JumpCentresEachThreeDCellOnItsOwnPoint);
   MITK_TEST(ACrosshairOnlyJumpLeavesTheViewWhereItIs);
   MITK_TEST(TheFitAndTheCentringSurviveAResize);
+  MITK_TEST(ACentringJumpKeepsTheSharedZoom);
   MITK_TEST(AColumnWithoutTargetIsZoomedInPlace);
   MITK_TEST(SelectionGroupsCarryTheTimepointLabel);
   MITK_TEST(UnbindingHidesTheCase);
@@ -294,7 +295,8 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
     std::vector<mitk::LongiTrack::DisplayColumn> Columns;
   };
 
-  FitDisplay MakeFitDisplay() const
+  /** The sub cells are 200 px wide and 'subCellHeight' px high; the primary cells are square. */
+  FitDisplay MakeFitDisplay(int subCellHeight = 200) const
   {
     FitDisplay display;
     display.Storage = mitk::StandaloneDataStorage::New();
@@ -320,9 +322,10 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
     {
       for (const auto& id : column.CentredWindowIds)
       {
+        const int height = id == column.CrosshairWindowId ? 200 : subCellHeight;
         auto* renderWindow = display.Widget->GetRenderWindowWidget(id)->GetRenderWindow();
-        renderWindow->GetVtkRenderWindow()->SetSize(200, 200);
-        renderWindow->GetRenderer()->Resize(200, 200);
+        renderWindow->GetVtkRenderWindow()->SetSize(200, height);
+        renderWindow->GetRenderer()->Resize(200, height);
         renderWindow->GetRenderer()->PrepareRender();
       }
       mitk::LongiTrack::ReinitColumn(display.Widget.get(), column);
@@ -751,6 +754,44 @@ public:
     Pump();
 
     check("after a resize");
+  }
+
+  /** A cell at its zoom-out limit shows less than the shared zoom; centring it must not lower the zoom of all. */
+  void ACentringJumpKeepsTheSharedZoom()
+  {
+    const auto display = this->MakeFitDisplay(100);
+
+    double sharedHalfHeight = 0.0;
+    for (const auto& column : display.Columns)
+    {
+      for (const auto& id : column.CentredWindowIds)
+      {
+        const auto projection = display.Widget->GetCameraProjection(id);
+        CPPUNIT_ASSERT(projection.has_value());
+        if (0.0 == sharedHalfHeight)
+          sharedHalfHeight = projection->requestedHalfHeight;
+
+        CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE(id.toStdString() + " shares the zoom", sharedHalfHeight, projection->requestedHalfHeight, 1e-6);
+        CPPUNIT_ASSERT_MESSAGE(id.toStdString() + ": a sub cell stands at its limit",
+          id == column.CrosshairWindowId || projection->zoomLimited);
+      }
+    }
+
+    mitk::LongiTrack::JumpColumn(display.Widget.get(), display.Columns[0], MakePoint(60.0, 180.0, 40.0));
+    Pump();
+
+    for (const auto& column : display.Columns)
+    {
+      for (const auto& id : column.CentredWindowIds)
+      {
+        CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE(id.toStdString() + " keeps the shared zoom", sharedHalfHeight,
+          display.Widget->GetCameraProjection(id)->requestedHalfHeight, 1e-6);
+      }
+
+      auto* primary = mitk::BaseRenderer::GetByName(column.CrosshairWindowId.toStdString());
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE(column.CrosshairWindowId.toStdString() + " still shows it", sharedHalfHeight,
+        primary->GetVtkRenderer()->GetActiveCamera()->GetParallelScale(), 1e-6);
+    }
   }
 
   void AColumnWithoutTargetIsZoomedInPlace()

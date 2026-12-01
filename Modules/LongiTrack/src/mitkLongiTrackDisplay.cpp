@@ -457,15 +457,14 @@ void mitk::LongiTrack::JumpColumn(QmitkMxNMultiWidget* widget, const DisplayColu
 
   for (const auto& windowId : column.CentredWindowIds)
   {
-    if (nullptr == RendererOf(windowId))
+    // A 3D cell is translated below; an arrangement can place one among the centred cells.
+    auto* renderer = RendererOf(windowId);
+    if (nullptr == renderer || BaseRenderer::Standard3D == renderer->GetMapperID())
       continue;
 
-    widget->SetCamera(windowId, [point](BaseRenderer* cell)
-      {
-        Point2D planePoint;
-        cell->GetCurrentWorldPlaneGeometry()->Map(point, planePoint);
-        cell->GetCameraController()->MoveCameraToPoint(planePoint);
-      });
+    Point2D planePoint;
+    renderer->GetCurrentWorldPlaneGeometry()->Map(point, planePoint);
+    widget->SetCameraPosition(windowId, planePoint);
   }
 
   for (const auto& windowId : column.WindowIds)

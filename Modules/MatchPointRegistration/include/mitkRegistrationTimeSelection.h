@@ -33,13 +33,6 @@ namespace mitk
     mitkExceptionClassMacro(AmbiguousTimeSelectionException, Exception);
   };
 
-  /** \brief Thrown when an explicit time step does not exist in its data. */
-  class MITKMATCHPOINTREGISTRATION_EXPORT InvalidTimeStepException : public Exception
-  {
-  public:
-    mitkExceptionClassMacro(InvalidTimeStepException, Exception);
-  };
-
   /** \brief Thrown when data has no time step at the time point that selects its step. */
   class MITKMATCHPOINTREGISTRATION_EXPORT NoDataAtTimePointException : public Exception
   {

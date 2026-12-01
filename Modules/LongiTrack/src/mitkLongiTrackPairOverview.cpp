@@ -188,12 +188,12 @@ std::vector<mitk::LongiTrack::LesionRow> mitk::LongiTrack::GetLesionRows(const C
 
     row.Inactive = !row.Baseline.has_value() || !row.Baseline->IsConfirmed();
 
-    if (!row.Inactive)
-      row.MasksToReview = MasksToReview(aCase, lesion, pair);
-
     // An unlocked start is being edited in this pair, so it is not pending.
     if (Is(row.Baseline, PointState::Prompted) && row.Baseline->Unlocked)
       row.Inactive = false;
+
+    if (!row.Inactive)
+      row.MasksToReview = MasksToReview(aCase, lesion, pair);
 
     (row.Inactive ? inactive : active).push_back(row);
   }

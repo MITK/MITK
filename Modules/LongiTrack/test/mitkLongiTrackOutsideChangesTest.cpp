@@ -160,6 +160,7 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
   MITK_TEST(UndoAndRedoOfAPromptKeepTheCaseValid);
   MITK_TEST(UndoRevertsTheLatestCaseAction);
   MITK_TEST(ADragIsOneUndoStep);
+  MITK_TEST(AReplacedStartsMaskWaitsForReview);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
@@ -172,6 +173,27 @@ class mitkLongiTrackOutsideChangesTestSuite : public mitk::TestFixture
   void ProcessEvents()
   {
     m_App->processEvents(QEventLoop::AllEvents);
+  }
+
+  /** A replaced start segmentation keeps its mask current, but the mask needs review again. */
+  void AReplacedStartsMaskWaitsForReview()
+  {
+    const auto lesion = this->TrackedLesion();
+    m_Case->AcceptMask(lesion, 0);
+    m_Case->AcceptMask(lesion, 1);
+
+    m_Case->GetSegmentationNode(0)->SetData(m_Case->GetSegmentation(0)->Clone());
+    this->ProcessEvents();
+
+    const auto start = m_Case->GetEntry(lesion, 0).value();
+    CPPUNIT_ASSERT(start.Unlocked && !start.MaskStale);
+    CPPUNIT_ASSERT(!m_Case->IsMaskAccepted(lesion, 0));
+
+    const auto rows = mitk::LongiTrack::GetLesionRows(*m_Case, 0);
+    const auto row = std::find_if(rows.begin(), rows.end(), [&](const auto& candidate) { return candidate.Lesion == lesion; });
+    CPPUNIT_ASSERT(rows.end() != row);
+    CPPUNIT_ASSERT_MESSAGE("the start's mask waits for review", std::find(row->MasksToReview.begin(), row->MasksToReview.end(),
+      std::size_t(0)) != row->MasksToReview.end());
   }
 
   /** A lesion from TP1 over TP2 to TP3, accepted and segmented in both pairs. */

@@ -207,7 +207,20 @@ void QmitkLongiTrackActiveCase::Connect()
     return;
   }
 
-  const auto python = mitk::LongiTrack::GetClientPython();
+  // Finding the environment can fail as well, e.g. on a folder the user may not list.
+  fs::path python;
+  fs::path cacheFolder;
+  try
+  {
+    python = mitk::LongiTrack::GetClientPython();
+    cacheFolder = mitk::LongiTrack::GetClientCacheFolder();
+  }
+  catch (const std::exception& e)
+  {
+    emit ConnectFailed(tr("The LongiTrack client cannot be found: %1").arg(QString::fromStdString(e.what())));
+    emit ConnectionChanged();
+    return;
+  }
 
   if (python.empty())
   {
@@ -216,7 +229,7 @@ void QmitkLongiTrackActiveCase::Connect()
     return;
   }
 
-  auto backend = std::make_shared<mitk::LongiTrack::WorkerBackend>(python, mitk::LongiTrack::GetClientCacheFolder(),
+  const auto backend = std::make_shared<mitk::LongiTrack::WorkerBackend>(python, cacheFolder,
     QmitkLongiTrackPreferences::GetConnectionSettings());
   backend->SetModelLocation(QmitkLongiTrackPreferences::GetModelLocation());
 

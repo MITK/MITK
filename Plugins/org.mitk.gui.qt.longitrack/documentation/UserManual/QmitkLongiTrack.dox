@@ -67,7 +67,10 @@ it is not saved yet.
   Workbench closes, Discard only closes without saving.
 - <i>Open case</i>, the second button beside the case selector, opens a
   <tt>case.json</tt> with its images and segmentations. New lesions are
-  numbered after the highest lesion number in the case.
+  numbered after the highest lesion number in the case. A case folder
+  belongs to one case in the Data Manager at a time: opening it a second
+  time, from its folder or from a project, is refused until the other one is
+  removed.
 - <i>Save Project</i> stores a case that has a working directory, too;
   reopening the project offers the case again. Save the case when LongiTrack
   asks: if you decline and save only the project, the working directory

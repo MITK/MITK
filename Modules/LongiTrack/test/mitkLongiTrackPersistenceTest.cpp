@@ -170,6 +170,7 @@ class mitkLongiTrackPersistenceTestSuite : public mitk::TestFixture
   MITK_TEST(ABoundingBoxUpdateLeavesTheCaseSaved);
   MITK_TEST(OpeningLeavesNothingUnsaved);
   MITK_TEST(ACaseFileOpensOnlyOnce);
+  MITK_TEST(AProjectOfAnOpenCaseFileDoesNotOpenBesideIt);
   MITK_TEST(OwnNodesLeaveThePickedImagesOut);
   CPPUNIT_TEST_SUITE_END();
 
@@ -585,6 +586,35 @@ public:
       mitk::LongiTrack::InvalidCaseException);
     CPPUNIT_ASSERT_THROW_MESSAGE("not even in the storage it was written from",
       Case::OpenFile(m_Storage, this->CaseFolder() / mitk::LongiTrack::CaseFileName), mitk::LongiTrack::InvalidCaseException);
+  }
+
+  /** Two task lists of one case file would save into the same folder; a project keeps the file's location. */
+  void AProjectOfAnOpenCaseFileDoesNotOpenBesideIt()
+  {
+    this->Populate();
+    m_Case->SetWorkingDirectory(this->CaseFolder());
+
+    const auto project = (m_Directory / "project.mitk").string();
+    const auto notHelper = mitk::NodePredicateNot::New(mitk::NodePredicateProperty::New("helper object", mitk::BoolProperty::New(true)));
+    CPPUNIT_ASSERT(mitk::SceneIO::New()->SaveScene(m_Storage->GetSubset(notHelper), m_Storage, project));
+
+    mitk::StandaloneDataStorage::Pointer storage;
+    const auto reopened = this->Reopen(storage);
+    mitk::SceneIO::New()->LoadScene(project, storage);
+
+    mitk::DataNode::Pointer projectTaskList;
+    const auto nodes = storage->GetAll();
+    for (const auto& node : *nodes)
+    {
+      if (Case::IsCaseNode(node) && node != reopened->GetTaskListNode())
+        projectTaskList = node;
+    }
+
+    CPPUNIT_ASSERT(projectTaskList.IsNotNull());
+    CPPUNIT_ASSERT_THROW_MESSAGE("the project's task list claims the open case file's folder",
+      Case::Open(storage, projectTaskList), mitk::LongiTrack::InvalidCaseException);
+    CPPUNIT_ASSERT_THROW_MESSAGE("and the case file's task list is refused while the project's is there",
+      Case::Open(storage, reopened->GetTaskListNode()), mitk::LongiTrack::InvalidCaseException);
   }
 };
 

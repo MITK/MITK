@@ -142,6 +142,24 @@ namespace
     return mitk::Equal(image, segmentation, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION,
       mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION, true);
   }
+
+  // The case file is a case's only identity across sessions: two task lists of one file would save into one folder.
+  const mitk::DataNode* FindTaskListOf(const mitk::DataStorage* storage, const fs::path& caseFile, const mitk::DataNode* except)
+  {
+    const auto taskListNodes = storage->GetSubset(mitk::TNodePredicateDataType<mitk::SegmentationTaskList>::New());
+    for (const auto& node : *taskListNodes)
+    {
+      if (node == except)
+        continue;
+
+      const auto location = static_cast<const mitk::SegmentationTaskList*>(node->GetData())->GetInputLocation();
+      std::error_code error;
+      if (!location.empty() && fs::equivalent(location, caseFile, error))
+        return node;
+    }
+
+    return nullptr;
+  }
 }
 
 std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::Create(DataStorage* storage,
@@ -179,6 +197,14 @@ std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::Open(DataStorage
 {
   if (nullptr == storage || !IsCaseNode(taskListNode))
     mitkThrowException(InvalidCaseException) << "The node is not a LongiTrack case.";
+
+  const auto caseFile = static_cast<const SegmentationTaskList*>(taskListNode->GetData())->GetInputLocation();
+  if (!caseFile.empty())
+  {
+    if (const auto* other = FindTaskListOf(storage, caseFile, taskListNode); nullptr != other)
+      mitkThrowException(InvalidCaseException) << "The case file " << caseFile.string() << " also belongs to the task list \""
+        << other->GetName() << "\" in the Data Manager. Remove one of them to open the other.";
+  }
 
   std::unique_ptr<Case> result(new Case(storage, taskListNode));
   const auto numberOfTasks = result->GetTaskList()->GetNumberOfTasks();
@@ -255,14 +281,9 @@ std::unique_ptr<mitk::LongiTrack::Case> mitk::LongiTrack::Case::OpenFile(DataSto
   if (nullptr == storage)
     mitkThrowException(InvalidCaseException) << "A case needs a data storage.";
 
-  const auto taskListNodes = storage->GetSubset(TNodePredicateDataType<SegmentationTaskList>::New());
-  for (const auto& node : *taskListNodes)
-  {
-    const auto location = static_cast<const SegmentationTaskList*>(node->GetData())->GetInputLocation();
-    std::error_code error;
-    if (!location.empty() && fs::equivalent(location, caseFile, error))
-      mitkThrowException(InvalidCaseException) << "The case " << caseFile.string() << " is open already.";
-  }
+  if (const auto* other = FindTaskListOf(storage, caseFile, nullptr); nullptr != other)
+    mitkThrowException(InvalidCaseException) << "The case file " << caseFile.string() << " belongs to the task list \""
+      << other->GetName() << "\" in the Data Manager already.";
 
   SegmentationTaskList::Pointer taskList;
   try

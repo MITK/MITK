@@ -201,7 +201,8 @@ namespace mitk::LongiTrack
 
     /** \brief Opens a case whose task list and segmentations are in the storage.
      *  \throw mitk::LongiTrack::InvalidCaseException if they do not form a case,
-     *         or another task list in the storage is the same case. */
+     *         or another task list in the storage is the same case or belongs
+     *         to the same case file. */
     static std::unique_ptr<Case> Open(DataStorage* storage, DataNode* taskListNode);
 
     /** \brief Opens a case from its file, adding its task list, timepoint images and segmentations to the storage.

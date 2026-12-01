@@ -273,7 +273,7 @@ void QmitkLongiTrackActiveCase::Connect()
   };
 
   // Written on the thread, read once it has finished.
-  auto outcome = std::make_shared<Outcome>();
+  const auto outcome = std::make_shared<Outcome>();
 
   m_Connecting = backend;
   m_ConnectThread = QThread::create([backend, outcome]()

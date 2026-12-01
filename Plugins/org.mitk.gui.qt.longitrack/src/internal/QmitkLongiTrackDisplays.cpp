@@ -39,7 +39,7 @@ QmitkMxNMultiWidget* QmitkLongiTrackDisplays::Find(berry::IWorkbenchPage* page, 
     return nullptr;
 
   // An editor showing its error panel has no multi widget.
-  auto* editor = dynamic_cast<QmitkAbstractMultiWidgetEditor*>(reference->GetEditor(false).GetPointer());
+  const auto* editor = dynamic_cast<QmitkAbstractMultiWidgetEditor*>(reference->GetEditor(false).GetPointer());
   return nullptr != editor ? dynamic_cast<QmitkMxNMultiWidget*>(editor->GetMultiWidget()) : nullptr;
 }
 

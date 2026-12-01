@@ -554,7 +554,7 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
   // The glyph icons are painted in the theme's text colour.
   connect(QmitkIconTheme::GetInstance(), &QmitkIconTheme::Changed, this, &QmitkLongiTrackView::Refresh, Qt::QueuedConnection);
 
-  auto page = this->GetSite()->GetPage();
+  const auto page = this->GetSite()->GetPage();
   page->AddPartListener(this);
   m_ActiveCase->SetTrackingDisplay(QmitkLongiTrackDisplays::Find(page.GetPointer(), EDITOR_ID));
   m_DisplayShown = QmitkLongiTrackDisplays::IsShown(page.GetPointer(), EDITOR_ID);
@@ -2138,7 +2138,7 @@ void QmitkLongiTrackView::CheckClient()
 
   m_CheckingClient = true;
   this->RefreshBackend();
-  auto status = std::make_shared<mitk::LongiTrack::ClientStatus>();
+  const auto status = std::make_shared<mitk::LongiTrack::ClientStatus>();
 
   // The check runs the client's interpreter, which takes about a second.
   // The thread outlives a closed view; the view as context drops the result then.
@@ -2580,7 +2580,7 @@ void QmitkLongiTrackView::SelectFocusInSegmentationView()
 
 void QmitkLongiTrackView::CloseTaskListView()
 {
-  auto view = this->GetSite()->GetPage()->FindView(TaskListViewId);
+  const auto view = this->GetSite()->GetPage()->FindView(TaskListViewId);
   if (view.IsNotNull())
     this->GetSite()->GetPage()->HideView(view);
 }

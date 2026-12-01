@@ -146,7 +146,7 @@ void QmitkLongiTrackMockBackend::Cancel()
 
 const QmitkLongiTrackMockBackend::Scan& QmitkLongiTrackMockBackend::GetScan(const fs::path& path)
 {
-  auto iter = m_Scans.find(path);
+  const auto iter = m_Scans.find(path);
   if (m_Scans.end() != iter)
     return iter->second;
 

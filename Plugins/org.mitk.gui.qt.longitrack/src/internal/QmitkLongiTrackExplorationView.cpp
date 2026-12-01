@@ -269,7 +269,7 @@ void QmitkLongiTrackExplorationView::CreateQtPartControl(QWidget* parent)
   connect(m_ActiveCase, &QmitkLongiTrackActiveCase::FocusChanged, this, &QmitkLongiTrackExplorationView::Refresh, Qt::QueuedConnection);
   connect(m_ActiveCase, &QmitkLongiTrackActiveCase::ExplorationDisplayChanged, this, &QmitkLongiTrackExplorationView::RefreshDisplayOverlay);
 
-  auto page = this->GetSite()->GetPage();
+  const auto page = this->GetSite()->GetPage();
   page->AddPartListener(this);
   m_ActiveCase->SetExplorationDisplay(QmitkLongiTrackDisplays::Find(page.GetPointer(), EDITOR_ID));
   m_DisplayShown = QmitkLongiTrackDisplays::IsShown(page.GetPointer(), EDITOR_ID);

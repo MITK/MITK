@@ -1,0 +1,564 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#include <mitkGuiTestingRoutes.h>
+
+#include <mitkGuiTestingExceptions.h>
+#include <QmitkGuiDriver.h>
+
+#include <mitkErrorResponse.h>
+#include <mitkRestGuiThread.h>
+#include <mitkRestHelpers.h>
+
+#include <QBuffer>
+
+#include <algorithm>
+#include <chrono>
+#include <functional>
+#include <mutex>
+#include <thread>
+
+namespace
+{
+  constexpr double DefaultTimeoutSeconds = 20.0;
+  constexpr double MaxTimeoutSeconds = 300.0;
+  constexpr auto SettlePollInterval = std::chrono::milliseconds(100);
+  constexpr int SettledPolls = 3;
+
+  const std::string ReportDescription =
+    "Then waits until the application has settled (no more changes, and no running tasks unless a dialog waits "
+    "for an answer) and returns {data: {note, "
+    "settled, report}}: note says what exactly was done, report lists what changed: opened and closed dialogs and "
+    "menus with their content, changed data, and widgets that appeared (+), changed (~) or disappeared (-). timeout "
+    "(optional, seconds, default 20) limits the wait; settled is false if it ran out. Errors: 404 WIDGET_NOT_FOUND, "
+    "409 ACTION_REFUSED if the application would not take the input from a user either (disabled, covered, blocked "
+    "by a dialog, no such item), 400 INVALID_REQUEST.";
+
+  Qt::MouseButton ParseButton(const nlohmann::json& body, const std::string& path)
+  {
+    const auto button = body.value("button", std::string("left"));
+
+    if (button == "left")
+      return Qt::LeftButton;
+
+    if (button == "right")
+      return Qt::RightButton;
+
+    if (button == "middle")
+      return Qt::MiddleButton;
+
+    throw mitk::RestException(mitk::ErrorResponse::InvalidRequest("button must be left, right or middle.", path));
+  }
+
+  Qt::KeyboardModifiers ParseModifiers(const nlohmann::json& body, const std::string& path)
+  {
+    Qt::KeyboardModifiers modifiers = Qt::NoModifier;
+
+    for (const auto& modifier : body.value("modifiers", nlohmann::json::array()))
+    {
+      const auto name = modifier.get<std::string>();
+
+      if (name == "shift")
+      {
+        modifiers |= Qt::ShiftModifier;
+      }
+      else if (name == "ctrl")
+      {
+        modifiers |= Qt::ControlModifier;
+      }
+      else if (name == "alt")
+      {
+        modifiers |= Qt::AltModifier;
+      }
+      else
+      {
+        throw mitk::RestException(mitk::ErrorResponse::InvalidRequest("modifiers may hold shift, ctrl and alt.", path));
+      }
+    }
+
+    return modifiers;
+  }
+
+  int ParseWidgetId(const std::string& text, const std::string& path)
+  {
+    try
+    {
+      std::size_t length = 0;
+      const auto id = std::stoi(text, &length);
+
+      if (length == text.size())
+        return id;
+    }
+    catch (const std::exception&)
+    {
+    }
+
+    throw mitk::RestException(mitk::ErrorResponse::InvalidRequest("A widget id is a number.", path));
+  }
+
+  /** Runs a handler and answers its refusals with the errors of the API. */
+  mitk::RestResponse AnswerRefusals(const std::string& path, const std::function<mitk::RestResponse()>& handler)
+  {
+    try
+    {
+      return handler();
+    }
+    catch (const mitk::GuiWidgetNotFoundException& e)
+    {
+      mitk::ThrowRestError("WIDGET_NOT_FOUND", "Not Found", e.GetDescription(), 404, path);
+    }
+    catch (const mitk::GuiActionRefusedException& e)
+    {
+      mitk::ThrowRestError("ACTION_REFUSED", "Conflict", e.GetDescription(), 409, path);
+    }
+    catch (const mitk::GuiInvalidInputException& e)
+    {
+      throw mitk::RestException(mitk::ErrorResponse::InvalidRequest(e.GetDescription(), path));
+    }
+  }
+}
+
+struct mitk::GuiTestingRoutes::Session
+{
+  using Action = std::function<QString(QmitkGuiDriver&)>;
+
+  explicit Session(IRestServerService* server)
+    : Server(server)
+  {
+  }
+
+  /** In the GUI thread. */
+  QmitkGuiDriver& GetDriver()
+  {
+    if (this->IsClosed)
+      ThrowRestError("GUI_TESTING_NOT_AVAILABLE", "Service Unavailable", "The application is closing.", 503, "/api/v1/gui");
+
+    if (!this->Driver)
+      this->Driver = std::make_unique<QmitkGuiDriver>();
+
+    return *this->Driver;
+  }
+
+  /** In the GUI thread. */
+  void Close()
+  {
+    this->IsClosed = true;
+    this->Driver.reset();
+  }
+
+  template <typename Function>
+  auto CallDriver(Function function)
+  {
+    return CallInGuiThread(*this->Server, [this, &function]() { return function(this->GetDriver()); });
+  }
+
+  QmitkGuiDriver::State WaitUntilSettled(const DataStorage* dataStorage, double timeoutSeconds, bool& settled)
+  {
+    const auto start = std::chrono::steady_clock::now();
+    const auto timeout = std::chrono::duration<double>(std::clamp(timeoutSeconds, 0.5, MaxTimeoutSeconds));
+
+    auto last = this->CallDriver([dataStorage](QmitkGuiDriver& driver) { return driver.TakeState(dataStorage); });
+    int stablePolls = 0;
+
+    while (true)
+    {
+      std::this_thread::sleep_for(SettlePollInterval);
+
+      auto current = this->CallDriver([dataStorage](QmitkGuiDriver& driver) { return driver.TakeState(dataStorage); });
+
+      // A task that waits for the answer to a dialog does not end by waiting for it.
+      const bool isIdle = !current.HasPendingInput && (current.Tasks.isEmpty() || current.HasModalDialog);
+
+      stablePolls = current == last && isIdle
+        ? stablePolls + 1
+        : 0;
+
+      last = std::move(current);
+
+      if (stablePolls >= SettledPolls)
+      {
+        settled = true;
+        return last;
+      }
+
+      if (std::chrono::steady_clock::now() - start > timeout)
+      {
+        settled = false;
+        return last;
+      }
+    }
+  }
+
+  /** Runs an action, waits, and reports the changes. */
+  RestResponse Act(const RestRequest& request, const nlohmann::json& body, const Action& action)
+  {
+    const auto timeoutSeconds = body.value("timeout", DefaultTimeoutSeconds);
+
+    return AnswerRefusals(request.Path, [&]() {
+      // A report compares the states before and after one action.
+      const std::lock_guard<std::mutex> lock(this->ActionMutex);
+
+      // Not in the GUI thread, see CallInGuiThread().
+      const auto dataStorage = this->Server->GetDataStorage();
+
+      const auto before = this->CallDriver([&dataStorage](QmitkGuiDriver& driver) { return driver.TakeState(dataStorage); });
+      const auto note = this->CallDriver(action);
+
+      bool settled = false;
+      const auto after = this->WaitUntilSettled(dataStorage, timeoutSeconds, settled);
+
+      const auto report = this->CallDriver([&](QmitkGuiDriver& driver) {
+        return driver.Report(before, after, settled, timeoutSeconds);
+      });
+
+      return RestResponse::FromData({
+        { "note", note.toStdString() },
+        { "settled", settled },
+        { "report", report.toStdString() }
+      });
+    });
+  }
+
+  IRestServerService* Server;
+  std::mutex ActionMutex;
+
+  // Both only in the GUI thread.
+  std::unique_ptr<QmitkGuiDriver> Driver;
+  bool IsClosed = false;
+};
+
+mitk::GuiTestingRoutes::GuiTestingRoutes(IRestServerService* server)
+  : m_Server(server),
+    m_Session(std::make_shared<Session>(server))
+{
+  const auto session = m_Session;
+  std::vector<RestRoute> routes;
+
+  RestRoute state;
+  state.Method = "GET";
+  state.Path = "/gui/state";
+  state.Summary = "Describe the application as a user sees it";
+  state.Description =
+    "For tests that operate the application through its widgets. Returns {data: {text}}: the main window, the "
+    "menu bar, tool bars, open dialogs and menus, the tab groups of views with the id of the shown view's "
+    "content, render windows, the level window, the keyboard focus, running tasks, the mouse cursor that the "
+    "application set for all of its windows, and whether the application is in the foreground. Each widget is a "
+    "line [id] kind \"label\" value (state); ids stay valid as long as the widget exists. Start here, then list a "
+    "widget with GET /gui/widgets?root=id.";
+  state.Handler = [session](const RestRequest& request) {
+    return AnswerRefusals(request.Path, [&]() {
+      const auto text = session->CallDriver([](QmitkGuiDriver& driver) { return driver.DescribeWorkbench(); });
+      return RestResponse::FromData({ { "text", text.toStdString() } });
+    });
+  };
+  routes.push_back(state);
+
+  RestRoute widgets;
+  widgets.Method = "GET";
+  widgets.Path = "/gui/widgets";
+  widgets.Summary = "List the widgets inside a widget";
+  widgets.Description =
+    "Query parameter: root (optional), the id of a widget like a view's content, a group, a tool bar, a dialog "
+    "or a menu; without it, the main window. Returns {data: {text}}: the visible controls inside, indented by "
+    "nesting, one line each: [id] kind \"label\" value (state). Lists, trees and tables show their items, menus "
+    "their entries. Error: 404 WIDGET_NOT_FOUND.";
+  widgets.Handler = [session](const RestRequest& request) {
+    const auto rootParam = request.GetQueryParam("root");
+
+    const auto root = rootParam.has_value()
+      ? std::optional<int>(ParseWidgetId(*rootParam, request.Path))
+      : std::nullopt;
+
+    return AnswerRefusals(request.Path, [&]() {
+      const auto text = session->CallDriver([root](QmitkGuiDriver& driver) { return driver.DescribeTree(root); });
+      return RestResponse::FromData({ { "text", text.toStdString() } });
+    });
+  };
+  routes.push_back(widgets);
+
+  RestRoute screenshot;
+  screenshot.Method = "GET";
+  screenshot.Path = "/gui/widgets/:id/screenshot";
+  screenshot.Summary = "Take a picture of a widget";
+  screenshot.Description =
+    "A PNG of the widget as it looks on screen (a view, a dialog, a render window, the main window), at most "
+    "1280 pixels wide and high. Query parameter: grid=true (optional) draws faint lines every 50 pixels, "
+    "labeled every 100, to read off the coordinates that POST /gui/gesture expects. Error: 404 WIDGET_NOT_FOUND.";
+  screenshot.Handler = [session](const RestRequest& request) {
+    const auto id = ParseWidgetId(request.PathParams.at("id"), request.Path);
+    const auto grid = request.GetQueryParam("grid").value_or("false");
+
+    if (grid != "true" && grid != "false")
+      throw RestException(ErrorResponse::InvalidRequest("grid must be true or false.", request.Path));
+
+    return AnswerRefusals(request.Path, [&]() {
+      auto png = session->CallDriver([id, &grid](QmitkGuiDriver& driver) {
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::WriteOnly);
+        driver.TakeScreenshot(id, grid == "true").save(&buffer, "PNG");
+        return bytes.toStdString();
+      });
+
+      return RestResponse::FromBytes(std::move(png), "image/png");
+    });
+  };
+  routes.push_back(screenshot);
+
+  RestRoute cursor;
+  cursor.Method = "GET";
+  cursor.Path = "/gui/widgets/:id/cursor";
+  cursor.Summary = "Get the mouse cursor over a widget";
+  cursor.Description =
+    "Returns {data: {shape, image?}}: the cursor the mouse has over the widget, which is the one the application "
+    "set for all of its windows if there is one, or else the one of the widget. shape is a word like arrow, "
+    "pointing hand or cross, or says that the cursor is an image; image then is that image as a base64-encoded "
+    "PNG. Tools show what they do in the cursor. Error: 404 WIDGET_NOT_FOUND.";
+  cursor.Handler = [session](const RestRequest& request) {
+    const auto id = ParseWidgetId(request.PathParams.at("id"), request.Path);
+
+    return AnswerRefusals(request.Path, [&]() {
+      return session->CallDriver([id](QmitkGuiDriver& driver) {
+        nlohmann::json data = { { "shape", driver.DescribeCursor(id).toStdString() } };
+
+        if (const auto image = driver.TakeCursorImage(id); !image.isNull())
+        {
+          QByteArray bytes;
+          QBuffer buffer(&bytes);
+          buffer.open(QIODevice::WriteOnly);
+          image.save(&buffer, "PNG");
+          data["image"] = bytes.toBase64().toStdString();
+        }
+
+        return RestResponse::FromData(data);
+      });
+    });
+  };
+  routes.push_back(cursor);
+
+  RestRoute click;
+  click.Method = "POST";
+  click.Path = "/gui/click";
+  click.Summary = "Click a widget";
+  click.Description =
+    "Body: {id, item?, button?, double?, modifiers?, timeout?}. Clicks the widget with the mouse as a user "
+    "would. item names an item of a list, tree or table, an entry of a menu or of the menu bar, or a tab, by "
+    "its text; \"Parent/Child\" tells apart items of the same name. button is left (default), right (opens the "
+    "context menu, which then is listed as a menu) or middle; double: true double-clicks; modifiers holds shift, "
+    "ctrl, alt. " + ReportDescription;
+  click.Handler = [session](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+    const auto id = body.at("id").get<int>();
+    const auto item = QString::fromStdString(body.value("item", std::string()));
+    const auto button = ParseButton(body, request.Path);
+    const auto doubleClick = body.value("double", false);
+    const auto modifiers = ParseModifiers(body, request.Path);
+
+    return session->Act(request, body, [=](QmitkGuiDriver& driver) {
+      return driver.Click(id, item, button, doubleClick, modifiers);
+    });
+  };
+  routes.push_back(click);
+
+  RestRoute value;
+  value.Method = "POST";
+  value.Path = "/gui/value";
+  value.Summary = "Change the value of a control";
+  value.Description =
+    "Body: {id, value, item?, enter?, timeout?}; value is a string. For a dropdown an option's text, for a "
+    "number field or slider a number, for a text field or text area the text, for a checkbox, checkable button "
+    "or checkable group true or false, for tabs a tab's text, for a list, tree or table an item's text, which "
+    "selects it; with item, true or false for that item's check box. All of it with mouse and keyboard as a "
+    "user would: the option is clicked in the opened list of the dropdown, the handle of the slider is dragged, "
+    "check boxes are clicked, and a field is clicked into before all it holds is replaced by typing. enter: false "
+    "(default true) does not press Return afterwards, which in a dialog would also press its default button. "
+    "Where the mouse cannot do it, the value is set directly and note says so, for example for a slider whose "
+    "value lies between two positions of the mouse. " + ReportDescription;
+  value.Handler = [session](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+    const auto id = body.at("id").get<int>();
+    const auto text = QString::fromStdString(body.at("value").get<std::string>());
+    const auto item = QString::fromStdString(body.value("item", std::string()));
+    const auto pressReturn = body.value("enter", true);
+
+    return session->Act(request, body, [=](QmitkGuiDriver& driver) {
+      return driver.SetValue(id, text, item, pressReturn);
+    });
+  };
+  routes.push_back(value);
+
+  RestRoute keys;
+  keys.Method = "POST";
+  keys.Path = "/gui/keys";
+  keys.Summary = "Type text and press keys";
+  keys.Description =
+    "Body: {id?, text?, keys?, timeout?}. Types text, then presses keys, a list like [\"Ctrl+Z\", \"Delete\", "
+    "\"Return\"], with the keyboard as a user would, so shortcuts apply. With id, that widget gets the keyboard "
+    "focus first, as if the user had moved the focus there with the Tab key: it is not clicked, so a view does "
+    "not become the active one by it. Without id, the input goes to whatever has the focus, which GET /gui/state "
+    "names. " + ReportDescription;
+  keys.Handler = [session](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+    const auto id = body.contains("id") ? std::optional<int>(body["id"].get<int>()) : std::nullopt;
+    const auto text = QString::fromStdString(body.value("text", std::string()));
+    QStringList keyNames;
+
+    for (const auto& key : body.value("keys", nlohmann::json::array()))
+      keyNames << QString::fromStdString(key.get<std::string>());
+
+    return session->Act(request, body, [=](QmitkGuiDriver& driver) {
+      return driver.PressKeys(id, text, keyNames);
+    });
+  };
+  routes.push_back(keys);
+
+  RestRoute gesture;
+  gesture.Method = "POST";
+  gesture.Path = "/gui/gesture";
+  gesture.Summary = "Click or drag at points of a widget";
+  gesture.Description =
+    "Body: {id, points, button?, modifiers?, double?, press?, release?, timeout?}. points is [[x, y], ...] in "
+    "the pixel coordinates of the widget's screenshot (origin at the top left), so take one with grid=true "
+    "first. One point is a click there; with more, the button is pressed at the first, moved through the others "
+    "in small steps, and released at the last. double: true ends with a double-click at the last point. For "
+    "render windows (placing points, drawing, moving the crosshair, turning the 3D scene) and for anything else "
+    "that is operated at a position, like the level window. release: false keeps the button pressed at the last "
+    "point, to look at the application in the middle of a drag; a later gesture with press: false moves on and "
+    "releases it. With both false the mouse only moves, which is hovering at a position. button and modifiers "
+    "as for POST /gui/click. " + ReportDescription;
+  gesture.Handler = [session](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+
+    QmitkGuiDriver::Gesture input;
+    input.WidgetId = body.at("id").get<int>();
+
+    for (const auto& point : body.at("points"))
+      input.Points.emplace_back(point.at(0).get<double>(), point.at(1).get<double>());
+
+    input.Button = ParseButton(body, request.Path);
+    input.Modifiers = ParseModifiers(body, request.Path);
+    input.DoubleClick = body.value("double", false);
+    input.Press = body.value("press", true);
+    input.Release = body.value("release", true);
+
+    return session->Act(request, body, [=](QmitkGuiDriver& driver) {
+      return driver.PerformGesture(input);
+    });
+  };
+  routes.push_back(gesture);
+
+  RestRoute hover;
+  hover.Method = "POST";
+  hover.Path = "/gui/hover";
+  hover.Summary = "Move the mouse onto a widget";
+  hover.Description =
+    "Body: {id, item?, leave?, timeout?}. Moves the mouse onto the widget without clicking, with item onto "
+    "that item of a list, tree or table. Some controls only show while the mouse is over them, like the menu "
+    "bars in the corners of a render window. leave: true moves the mouse out of the widget's window instead. "
+    "For a position inside a widget, use POST /gui/gesture with press and release false. " + ReportDescription;
+  hover.Handler = [session](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+    const auto id = body.at("id").get<int>();
+    const auto item = QString::fromStdString(body.value("item", std::string()));
+    const auto leave = body.value("leave", false);
+
+    return session->Act(request, body, [=](QmitkGuiDriver& driver) {
+      return driver.Hover(id, leave, item);
+    });
+  };
+  routes.push_back(hover);
+
+  RestRoute scroll;
+  scroll.Method = "POST";
+  scroll.Path = "/gui/scroll";
+  scroll.Summary = "Turn the mouse wheel over a widget";
+  scroll.Description =
+    "Body: {id, steps, modifiers?, timeout?}. steps is the number of notches; positive ones turn the wheel away "
+    "from the user, which scrolls a list up. " + ReportDescription;
+  scroll.Handler = [session](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+    const auto id = body.at("id").get<int>();
+    const auto steps = body.at("steps").get<int>();
+    const auto modifiers = ParseModifiers(body, request.Path);
+
+    return session->Act(request, body, [=](QmitkGuiDriver& driver) {
+      return driver.Scroll(id, steps, modifiers);
+    });
+  };
+  routes.push_back(scroll);
+
+  RestRoute foreground;
+  foreground.Method = "POST";
+  foreground.Path = "/gui/foreground";
+  foreground.Summary = "Bring a window of the application to the foreground";
+  foreground.Description =
+    "Body: {id?, timeout?}. Asks the system to show the window of the widget in front of the windows of all "
+    "applications and to give it the keyboard; without id, the dialog that waits for an answer, or else the "
+    "main window. The other routes do not need it, their input arrives in any case, and it takes the keyboard "
+    "from whatever the user of the computer works in. It is for what the system itself only does for the window "
+    "in front. note says whether the system complied. " + ReportDescription;
+  foreground.Handler = [session](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+    const auto id = body.contains("id") ? std::optional<int>(body["id"].get<int>()) : std::nullopt;
+
+    return session->Act(request, body, [=](QmitkGuiDriver& driver) {
+      return driver.BringToForeground(id);
+    });
+  };
+  routes.push_back(foreground);
+
+  RestRoute resize;
+  resize.Method = "POST";
+  resize.Path = "/gui/resize";
+  resize.Summary = "Resize the window of a widget";
+  resize.Description =
+    "Body: {id, width, height, timeout?}. Gives the window of the widget (the main window, a dialog) a new size "
+    "in pixels, as a user does by dragging its frame. The frame belongs to the system, so the size is set "
+    "directly. A window keeps at least its minimum size; note names the size it has afterwards. " +
+    ReportDescription;
+  resize.Handler = [session](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+    const auto id = body.at("id").get<int>();
+    const QSize size(body.at("width").get<int>(), body.at("height").get<int>());
+
+    return session->Act(request, body, [=](QmitkGuiDriver& driver) {
+      return driver.ResizeWindow(id, size);
+    });
+  };
+  routes.push_back(resize);
+
+  RestRoute wait;
+  wait.Method = "POST";
+  wait.Path = "/gui/wait";
+  wait.Summary = "Wait until the application has settled";
+  wait.Description =
+    "Body: {timeout?}. Does nothing but wait, for example for a task that was still running when the wait of "
+    "another route ran out. " + ReportDescription;
+  wait.Handler = [session](const RestRequest& request) {
+    return session->Act(request, request.GetJsonBody(), [](QmitkGuiDriver&) {
+      return QString("Waited.");
+    });
+  };
+  routes.push_back(wait);
+
+  for (auto& route : routes)
+    m_RouteIds.push_back(m_Server->AddRoute(std::move(route)));
+}
+
+mitk::GuiTestingRoutes::~GuiTestingRoutes()
+{
+  for (const auto id : m_RouteIds)
+    m_Server->RemoveRoute(id);
+
+  // Handlers that requests have reached already keep the session.
+  m_Session->Close();
+}

@@ -1,0 +1,1642 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
+#include <QmitkGuiDriver.h>
+
+#include "QmitkGuiInput.h"
+
+#include <mitkGuiTestingExceptions.h>
+
+#include <QmitkRenderWindow.h>
+
+#include <mitkCoreServices.h>
+#include <mitkIProgressService.h>
+#include <mitkLog.h>
+#include <mitkNodePredicateNot.h>
+#include <mitkNodePredicateProperty.h>
+#include <mitkRenderingManager.h>
+
+#include <QAbstractButton>
+#include <QAbstractItemView>
+#include <QAbstractSlider>
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QGroupBox>
+#include <QLineEdit>
+#include <QLineF>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMetaEnum>
+#include <QPainter>
+#include <QPlainTextEdit>
+#include <QRadioButton>
+#include <QRegularExpression>
+#include <QScreen>
+#include <QScrollArea>
+#include <QSlider>
+#include <QSpinBox>
+#include <QStyle>
+#include <QStyleHints>
+#include <QStyleOptionButton>
+#include <QStyleOptionComboBox>
+#include <QStyleOptionGroupBox>
+#include <QStyleOptionSlider>
+#include <QStyleOptionViewItem>
+#include <QTabBar>
+#include <QTextEdit>
+#include <QTimer>
+#include <QTreeView>
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <utility>
+
+namespace
+{
+  constexpr int MaxReportedChanges = 40;
+  constexpr int MaxScreenshotSize = 1280;
+
+  [[noreturn]] void Refuse(const QString& reason)
+  {
+    mitkThrowException(mitk::GuiActionRefusedException) << reason.toStdString();
+  }
+
+  [[noreturn]] void RejectInput(const QString& reason)
+  {
+    mitkThrowException(mitk::GuiInvalidInputException) << reason.toStdString();
+  }
+
+  // Both belong to the one event queue of the application, like the input
+  // they describe, and are used in the GUI thread only.
+
+  /** Inputs that are posted and have not started yet. */
+  int NumberOfPendingInputs = 0;
+
+  /** What went differently than an action announced. The next report hands it on. */
+  QStringList Remarks;
+
+  /**
+   * Run later in the GUI thread, like an event from the user would. Nothing
+   * may leave the function: it runs below the event loop.
+   */
+  void Post(QObject* context, std::function<void()> function, int delayInMilliseconds = 0)
+  {
+    ++NumberOfPendingInputs;
+
+    // Released when the input starts, or with the timer if the context is gone by then.
+    // Not const: the copy in the lambda would be const as well.
+    std::shared_ptr<void> pending(nullptr, [](void*) { --NumberOfPendingInputs; });
+
+    QTimer::singleShot(delayInMilliseconds, context, [function = std::move(function), pending]() mutable {
+      pending.reset();
+
+      try
+      {
+        function();
+      }
+      catch (const std::exception& e)
+      {
+        MITK_ERROR << "Input for the application failed: " << e.what();
+        Remarks << QString("The input failed: %1").arg(e.what());
+      }
+    });
+  }
+
+  /**
+   * Close the open popups that the target is not part of, or all without a
+   * target. A click outside a popup would close it as well, but whether the
+   * click then still reaches what is under it differs between platforms.
+   */
+  void ClosePopupsOutside(const QWidget* target)
+  {
+    // Bounded, in case a popup refuses to close.
+    for (int i = 0; i < 10; ++i)
+    {
+      auto* popup = QApplication::activePopupWidget();
+
+      if (popup == nullptr || (target != nullptr && popup == target->window()))
+        return;
+
+      popup->close();
+    }
+  }
+
+  QSize GetDeviceSize(const QWidget* widget)
+  {
+    const auto ratio = widget->devicePixelRatioF();
+    return QSize(qRound(widget->width() * ratio), qRound(widget->height() * ratio));
+  }
+
+  /** How much a screenshot of a widget of the given size in device pixels is scaled down. */
+  double GetScreenshotScale(const QSize& size)
+  {
+    const auto longest = std::max(size.width(), size.height());
+
+    return longest > MaxScreenshotSize
+      ? static_cast<double>(MaxScreenshotSize) / longest
+      : 1.0;
+  }
+
+  void DrawGrid(QImage& image)
+  {
+    QPainter painter(&image);
+    auto font = painter.font();
+    font.setPixelSize(11);
+    painter.setFont(font);
+
+    const QColor faint(255, 255, 0, 40);
+    const QColor label(255, 255, 0, 220);
+
+    for (int x = 50; x < image.width(); x += 50)
+    {
+      painter.setPen(faint);
+      painter.drawLine(x, 0, x, image.height());
+
+      if (x % 100 == 0)
+      {
+        painter.setPen(label);
+        painter.drawText(x + 2, 12, QString::number(x));
+      }
+    }
+
+    for (int y = 50; y < image.height(); y += 50)
+    {
+      painter.setPen(faint);
+      painter.drawLine(0, y, image.width(), y);
+
+      if (y % 100 == 0)
+      {
+        painter.setPen(label);
+        painter.drawText(2, y - 2, QString::number(y));
+      }
+    }
+  }
+
+  QModelIndex FindItem(const QAbstractItemModel* model, const QModelIndex& parent, const QString& text, bool exact)
+  {
+    for (int row = 0; row < model->rowCount(parent); ++row)
+    {
+      const auto index = model->index(row, 0, parent);
+      const auto itemText = index.data(Qt::DisplayRole).toString();
+
+      if (exact ? itemText == text : itemText.contains(text, Qt::CaseInsensitive))
+        return index;
+
+      if (const auto child = FindItem(model, index, text, exact); child.isValid())
+        return child;
+    }
+
+    return QModelIndex();
+  }
+
+  /**
+   * The item at a path like "Parent/Child" below the given item. The names in
+   * a path are not split at slashes up front, as a name can hold one itself.
+   */
+  QModelIndex FindItemAtPath(const QAbstractItemModel* model, const QModelIndex& parent, const QString& path)
+  {
+    for (int row = 0; row < model->rowCount(parent); ++row)
+    {
+      const auto index = model->index(row, 0, parent);
+      const auto name = index.data(Qt::DisplayRole).toString();
+
+      if (name == path)
+        return index;
+
+      if (name.isEmpty() || !path.startsWith(name + '/'))
+        continue;
+
+      if (const auto found = FindItemAtPath(model, index, path.mid(name.size() + 1)); found.isValid())
+        return found;
+    }
+
+    return QModelIndex();
+  }
+
+  /** The item at a path that starts at the given item or anywhere below it. */
+  QModelIndex FindItemAtPathBelow(const QAbstractItemModel* model, const QModelIndex& parent, const QString& path)
+  {
+    if (const auto found = FindItemAtPath(model, parent, path); found.isValid())
+      return found;
+
+    for (int row = 0; row < model->rowCount(parent); ++row)
+    {
+      if (const auto found = FindItemAtPathBelow(model, model->index(row, 0, parent), path); found.isValid())
+        return found;
+    }
+
+    return QModelIndex();
+  }
+
+  /**
+   * The item with exactly this text, the item at a path like "Parent/Child",
+   * or else the first item that contains the text.
+   */
+  QModelIndex FindItem(const QAbstractItemView* itemView, const QString& text)
+  {
+    const auto* model = itemView->model();
+
+    if (model == nullptr)
+      return QModelIndex();
+
+    const auto root = itemView->rootIndex();
+
+    if (const auto index = FindItem(model, root, text, true); index.isValid())
+      return index;
+
+    // A path tells apart items of the same name, like a category and a view.
+    if (text.contains('/'))
+    {
+      if (const auto index = FindItemAtPathBelow(model, root, text); index.isValid())
+        return index;
+    }
+
+    return FindItem(model, root, text, false);
+  }
+
+  QString GetItemPath(const QModelIndex& index)
+  {
+    QStringList path;
+
+    for (auto current = index; current.isValid(); current = current.parent())
+      path.prepend(current.data(Qt::DisplayRole).toString());
+
+    return path.join('/');
+  }
+
+  /** Make an item visible, like the user would by scrolling, and get where to click it. */
+  std::optional<QPoint> RevealItem(QAbstractItemView* itemView, const QModelIndex& index)
+  {
+    if (auto* treeView = qobject_cast<QTreeView*>(itemView); treeView != nullptr)
+    {
+      for (auto parent = index.parent(); parent.isValid(); parent = parent.parent())
+        treeView->expand(parent);
+    }
+
+    itemView->scrollTo(index);
+    const auto rect = itemView->visualRect(index);
+
+    if (!rect.isValid() || !itemView->viewport()->rect().contains(rect.center()))
+      return std::nullopt;
+
+    return rect.center();
+  }
+
+  /** Scroll the areas the widget is in so that it shows, like the user would. */
+  void RevealWidget(QWidget* widget)
+  {
+    for (auto* ancestor = widget->parentWidget(); ancestor != nullptr && !ancestor->isWindow(); ancestor = ancestor->parentWidget())
+    {
+      if (auto* scrollArea = qobject_cast<QScrollArea*>(ancestor); scrollArea != nullptr)
+        scrollArea->ensureWidgetVisible(widget);
+    }
+  }
+
+  /** Where a click operates the widget: for check boxes and radio buttons only their mark and text do. */
+  QPoint GetPreferredPoint(const QWidget* widget)
+  {
+    const bool isRadioButton = qobject_cast<const QRadioButton*>(widget) != nullptr;
+
+    if (isRadioButton || qobject_cast<const QCheckBox*>(widget) != nullptr)
+    {
+      QStyleOptionButton option;
+      option.initFrom(widget);
+
+      return widget->style()->subElementRect(isRadioButton ? QStyle::SE_RadioButtonIndicator : QStyle::SE_CheckBoxIndicator, &option, widget).center();
+    }
+
+    return widget->rect().center();
+  }
+
+  /** A point of the widget that shows, or no value if it is scrolled out of sight or clipped away. */
+  std::optional<QPoint> FindVisiblePoint(const QWidget* widget)
+  {
+    const auto region = widget->visibleRegion();
+    const auto preferred = GetPreferredPoint(widget);
+
+    if (region.contains(preferred))
+      return preferred;
+
+    if (region.isEmpty())
+      return std::nullopt;
+
+    return region.begin()->center();
+  }
+
+  QAction* FindAction(const QList<QAction*>& actions, const QString& item)
+  {
+    QAction* found = nullptr;
+
+    for (auto* candidate : actions)
+    {
+      if (candidate->isSeparator() || !candidate->isVisible())
+        continue;
+
+      const auto text = candidate->text().remove('&');
+
+      if (text.compare(item, Qt::CaseInsensitive) == 0)
+        return candidate;
+
+      if (found == nullptr && text.contains(item, Qt::CaseInsensitive))
+        found = candidate;
+    }
+
+    return found;
+  }
+
+  /**
+   * Context menus are often placed at QCursor::pos(), where the mouse of the
+   * user is, not where the click went. Move a menu that the click opens to
+   * the click. The timer also fires while a menu runs its own event loop.
+   */
+  void MoveNextMenuTo(const QPoint& globalPosition)
+  {
+    const QPointer<QWidget> previousPopup(QApplication::activePopupWidget());
+
+    QTimer::singleShot(0, qApp, [previousPopup, globalPosition]() {
+      auto* popup = QApplication::activePopupWidget();
+
+      if (popup == nullptr || popup == previousPopup || qobject_cast<QMenu*>(popup) == nullptr)
+        return;
+
+      auto position = globalPosition;
+
+      if (const auto* screen = QGuiApplication::screenAt(globalPosition); screen != nullptr)
+      {
+        const auto available = screen->availableGeometry();
+        position.setX(std::min(position.x(), available.right() - popup->width()));
+
+        if (position.y() + popup->height() > available.bottom())
+          position.setY(position.y() - popup->height());
+      }
+
+      popup->move(position);
+    });
+  }
+
+  void PostClick(QWidget* widget, const QPoint& position, Qt::MouseButton button, Qt::KeyboardModifiers modifiers, bool doubleClick)
+  {
+    const QPointer<QWidget> target(widget);
+
+    Post(widget, [target, position, button, modifiers, doubleClick]() {
+      if (target == nullptr)
+        return;
+
+      if (button == Qt::RightButton)
+        MoveNextMenuTo(target->mapToGlobal(position));
+
+      QmitkGuiInput::Click(target, position, button, modifiers, doubleClick);
+    });
+  }
+
+  /** Click into a field, replace what it holds by the text, and press Return if asked to. */
+  void PostTyping(QWidget* field, const QPoint& position, const QString& text, bool pressReturn)
+  {
+    const QPointer<QWidget> target(field);
+
+    Post(field, [target, position, text, pressReturn]() {
+      if (target == nullptr)
+        return;
+
+      QmitkGuiInput::Click(target, position, Qt::LeftButton);
+
+      if (target == nullptr)
+        return;
+
+      QmitkGuiInput::PressKeys(QKeySequence(QKeySequence::SelectAll));
+
+      if (text.isEmpty())
+      {
+        QmitkGuiInput::PressKeys(QKeySequence(Qt::Key_Delete));
+      }
+      else
+      {
+        QmitkGuiInput::TypeText(text);
+      }
+
+      if (pressReturn && target != nullptr)
+        QmitkGuiInput::PressKeys(QKeySequence(Qt::Key_Return));
+    });
+  }
+
+  /** Where a click opens the list of a dropdown: an editable one takes clicks elsewhere as clicks into its text. */
+  QPoint GetDropdownButtonPoint(const QComboBox* comboBox)
+  {
+    QStyleOptionComboBox option;
+    option.initFrom(comboBox);
+    option.editable = comboBox->isEditable();
+    option.subControls = QStyle::SC_All;
+
+    const auto arrow = comboBox->style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxArrow, comboBox);
+
+    return arrow.isValid() && comboBox->rect().contains(arrow.center())
+      ? arrow.center()
+      : comboBox->rect().center();
+  }
+
+  void ChooseOptionDirectly(QComboBox* comboBox, int option)
+  {
+    comboBox->setCurrentIndex(option);
+
+    // Code often reacts only to the signals that a choice of the user emits.
+    emit comboBox->activated(option);
+    emit comboBox->textActivated(comboBox->itemText(option));
+  }
+
+  /** Open the list of a dropdown with a click, and click an option in it. */
+  void PostOptionChoice(QComboBox* comboBox, const QPoint& position, int option)
+  {
+    const QPointer<QComboBox> target(comboBox);
+
+    Post(comboBox, [target, position, option]() {
+      if (target == nullptr)
+        return;
+
+      QmitkGuiInput::Click(target, position, Qt::LeftButton);
+
+      if (target == nullptr)
+        return;
+
+      auto chooseOption = [target, option]() {
+        if (target == nullptr)
+          return;
+
+        auto* view = target->view();
+        const auto index = target->model()->index(option, target->modelColumn(), target->rootModelIndex());
+
+        if (view != nullptr && view->isVisible() && index.isValid())
+        {
+          view->scrollTo(index);
+
+          if (const auto point = view->visualRect(index).center(); view->viewport()->rect().contains(point))
+          {
+            // The list follows the mouse, and a click chooses the option the mouse was moved onto.
+            QmitkGuiInput::MoveMouse(view->viewport(), point);
+            QmitkGuiInput::Click(view->viewport(), point, Qt::LeftButton);
+            return;
+          }
+        }
+
+        ClosePopupsOutside(nullptr);
+        ChooseOptionDirectly(target, option);
+        Remarks << "The dropdown showed no list to click in, so the option was set without the mouse.";
+      };
+
+      // For this long the list ignores the release of a mouse button, so that
+      // the click that opened it does not choose an option right away.
+      Post(target, chooseOption, QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+    });
+  }
+
+  /**
+   * Where to press the handle of a slider and where to drag it to for a
+   * value, or no value if no position of the mouse gives exactly that value.
+   */
+  std::optional<std::pair<QPoint, QPoint>> FindSliderDrag(const QSlider* slider, int value)
+  {
+    const bool isHorizontal = slider->orientation() == Qt::Horizontal;
+
+    // As QSlider fills it in for itself.
+    QStyleOptionSlider option;
+    option.initFrom(slider);
+    option.subControls = QStyle::SC_SliderGroove | QStyle::SC_SliderHandle;
+    option.orientation = slider->orientation();
+    option.minimum = slider->minimum();
+    option.maximum = slider->maximum();
+    option.tickPosition = slider->tickPosition();
+    option.tickInterval = slider->tickInterval();
+    option.upsideDown = isHorizontal
+      ? slider->invertedAppearance() != (option.direction == Qt::RightToLeft)
+      : !slider->invertedAppearance();
+    option.direction = Qt::LeftToRight;
+    option.sliderPosition = slider->sliderPosition();
+    option.sliderValue = slider->value();
+    option.singleStep = slider->singleStep();
+    option.pageStep = slider->pageStep();
+
+    if (isHorizontal)
+      option.state |= QStyle::State_Horizontal;
+
+    const auto groove = slider->style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderGroove, slider);
+    const auto handle = slider->style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderHandle, slider);
+
+    if (!groove.isValid() || !handle.isValid())
+      return std::nullopt;
+
+    // How QSlider turns a position of the mouse into a value.
+    const auto length = isHorizontal ? handle.width() : handle.height();
+    const auto first = isHorizontal ? groove.x() : groove.y();
+    const auto span = (isHorizontal ? groove.right() : groove.bottom()) - length + 1 - first;
+    const auto offset = QStyle::sliderPositionFromValue(option.minimum, option.maximum, value, span, option.upsideDown);
+
+    if (QStyle::sliderValueFromPosition(option.minimum, option.maximum, offset, span, option.upsideDown) != value)
+      return std::nullopt;
+
+    const auto from = handle.center();
+    auto to = from;
+
+    // The handle keeps the distance to the mouse that it had when it was pressed.
+    if (isHorizontal)
+    {
+      to.setX(first + offset + from.x() - handle.x());
+    }
+    else
+    {
+      to.setY(first + offset + from.y() - handle.y());
+    }
+
+    return std::make_pair(from, to);
+  }
+
+  /** Press the handle of a slider, drag it, and release it where the slider has the value. */
+  void PostSliderDrag(QSlider* slider, const QPoint& from, const QPoint& to, int value)
+  {
+    const QPointer<QSlider> target(slider);
+
+    Post(slider, [target, from, to, value]() {
+      if (target == nullptr)
+        return;
+
+      QmitkGuiInput::PressMouse(target, from, Qt::LeftButton);
+
+      // In steps, as a moving mouse reports its way.
+      const auto steps = std::clamp((to - from).manhattanLength() / 10, 1, 20);
+      auto position = from;
+
+      for (int step = 1; step <= steps && target != nullptr; ++step)
+      {
+        position = from + (to - from) * step / steps;
+        QmitkGuiInput::MoveMouse(target, position);
+      }
+
+      // Styles differ by a pixel in where the handle holds on to the mouse.
+      for (const auto nudge : { 1, -1, 2, -2 })
+      {
+        if (target == nullptr || target->sliderPosition() == value)
+          break;
+
+        position = to + (target->orientation() == Qt::Horizontal ? QPoint(nudge, 0) : QPoint(0, nudge));
+        QmitkGuiInput::MoveMouse(target, position);
+      }
+
+      if (target == nullptr)
+        return;
+
+      QmitkGuiInput::ReleaseMouse(target, position, Qt::LeftButton);
+
+      if (target != nullptr && target->value() != value)
+        Remarks << QString("The slider came to rest at %1 instead of %2.").arg(target->value()).arg(value);
+    });
+  }
+
+  /** Where a click toggles the check box of a checkable group, or no value if the style does not say. */
+  std::optional<QPoint> FindGroupCheckBoxPoint(const QGroupBox* groupBox)
+  {
+    // As QGroupBox fills it in for itself.
+    QStyleOptionGroupBox option;
+    option.initFrom(groupBox);
+    option.text = groupBox->title();
+    option.lineWidth = 1;
+    option.midLineWidth = 0;
+    option.textAlignment = Qt::Alignment(groupBox->alignment());
+    option.subControls = QStyle::SC_GroupBoxFrame | QStyle::SC_GroupBoxCheckBox;
+    option.features = groupBox->isFlat() ? QStyleOptionFrame::Flat : QStyleOptionFrame::None;
+    option.state |= groupBox->isChecked() ? QStyle::State_On : QStyle::State_Off;
+
+    if (!option.text.isEmpty())
+      option.subControls |= QStyle::SC_GroupBoxLabel;
+
+    const auto rect = groupBox->style()->subControlRect(QStyle::CC_GroupBox, &option, QStyle::SC_GroupBoxCheckBox, groupBox);
+
+    if (!rect.isValid() || !groupBox->visibleRegion().contains(rect.center()))
+      return std::nullopt;
+
+    return rect.center();
+  }
+
+  /** Where a click toggles the check box of an item that shows, or no value if the style does not say. */
+  std::optional<QPoint> FindItemCheckBoxPoint(const QAbstractItemView* itemView, const QModelIndex& index)
+  {
+    QStyleOptionViewItem option;
+    option.initFrom(itemView);
+    option.rect = itemView->visualRect(index);
+    option.features |= QStyleOptionViewItem::HasCheckIndicator;
+    option.checkState = static_cast<Qt::CheckState>(index.data(Qt::CheckStateRole).toInt());
+    option.index = index;
+
+    const auto rect = itemView->style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &option, itemView);
+
+    if (!rect.isValid() || !itemView->viewport()->rect().contains(rect.center()))
+      return std::nullopt;
+
+    return rect.center();
+  }
+
+  /**
+   * The cursor the mouse has over the widget: the one the application set for
+   * all of its windows, or else the one of the widget. Without a widget,
+   * only the former.
+   */
+  std::optional<QCursor> GetCursor(const QWidget* widget)
+  {
+    if (const auto* overrideCursor = QApplication::overrideCursor(); overrideCursor != nullptr)
+      return *overrideCursor;
+
+    if (widget != nullptr)
+      return widget->cursor();
+
+    return std::nullopt;
+  }
+
+  QString GetClickName(Qt::MouseButton button, bool doubleClick)
+  {
+    if (doubleClick)
+      return "Double-clicked";
+
+    switch (button)
+    {
+      case Qt::RightButton:
+        return "Right-clicked";
+
+      case Qt::MiddleButton:
+        return "Middle-clicked";
+
+      default:
+        return "Clicked";
+    }
+  }
+}
+
+QmitkGuiDriver::QmitkGuiDriver()
+  : m_UsedNativeDialogs(!QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs)),
+    m_AnimatedDropdowns(QApplication::isEffectEnabled(Qt::UI_AnimateCombo))
+{
+  QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+
+  // While the list of a dropdown rolls out, a picture of it covers it.
+  QApplication::setEffectEnabled(Qt::UI_AnimateCombo, false);
+}
+
+QmitkGuiDriver::~QmitkGuiDriver()
+{
+  if (m_UsedNativeDialogs)
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, false);
+
+  QApplication::setEffectEnabled(Qt::UI_AnimateCombo, m_AnimatedDropdowns);
+}
+
+QmitkWidgetInspector& QmitkGuiDriver::GetInspector()
+{
+  return m_Inspector;
+}
+
+QWidget* QmitkGuiDriver::GetWidget(int id) const
+{
+  auto* widget = m_Inspector.Find(id);
+
+  if (widget == nullptr)
+    mitkThrowException(mitk::GuiWidgetNotFoundException) << "There is no visible widget with id " << id << ".";
+
+  return widget;
+}
+
+QWidget* QmitkGuiDriver::GetWidgetForInput(int id) const
+{
+  auto* widget = this->GetWidget(id);
+
+  if (auto* modal = QApplication::activeModalWidget(); modal != nullptr)
+  {
+    // Popups are not modal, but they belong to whatever opened them.
+    const bool isPopup = widget->window()->windowType() == Qt::Popup;
+
+    if (modal != widget->window() && !isPopup && !modal->isAncestorOf(widget))
+      Refuse(QString("The dialog \"%1\" blocks the rest of the application. Answer it first.").arg(modal->windowTitle()));
+  }
+
+  if (!widget->isEnabled())
+    Refuse(QString("[%1] is disabled.").arg(id));
+
+  return widget;
+}
+
+QPoint QmitkGuiDriver::GetClickPosition(QWidget* widget, int id, std::optional<QPoint> preferred)
+{
+  RevealWidget(widget);
+
+  const auto position = preferred.has_value() && widget->visibleRegion().contains(*preferred)
+    ? preferred
+    : FindVisiblePoint(widget);
+
+  if (!position.has_value())
+    Refuse(QString("[%1] does not show: it is scrolled out of sight or has no size.").arg(id));
+
+  // Something else can lie on top, like an overlay.
+  auto* window = widget->window();
+  auto* hit = window->childAt(widget->mapTo(window, *position));
+
+  if (hit != nullptr && hit != widget && !widget->isAncestorOf(hit))
+    Refuse(QString("[%1] is covered by %2.").arg(id).arg(m_Inspector.Describe(hit)));
+
+  return *position;
+}
+
+QStringList QmitkGuiDriver::GetRunningTasks() const
+{
+  QStringList tasks;
+  mitk::CoreServicePointer<mitk::IProgressService> service(mitk::CoreServices::GetProgressService());
+
+  for (const auto& task : service->GetActiveTasks())
+  {
+    auto text = QString::fromStdString(task.Name);
+
+    if (task.StepsToDo > 0)
+      text += QString(" (%1 %)").arg(100 * task.Progress / task.StepsToDo);
+
+    if (task.CancelRequested)
+    {
+      text += " (canceling)";
+    }
+    else if (task.Cancelable)
+    {
+      text += " (cancelable)";
+    }
+
+    tasks << text;
+  }
+
+  return tasks;
+}
+
+QString QmitkGuiDriver::DescribeWorkbench()
+{
+  auto text = m_Inspector.DescribeWorkbench();
+  const auto tasks = this->GetRunningTasks();
+
+  text += "\nRunning tasks: " + (tasks.isEmpty() ? QString("none") : tasks.join("; "));
+  text += "\nMouse cursor set for the whole application: " + this->DescribeCursor(std::nullopt);
+
+  const auto isInForeground = QmitkGuiInput::IsInForeground();
+
+  text += QString("\nIn the foreground: ") + (!isInForeground.has_value()
+    ? "cannot be told on this platform"
+    : *isInForeground ? "yes" : "no");
+
+  return text;
+}
+
+QString QmitkGuiDriver::DescribeTree(std::optional<int> id)
+{
+  auto* root = id.has_value()
+    ? this->GetWidget(*id)
+    : QmitkWidgetInspector::GetMainWindow();
+
+  if (root == nullptr)
+    Refuse("The application has no main window.");
+
+  return m_Inspector.DescribeTree(root);
+}
+
+QmitkGuiDriver::State QmitkGuiDriver::TakeState(const mitk::DataStorage* dataStorage)
+{
+  State state;
+
+  auto addWindow = [&](QWidget* window) {
+    const auto windowId = m_Inspector.GetId(window);
+
+    for (const auto& [id, description] : m_Inspector.Snapshot(window))
+      state.Widgets[id] = { windowId, description };
+  };
+
+  if (auto* mainWindow = QmitkWidgetInspector::GetMainWindow(); mainWindow != nullptr)
+    addWindow(mainWindow);
+
+  for (auto* dialog : m_Inspector.GetDialogs())
+  {
+    state.Dialogs[m_Inspector.GetId(dialog)] = m_Inspector.Describe(dialog);
+    addWindow(dialog);
+  }
+
+  // Confirming a segmentation, for example, changes no widget, only the data.
+  if (dataStorage != nullptr)
+  {
+    const auto isHelper = mitk::NodePredicateProperty::New("helper object", mitk::BoolProperty::New(true));
+    const auto nodes = dataStorage->GetSubset(mitk::NodePredicateNot::New(isHelper));
+
+    for (const auto& node : *nodes)
+    {
+      const auto* data = node->GetData();
+      state.Data[node.GetPointer()] = { node->GetName(), data != nullptr ? data->GetMTime() : 0 };
+    }
+  }
+
+  state.Tasks = this->GetRunningTasks();
+  state.Cursor = this->DescribeCursor(std::nullopt);
+  state.HasModalDialog = QApplication::activeModalWidget() != nullptr;
+  state.HasPendingInput = NumberOfPendingInputs > 0;
+  return state;
+}
+
+QString QmitkGuiDriver::Report(const State& before, const State& after, bool settled, double timeoutSeconds)
+{
+  QStringList lines;
+
+  if (!settled)
+    lines << QString("The application did not settle within %1 s.").arg(timeoutSeconds);
+
+  for (const auto& [id, description] : after.Dialogs)
+  {
+    if (before.Dialogs.count(id) != 0)
+      continue;
+
+    if (auto* dialog = m_Inspector.Find(id); dialog != nullptr)
+    {
+      lines << "Opened: " + m_Inspector.DescribeTree(dialog);
+    }
+    else
+    {
+      lines << "Opened: " + description;
+    }
+  }
+
+  for (const auto& [id, description] : before.Dialogs)
+  {
+    if (after.Dialogs.count(id) == 0)
+      lines << "Closed: " + description;
+  }
+
+  QStringList dataChanges;
+
+  for (const auto& [node, entry] : after.Data)
+  {
+    const auto previous = before.Data.find(node);
+    const auto name = QString::fromStdString(entry.first);
+
+    if (previous == before.Data.end())
+    {
+      dataChanges << QString("\"%1\" added").arg(name);
+    }
+    else if (previous->second.second != entry.second)
+    {
+      dataChanges << QString("\"%1\" changed").arg(name);
+    }
+  }
+
+  for (const auto& [node, entry] : before.Data)
+  {
+    if (after.Data.count(node) == 0)
+      dataChanges << QString("\"%1\" removed").arg(QString::fromStdString(entry.first));
+  }
+
+  if (!dataChanges.isEmpty())
+    lines << "Data: " + dataChanges.join("; ");
+
+  QStringList changes;
+
+  for (const auto& [id, entry] : after.Widgets)
+  {
+    // The controls of new dialogs are listed with the dialog.
+    if (before.Dialogs.count(entry.first) == 0 && after.Dialogs.count(entry.first) != 0)
+      continue;
+
+    const auto previous = before.Widgets.find(id);
+
+    if (previous == before.Widgets.end())
+    {
+      changes << "+ " + entry.second;
+    }
+    else if (previous->second.second != entry.second)
+    {
+      changes << "~ " + entry.second;
+    }
+  }
+
+  auto* mainWindow = QmitkWidgetInspector::GetMainWindow();
+  const auto mainWindowId = mainWindow != nullptr ? m_Inspector.GetId(mainWindow) : 0;
+
+  for (const auto& [id, entry] : before.Widgets)
+  {
+    // The controls of closed dialogs went with the dialog.
+    const bool windowRemains = entry.first == mainWindowId || after.Dialogs.count(entry.first) != 0;
+
+    if (windowRemains && after.Widgets.count(id) == 0)
+      changes << "- " + entry.second;
+  }
+
+  if (!changes.isEmpty())
+  {
+    lines << "Changed widgets (+ appeared, ~ changed, - disappeared):";
+
+    for (int i = 0; i < std::min<int>(changes.size(), MaxReportedChanges); ++i)
+      lines << "  " + changes[i];
+
+    if (changes.size() > MaxReportedChanges)
+      lines << QString("  ... and %1 more. List the widgets to see the current state.").arg(changes.size() - MaxReportedChanges);
+  }
+
+  if (before.Cursor != after.Cursor)
+    lines << QString("Mouse cursor set for the whole application: %1 (was: %2)").arg(after.Cursor, before.Cursor);
+
+  if (lines.isEmpty() || (lines.size() == 1 && !settled))
+    lines << "No widget changed. What a widget paints is not compared: take a screenshot to see that.";
+
+  lines << "Running tasks: " + (after.Tasks.isEmpty() ? QString("none") : after.Tasks.join("; "));
+
+  // Last, and in the words of what happened: they correct the note of the action.
+  for (const auto& remark : std::exchange(Remarks, QStringList()))
+    lines << "Mind: " + remark;
+
+  return lines.join('\n');
+}
+
+QString QmitkGuiDriver::Click(int id, const QString& item, Qt::MouseButton button, bool doubleClick, Qt::KeyboardModifiers modifiers)
+{
+  auto* widget = this->GetWidgetForInput(id);
+  const auto clickName = GetClickName(button, doubleClick);
+
+  ClosePopupsOutside(widget);
+
+  if (auto* menu = qobject_cast<QMenu*>(widget); menu != nullptr)
+  {
+    if (item.isEmpty())
+      RejectInput(QString("[%1] is a menu. Name the entry to click.").arg(id));
+
+    auto* action = FindAction(menu->actions(), item);
+
+    if (action == nullptr)
+      Refuse(QString("[%1] has no entry \"%2\".").arg(id).arg(item));
+
+    const auto text = action->text().remove('&');
+
+    if (!action->isEnabled())
+      Refuse(QString("The entry \"%1\" is disabled.").arg(text));
+
+    const auto position = menu->actionGeometry(action).center();
+
+    if (menu->rect().contains(position))
+    {
+      PostClick(menu, position, button, modifiers, doubleClick);
+    }
+    else
+    {
+      // The entry is scrolled out of a menu that is taller than the screen.
+      const QPointer<QMenu> target(menu);
+      const QPointer<QAction> entry(action);
+
+      Post(menu, [target, entry]() {
+        if (target == nullptr || entry == nullptr)
+          return;
+
+        target->setActiveAction(entry);
+        QmitkGuiInput::PressKeys(QKeySequence(entry->menu() != nullptr ? Qt::Key_Right : Qt::Key_Return));
+      });
+    }
+
+    return QString("%1 the entry \"%2\".").arg(clickName, text);
+  }
+
+  if (auto* menuBar = qobject_cast<QMenuBar*>(widget); menuBar != nullptr)
+  {
+    if (item.isEmpty())
+      RejectInput(QString("[%1] is a menu bar. Name the menu to click.").arg(id));
+
+    auto* action = FindAction(menuBar->actions(), item);
+
+    if (action == nullptr)
+      Refuse(QString("[%1] has no menu \"%2\".").arg(id).arg(item));
+
+    const auto text = action->text().remove('&');
+
+    if (!action->isEnabled())
+      Refuse(QString("The menu \"%1\" is disabled.").arg(text));
+
+    const auto position = menuBar->actionGeometry(action).center();
+
+    if (!menuBar->rect().contains(position))
+      Refuse(QString("The menu \"%1\" does not show in the menu bar.").arg(text));
+
+    PostClick(menuBar, position, button, modifiers, doubleClick);
+    return QString("%1 the menu \"%2\".").arg(clickName, text);
+  }
+
+  if (auto* itemView = qobject_cast<QAbstractItemView*>(widget); itemView != nullptr)
+  {
+    if (item.isEmpty())
+      RejectInput(QString("[%1] is a list, tree or table. Name the item to click.").arg(id));
+
+    const auto index = FindItem(itemView, item);
+
+    if (!index.isValid())
+      Refuse(QString("[%1] has no item \"%2\".").arg(id).arg(item));
+
+    const auto position = RevealItem(itemView, index);
+    const auto path = GetItemPath(index);
+
+    if (!position.has_value())
+      Refuse(QString("The item \"%1\" cannot be shown in [%2].").arg(path).arg(id));
+
+    PostClick(itemView->viewport(), *position, button, modifiers, doubleClick);
+    return QString("%1 the item \"%2\".").arg(clickName, path);
+  }
+
+  if (auto* tabBar = qobject_cast<QTabBar*>(widget); tabBar != nullptr)
+  {
+    if (item.isEmpty())
+      RejectInput(QString("[%1] are tabs. Name the tab to click.").arg(id));
+
+    for (int i = 0; i < tabBar->count(); ++i)
+    {
+      const auto text = tabBar->tabText(i).remove('&');
+
+      if (text.compare(item, Qt::CaseInsensitive) != 0)
+        continue;
+
+      const auto position = tabBar->tabRect(i).center();
+
+      if (!tabBar->rect().contains(position))
+        Refuse(QString("The tab \"%1\" is scrolled out of sight.").arg(text));
+
+      PostClick(tabBar, position, button, modifiers, doubleClick);
+      return QString("%1 the tab \"%2\".").arg(clickName, text);
+    }
+
+    Refuse(QString("[%1] has no tab \"%2\".").arg(id).arg(item));
+  }
+
+  PostClick(widget, this->GetClickPosition(widget, id), button, modifiers, doubleClick);
+  return QString("%1 [%2].").arg(clickName).arg(id);
+}
+
+QString QmitkGuiDriver::SetValue(int id, const QString& value, const QString& item, bool pressReturn)
+{
+  auto* widget = this->GetWidgetForInput(id);
+
+  ClosePopupsOutside(widget);
+
+  const auto lowerValue = value.trimmed().toLower();
+  const bool isTrue = lowerValue == "true" || lowerValue == "1" || lowerValue == "on" || lowerValue == "checked";
+  const bool isFalse = lowerValue == "false" || lowerValue == "0" || lowerValue == "off" || lowerValue == "unchecked";
+
+  if (auto* button = qobject_cast<QAbstractButton*>(widget); button != nullptr)
+  {
+    if (!button->isCheckable())
+      RejectInput(QString("[%1] is not checkable. Click it instead.").arg(id));
+
+    if (!isTrue && !isFalse)
+      RejectInput("Expected true or false.");
+
+    if (button->isChecked() == isTrue)
+      return QString("[%1] is %2 already.").arg(id).arg(isTrue ? "checked" : "unchecked");
+
+    return this->Click(id, QString(), Qt::LeftButton, false, Qt::NoModifier);
+  }
+
+  if (auto* groupBox = qobject_cast<QGroupBox*>(widget); groupBox != nullptr && groupBox->isCheckable())
+  {
+    if (!isTrue && !isFalse)
+      RejectInput("Expected true or false.");
+
+    if (groupBox->isChecked() == isTrue)
+      return QString("[%1] is %2 already.").arg(id).arg(isTrue ? "checked" : "unchecked");
+
+    RevealWidget(groupBox);
+
+    if (const auto position = FindGroupCheckBoxPoint(groupBox); position.has_value())
+    {
+      PostClick(groupBox, *position, Qt::LeftButton, Qt::NoModifier, false);
+      return QString("Clicked the check box of [%1].").arg(id);
+    }
+
+    const QPointer<QGroupBox> target(groupBox);
+
+    Post(groupBox, [target, isTrue]() {
+      if (target == nullptr || target->isChecked() == isTrue)
+        return;
+
+      target->setChecked(isTrue);
+      emit target->clicked(isTrue);
+    });
+
+    return QString("Set the check box of [%1] without the mouse: it does not show, or its style does not say where it is.").arg(id);
+  }
+
+  if (auto* comboBox = qobject_cast<QComboBox*>(widget); comboBox != nullptr)
+  {
+    auto index = comboBox->findText(value, Qt::MatchFixedString);
+
+    if (index < 0)
+      index = comboBox->findText(value, Qt::MatchContains);
+
+    if (index < 0 && comboBox->isEditable() && comboBox->lineEdit() != nullptr)
+      return this->TypeInto(comboBox->lineEdit(), id, value, pressReturn);
+
+    if (index < 0)
+      Refuse(QString("[%1] has no option \"%2\".").arg(id).arg(value));
+
+    if (!comboBox->model()->index(index, comboBox->modelColumn(), comboBox->rootModelIndex()).flags().testFlag(Qt::ItemIsEnabled))
+      Refuse(QString("The option \"%1\" is disabled.").arg(comboBox->itemText(index)));
+
+    PostOptionChoice(comboBox, this->GetClickPosition(comboBox, id, GetDropdownButtonPoint(comboBox)), index);
+    return QString("Opened the dropdown [%1] and clicked the option \"%2\".").arg(id).arg(comboBox->itemText(index));
+  }
+
+  if (auto* doubleSpinBox = qobject_cast<QDoubleSpinBox*>(widget); doubleSpinBox != nullptr)
+  {
+    bool ok = false;
+    const auto number = value.toDouble(&ok);
+
+    if (!ok)
+      RejectInput("Expected a number.");
+
+    // As the field writes numbers, which is how it reads them.
+    return this->TypeInto(doubleSpinBox, id, doubleSpinBox->textFromValue(number), pressReturn);
+  }
+
+  if (auto* spinBox = qobject_cast<QSpinBox*>(widget); spinBox != nullptr)
+  {
+    bool ok = false;
+    const auto number = value.toInt(&ok);
+
+    if (!ok)
+      RejectInput("Expected an integer.");
+
+    const auto text = spinBox->displayIntegerBase() == 10
+      ? spinBox->locale().toString(number).remove(spinBox->locale().groupSeparator())
+      : QString::number(number, spinBox->displayIntegerBase());
+
+    return this->TypeInto(spinBox, id, text, pressReturn);
+  }
+
+  if (qobject_cast<QAbstractSpinBox*>(widget) != nullptr)
+    return this->TypeInto(widget, id, value, pressReturn);
+
+  if (auto* slider = qobject_cast<QAbstractSlider*>(widget); slider != nullptr)
+  {
+    bool ok = false;
+    const auto number = value.toInt(&ok);
+
+    if (!ok)
+      RejectInput("Expected an integer.");
+
+    if (number < slider->minimum() || number > slider->maximum())
+      Refuse(QString("[%1] ranges from %2 to %3.").arg(id).arg(slider->minimum()).arg(slider->maximum()));
+
+    RevealWidget(slider);
+
+    // A slider with two handles is one for a gesture.
+    auto* plainSlider = slider->inherits("ctkRangeSlider") ? nullptr : qobject_cast<QSlider*>(slider);
+
+    if (plainSlider != nullptr)
+    {
+      const auto drag = FindSliderDrag(plainSlider, number);
+
+      if (drag.has_value() && slider->visibleRegion().contains(drag->first) && slider->rect().contains(drag->second))
+      {
+        PostSliderDrag(plainSlider, drag->first, drag->second, number);
+        return QString("Dragged the handle of the slider [%1] to %2.").arg(id).arg(number);
+      }
+    }
+
+    const QPointer<QAbstractSlider> target(slider);
+
+    // The signals of a drag, which code often reacts to instead of the value.
+    Post(slider, [target, number]() {
+      if (target == nullptr)
+        return;
+
+      target->setSliderDown(true);
+      target->setSliderPosition(number);
+      target->setSliderDown(false);
+    });
+
+    return QString("Moved the slider [%1] to %2 without the mouse: %3.").arg(id).arg(number).arg(plainSlider != nullptr
+      ? "its handle does not show, or no position of the mouse gives exactly that value"
+      : "it is no plain slider");
+  }
+
+  if (auto* lineEdit = qobject_cast<QLineEdit*>(widget); lineEdit != nullptr)
+  {
+    if (lineEdit->isReadOnly())
+      Refuse(QString("[%1] is read-only.").arg(id));
+
+    return this->TypeInto(lineEdit, id, value, pressReturn);
+  }
+
+  if (auto* textEdit = qobject_cast<QTextEdit*>(widget); textEdit != nullptr && !textEdit->isReadOnly())
+    return this->TypeInto(textEdit->viewport(), id, value, false);
+
+  if (auto* plainTextEdit = qobject_cast<QPlainTextEdit*>(widget); plainTextEdit != nullptr && !plainTextEdit->isReadOnly())
+    return this->TypeInto(plainTextEdit->viewport(), id, value, false);
+
+  if (qobject_cast<QTabBar*>(widget) != nullptr)
+    return this->Click(id, value, Qt::LeftButton, false, Qt::NoModifier);
+
+  if (auto* itemView = qobject_cast<QAbstractItemView*>(widget); itemView != nullptr && !item.isEmpty())
+  {
+    const auto index = FindItem(itemView, item);
+
+    if (!index.isValid())
+      Refuse(QString("[%1] has no item \"%2\".").arg(id).arg(item));
+
+    const auto path = GetItemPath(index);
+
+    if (!index.flags().testFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled) || !index.data(Qt::CheckStateRole).isValid())
+      Refuse(QString("The item \"%1\" has no check box that can be set.").arg(path));
+
+    if (!isTrue && !isFalse)
+      RejectInput("Expected true or false.");
+
+    if ((index.data(Qt::CheckStateRole).toInt() != Qt::Unchecked) == isTrue)
+      return QString("The item \"%1\" is %2 already.").arg(path).arg(isTrue ? "checked" : "unchecked");
+
+    if (!RevealItem(itemView, index).has_value())
+      Refuse(QString("The item \"%1\" does not show.").arg(path));
+
+    if (const auto position = FindItemCheckBoxPoint(itemView, index); position.has_value())
+    {
+      PostClick(itemView->viewport(), *position, Qt::LeftButton, Qt::NoModifier, false);
+      return QString("Clicked the check box of the item \"%1\".").arg(path);
+    }
+
+    // What the item view does when the user clicks the check box.
+    const QPointer<QAbstractItemModel> model(itemView->model());
+    const QPersistentModelIndex target(index);
+
+    Post(itemView, [model, target, isTrue]() {
+      if (model != nullptr && target.isValid())
+        model->setData(target, isTrue ? Qt::Checked : Qt::Unchecked, Qt::CheckStateRole);
+    });
+
+    return QString("Set the check box of the item \"%1\" without the mouse: its style does not say where it is.").arg(path);
+  }
+
+  if (qobject_cast<QAbstractItemView*>(widget) != nullptr)
+    return this->Click(id, value, Qt::LeftButton, false, Qt::NoModifier);
+
+  RejectInput(QString("[%1] has no value that can be set.").arg(id));
+}
+
+QString QmitkGuiDriver::TypeInto(QWidget* field, int id, const QString& text, bool pressReturn)
+{
+  // The text of a number field is a field of its own inside it; a click elsewhere steps the number.
+  if (qobject_cast<QAbstractSpinBox*>(field) != nullptr)
+  {
+    if (auto* lineEdit = field->findChild<QLineEdit*>(); lineEdit != nullptr)
+      field = lineEdit;
+  }
+
+  PostTyping(field, this->GetClickPosition(field, id), text, pressReturn);
+
+  const auto typed = text.size() > 60 || text.contains('\n')
+    ? QString("the text")
+    : QString("\"%1\"").arg(text);
+
+  return QString("Clicked into [%1], typed %2%3.").arg(id).arg(typed).arg(pressReturn ? " and pressed Return" : "");
+}
+
+QString QmitkGuiDriver::BringToForeground(std::optional<int> id)
+{
+  auto* widget = id.has_value() ? this->GetWidget(*id) : QApplication::activeModalWidget();
+
+  if (widget == nullptr)
+    widget = QmitkWidgetInspector::GetMainWindow();
+
+  if (widget == nullptr)
+    Refuse("The application has no window.");
+
+  const auto title = widget->window()->windowTitle();
+  const auto isInForeground = QmitkGuiInput::BringToForeground(widget);
+
+  if (!isInForeground.has_value())
+    return QString("Asked the system to bring the window \"%1\" to the foreground. Whether it did cannot be told on this platform.").arg(title);
+
+  return *isInForeground
+    ? QString("The window \"%1\" is in the foreground.").arg(title)
+    : QString("The system did not bring the window \"%1\" to the foreground.").arg(title);
+}
+
+QString QmitkGuiDriver::ResizeWindow(int id, const QSize& size)
+{
+  auto* window = this->GetWidget(id)->window();
+
+  if (size.width() < 1 || size.height() < 1)
+    RejectInput("Width and height are at least 1.");
+
+  if (window->isMaximized() || window->isFullScreen())
+    window->showNormal();
+
+  // The frame of a window belongs to the window system, so there is nothing to drag.
+  window->resize(size);
+
+  return QString("Resized the window \"%1\" to %2 x %3 without the mouse; it is %4 x %5 now.")
+    .arg(window->windowTitle()).arg(size.width()).arg(size.height()).arg(window->width()).arg(window->height());
+}
+
+QString QmitkGuiDriver::DescribeCursor(std::optional<int> id) const
+{
+  const auto cursor = GetCursor(id.has_value() ? this->GetWidget(*id) : nullptr);
+
+  if (!cursor.has_value())
+    return "none";
+
+  if (cursor->shape() == Qt::BitmapCursor)
+  {
+    const auto size = cursor->pixmap().size();
+    return QString("an image of %1 x %2 pixels").arg(size.width()).arg(size.height());
+  }
+
+  // "PointingHandCursor" reads as "pointing hand".
+  QString name = QMetaEnum::fromType<Qt::CursorShape>().valueToKey(cursor->shape());
+  name.remove("Cursor");
+  name.replace(QRegularExpression("([a-z])([A-Z])"), "\\1 \\2");
+
+  return name.toLower();
+}
+
+QImage QmitkGuiDriver::TakeCursorImage(std::optional<int> id) const
+{
+  const auto cursor = GetCursor(id.has_value() ? this->GetWidget(*id) : nullptr);
+
+  if (!cursor.has_value() || cursor->shape() != Qt::BitmapCursor)
+    return QImage();
+
+  return cursor->pixmap().toImage();
+}
+
+QString QmitkGuiDriver::PressKeys(std::optional<int> id, const QString& text, const QStringList& keys)
+{
+  std::vector<QKeySequence> sequences;
+
+  for (const auto& key : keys)
+  {
+    const auto sequence = QKeySequence::fromString(key, QKeySequence::PortableText);
+    bool isValid = !sequence.isEmpty();
+
+    for (int i = 0; i < sequence.count(); ++i)
+      isValid = isValid && sequence[i].key() != Qt::Key_unknown;
+
+    if (!isValid)
+      RejectInput(QString("\"%1\" names no key. Write keys like \"Ctrl+Z\", \"Delete\" or \"Return\".").arg(key));
+
+    sequences.push_back(sequence);
+  }
+
+  if (text.isEmpty() && sequences.empty())
+    RejectInput("Neither text nor keys are given.");
+
+  const bool takesFocus = id.has_value();
+  const QPointer<QWidget> target(takesFocus ? this->GetWidgetForInput(*id) : nullptr);
+
+  Post(takesFocus ? static_cast<QObject*>(target) : qApp, [target, takesFocus, text, sequences]() {
+    if (takesFocus)
+    {
+      if (target == nullptr)
+        return;
+
+      QmitkGuiInput::Activate(target);
+      target->setFocus(Qt::OtherFocusReason);
+    }
+
+    QmitkGuiInput::TypeText(text);
+
+    for (const auto& sequence : sequences)
+      QmitkGuiInput::PressKeys(sequence);
+  });
+
+  QStringList done;
+
+  if (!text.isEmpty())
+    done << QString("typed \"%1\"").arg(text);
+
+  if (!keys.isEmpty())
+    done << "pressed " + keys.join(", ");
+
+  auto note = done.join(" and ");
+  note[0] = note[0].toUpper();
+
+  return takesFocus
+    ? QString("%1 in [%2].").arg(note).arg(*id)
+    : note + " for whatever has the keyboard focus.";
+}
+
+QString QmitkGuiDriver::PerformGesture(const Gesture& gesture)
+{
+  auto* widget = this->GetWidgetForInput(gesture.WidgetId);
+
+  if (gesture.Points.empty())
+    RejectInput("A gesture needs at least one point.");
+
+  if (gesture.DoubleClick && !(gesture.Press && gesture.Release))
+    RejectInput("A double-click presses and releases the mouse button itself.");
+
+  ClosePopupsOutside(widget);
+
+  const auto deviceSize = GetDeviceSize(widget);
+  const auto scale = GetScreenshotScale(deviceSize);
+  const auto ratio = widget->devicePixelRatioF();
+
+  // Positions in the widget as the mouse reports them.
+  std::vector<QPoint> path;
+  QPointF previous;
+
+  for (const auto& point : gesture.Points)
+  {
+    const auto x = point.x() / scale;
+    const auto y = point.y() / scale;
+
+    if (x < 0 || y < 0 || x >= deviceSize.width() || y >= deviceSize.height())
+    {
+      RejectInput(QString("The point (%1, %2) is outside of [%3], whose screenshot is %4 x %5 pixels.")
+        .arg(point.x()).arg(point.y()).arg(gesture.WidgetId)
+        .arg(qRound(deviceSize.width() * scale)).arg(qRound(deviceSize.height() * scale)));
+    }
+
+    const QPointF position(x / ratio, y / ratio);
+
+    // Follow the path in steps of at most two device pixels, as a moving mouse reports it.
+    if (!path.empty())
+    {
+      const auto steps = static_cast<int>(std::ceil(QLineF(previous, position).length() * ratio / 2.0));
+
+      for (int step = 1; step < steps; ++step)
+      {
+        const auto between = (previous + (position - previous) * (static_cast<double>(step) / steps)).toPoint();
+
+        if (between != path.back())
+          path.push_back(between);
+      }
+    }
+
+    if (path.empty() || position.toPoint() != path.back())
+      path.push_back(position.toPoint());
+
+    previous = position;
+  }
+
+  const QPointer<QWidget> target(widget);
+  const auto button = gesture.Button;
+  const auto modifiers = gesture.Modifiers;
+  const auto doubleClick = gesture.DoubleClick;
+  const auto press = gesture.Press;
+  const auto release = gesture.Release;
+
+  Post(widget, [target, path, button, modifiers, doubleClick, press, release]() {
+    if (target == nullptr)
+      return;
+
+    if (press && button == Qt::RightButton)
+      MoveNextMenuTo(target->mapToGlobal(path.back()));
+
+    // Interactions often take their start from where the mouse was before the press.
+    QmitkGuiInput::MoveMouse(target, path.front(), modifiers);
+
+    if (press && release && path.size() == 1)
+    {
+      if (target != nullptr)
+        QmitkGuiInput::Click(target, path.front(), button, modifiers, doubleClick);
+
+      return;
+    }
+
+    if (press && target != nullptr)
+      QmitkGuiInput::PressMouse(target, path.front(), button, modifiers);
+
+    for (std::size_t i = 1; i < path.size() && target != nullptr; ++i)
+      QmitkGuiInput::MoveMouse(target, path[i], modifiers);
+
+    if (release && target != nullptr)
+      QmitkGuiInput::ReleaseMouse(target, path.back(), button, modifiers);
+
+    if (doubleClick && target != nullptr)
+      QmitkGuiInput::Click(target, path.back(), button, modifiers, true);
+  });
+
+  const auto first = QString("(%1, %2)").arg(gesture.Points.front().x()).arg(gesture.Points.front().y());
+  const auto last = QString("(%1, %2)").arg(gesture.Points.back().x()).arg(gesture.Points.back().y());
+
+  if (press && !release)
+    return QString("Pressed the mouse button on [%1] at %2 and hold it at %3.").arg(gesture.WidgetId).arg(first, last);
+
+  if (!press && release)
+    return QString("Moved the mouse over [%1] to %2 and released the mouse button there.").arg(gesture.WidgetId).arg(last);
+
+  if (!press)
+    return QString("Moved the mouse over [%1] to %2.").arg(gesture.WidgetId).arg(last);
+
+  return gesture.Points.size() == 1
+    ? QString("%1 [%2] at %3.").arg(GetClickName(button, doubleClick)).arg(gesture.WidgetId).arg(first)
+    : QString("Dragged over [%1] along %2 points.").arg(gesture.WidgetId).arg(gesture.Points.size());
+}
+
+QString QmitkGuiDriver::Hover(int id, bool leave, const QString& item)
+{
+  auto* widget = this->GetWidget(id);
+  auto position = FindVisiblePoint(widget);
+  QString itemPath;
+
+  if (!item.isEmpty())
+  {
+    auto* itemView = qobject_cast<QAbstractItemView*>(widget);
+
+    if (itemView == nullptr)
+      RejectInput(QString("[%1] has no items.").arg(id));
+
+    const auto index = FindItem(itemView, item);
+
+    if (!index.isValid())
+      Refuse(QString("[%1] has no item \"%2\".").arg(id).arg(item));
+
+    itemPath = GetItemPath(index);
+    position = RevealItem(itemView, index);
+    widget = itemView->viewport();
+
+    if (!position.has_value())
+      Refuse(QString("The item \"%1\" does not show.").arg(itemPath));
+  }
+
+  if (!leave && !position.has_value())
+    Refuse(QString("[%1] does not show: it is scrolled out of sight or has no size.").arg(id));
+
+  // While a menu is open, it has the mouse to itself.
+  ClosePopupsOutside(widget);
+
+  const QPointer<QWidget> target(widget);
+
+  Post(widget, [target, leave, position]() {
+    if (target == nullptr)
+      return;
+
+    if (leave)
+    {
+      QmitkGuiInput::LeaveWindow(target);
+    }
+    else
+    {
+      QmitkGuiInput::MoveMouse(target, *position);
+    }
+  });
+
+  if (leave)
+    return QString("Moved the mouse out of the window of [%1].").arg(id);
+
+  return itemPath.isEmpty()
+    ? QString("Moved the mouse onto [%1].").arg(id)
+    : QString("Moved the mouse onto the item \"%1\".").arg(itemPath);
+}
+
+QString QmitkGuiDriver::Scroll(int id, int steps, Qt::KeyboardModifiers modifiers)
+{
+  auto* widget = this->GetWidgetForInput(id);
+
+  if (steps == 0)
+    RejectInput("Expected a number of steps other than 0.");
+
+  const auto position = FindVisiblePoint(widget);
+
+  if (!position.has_value())
+    Refuse(QString("[%1] does not show: it is scrolled out of sight or has no size.").arg(id));
+
+  ClosePopupsOutside(widget);
+
+  const QPointer<QWidget> target(widget);
+
+  Post(widget, [target, position, steps, modifiers]() {
+    if (target != nullptr)
+      QmitkGuiInput::TurnWheel(target, *position, steps, modifiers);
+  });
+
+  return QString("Turned the mouse wheel over [%1] by %2 %3.").arg(id).arg(steps).arg(std::abs(steps) == 1 ? "step" : "steps");
+}
+
+QImage QmitkGuiDriver::TakeScreenshot(int id, bool grid)
+{
+  auto* widget = this->GetWidget(id);
+
+  // A pending update would show the scene as it was before the last action.
+  if (auto* renderWindow = qobject_cast<QmitkRenderWindow*>(widget); renderWindow != nullptr)
+    mitk::RenderingManager::GetInstance()->ForceImmediateUpdate(renderWindow->GetVtkRenderWindow());
+
+  auto image = widget->grab().toImage();
+  const auto scale = GetScreenshotScale(image.size());
+
+  if (scale < 1.0)
+    image = image.scaled(qRound(image.width() * scale), qRound(image.height() * scale), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+
+  if (grid)
+    DrawGrid(image);
+
+  return image;
+}

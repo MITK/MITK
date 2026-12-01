@@ -35,8 +35,7 @@ mitkAddCustomModuleTest(QmitkLongiTrackGlyphsTest QmitkLongiTrackGlyphsTest
 
 # The DICOM SEG export needs DICOM timepoints. dcmqi's checked-in ct-3slice
 # series serves, as for Multilabel's DICOM SEG tests; a build without the
-# dcmqi source tree skips the test. The directory reaches the test through a
-# compile definition, because a CppUnit fixture cannot read the driver's argv.
+# dcmqi source tree skips the test.
 set(_longiTrackCt3SliceDir "${MITK_EXTERNAL_PROJECT_PREFIX}/src/DCMQI/data/segmentations/ct-3slice")
 
 if(EXISTS "${_longiTrackCt3SliceDir}/01.dcm")

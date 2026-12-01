@@ -266,20 +266,20 @@ namespace
    *  values, "<baseline> -> <follow-up> ml (<change>%)": "stale" for a side whose mask is outdated, and an asterisk
    *  after a side whose mask was edited by hand. While masks wait for review, the row is not green and the hint leads
    *  the tooltip. */
-  QTableWidgetItem* NextItem(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionRow& row, std::size_t pair,
-    const std::optional<double>& baseline, const std::optional<double>& followup)
+  QTableWidgetItem* NextItem(const mitk::LongiTrack::Case& aCase, const std::vector<mitk::LongiTrack::LesionRow>& rows,
+    const mitk::LongiTrack::LesionRow& row, std::size_t pair, const std::optional<double>& baseline, const std::optional<double>& followup)
   {
     const auto step = mitk::LongiTrack::GetNextStep(row);
     if (!mitk::LongiTrack::ShowsVolumes(row))
     {
       auto* item = new QTableWidgetItem(QString::fromStdString(mitk::LongiTrack::ToString(step, pair)));
-      item->setToolTip(QString::fromStdString(mitk::LongiTrack::GetHint(aCase, row.Lesion, pair)));
+      item->setToolTip(QString::fromStdString(mitk::LongiTrack::GetHint(aCase, rows, row.Lesion, pair)));
       return item;
     }
 
     QStringList notes;
     if (NextStep::None != step)
-      notes << QString::fromStdString(mitk::LongiTrack::GetHint(aCase, row.Lesion, pair));
+      notes << QString::fromStdString(mitk::LongiTrack::GetHint(aCase, rows, row.Lesion, pair));
     const auto sideText = [&](const std::optional<double>& milliliters, const std::optional<mitk::LongiTrack::LesionEntry>& entry,
       std::size_t timepoint, const QString& side)
       {
@@ -1349,7 +1349,7 @@ void QmitkLongiTrackView::RefreshLesions()
     m_LesionTable->setItem(row, LesionColumn, name);
     m_LesionTable->setItem(row, BaselineColumn, GlyphItem(mitk::LongiTrack::GetBaselineGlyph(lesion), lesion.Baseline, tr("Baseline"), pair, lesion));
     m_LesionTable->setItem(row, FollowupColumn, GlyphItem(mitk::LongiTrack::GetFollowupGlyph(lesion), lesion.Followup, tr("Follow-up"), pair + 1, lesion));
-    m_LesionTable->setItem(row, NextColumn, NextItem(*aCase, lesion, pair, volumes->GetMilliliters(lesion.Lesion, pair), volumes->GetMilliliters(lesion.Lesion, pair + 1)));
+    m_LesionTable->setItem(row, NextColumn, NextItem(*aCase, m_Rows, lesion, pair, volumes->GetMilliliters(lesion.Lesion, pair), volumes->GetMilliliters(lesion.Lesion, pair + 1)));
 
     if (lesion.Inactive)
     {
@@ -1388,7 +1388,7 @@ void QmitkLongiTrackView::RefreshActions()
 
   auto hint = m_Correction.has_value()
     ? tr("Correct the mask of TP%1 with the Segmentation tools, then Accept it.").arg(m_Correction->Timepoint + 1)
-    : QString::fromStdString(mitk::LongiTrack::GetHint(*aCase, *focused, m_ActiveCase->GetPair()));
+    : QString::fromStdString(mitk::LongiTrack::GetHint(*aCase, m_Rows, *focused, m_ActiveCase->GetPair()));
 
   const auto row = std::find_if(m_Rows.begin(), m_Rows.end(), [&](const auto& candidate) { return candidate.Lesion == *focused; });
   const auto* session = m_ActiveCase->GetSession();

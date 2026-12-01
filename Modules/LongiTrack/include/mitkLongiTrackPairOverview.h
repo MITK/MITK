@@ -223,6 +223,11 @@ namespace mitk::LongiTrack
    * current masks it owns.
    */
   MITKLONGITRACK_EXPORT std::string GetHint(const Case& aCase, const LesionUID& lesion, std::size_t pair);
+
+  /** \brief As above, with the pair's rows as GetLesionRows(aCase, pair) returns them for the case as it is, so that a
+   *  caller with the rows at hand does not derive them again. */
+  MITKLONGITRACK_EXPORT std::string GetHint(const Case& aCase, const std::vector<LesionRow>& rows, const LesionUID& lesion,
+    std::size_t pair);
 }
 
 #endif

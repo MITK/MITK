@@ -361,7 +361,12 @@ bool mitk::LongiTrack::HasVerificationWork(const LesionRow& row)
 
 std::string mitk::LongiTrack::GetHint(const Case& aCase, const LesionUID& lesion, std::size_t pair)
 {
-  const auto rows = GetLesionRows(aCase, pair);
+  return GetHint(aCase, GetLesionRows(aCase, pair), lesion, pair);
+}
+
+std::string mitk::LongiTrack::GetHint(const Case& aCase, const std::vector<LesionRow>& rows, const LesionUID& lesion,
+  std::size_t pair)
+{
   const auto row = std::find_if(rows.begin(), rows.end(), [&](const LesionRow& candidate) { return candidate.Lesion == lesion; });
 
   // It waits in an earlier pair, ended before, or starts later.

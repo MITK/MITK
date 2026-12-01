@@ -20,6 +20,7 @@ found in the LICENSE file.
 #include <mitkImageWriteAccessor.h>
 #include <mitkNodePredicateNot.h>
 #include <mitkNodePredicateProperty.h>
+#include <mitkProperties.h>
 #include <mitkSceneIO.h>
 #include <mitkSegmentationTaskList.h>
 #include <mitkStandaloneDataStorage.h>
@@ -159,6 +160,7 @@ class mitkLongiTrackPersistenceTestSuite : public mitk::TestFixture
   MITK_TEST(WorkingDirectoryHoldsTheCase);
   MITK_TEST(OpeningTheCaseFileReproducesTheCase);
   MITK_TEST(AResultOffItsImageGridIsRejected);
+  MITK_TEST(ACaseOfANewerVersionDoesNotOpen);
   MITK_TEST(LesionNumbersContinueAfterTheHighest);
   MITK_TEST(ProjectReproducesTheCase);
   MITK_TEST(AppendAndReorderReachTheCaseFile);
@@ -332,6 +334,31 @@ public:
     auto shifted = mitk::MultiLabelSegmentation::New();
     shifted->Initialize(static_cast<mitk::Image*>(AddImage(scratch, "shifted", 15.0)->GetData()));
     mitk::IOUtil::Save(shifted, (this->CaseFolder() / "results" / "2.nrrd").string());
+
+    mitk::StandaloneDataStorage::Pointer storage;
+    CPPUNIT_ASSERT_THROW(this->Reopen(storage), mitk::LongiTrack::InvalidCaseException);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("nothing of the case stays behind", 0u, storage->GetAll()->Size());
+  }
+
+  void ACaseOfANewerVersionDoesNotOpen()
+  {
+    this->Populate();
+    m_Case->SetWorkingDirectory(this->CaseFolder());
+
+    // As a later LongiTrack would write it: a lesion record of another format version.
+    const auto result = (this->CaseFolder() / "results" / "1.nrrd").string();
+    auto segmentation = mitk::IOUtil::Load<mitk::MultiLabelSegmentation>(result);
+    bool changed = false;
+    for (auto& label : segmentation->GetLabels())
+    {
+      if (!changed && mitk::LongiTrack::HasLesionEntry(label))
+      {
+        label->SetProperty("org.mitk.longitrack.recordVersion", mitk::IntProperty::New(2));
+        changed = true;
+      }
+    }
+    CPPUNIT_ASSERT(changed);
+    mitk::IOUtil::Save(segmentation, result);
 
     mitk::StandaloneDataStorage::Pointer storage;
     CPPUNIT_ASSERT_THROW(this->Reopen(storage), mitk::LongiTrack::InvalidCaseException);

@@ -636,6 +636,7 @@ public:
 
     m_Case->Unlock(lesion, 1);
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Case->GetNumberOfLaterEntries(lesion, 1));
+    CPPUNIT_ASSERT(mitk::LongiTrack::ReadMaskProvenance(m_Case->GetSegmentation(1)->GetLabel(1)).has_value());
     m_Case->MarkAbsent(lesion, 1);
 
     CPPUNIT_ASSERT(!m_Case->GetEntry(lesion, 2).has_value());
@@ -644,6 +645,8 @@ public:
     CPPUNIT_ASSERT(!absent.Basis.has_value());
     CPPUNIT_ASSERT_MESSAGE("Absent clears the mask of its timepoint", 0 == VoxelAt(m_Case->GetSegmentation(1), 4, 2, 3));
     CPPUNIT_ASSERT(m_Case->GetSegmentation(1)->ExistLabel(1));
+    CPPUNIT_ASSERT_MESSAGE("no provenance for a mask that is gone",
+      !mitk::LongiTrack::ReadMaskProvenance(m_Case->GetSegmentation(1)->GetLabel(1)).has_value());
   }
 
   void UnskipRestoresTheProposal()

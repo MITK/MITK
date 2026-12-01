@@ -275,7 +275,8 @@ public:
 
   void SnapshotHashesArePinned()
   {
-    // Saved cases hold these strings: any other value reads as an edit from outside.
+    // Saved cases hold these strings: any other value reads as an edit from outside, so changing them raises the
+    // lesion record's format version.
     SetVoxel(m_Segmentation, 0, 0, 0, 1);
     SetVoxel(m_Segmentation, SizeX - 1, 0, 0, 1);
     SetVoxel(m_Segmentation, 3, 2, 0, 2);

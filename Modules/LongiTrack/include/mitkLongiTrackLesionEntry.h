@@ -95,17 +95,20 @@ namespace mitk::LongiTrack
   MITKLONGITRACK_EXPORT bool HasLesionEntry(const Label* label);
 
   /** \brief Reads the record from the label.
-   *  \throw mitk::LongiTrack::Exception if the label has none or it is malformed. */
+   *  \throw mitk::LongiTrack::Exception if the label has none, it is malformed, or it has another format version than
+   *  the one this LongiTrack writes. */
   MITKLONGITRACK_EXPORT LesionEntry ReadLesionEntry(const Label* label);
 
-  /** \brief Writes the record onto the label, removing properties of empty optionals. */
+  /** \brief Writes the record, with its format version, onto the label, removing properties of empty optionals; a
+   *  record without mask basis loses its mask provenance, too. */
   MITKLONGITRACK_EXPORT void WriteLesionEntry(const LesionEntry& entry, Label* label);
 
+  /** \brief Writes the provenance, with the record's format version, onto the label. */
   MITKLONGITRACK_EXPORT void WriteMaskProvenance(const MaskProvenance& provenance, Label* label);
 
   /** \brief The label's provenance; none if it has no requested model location.
    *  \throw mitk::LongiTrack::Exception if it has one but lacks the model name, the model folder or the test-time
-   *  augmentation flag. */
+   *  augmentation flag, or has another format version than the one this LongiTrack writes. */
   MITKLONGITRACK_EXPORT std::optional<MaskProvenance> ReadMaskProvenance(const Label* label);
 }
 

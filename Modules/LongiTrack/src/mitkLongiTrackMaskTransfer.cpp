@@ -69,7 +69,8 @@ namespace
     mask->GetGeometry()->SetImageGeometry(segmentationGeometry->GetImageGeometry());
   }
 
-  /** FNV-1a over the voxel's linear index; order-dependent, so the same set of positions visited in the same order gives the same value. */
+  /** FNV-1a over the voxel's linear index; order-dependent, so the same set of positions visited in the same order gives the same value.
+   *  The values are part of the saved lesion records: another definition or scan order raises the record version. */
   struct PositionHash
   {
     std::uint64_t Value = 14695981039346656037ull;

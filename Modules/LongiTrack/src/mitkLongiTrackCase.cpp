@@ -2024,7 +2024,7 @@ void mitk::LongiTrack::Case::ValidateRecords() const
       }
       catch (const mitk::LongiTrack::Exception& e)
       {
-        mitkThrowException(InvalidCaseException) << "The LongiTrack record of " << where << " is malformed: " << e.GetDescription();
+        mitkThrowException(InvalidCaseException) << "The LongiTrack record of " << where << " cannot be read: " << e.GetDescription();
       }
 
       const auto lesion = label->GetTrackingUID();

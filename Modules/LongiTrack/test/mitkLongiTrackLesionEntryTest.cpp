@@ -55,6 +55,7 @@ class mitkLongiTrackLesionEntryTestSuite : public mitk::TestFixture
   MITK_TEST(StateNamesRoundTrip);
   MITK_TEST(TheBackendDefaultIsAnEmptyRequestedLocation);
   MITK_TEST(AConfirmedOrProposedRecordNeedsAPoint);
+  MITK_TEST(ARecordOfAnotherVersionIsRejected);
   CPPUNIT_TEST_SUITE_END();
 
   std::string m_TempPath;
@@ -102,6 +103,9 @@ public:
     const auto loadedLabel = loaded->GetLabel(4);
 
     CPPUNIT_ASSERT(mitk::LongiTrack::HasLesionEntry(loadedLabel));
+    const auto* version = dynamic_cast<const mitk::IntProperty*>(loadedLabel->GetConstProperty("org.mitk.longitrack.recordVersion").GetPointer());
+    CPPUNIT_ASSERT_MESSAGE("the record carries its format version as an int", nullptr != version);
+    CPPUNIT_ASSERT_EQUAL(1, version->GetValue());
     const auto read = mitk::LongiTrack::ReadLesionEntry(loadedLabel);
     CPPUNIT_ASSERT(mitk::LongiTrack::PointState::Proposed == read.State);
     CPPUNIT_ASSERT(entry.Point.value() == read.Point.value());
@@ -124,6 +128,33 @@ public:
     CPPUNIT_ASSERT(!provenance.TestTimeAugmentation);
   }
 
+  /** Version 1 is the only format this LongiTrack reads; a record of another one is not guessed at. */
+  void ARecordOfAnotherVersionIsRejected()
+  {
+    const std::string key = "org.mitk.longitrack.recordVersion";
+    const auto recordWith = [&](mitk::BaseProperty* version)
+      {
+        auto label = mitk::Label::New(1, "Lesion 1");
+        mitk::LongiTrack::WriteLesionEntry(EntryWithoutPoint(), label);
+        mitk::LongiTrack::WriteMaskProvenance(mitk::LongiTrack::MaskProvenance{ "owner/model", "Model", "/models/model", true }, label);
+        // Removed first: SetProperty would assign into the existing int property instead of replacing it.
+        label->RemoveProperty(key);
+        if (nullptr != version)
+          label->SetProperty(key, version);
+        return label;
+      };
+
+    CPPUNIT_ASSERT_NO_THROW(mitk::LongiTrack::ReadLesionEntry(recordWith(mitk::IntProperty::New(1))));
+
+    CPPUNIT_ASSERT_THROW_MESSAGE("no version", mitk::LongiTrack::ReadLesionEntry(recordWith(nullptr)), mitk::LongiTrack::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadLesionEntry(recordWith(mitk::IntProperty::New(0))), mitk::LongiTrack::Exception);
+    CPPUNIT_ASSERT_THROW_MESSAGE("a newer version", mitk::LongiTrack::ReadLesionEntry(recordWith(mitk::IntProperty::New(2))), mitk::LongiTrack::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadLesionEntry(recordWith(mitk::StringProperty::New("1"))), mitk::LongiTrack::Exception);
+
+    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadMaskProvenance(recordWith(nullptr)), mitk::LongiTrack::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadMaskProvenance(recordWith(mitk::IntProperty::New(2))), mitk::LongiTrack::Exception);
+  }
+
   void EmptyOptionalsRemoveTheirProperties()
   {
     auto label = mitk::Label::New(1, "Lesion 1");
@@ -133,6 +164,8 @@ public:
     entry.Basis = mitk::LongiTrack::MaskBasis{ MakePoint(0, 0, 0), MakePoint(1, 1, 1), { 1u, "0" } };
     entry.AcceptedMask = mitk::LongiTrack::MaskSnapshot{ 1u, "0" };
     mitk::LongiTrack::WriteLesionEntry(entry, label);
+    mitk::LongiTrack::WriteMaskProvenance(mitk::LongiTrack::MaskProvenance{ "owner/model", "Model", "/models/model", true }, label);
+    CPPUNIT_ASSERT(mitk::LongiTrack::ReadMaskProvenance(label).has_value());
 
     entry.Point.reset();
     entry.Proposal.reset();

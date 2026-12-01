@@ -42,6 +42,13 @@ namespace
   const std::string ModelNameKey = Prefix + "provenance.modelName";
   const std::string ModelFolderKey = Prefix + "provenance.modelFolder";
   const std::string TTAKey = Prefix + "provenance.testTimeAugmentation";
+  const std::string RecordVersionKey = Prefix + "recordVersion";
+
+  // Raise it whenever a key is added, removed or renamed, or changes its
+  // meaning, the snapshot hash included (see PositionHash); the reader then
+  // chooses the required fields per version. A record of another version is
+  // not guessed at.
+  constexpr int RecordVersion = 1;
 
   template <class TProperty>
   const TProperty* GetTyped(const mitk::Label* label, const std::string& key)
@@ -111,6 +118,17 @@ namespace
     else
       label->RemoveProperty(key);
   }
+
+  void CheckRecordVersion(const mitk::Label* label)
+  {
+    const auto* version = GetTyped<mitk::IntProperty>(label, RecordVersionKey);
+    if (nullptr == version)
+      mitkThrowException(mitk::LongiTrack::Exception) << "The label's record lacks " << RecordVersionKey << ".";
+
+    if (RecordVersion != version->GetValue())
+      mitkThrowException(mitk::LongiTrack::Exception) << "The record has format version " << version->GetValue()
+        << "; this LongiTrack reads version " << RecordVersion << ".";
+  }
 }
 
 bool mitk::LongiTrack::LesionEntry::IsConfirmed() const
@@ -137,6 +155,8 @@ mitk::LongiTrack::LesionEntry mitk::LongiTrack::ReadLesionEntry(const Label* lab
 {
   if (!HasLesionEntry(label))
     mitkThrowException(Exception) << "The label has no LongiTrack record.";
+
+  CheckRecordVersion(label);
 
   LesionEntry entry;
   entry.State = PointStateFromString(label->GetConstProperty(StateKey)->GetValueAsString());
@@ -174,6 +194,7 @@ mitk::LongiTrack::LesionEntry mitk::LongiTrack::ReadLesionEntry(const Label* lab
 
 void mitk::LongiTrack::WriteLesionEntry(const LesionEntry& entry, Label* label)
 {
+  label->SetProperty(RecordVersionKey, IntProperty::New(RecordVersion));
   label->SetProperty(StateKey, StringProperty::New(ToString(entry.State)));
   SetPoint(label, PointKey, entry.Point);
   SetPoint(label, ProposalKey, entry.Proposal);
@@ -198,6 +219,12 @@ void mitk::LongiTrack::WriteLesionEntry(const LesionEntry& entry, Label* label)
     SetSnapshot(label, BasisVoxelsKey, BasisHashKey, std::nullopt);
     label->RemoveProperty(BasisBaselinePointKey);
     label->RemoveProperty(BasisFollowupPointKey);
+
+    // The provenance describes the mask the basis stands for.
+    label->RemoveProperty(RequestedLocationKey);
+    label->RemoveProperty(ModelNameKey);
+    label->RemoveProperty(ModelFolderKey);
+    label->RemoveProperty(TTAKey);
   }
 
   SetSnapshot(label, AcceptedVoxelsKey, AcceptedHashKey, entry.AcceptedMask);
@@ -205,6 +232,7 @@ void mitk::LongiTrack::WriteLesionEntry(const LesionEntry& entry, Label* label)
 
 void mitk::LongiTrack::WriteMaskProvenance(const MaskProvenance& provenance, Label* label)
 {
+  label->SetProperty(RecordVersionKey, IntProperty::New(RecordVersion));
   label->SetProperty(RequestedLocationKey, StringProperty::New(provenance.RequestedLocation));
   label->SetProperty(ModelNameKey, StringProperty::New(provenance.ModelName));
   label->SetProperty(ModelFolderKey, StringProperty::New(provenance.ModelFolder));
@@ -216,6 +244,8 @@ std::optional<mitk::LongiTrack::MaskProvenance> mitk::LongiTrack::ReadMaskProven
   const auto* location = GetTyped<StringProperty>(label, RequestedLocationKey);
   if (nullptr == location)
     return std::nullopt;
+
+  CheckRecordVersion(label);
 
   const auto* name = GetTyped<StringProperty>(label, ModelNameKey);
   const auto* folder = GetTyped<StringProperty>(label, ModelFolderKey);

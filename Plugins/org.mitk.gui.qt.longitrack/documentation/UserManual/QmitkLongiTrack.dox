@@ -58,13 +58,22 @@ it is not saved yet.
   <tt>case.json</tt>, a MITK Segmentation Task List.
 - <i>Save case</i> (Ctrl+Alt+S) writes what changed since. The line with the
   folder's path says when there are unsaved changes. LongiTrack also asks to
-  save before another case becomes active, and, while the LongiTrack view is
-  open, when the Workbench closes.
+  save before another case becomes active, when the Workbench closes, and
+  when the last LongiTrack view (the LongiTrack view or the exploration
+  view) closes, also through a perspective reset or close: closing it
+  closes the case. While a backend call runs, the last view stays open, and
+  the reset or close does not happen, until the call has ended. When both
+  views close at once, as a perspective reset or close does with both open,
+  LongiTrack asks to save or discard once a running call has ended, until
+  the changes are saved or discarded; quitting the Workbench before that
+  call has ended does not ask.
 - <i>Discard</i> in that question removes the case from the Data Manager: its
   segmentations and task list, and the images if <i>Open case</i> loaded
   them. Images you picked for <i>New case</i> stay. A saved case can be
   opened again from its working directory, as last saved. When the
-  Workbench closes, Discard only closes without saving.
+  Workbench closes, Discard only closes without saving. When another view
+  cancels the close, or the LongiTrack view stays open in another
+  perspective, Discard removes nothing.
 - <i>Open case</i>, the second button beside the case selector, opens a
   <tt>case.json</tt> with its images and segmentations. New lesions are
   numbered after the highest lesion number in the case. A case folder

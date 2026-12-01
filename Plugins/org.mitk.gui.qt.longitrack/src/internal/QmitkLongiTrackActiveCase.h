@@ -28,6 +28,7 @@ found in the LICENSE file.
 #include <utility>
 
 class QThread;
+class QWidget;
 
 class QmitkLongiTrackCellNotices;
 class QmitkMxNMultiWidget;
@@ -59,6 +60,33 @@ public:
   /** \brief Makes the case active, closing the previous one. */
   void Open(std::unique_ptr<mitk::LongiTrack::Case> aCase);
   void Close();
+
+  /** \brief The LongiTrack views register while they exist; when the last one goes, the case closes, so that no
+   *  case stays active, and unsaved, without a view that asks before the Workbench closes. */
+  void AttachView();
+  void DetachView();
+  std::size_t GetNumberOfViews() const;
+
+  /** \brief Whether the last LongiTrack view closing would close a case with unsaved changes or a running call. */
+  bool IsLeftUnsavedByTheLastView() const;
+
+  /** \brief Asks before the last LongiTrack view closes: as before another case becomes active, or, while a backend
+   *  call runs, that it must end first. True if the view may close.
+   *
+   *  The Workbench asks before it decides to close: a later part may cancel the close, or the view may stay open in
+   *  another perspective. So Discard removes the case only once the last view is gone, and holds only for the close
+   *  that asked. */
+  bool ConfirmClosingTheLastView(QWidget* parent);
+
+  /** \brief Asks what to do with the case's unsaved changes: save them, discard them (removing the case from the
+   *  storage if 'removeOnDiscard'), or cancel. True unless the user cancels or saving fails. */
+  bool ConfirmLeavingCase(QWidget* parent, const QString& title, bool removeOnDiscard = true);
+
+  /** \brief Saves the case, asking for a working directory first if it has none. True if it was saved. */
+  bool SaveCase(QWidget* parent);
+
+  /** \brief Asks for a new or empty folder and saves the case there. True if it was saved. */
+  bool ChooseWorkingDirectory(QWidget* parent);
 
   mitk::LongiTrack::Case* GetCase() const;
   mitk::LongiTrack::Session* GetSession() const;
@@ -157,6 +185,27 @@ private:
   /** Aborts a running connect and waits for its end; its outcome is dropped. */
   void StopConnecting();
 
+  /** What the user chose for unsaved changes; Saved also when nothing was unsaved. */
+  enum class LeavingAnswer
+  {
+    Saved,
+    Discard,
+    Cancel
+  };
+
+  /** Asks what to do with the case's unsaved changes and saves them if the user chooses so; discards nothing. The
+   *  question says what Discard removes if 'describeRemoval'. */
+  LeavingAnswer AskLeavingCase(QWidget* parent, const QString& title, bool describeRemoval);
+
+  /** Closes the case and removes its own nodes from the storage. */
+  void DiscardCase();
+
+  /** Closes the case once no view is left, discarding it if the last view's close question was answered so. Only
+   *  the last view asks before it closes, so when both views close together, as a perspective reset or close does
+   *  with both open, unsaved changes are asked about here, until they are saved or discarded. A running call is
+   *  waited for first. */
+  void CloseWithoutViews(bool discardAgreed);
+
   std::vector<mitk::LongiTrack::DisplayColumn> GetColumns() const;
   std::vector<mitk::LongiTrack::DisplayColumn> GetExplorationColumns() const;
   void RebindExploration();
@@ -176,6 +225,15 @@ private:
   /** The backend of a running connect, and the thread it connects on; both null otherwise. */
   std::shared_ptr<mitk::LongiTrack::WorkerBackend> m_Connecting;
   QThread* m_ConnectThread = nullptr;
+
+  /** The LongiTrack views that exist, see AttachView(). */
+  std::size_t m_Views = 0;
+
+  /** Set while CloseWithoutViews() waits for a running call to end. */
+  QMetaObject::Connection m_CloseWhenIdle;
+
+  /** Discard was the answer of the close that asks now, see ConfirmClosingTheLastView(). */
+  bool m_DiscardWithLastView = false;
 
   /** Preferences changed while a call or a connect ran. */
   bool m_PreferencesPending = false;

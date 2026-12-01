@@ -16,6 +16,8 @@ found in the LICENSE file.
 #include <QmitkAbstractView.h>
 
 #include <berryIPartListener.h>
+#include <berryISaveablePart.h>
+#include <berryIWorkbenchListener.h>
 
 #include <mitkLongiTrackExploration.h>
 
@@ -36,7 +38,8 @@ class QwtPlotPicker;
  * timepoint, which it opens on demand. Selecting a lesion, in the table or
  * on its curve, focuses it for both views and jumps every cell to it.
  */
-class QmitkLongiTrackExplorationView : public QmitkAbstractView, public berry::IPartListener
+class QmitkLongiTrackExplorationView : public QmitkAbstractView, public berry::IPartListener, public berry::IWorkbenchListener,
+  public berry::ISaveablePart
 {
   Q_OBJECT
 
@@ -55,6 +58,15 @@ public:
   void PartClosed(const berry::IWorkbenchPartReference::Pointer& partRef) override;
   void PartVisible(const berry::IWorkbenchPartReference::Pointer& partRef) override;
   void PartHidden(const berry::IWorkbenchPartReference::Pointer& partRef) override;
+
+  /** \brief Whether closing this view, the last LongiTrack view, would close a case with unsaved changes. */
+  bool IsDirty() const override;
+
+  /** \brief Asks as the LongiTrack view does before another case becomes active; a yes closes the view and the case. */
+  CloseAnswer PromptToSaveOnClose() override;
+
+  /** \brief Asks to save the case, unless the LongiTrack view is open, which asks then. */
+  bool PreShutdown(berry::IWorkbench* workbench, bool forced) override;
 
   /** \brief Opens the exploration display, or brings it to the front, if a case is active.
    *

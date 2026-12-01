@@ -23,6 +23,7 @@ found in the LICENSE file.
 #include <QmitkPlotWidget.h>
 
 #include <berryIWorkbenchPage.h>
+#include <berryPlatformUI.h>
 
 #include <qwt_date.h>
 #include <qwt_date_scale_draw.h>
@@ -137,15 +138,46 @@ namespace
 QmitkLongiTrackExplorationView::QmitkLongiTrackExplorationView()
   : m_ActiveCase(mitk::PluginActivator::GetActiveCase())
 {
+  berry::PlatformUI::GetWorkbench()->AddWorkbenchListener(this);
+  m_ActiveCase->AttachView();
 }
 
 QmitkLongiTrackExplorationView::~QmitkLongiTrackExplorationView()
 {
+  berry::PlatformUI::GetWorkbench()->RemoveWorkbenchListener(this);
+
   if (nullptr != m_Parent)
     this->GetSite()->GetPage()->RemovePartListener(this);
 
   for (const auto& connection : m_CaseConnections)
     QObject::disconnect(connection);
+
+  // Through the activator: GetActiveCase() is null once the application quits.
+  if (auto* activeCase = mitk::PluginActivator::GetActiveCase(); nullptr != activeCase)
+  {
+    // Detaching the last view closes the case, whose signals must not reach this view any more.
+    QObject::disconnect(activeCase, nullptr, this, nullptr);
+    activeCase->DetachView();
+  }
+}
+
+bool QmitkLongiTrackExplorationView::IsDirty() const
+{
+  return m_ActiveCase->IsLeftUnsavedByTheLastView();
+}
+
+berry::ISaveablePart::CloseAnswer QmitkLongiTrackExplorationView::PromptToSaveOnClose()
+{
+  return m_ActiveCase->ConfirmClosingTheLastView(m_Parent) ? CloseAnswer::Discard : CloseAnswer::Cancel;
+}
+
+bool QmitkLongiTrackExplorationView::PreShutdown(berry::IWorkbench*, bool)
+{
+  // The LongiTrack view asks when it is open, so that the user is asked once.
+  if (m_ActiveCase->GetNumberOfViews() > 1)
+    return true;
+
+  return m_ActiveCase->ConfirmLeavingCase(m_Parent, tr("Application shutdown"), false);
 }
 
 void QmitkLongiTrackExplorationView::CreateQtPartControl(QWidget* parent)

@@ -49,7 +49,8 @@ class QToolButton;
  * the LongiTrack tracking display, which it opens on demand. Everything it
  * shows about lesions comes from the case; the view only renders it.
  */
-class QmitkLongiTrackView : public QmitkAbstractView, public berry::IPartListener, public berry::IWorkbenchListener
+class QmitkLongiTrackView : public QmitkAbstractView, public berry::IPartListener, public berry::IWorkbenchListener,
+  public berry::ISaveablePart
 {
   Q_OBJECT
 
@@ -137,8 +138,11 @@ private:
    */
   bool ConfirmLeavingCase(const QString& title, bool removeOnDiscard = true);
 
-  /** \brief Closes the active case and removes the nodes that exist for it alone. */
-  void DiscardCase();
+  /** \brief Whether closing this view, the last LongiTrack view, would close a case with unsaved changes. */
+  bool IsDirty() const override;
+
+  /** \brief Asks as before another case becomes active; a yes closes the view and with it the case. */
+  CloseAnswer PromptToSaveOnClose() override;
   void OnShowTimepoints();
   void OnMoveTimepoint(std::size_t timepoint, int delta);
   void OnAppendTimepoint(QWidget* dialogParent);

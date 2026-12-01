@@ -436,6 +436,7 @@ QmitkLongiTrackView::QmitkLongiTrackView()
   : m_ActiveCase(mitk::PluginActivator::GetActiveCase())
 {
   berry::PlatformUI::GetWorkbench()->AddWorkbenchListener(this);
+  m_ActiveCase->AttachView();
 }
 
 QmitkLongiTrackView::~QmitkLongiTrackView()
@@ -452,7 +453,12 @@ QmitkLongiTrackView::~QmitkLongiTrackView()
   // Through the activator, not m_ActiveCase: that pointer is taken at
   // construction, while GetActiveCase() is null once the case is gone.
   if (auto* activeCase = mitk::PluginActivator::GetActiveCase(); nullptr != activeCase)
+  {
+    // Detaching the last view closes the case, whose signals must not reach this view any more.
+    QObject::disconnect(activeCase, nullptr, this, nullptr);
     activeCase->SetPlateSubject(std::nullopt);
+    activeCase->DetachView();
+  }
 }
 
 void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
@@ -2028,131 +2034,33 @@ void QmitkLongiTrackView::RefreshSaveState()
 
 bool QmitkLongiTrackView::ChooseWorkingDirectory()
 {
-  // The dialog can close the case.
-  const QPointer<mitk::LongiTrack::Session> session = m_ActiveCase->GetSession();
-  if (session.isNull())
-    return false;
-
-  const auto directory = QFileDialog::getExistingDirectory(m_Parent, tr("Choose a new or empty folder for the case"));
-  if (directory.isEmpty() || session.isNull())
-    return false;
-
-  auto* aCase = session->GetCase();
-
-  QString error;
-
-  QApplication::setOverrideCursor(Qt::WaitCursor);
-  try
-  {
-    aCase->SetWorkingDirectory(fs::path(directory.toStdU16String()));
-  }
-  catch (const mitk::Exception& e)
-  {
-    error = QString::fromStdString(e.GetDescription());
-  }
-  QApplication::restoreOverrideCursor();
-
+  const bool chosen = m_ActiveCase->ChooseWorkingDirectory(m_Parent);
   this->Refresh();
-
-  if (!error.isEmpty())
-  {
-    QMessageBox::warning(m_Parent, tr("LongiTrack"), tr("The case cannot be saved there: %1").arg(error));
-    return false;
-  }
-
-  return true;
+  return chosen;
 }
 
 bool QmitkLongiTrackView::SaveCase()
 {
-  auto* aCase = m_ActiveCase->GetCase();
-  if (nullptr == aCase)
-    return false;
-
-  if (!aCase->GetWorkingDirectory().has_value())
-    return this->ChooseWorkingDirectory();
-
-  QString error;
-
-  QApplication::setOverrideCursor(Qt::WaitCursor);
-  try
-  {
-    aCase->Save();
-  }
-  catch (const mitk::Exception& e)
-  {
-    error = QString::fromStdString(e.GetDescription());
-  }
-  QApplication::restoreOverrideCursor();
-
+  const bool saved = m_ActiveCase->SaveCase(m_Parent);
   this->Refresh();
-
-  if (!error.isEmpty())
-  {
-    QMessageBox::warning(m_Parent, tr("LongiTrack"), tr("The case could not be saved: %1").arg(error));
-    return false;
-  }
-
-  return true;
+  return saved;
 }
 
 bool QmitkLongiTrackView::ConfirmLeavingCase(const QString& title, bool removeOnDiscard)
 {
-  const auto* aCase = m_ActiveCase->GetCase();
-  if (nullptr == aCase || !aCase->HasUnsavedChanges())
-    return true;
-
-  const auto name = QString::fromStdString(aCase->GetTaskListNode()->GetName());
-  const bool saved = aCase->GetWorkingDirectory().has_value();
-
-  QMessageBox question(QMessageBox::Question, title,
-    saved ? tr("The case \"%1\" has unsaved changes.").arg(name) : tr("The case \"%1\" is not saved yet.").arg(name),
-    QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, m_Parent);
-  question.setDefaultButton(QMessageBox::Cancel);
-
-  if (removeOnDiscard)
-  {
-    // The images the case loaded itself go, too; images picked for New case are the user's and stay.
-    const bool loadedImages = aCase->GetOwnNodes().size() > aCase->GetNumberOfTimepoints() + 1;
-    auto details = loadedImages
-      ? tr("Discard removes the case from the Data Manager: its segmentations, its task list and the images it loaded.")
-      : tr("Discard removes the case's segmentations and task list from the Data Manager. The images stay.");
-    details += saved ? tr(" The case can be reopened from its working directory as last saved.")
-                     : tr(" Its work is lost.");
-    question.setInformativeText(details);
-  }
-
-  switch (question.exec())
-  {
-    case QMessageBox::Save:
-      return this->SaveCase();
-    case QMessageBox::Discard:
-      if (removeOnDiscard)
-        this->DiscardCase();
-      return true;
-    default:
-      return false;
-  }
+  const bool agreed = m_ActiveCase->ConfirmLeavingCase(m_Parent, title, removeOnDiscard);
+  this->Refresh();
+  return agreed;
 }
 
-void QmitkLongiTrackView::DiscardCase()
+bool QmitkLongiTrackView::IsDirty() const
 {
-  auto* aCase = m_ActiveCase->GetCase();
-  if (nullptr == aCase)
-    return;
+  return m_ActiveCase->IsLeftUnsavedByTheLastView();
+}
 
-  mitk::DataStorage::Pointer storage = aCase->GetDataStorage();
-  std::vector<mitk::DataNode::Pointer> nodes;
-
-  for (auto* node : aCase->GetOwnNodes())
-    nodes.push_back(node);
-
-  // Closed first: removing a node of the open case would close it with a
-  // message for the user that the case was closed.
-  m_ActiveCase->Close();
-
-  for (const auto& node : nodes)
-    storage->Remove(node);
+berry::ISaveablePart::CloseAnswer QmitkLongiTrackView::PromptToSaveOnClose()
+{
+  return m_ActiveCase->ConfirmClosingTheLastView(m_Parent) ? CloseAnswer::Discard : CloseAnswer::Cancel;
 }
 
 bool QmitkLongiTrackView::PreShutdown(berry::IWorkbench*, bool)

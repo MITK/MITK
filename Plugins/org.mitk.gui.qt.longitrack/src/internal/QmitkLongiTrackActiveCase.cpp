@@ -18,20 +18,46 @@ found in the LICENSE file.
 #include <QmitkLongiTrackCellNotices.h>
 #include <QmitkMxNMultiWidget.h>
 
+#include <berryPlatformUI.h>
+
 #include <mitkLog.h>
 #include <mitkLongiTrackClient.h>
 #include <mitkLongiTrackPairOverview.h>
 
+#include <QApplication>
+#include <QFileDialog>
+#include <QMessageBox>
 #include <QScopeGuard>
 #include <QThread>
+#include <QTimer>
 
 #include <algorithm>
+#include <functional>
+#include <utility>
 
 namespace
 {
   QString TimepointName(std::size_t timepoint)
   {
     return QString("TP%1").arg(timepoint + 1);
+  }
+
+  /**
+   * Calls a function once the event loop at a level runs again: once the close
+   * that asked from there has ended, with the questions of its further parts,
+   * which run event loops of their own, and the Workbench is not closing. Not
+   * if the context is destroyed first.
+   */
+  void WhenLoopRunsAgain(QObject* context, int level, std::function<void()> function, int delay = 0)
+  {
+    QTimer::singleShot(delay, context, [context, level, function = std::move(function)]() mutable {
+      const bool closing = berry::PlatformUI::IsWorkbenchRunning() && berry::PlatformUI::GetWorkbench()->IsClosing();
+
+      if (closing || QThread::currentThread()->loopLevel() > level)
+        WhenLoopRunsAgain(context, level, std::move(function), 100);
+      else
+        function();
+    });
   }
 }
 
@@ -102,6 +128,11 @@ void QmitkLongiTrackActiveCase::Open(std::unique_ptr<mitk::LongiTrack::Case> aCa
 
 void QmitkLongiTrackActiveCase::Close()
 {
+  // A wait for the end of a call, and a Discard agreed to, belong to the case that goes.
+  QObject::disconnect(m_CloseWhenIdle);
+  m_CloseWhenIdle = {};
+  m_DiscardWithLastView = false;
+
   if (nullptr == m_Session)
     return;
 
@@ -662,4 +693,252 @@ QString QmitkLongiTrackActiveCase::GetNoticeText(const mitk::LongiTrack::CellNot
 
       return tr("%1 has no point on %2\n%3's position lies outside this scan").arg(name, here, TimepointName(*notice.Timepoint));
   }
+}
+
+void QmitkLongiTrackActiveCase::AttachView()
+{
+  ++m_Views;
+}
+
+void QmitkLongiTrackActiveCase::DetachView()
+{
+  if (0 == m_Views)
+    return;
+
+  --m_Views;
+
+  if (0 != m_Views)
+    return;
+
+  // Taken now: the answer is forgotten once the loop that asked runs again, which may come before the queued call.
+  const bool discardAgreed = std::exchange(m_DiscardWithLastView, false);
+
+  // At shutdown the case goes with the application, after the views asked. Queued: a view's destructor calls this,
+  // and the question must not run inside it.
+  if (!berry::PlatformUI::GetWorkbench()->IsClosing())
+    QMetaObject::invokeMethod(this, [this, discardAgreed]() { this->CloseWithoutViews(discardAgreed); }, Qt::QueuedConnection);
+}
+
+void QmitkLongiTrackActiveCase::CloseWithoutViews(bool discardAgreed)
+{
+  // A view may have opened meanwhile.
+  if (0 != m_Views || nullptr == m_Session)
+    return;
+
+  if (m_Session->IsBusy())
+  {
+    if (!m_CloseWhenIdle)
+    {
+      m_CloseWhenIdle = connect(m_Session.get(), &mitk::LongiTrack::Session::BusyChanged, this, [this, discardAgreed](bool busy)
+        {
+          if (busy)
+            return;
+
+          QObject::disconnect(m_CloseWhenIdle);
+
+          // Queued: the session emits this from within the end of its call.
+          QMetaObject::invokeMethod(this, [this, discardAgreed]() { this->CloseWithoutViews(discardAgreed); }, Qt::QueuedConnection);
+        });
+    }
+    return;
+  }
+
+  if (discardAgreed)
+  {
+    this->DiscardCase();
+    return;
+  }
+
+  const auto name = QString::fromStdString(this->GetCase()->GetTaskListNode()->GetName());
+
+  // No view is left to show the case, so the question comes back until the changes are saved or discarded. The
+  // dialog runs an event loop: the case can close, or a view open, meanwhile.
+  while (nullptr != this->GetCase() && 0 == m_Views && this->GetCase()->HasUnsavedChanges())
+  {
+    QMessageBox question(QMessageBox::Question, tr("Close LongiTrack"),
+      tr("The LongiTrack views were closed, which closes the case \"%1\". It has unsaved changes.").arg(name),
+      QMessageBox::Save | QMessageBox::Discard);
+    question.setDefaultButton(QMessageBox::Save);
+
+    if (QMessageBox::Discard == question.exec())
+    {
+      this->DiscardCase();
+      return;
+    }
+
+    this->SaveCase(nullptr);
+  }
+
+  if (0 == m_Views)
+    this->Close();
+}
+
+std::size_t QmitkLongiTrackActiveCase::GetNumberOfViews() const
+{
+  return m_Views;
+}
+
+bool QmitkLongiTrackActiveCase::IsLeftUnsavedByTheLastView() const
+{
+  const auto* aCase = this->GetCase();
+  const auto* session = this->GetSession();
+  return m_Views <= 1 && nullptr != aCase && (aCase->HasUnsavedChanges() || (nullptr != session && session->IsBusy()));
+}
+
+bool QmitkLongiTrackActiveCase::ConfirmClosingTheLastView(QWidget* parent)
+{
+  const auto* session = this->GetSession();
+  if (nullptr != session && session->IsBusy())
+  {
+    QMessageBox::information(parent, tr("LongiTrack"),
+      tr("LongiTrack is working. Cancel the backend call or wait for its end before closing the last LongiTrack view."));
+    return false;
+  }
+
+  const auto level = QThread::currentThread()->loopLevel();
+  const auto answer = this->AskLeavingCase(parent, tr("Close LongiTrack"), true);
+
+  if (LeavingAnswer::Discard == answer)
+  {
+    m_DiscardWithLastView = true;
+
+    // A close that goes ahead takes the last view, and with it the answer, first.
+    WhenLoopRunsAgain(this, level, [this]() { m_DiscardWithLastView = false; });
+  }
+
+  return LeavingAnswer::Cancel != answer;
+}
+
+bool QmitkLongiTrackActiveCase::ChooseWorkingDirectory(QWidget* parent)
+{
+  // The dialog can close the case.
+  const QPointer<mitk::LongiTrack::Session> session = this->GetSession();
+  if (session.isNull())
+    return false;
+
+  const auto directory = QFileDialog::getExistingDirectory(parent, tr("Choose a new or empty folder for the case"));
+  if (directory.isEmpty() || session.isNull())
+    return false;
+
+  auto* aCase = session->GetCase();
+
+  QString error;
+
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  try
+  {
+    aCase->SetWorkingDirectory(fs::path(directory.toStdU16String()));
+  }
+  catch (const mitk::Exception& e)
+  {
+    error = QString::fromStdString(e.GetDescription());
+  }
+  QApplication::restoreOverrideCursor();
+
+  if (!error.isEmpty())
+  {
+    QMessageBox::warning(parent, tr("LongiTrack"), tr("The case cannot be saved there: %1").arg(error));
+    return false;
+  }
+
+  return true;
+}
+
+bool QmitkLongiTrackActiveCase::SaveCase(QWidget* parent)
+{
+  auto* aCase = this->GetCase();
+  if (nullptr == aCase)
+    return false;
+
+  if (!aCase->GetWorkingDirectory().has_value())
+    return this->ChooseWorkingDirectory(parent);
+
+  QString error;
+
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  try
+  {
+    aCase->Save();
+  }
+  catch (const mitk::Exception& e)
+  {
+    error = QString::fromStdString(e.GetDescription());
+  }
+  QApplication::restoreOverrideCursor();
+
+  if (!error.isEmpty())
+  {
+    QMessageBox::warning(parent, tr("LongiTrack"), tr("The case could not be saved: %1").arg(error));
+    return false;
+  }
+
+  return true;
+}
+
+bool QmitkLongiTrackActiveCase::ConfirmLeavingCase(QWidget* parent, const QString& title, bool removeOnDiscard)
+{
+  const auto answer = this->AskLeavingCase(parent, title, removeOnDiscard);
+
+  if (LeavingAnswer::Discard == answer && removeOnDiscard)
+    this->DiscardCase();
+
+  return LeavingAnswer::Cancel != answer;
+}
+
+QmitkLongiTrackActiveCase::LeavingAnswer QmitkLongiTrackActiveCase::AskLeavingCase(QWidget* parent, const QString& title,
+  bool describeRemoval)
+{
+  const auto* aCase = this->GetCase();
+  if (nullptr == aCase || !aCase->HasUnsavedChanges())
+    return LeavingAnswer::Saved;
+
+  const auto name = QString::fromStdString(aCase->GetTaskListNode()->GetName());
+  const bool saved = aCase->GetWorkingDirectory().has_value();
+
+  QMessageBox question(QMessageBox::Question, title,
+    saved ? tr("The case \"%1\" has unsaved changes.").arg(name) : tr("The case \"%1\" is not saved yet.").arg(name),
+    QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, parent);
+  question.setDefaultButton(QMessageBox::Cancel);
+
+  if (describeRemoval)
+  {
+    // The images the case loaded itself go, too; images picked for New case are the user's and stay.
+    const bool loadedImages = aCase->GetOwnNodes().size() > aCase->GetNumberOfTimepoints() + 1;
+    auto details = loadedImages
+      ? tr("Discard removes the case from the Data Manager: its segmentations, its task list and the images it loaded.")
+      : tr("Discard removes the case's segmentations and task list from the Data Manager. The images stay.");
+    details += saved ? tr(" The case can be reopened from its working directory as last saved.")
+                     : tr(" Its work is lost.");
+    question.setInformativeText(details);
+  }
+
+  switch (question.exec())
+  {
+    case QMessageBox::Save:
+      return this->SaveCase(parent) ? LeavingAnswer::Saved : LeavingAnswer::Cancel;
+    case QMessageBox::Discard:
+      return LeavingAnswer::Discard;
+    default:
+      return LeavingAnswer::Cancel;
+  }
+}
+
+void QmitkLongiTrackActiveCase::DiscardCase()
+{
+  auto* aCase = this->GetCase();
+  if (nullptr == aCase)
+    return;
+
+  mitk::DataStorage::Pointer storage = aCase->GetDataStorage();
+  std::vector<mitk::DataNode::Pointer> nodes;
+
+  for (auto* node : aCase->GetOwnNodes())
+    nodes.push_back(node);
+
+  // Closed first: removing a node of the open case would close it with a
+  // message for the user that the case was closed.
+  this->Close();
+
+  for (const auto& node : nodes)
+    storage->Remove(node);
 }

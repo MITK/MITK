@@ -58,6 +58,10 @@ QmitkCategoryToolBar::QmitkCategoryToolBar(const QString& category, QWidget* par
   if (nullptr != m_ExtensionButton)
     m_ExtensionButton->installEventFilter(this);
 
+  // The category is only painted, which leaves the tool bar without a name
+  // for assistive technology and GUI tests.
+  this->setAccessibleName(category);
+
   connect(QmitkIconTheme::GetInstance(), &QmitkIconTheme::Changed, this, qOverload<>(&QWidget::update));
 }
 

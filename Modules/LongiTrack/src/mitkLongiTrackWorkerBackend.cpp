@@ -134,10 +134,21 @@ struct mitk::LongiTrack::WorkerBackend::Impl
     CancelRequested = false;
     AbortRequested = false;
 
-    if (nullptr == Worker)
+    if (!this->HasWorker())
+    {
+      if (nullptr != Worker)
+        MITK_WARN << Worker->GetExitDescription();
+
       this->StartAndConnect(progress);
+    }
 
     return this->CallWorker(function, params, buffers, progress);
+  }
+
+  /** False also for a worker whose process has ended between calls. */
+  bool HasWorker() const
+  {
+    return nullptr != Worker && Worker->IsRunning();
   }
 
   void StartAndConnect(const ProgressCallback& progress)
@@ -167,7 +178,8 @@ struct mitk::LongiTrack::WorkerBackend::Impl
         if (AbortRequested)
           mitkThrowException(CancelledException) << "Cancelled.";
 
-        if (report.is_object() && report.contains("message") && progress)
+        // A progress line is cosmetic: one of another type must not end the call.
+        if (progress && report.is_object() && report.contains("message") && report.at("message").is_string())
           progress(report.at("message").get<std::string>());
 
         return !CancelRequested;
@@ -178,12 +190,6 @@ struct mitk::LongiTrack::WorkerBackend::Impl
     try
     {
       result = Worker->Call("longitrack_worker." + function, params, buffers, hook);
-    }
-    catch (const CancelledException&)
-    {
-      // Only the hook throws it, which has ended the worker.
-      Worker.reset();
-      throw;
     }
     catch (const PythonWorkerError& e)
     {
@@ -208,6 +214,17 @@ struct mitk::LongiTrack::WorkerBackend::Impl
     {
       Worker.reset();
       mitkThrowException(WorkerExitedException) << e.GetDescription();
+    }
+    catch (const PythonWorkerException&)
+    {
+      // Refused before anything was sent, e.g. an overlapping call; the worker still serves.
+      throw;
+    }
+    catch (...)
+    {
+      // Anything else comes from the hook, the abort included, and PythonWorker has ended the worker then.
+      Worker.reset();
+      throw;
     }
 
     if (const auto model = result.find("model"); model != result.end())
@@ -356,7 +373,7 @@ mitk::LongiTrack::TrackResult mitk::LongiTrack::WorkerBackend::Track(const fs::p
 
 void mitk::LongiTrack::WorkerBackend::ReleaseScan(const fs::path& scan)
 {
-  if (nullptr == m_Impl->Worker)
+  if (!m_Impl->HasWorker())
     return;
 
   m_Impl->Call("release", { { "scan", ToUtf8(scan) } }, {}, {});

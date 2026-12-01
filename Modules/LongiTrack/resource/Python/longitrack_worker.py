@@ -74,7 +74,8 @@ _uploaded = {}
 _loaded = set()
 
 # Server paths the backend may hold for this worker that no scan in _loaded
-# stands for: those an earlier client loaded, and those of a cancelled load.
+# stands for: those an earlier client loaded, and those of a load that was
+# cancelled or failed.
 _stale = []
 
 
@@ -423,9 +424,10 @@ def _prepare(scans):
     try:
         _request(lambda progress: _client.load_scans(paths, progress=progress))
         _request(lambda progress: _client.preload_registration_scans(paths, progress=progress))
-    except Cancelled:
-        # The backend finishes the load, so the next preparation releases the
-        # scans; meanwhile they count as not loaded, so a call loads them anew.
+    except Exception:
+        # The backend may hold the scans: it finishes a cancelled load, and a
+        # failure can come after the load. So the next preparation releases
+        # them; meanwhile they count as not loaded, so a call loads them anew.
         _loaded.difference_update(scans)
         _stale.extend(paths)
         raise

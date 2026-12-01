@@ -39,7 +39,7 @@ namespace mitk::LongiTrack
   /** \brief The LongiTrack backend through its Python client, which runs in a mitk::PythonWorker.
    *
    * A call except ReleaseScan() starts a worker and connects it when there
-   * is none. Connect() does so up front, replacing a running worker, so that
+   * is none, or when its process has ended. Connect() does so up front, replacing a running worker, so that
    * an unreachable or incompatible backend shows before the first call. The
    * backend's model is initialized before the first call that needs it,
    * again after SetModelLocation() changed the location, and once more within

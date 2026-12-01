@@ -17,6 +17,7 @@ found in the LICENSE file.
 #include <mitkIOUtil.h>
 #include <mitkLabel.h>
 #include <mitkPythonHelper.h>
+#include <mitkPythonWorker.h>
 
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
@@ -98,6 +99,7 @@ class mitkLongiTrackWorkerBackendTestSuite : public mitk::TestFixture
   MITK_TEST(ACancelledInitializeCountsAsDone);
   MITK_TEST(ACancelledReinitializeLoadsTheScansAgain);
   MITK_TEST(ACancelledLoadIsReleasedByTheNextPreparation);
+  MITK_TEST(AFailedPreloadIsReleasedByTheNextPreparation);
   MITK_TEST(ACancelledReleaseLoadsTheScanAgain);
   MITK_TEST(ACancelledPairSwitchReleaseLoadsTheScanAgain);
   MITK_TEST(TrackReportsTheModelThatRan);
@@ -108,6 +110,10 @@ class mitkLongiTrackWorkerBackendTestSuite : public mitk::TestFixture
   MITK_TEST(ErrorsMapToTheirExceptions);
   MITK_TEST(ACrashedWorkerIsReplacedByTheNextCall);
   MITK_TEST(ReleaseAfterAnEndedWorkerStartsNone);
+  MITK_TEST(AWorkerThatEndedBetweenCallsIsReplaced);
+  MITK_TEST(ReleaseAfterAWorkerEndedBetweenCallsStartsNone);
+  MITK_TEST(AThrowingProgressCallbackLeavesNoEndedWorker);
+  MITK_TEST(AProgressMessageThatIsNoTextIsSkipped);
   MITK_TEST(AbortEndsTheWorker);
   MITK_TEST(CheckClientComparesWithThePins);
   MITK_TEST(CheckClientTreatsAnUnreadableReportAsUnusable);
@@ -435,6 +441,17 @@ public:
     this->CheckEngineHoldsOnly(leaving);
   }
 
+  /** A preload can fail after its load succeeded: the backend holds the scans then. */
+  void AFailedPreloadIsReleasedByTheNextPreparation()
+  {
+    this->SetOption("reject", { { "preload_registration_scans", "The registration cache is full." } });
+    CPPUNIT_ASSERT_THROW(m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {}), mitk::LongiTrack::BackendRequestException);
+
+    const auto leaving = this->EnginePathOf("a.nrrd");
+    m_Backend->PrepareScans({ m_ScanB, m_ScanC }, {});
+    this->CheckEngineHoldsOnly(leaving);
+  }
+
   void ACancelledReleaseLoadsTheScanAgain()
   {
     m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {});
@@ -623,6 +640,68 @@ public:
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("no worker is started to release nothing", std::size_t(1), this->GetCalls("connect_tcp").size());
     CPPUNIT_ASSERT_EQUAL(releases, this->GetCalls("release_scan").size());
+  }
+
+  /** Polls instead of sleeping: the fake ends its process a moment after the call. */
+  void WaitForTheWorkerToEnd() const
+  {
+    const auto python = mitk::PythonHelper::GetExecutablePath();
+    for (int attempt = 0; attempt < 200; ++attempt)
+    {
+      if (!mitk::PythonWorker::IsAnyRunning(python))
+        return;
+
+      std::this_thread::sleep_for(50ms);
+    }
+
+    CPPUNIT_FAIL("The worker did not end.");
+  }
+
+  void AWorkerThatEndedBetweenCallsIsReplaced()
+  {
+    this->SetOption("exit_after", "preload_registration_scans");
+    m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {});
+    this->WaitForTheWorkerToEnd();
+
+    CPPUNIT_ASSERT_NO_THROW(this->TrackAB());
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), this->GetCalls("connect_tcp").size());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("a new worker initializes", std::size_t(2), this->GetCalls("initialize").size());
+  }
+
+  void ReleaseAfterAWorkerEndedBetweenCallsStartsNone()
+  {
+    this->SetOption("exit_after", "preload_registration_scans");
+    m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {});
+    this->WaitForTheWorkerToEnd();
+
+    const auto releases = this->GetCalls("release_scan").size();
+    CPPUNIT_ASSERT_NO_THROW(m_Backend->ReleaseScan(m_ScanA));
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("no worker is started to release nothing", std::size_t(1), this->GetCalls("connect_tcp").size());
+    CPPUNIT_ASSERT_EQUAL(releases, this->GetCalls("release_scan").size());
+  }
+
+  void AThrowingProgressCallbackLeavesNoEndedWorker()
+  {
+    m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {});
+
+    CPPUNIT_ASSERT_THROW(m_Backend->Propagate(m_ScanA, m_ScanB, { { 4.0, 5.0, 6.0 } }, m_Shape, std::nullopt,
+      [](const std::string&) { throw std::runtime_error("The callback failed."); }), std::runtime_error);
+
+    CPPUNIT_ASSERT_NO_THROW(this->PropagateAB());
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), this->GetCalls("connect_tcp").size());
+  }
+
+  /** A progress line is cosmetic: one of the wrong type must not end a call. */
+  void AProgressMessageThatIsNoTextIsSkipped()
+  {
+    m_Backend->PrepareScans({ m_ScanA, m_ScanB }, {});
+    this->SetOption("progress_message", 42);
+
+    std::vector<std::string> messages;
+    CPPUNIT_ASSERT_NO_THROW(m_Backend->Propagate(m_ScanA, m_ScanB, { { 4.0, 5.0, 6.0 } }, m_Shape, std::nullopt,
+      [&](const std::string& message) { messages.push_back(message); }));
+    CPPUNIT_ASSERT(messages.empty());
   }
 
   void AbortEndsTheWorker()

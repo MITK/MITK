@@ -187,6 +187,11 @@ class BackendClient:
             _save(state)
             os._exit(3)
 
+        if options.get('exit_after') == name:
+            options['exit_after'] = None
+            # The request and its call complete; the process ends shortly after, between calls.
+            threading.Timer(1.0, os._exit, (3,)).start()
+
         if options.get('expire_next'):
             options['expire_next'] = False
             state['sessions'] = []
@@ -216,7 +221,7 @@ class BackendClient:
 
         try:
             if progress is not None:
-                progress(message)
+                progress(_options().get('progress_message', message))
 
             if delay > 0 and self._cancel.wait(delay):
                 raise OSError('The connection was closed.')

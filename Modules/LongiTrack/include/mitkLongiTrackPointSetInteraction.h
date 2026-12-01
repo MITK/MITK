@@ -60,6 +60,10 @@ namespace mitk::LongiTrack
    * point yet, sets the lesion's point to the click, so plain clicks keep
    * navigating.
    *
+   * While another component holds the exclusive interaction slot, for
+   * example an armed Segmentation tool, the editable sets take no hover,
+   * press or Shift+click, so the tool gets them.
+   *
    * The point set nodes are helper objects with a global "visible" false, so
    * other editors do not show them. They are in the data storage from
    * construction on; DisplayColumn::ExtraNodes takes them per column.

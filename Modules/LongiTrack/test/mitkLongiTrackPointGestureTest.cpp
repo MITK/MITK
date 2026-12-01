@@ -14,6 +14,7 @@ found in the LICENSE file.
 
 #include <mitkBaseRenderer.h>
 #include <mitkDataInteractor.h>
+#include <mitkExclusiveInteraction.h>
 #include <mitkImageGenerator.h>
 #include <mitkMouseMoveEvent.h>
 #include <mitkMousePressEvent.h>
@@ -98,6 +99,9 @@ class mitkLongiTrackPointGestureTestSuite : public mitk::TestFixture
   MITK_TEST(ADragReleasedWithShiftHeldEnds);
   MITK_TEST(APromptModeDragReleasedWithShiftHeldEnds);
   MITK_TEST(ShiftMovingOffAPointUnselectsIt);
+  MITK_TEST(AnArmedToolTakesTheInputOverPoints);
+  MITK_TEST(AToolArmedOverAHoveredPointTakesThePress);
+  MITK_TEST(APressAfterAKeyDisarmedToolLeavesTheLeftPoint);
   CPPUNIT_TEST_SUITE_END();
 
   QCoreApplication* m_App = nullptr;
@@ -120,10 +124,11 @@ class mitkLongiTrackPointGestureTestSuite : public mitk::TestFixture
     mitk::Point3D Empty;
   };
 
-  void Send(Column column, InteractionEvent* event)
+  /** True if the interactor took the event; an untaken one goes on to an armed tool. */
+  bool Send(Column column, InteractionEvent* event)
   {
     auto* editable = m_Points->GetNodes(column)[1];
-    editable->GetDataInteractor()->HandleEvent(event, editable);
+    return editable->GetDataInteractor()->HandleEvent(event, editable);
   }
 
   void Hover(Column column, const mitk::Point2D& position, InteractionEvent::ModifierKeys modifiers = InteractionEvent::NoKey)
@@ -331,6 +336,81 @@ public:
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("a refused move ends the drag, so it is reported once", 1, failures);
     CPPUNIT_ASSERT(lesions.FocusedPoint == m_Case->GetEntry(lesions.Focused, 1)->Point.value());
+  }
+
+  /** Editable data yields to an armed tool (see mitk::ExclusiveInteraction): a stroke over a point paints. */
+  void AnArmedToolTakesTheInputOverPoints()
+  {
+    const auto lesions = this->ProposeTwoLesions(false);
+    auto tool = mitk::ExclusiveInteraction::Acquire([]() { return true; });
+
+    const auto from = this->DisplayAt(lesions.OtherPoint);
+    this->Hover(Column::Followup, from);
+    CPPUNIT_ASSERT_MESSAGE("the press goes on to the tool", !this->Send(Column::Followup, mitk::MousePressEvent::New(m_Renderer, from,
+      InteractionEvent::LeftMouseButton, InteractionEvent::NoKey, InteractionEvent::LeftMouseButton)));
+    this->Send(Column::Followup, mitk::MouseMoveEvent::New(m_Renderer, Offset(from, 20.0, 0.0), InteractionEvent::LeftMouseButton, InteractionEvent::NoKey));
+    this->Send(Column::Followup, mitk::MouseReleaseEvent::New(m_Renderer, Offset(from, 20.0, 0.0), InteractionEvent::NoButton,
+      InteractionEvent::NoKey, InteractionEvent::LeftMouseButton));
+    Pump();
+    CPPUNIT_ASSERT_MESSAGE("the point stays", lesions.OtherPoint == m_Case->GetEntry(lesions.Other, 1)->Point.value());
+
+    const auto empty = this->DisplayAt(lesions.Empty);
+    this->Hover(Column::Followup, empty, InteractionEvent::ShiftKey);
+    CPPUNIT_ASSERT_MESSAGE("the Shift press goes on to the tool", !this->Send(Column::Followup, mitk::MousePressEvent::New(m_Renderer, empty,
+      InteractionEvent::LeftMouseButton, InteractionEvent::ShiftKey, InteractionEvent::LeftMouseButton)));
+    this->Send(Column::Followup, mitk::MouseReleaseEvent::New(m_Renderer, empty, InteractionEvent::NoButton, InteractionEvent::ShiftKey,
+      InteractionEvent::LeftMouseButton));
+    Pump();
+    CPPUNIT_ASSERT_MESSAGE("the focused lesion gets no point", !m_Case->GetEntry(lesions.Focused, 1)->Point.has_value());
+
+    tool.Reset();
+    const auto end = Offset(from, 20.0, 0.0);
+    this->SteppedDrag(Column::Followup, from, { Offset(from, 10.0, 0.0), end });
+    CPPUNIT_ASSERT_MESSAGE("the points take input again once the tool is switched off",
+      m_Case->GetEntry(lesions.Other, 1)->Point.value().EuclideanDistanceTo(this->WorldAt(end)) < 1e-3);
+  }
+
+  /** A tool armed by key while the pointer rests on a point: the point is selected already. */
+  void AToolArmedOverAHoveredPointTakesThePress()
+  {
+    const auto lesions = this->ProposeTwoLesions();
+    m_Points->SetFocusedLesion(std::nullopt);
+
+    const auto from = this->DisplayAt(lesions.OtherPoint);
+    this->Hover(Column::Followup, from);
+    auto tool = mitk::ExclusiveInteraction::Acquire([]() { return true; });
+
+    CPPUNIT_ASSERT_MESSAGE("the press goes on to the tool", !this->Send(Column::Followup, mitk::MousePressEvent::New(m_Renderer, from,
+      InteractionEvent::LeftMouseButton, InteractionEvent::NoKey, InteractionEvent::LeftMouseButton)));
+    this->Send(Column::Followup, mitk::MouseMoveEvent::New(m_Renderer, Offset(from, 20.0, 0.0), InteractionEvent::LeftMouseButton, InteractionEvent::NoKey));
+    this->Send(Column::Followup, mitk::MouseReleaseEvent::New(m_Renderer, Offset(from, 20.0, 0.0), InteractionEvent::NoButton,
+      InteractionEvent::NoKey, InteractionEvent::LeftMouseButton));
+    Pump();
+    CPPUNIT_ASSERT_MESSAGE("the point stays", lesions.OtherPoint == m_Case->GetEntry(lesions.Other, 1)->Point.value());
+  }
+
+  /** A tool armed by key over a hovered point and switched off by key, as a mask decision does, after the pointer
+   *  left the point: no pointer event tells the point it was left. */
+  void APressAfterAKeyDisarmedToolLeavesTheLeftPoint()
+  {
+    const auto lesions = this->ProposeTwoLesions();
+    m_Points->SetFocusedLesion(std::nullopt);
+
+    this->Hover(Column::Followup, this->DisplayAt(lesions.OtherPoint));
+    auto tool = mitk::ExclusiveInteraction::Acquire([]() { return true; });
+
+    const auto empty = this->DisplayAt(lesions.Empty);
+    this->Hover(Column::Followup, empty);
+    tool.Reset();
+
+    CPPUNIT_ASSERT_MESSAGE("the press goes on to the display", !this->Send(Column::Followup, mitk::MousePressEvent::New(m_Renderer,
+      empty, InteractionEvent::LeftMouseButton, InteractionEvent::NoKey, InteractionEvent::LeftMouseButton)));
+    this->Send(Column::Followup, mitk::MouseMoveEvent::New(m_Renderer, Offset(empty, 20.0, 0.0), InteractionEvent::LeftMouseButton, InteractionEvent::NoKey));
+    this->Send(Column::Followup, mitk::MouseReleaseEvent::New(m_Renderer, Offset(empty, 20.0, 0.0), InteractionEvent::NoButton,
+      InteractionEvent::NoKey, InteractionEvent::LeftMouseButton));
+    Pump();
+    CPPUNIT_ASSERT_MESSAGE("the point the pointer left stays", lesions.OtherPoint == m_Case->GetEntry(lesions.Other, 1)->Point.value());
+    CPPUNIT_ASSERT(!this->IsMarked(Column::Followup, lesions.OtherPoint));
   }
 
   void ShiftClickAwayFromAHoveredPointSetsThePoint()

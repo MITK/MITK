@@ -16,7 +16,10 @@ found in the LICENSE file.
 
 #include "mitkLongiTrackErrorMessage.h"
 
+#include <mitkMouseMoveEvent.h>
+#include <mitkMousePressEvent.h>
 #include <mitkRenderingManager.h>
+#include <mitkStateMachineState.h>
 #include <mitkStringProperty.h>
 
 #include <itkCommand.h>
@@ -121,6 +124,51 @@ namespace
         Callback(event);
     }
   };
+
+  /** Editable data yields to an armed tool (see mitk::ExclusiveInteraction): while another component holds the slot,
+   *  it takes no press and no hover, so a stroke over a point reaches the tool. Held-button moves and releases still
+   *  pass, so that a drag that runs when a tool gets armed ends. */
+  class EditablePointInteractor : public mitk::PointSetDataInteractor
+  {
+  public:
+    mitkClassMacro(EditablePointInteractor, mitk::PointSetDataInteractor);
+    itkFactorylessNewMacro(Self);
+
+    std::function<bool()> YieldsToATool;
+
+  protected:
+    bool FilterEvents(mitk::InteractionEvent* event, mitk::DataNode* node) override
+    {
+      if (YieldsToATool && YieldsToATool())
+      {
+        const auto* move = dynamic_cast<const mitk::MouseMoveEvent*>(event);
+        const bool hover = nullptr != move && mitk::InteractionEvent::NoButton == move->GetButtonStates();
+
+        if (hover || nullptr != dynamic_cast<const mitk::MousePressEvent*>(event))
+        {
+          this->LeaveHoveredPoint(node);
+          return false;
+        }
+      }
+
+      return Superclass::FilterEvents(event, node);
+    }
+
+  private:
+    /** The pointer may leave a hovered point while the tool holds the slot, and a tool switched off by key sends no
+     *  pointer event: the next press would move the point left behind. */
+    void LeaveHoveredPoint(mitk::DataNode* node)
+    {
+      // The state machine container upper-cases the state names of the XML.
+      const auto* state = this->GetCurrentState();
+      if (nullptr == state || "SELECTED" != state->GetName())
+        return;
+
+      ::UnselectAll(static_cast<mitk::PointSet*>(node->GetData()));
+      this->ResetToStartState();
+      mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+    }
+  };
 }
 
 mitk::LongiTrack::PointSetInteraction::PointSetInteraction(Case* aCase, QObject* parent)
@@ -180,7 +228,10 @@ void mitk::LongiTrack::PointSetInteraction::CreateColumn(Column column)
   sets.Focus = makeNode("LongiTrack " + columnName + " point (focus)", 1.0f, 0.0f, 0.0f);
 
   auto* module = us::GetModuleContext()->GetModule();
-  sets.Interactor = PointSetDataInteractor::New();
+  auto interactor = EditablePointInteractor::New();
+  // Prompt mode holds the slot itself.
+  interactor->YieldsToATool = [this]() { return ExclusiveInteraction::IsClaimed() && !m_Claim.IsActive(); };
+  sets.Interactor = interactor.GetPointer();
   sets.Interactor->LoadStateMachine("LongiTrackPointSet.xml", module);
 
   // The interactor reads its config when it gets the node.

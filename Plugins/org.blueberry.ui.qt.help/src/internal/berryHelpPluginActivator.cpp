@@ -347,9 +347,18 @@ void HelpContextHandler::handleEvent(const ctkEvent &event)
               QString loc = "qthelp://" + pluginID + "/bundle/%1.html";
 
               QHelpEngineWrapper& helpEngine = HelpPluginActivator::getInstance()->getQHelpEngine();
+
+              // QHelpEngineCore::findFile() answers with the URL it was asked
+              // for if there is no such file, so a valid answer alone does
+              // not tell that a page exists.
+              const auto findPage = [&helpEngine](const QUrl& page) {
+                const QUrl found = helpEngine.findFile(page);
+                return found.isValid() && !helpEngine.fileData(found).isEmpty() ? found : QUrl();
+              };
+
               // Get view help page if available
               QUrl contextUrl(loc.arg(viewID.replace(".", "_")));
-              QUrl url = helpEngine.findFile(contextUrl);
+              QUrl url = findPage(contextUrl);
               if (url.isValid()) return url;
               else
               {
@@ -357,12 +366,12 @@ void HelpContextHandler::handleEvent(const ctkEvent &event)
               }
               // If no view help exists get plugin help if available
               QUrl pluginContextUrl(loc.arg(pluginID.replace(".", "_")));
-              url = helpEngine.findFile(pluginContextUrl);
+              url = findPage(pluginContextUrl);
               if (url.isValid()) return url;
               // Try to get the index.html file of the plug-in contributing the
               // currently active part.
               QUrl pluginIndexUrl(loc.arg("index"));
-              url = helpEngine.findFile(pluginIndexUrl);
+              url = findPage(pluginIndexUrl);
               if (url != pluginIndexUrl)
               {
                 // Use the default page instead of another index.html

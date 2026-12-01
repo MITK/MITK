@@ -561,8 +561,11 @@ every request to the backend takes about 2 s longer.
 - A <tt>case.json</tt> opened through <i>File > Open</i> is not taken up by
   LongiTrack; use <i>Open case</i> in the LongiTrack view.
 - DICOM SEG keeps only lesions with voxels: Absent, Not assessable and
-  lesions not segmented yet are left out of the file, with a warning. The
-  other lesions keep their numbers as label values only if these run from 1
+  lesions not segmented yet are left out of the file, with a warning. Do not
+  save a timepoint's segmentation as DICOM SEG while none of its lesions has
+  voxels, for example before its first <i>Segment</i> or when all of them
+  are Absent or Not assessable: the export then fails or writes a file
+  without lesions. The other lesions keep their numbers as label values only if these run from 1
   without a gap; otherwise the file numbers them 1, 2, ... in their order.
   Their names, Tracking IDs and Tracking UIDs stay, which tie a lesion's
   segments across the timepoints. NRRD keeps everything. A mask's review

@@ -15,71 +15,42 @@ found in the LICENSE file.
 #include "qtsingleapplication.h"
 
 #include <QDataStream>
+#include <QIODevice>
 
-#include <QTemporaryDir>
-
-bool createTemporaryDir(QString &path)
+bool handleNewAppInstance(QtSingleApplication *singleApp, int argc, char **argv, const QString &newInstanceArg)
 {
-  QString baseName = QCoreApplication::applicationName();
-  if (baseName.isEmpty())
+  if (!singleApp->isRunning())
   {
-    baseName = QLatin1String("mitk_temp");
+    return false;
   }
 
-  QString templateName = QDir::tempPath() + QLatin1Char('/') + baseName + QLatin1String("-XXXXXX");
-  QTemporaryDir tmpDir(templateName);
-  tmpDir.setAutoRemove(false);
-
-  if (tmpDir.isValid())
+  QStringList args;
+  bool newInstance = false;
+  for (int i = 1; i < argc; ++i)
   {
-    path = tmpDir.path();
+    args << argv[i];
+    if (args.back().endsWith(newInstanceArg))
+    {
+      newInstance = true;
+    }
+  }
+
+  if (newInstance)
+  {
     return true;
   }
-  return false;
-}
 
-QString handleNewAppInstance(QtSingleApplication *singleApp, int argc, char **argv, const QString &newInstanceArg)
-{
-  if (singleApp->isRunning())
+  QByteArray ba;
+  QDataStream msg(&ba, QIODevice::WriteOnly);
+  msg << QString("$cmdLineArgs"); // This message contains command line arguments
+  msg << args;
+  if (singleApp->sendMessage(ba))
   {
-    QStringList args;
-    bool newInstance = false;
-    for (int i = 1; i < argc; ++i)
-    {
-      args << argv[i];
-      if (args.back().endsWith(newInstanceArg))
-      {
-        newInstance = true;
-      }
-    }
-
-    if (newInstance)
-    {
-      QString path;
-      if (!createTemporaryDir(path))
-      {
-        qCritical("Could not create temporary storage path for new application instance.");
-        exit(EXIT_FAILURE);
-      }
-      qWarning("Forcing new application instance. The application data will be written to a temporary directory.");
-      return path;
-    }
-    else
-    {
-      QByteArray ba;
-      QDataStream msg(&ba, QIODevice::WriteOnly);
-      msg << QString("$cmdLineArgs"); // This message contains command line arguments
-      msg << args;
-      if (singleApp->sendMessage(ba))
-      {
-        exit(EXIT_SUCCESS);
-      }
-      else
-      {
-        qCritical("The running application seems to be frozen.");
-        exit(EXIT_FAILURE);
-      }
-    }
+    exit(EXIT_SUCCESS);
   }
-  return QString();
+  else
+  {
+    qCritical("The running application seems to be frozen.");
+    exit(EXIT_FAILURE);
+  }
 }

@@ -402,7 +402,12 @@ namespace mitk
      * framework. This method is called in the initialize(Poco::Util::Application&)
      * method. It must not be called without a QCoreApplications instance.
      *
-     * @return The CTK Plugin Framework storage directory.
+     * A directory given with ARG_STORAGE_DIR wins. Without one, an instance
+     * forced with ARG_NEWINSTANCE next to a running one gets a temporary
+     * directory, and every other instance the directory of its executable's
+     * location.
+     *
+     * @return The CTK Plugin Framework storage directory, ending with a slash.
      */
     virtual QString getCTKFrameworkStorageDir() const;
 

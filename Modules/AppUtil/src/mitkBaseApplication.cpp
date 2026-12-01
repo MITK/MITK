@@ -54,6 +54,7 @@ found in the LICENSE file.
 #include <QRunnable>
 #include <QSplashScreen>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTime>
 
 #include <fstream>
@@ -199,6 +200,44 @@ namespace
       mitk::ApplyPreferencesPatches(ResolvePreferencesXMLFromCLIArg(patch, "patch"), rootPrefs);
 
     rootPrefs->Flush();
+  }
+
+  /**
+   * Appends the full paths of all keys below the given key that have no
+   * sub-keys. An empty key stands for the root of the configuration.
+   */
+  void CollectLeafKeys(const Poco::Util::AbstractConfiguration& configuration, const std::string& key,
+    Poco::Util::AbstractConfiguration::Keys& leafKeys)
+  {
+    Poco::Util::AbstractConfiguration::Keys subKeys;
+    configuration.keys(key, subKeys);
+
+    if (subKeys.empty())
+    {
+      if (!key.empty())
+        leafKeys.push_back(key);
+
+      return;
+    }
+
+    for (const auto& subKey : subKeys)
+      CollectLeafKeys(configuration, key.empty() ? subKey : key + '.' + subKey, leafKeys);
+  }
+
+  QString CreateTemporaryStorageDir()
+  {
+    auto baseName = QCoreApplication::applicationName();
+
+    if (baseName.isEmpty())
+      baseName = "mitk_temp";
+
+    QTemporaryDir storageDir(QDir::tempPath() + '/' + baseName + "-XXXXXX");
+    storageDir.setAutoRemove(false);
+
+    if (!storageDir.isValid())
+      mitkThrow() << "Could not create a temporary storage directory for the new application instance.";
+
+    return storageDir.path();
   }
 }
 
@@ -393,45 +432,7 @@ namespace mitk
     {
       // Add all configuration key/value pairs as framework properties
       Poco::Util::LayeredConfiguration::Keys keys;
-
-      Poco::Util::LayeredConfiguration::Keys keyStack;
-      configuration.keys(keyStack);
-
-      std::vector<std::string> keyChain;
-
-      while (!keyStack.empty())
-      {
-        const auto currSubKey = keyStack.back();
-
-        if (!keyChain.empty() && keyChain.back() == currSubKey)
-        {
-          keyChain.pop_back();
-          keyStack.pop_back();
-          continue;
-        }
-
-        Poco::Util::LayeredConfiguration::Keys subKeys;
-        configuration.keys(currSubKey, subKeys);
-
-        if (subKeys.empty())
-        {
-          std::string finalKey;
-          keyStack.pop_back();
-
-          for (const auto& key : keyChain)
-            finalKey += key + '.';
-
-          finalKey += currSubKey;
-          keys.push_back(finalKey);
-        }
-        else
-        {
-          keyChain.push_back(currSubKey);
-
-          for (const auto& key : subKeys)
-            keyStack.push_back(key);
-        }
-      }
+      CollectLeafKeys(configuration, "", keys);
 
       for (const auto& key : keys)
       {
@@ -860,19 +861,25 @@ namespace mitk
 
   QString BaseApplication::getCTKFrameworkStorageDir() const
   {
-    QString storageDir;
+    // If an instance is already running, this call does not return unless a new
+    // instance was forced with the BlueBerry.newInstance command line argument:
+    // the command line arguments are sent to the running instance instead.
+    const bool isAdditionalInstance = this->getSingleMode() && handleNewAppInstance(
+      static_cast<QtSingleApplication *>(d->m_QApp), d->m_Argc, d->m_Argv, ARG_NEWINSTANCE);
 
-    if (this->getSingleMode())
+    auto storageDir = this->getProperty(ctkPluginConstants::FRAMEWORK_STORAGE).toString();
+
+    if (!storageDir.isEmpty())
     {
-      // This function checks if an instance is already running and either sends a message to
-      // it containing the command line arguments or checks if a new instance was forced by
-      // providing the BlueBerry.newInstance command line argument. In the latter case, a path
-      // to a temporary directory for the new application's storage directory is returned.
-      storageDir = handleNewAppInstance(static_cast<QtSingleApplication *>(d->m_QApp),
-        d->m_Argc, d->m_Argv, ARG_NEWINSTANCE);
+      storageDir = QDir(storageDir).absolutePath();
     }
-
-    if (storageDir.isEmpty())
+    else if (isAdditionalInstance)
+    {
+      // The default storage directory is in use by the running instance.
+      MITK_WARN << "Forcing new application instance. The application data will be written to a temporary directory.";
+      storageDir = CreateTemporaryStorageDir();
+    }
+    else
     {
       // This is a new instance and no other instance is already running. We specify the
       // storage directory here (this is the same code as in berryInternalPlatform.cpp)
@@ -883,8 +890,12 @@ namespace mitk
       // This allows to start the same application from different build or install trees.
       storageDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/" +
                    this->getOrganizationName() + "/" + this->getApplicationName() + '_';
-      storageDir += QString::number(qHash(QCoreApplication::applicationDirPath())) + "/";
+      storageDir += QString::number(qHash(QCoreApplication::applicationDirPath()));
     }
+
+    // Sub-paths are appended to the directory without a separator.
+    if (!storageDir.endsWith('/'))
+      storageDir += '/';
 
     return storageDir;
   }

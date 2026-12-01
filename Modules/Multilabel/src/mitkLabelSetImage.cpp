@@ -1336,6 +1336,15 @@ mitk::MultiLabelSegmentation::LabelMeasureMapType mitk::MultiLabelSegmentation::
   return measures;
 }
 
+double mitk::MultiLabelSegmentation::GetVoxelVolume(TimeStepType timeStep) const
+{
+  if (!this->GetTimeGeometry()->IsValidTimeStep(timeStep))
+    mitkThrow() << "Cannot compute the voxel volume. Invalid time step: " << timeStep;
+
+  const auto spacing = this->GetGeometry(timeStep)->GetSpacing();
+  return spacing[0] * spacing[1] * spacing[2];
+}
+
 void mitk::MultiLabelSegmentation::SetLookupTable(mitk::LookupTable* lut)
 {
   m_LookupTable = lut;

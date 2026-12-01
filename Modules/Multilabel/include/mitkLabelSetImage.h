@@ -661,7 +661,8 @@ namespace mitk
      *
      * The stored centers of mass of the labels stay as they are: they have no time step, and storing them
      * would modify the labels and with them the segmentation. Use GetGeometry(timeStep)->IndexToWorld() to
-     * convert a centroid index into world coordinates.
+     * convert a centroid index into world coordinates, and GetVoxelVolume(timeStep) to convert a voxel count
+     * into a volume.
      * \param groupIndex The group whose labels are measured.
      * \param timeStep The time step whose pixels are considered.
      * \return One entry for each label of the group that has pixels at the time step.
@@ -669,6 +670,15 @@ namespace mitk
      * for writing; the function never waits for a writer.
      */
     LabelMeasureMapType MeasureLabels(GroupIndexType groupIndex, TimeStepType timeStep) const;
+
+    /**
+     * \brief The volume of one voxel at a time step, in cubic millimeters.
+     *
+     * The product of the three spacings of GetGeometry(timeStep). Multiplied with LabelMeasure::VoxelCount, it
+     * gives the volume of a label at that time step, as the image statistics compute it for 3D images.
+     * \exception mitk::Exception if the time step is invalid.
+     */
+    double GetVoxelVolume(TimeStepType timeStep) const;
 
     /**
      * \brief Gets the ID of the currently active group

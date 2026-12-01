@@ -914,7 +914,9 @@ void QmitkLongiTrackView::CreateShortcuts()
   saveShortcut->setContext(Qt::WindowShortcut);
   connect(saveShortcut, &QShortcut::activated, this, [this]()
     {
-      if (nullptr != m_ActiveCase->GetCase())
+      // As the action shortcuts: only when the shown save button would act.
+      const auto canSave = [](const QPushButton* button) { return !button->isHidden() && button->isEnabled(); };
+      if (canSave(m_SaveCaseButton) || canSave(m_ChooseDirectoryButton))
         this->SaveCase();
     });
 

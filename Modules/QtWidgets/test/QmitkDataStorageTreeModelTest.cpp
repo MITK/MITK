@@ -76,6 +76,8 @@ class QmitkDataStorageTreeModelTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(QmitkDataStorageTreeModelTestSuite);
   MITK_TEST(ModelMirrorsStorageHierarchy);
+  MITK_TEST(CheckState_IsCheckedOrUnchecked);
+  MITK_TEST(SetCheckState_SetsNodeVisibility);
   MITK_TEST(TopLevelReorder_ReordersAndKeepsSignalsConsistent);
   MITK_TEST(ChildReorder_ReordersNodes);
   MITK_TEST(ChildReorder_KeepsSignalsConsistent);
@@ -164,6 +166,32 @@ public:
 
     CPPUNIT_ASSERT(m_Model->GetIndex(m_ChildA).parent() == imageAIndex);
     CPPUNIT_ASSERT(m_Model->GetIndex(m_ChildB).parent() == imageAIndex);
+  }
+
+  // Views read the check state as Qt::CheckState. The visibility flag itself
+  // would arrive there as 1, which is Qt::PartiallyChecked.
+  void CheckState_IsCheckedOrUnchecked()
+  {
+    m_ImageA->SetVisibility(true);
+    CPPUNIT_ASSERT_EQUAL(static_cast<int>(Qt::Checked),
+                         m_Model->GetIndex(m_ImageA).data(Qt::CheckStateRole).toInt());
+
+    m_ImageA->SetVisibility(false);
+    CPPUNIT_ASSERT_EQUAL(static_cast<int>(Qt::Unchecked),
+                         m_Model->GetIndex(m_ImageA).data(Qt::CheckStateRole).toInt());
+  }
+
+  void SetCheckState_SetsNodeVisibility()
+  {
+    CPPUNIT_ASSERT(m_Model->setData(m_Model->GetIndex(m_ImageA), Qt::Unchecked, Qt::CheckStateRole));
+    CPPUNIT_ASSERT(!m_ImageA->IsVisible(nullptr));
+
+    CPPUNIT_ASSERT_MESSAGE("Setting the state a node has already must not toggle it.",
+      m_Model->setData(m_Model->GetIndex(m_ImageA), Qt::Unchecked, Qt::CheckStateRole));
+    CPPUNIT_ASSERT(!m_ImageA->IsVisible(nullptr));
+
+    CPPUNIT_ASSERT(m_Model->setData(m_Model->GetIndex(m_ImageA), Qt::Checked, Qt::CheckStateRole));
+    CPPUNIT_ASSERT(m_ImageA->IsVisible(nullptr));
   }
 
   //! Characterization of the currently working case: reordering two

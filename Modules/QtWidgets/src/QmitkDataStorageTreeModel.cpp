@@ -439,7 +439,8 @@ QVariant QmitkDataStorageTreeModel::data(const QModelIndex &index, int role) con
   }
   else if (role == Qt::CheckStateRole)
   {
-    return dataNode->IsVisible(nullptr);
+    // Not the bool itself: views read true as 1, which is Qt::PartiallyChecked.
+    return dataNode->IsVisible(nullptr) ? Qt::Checked : Qt::Unchecked;
   }
   else if (role == QmitkDataNodeRole)
   {
@@ -787,13 +788,7 @@ bool QmitkDataStorageTreeModel::setData(const QModelIndex &index, const QVariant
   }
   else if (role == Qt::CheckStateRole)
   {
-    // Please note: value.toInt() returns 2, independentely from the actual checkstate of the index element.
-    // Therefore the checkstate is being estimated again here.
-
-    QVariant qcheckstate = index.data(Qt::CheckStateRole);
-    int checkstate = qcheckstate.toInt();
-    bool isVisible = bool(checkstate);
-    dataNode->SetVisibility(!isVisible);
+    dataNode->SetVisibility(value.toInt() != Qt::Unchecked);
     emit nodeVisibilityChanged();
   }
   // inform listeners about changes

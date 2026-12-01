@@ -1508,6 +1508,22 @@ public:
   void SetCamera(const QString& windowId, const std::function<void(mitk::BaseRenderer*)>& change);
 
   /**
+  * \brief Moves the camera of 2D window 'windowId' to 'position' on its plane,
+  *        as mitk::CameraController::MoveCameraToPoint() takes it.
+  *
+  *   The position the cell shows afterwards, within its panning range at the
+  *   zoom it shows, becomes the value of its pan group, so the group's
+  *   members follow. Its zoom group keeps its value: unlike SetCamera(), a
+  *   cell at its zoom-out limit does not pass that limit on. A cell whose fit
+  *   waits for the display to be shown moves again after that fit, as with
+  *   SetCamera().
+  *
+  * \throws mitk::Exception if 'windowId' names no window with a renderer, or a
+  *         3D window.
+  */
+  void SetCameraPosition(const QString& windowId, const mitk::Point2D& position);
+
+  /**
   * \brief Sets the interactions users cannot perform on this widget.
   *
   *   Takes effect at once in every existing cell and in cells created later;
@@ -2761,10 +2777,17 @@ private:
   *          was hidden; they are fitted once it is shown, unless they are
   *          removed first. */
   std::vector<QString> m_CellsToFitWhenShown;
-  /** \brief The 'SetCamera' changes of cells in 'm_CellsToFitWhenShown', in
-  *          call order; they run again after the cell's fit, once it shows
-  *          its groups' values. */
-  std::map<QString, std::vector<std::function<void(mitk::BaseRenderer*)>>> m_CameraChangesAfterFit;
+  /** \brief A 'SetCamera' or 'SetCameraPosition' change of a cell whose fit
+  *          waits, and whether it sets the cell's zoom group, too. */
+  struct DeferredCameraChange
+  {
+    std::function<void(mitk::BaseRenderer*)> change;
+    bool setsZoom = true;
+  };
+  /** \brief The camera changes of cells in 'm_CellsToFitWhenShown', in call
+  *          order; they run again after the cell's fit, once it shows its
+  *          groups' values. */
+  std::map<QString, std::vector<DeferredCameraChange>> m_CameraChangesAfterFit;
   /** \brief Set from 'ShowLayoutLoadFeedback' to 'HideLayoutLoadFeedback';
   *          see 'IsBusy'. */
   bool m_LayoutLoadPending = false;

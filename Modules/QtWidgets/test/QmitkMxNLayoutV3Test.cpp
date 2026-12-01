@@ -137,6 +137,7 @@ class QmitkMxNLayoutV3TestSuite : public mitk::TestFixture
   MITK_TEST(Apply_WhileHidden_EndsAsAppliedWhileShown);
   MITK_TEST(Apply_WhileHidden_CameraSetBeforeShowIsKept);
   MITK_TEST(Apply_WhileHidden_PartialCameraChange_KeepsTheFit);
+  MITK_TEST(Apply_WhileHidden_CameraPositionSetBeforeShow_KeepsTheGroupZoom);
   MITK_TEST(Apply_WhileHidden_PartialCameraChangeOnThreeDWindow_KeepsTheViewInitialization);
   MITK_TEST(Apply_WhileHidden_CamerasSetOnGroupMembers_EndAsSetWhileShown);
   MITK_TEST(Apply_WhileHidden_HiddenDuringTheDeferredFit_KeepsTheCameraAndFitsOnShow);
@@ -1649,6 +1650,36 @@ public:
     double shownFocalPoint[3];
     CameraOf(*editor, "mxn__narrow")->GetFocalPoint(shownFocalPoint);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The pan is kept", focalPoint[0], shownFocalPoint[0], 1e-6);
+  }
+
+  void Apply_WhileHidden_CameraPositionSetBeforeShow_KeepsTheGroupZoom()
+  {
+    // Both windows share a zoom group, seeded by the narrow one. The wide one
+    // shows less of the square image and stands at its limit; a position set
+    // on it while hidden must not pass that limit on once it is shown.
+    AddSquareImage();
+    auto doc = TwoAxialWindowsDoc();
+    for (auto& window : doc["root"]["children"])
+      window["links"]["zoom"] = "z";
+    const auto fitted = this->ParallelScalesAfterApplying(doc, true);
+
+    auto editor = MakeEditor();
+    editor->resize(900, 600);
+    const VtkSizeFollowsWidget vtkSizes;
+    editor->ApplyLayout(doc);
+    double focalPoint[3];
+    CameraOf(*editor, "mxn__wide")->GetFocalPoint(focalPoint);
+    mitk::Point2D position;
+    position[0] = focalPoint[0];
+    position[1] = focalPoint[1];
+    editor->SetCameraPosition("mxn__wide", position);
+    editor->show();
+    Pump();
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The group keeps the narrow window's fit", fitted.at("mxn__narrow"),
+                                         CameraOf(*editor, "mxn__narrow")->GetParallelScale(), 1e-6);
+    CPPUNIT_ASSERT_MESSAGE("Fixture: the wide window stands at its zoom-out limit",
+                           editor->GetCameraProjection("mxn__wide")->zoomLimited);
   }
 
   void Apply_WhileHidden_PartialCameraChangeOnThreeDWindow_KeepsTheViewInitialization()

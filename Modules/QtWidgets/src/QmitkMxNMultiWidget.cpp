@@ -3734,11 +3734,13 @@ void QmitkMxNMultiWidget::FitCellsDeferredWhileHidden()
       continue;
     }
     const auto cell = this->GetRenderWindowWidget(windowId);
-    for (const auto& change : changes->second)
+    bool setsZoom = false;
+    for (const auto& deferred : changes->second)
     {
+      setsZoom = setsZoom || deferred.setsZoom;
       try
       {
-        change(RendererOf(cell.get()));
+        deferred.change(RendererOf(cell.get()));
       }
       catch (const std::exception& e)
       {
@@ -3748,7 +3750,7 @@ void QmitkMxNMultiWidget::FitCellsDeferredWhileHidden()
     }
     try
     {
-      this->WriteCameraValues(windowId, this->ShownHalfHeight(windowId),
+      this->WriteCameraValues(windowId, setsZoom ? std::optional<double>(this->ShownHalfHeight(windowId)) : std::nullopt,
                               IsThreeD(RendererOf(cell.get())) ? std::nullopt
                                                                : std::optional<mitk::Point2D>(this->ShownCameraPosition(windowId)));
     }
@@ -4088,7 +4090,7 @@ void QmitkMxNMultiWidget::SetCamera(const QString& windowId, const std::function
   if (std::find(m_CellsToFitWhenShown.begin(), m_CellsToFitWhenShown.end(), windowId) != m_CellsToFitWhenShown.end())
   {
     // Applied again, and taken as the groups' values again, once the cell is laid out.
-    m_CameraChangesAfterFit[windowId].push_back(change);
+    m_CameraChangesAfterFit[windowId].push_back({ change, true });
   }
   // The cell's new camera is the value of its zoom and pan groups.
   if (this->HasRealizedCamera(windowId))
@@ -4096,6 +4098,32 @@ void QmitkMxNMultiWidget::SetCamera(const QString& windowId, const std::function
     this->WriteCameraValues(windowId, this->ShownHalfHeight(windowId),
                             IsThreeD(renderer) ? std::nullopt
                                                : std::optional<mitk::Point2D>(this->ShownCameraPosition(windowId)));
+  }
+}
+
+void QmitkMxNMultiWidget::SetCameraPosition(const QString& windowId, const mitk::Point2D& position)
+{
+  const auto cell = this->GetRenderWindowWidget(windowId);
+  auto* renderer = RendererOf(cell.get());
+  if (nullptr == renderer)
+  {
+    mitkThrow() << "SetCameraPosition: '" << windowId.toStdString() << "' names no window with a renderer.";
+  }
+  if (IsThreeD(renderer))
+  {
+    mitkThrow() << "SetCameraPosition: '" << windowId.toStdString() << "' is a 3D window.";
+  }
+  const auto change = [position](mitk::BaseRenderer* target) { target->GetCameraController()->MoveCameraToPoint(position); };
+  change(renderer);
+  mitk::RenderingManager::GetInstance()->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
+  if (std::find(m_CellsToFitWhenShown.begin(), m_CellsToFitWhenShown.end(), windowId) != m_CellsToFitWhenShown.end())
+  {
+    m_CameraChangesAfterFit[windowId].push_back({ change, false });
+  }
+  // Only the pan: a cell at its zoom-out limit shows less than its zoom group asks for.
+  if (this->HasRealizedCamera(windowId))
+  {
+    this->WriteCameraValues(windowId, std::nullopt, this->ShownCameraPosition(windowId));
   }
 }
 

@@ -718,6 +718,13 @@ void QmitkLongiTrackDecisionPlate::mouseMoveEvent(QMouseEvent* event)
   }
 }
 
+void QmitkLongiTrackDecisionPlate::enterEvent(QEnterEvent* event)
+{
+  // The surface's alpha follows the pointer, also where no row is hovered.
+  this->update();
+  QWidget::enterEvent(event);
+}
+
 void QmitkLongiTrackDecisionPlate::leaveEvent(QEvent* event)
 {
   m_Hover = -1;

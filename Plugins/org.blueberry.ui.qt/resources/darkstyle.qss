@@ -315,6 +315,18 @@ QCheckBox::indicator:checked:disabled {
   image: url(:/org.blueberry.ui.qt/dark/checkbox-checked-disabled.svg);
 }
 
+QCheckBox::indicator:indeterminate {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate.svg);
+}
+
+QCheckBox::indicator:indeterminate:hover {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate-hover.svg);
+}
+
+QCheckBox::indicator:indeterminate:disabled {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate-disabled.svg);
+}
+
 QRadioButton::indicator:unchecked {
   image: url(:/org.blueberry.ui.qt/dark/radiobutton-unchecked.svg);
 }
@@ -655,14 +667,20 @@ QTreeView::indicator:unchecked:selected, QListView::indicator:unchecked:selected
   image: url(:/org.blueberry.ui.qt/dark/checkbox-unchecked-selected.svg);
 }
 
-QTreeView::indicator:checked, QTreeView::indicator:indeterminate,
-QListView::indicator:checked, QListView::indicator:indeterminate {
+QTreeView::indicator:checked, QListView::indicator:checked {
   image: url(:/org.blueberry.ui.qt/dark/checkbox-checked.svg);
 }
 
-QTreeView::indicator:checked:selected, QTreeView::indicator:indeterminate:selected,
-QListView::indicator:checked:selected, QListView::indicator:indeterminate:selected {
+QTreeView::indicator:checked:selected, QListView::indicator:checked:selected {
   image: url(:/org.blueberry.ui.qt/dark/checkbox-checked-selected.svg);
+}
+
+QTreeView::indicator:indeterminate, QListView::indicator:indeterminate {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate.svg);
+}
+
+QTreeView::indicator:indeterminate:selected, QListView::indicator:indeterminate:selected {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate-selected.svg);
 }
 
 QSplitter#QmitkSegmentationViewSplitter::handle {

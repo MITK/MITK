@@ -1164,7 +1164,7 @@ void QmitkLongiTrackView::RefreshBackend()
   m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetQuality())));
 
   const bool busy = (nullptr != session && session->IsBusy()) || connectingTo.has_value();
-  if (busy != m_ActivityRow->isVisible())
+  if (busy == m_ActivityRow->isHidden())
   {
     m_ProgressMessage->clear();
     m_ActivityRow->setVisible(busy);

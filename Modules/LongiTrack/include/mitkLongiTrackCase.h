@@ -144,8 +144,12 @@ namespace mitk::LongiTrack
    *   another format version or no longer matches its lesion make the case
    *   invalid; see Invalidated(). It then emits nothing more.
    *
-   * The handling waits while a backend call runs. The case reads only the
-   * data it holds, so a node's replaced data is never misread meanwhile.
+   * While a backend call runs, the case writes nothing in reaction: it takes
+   * over replaced segmentations, handles removed entries and updates
+   * descriptions when the call has ended. It still checks the records, can
+   * become invalid, and emits Changed(), so views show the change at once.
+   * The case reads only the data it holds, so a node's replaced data is
+   * never misread meanwhile.
    *
    * \section LongiTrackCaseUndo Undo
    * Every action that changes lesions is one step of the application's

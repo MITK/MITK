@@ -15,80 +15,43 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackCase.h>
 
-#include <QObject>
-
 #include <map>
-#include <memory>
-#include <string>
-
-class QmitkImageStatisticsDataGenerator;
+#include <optional>
+#include <utility>
 
 namespace mitk::LongiTrack
 {
-  /** \brief Lesion volumes of a case, computed by MITK's image statistics.
+  /** \brief Lesion volumes of a case: a mask's voxel count times the voxel volume, see
+   *  MultiLabelSegmentation::MeasureLabels() and MultiLabelSegmentation::GetVoxelVolume().
    *
-   * One QmitkImageStatisticsDataGenerator per timepoint computes the
-   * statistics of the timepoint image within its LongiTrack segmentation, per
-   * label, in the background. A single generator for all timepoints would
-   * compute every image with every segmentation. The generators keep the
-   * default settings of the Image Statistics view, so the view and
-   * LongiTrack find each other's results instead of computing twice.
-   *
-   * The generators compute again shortly after a segmentation node is
-   * modified, and after discarding a computation whose image or
-   * segmentation changed while it ran. The case modifies a segmentation's
-   * node whenever its voxels change, an undo included.
+   * Measured on the calling thread when asked, and kept until the voxels of
+   * the lesion's group change, so a value always belongs to the current
+   * voxels. A change of a lesion's record or of the active label keeps it.
+   * Use it from the thread that changes the case.
    */
-  class MITKLONGITRACK_EXPORT Volumes : public QObject
+  class MITKLONGITRACK_EXPORT Volumes
   {
-    Q_OBJECT
-
   public:
-    /** \brief What a lesion's volume cell shows on one timepoint. */
-    struct Cell
-    {
-      enum class Kind
-      {
-        /** No volume: no entry, not segmented, or NotAssessable. */
-        None,
-        /** Being computed. A value computed before the voxels or the image last changed is never shown; the
-         *  computation that follows the change replaces it. A change of a lesion's record, or of the active
-         *  label, changes no voxel and keeps the value. */
-        Pending,
-        /** Computing failed; see Error. */
-        Failed,
-        Value
-      };
+    explicit Volumes(const Case* aCase);
 
-      Kind State = Kind::None;
-      double Milliliters = 0.0;
-      std::string Error;
-    };
-
-    explicit Volumes(const Case* aCase, QObject* parent = nullptr);
-    ~Volumes() override;
-
-    /** \brief Absent counts as 0 ml without computation; a segmented lesion without voxels has 0 ml, too. */
-    Cell Get(const LesionUID& lesion, std::size_t timepoint) const;
-
-    /** \brief Matches the generators to the case's timepoints. Called on every change of the case. */
-    void Update();
-
-    /** \brief The statistics nodes in the data storage of every timepoint's image and segmentation, finished or not.
+    /** \brief The lesion's volume on the timepoint in ml.
      *
-     * The computations add them as helper objects, and the Image Statistics
-     * view finds the same ones. They go with the case's segmentations, which
-     * are their masks.
+     * Absent: 0 ml. A current mask: its volume, 0 ml without voxels. None:
+     * no entry, NotAssessable, not segmented, or a stale mask. None also
+     * while another thread writes the lesion's voxels; the write's end
+     * changes the case, and the next call measures.
      */
-    std::vector<DataNode*> GetResultNodes() const;
-
-  signals:
-    /** \brief A result arrived, a computation failed, or all computations settled. */
-    void Changed();
+    std::optional<double> GetMilliliters(const LesionUID& lesion, std::size_t timepoint) const;
 
   private:
+    struct Measured
+    {
+      itk::ModifiedTimeType GroupImageTime = 0;
+      MultiLabelSegmentation::LabelMeasureMapType Measures;
+    };
+
     const Case* m_Case;
-    std::map<const DataNode*, std::unique_ptr<QmitkImageStatisticsDataGenerator>> m_Generators;
+    mutable std::map<std::pair<const MultiLabelSegmentation*, MultiLabelSegmentation::GroupIndexType>, Measured> m_Cache;
   };
 }
 

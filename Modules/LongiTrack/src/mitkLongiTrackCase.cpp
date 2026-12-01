@@ -1558,7 +1558,7 @@ void mitk::LongiTrack::Case::TransferAndRecord(const SegmentationRequest& reques
   label->AddToolUse(Label::AlgorithmType::SEMIAUTOMATIC, "LongiTrack");
   WriteMaskProvenance(provenance, label);
 
-  // The statistics generators update on the node's modification, not on the data's.
+  // Writers modify the segmentation's node, as the Segmentation tools do: views such as Image Statistics follow the node, not the data.
   m_SegmentationNodes[timepoint]->Modified();
 }
 
@@ -1914,8 +1914,8 @@ void mitk::LongiTrack::Case::Reconcile()
   if (!m_InvalidReason.isEmpty())
     return;
 
-  // The statistics generators watch the nodes only, and an undo or another view may change voxels without
-  // modifying the node.
+  // An undo or another view may change voxels without modifying the node, but views such as Image Statistics
+  // follow the node, not the data.
   for (const auto timepoint : std::exchange(m_VoxelsChanged, {}))
     m_SegmentationNodes[timepoint]->Modified();
 

@@ -1,7 +1,6 @@
 mitk_create_module(
   AUTOMOC
   DEPENDS
-    MitkImageStatisticsUI
     MitkMultilabel
     MitkPythonHelper
     MitkPythonInstaller

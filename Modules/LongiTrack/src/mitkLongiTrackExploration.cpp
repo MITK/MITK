@@ -83,23 +83,15 @@ namespace
     if (entry->MaskStale)
       return Open(OpenWork::Stale);
 
-    const auto computed = volume(lesion, timepoint);
-    switch (computed.State)
-    {
-      case mitk::LongiTrack::Volumes::Cell::Kind::Value:
-      {
-        auto cell = Plain(Kind::Volume);
-        cell.Milliliters = computed.Milliliters;
-        cell.Unreviewed = !aCase.IsMaskAccepted(lesion, timepoint);
-        return cell;
-      }
+    // None for a current mask only while another thread writes it.
+    const auto milliliters = volume(lesion, timepoint);
+    if (!milliliters.has_value())
+      return Open(OpenWork::NotSegmented);
 
-      case mitk::LongiTrack::Volumes::Cell::Kind::Failed:
-        return Plain(Kind::Failed);
-
-      default:
-        return Plain(Kind::Computing);
-    }
+    auto cell = Plain(Kind::Volume);
+    cell.Milliliters = *milliliters;
+    cell.Unreviewed = !aCase.IsMaskAccepted(lesion, timepoint);
+    return cell;
   }
 }
 

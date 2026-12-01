@@ -14,7 +14,6 @@ found in the LICENSE file.
 #define mitkLongiTrackExploration_h
 
 #include <mitkLongiTrackCase.h>
-#include <mitkLongiTrackVolumes.h>
 
 #include <QDate>
 
@@ -26,8 +25,8 @@ namespace mitk::LongiTrack
 {
   /** \brief What the exploration table shows for a lesion on one timepoint.
    *
-   * Every cell is final, open work or transient, so that a missing value is
-   * never read as remission while work is left.
+   * Every cell is final or open work, so that a missing value is never read
+   * as remission while work is left.
    */
   struct MITKLONGITRACK_EXPORT ExplorationCell
   {
@@ -42,11 +41,7 @@ namespace mitk::LongiTrack
       /** The chain ended earlier, or the lesion starts later. Final. */
       Blank,
       /** Work is left on this timepoint; see Work. */
-      Open,
-      /** The volume is being computed. Transient. */
-      Computing,
-      /** Computing the volume failed. Transient. */
-      Failed
+      Open
     };
 
     enum class OpenWork
@@ -93,8 +88,8 @@ namespace mitk::LongiTrack
     bool HasOpenWork = false;
   };
 
-  /** \brief A lesion's volume on a timepoint, as Volumes::Get() gives it. */
-  using VolumeLookup = std::function<Volumes::Cell(const LesionUID& lesion, std::size_t timepoint)>;
+  /** \brief A lesion's volume in ml on a timepoint, as Volumes::GetMilliliters() gives it. */
+  using VolumeLookup = std::function<std::optional<double>(const LesionUID& lesion, std::size_t timepoint)>;
 
   /** \brief The rows of all lesions, ordered by number. */
   MITKLONGITRACK_EXPORT std::vector<ExplorationRow> GetExplorationRows(const Case& aCase, const VolumeLookup& volume);

@@ -111,14 +111,6 @@ namespace
         item->setText(WorkText(cell.Work));
         item->setBackground(QColor(255, 191, 0, 90));
         break;
-      case Kind::Computing:
-        item->setText("...");
-        item->setToolTip(QObject::tr("The volume is being computed."));
-        break;
-      case Kind::Failed:
-        item->setText(QObject::tr("error"));
-        item->setToolTip(QObject::tr("The volume could not be computed; see the log."));
-        break;
     }
 
     return item;
@@ -334,7 +326,6 @@ void QmitkLongiTrackExplorationView::OnCaseChanged()
   if (auto* aCase = m_ActiveCase->GetCase(); nullptr != aCase)
   {
     m_CaseConnections.push_back(connect(aCase, &mitk::LongiTrack::Case::Changed, this, &QmitkLongiTrackExplorationView::Refresh));
-    m_CaseConnections.push_back(connect(m_ActiveCase->GetVolumes(), &mitk::LongiTrack::Volumes::Changed, this, &QmitkLongiTrackExplorationView::Refresh));
   }
 
   this->Refresh();
@@ -356,7 +347,7 @@ void QmitkLongiTrackExplorationView::Refresh()
     const auto* volumes = m_ActiveCase->GetVolumes();
     m_Rows = mitk::LongiTrack::GetExplorationRows(*aCase, [volumes](const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint)
       {
-        return volumes->Get(lesion, timepoint);
+        return volumes->GetMilliliters(lesion, timepoint);
       });
   }
 

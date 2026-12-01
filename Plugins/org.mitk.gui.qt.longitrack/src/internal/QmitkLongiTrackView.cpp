@@ -251,32 +251,24 @@ namespace
   }
 
   /** One timepoint's part of the volume cell. */
-  QString VolumeText(const mitk::LongiTrack::Volumes::Cell& cell, const std::optional<mitk::LongiTrack::LesionEntry>& entry)
+  QString VolumeText(const std::optional<double>& milliliters, const std::optional<mitk::LongiTrack::LesionEntry>& entry)
   {
-    using Kind = mitk::LongiTrack::Volumes::Cell::Kind;
+    if (milliliters.has_value())
+      return QString::number(*milliliters, 'f', 2);
 
-    switch (cell.State)
-    {
-      case Kind::Pending:
-        return "...";
-      case Kind::Failed:
-        return QObject::tr("error");
-      case Kind::Value:
-        return QString::number(cell.Milliliters, 'f', 2);
-      default:
-        return entry.has_value() && PointState::NotAssessable == entry->State ? "n/a" : "-";
-    }
+    if (entry.has_value() && PointState::NotAssessable == entry->State)
+      return "n/a";
+
+    return entry.has_value() && entry->MaskStale ? QObject::tr("stale") : "-";
   }
 
   /** The Next / result cell: the lesion's next step, with the hint as tooltip. Once the masks are computed, its
-   *  values, "<baseline> -> <follow-up> ml (<change>%)": "..." while computing, the failure as tooltip, and an asterisk
+   *  values, "<baseline> -> <follow-up> ml (<change>%)": "stale" for a side whose mask is outdated, and an asterisk
    *  after a side whose mask was edited by hand. While masks wait for review, the row is not green and the hint leads
    *  the tooltip. */
   QTableWidgetItem* NextItem(const mitk::LongiTrack::Case& aCase, const mitk::LongiTrack::LesionRow& row, std::size_t pair,
-    const mitk::LongiTrack::Volumes::Cell& baseline, const mitk::LongiTrack::Volumes::Cell& followup)
+    const std::optional<double>& baseline, const std::optional<double>& followup)
   {
-    using Kind = mitk::LongiTrack::Volumes::Cell::Kind;
-
     const auto step = mitk::LongiTrack::GetNextStep(row);
     if (!mitk::LongiTrack::ShowsVolumes(row))
     {
@@ -288,10 +280,12 @@ namespace
     QStringList notes;
     if (NextStep::None != step)
       notes << QString::fromStdString(mitk::LongiTrack::GetHint(aCase, row.Lesion, pair));
-    const auto sideText = [&](const mitk::LongiTrack::Volumes::Cell& cell, const std::optional<mitk::LongiTrack::LesionEntry>& entry,
+    const auto sideText = [&](const std::optional<double>& milliliters, const std::optional<mitk::LongiTrack::LesionEntry>& entry,
       std::size_t timepoint, const QString& side)
       {
-        auto text = VolumeText(cell, entry);
+        auto text = VolumeText(milliliters, entry);
+        if (entry.has_value() && entry->MaskStale)
+          notes << QObject::tr("The %1 mask (TP%2) is outdated.").arg(side).arg(timepoint + 1);
         if (aCase.IsEditedByHand(row.Lesion, timepoint))
         {
           text += "*";
@@ -301,27 +295,18 @@ namespace
       };
 
     auto text = sideText(baseline, row.Baseline, pair, QObject::tr("baseline"));
-    if (Kind::Value == baseline.State && Kind::Value != followup.State)
+    if (baseline.has_value() && !followup.has_value())
       text += " ml";
     text += " -> " + sideText(followup, row.Followup, pair + 1, QObject::tr("follow-up"));
-    if (Kind::Value == followup.State)
+    if (followup.has_value())
       text += " ml";
-    if (Kind::Value == baseline.State && Kind::Value == followup.State)
+    if (baseline.has_value() && followup.has_value())
     {
-      if (const auto change = mitk::LongiTrack::GetPercentChange(baseline.Milliliters, followup.Milliliters); change.has_value())
+      if (const auto change = mitk::LongiTrack::GetPercentChange(*baseline, *followup); change.has_value())
         text += QString::asprintf(" (%+.1f%%)", *change);
     }
 
     auto* item = new QTableWidgetItem(text);
-
-    for (const auto& [cell, side] : { std::pair{ &baseline, QObject::tr("baseline") }, std::pair{ &followup, QObject::tr("follow-up") } })
-    {
-      if (Kind::Pending == cell->State)
-        notes << QObject::tr("The %1 volume is being computed.").arg(side);
-      else if (Kind::Failed == cell->State)
-        notes << QObject::tr("The %1 volume failed: %2").arg(side, QString::fromStdString(cell->Error));
-    }
-
     item->setToolTip(notes.join("\n"));
     return item;
   }
@@ -1068,12 +1053,6 @@ void QmitkLongiTrackView::OnCaseChanged()
           m_DecisionPlates->NotePointDrag();
       }));
 
-    m_CaseConnections.push_back(connect(m_ActiveCase->GetVolumes(), &mitk::LongiTrack::Volumes::Changed, this, &QmitkLongiTrackView::RefreshLesions));
-    // The mask plate's note shows the volume, too.
-    m_CaseConnections.push_back(connect(m_ActiveCase->GetVolumes(), &mitk::LongiTrack::Volumes::Changed, this, &QmitkLongiTrackView::RefreshDecisionPlate));
-    // Volumes follow every change of a segmentation, also edits with the
-    // Segmentation tools, which the case does not signal.
-    m_CaseConnections.push_back(connect(m_ActiveCase->GetVolumes(), &mitk::LongiTrack::Volumes::Changed, this, &QmitkLongiTrackView::RefreshSaveState));
   }
 
   this->RefreshCases();
@@ -1370,7 +1349,7 @@ void QmitkLongiTrackView::RefreshLesions()
     m_LesionTable->setItem(row, LesionColumn, name);
     m_LesionTable->setItem(row, BaselineColumn, GlyphItem(mitk::LongiTrack::GetBaselineGlyph(lesion), lesion.Baseline, tr("Baseline"), pair, lesion));
     m_LesionTable->setItem(row, FollowupColumn, GlyphItem(mitk::LongiTrack::GetFollowupGlyph(lesion), lesion.Followup, tr("Follow-up"), pair + 1, lesion));
-    m_LesionTable->setItem(row, NextColumn, NextItem(*aCase, lesion, pair, volumes->Get(lesion.Lesion, pair), volumes->Get(lesion.Lesion, pair + 1)));
+    m_LesionTable->setItem(row, NextColumn, NextItem(*aCase, lesion, pair, volumes->GetMilliliters(lesion.Lesion, pair), volumes->GetMilliliters(lesion.Lesion, pair + 1)));
 
     if (lesion.Inactive)
     {
@@ -1856,33 +1835,21 @@ void QmitkLongiTrackView::ShowStepStatus(const StepStatus& status, std::size_t w
 
 QString QmitkLongiTrackView::GetVolumeLine(const mitk::LongiTrack::LesionUID& lesion, std::size_t timepoint) const
 {
-  using Kind = mitk::LongiTrack::Volumes::Cell::Kind;
-
   const auto* aCase = m_ActiveCase->GetCase();
   const auto* volumes = m_ActiveCase->GetVolumes();
-  const auto cell = volumes->Get(lesion, timepoint);
+  const auto milliliters = volumes->GetMilliliters(lesion, timepoint);
+  if (!milliliters.has_value())
+    return tr("No volume");
 
-  switch (cell.State)
-  {
-    case Kind::Pending:
-      return tr("Volume: ...");
-    case Kind::Failed:
-      return tr("Volume failed: %1").arg(QString::fromStdString(cell.Error));
-    case Kind::Value:
-      break;
-    default:
-      return tr("No volume");
-  }
-
-  auto line = tr("%1 ml").arg(cell.Milliliters, 0, 'f', 2);
+  auto line = tr("%1 ml").arg(*milliliters, 0, 'f', 2);
 
   // A lesion's start has nothing to compare with.
   if (aCase->GetStart(lesion) < timepoint)
   {
-    const auto previous = volumes->Get(lesion, timepoint - 1);
-    if (Kind::Value == previous.State)
+    const auto previous = volumes->GetMilliliters(lesion, timepoint - 1);
+    if (previous.has_value())
     {
-      if (const auto change = mitk::LongiTrack::GetPercentChange(previous.Milliliters, cell.Milliliters); change.has_value())
+      if (const auto change = mitk::LongiTrack::GetPercentChange(*previous, *milliliters); change.has_value())
         line += tr(" (%1% since TP%2)").arg(QString::asprintf("%+.1f", *change), QString::number(timepoint));
     }
   }
@@ -2171,13 +2138,6 @@ void QmitkLongiTrackView::DiscardCase()
 
   mitk::DataStorage::Pointer storage = aCase->GetDataStorage();
   std::vector<mitk::DataNode::Pointer> nodes;
-
-  // The volumes' statistics first: their masks are the case's segmentations.
-  if (const auto* volumes = m_ActiveCase->GetVolumes(); nullptr != volumes)
-  {
-    for (auto* node : volumes->GetResultNodes())
-      nodes.push_back(node);
-  }
 
   for (auto* node : aCase->GetOwnNodes())
     nodes.push_back(node);

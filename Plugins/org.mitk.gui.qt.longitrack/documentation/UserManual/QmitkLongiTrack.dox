@@ -222,7 +222,8 @@ point on the baseline (BL) and on the follow-up (FU), and what is next.
   Accept point, Set point, Check: outside FOV, Accept start, Re-verify or
   Segment. Its tooltip is the full hint. Once the lesion's masks are
   computed, the cell shows the volumes, "baseline -> follow-up ml" with the
-  change; while a mask waits for review they are provisional, and the hint
+  change; a side whose mask is stale shows "stale" and no change; while a
+  mask waits for review they are provisional, and the hint
   leads the tooltip. Once the lesion is finished, its glyphs turn green; a
   Not assessable bar is not turned green. An asterisk marks a volume whose
   mask was edited by hand.
@@ -326,11 +327,13 @@ plate offers the decisions again, the current one marked "as before".
 
 \section org_mitk_views_longitrack_Volumes Volumes and corrections
 
-The volumes come from MITK's image statistics, computed in the background for
-each timepoint's segmentation; "..." means the volume is being computed. After
-a mask changes, its volume shows "..." until the new one is computed: a volume
-of an earlier mask is never shown. The Image Statistics view shows the same
-results, together with further statistics of the lesions.
+A lesion's volume is the number of its mask's voxels times the volume of one
+voxel. It is measured whenever the mask changes, by Segment, by painting or by
+an undo, so it always belongs to the current mask. A stale mask shows no
+volume, only "stale": it no longer fits the lesion's points, and Segment
+computes it again. For further statistics of a lesion, such as its mean
+intensity, select the timepoint's image and segmentation in the Image
+Statistics view.
 
 <i>Correct</i> hands a lesion's mask to the Segmentation view: it opens that
 view with the timepoint's image and segmentation and selects the lesion's

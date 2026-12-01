@@ -438,7 +438,7 @@ public:
 
     const auto rows = mitk::LongiTrack::GetExplorationRows(*m_Case, [](const LesionUID&, std::size_t)
       {
-        return mitk::LongiTrack::Volumes::Cell();
+        return std::optional<double>();
       });
     const auto& gap = rows.front().Cells[1];
     CPPUNIT_ASSERT_MESSAGE("the chain goes on past the gap, so Propagate fills it",

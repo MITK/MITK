@@ -84,13 +84,10 @@ namespace
     return mask;
   }
 
-  /** Volumes as if computed: 10 ml times the timepoint's number. */
-  mitk::LongiTrack::Volumes::Cell ComputedVolume(const LesionUID&, std::size_t timepoint)
+  /** Volumes as if measured: 10 ml times the timepoint's number. */
+  std::optional<double> ComputedVolume(const LesionUID&, std::size_t timepoint)
   {
-    mitk::LongiTrack::Volumes::Cell cell;
-    cell.State = mitk::LongiTrack::Volumes::Cell::Kind::Value;
-    cell.Milliliters = 10.0 * static_cast<double>(timepoint + 1);
-    return cell;
+    return 10.0 * static_cast<double>(timepoint + 1);
   }
 
   ExplorationCell Cell(Kind state, double milliliters = 0.0)
@@ -112,7 +109,7 @@ class mitkLongiTrackExplorationTestSuite : public mitk::TestFixture
   MITK_TEST(LaterStartIsBlank);
   MITK_TEST(StartIsSegmentedWhereTheChainEndsRightAfterIt);
   MITK_TEST(OpenWorkIsNamed);
-  MITK_TEST(ComputingAndFailedAreTransient);
+  MITK_TEST(AMissingVolumeOfACurrentMaskIsOpen);
   MITK_TEST(OpenCellsAreCountedPerTimepoint);
   MITK_TEST(ADecisionUnderReviewIsOpen);
   MITK_TEST(ChartSeriesFollowTheCells);
@@ -282,26 +279,15 @@ public:
     CheckOpen(this->RowOf(proposed).Cells[1], OpenWork::Stale, "derived from the unlocked point");
   }
 
-  void ComputingAndFailedAreTransient()
+  /** As while another thread writes the mask: no value is never read as final. */
+  void AMissingVolumeOfACurrentMaskIsOpen()
   {
     const auto lesion = this->Accepted(0, 3);
     this->Segment(0, 3);
 
-    const auto pending = this->RowOf(lesion, [](const LesionUID&, std::size_t)
-      {
-        mitk::LongiTrack::Volumes::Cell cell;
-        cell.State = mitk::LongiTrack::Volumes::Cell::Kind::Pending;
-        return cell;
-      });
-    CPPUNIT_ASSERT(Kind::Computing == pending.Cells[0].State && !pending.Cells[0].IsFinal());
-
-    const auto failed = this->RowOf(lesion, [](const LesionUID&, std::size_t)
-      {
-        mitk::LongiTrack::Volumes::Cell cell;
-        cell.State = mitk::LongiTrack::Volumes::Cell::Kind::Failed;
-        return cell;
-      });
-    CPPUNIT_ASSERT(Kind::Failed == failed.Cells[0].State && !failed.Cells[0].IsFinal());
+    const auto row = this->RowOf(lesion, [](const LesionUID&, std::size_t) { return std::optional<double>(); });
+    CPPUNIT_ASSERT(Kind::Open == row.Cells[0].State && !row.Cells[0].IsFinal());
+    CPPUNIT_ASSERT(row.HasOpenWork);
   }
 
   void OpenCellsAreCountedPerTimepoint()

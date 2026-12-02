@@ -1418,12 +1418,14 @@ QString QmitkGuiDriver::SetValue(int id, const QString& value, const QString& it
 
   if (auto* comboBox = qobject_cast<QComboBox*>(widget); comboBox != nullptr)
   {
+    const bool isEditable = comboBox->isEditable() && comboBox->lineEdit() != nullptr;
     auto index = comboBox->findText(value, Qt::MatchFixedString);
 
-    if (index < 0)
+    // Into an editable dropdown, any text can be typed, a part of an option too.
+    if (index < 0 && !isEditable && !value.isEmpty())
       index = comboBox->findText(value, Qt::MatchContains);
 
-    if (index < 0 && comboBox->isEditable() && comboBox->lineEdit() != nullptr)
+    if (index < 0 && isEditable)
       return this->TypeInto(comboBox->lineEdit(), id, value, pressReturn);
 
     if (index < 0)

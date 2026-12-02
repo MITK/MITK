@@ -247,6 +247,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(SetValue_ForAFieldThatTakesNoFocusByAClick_TypesIntoItAnyway);
   MITK_TEST(SetValue_ClicksIntoTheField);
   MITK_TEST(SetValue_ChoosesAnOptionInTheOpenedList);
+  MITK_TEST(SetValue_ForAnEditableDropdown_TypesTextThatIsOnlyPartOfAnOption);
   MITK_TEST(Click_OnAnOptionOfAnOpenDropdown_ChoosesIt);
   MITK_TEST(SetValue_ChecksABox);
   MITK_TEST(SetValue_UncheckingTheChosenOption_IsRefused);
@@ -748,6 +749,23 @@ public:
     CPPUNIT_ASSERT_MESSAGE(outcome, !report.contains("without the mouse"));
 
     CPPUNIT_ASSERT_THROW(this->SetValue(m_Method, "Slow"), mitk::GuiActionRefusedException);
+    CPPUNIT_ASSERT_THROW(this->SetValue(m_Method, ""), mitk::GuiActionRefusedException);
+  }
+
+  void SetValue_ForAnEditableDropdown_TypesTextThatIsOnlyPartOfAnOption()
+  {
+    auto* unit = new QComboBox;
+    unit->setEditable(true);
+    unit->addItems({ "10 mm", "100 mm" });
+    unit->setCurrentIndex(1);
+    m_Dialog->layout()->addWidget(unit);
+    QCoreApplication::processEvents();
+
+    this->SetValue(unit, "0 mm");
+    CPPUNIT_ASSERT_EQUAL(std::string("0 mm"), unit->currentText().toStdString());
+
+    this->SetValue(unit, "");
+    CPPUNIT_ASSERT_EQUAL(std::string(), unit->currentText().toStdString());
   }
 
   void Click_OnAnOptionOfAnOpenDropdown_ChoosesIt()

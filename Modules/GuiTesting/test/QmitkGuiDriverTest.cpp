@@ -1217,7 +1217,12 @@ public:
   void BringToForeground_SaysWhatCameOfIt()
   {
     // Whether the system complies is its own affair, and tests run without a window system.
-    CPPUNIT_ASSERT(m_Driver->BringToForeground(this->Id(m_Apply)).contains(m_Dialog->windowTitle()));
+    const auto note = m_Driver->BringToForeground(this->Id(m_Apply));
+    CPPUNIT_ASSERT(note.contains(m_Dialog->windowTitle()));
+
+    // The windows of the minimal platform are none of the system, which
+    // would otherwise be asked about the windows of other applications.
+    CPPUNIT_ASSERT_MESSAGE(note.toStdString(), note.contains("cannot be told"));
     CPPUNIT_ASSERT_THROW(m_Driver->BringToForeground(4711), mitk::GuiWidgetNotFoundException);
   }
 

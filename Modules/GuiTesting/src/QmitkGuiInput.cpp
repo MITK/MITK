@@ -185,6 +185,14 @@ namespace
       }
     }
   }
+
+#ifdef Q_OS_WIN
+  /** Whether the windows of Qt are those of Windows, which they are not on the minimal or offscreen platform. */
+  bool HasWindowsOfTheSystem()
+  {
+    return QGuiApplication::platformName() == "windows";
+  }
+#endif
 }
 
 void QmitkGuiInput::Activate(QWidget* widget)
@@ -221,10 +229,10 @@ std::optional<bool> QmitkGuiInput::BringToForeground(QWidget* widget)
   // Windows lets an application take the foreground only if it has it or the
   // user just gave it input; for others it merely flashes the entry in the
   // task bar. Two ways around that are in common use.
-  const auto window = reinterpret_cast<HWND>(topLevel->winId());
+  const auto window = HasWindowsOfTheSystem() ? reinterpret_cast<HWND>(topLevel->winId()) : nullptr;
 
   // The first: share the input state of the window in front for a moment.
-  if (const auto front = GetForegroundWindow(); front != nullptr && front != window)
+  if (const auto front = GetForegroundWindow(); window != nullptr && front != nullptr && front != window)
   {
     const auto frontThread = GetWindowThreadProcessId(front, nullptr);
     const auto thisThread = GetCurrentThreadId();
@@ -240,7 +248,7 @@ std::optional<bool> QmitkGuiInput::BringToForeground(QWidget* widget)
   // The second, if that was not enough: while the Alt key is down, the
   // system lets any application take the foreground. The window in front
   // sees the key go down, which by itself does nothing in an application.
-  if (GetForegroundWindow() != window)
+  if (window != nullptr && GetForegroundWindow() != window)
   {
     INPUT key = {};
     key.type = INPUT_KEYBOARD;
@@ -262,6 +270,9 @@ std::optional<bool> QmitkGuiInput::BringToForeground(QWidget* widget)
 std::optional<bool> QmitkGuiInput::IsInForeground()
 {
 #ifdef Q_OS_WIN
+  if (!HasWindowsOfTheSystem())
+    return std::nullopt;
+
   DWORD processId = 0;
   GetWindowThreadProcessId(GetForegroundWindow(), &processId);
   return processId == GetCurrentProcessId();

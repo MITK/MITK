@@ -66,7 +66,8 @@ public:
   /**
    * \brief Whether a window of the application is the one in front for the
    *        window system, or no value where that cannot be told apart from
-   *        what Activate() makes Qt believe: everywhere but on Windows.
+   *        what Activate() makes Qt believe: everywhere but on Windows, and
+   *        there with the minimal or offscreen platform.
    */
   static std::optional<bool> IsInForeground();
 

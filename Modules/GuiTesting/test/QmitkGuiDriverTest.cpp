@@ -22,6 +22,7 @@ found in the LICENSE file.
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDataStream>
 #include <QDialog>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
@@ -177,6 +178,7 @@ namespace
   public:
     bool Accepts = true;
     int Drops = 0;
+    int Cells = 0;
     QStringList Formats;
     QPoint Position;
     Qt::DropAction Action = Qt::IgnoreAction;
@@ -210,6 +212,20 @@ namespace
     {
       ++Drops;
       Formats = event->mimeData()->formats();
+      Cells = 0;
+
+      // The format of QAbstractItemModel::mimeData(): row, column and data of each cell.
+      QDataStream stream(event->mimeData()->data("application/x-qabstractitemmodeldatalist"));
+
+      while (!stream.atEnd())
+      {
+        int row = 0;
+        int column = 0;
+        QMap<int, QVariant> data;
+        stream >> row >> column >> data;
+        ++Cells;
+      }
+
       Position = event->position().toPoint();
       event->acceptProposedAction();
       Action = event->dropAction();
@@ -305,6 +321,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(PerformGesture_CanHoldTheButtonBetweenTwoGestures);
   MITK_TEST(PerformGesture_WithoutPressAndRelease_OnlyMovesTheMouse);
   MITK_TEST(Drop_HandsTheDataOfAnItemToTheTarget);
+  MITK_TEST(Drop_FromATableWithAHiddenColumn_LeavesItsCellsOut);
   MITK_TEST(Drop_AboveAnItem_InsertsBetweenItems);
   MITK_TEST(PerformGesture_ThatWouldStartADragOfTheSystem_IsRefused);
   MITK_TEST(Actions_ThatAreRefused_LeaveAnOpenMenuOpen);
@@ -1316,6 +1333,34 @@ public:
     CPPUNIT_ASSERT_THROW(m_Driver->Drop(this->Id(m_List), "Beta", this->Id(target), QString(), std::nullopt, QmitkGuiDriver::DropPlace::On, Qt::IgnoreAction), mitk::GuiActionRefusedException);
 
     delete target;
+  }
+
+  void Drop_FromATableWithAHiddenColumn_LeavesItsCellsOut()
+  {
+    QStandardItemModel model(1, 2);
+    model.setItem(0, 0, new QStandardItem("Liver"));
+    model.setItem(0, 1, new QStandardItem("hidden"));
+
+    auto* table = new QTableView;
+    table->setModel(&model);
+    table->setDragEnabled(true);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->hideColumn(1);
+    table->selectRow(0);
+
+    auto* target = new DropTarget;
+    m_Dialog->layout()->addWidget(table);
+    m_Dialog->layout()->addWidget(target);
+    QCoreApplication::processEvents();
+
+    m_Driver->Drop(this->Id(table), QString(), this->Id(target), QString(), std::nullopt, QmitkGuiDriver::DropPlace::On, Qt::IgnoreAction);
+    HandleInput();
+
+    CPPUNIT_ASSERT_EQUAL(1, target->Drops);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Only the cell that shows", 1, target->Cells);
+
+    delete target;
+    delete table;
   }
 
   void Drop_AboveAnItem_InsertsBetweenItems()

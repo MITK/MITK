@@ -38,6 +38,7 @@ found in the LICENSE file.
 #include <QHelpEvent>
 #include <QLineEdit>
 #include <QLineF>
+#include <QListView>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMetaEnum>
@@ -58,6 +59,7 @@ found in the LICENSE file.
 #include <QStyleOptionSlider>
 #include <QStyleOptionViewItem>
 #include <QTabBar>
+#include <QTableView>
 #include <QTextEdit>
 #include <QTimer>
 #include <QToolTip>
@@ -863,6 +865,29 @@ namespace
     return QModelIndex();
   }
 
+  /** Whether the view leaves a selected index out, as its selectedIndexes() does, which is protected. */
+  bool IsLeftOutOfSelection(const QAbstractItemView* itemView, const QModelIndex& index)
+  {
+    if (const auto* treeView = qobject_cast<const QTreeView*>(itemView); treeView != nullptr)
+    {
+      for (auto current = index; current.isValid(); current = current.parent())
+      {
+        if (treeView->isColumnHidden(current.column()) || treeView->isRowHidden(current.row(), current.parent()))
+          return true;
+      }
+
+      return false;
+    }
+
+    if (const auto* tableView = qobject_cast<const QTableView*>(itemView); tableView != nullptr)
+      return index.parent() != tableView->rootIndex() || tableView->isRowHidden(index.row()) || tableView->isColumnHidden(index.column());
+
+    if (const auto* listView = qobject_cast<const QListView*>(itemView); listView != nullptr)
+      return index.parent() != listView->rootIndex() || index.column() != listView->modelColumn() || listView->isRowHidden(index.row());
+
+    return false;
+  }
+
   /** The items a drag from the view carries: those of the selection that can be dragged. */
   QModelIndexList GetSelectedDraggableItems(const QAbstractItemView* itemView)
   {
@@ -872,7 +897,7 @@ namespace
     {
       for (const auto& index : selection->selectedIndexes())
       {
-        if (index.flags().testFlag(Qt::ItemIsDragEnabled))
+        if (index.flags().testFlag(Qt::ItemIsDragEnabled) && !IsLeftOutOfSelection(itemView, index))
           items << index;
       }
     }

@@ -2236,6 +2236,7 @@ QImage QmitkGuiDriver::TakeScreenshot(int id, bool grid)
     mitk::RenderingManager::GetInstance()->ForceImmediateUpdate(renderWindow->GetVtkRenderWindow());
 
   auto image = widget->grab().toImage();
+  image.setDevicePixelRatio(1.0);
   const auto scale = GetScreenshotScale(image.size());
 
   if (scale < 1.0)

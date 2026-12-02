@@ -1,6 +1,12 @@
 option(MITK_GUI_TESTING "Build the GUI testing module. Its REST routes operate every control of the application like a user, file dialogs included, and so bypass the file access restrictions of the REST API. Not for releases." OFF)
 
 if(MITK_GUI_TESTING)
+  # Release tests with installers built for GUI testing check the crash
+  # reporting, which needs a way to crash on purpose.
+  if(MITK_USE_BLUEBERRY)
+    set(MITK_BUILD_org.mitk.gui.qt.crashtest ON CACHE BOOL "Build the org.mitk.gui.qt.crashtest Plugin." FORCE)
+  endif()
+
   # Qt warns that private headers tie the module to the very Qt build it was
   # compiled with. That holds for a module that is built along with the
   # application under test anyway.

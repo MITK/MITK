@@ -3,8 +3,9 @@ option(MITK_GUI_TESTING "Build the GUI testing module. Its REST routes operate e
 if(MITK_GUI_TESTING)
   # Release tests with installers built for GUI testing check the crash
   # reporting, which needs a way to crash on purpose.
-  if(MITK_USE_BLUEBERRY)
+  if(MITK_USE_BLUEBERRY AND NOT MITK_BUILD_org.mitk.gui.qt.crashtest)
     set(MITK_BUILD_org.mitk.gui.qt.crashtest ON CACHE BOOL "Build the org.mitk.gui.qt.crashtest Plugin." FORCE)
+    set(MITK_GUI_TESTING_BUILDS_CRASHTEST ON CACHE INTERNAL "")
   endif()
 
   # Qt warns that private headers tie the module to the very Qt build it was
@@ -29,4 +30,8 @@ if(MITK_GUI_TESTING)
       add_subdirectory(test)
     endif()
   endif()
+elseif(MITK_GUI_TESTING_BUILDS_CRASHTEST)
+  # Builds without GUI testing are not to crash on purpose.
+  set(MITK_BUILD_org.mitk.gui.qt.crashtest OFF CACHE BOOL "Build the org.mitk.gui.qt.crashtest Plugin." FORCE)
+  unset(MITK_GUI_TESTING_BUILDS_CRASHTEST CACHE)
 endif()

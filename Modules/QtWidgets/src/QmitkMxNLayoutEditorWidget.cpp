@@ -203,6 +203,16 @@ namespace
     return QStringLiteral("%1%2").arg(steps > 0 ? "+" : "").arg(steps);
   }
 
+  /**
+   * The color the theme marks selections with. A theme may color selections
+   * only through item-view rules, which do not reach the palette, so it names
+   * the color for code that paints its own; without one, the palette's.
+   */
+  QColor SelectionColorFor(const QPalette& palette)
+  {
+    const QString themed = QmitkIconTheme::GetSelectionColor();
+    return themed.isEmpty() ? palette.color(QPalette::Highlight) : QColor(themed);
+  }
 
   /**
    * Paints a matrix cell as a chip filled in its group's hue: the group name,
@@ -277,7 +287,7 @@ namespace
       if (option.state & QStyle::State_Selected)
       {
         painter->setOpacity(1.0);
-        QPen pen(option.palette.color(QPalette::Highlight));
+        QPen pen(SelectionColorFor(option.palette));
         pen.setWidth(2);
         painter->setPen(pen);
         painter->setBrush(Qt::NoBrush);
@@ -435,7 +445,7 @@ namespace
       if (m_DropHighlight)
       {
         QPainter painter(this);
-        QColor tint = m_Hue.isValid() ? m_Hue : this->palette().color(QPalette::Highlight);
+        QColor tint = m_Hue.isValid() ? m_Hue : SelectionColorFor(this->palette());
         tint.setAlpha(70);
         painter.fillRect(this->rect(), tint);
       }

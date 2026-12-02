@@ -28,6 +28,7 @@ found in the LICENSE file.
 #include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QRadioButton>
 #include <QListWidget>
 #include <QMenu>
 #include <QMimeData>
@@ -248,6 +249,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(SetValue_ChoosesAnOptionInTheOpenedList);
   MITK_TEST(Click_OnAnOptionOfAnOpenDropdown_ChoosesIt);
   MITK_TEST(SetValue_ChecksABox);
+  MITK_TEST(SetValue_UncheckingTheChosenOption_IsRefused);
   MITK_TEST(SetValue_ClicksTheCheckBoxOfAGroup);
   MITK_TEST(SetValue_ClicksTheCheckBoxOfAnItem);
   MITK_TEST(SetValue_DragsASlider);
@@ -787,6 +789,22 @@ public:
 
     CPPUNIT_ASSERT_THROW(this->SetValue(m_Smooth, "maybe"), mitk::GuiInvalidInputException);
     CPPUNIT_ASSERT_THROW(this->SetValue(m_Apply, "true"), mitk::GuiInvalidInputException);
+  }
+
+  void SetValue_UncheckingTheChosenOption_IsRefused()
+  {
+    auto* axial = new QRadioButton("Axial");
+    auto* sagittal = new QRadioButton("Sagittal");
+    m_Dialog->layout()->addWidget(axial);
+    m_Dialog->layout()->addWidget(sagittal);
+    axial->setChecked(true);
+    QCoreApplication::processEvents();
+
+    CPPUNIT_ASSERT_THROW(this->SetValue(axial, "false"), mitk::GuiActionRefusedException);
+    CPPUNIT_ASSERT(axial->isChecked());
+
+    this->SetValue(sagittal, "true");
+    CPPUNIT_ASSERT(sagittal->isChecked() && !axial->isChecked());
   }
 
   void SetValue_ClicksTheCheckBoxOfAGroup()

@@ -29,6 +29,7 @@ found in the LICENSE file.
 #include <QAbstractItemView>
 #include <QAbstractSlider>
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
@@ -1379,6 +1380,9 @@ QString QmitkGuiDriver::SetValue(int id, const QString& value, const QString& it
 
     if (button->isChecked() == isTrue)
       return QString("[%1] is %2 already.").arg(id).arg(isTrue ? "checked" : "unchecked");
+
+    if (!isTrue && (button->autoExclusive() || (button->group() != nullptr && button->group()->exclusive())))
+      Refuse(QString("[%1] is the chosen one of several exclusive options, which a click cannot uncheck. Choose another option instead.").arg(id));
 
     return this->Click(id, QString(), Qt::LeftButton, false, Qt::NoModifier);
   }

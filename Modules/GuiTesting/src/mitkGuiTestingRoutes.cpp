@@ -167,9 +167,9 @@ struct mitk::GuiTestingRoutes::Session
   QmitkGuiDriver::State WaitUntilSettled(const DataStorage* dataStorage, double timeoutSeconds, bool& settled)
   {
     const auto start = std::chrono::steady_clock::now();
-    const auto timeout = std::chrono::duration<double>(std::clamp(timeoutSeconds, 0.5, MaxTimeoutSeconds));
+    const auto timeout = std::chrono::duration<double>(timeoutSeconds);
 
-    auto last = this->CallDriver([dataStorage](QmitkGuiDriver& driver) { return driver.TakeState(dataStorage); });
+    auto last =this->CallDriver([dataStorage](QmitkGuiDriver& driver) { return driver.TakeState(dataStorage); });
     int stablePolls = 0;
 
     while (true)
@@ -205,9 +205,9 @@ struct mitk::GuiTestingRoutes::Session
   QmitkGuiDriver::State WaitForInput(const DataStorage* dataStorage, double timeoutSeconds)
   {
     const auto start = std::chrono::steady_clock::now();
-    const auto timeout = std::chrono::duration<double>(std::clamp(timeoutSeconds, 0.5, MaxTimeoutSeconds));
+    const auto timeout = std::chrono::duration<double>(timeoutSeconds);
 
-    auto state = this->CallDriver([dataStorage](QmitkGuiDriver& driver) { return driver.TakeState(dataStorage); });
+    auto state =this->CallDriver([dataStorage](QmitkGuiDriver& driver) { return driver.TakeState(dataStorage); });
 
     while (state.HasPendingInput && std::chrono::steady_clock::now() - start < timeout)
     {
@@ -221,7 +221,7 @@ struct mitk::GuiTestingRoutes::Session
   /** Runs an action, waits, and reports the changes. */
   RestResponse Act(const RestRequest& request, const nlohmann::json& body, const Action& action)
   {
-    const auto timeoutSeconds = body.value("timeout", DefaultTimeoutSeconds);
+    const auto timeoutSeconds = std::clamp(body.value("timeout", DefaultTimeoutSeconds), 0.5, MaxTimeoutSeconds);
     const auto waits = body.value("wait", true);
 
     return AnswerRefusals(request.Path, [&]() {

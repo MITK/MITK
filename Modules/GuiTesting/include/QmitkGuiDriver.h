@@ -225,7 +225,39 @@ public:
    */
   QString HoldKeys(const QStringList& down, const QStringList& up);
 
+  /**
+   * \brief Refuses a drag that would start the drag and drop of the system,
+   *        which waits for the real mouse: one that starts on an item that
+   *        can be dragged, or one inside a popup. Drop() stands in for the
+   *        former.
+   */
   QString PerformGesture(const Gesture& gesture);
+
+  /** \brief Where on an item of a list, tree or table something is dropped. */
+  enum class DropPlace
+  {
+    On,
+    Above,
+    Below
+  };
+
+  /**
+   * \brief Drag items of a list, tree or table and drop them on a widget,
+   *        without the drag and drop loop of the system, which would wait for
+   *        the real mouse.
+   *
+   * The data is what the source would drag: with \p item, that item, or the
+   * whole selection if the item is part of it, as a press on it would drag;
+   * without, the selection. The target gets the drag over it and the drop
+   * as from the window system, with the action it accepts.
+   *
+   * \param targetItem An item of the target, if that is a list, tree or table.
+   * \param point Where on the target, in the pixels of its screenshot;
+   *        without it and without \p targetItem, the middle of the target.
+   * \param actions What the drag offers; without, what the source offers.
+   */
+  QString Drop(int sourceId, const QString& item, int targetId, const QString& targetItem, std::optional<QPointF> point,
+               DropPlace place, Qt::DropActions actions);
 
   /**
    * \brief Move the mouse onto the widget, with \p item onto an item of a

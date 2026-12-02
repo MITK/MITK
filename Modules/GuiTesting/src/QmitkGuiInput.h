@@ -20,6 +20,7 @@ found in the LICENSE file.
 #include <optional>
 #include <vector>
 
+class QMimeData;
 class QWidget;
 
 /**
@@ -78,6 +79,17 @@ public:
 
   /** \brief Tell the window of the widget that the mouse left it. */
   static void LeaveWindow(QWidget* widget);
+
+  /**
+   * \brief Drag the data over the window of the widget to the position and
+   *        drop it there, the way the window system delivers a drag from
+   *        another application: without a drag loop of its own, which would
+   *        wait for the real mouse.
+   *
+   * \return The action the target performed, or Qt::IgnoreAction if it did
+   *         not accept the data there, in which case nothing is dropped.
+   */
+  static Qt::DropAction Drop(QWidget* widget, const QPoint& position, const QMimeData* data, Qt::DropActions actions);
 
   /** \brief Turn the mouse wheel by notches; positive ones turn it away from the user. */
   static void TurnWheel(QWidget* widget, const QPoint& position, int steps, Qt::KeyboardModifiers modifiers = Qt::NoModifier);

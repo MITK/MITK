@@ -26,6 +26,7 @@ found in the LICENSE file.
 #include <QtTest/qtestmouse.h>
 #include <QtTest/qtestwheel.h>
 
+#include <qpa/qplatformdrag.h>
 #include <qpa/qwindowsysteminterface.h>
 
 #ifdef Q_OS_WIN
@@ -300,6 +301,34 @@ void QmitkGuiInput::LeaveWindow(QWidget* widget)
     QWindowSystemInterface::handleLeaveEvent<QWindowSystemInterface::SynchronousDelivery>(window);
 
   g_MouseWindow = nullptr;
+}
+
+Qt::DropAction QmitkGuiInput::Drop(QWidget* widget, const QPoint& position, const QMimeData* data, Qt::DropActions actions)
+{
+  Activate(widget);
+
+  const auto [window, windowPosition] = MapToWindow(widget, position);
+  const QPointer<QWindow> guard(window);
+  const auto modifiers = GetHeldModifiers();
+
+  // Entering the window and moving to the position, in one.
+  const auto dragResponse = QWindowSystemInterface::handleDrag(window, data, windowPosition, actions, Qt::LeftButton, modifiers);
+
+  if (guard == nullptr)
+    return Qt::IgnoreAction;
+
+  if (!dragResponse.isAccepted())
+  {
+    // Without data, the drag leaves the window.
+    QWindowSystemInterface::handleDrag(window, nullptr, windowPosition, actions, Qt::LeftButton, modifiers);
+    return Qt::IgnoreAction;
+  }
+
+  const auto dropResponse = QWindowSystemInterface::handleDrop(window, data, windowPosition, actions, Qt::LeftButton, modifiers);
+
+  return dropResponse.isAccepted()
+    ? dropResponse.acceptedAction()
+    : Qt::IgnoreAction;
 }
 
 void QmitkGuiInput::TurnWheel(QWidget* widget, const QPoint& position, int steps, Qt::KeyboardModifiers modifiers)

@@ -29,10 +29,13 @@ found in the LICENSE file.
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QStyleHints>
 #include <QTabBar>
 #include <QTableView>
@@ -115,6 +118,51 @@ namespace
     }
   };
 
+  /** Keeps what was dropped on it. */
+  class DropTarget : public QWidget
+  {
+  public:
+    bool Accepts = true;
+    int Drops = 0;
+    QStringList Formats;
+    QPoint Position;
+    Qt::DropAction Action = Qt::IgnoreAction;
+
+    DropTarget()
+    {
+      this->setAcceptDrops(true);
+      this->setFixedSize(120, 60);
+    }
+
+  protected:
+    void dragEnterEvent(QDragEnterEvent* event) override
+    {
+      if (Accepts)
+        event->acceptProposedAction();
+    }
+
+    void dragMoveEvent(QDragMoveEvent* event) override
+    {
+      if (Accepts)
+      {
+        event->acceptProposedAction();
+      }
+      else
+      {
+        event->ignore();
+      }
+    }
+
+    void dropEvent(QDropEvent* event) override
+    {
+      ++Drops;
+      Formats = event->mimeData()->formats();
+      Position = event->position().toPoint();
+      event->acceptProposedAction();
+      Action = event->dropAction();
+    }
+  };
+
   /**
    * Answers the number of rows below any item with the number of all of its
    * rows, as many table models of the application do.
@@ -194,6 +242,9 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(PerformGesture_OutsideTheWidget_IsRejected);
   MITK_TEST(PerformGesture_CanHoldTheButtonBetweenTwoGestures);
   MITK_TEST(PerformGesture_WithoutPressAndRelease_OnlyMovesTheMouse);
+  MITK_TEST(Drop_HandsTheDataOfAnItemToTheTarget);
+  MITK_TEST(Drop_AboveAnItem_InsertsBetweenItems);
+  MITK_TEST(PerformGesture_ThatWouldStartADragOfTheSystem_IsRefused);
   MITK_TEST(DescribeCursor_NamesTheCursorOverAWidget);
   MITK_TEST(ResizeWindow_ResizesTheWindowOfTheWidget);
   MITK_TEST(BringToForeground_SaysWhatCameOfIt);
@@ -942,6 +993,101 @@ public:
 
     CPPUNIT_ASSERT(m_Canvas->Moves > 0);
     CPPUNIT_ASSERT(m_Canvas->Presses.empty() && m_Canvas->Releases.empty() && m_Canvas->MovesWhilePressed == 0);
+  }
+
+  void Drop_HandsTheDataOfAnItemToTheTarget()
+  {
+    m_List->setDragEnabled(true);
+    auto* target = new DropTarget;
+    m_Dialog->layout()->addWidget(target);
+    QCoreApplication::processEvents();
+
+    const auto note = m_Driver->Drop(this->Id(m_List), "Beta", this->Id(target), QString(), QPointF(30.0, 20.0), QmitkGuiDriver::DropPlace::On, Qt::IgnoreAction);
+    HandleInput();
+    const auto report = m_Driver->Report(QmitkGuiDriver::State(), QmitkGuiDriver::State(), true, 1.0);
+
+    CPPUNIT_ASSERT_MESSAGE(note.toStdString(), note.startsWith("Dragged the item \"Beta\""));
+    CPPUNIT_ASSERT_EQUAL(1, target->Drops);
+    CPPUNIT_ASSERT(target->Formats.contains("application/x-qabstractitemmodeldatalist"));
+    CPPUNIT_ASSERT(target->Position == (QPointF(30.0, 20.0) / target->devicePixelRatioF()).toPoint());
+    CPPUNIT_ASSERT_MESSAGE(report.toStdString(), report.contains("took the drop as a copy"));
+
+    target->Accepts = false;
+    m_Driver->Drop(this->Id(m_List), "Beta", this->Id(target), QString(), std::nullopt, QmitkGuiDriver::DropPlace::On, Qt::IgnoreAction);
+    HandleInput();
+    const auto refused = m_Driver->Report(QmitkGuiDriver::State(), QmitkGuiDriver::State(), true, 1.0);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("What the target does not accept is not dropped", 1, target->Drops);
+    CPPUNIT_ASSERT_MESSAGE(refused.toStdString(), refused.contains("did not accept the drop"));
+
+    CPPUNIT_ASSERT_THROW(m_Driver->Drop(this->Id(m_Apply), QString(), this->Id(target), QString(), std::nullopt, QmitkGuiDriver::DropPlace::On, Qt::IgnoreAction), mitk::GuiActionRefusedException);
+
+    m_List->setDragEnabled(false);
+    CPPUNIT_ASSERT_THROW(m_Driver->Drop(this->Id(m_List), "Beta", this->Id(target), QString(), std::nullopt, QmitkGuiDriver::DropPlace::On, Qt::IgnoreAction), mitk::GuiActionRefusedException);
+
+    delete target;
+  }
+
+  void Drop_AboveAnItem_InsertsBetweenItems()
+  {
+    QStandardItemModel model;
+
+    for (const auto& name : { "Liver", "Spleen", "Kidney" })
+      model.appendRow(new QStandardItem(name));
+
+    auto* tree = new QTreeView;
+    tree->setHeaderHidden(true);
+    tree->setModel(&model);
+    tree->setDragDropMode(QAbstractItemView::DragDrop);
+    m_Dialog->layout()->addWidget(tree);
+    QCoreApplication::processEvents();
+
+    const auto note = m_Driver->Drop(this->Id(tree), "Kidney", this->Id(tree), "Liver", std::nullopt, QmitkGuiDriver::DropPlace::Above, Qt::IgnoreAction);
+    HandleInput();
+
+    QStringList names;
+
+    for (int row = 0; row < model.rowCount(); ++row)
+      names << model.item(row)->text();
+
+    CPPUNIT_ASSERT_MESSAGE(note.toStdString() + "\n" + names.join(", ").toStdString(), names.startsWith("Kidney") && names.size() == 4);
+
+    delete tree;
+  }
+
+  void PerformGesture_ThatWouldStartADragOfTheSystem_IsRefused()
+  {
+    m_List->setDragEnabled(true);
+    const auto beta = QPointF(m_List->viewport()->mapTo(m_List, m_List->visualItemRect(m_List->item(1)).center())) * m_List->devicePixelRatioF();
+
+    QmitkGuiDriver::Gesture drag;
+    drag.WidgetId = this->Id(m_List);
+    drag.Points = { beta, beta + QPointF(30.0, 0.0) };
+
+    CPPUNIT_ASSERT_THROW(m_Driver->PerformGesture(drag), mitk::GuiActionRefusedException);
+
+    // A click is no drag.
+    drag.Points.resize(1);
+    m_Driver->PerformGesture(drag);
+    HandleInput();
+    CPPUNIT_ASSERT(m_List->currentRow() == 1);
+
+    m_List->setDragEnabled(false);
+    drag.Points.push_back(drag.Points.front() + QPointF(30.0, 0.0));
+    m_Driver->PerformGesture(drag);
+    HandleInput();
+
+    QMenu menu;
+    menu.addAction("Large entry to drag over");
+    menu.popup(m_Dialog->mapToGlobal(QPoint(0, 0)));
+    QCoreApplication::processEvents();
+
+    QmitkGuiDriver::Gesture menuDrag;
+    menuDrag.WidgetId = this->Id(&menu);
+    menuDrag.Points = { { 5.0, 5.0 }, { 40.0, 5.0 } };
+
+    CPPUNIT_ASSERT_THROW(m_Driver->PerformGesture(menuDrag), mitk::GuiActionRefusedException);
+    menu.close();
   }
 
   void DescribeCursor_NamesTheCursorOverAWidget()

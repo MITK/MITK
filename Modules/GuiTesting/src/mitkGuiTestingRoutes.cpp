@@ -569,6 +569,73 @@ mitk::GuiTestingRoutes::GuiTestingRoutes(IRestServerService* server)
   };
   routes.push_back(gesture);
 
+  RestRoute drop;
+  drop.Method = "POST";
+  drop.Path = "/gui/drop";
+  drop.Summary = "Drag items of a list, tree or table and drop them on a widget";
+  drop.Description =
+    "Body: {id, item?, target, targetItem?, point?, place?, action?, timeout?}. Drag and drop without the drag "
+    "loop of the system, which would wait for the real mouse: id is the list, tree or table to drag from, like "
+    "the Data Manager; item drags that item, or the selection if the item is part of it, as a press on it would; "
+    "without item, the selection. target is the widget to drop on, like a render window or the same tree; "
+    "targetItem an item of it, place on (default), above or below that item, which a tree tells apart for "
+    "reordering; or point [x, y] in the pixels of the target's screenshot. action (copy, move or link) limits what "
+    "the drag offers, which is otherwise what the source offers. The target gets the drag and the drop as from the "
+    "window system; what it accepted follows in the report. Anything else than items cannot be dragged, and POST "
+    "/gui/gesture refuses drags that would start the drag of the system. " + ReportDescription;
+  drop.Handler = [session](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+    const auto sourceId = body.at("id").get<int>();
+    const auto item = QString::fromStdString(body.value("item", std::string()));
+    const auto targetId = body.at("target").get<int>();
+    const auto targetItem = QString::fromStdString(body.value("targetItem", std::string()));
+
+    const auto point = body.contains("point")
+      ? std::optional<QPointF>(QPointF(body["point"].at(0).get<double>(), body["point"].at(1).get<double>()))
+      : std::nullopt;
+
+    const auto placeName = body.value("place", std::string("on"));
+    auto place = QmitkGuiDriver::DropPlace::On;
+
+    if (placeName == "above")
+    {
+      place = QmitkGuiDriver::DropPlace::Above;
+    }
+    else if (placeName == "below")
+    {
+      place = QmitkGuiDriver::DropPlace::Below;
+    }
+    else if (placeName != "on")
+    {
+      throw RestException(ErrorResponse::InvalidRequest("place must be on, above or below.", request.Path));
+    }
+
+    const auto actionName = body.value("action", std::string());
+    Qt::DropActions actions = Qt::IgnoreAction;
+
+    if (actionName == "copy")
+    {
+      actions = Qt::CopyAction;
+    }
+    else if (actionName == "move")
+    {
+      actions = Qt::MoveAction;
+    }
+    else if (actionName == "link")
+    {
+      actions = Qt::LinkAction;
+    }
+    else if (!actionName.empty())
+    {
+      throw RestException(ErrorResponse::InvalidRequest("action must be copy, move or link.", request.Path));
+    }
+
+    return session->Act(request, body, [=](QmitkGuiDriver& driver) {
+      return driver.Drop(sourceId, item, targetId, targetItem, point, place, actions);
+    });
+  };
+  routes.push_back(drop);
+
   RestRoute hover;
   hover.Method = "POST";
   hover.Path = "/gui/hover";

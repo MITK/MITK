@@ -699,6 +699,63 @@ namespace
     return std::nullopt;
   }
 
+  /** The item that a press at the position of the widget would drag, or an invalid index. */
+  QModelIndex FindDraggableItem(QWidget* widget, const QPoint& position)
+  {
+    auto* hit = widget->childAt(position);
+
+    if (hit == nullptr)
+      hit = widget;
+
+    for (auto* ancestor = hit; ancestor != nullptr && !ancestor->isWindow(); ancestor = ancestor->parentWidget())
+    {
+      auto* itemView = qobject_cast<QAbstractItemView*>(ancestor);
+
+      if (itemView == nullptr || (hit != itemView->viewport() && !itemView->viewport()->isAncestorOf(hit)))
+        continue;
+
+      const auto index = itemView->indexAt(itemView->viewport()->mapFrom(widget, position));
+
+      return itemView->dragEnabled() && index.flags().testFlag(Qt::ItemIsDragEnabled)
+        ? index
+        : QModelIndex();
+    }
+
+    return QModelIndex();
+  }
+
+  /** The items a drag from the view carries: those of the selection that can be dragged. */
+  QModelIndexList GetSelectedDraggableItems(const QAbstractItemView* itemView)
+  {
+    QModelIndexList items;
+
+    if (const auto* selection = itemView->selectionModel(); selection != nullptr)
+    {
+      for (const auto& index : selection->selectedIndexes())
+      {
+        if (index.flags().testFlag(Qt::ItemIsDragEnabled))
+          items << index;
+      }
+    }
+
+    return items;
+  }
+
+  QString GetDropActionName(Qt::DropAction action)
+  {
+    switch (action)
+    {
+      case Qt::CopyAction:
+        return "copy";
+
+      case Qt::MoveAction:
+        return "move";
+
+      default:
+        return "link";
+    }
+  }
+
   /**
    * Remove the tool tip that shows, at once: QToolTip::hideText() lets it
    * linger with its text for a while.
@@ -1694,6 +1751,28 @@ QString QmitkGuiDriver::PerformGesture(const Gesture& gesture)
     previous = position;
   }
 
+  // A drag of the system waits for the real mouse, and the application with it.
+  const bool startsDrag = gesture.Press && (!gesture.Release || std::any_of(path.begin(), path.end(), [&path](const QPoint& point) {
+    return (point - path.front()).manhattanLength() >= QApplication::startDragDistance();
+  }));
+
+  if (startsDrag)
+  {
+    if (const auto item = FindDraggableItem(widget, path.front()); item.isValid())
+    {
+      Refuse(QString("A drag from the item \"%1\" would start the drag and drop of the system, which waits for the real "
+        "mouse and keeps the application from answering. Use drop (POST /gui/drop) to drop items of a list, tree "
+        "or table.").arg(GetItemPath(item)));
+    }
+
+    if (widget->window()->windowType() == Qt::Popup && qobject_cast<QAbstractSlider*>(widget->childAt(path.front())) == nullptr && qobject_cast<QAbstractSlider*>(widget) == nullptr)
+    {
+      Refuse(QString("A drag inside a popup may start the drag and drop of the system, which waits for the real mouse "
+        "and keeps the application from answering. Use drop (POST /gui/drop) for items of a list, tree or table; "
+        "other things cannot be dragged there."));
+    }
+  }
+
   const QPointer<QWidget> target(widget);
   const auto button = gesture.Button;
   const auto modifiers = gesture.Modifiers;
@@ -1747,6 +1826,139 @@ QString QmitkGuiDriver::PerformGesture(const Gesture& gesture)
   return gesture.Points.size() == 1
     ? QString("%1 [%2] at %3.").arg(GetClickName(button, doubleClick)).arg(gesture.WidgetId).arg(first)
     : QString("Dragged over [%1] along %2 points.").arg(gesture.WidgetId).arg(gesture.Points.size());
+}
+
+QString QmitkGuiDriver::Drop(int sourceId, const QString& item, int targetId, const QString& targetItem, std::optional<QPointF> point,
+                             DropPlace place, Qt::DropActions actions)
+{
+  auto* source = qobject_cast<QAbstractItemView*>(this->GetWidgetForInput(sourceId));
+
+  if (source == nullptr)
+    Refuse(QString("[%1] is no list, tree or table. Dragging anything else is not supported.").arg(sourceId));
+
+  if (!source->dragEnabled() || source->model() == nullptr)
+    Refuse(QString("[%1] does not let its items be dragged.").arg(sourceId));
+
+  // A press on an item drags the selection if the item is part of it, else the item alone.
+  auto indexes = GetSelectedDraggableItems(source);
+  QString dragged = "the selected items";
+
+  if (!item.isEmpty())
+  {
+    const auto index = FindItem(source, item);
+
+    if (!index.isValid())
+      Refuse(QString("[%1] has no item \"%2\".").arg(sourceId).arg(item));
+
+    if (!index.flags().testFlag(Qt::ItemIsDragEnabled))
+      Refuse(QString("The item \"%1\" cannot be dragged.").arg(GetItemPath(index)));
+
+    if (source->selectionModel() == nullptr || !source->selectionModel()->isSelected(index))
+    {
+      indexes.clear();
+
+      for (int column = 0; column < source->model()->columnCount(index.parent()); ++column)
+      {
+        if (const auto cell = index.siblingAtColumn(column); cell.flags().testFlag(Qt::ItemIsDragEnabled))
+          indexes << cell;
+      }
+
+      dragged = QString("the item \"%1\"").arg(GetItemPath(index));
+    }
+  }
+
+  if (indexes.isEmpty())
+    Refuse(QString("Nothing to drag: [%1] has no selected item that can be dragged.").arg(sourceId));
+
+  const auto offered = actions != Qt::IgnoreAction
+    ? source->model()->supportedDragActions() & actions
+    : source->model()->supportedDragActions();
+
+  if (offered == Qt::IgnoreAction)
+    Refuse(QString("[%1] does not offer to drag its items that way.").arg(sourceId));
+
+  const std::shared_ptr<QMimeData> data(source->model()->mimeData(indexes));
+
+  if (data == nullptr)
+    Refuse(QString("[%1] has no data for %2.").arg(sourceId).arg(dragged));
+
+  auto* target = this->GetWidgetForInput(targetId);
+  QWidget* receiver = target;
+  QPoint position;
+  QString destination = QString("on [%1]").arg(targetId);
+
+  if (!targetItem.isEmpty())
+  {
+    auto* targetView = qobject_cast<QAbstractItemView*>(target);
+
+    if (targetView == nullptr)
+      RejectInput(QString("[%1] has no items.").arg(targetId));
+
+    const auto index = FindItem(targetView, targetItem);
+
+    if (!index.isValid())
+      Refuse(QString("[%1] has no item \"%2\".").arg(targetId).arg(targetItem));
+
+    if (!RevealItem(targetView, index).has_value())
+      Refuse(QString("The item \"%1\" does not show.").arg(GetItemPath(index)));
+
+    // A view tells a drop between two items from one onto an item by the distance to the border.
+    const auto rect = targetView->visualRect(index);
+    receiver = targetView->viewport();
+    position = place == DropPlace::Above ? QPoint(rect.center().x(), rect.top() + 1)
+      : place == DropPlace::Below ? QPoint(rect.center().x(), rect.bottom() - 1)
+      : rect.center();
+
+    destination = QString("%1 the item \"%2\"")
+      .arg(place == DropPlace::Above ? "above" : place == DropPlace::Below ? "below" : "on")
+      .arg(GetItemPath(index));
+  }
+  else if (point.has_value())
+  {
+    position = FromScreenshot(target, targetId, *point).toPoint();
+    destination = QString("on [%1] at (%2, %3)").arg(targetId).arg(point->x()).arg(point->y());
+  }
+  else
+  {
+    position = this->GetClickPosition(target, targetId);
+  }
+
+  ClosePopupsOutside(receiver);
+
+  const QPointer<QWidget> guard(receiver);
+
+  Post(receiver, [guard, position, data, offered]() {
+    if (guard == nullptr)
+      return;
+
+    const auto action = QmitkGuiInput::Drop(guard, position, data.get(), offered);
+
+    if (action == Qt::IgnoreAction)
+    {
+      Remarks << "The target did not accept the drop there, so nothing was dropped.";
+    }
+    else if (action == Qt::MoveAction)
+    {
+      Remarks << "The target took the drop as a move. After a drag of the system, a list, tree or table removes "
+        "the items it moved away, unless the target moved them itself; that is not done here.";
+    }
+    else
+    {
+      Remarks << QString("The target took the drop as a %1.").arg(GetDropActionName(action));
+    }
+  });
+
+  QStringList offeredNames;
+
+  for (const auto action : { Qt::CopyAction, Qt::MoveAction, Qt::LinkAction })
+  {
+    if (offered.testFlag(action))
+      offeredNames << GetDropActionName(action);
+  }
+
+  return QString("Dragged %1 of [%2] and dropped %3 %4, offering to %5.")
+    .arg(dragged).arg(sourceId).arg(dragged == "the selected items" ? "them" : "it").arg(destination)
+    .arg(offeredNames.join(" or "));
 }
 
 QString QmitkGuiDriver::Hover(int id, bool leave, const QString& item)

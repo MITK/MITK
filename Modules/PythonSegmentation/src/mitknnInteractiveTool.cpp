@@ -574,7 +574,7 @@ void mitk::nnInteractiveTool::SetAutoZoom(bool autoZoom)
   this->OptionsChangedEvent.Send();
 
   // A prompt still uses the worker. The panel offers no change meanwhile.
-  if (this->IsSessionRunning() && !this->IsUpdating())
+  if (this->IsSessionRunning() && !this->IsUpdating() && this->IsAutoZoomAvailable())
   {
     try
     {
@@ -590,6 +590,11 @@ void mitk::nnInteractiveTool::SetAutoZoom(bool autoZoom)
       }
     }
   }
+}
+
+bool mitk::nnInteractiveTool::IsAutoZoomAvailable() const
+{
+  return m_Impl->GetBackend() != Backend::CPU;
 }
 
 bool mitk::nnInteractiveTool::GetAutoRefine() const
@@ -1269,9 +1274,6 @@ void mitk::nnInteractiveTool::StartSession(std::shared_ptr<ProgressTask> task, s
 
       m_Impl->SetCapabilities(start->Capabilities);
 
-      const bool autoZoomChanged = m_Impl->AutoZoom != start->AutoZoom;
-      m_Impl->AutoZoom = start->AutoZoom;
-
       if (start->SelectedBackend.has_value())
         m_Impl->SetBackend(*start->SelectedBackend);
 
@@ -1284,9 +1286,6 @@ void mitk::nnInteractiveTool::StartSession(std::shared_ptr<ProgressTask> task, s
       // state); keep the tool's record in sync.
       m_Impl->ClearLastInteraction();
       m_Impl->UndoRefreshPending = false;
-
-      if (autoZoomChanged)
-        this->OptionsChangedEvent.Send();
 
       done(nullptr);
 

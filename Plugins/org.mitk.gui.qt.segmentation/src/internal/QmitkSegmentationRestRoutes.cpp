@@ -1170,7 +1170,7 @@ std::vector<mitk::RestRoute> mitk::CreateSegmentationRoutes(IRestServerService* 
       {
         const auto autoZoom = body["auto_zoom"].get<bool>();
 
-        if (autoZoom && tool->GetBackend() == nnInteractive::Backend::CPU)
+        if (autoZoom && !tool->IsAutoZoomAvailable())
           mitk::ThrowRestError("NOT_AVAILABLE", "Conflict", "Auto-zoom is not available with the CPU backend.", 409, request.Path);
 
         tool->SetAutoZoom(autoZoom);

@@ -1021,7 +1021,7 @@ QStringList QmitkGuiDriver::GetRunningTasks() const
     auto text = QString::fromStdString(task.Name);
 
     if (task.StepsToDo > 0)
-      text += QString(" (%1 %)").arg(100 * task.Progress / task.StepsToDo);
+      text += QString(" (%1 %)").arg(static_cast<int>(100.0 * task.Progress / task.StepsToDo));
 
     if (task.CancelRequested)
     {

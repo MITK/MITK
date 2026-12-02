@@ -21,6 +21,7 @@ found in the LICENSE file.
 #include <mitkMousePressEvent.h>
 #include <mitkMouseReleaseEvent.h>
 #include <mitkMouseWheelEvent.h>
+#include <mitkRenderingManager.h>
 #include <mitkStatusBar.h>
 
 #include <QApplication>
@@ -460,12 +461,16 @@ bool QmitkRenderWindow::event(QEvent* e)
     }
   }
 
+  // The status bar reads the position after VTK has handled the event, e.g. moved the camera
+  // for a 3D wheel zoom.
+  const bool handled = QVTKOpenGLNativeWidget::event(e);
+
   if (updateStatusBar)
   {
     this->UpdateStatusBar(mousePosition);
   }
 
-  return QVTKOpenGLNativeWidget::event(e);
+  return handled;
 }
 
 void QmitkRenderWindow::enterEvent(QEnterEvent *e)
@@ -765,7 +770,15 @@ int QmitkRenderWindow::GetDelta(QWheelEvent *we) const
 void QmitkRenderWindow::UpdateStatusBar(mitk::Point2D pointerPositionOnScreen)
 {
   mitk::Point3D worldPosition;
-  m_Renderer->ForceImmediateUpdate();
+  // The position is read from the last frame: a 2D camera follows a slice step only when the next
+  // frame is prepared, and the 3D pick reads the depth of what was drawn.
+  if (mitk::RenderingManager::GetInstance()->IsUpdateRequested(m_Renderer->GetRenderWindow()))
+    m_Renderer->ForceImmediateUpdate();
+
+  // The 3D pick leaves the position unset until the first frame.
+  if (m_Renderer->GetRenderWindow()->GetNeverRendered())
+    return;
+
   m_Renderer->DisplayToWorld(pointerPositionOnScreen, worldPosition);
   auto statusBar = mitk::StatusBar::GetInstance();
   statusBar->DisplayRendererInfo(worldPosition, m_Renderer->GetTime());

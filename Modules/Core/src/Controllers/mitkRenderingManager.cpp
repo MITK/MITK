@@ -258,6 +258,12 @@ namespace mitk
     return m_SuspendedRenderWindows.contains(renderWindow);
   }
 
+  bool RenderingManager::IsUpdateRequested(vtkRenderWindow *renderWindow) const
+  {
+    const auto it = m_RenderWindowList.find(renderWindow);
+    return it != m_RenderWindowList.end() && it->second == RENDERING_REQUESTED;
+  }
+
   void RenderingManager::ForceImmediateUpdate(vtkRenderWindow *renderWindow)
   {
     // If the renderWindow is not valid, we do not want to inadvertently create

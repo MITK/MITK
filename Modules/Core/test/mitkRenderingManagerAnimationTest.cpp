@@ -28,11 +28,6 @@ namespace
 
     using mitk::RenderingManager::OnRenderWindowRendered;
 
-    bool IsUpdateRequested(vtkRenderWindow* renderWindow) const
-    {
-      return RENDERING_REQUESTED == m_RenderWindowList.at(renderWindow);
-    }
-
     bool IsAnimationTimerRunning() const
     {
       return m_AnimationTimerRunning;

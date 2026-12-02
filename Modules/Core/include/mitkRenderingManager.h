@@ -217,6 +217,16 @@ namespace mitk
     bool IsRenderingSuspended(vtkRenderWindow *renderWindow) const;
 
     /**
+     * \brief Whether an update of the specified render window was requested but not executed yet.
+     *
+     * Lets a caller that needs the next frame on screen right away, e.g. to read back the depth
+     * buffer, force an update only when one is due anyway.
+     *
+     * \sa RequestUpdate(), ForceImmediateUpdate()
+     */
+    bool IsUpdateRequested(vtkRenderWindow *renderWindow) const;
+
+    /**
      * \brief Request a deferred update for all registered render windows.
      * \param[in] type Filter to update only specific window types (default: all).
      */

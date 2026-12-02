@@ -18,6 +18,7 @@ found in the LICENSE file.
 #include <QString>
 
 #include <optional>
+#include <vector>
 
 class QWidget;
 
@@ -86,6 +87,22 @@ public:
 
   /** \brief Press the keys one after the other, like Ctrl+Z, for whatever has the keyboard focus. */
   static void PressKeys(const QKeySequence& keys);
+
+  /**
+   * \brief Press a key and keep it down, for whatever has the keyboard focus.
+   *
+   * A modifier key that is down goes with all later input, like a held Ctrl
+   * goes with the clicks of a user, until ReleaseKey().
+   */
+  static void HoldKey(Qt::Key key);
+
+  static void ReleaseKey(Qt::Key key);
+
+  /** \brief The keys that HoldKey() keeps down, in the order they went down. */
+  static std::vector<Qt::Key> GetHeldKeys();
+
+  /** \brief The mouse buttons that are down. */
+  static Qt::MouseButtons GetHeldButtons();
 };
 
 #endif

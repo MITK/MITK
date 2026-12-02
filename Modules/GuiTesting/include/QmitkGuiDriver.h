@@ -82,6 +82,9 @@ public:
     /** \brief Whether input of an action has not reached the application yet. */
     bool HasPendingInput = false;
 
+    /** \brief The keys and mouse buttons that are held down, as text, or empty. */
+    QString HeldInput;
+
     bool operator==(const State& other) const = default;
   };
 
@@ -90,7 +93,11 @@ public:
   {
     int WidgetId = 0;
 
-    /** \brief One point is a click; with more, the button is held from the first to the last. */
+    /**
+   * \brief One point is a click; with more, the button is held from the first to the last.
+   *
+   * A button that an earlier gesture holds stays down, so two buttons can be down at once.
+   */
     std::vector<QPointF> Points;
 
     Qt::MouseButton Button = Qt::LeftButton;
@@ -192,6 +199,18 @@ public:
    * \param keys Key sequences in the portable text format of QKeySequence.
    */
   QString PressKeys(std::optional<int> id, const QString& text, const QStringList& keys);
+
+  /**
+   * \brief Release keys that are held down, then press keys and hold them
+   *        down, for whatever has the keyboard focus.
+   *
+   * A held modifier key like Ctrl goes with all later input, also with the
+   * mouse, until it is released, like a key that a user holds down while
+   * clicking.
+   *
+   * \param down Single keys like "Ctrl", "Shift" or "Space".
+   */
+  QString HoldKeys(const QStringList& down, const QStringList& up);
 
   QString PerformGesture(const Gesture& gesture);
 

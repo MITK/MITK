@@ -676,6 +676,82 @@ namespace
     return std::nullopt;
   }
 
+  QString GetKeyName(Qt::Key key)
+  {
+    switch (key)
+    {
+      case Qt::Key_Control:
+        return "Ctrl";
+
+      case Qt::Key_Shift:
+        return "Shift";
+
+      case Qt::Key_Alt:
+        return "Alt";
+
+      case Qt::Key_Meta:
+        return "Meta";
+
+      default:
+        return QKeySequence(key).toString(QKeySequence::PortableText);
+    }
+  }
+
+  /** A single key by its name, like "Ctrl" or "Space", or Qt::Key_unknown. */
+  Qt::Key ParseSingleKey(const QString& name)
+  {
+    const auto lowerName = name.trimmed().toLower();
+
+    if (lowerName == "ctrl" || lowerName == "control")
+      return Qt::Key_Control;
+
+    if (lowerName == "shift")
+      return Qt::Key_Shift;
+
+    if (lowerName == "alt")
+      return Qt::Key_Alt;
+
+    if (lowerName == "meta")
+      return Qt::Key_Meta;
+
+    const auto sequence = QKeySequence::fromString(name.trimmed(), QKeySequence::PortableText);
+
+    if (sequence.count() != 1 || sequence[0].keyboardModifiers() != Qt::NoModifier)
+      return Qt::Key_unknown;
+
+    return sequence[0].key();
+  }
+
+  /** The keys and mouse buttons that are held down, or an empty text. */
+  QString DescribeHeldInput()
+  {
+    QStringList parts;
+    QStringList keys;
+
+    for (const auto key : QmitkGuiInput::GetHeldKeys())
+      keys << GetKeyName(key);
+
+    if (!keys.isEmpty())
+      parts << "keys " + keys.join(", ");
+
+    const auto buttons = QmitkGuiInput::GetHeldButtons();
+    QStringList buttonNames;
+
+    if (buttons.testFlag(Qt::LeftButton))
+      buttonNames << "left";
+
+    if (buttons.testFlag(Qt::RightButton))
+      buttonNames << "right";
+
+    if (buttons.testFlag(Qt::MiddleButton))
+      buttonNames << "middle";
+
+    if (!buttonNames.isEmpty())
+      parts << "mouse buttons " + buttonNames.join(", ");
+
+    return parts.join("; ");
+  }
+
   QString GetClickName(Qt::MouseButton button, bool doubleClick)
   {
     if (doubleClick)
@@ -809,6 +885,9 @@ QString QmitkGuiDriver::DescribeWorkbench()
     ? "cannot be told on this platform"
     : *isInForeground ? "yes" : "no");
 
+  if (const auto heldInput = DescribeHeldInput(); !heldInput.isEmpty())
+    text += "\nHeld down: " + heldInput;
+
   return text;
 }
 
@@ -861,6 +940,7 @@ QmitkGuiDriver::State QmitkGuiDriver::TakeState(const mitk::DataStorage* dataSto
   state.Cursor = this->DescribeCursor(std::nullopt);
   state.HasModalDialog = QApplication::activeModalWidget() != nullptr;
   state.HasPendingInput = NumberOfPendingInputs > 0;
+  state.HeldInput = DescribeHeldInput();
   return state;
 }
 
@@ -963,6 +1043,13 @@ QString QmitkGuiDriver::Report(const State& before, const State& after, bool set
 
   if (before.Cursor != after.Cursor)
     lines << QString("Mouse cursor set for the whole application: %1 (was: %2)").arg(after.Cursor, before.Cursor);
+
+  if (before.HeldInput != after.HeldInput)
+  {
+    lines << QString("Held down: %1 (was: %2)")
+      .arg(after.HeldInput.isEmpty() ? QString("nothing") : after.HeldInput)
+      .arg(before.HeldInput.isEmpty() ? QString("nothing") : before.HeldInput);
+  }
 
   if (lines.isEmpty() || (lines.size() == 1 && !settled))
     lines << "No widget changed. What a widget paints is not compared: take a screenshot to see that.";
@@ -1444,6 +1531,70 @@ QString QmitkGuiDriver::PressKeys(std::optional<int> id, const QString& text, co
   return takesFocus
     ? QString("%1 in [%2].").arg(note).arg(*id)
     : note + " for whatever has the keyboard focus.";
+}
+
+QString QmitkGuiDriver::HoldKeys(const QStringList& down, const QStringList& up)
+{
+  if (down.isEmpty() && up.isEmpty())
+    RejectInput("Name the keys to hold down or to release.");
+
+  const auto held = QmitkGuiInput::GetHeldKeys();
+  auto isHeld = [&held](Qt::Key key) { return std::find(held.begin(), held.end(), key) != held.end(); };
+
+  auto parse = [](const QString& name) {
+    const auto key = ParseSingleKey(name);
+
+    if (key == Qt::Key_unknown)
+      RejectInput(QString("\"%1\" names no single key. Write keys like \"Ctrl\", \"Shift\" or \"Space\".").arg(name));
+
+    return key;
+  };
+
+  std::vector<Qt::Key> upKeys;
+  QStringList upNames;
+
+  for (const auto& name : up)
+  {
+    const auto key = parse(name);
+
+    if (!isHeld(key))
+      Refuse(QString("%1 is not held down.").arg(GetKeyName(key)));
+
+    upKeys.push_back(key);
+    upNames << GetKeyName(key);
+  }
+
+  std::vector<Qt::Key> downKeys;
+  QStringList downNames;
+
+  for (const auto& name : down)
+  {
+    const auto key = parse(name);
+
+    if (isHeld(key) && std::find(upKeys.begin(), upKeys.end(), key) == upKeys.end())
+      Refuse(QString("%1 is held down already.").arg(GetKeyName(key)));
+
+    downKeys.push_back(key);
+    downNames << GetKeyName(key);
+  }
+
+  Post(qApp, [downKeys, upKeys]() {
+    for (const auto key : upKeys)
+      QmitkGuiInput::ReleaseKey(key);
+
+    for (const auto key : downKeys)
+      QmitkGuiInput::HoldKey(key);
+  });
+
+  QStringList notes;
+
+  if (!upNames.isEmpty())
+    notes << QString("Released %1.").arg(upNames.join(", "));
+
+  if (!downNames.isEmpty())
+    notes << QString("Pressed %1 and %2 down; the keys go with all input until they are released.").arg(downNames.join(", ")).arg(downNames.size() == 1 ? "holds it" : "holds them");
+
+  return notes.join(' ');
 }
 
 QString QmitkGuiDriver::PerformGesture(const Gesture& gesture)

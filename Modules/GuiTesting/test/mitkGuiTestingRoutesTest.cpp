@@ -129,6 +129,7 @@ class mitkGuiTestingRoutesTestSuite : public mitk::TestFixture
   MITK_TEST(Cursor_NamesTheShapeAndCarriesAnImage);
   MITK_TEST(Resize_ResizesTheWindow);
   MITK_TEST(Foreground_AnswersWhatCameOfIt);
+  MITK_TEST(Keys_HoldAndReleaseAKey);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -375,6 +376,20 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE(data.dump(), m_Window->size() == QSize(500, 400));
     CPPUNIT_ASSERT_EQUAL(400, this->GetStatusOfError("POST", "/gui/resize", { { "id", id }, { "width", 0 }, { "height", 400 } }));
+  }
+
+  void Keys_HoldAndReleaseAKey()
+  {
+    auto data = nlohmann::json::parse(this->Request("POST", "/gui/keys", { { "down", { "Ctrl" } } }).Body)["data"];
+    CPPUNIT_ASSERT_MESSAGE(data.dump(), data["report"].get<std::string>().find("Held down: keys Ctrl (was: nothing)") != std::string::npos);
+
+    const auto state = nlohmann::json::parse(this->Request("GET", "/gui/state").Body)["data"]["text"].get<std::string>();
+    CPPUNIT_ASSERT_MESSAGE(state, state.find("Held down: keys Ctrl") != std::string::npos);
+
+    data = nlohmann::json::parse(this->Request("POST", "/gui/keys", { { "up", { "Ctrl" } } }).Body)["data"];
+    CPPUNIT_ASSERT_MESSAGE(data.dump(), data["report"].get<std::string>().find("Held down: nothing (was: keys Ctrl)") != std::string::npos);
+
+    CPPUNIT_ASSERT_EQUAL(409, this->GetStatusOfError("POST", "/gui/keys", { { "up", { "Ctrl" } } }));
   }
 
   void Foreground_AnswersWhatCameOfIt()

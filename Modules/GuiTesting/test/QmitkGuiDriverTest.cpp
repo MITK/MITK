@@ -58,6 +58,8 @@ namespace
     int Enters = 0;
     int Leaves = 0;
     Qt::KeyboardModifiers PressModifiers = Qt::NoModifier;
+    Qt::MouseButtons PressButtons = Qt::NoButton;
+    Qt::KeyboardModifiers WheelModifiers = Qt::NoModifier;
 
     Canvas()
     {
@@ -70,6 +72,7 @@ namespace
     {
       Presses.push_back(event->position().toPoint());
       PressModifiers = event->modifiers();
+      PressButtons = event->buttons();
     }
 
     void mouseReleaseEvent(QMouseEvent* event) override
@@ -93,6 +96,7 @@ namespace
     void wheelEvent(QWheelEvent* event) override
     {
       WheelDelta += event->angleDelta().y();
+      WheelModifiers = event->modifiers();
     }
 
     void enterEvent(QEnterEvent*) override
@@ -174,6 +178,9 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(SetValue_ForASliderValueBetweenTwoPixels_SaysThatItUsedNoMouse);
   MITK_TEST(PressKeys_TriggersAShortcut);
   MITK_TEST(PressKeys_RejectsWhatIsNoKey);
+  MITK_TEST(HoldKeys_HoldsAModifierForTheClicksThatFollow);
+  MITK_TEST(HoldKeys_TypesWithAHeldShift);
+  MITK_TEST(PerformGesture_WhileAnotherButtonIsHeld_PressesBoth);
   MITK_TEST(PerformGesture_DragsAlongThePath);
   MITK_TEST(PerformGesture_WithOnePoint_Clicks);
   MITK_TEST(PerformGesture_OutsideTheWidget_IsRejected);
@@ -686,6 +693,50 @@ public:
     CPPUNIT_ASSERT_THROW(m_Driver->PressKeys(std::nullopt, QString(), {}), mitk::GuiInvalidInputException);
   }
 
+  void HoldKeys_HoldsAModifierForTheClicksThatFollow()
+  {
+    const auto note = m_Driver->HoldKeys({ "Ctrl" }, {});
+    HandleInput();
+
+    const auto state = m_Driver->TakeState(nullptr);
+    const auto modifiersWhileHeld = QGuiApplication::keyboardModifiers();
+
+    this->Click(m_Canvas);
+    const auto clickModifiers = m_Canvas->PressModifiers;
+
+    CPPUNIT_ASSERT_THROW(m_Driver->HoldKeys({ "Ctrl" }, {}), mitk::GuiActionRefusedException);
+
+    m_Driver->HoldKeys({}, { "ctrl" });
+    HandleInput();
+
+    this->Click(m_Canvas);
+
+    CPPUNIT_ASSERT_MESSAGE(note.toStdString(), note.contains("Ctrl"));
+    CPPUNIT_ASSERT_MESSAGE(state.HeldInput.toStdString(), state.HeldInput == "keys Ctrl");
+    CPPUNIT_ASSERT_MESSAGE("The application sees the key down before any click", modifiersWhileHeld == Qt::ControlModifier);
+    CPPUNIT_ASSERT(clickModifiers == Qt::ControlModifier);
+    CPPUNIT_ASSERT_MESSAGE("A released key goes with no click", m_Canvas->PressModifiers == Qt::NoModifier);
+    CPPUNIT_ASSERT(m_Driver->TakeState(nullptr).HeldInput.isEmpty());
+
+    CPPUNIT_ASSERT_THROW(m_Driver->HoldKeys({}, { "Shift" }), mitk::GuiActionRefusedException);
+    CPPUNIT_ASSERT_THROW(m_Driver->HoldKeys({ "Ctrl+Z" }, {}), mitk::GuiInvalidInputException);
+    CPPUNIT_ASSERT_THROW(m_Driver->HoldKeys({}, {}), mitk::GuiInvalidInputException);
+  }
+
+  void HoldKeys_TypesWithAHeldShift()
+  {
+    m_Driver->HoldKeys({ "Shift" }, {});
+    HandleInput();
+
+    m_Driver->PressKeys(this->Id(m_Name), QString(), { "End", "Home" });
+    HandleInput();
+
+    m_Driver->HoldKeys({}, { "Shift" });
+    HandleInput();
+
+    CPPUNIT_ASSERT_MESSAGE("Shift with End and Home selects", m_Name->selectedText() == "first");
+  }
+
   void PerformGesture_DragsAlongThePath()
   {
     QmitkGuiDriver::Gesture gesture;
@@ -767,6 +818,36 @@ public:
     CPPUNIT_ASSERT_THROW(m_Driver->PerformGesture(gesture), mitk::GuiInvalidInputException);
   }
 
+  void PerformGesture_WhileAnotherButtonIsHeld_PressesBoth()
+  {
+    QmitkGuiDriver::Gesture hold;
+    hold.WidgetId = this->Id(m_Canvas);
+    hold.Points = { { 10.0, 10.0 } };
+    hold.Release = false;
+
+    m_Driver->PerformGesture(hold);
+    HandleInput();
+
+    QmitkGuiDriver::Gesture click = hold;
+    click.Button = Qt::RightButton;
+    click.Release = true;
+
+    m_Driver->PerformGesture(click);
+    HandleInput();
+
+    const auto buttons = m_Canvas->PressButtons;
+    const auto heldInput = m_Driver->TakeState(nullptr).HeldInput;
+
+    hold.Press = false;
+    hold.Release = true;
+    m_Driver->PerformGesture(hold);
+    HandleInput();
+
+    CPPUNIT_ASSERT(buttons == (Qt::LeftButton | Qt::RightButton));
+    CPPUNIT_ASSERT_MESSAGE(heldInput.toStdString(), heldInput == "mouse buttons left");
+    CPPUNIT_ASSERT(m_Driver->TakeState(nullptr).HeldInput.isEmpty());
+  }
+
   void PerformGesture_WithoutPressAndRelease_OnlyMovesTheMouse()
   {
     QmitkGuiDriver::Gesture gesture;
@@ -829,6 +910,12 @@ public:
     HandleInput();
 
     CPPUNIT_ASSERT_EQUAL(-3 * QWheelEvent::DefaultDeltasPerStep, m_Canvas->WheelDelta);
+    CPPUNIT_ASSERT(m_Canvas->WheelModifiers == Qt::NoModifier);
+
+    m_Driver->Scroll(this->Id(m_Canvas), 1, Qt::ControlModifier);
+    HandleInput();
+
+    CPPUNIT_ASSERT(m_Canvas->WheelModifiers == Qt::ControlModifier);
   }
 
   void TakeScreenshot_ShowsTheWidget()

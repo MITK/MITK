@@ -401,22 +401,50 @@ mitk::GuiTestingRoutes::GuiTestingRoutes(IRestServerService* server)
   keys.Path = "/gui/keys";
   keys.Summary = "Type text and press keys";
   keys.Description =
-    "Body: {id?, text?, keys?, timeout?}. Types text, then presses keys, a list like [\"Ctrl+Z\", \"Delete\", "
-    "\"Return\"], with the keyboard as a user would, so shortcuts apply. With id, that widget gets the keyboard "
-    "focus first, as if the user had moved the focus there with the Tab key: it is not clicked, so a view does "
-    "not become the active one by it. Without id, the input goes to whatever has the focus, which GET /gui/state "
-    "names. " + ReportDescription;
+    "Body: {id?, text?, keys?, up?, down?, timeout?}. Types text, then presses keys, a list like [\"Ctrl+Z\", "
+    "\"Delete\", \"Return\"], with the keyboard as a user would, so shortcuts apply. With id, that widget gets the "
+    "keyboard focus first, as if the user had moved the focus there with the Tab key: it is not clicked, so a "
+    "view does not become the active one by it. Without id, the input goes to whatever has the focus, which GET "
+    "/gui/state names. down is a list of single keys like [\"Ctrl\"] that are pressed after all else and held "
+    "down; a held modifier key goes with all later input, mouse included, until a request names it in up, which "
+    "releases keys before all else. GET /gui/state names what is held down. " + ReportDescription;
   keys.Handler = [session](const RestRequest& request) {
     const auto body = request.GetJsonBody();
     const auto id = body.contains("id") ? std::optional<int>(body["id"].get<int>()) : std::nullopt;
     const auto text = QString::fromStdString(body.value("text", std::string()));
-    QStringList keyNames;
 
-    for (const auto& key : body.value("keys", nlohmann::json::array()))
-      keyNames << QString::fromStdString(key.get<std::string>());
+    auto readNames = [&body](const char* field) {
+      QStringList names;
+
+      for (const auto& name : body.value(field, nlohmann::json::array()))
+        names << QString::fromStdString(name.get<std::string>());
+
+      return names;
+    };
+
+    const auto keyNames = readNames("keys");
+    const auto down = readNames("down");
+    const auto up = readNames("up");
 
     return session->Act(request, body, [=](QmitkGuiDriver& driver) {
-      return driver.PressKeys(id, text, keyNames);
+      if (down.isEmpty() && up.isEmpty())
+        return driver.PressKeys(id, text, keyNames);
+
+      if (text.isEmpty() && keyNames.isEmpty())
+        return driver.HoldKeys(down, up);
+
+      // In the order the description gives: released keys first, held ones last.
+      QStringList notes;
+
+      if (!up.isEmpty())
+        notes << driver.HoldKeys({}, up);
+
+      notes << driver.PressKeys(id, text, keyNames);
+
+      if (!down.isEmpty())
+        notes << driver.HoldKeys(down, {});
+
+      return notes.join(' ');
     });
   };
   routes.push_back(keys);

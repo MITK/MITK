@@ -32,7 +32,10 @@ found in the LICENSE file.
 #include <qt_windows.h>
 #endif
 
+#include <algorithm>
 #include <cstdlib>
+#include <iterator>
+#include <utility>
 
 namespace
 {
@@ -67,9 +70,51 @@ namespace
   /** The window that the mouse of this class is in. */
   QPointer<QWindow> g_MouseWindow;
 
+  /** The keys that QmitkGuiInput::HoldKey() keeps down. */
+  std::vector<Qt::Key> g_HeldKeys;
+
+  constexpr std::pair<Qt::KeyboardModifier, Qt::Key> ModifierKeys[] = {
+    { Qt::ShiftModifier, Qt::Key_Shift },
+    { Qt::ControlModifier, Qt::Key_Control },
+    { Qt::AltModifier, Qt::Key_Alt },
+    { Qt::MetaModifier, Qt::Key_Meta }
+  };
+
+  Qt::KeyboardModifiers GetHeldModifiers()
+  {
+    Qt::KeyboardModifiers modifiers = Qt::NoModifier;
+
+    for (const auto& [modifier, key] : ModifierKeys)
+    {
+      if (std::find(g_HeldKeys.begin(), g_HeldKeys.end(), key) != g_HeldKeys.end())
+        modifiers |= modifier;
+    }
+
+    return modifiers;
+  }
+
+  /** What a keyboard types with the key. */
+  QString GetKeyText(Qt::Key key, Qt::KeyboardModifiers modifiers)
+  {
+    if (key == Qt::Key_Return || key == Qt::Key_Enter)
+      return "\r";
+
+    if (key == Qt::Key_Tab)
+      return "\t";
+
+    if (key >= Qt::Key_Space && key <= Qt::Key_AsciiTilde && !(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)))
+    {
+      const QChar character(static_cast<char16_t>(key));
+      return modifiers.testFlag(Qt::ShiftModifier) ? character : character.toLower();
+    }
+
+    return QString();
+  }
+
   void SendMouseEvent(QTest::MouseAction action, QWidget* widget, const QPoint& position, Qt::MouseButton button, Qt::KeyboardModifiers modifiers)
   {
     const auto [window, windowPosition] = MapToWindow(widget, position);
+    modifiers |= GetHeldModifiers();
 
     // A window system tells a window that the mouse comes in before it sends
     // what the mouse does there. Qt derives the enter event of the widget
@@ -96,28 +141,46 @@ namespace
   }
 
   /**
-   * Press and release a key. Not QTest::keyClick(): it ends the process for
-   * a key it has no character for.
+   * Press and release a key, with the modifier keys that are not held down
+   * already pressed around it. Not QTest::keyClick(): it ends the process
+   * for a key it has no character for, and it would press and release the
+   * modifier keys that are held down.
+   *
+   * \param text What the key types; without, what GetKeyText() says.
    */
-  void ClickKey(QWindow* window, Qt::Key key, Qt::KeyboardModifiers modifiers)
+  void ClickKey(QWindow* window, Qt::Key key, Qt::KeyboardModifiers modifiers, std::optional<QString> text = std::nullopt)
   {
-    QString text;
+    const QPointer<QWindow> guard(window);
+    const auto held = GetHeldModifiers();
+    auto current = held;
 
-    if (key == Qt::Key_Return || key == Qt::Key_Enter)
+    for (const auto& [modifier, modifierKey] : ModifierKeys)
     {
-      text = "\r";
-    }
-    else if (key == Qt::Key_Tab)
-    {
-      text = "\t";
-    }
-    else if (key >= Qt::Key_Space && key <= Qt::Key_AsciiTilde && !(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)))
-    {
-      const QChar character(static_cast<char16_t>(key));
-      text = modifiers.testFlag(Qt::ShiftModifier) ? character : character.toLower();
+      if (modifiers.testFlag(modifier) && !held.testFlag(modifier) && guard != nullptr)
+      {
+        current |= modifier;
+        QTest::simulateEvent(window, true, modifierKey, current, QString(), false);
+      }
     }
 
-    QTest::sendKeyEvent(QTest::Click, window, key, text, modifiers);
+    const auto keyText = text.has_value() && !(current & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
+      ? *text
+      : GetKeyText(key, current);
+
+    if (guard != nullptr)
+      QTest::simulateEvent(window, true, key, current, keyText, false);
+
+    if (guard != nullptr)
+      QTest::simulateEvent(window, false, key, current, keyText, false);
+
+    for (auto entry = std::rbegin(ModifierKeys); entry != std::rend(ModifierKeys); ++entry)
+    {
+      if (current.testFlag(entry->first) && !held.testFlag(entry->first) && guard != nullptr)
+      {
+        current &= ~Qt::KeyboardModifiers(entry->first);
+        QTest::simulateEvent(window, false, entry->second, current, QString(), false);
+      }
+    }
   }
 }
 
@@ -247,7 +310,7 @@ void QmitkGuiInput::TurnWheel(QWidget* widget, const QPoint& position, int steps
   for (int i = 0; i < std::abs(steps) && guard != nullptr; ++i)
   {
     const auto [window, windowPosition] = MapToWindow(widget, position);
-    QTest::wheelEvent(window, QPointF(windowPosition), notch, QPoint(), modifiers);
+    QTest::wheelEvent(window, QPointF(windowPosition), notch, QPoint(), modifiers | GetHeldModifiers());
 
     // Unlike the mouse and the keyboard, QTest queues the wheel, and not
     // every platform delivers what is queued by itself.
@@ -277,16 +340,16 @@ void QmitkGuiInput::TypeText(const QString& text)
     }
     else if (character.unicode() >= 32 && character.unicode() < 127)
     {
-      QTest::keyClick(window, character.toLatin1());
+      ClickKey(window, QTest::asciiToKey(character.toLatin1()), Qt::NoModifier, QString(character));
     }
     else if (character.isHighSurrogate() && i + 1 < text.size())
     {
-      QTest::sendKeyEvent(QTest::Click, window, Qt::Key_unknown, text.mid(i, 2), Qt::NoModifier);
+      ClickKey(window, Qt::Key_unknown, Qt::NoModifier, text.mid(i, 2));
       ++i;
     }
     else if (character.isPrint())
     {
-      QTest::sendKeyEvent(QTest::Click, window, Qt::Key_unknown, QString(character), Qt::NoModifier);
+      ClickKey(window, Qt::Key_unknown, Qt::NoModifier, QString(character));
     }
   }
 }
@@ -302,4 +365,48 @@ void QmitkGuiInput::PressKeys(const QKeySequence& keys)
 
     ClickKey(window, keys[i].key(), keys[i].keyboardModifiers());
   }
+}
+
+void QmitkGuiInput::HoldKey(Qt::Key key)
+{
+  if (std::find(g_HeldKeys.begin(), g_HeldKeys.end(), key) != g_HeldKeys.end())
+    return;
+
+  auto* window = GetKeyboardWindow();
+
+  if (window == nullptr)
+    mitkThrow() << "The application has no window that takes the keyboard.";
+
+  g_HeldKeys.push_back(key);
+
+  // As on Windows, a modifier key goes down with its own modifier set.
+  const auto modifiers = GetHeldModifiers();
+  QTest::simulateEvent(window, true, key, modifiers, GetKeyText(key, modifiers), false);
+}
+
+void QmitkGuiInput::ReleaseKey(Qt::Key key)
+{
+  const auto held = std::find(g_HeldKeys.begin(), g_HeldKeys.end(), key);
+
+  if (held == g_HeldKeys.end())
+    return;
+
+  g_HeldKeys.erase(held);
+
+  // The key comes up also if the window is gone, as far as this class is concerned.
+  if (auto* window = GetKeyboardWindow(); window != nullptr)
+  {
+    const auto modifiers = GetHeldModifiers();
+    QTest::simulateEvent(window, false, key, modifiers, GetKeyText(key, modifiers), false);
+  }
+}
+
+std::vector<Qt::Key> QmitkGuiInput::GetHeldKeys()
+{
+  return g_HeldKeys;
+}
+
+Qt::MouseButtons QmitkGuiInput::GetHeldButtons()
+{
+  return QTestPrivate::qtestMouseButtons;
 }

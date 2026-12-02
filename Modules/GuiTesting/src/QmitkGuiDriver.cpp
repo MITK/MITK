@@ -97,12 +97,59 @@ namespace
   /** What went differently than an action announced. The next report hands it on. */
   QStringList Remarks;
 
+  /** The widget of the running action, outside of which popups close before its first input. */
+  std::optional<QPointer<const QWidget>> PopupsToCloseOutside;
+
+  /**
+   * Close the open popups that the target is not part of, or all without a
+   * target. A click outside a popup would close it as well, but whether the
+   * click then still reaches what is under it differs between platforms.
+   */
+  void ClosePopupsOutside(const QWidget* target)
+  {
+    // Bounded, in case a popup refuses to close.
+    for (int i = 0; i < 10; ++i)
+    {
+      auto* popup = QApplication::activePopupWidget();
+
+      if (popup == nullptr || (target != nullptr && popup == target->window()))
+        return;
+
+      popup->close();
+    }
+  }
+
+  /**
+   * Has the popups outside a widget close when the action posts its first
+   * input, which comes after all of its checks: an action that is refused
+   * leaves the application as it was.
+   */
+  class PopupsClosingOnInput
+  {
+  public:
+    explicit PopupsClosingOnInput(const QWidget* widget)
+    {
+      PopupsToCloseOutside = widget;
+    }
+
+    ~PopupsClosingOnInput()
+    {
+      PopupsToCloseOutside.reset();
+    }
+
+    PopupsClosingOnInput(const PopupsClosingOnInput&) = delete;
+    PopupsClosingOnInput& operator=(const PopupsClosingOnInput&) = delete;
+  };
+
   /**
    * Run later in the GUI thread, like an event from the user would. Nothing
    * may leave the function: it runs below the event loop.
    */
   void Post(QObject* context, std::function<void()> function, int delayInMilliseconds = 0)
   {
+    if (PopupsToCloseOutside.has_value())
+      ClosePopupsOutside(std::exchange(PopupsToCloseOutside, std::nullopt)->data());
+
     ++NumberOfPendingInputs;
 
     // Released when the input starts, or with the timer if the context is gone by then.
@@ -122,25 +169,6 @@ namespace
         Remarks << QString("The input failed: %1").arg(e.what());
       }
     });
-  }
-
-  /**
-   * Close the open popups that the target is not part of, or all without a
-   * target. A click outside a popup would close it as well, but whether the
-   * click then still reaches what is under it differs between platforms.
-   */
-  void ClosePopupsOutside(const QWidget* target)
-  {
-    // Bounded, in case a popup refuses to close.
-    for (int i = 0; i < 10; ++i)
-    {
-      auto* popup = QApplication::activePopupWidget();
-
-      if (popup == nullptr || (target != nullptr && popup == target->window()))
-        return;
-
-      popup->close();
-    }
   }
 
   QSize GetDeviceSize(const QWidget* widget)
@@ -1255,8 +1283,7 @@ QString QmitkGuiDriver::Click(int id, const QString& item, Qt::MouseButton butto
 {
   auto* widget = this->GetWidgetForInput(id);
   const auto clickName = GetClickName(button, doubleClick);
-
-  ClosePopupsOutside(widget);
+  const PopupsClosingOnInput popupsClosing(widget);
 
   if (auto* menu = qobject_cast<QMenu*>(widget); menu != nullptr)
   {
@@ -1383,8 +1410,7 @@ QString QmitkGuiDriver::Click(int id, const QString& item, Qt::MouseButton butto
 QString QmitkGuiDriver::SetValue(int id, const QString& value, const QString& item, bool pressReturn)
 {
   auto* widget = this->GetWidgetForInput(id);
-
-  ClosePopupsOutside(widget);
+  const PopupsClosingOnInput popupsClosing(widget);
 
   const auto lowerValue = value.trimmed().toLower();
   const bool isTrue = lowerValue == "true" || lowerValue == "1" || lowerValue == "on" || lowerValue == "checked";
@@ -1835,7 +1861,7 @@ QString QmitkGuiDriver::PerformGesture(const Gesture& gesture)
   if (gesture.DoubleClick && !(gesture.Press && gesture.Release))
     RejectInput("A double-click presses and releases the mouse button itself.");
 
-  ClosePopupsOutside(widget);
+  const PopupsClosingOnInput popupsClosing(widget);
 
   const auto ratio = widget->devicePixelRatioF();
 

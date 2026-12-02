@@ -270,6 +270,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(Drop_HandsTheDataOfAnItemToTheTarget);
   MITK_TEST(Drop_AboveAnItem_InsertsBetweenItems);
   MITK_TEST(PerformGesture_ThatWouldStartADragOfTheSystem_IsRefused);
+  MITK_TEST(Actions_ThatAreRefused_LeaveAnOpenMenuOpen);
   MITK_TEST(DescribeCursor_NamesTheCursorOverAWidget);
   MITK_TEST(ResizeWindow_ResizesTheWindowOfTheWidget);
   MITK_TEST(BringToForeground_SaysWhatCameOfIt);
@@ -1232,6 +1233,29 @@ public:
 
     CPPUNIT_ASSERT_THROW(m_Driver->PerformGesture(menuDrag), mitk::GuiActionRefusedException);
     menu.close();
+  }
+
+  void Actions_ThatAreRefused_LeaveAnOpenMenuOpen()
+  {
+    QMenu menu;
+    menu.addAction("Entry");
+    menu.popup(m_Dialog->mapToGlobal(QPoint(0, 0)));
+    QCoreApplication::processEvents();
+
+    QmitkGuiDriver::Gesture gesture;
+    gesture.WidgetId = this->Id(m_Canvas);
+    gesture.Points = { { 10.0, 10.0 } };
+    gesture.DoubleClick = true;
+    gesture.Release = false;
+
+    CPPUNIT_ASSERT_THROW(this->Click(m_List, "Delta"), mitk::GuiActionRefusedException);
+    CPPUNIT_ASSERT_THROW(this->SetValue(m_Smooth, "maybe"), mitk::GuiInvalidInputException);
+    CPPUNIT_ASSERT_THROW(m_Driver->PerformGesture(gesture), mitk::GuiInvalidInputException);
+    CPPUNIT_ASSERT(menu.isVisible());
+
+    this->Click(m_Apply);
+    CPPUNIT_ASSERT_MESSAGE("Input outside of the menu closes it", !menu.isVisible());
+    CPPUNIT_ASSERT_EQUAL(1, m_ApplyClicks);
   }
 
   void DescribeCursor_NamesTheCursorOverAWidget()

@@ -245,6 +245,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(SetValue_ForANumberField_RejectsText);
   MITK_TEST(SetValue_ForANumberField_SaysWhenTheNumberDidNotArrive);
   MITK_TEST(SetValue_ForAFieldThatTakesNoFocusByAClick_TypesIntoItAnyway);
+  MITK_TEST(SetValue_ForAFieldInAContainerWithTheFocus_TypesIntoTheField);
   MITK_TEST(SetValue_ClicksIntoTheField);
   MITK_TEST(SetValue_ChoosesAnOptionInTheOpenedList);
   MITK_TEST(SetValue_ForAnEditableDropdown_TypesTextThatIsOnlyPartOfAnOption);
@@ -623,6 +624,22 @@ public:
     CPPUNIT_ASSERT_EQUAL(42, m_Count->value());
     CPPUNIT_ASSERT_MESSAGE("The field that had the focus got nothing", m_Name->text() == "first");
     CPPUNIT_ASSERT_MESSAGE(report.toStdString(), report.contains("did not give the field the keyboard focus"));
+  }
+
+  void SetValue_ForAFieldInAContainerWithTheFocus_TypesIntoTheField()
+  {
+    auto* container = new QWidget;
+    container->setFocusPolicy(Qt::StrongFocus);
+    auto* field = new QLineEdit;
+    field->setFocusPolicy(Qt::NoFocus);
+    (new QVBoxLayout(container))->addWidget(field);
+    m_Dialog->layout()->addWidget(container);
+    QCoreApplication::processEvents();
+    container->setFocus();
+
+    this->SetValue(field, "typed");
+
+    CPPUNIT_ASSERT_EQUAL(std::string("typed"), field->text().toStdString());
   }
 
   void SetValue_ForANumberField_RejectsText()

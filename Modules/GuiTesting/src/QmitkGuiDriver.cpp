@@ -481,7 +481,8 @@ namespace
         return;
 
       // Fields that take the focus late or not by a click would leave the typing to the field that has it.
-      if (auto* focus = QApplication::focusWidget(); focus != target && !target->isAncestorOf(focus) && (focus == nullptr || !focus->isAncestorOf(target)))
+      // hasFocus() follows the focus proxy, like the one of the line edit of a dropdown.
+      if (!target->hasFocus() && !target->isAncestorOf(QApplication::focusWidget()))
       {
         target->setFocus(Qt::MouseFocusReason);
         Remarks << "The click did not give the field the keyboard focus, so the focus was moved there directly.";

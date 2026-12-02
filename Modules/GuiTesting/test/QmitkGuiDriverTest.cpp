@@ -62,6 +62,10 @@ namespace
     int WheelDelta = 0;
     int Enters = 0;
     int Leaves = 0;
+
+    /** Whether the application had handled a move of the mouse to where the last press went before it. */
+    bool PressedAfterHover = false;
+    QString PressDebug;
     Qt::KeyboardModifiers PressModifiers = Qt::NoModifier;
     Qt::MouseButtons PressButtons = Qt::NoButton;
     Qt::KeyboardModifiers WheelModifiers = Qt::NoModifier;
@@ -78,6 +82,8 @@ namespace
       Presses.push_back(event->position().toPoint());
       PressModifiers = event->modifiers();
       PressButtons = event->buttons();
+      PressedAfterHover = m_HoverHandled && m_HoverPosition == event->position().toPoint();
+      PressDebug = QString("handled %1 hover %2,%3 press %4,%5 moves %6").arg(m_HoverHandled).arg(m_HoverPosition.x()).arg(m_HoverPosition.y()).arg(event->position().x()).arg(event->position().y()).arg(Moves);
     }
 
     void mouseReleaseEvent(QMouseEvent* event) override
@@ -91,6 +97,14 @@ namespace
 
       // Like widgets whose tool tip depends on the part under the mouse.
       this->setToolTip(event->position().x() < 100 ? "Left half" : "Right half");
+
+      // Like controls that react to the hover position a moment later.
+      if (event->buttons() == Qt::NoButton)
+      {
+        m_HoverHandled = false;
+        m_HoverPosition = event->position().toPoint();
+        QTimer::singleShot(0, this, [this]() { m_HoverHandled = true; });
+      }
 
       if (event->buttons().testFlag(Qt::LeftButton))
         ++MovesWhilePressed;
@@ -116,6 +130,10 @@ namespace
     {
       ++Leaves;
     }
+
+  private:
+    bool m_HoverHandled = false;
+    QPoint m_HoverPosition;
   };
 
   /** Keeps what was dropped on it. */
@@ -224,6 +242,8 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(SetValue_WithoutReturn_DoesNotFinishEditing);
   MITK_TEST(SetValue_TypesNumbers);
   MITK_TEST(SetValue_ForANumberField_RejectsText);
+  MITK_TEST(SetValue_ForANumberField_SaysWhenTheNumberDidNotArrive);
+  MITK_TEST(SetValue_ForAFieldThatTakesNoFocusByAClick_TypesIntoItAnyway);
   MITK_TEST(SetValue_ClicksIntoTheField);
   MITK_TEST(SetValue_ChoosesAnOptionInTheOpenedList);
   MITK_TEST(Click_OnAnOptionOfAnOpenDropdown_ChoosesIt);
@@ -568,6 +588,33 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(2.5, m_Size->value(), 1e-9);
   }
 
+  void SetValue_ForANumberField_SaysWhenTheNumberDidNotArrive()
+  {
+    const auto note = this->SetValue(m_Count, "250");
+    const auto report = m_Driver->Report(QmitkGuiDriver::State(), QmitkGuiDriver::State(), true, 1.0);
+
+    CPPUNIT_ASSERT_MESSAGE(note.toStdString(), m_Count->value() == 25);
+    CPPUNIT_ASSERT_MESSAGE(report.toStdString(), report.contains(QString("The number field [%1] holds 25 instead of 250").arg(this->Id(m_Count))));
+
+    this->SetValue(m_Count, "42");
+    const auto fine = m_Driver->Report(QmitkGuiDriver::State(), QmitkGuiDriver::State(), true, 1.0);
+    CPPUNIT_ASSERT_MESSAGE(fine.toStdString(), !fine.contains("Mind:"));
+  }
+
+  void SetValue_ForAFieldThatTakesNoFocusByAClick_TypesIntoItAnyway()
+  {
+    m_Name->setFocus();
+    m_Count->setFocusPolicy(Qt::NoFocus);
+    m_Count->findChild<QLineEdit*>()->setFocusPolicy(Qt::NoFocus);
+
+    this->SetValue(m_Count, "42");
+    const auto report = m_Driver->Report(QmitkGuiDriver::State(), QmitkGuiDriver::State(), true, 1.0);
+
+    CPPUNIT_ASSERT_EQUAL(42, m_Count->value());
+    CPPUNIT_ASSERT_MESSAGE("The field that had the focus got nothing", m_Name->text() == "first");
+    CPPUNIT_ASSERT_MESSAGE(report.toStdString(), report.contains("did not give the field the keyboard focus"));
+  }
+
   void SetValue_ForANumberField_RejectsText()
   {
     CPPUNIT_ASSERT_THROW(this->SetValue(m_Count, "many"), mitk::GuiInvalidInputException);
@@ -877,7 +924,7 @@ public:
     gesture.Modifiers = Qt::ShiftModifier;
 
     m_Driver->PerformGesture(gesture);
-    HandleInput();
+    this->HandleAllInput();
 
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Canvas->Presses.size());
     CPPUNIT_ASSERT(m_Canvas->Presses.front() == QPoint(10, 10));
@@ -885,6 +932,7 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Canvas->Releases.size());
     CPPUNIT_ASSERT(m_Canvas->Releases.front() == QPoint(150, 20));
     CPPUNIT_ASSERT_MESSAGE("The mouse moves in small steps, not in jumps", m_Canvas->MovesWhilePressed > 50);
+    CPPUNIT_ASSERT_MESSAGE(m_Canvas->PressDebug.toStdString(), m_Canvas->PressedAfterHover);
   }
 
   void PerformGesture_WithOnePoint_Clicks()
@@ -894,7 +942,7 @@ public:
     gesture.Points = { { 30.0, 40.0 } };
 
     m_Driver->PerformGesture(gesture);
-    HandleInput();
+    this->HandleAllInput();
 
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Canvas->Presses.size());
     CPPUNIT_ASSERT(m_Canvas->Presses.front() == QPoint(30, 40));
@@ -902,7 +950,7 @@ public:
 
     gesture.DoubleClick = true;
     m_Driver->PerformGesture(gesture);
-    HandleInput();
+    this->HandleAllInput();
 
     CPPUNIT_ASSERT_EQUAL(1, m_Canvas->DoubleClicks);
   }
@@ -927,7 +975,7 @@ public:
     gesture.Release = false;
 
     m_Driver->PerformGesture(gesture);
-    HandleInput();
+    this->HandleAllInput();
 
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), m_Canvas->Presses.size());
     CPPUNIT_ASSERT_MESSAGE("The button stays pressed", m_Canvas->Releases.empty());
@@ -939,7 +987,7 @@ public:
     gesture.Release = true;
 
     m_Driver->PerformGesture(gesture);
-    HandleInput();
+    this->HandleAllInput();
 
     CPPUNIT_ASSERT_MESSAGE("The second part presses nothing", m_Canvas->Presses.size() == 1);
     CPPUNIT_ASSERT_MESSAGE("The drag goes on", m_Canvas->MovesWhilePressed > movesOfTheFirstPart);
@@ -958,14 +1006,14 @@ public:
     hold.Release = false;
 
     m_Driver->PerformGesture(hold);
-    HandleInput();
+    this->HandleAllInput();
 
     QmitkGuiDriver::Gesture click = hold;
     click.Button = Qt::RightButton;
     click.Release = true;
 
     m_Driver->PerformGesture(click);
-    HandleInput();
+    this->HandleAllInput();
 
     const auto buttons = m_Canvas->PressButtons;
     const auto heldInput = m_Driver->TakeState(nullptr).HeldInput;
@@ -973,7 +1021,7 @@ public:
     hold.Press = false;
     hold.Release = true;
     m_Driver->PerformGesture(hold);
-    HandleInput();
+    this->HandleAllInput();
 
     CPPUNIT_ASSERT(buttons == (Qt::LeftButton | Qt::RightButton));
     CPPUNIT_ASSERT_MESSAGE(heldInput.toStdString(), heldInput == "mouse buttons left");
@@ -989,7 +1037,7 @@ public:
     gesture.Release = false;
 
     m_Driver->PerformGesture(gesture);
-    HandleInput();
+    this->HandleAllInput();
 
     CPPUNIT_ASSERT(m_Canvas->Moves > 0);
     CPPUNIT_ASSERT(m_Canvas->Presses.empty() && m_Canvas->Releases.empty() && m_Canvas->MovesWhilePressed == 0);
@@ -1069,13 +1117,13 @@ public:
     // A click is no drag.
     drag.Points.resize(1);
     m_Driver->PerformGesture(drag);
-    HandleInput();
+    this->HandleAllInput();
     CPPUNIT_ASSERT(m_List->currentRow() == 1);
 
     m_List->setDragEnabled(false);
     drag.Points.push_back(drag.Points.front() + QPointF(30.0, 0.0));
     m_Driver->PerformGesture(drag);
-    HandleInput();
+    this->HandleAllInput();
 
     QMenu menu;
     menu.addAction("Large entry to drag over");

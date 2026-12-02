@@ -32,6 +32,7 @@ namespace
   constexpr double DefaultTimeoutSeconds = 20.0;
   constexpr double MaxTimeoutSeconds = 300.0;
   constexpr auto SettlePollInterval = std::chrono::milliseconds(100);
+  constexpr auto InputPollInterval = std::chrono::milliseconds(10);
   constexpr int SettledPolls = 3;
 
   const std::string ReportDescription =
@@ -39,7 +40,9 @@ namespace
     "for an answer) and returns {data: {note, "
     "settled, report}}: note says what exactly was done, report lists what changed: opened and closed dialogs and "
     "menus with their content, changed data, and widgets that appeared (+), changed (~) or disappeared (-). timeout "
-    "(optional, seconds, default 20) limits the wait; settled is false if it ran out. Errors: 404 WIDGET_NOT_FOUND, "
+    "(optional, seconds, default 20) limits the wait; settled is false if it ran out. wait: false (optional) returns "
+    "as soon as the input has reached the application, to look at a state that lasts only while something runs; "
+    "settled is false then. Errors: 404 WIDGET_NOT_FOUND, "
     "409 ACTION_REFUSED if the application would not take the input from a user either (disabled, covered, blocked "
     "by a dialog, no such item), 400 INVALID_REQUEST.";
 
@@ -198,10 +201,28 @@ struct mitk::GuiTestingRoutes::Session
     }
   }
 
+  /** Waits only until the input of the action has reached the application. */
+  QmitkGuiDriver::State WaitForInput(const DataStorage* dataStorage, double timeoutSeconds)
+  {
+    const auto start = std::chrono::steady_clock::now();
+    const auto timeout = std::chrono::duration<double>(std::clamp(timeoutSeconds, 0.5, MaxTimeoutSeconds));
+
+    auto state = this->CallDriver([dataStorage](QmitkGuiDriver& driver) { return driver.TakeState(dataStorage); });
+
+    while (state.HasPendingInput && std::chrono::steady_clock::now() - start < timeout)
+    {
+      std::this_thread::sleep_for(InputPollInterval);
+      state = this->CallDriver([dataStorage](QmitkGuiDriver& driver) { return driver.TakeState(dataStorage); });
+    }
+
+    return state;
+  }
+
   /** Runs an action, waits, and reports the changes. */
   RestResponse Act(const RestRequest& request, const nlohmann::json& body, const Action& action)
   {
     const auto timeoutSeconds = body.value("timeout", DefaultTimeoutSeconds);
+    const auto waits = body.value("wait", true);
 
     return AnswerRefusals(request.Path, [&]() {
       // A report compares the states before and after one action.
@@ -214,11 +235,18 @@ struct mitk::GuiTestingRoutes::Session
       const auto note = this->CallDriver(action);
 
       bool settled = false;
-      const auto after = this->WaitUntilSettled(dataStorage, timeoutSeconds, settled);
 
-      const auto report = this->CallDriver([&](QmitkGuiDriver& driver) {
-        return driver.Report(before, after, settled, timeoutSeconds);
+      const auto after = waits
+        ? this->WaitUntilSettled(dataStorage, timeoutSeconds, settled)
+        : this->WaitForInput(dataStorage, timeoutSeconds);
+
+      auto report = this->CallDriver([&](QmitkGuiDriver& driver) {
+        // Not settling was asked for, so the report does not mention it.
+        return driver.Report(before, after, settled || !waits, timeoutSeconds);
       });
+
+      if (!waits)
+        report.prepend("Returned right after the input, without waiting for the application to settle.\n");
 
       return RestResponse::FromData({
         { "note", note.toStdString() },
@@ -467,7 +495,9 @@ mitk::GuiTestingRoutes::GuiTestingRoutes(IRestServerService* server)
     "check boxes are clicked, and a field is clicked into before all it holds is replaced by typing. enter: false "
     "(default true) does not press Return afterwards, which in a dialog would also press its default button. "
     "Where the mouse cannot do it, the value is set directly and note says so, for example for a slider whose "
-    "value lies between two positions of the mouse. " + ReportDescription;
+    "value lies between two positions of the mouse. A field that the click gives no keyboard focus gets it "
+    "directly, and a number field that did not take the number, all said in a line \"Mind:\" of the report. " +
+    ReportDescription;
   value.Handler = [session](const RestRequest& request) {
     const auto body = request.GetJsonBody();
     const auto id = body.at("id").get<int>();
@@ -541,8 +571,11 @@ mitk::GuiTestingRoutes::GuiTestingRoutes(IRestServerService* server)
   gesture.Description =
     "Body: {id, points, button?, modifiers?, double?, press?, release?, timeout?}. points is [[x, y], ...] in "
     "the pixel coordinates of the widget's screenshot (origin at the top left), so take one with grid=true "
-    "first. One point is a click there; with more, the button is pressed at the first, moved through the others "
-    "in small steps, and released at the last. double: true ends with a double-click at the last point. For "
+    "first. The mouse moves to the first point and rests there a moment, so that controls see where it is. One "
+    "point is a click there; with more, the button is pressed at the first, moved through the others in small "
+    "steps, and released at the last. double: true ends with a double-click at the last point. A button that an "
+    "earlier gesture holds stays down, so two buttons can be down at once. A drag that starts on an item that can "
+    "be dragged, or inside a popup, is refused: use POST /gui/drop. For "
     "render windows (placing points, drawing, moving the crosshair, turning the 3D scene) and for anything else "
     "that is operated at a position, like the level window. release: false keeps the button pressed at the last "
     "point, to look at the application in the middle of a drag; a later gesture with press: false moves on and "

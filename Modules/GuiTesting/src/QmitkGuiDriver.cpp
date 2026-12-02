@@ -74,6 +74,9 @@ namespace
   constexpr int MaxReportedChanges = 40;
   constexpr int MaxScreenshotSize = 1280;
 
+  /** How long the mouse of a gesture rests on its first point before it presses. */
+  constexpr int HoverMilliseconds = 50;
+
   [[noreturn]] void Refuse(const QString& reason)
   {
     mitkThrowException(mitk::GuiActionRefusedException) << reason.toStdString();
@@ -440,12 +443,15 @@ namespace
     });
   }
 
-  /** Click into a field, replace what it holds by the text, and press Return if asked to. */
-  void PostTyping(QWidget* field, const QPoint& position, const QString& text, bool pressReturn)
+  /**
+   * Click into a field, replace what it holds by the text, and press Return
+   * if asked to; then run what checks the outcome.
+   */
+  void PostTyping(QWidget* field, const QPoint& position, const QString& text, bool pressReturn, std::function<void()> check = {})
   {
     const QPointer<QWidget> target(field);
 
-    Post(field, [target, position, text, pressReturn]() {
+    Post(field, [target, position, text, pressReturn, check]() {
       if (target == nullptr)
         return;
 
@@ -453,6 +459,13 @@ namespace
 
       if (target == nullptr)
         return;
+
+      // Fields that take the focus late or not by a click would leave the typing to the field that has it.
+      if (auto* focus = QApplication::focusWidget(); focus != target && !target->isAncestorOf(focus) && (focus == nullptr || !focus->isAncestorOf(target)))
+      {
+        target->setFocus(Qt::MouseFocusReason);
+        Remarks << "The click did not give the field the keyboard focus, so the focus was moved there directly.";
+      }
 
       QmitkGuiInput::PressKeys(QKeySequence(QKeySequence::SelectAll));
 
@@ -467,7 +480,45 @@ namespace
 
       if (pressReturn && target != nullptr)
         QmitkGuiInput::PressKeys(QKeySequence(Qt::Key_Return));
+
+      if (check)
+        check();
     });
+  }
+
+  /**
+   * What checks that a number field took the typed number, to the precision
+   * it shows. Return is what makes many of them take it.
+   */
+  std::function<void()> CheckNumberField(QAbstractSpinBox* spinBox, int id, double number, bool pressReturn)
+  {
+    const QPointer<QAbstractSpinBox> field(spinBox);
+
+    return [field, id, number, pressReturn]() {
+      double value = 0.0;
+      double tolerance = 0.0;
+
+      if (const auto* doubleSpinBox = qobject_cast<const QDoubleSpinBox*>(field); doubleSpinBox != nullptr)
+      {
+        value = doubleSpinBox->value();
+        tolerance = 0.5 * std::pow(10.0, -doubleSpinBox->decimals());
+      }
+      else if (const auto* spinBox = qobject_cast<const QSpinBox*>(field); spinBox != nullptr)
+      {
+        value = spinBox->value();
+      }
+      else
+      {
+        // Gone, like a dialog that Return closed, or no field of numbers.
+        return;
+      }
+
+      if (std::abs(value - number) > tolerance)
+      {
+        Remarks << QString("The number field [%1] holds %2 instead of %3: it did not take the typed number%4.")
+          .arg(id).arg(value).arg(number).arg(pressReturn ? "" : " (some fields take it only with Return)");
+      }
+    };
   }
 
   /** Where a click opens the list of a dropdown: an editable one takes clicks elsewhere as clicks into its text. */
@@ -697,6 +748,21 @@ namespace
       return widget->cursor();
 
     return std::nullopt;
+  }
+
+  /**
+   * Move the mouse to the position so that the widget sees it move there.
+   * Qt passes on no move to where the mouse is already, like the position
+   * where it entered the window, so a neighboring pixel comes first.
+   */
+  void MoveMouseOnto(QWidget* widget, const QPoint& position, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+  {
+    const QPointer<QWidget> guard(widget);
+
+    QmitkGuiInput::MoveMouse(widget, position + QPoint(position.x() > 0 ? -1 : 1, 0), modifiers);
+
+    if (guard != nullptr)
+      QmitkGuiInput::MoveMouse(widget, position, modifiers);
   }
 
   /** The item that a press at the position of the widget would drag, or an invalid index. */
@@ -1375,7 +1441,7 @@ QString QmitkGuiDriver::SetValue(int id, const QString& value, const QString& it
       RejectInput("Expected a number.");
 
     // As the field writes numbers, which is how it reads them.
-    return this->TypeInto(doubleSpinBox, id, doubleSpinBox->textFromValue(number), pressReturn);
+    return this->TypeInto(doubleSpinBox, id, doubleSpinBox->textFromValue(number), pressReturn, CheckNumberField(doubleSpinBox, id, number, pressReturn));
   }
 
   if (auto* spinBox = qobject_cast<QSpinBox*>(widget); spinBox != nullptr)
@@ -1390,7 +1456,7 @@ QString QmitkGuiDriver::SetValue(int id, const QString& value, const QString& it
       ? spinBox->locale().toString(number).remove(spinBox->locale().groupSeparator())
       : QString::number(number, spinBox->displayIntegerBase());
 
-    return this->TypeInto(spinBox, id, text, pressReturn);
+    return this->TypeInto(spinBox, id, text, pressReturn, CheckNumberField(spinBox, id, number, pressReturn));
   }
 
   if (qobject_cast<QAbstractSpinBox*>(widget) != nullptr)
@@ -1502,7 +1568,7 @@ QString QmitkGuiDriver::SetValue(int id, const QString& value, const QString& it
   RejectInput(QString("[%1] has no value that can be set.").arg(id));
 }
 
-QString QmitkGuiDriver::TypeInto(QWidget* field, int id, const QString& text, bool pressReturn)
+QString QmitkGuiDriver::TypeInto(QWidget* field, int id, const QString& text, bool pressReturn, std::function<void()> check)
 {
   // The text of a number field is a field of its own inside it; a click elsewhere steps the number.
   if (qobject_cast<QAbstractSpinBox*>(field) != nullptr)
@@ -1511,7 +1577,7 @@ QString QmitkGuiDriver::TypeInto(QWidget* field, int id, const QString& text, bo
       field = lineEdit;
   }
 
-  PostTyping(field, this->GetClickPosition(field, id), text, pressReturn);
+  PostTyping(field, this->GetClickPosition(field, id), text, pressReturn, std::move(check));
 
   const auto typed = text.size() > 60 || text.contains('\n')
     ? QString("the text")
@@ -1780,15 +1846,20 @@ QString QmitkGuiDriver::PerformGesture(const Gesture& gesture)
   const auto press = gesture.Press;
   const auto release = gesture.Release;
 
+  // Like the hand of a user, the mouse arrives before it presses, and the
+  // application has a moment to react to it: controls decide by the position
+  // of the mouse what a press will do, like a border that resizes.
+  Post(widget, [target, path, modifiers]() {
+    if (target != nullptr)
+      MoveMouseOnto(target, path.front(), modifiers);
+  });
+
   Post(widget, [target, path, button, modifiers, doubleClick, press, release]() {
     if (target == nullptr)
       return;
 
     if (press && button == Qt::RightButton)
       MoveNextMenuTo(target->mapToGlobal(path.back()));
-
-    // Interactions often take their start from where the mouse was before the press.
-    QmitkGuiInput::MoveMouse(target, path.front(), modifiers);
 
     if (press && release && path.size() == 1)
     {
@@ -1809,7 +1880,7 @@ QString QmitkGuiDriver::PerformGesture(const Gesture& gesture)
 
     if (doubleClick && target != nullptr)
       QmitkGuiInput::Click(target, path.back(), button, modifiers, true);
-  });
+  }, HoverMilliseconds);
 
   const auto first = QString("(%1, %2)").arg(gesture.Points.front().x()).arg(gesture.Points.front().y());
   const auto last = QString("(%1, %2)").arg(gesture.Points.back().x()).arg(gesture.Points.back().y());
@@ -2005,7 +2076,7 @@ QString QmitkGuiDriver::Hover(int id, bool leave, const QString& item)
     }
     else
     {
-      QmitkGuiInput::MoveMouse(target, *position);
+      MoveMouseOnto(target, *position);
     }
   });
 
@@ -2070,7 +2141,7 @@ QString QmitkGuiDriver::ShowToolTip(int id, const QString& item, std::optional<Q
   ClosePopupsOutside(target);
 
   // Some widgets set their tool tip while the mouse moves over them.
-  QmitkGuiInput::MoveMouse(target, position);
+  MoveMouseOnto(target, position);
   RemoveToolTip();
 
   // Not posted: a tool tip opens no dialog, and it shows only until the mouse moves on.

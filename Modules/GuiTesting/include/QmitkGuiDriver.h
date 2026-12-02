@@ -25,6 +25,7 @@ found in the LICENSE file.
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -315,8 +316,11 @@ private:
    */
   QPoint GetClickPosition(QWidget* widget, int id, std::optional<QPoint> preferred = std::nullopt);
 
-  /** Click into a field of the widget with the given id and replace what it holds. */
-  QString TypeInto(QWidget* field, int id, const QString& text, bool pressReturn);
+  /**
+   * Click into a field of the widget with the given id and replace what it
+   * holds; then run \p check, which says in a remark what went wrong.
+   */
+  QString TypeInto(QWidget* field, int id, const QString& text, bool pressReturn, std::function<void()> check = {});
 
   QmitkWidgetInspector m_Inspector;
   bool m_UsedNativeDialogs;

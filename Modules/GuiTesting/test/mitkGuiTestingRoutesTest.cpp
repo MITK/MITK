@@ -131,6 +131,7 @@ class mitkGuiTestingRoutesTestSuite : public mitk::TestFixture
   MITK_TEST(Resize_ResizesTheWindow);
   MITK_TEST(Foreground_AnswersWhatCameOfIt);
   MITK_TEST(Keys_HoldAndReleaseAKey);
+  MITK_TEST(Click_WithoutWaiting_ReturnsRightAfterTheInput);
   MITK_TEST(Clipboard_IsReadSavedAndRestored);
 
   CPPUNIT_TEST_SUITE_END();
@@ -379,6 +380,17 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE(data.dump(), m_Window->size() == QSize(500, 400));
     CPPUNIT_ASSERT_EQUAL(400, this->GetStatusOfError("POST", "/gui/resize", { { "id", id }, { "width", 0 }, { "height", 400 } }));
+  }
+
+  void Click_WithoutWaiting_ReturnsRightAfterTheInput()
+  {
+    const auto id = this->FindId("button \"Start\"");
+    const auto data = nlohmann::json::parse(this->Request("POST", "/gui/click", { { "id", id }, { "wait", false } }).Body)["data"];
+
+    CPPUNIT_ASSERT_MESSAGE(data.dump(), !data["settled"].get<bool>());
+    CPPUNIT_ASSERT_MESSAGE(data.dump(), data["report"].get<std::string>().rfind("Returned right after the input", 0) == 0);
+    CPPUNIT_ASSERT_MESSAGE(data.dump(), data["report"].get<std::string>().find("did not settle") == std::string::npos);
+    CPPUNIT_ASSERT_MESSAGE("The input has arrived", m_Status->text() == "Started");
   }
 
   void Keys_HoldAndReleaseAKey()

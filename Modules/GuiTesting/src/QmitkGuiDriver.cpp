@@ -137,7 +137,7 @@ namespace
   /**
    * Has the popups outside a widget close when the action posts its first
    * input, which comes after all of its checks: an action that is refused
-   * leaves the application as it was.
+   * leaves open popups open.
    */
   class PopupsClosingOnInput
   {

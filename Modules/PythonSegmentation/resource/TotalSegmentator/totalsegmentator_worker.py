@@ -97,7 +97,29 @@ def info():
             'speeds': speeds
         })
 
-    return {'version': version(), 'tasks': tasks}
+    return {'version': version(), 'tasks': tasks, 'licensed': _license_set()}
+
+
+def _license_set():
+    """Whether a license number is set.
+
+    Reads the config file as get_totalseg_dir() and get_license_number() of
+    totalsegmentator.config do, since importing that module imports torch.
+    """
+    import json
+    import os
+    from pathlib import Path
+
+    if 'TOTALSEG_HOME_DIR' in os.environ:
+        totalseg_dir = Path(os.environ['TOTALSEG_HOME_DIR'])
+    else:
+        totalseg_dir = (Path('/tmp') if str(Path.home()) == '/' else Path.home()) / '.totalsegmentator'
+
+    try:
+        with open(totalseg_dir / 'config.json') as f:
+            return bool(json.load(f).get('license_number'))
+    except (OSError, ValueError):
+        return False
 
 
 def missing_weights(task, speed):

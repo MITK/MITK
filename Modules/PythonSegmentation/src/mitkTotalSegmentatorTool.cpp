@@ -292,6 +292,7 @@ void mitk::TotalSegmentatorTool::EndInitialization(std::exception_ptr error, con
   const bool aborted = m_Impl->AbortRequested.exchange(false);
 
   std::vector<TaskInfo> tasks;
+  bool licensed = false;
 
   // A reply of another form than expected is a failed start like any other.
   if (error == nullptr)
@@ -300,6 +301,8 @@ void mitk::TotalSegmentatorTool::EndInitialization(std::exception_ptr error, con
     {
       for (const auto& json : info.at("tasks"))
         tasks.push_back(ParseTask(json));
+
+      licensed = info.at("licensed").get<bool>();
     }
     catch (...)
     {
@@ -352,6 +355,10 @@ void mitk::TotalSegmentatorTool::EndInitialization(std::exception_ptr error, con
   });
 
   m_Impl->Tasks = std::move(tasks);
+
+  // TotalSegmentator's own configuration holds the license, which may have
+  // been set outside MITK.
+  GetPreferences()->PutBool("TotalSeg/hasLicense", licensed);
 
   // The task chosen before the start may not exist in this release.
   if (const auto* current = this->FindTask(m_Impl->Task); current == nullptr || !current->HasSpeed(m_Impl->TaskSpeed))

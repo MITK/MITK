@@ -639,7 +639,7 @@ void QmitkTotalSegmentatorToolGUI::ShowRunResult()
     if (!error.empty())
       this->SetStatus(QString::fromStdString(error), true);
     else
-      this->SetStatus("Segmentation was cancelled.", true);
+      this->SetStatus("Segmentation was cancelled.");
   }
 }
 

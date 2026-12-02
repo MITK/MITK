@@ -678,7 +678,11 @@ void mitk::TotalSegmentatorTool::EndFailedRun(std::exception_ptr error, const Pr
     else
       MITK_ERROR << "TotalSegmentator: " << Description(e);
 
-    m_Impl->LastErrorMessage = Description(e);
+    // The description of an exited worker is meant for the log: it ends with
+    // the last lines the worker wrote to stderr.
+    m_Impl->LastErrorMessage = dynamic_cast<const PythonWorkerExitedException*>(&e) != nullptr
+      ? "TotalSegmentator stopped unexpectedly."
+      : Description(e);
   }
   catch (const std::exception& e)
   {

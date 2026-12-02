@@ -1099,6 +1099,8 @@ public:
   {
     CPPUNIT_ASSERT_THROW(m_Driver->PressKeys(std::nullopt, QString(), { "Ctrl+Nonsense" }), mitk::GuiInvalidInputException);
     CPPUNIT_ASSERT_THROW(m_Driver->PressKeys(std::nullopt, QString(), {}), mitk::GuiInvalidInputException);
+    CPPUNIT_ASSERT_THROW(m_Driver->HoldKeys({ "Ctrl", "Ctrl" }, {}), mitk::GuiInvalidInputException);
+    CPPUNIT_ASSERT(QmitkGuiDriver::State().HeldInput == m_Driver->TakeState(nullptr).HeldInput);
   }
 
   void HoldKeys_HoldsAModifierForTheClicksThatFollow()

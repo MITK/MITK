@@ -1836,11 +1836,14 @@ QString QmitkGuiDriver::PressKeys(std::optional<int> id, const QString& text, co
   const auto held = QmitkGuiInput::GetHeldKeys();
   auto isHeld = [&held](Qt::Key key) { return std::find(held.begin(), held.end(), key) != held.end(); };
 
-  auto parse = [](const QString& name) {
+  auto parse = [](const QString& name, const std::vector<Qt::Key>& before) {
     const auto key = ParseSingleKey(name);
 
     if (key == Qt::Key_unknown)
       RejectInput(QString("\"%1\" names no single key. Write keys like \"Ctrl\", \"Shift\" or \"Space\".").arg(name));
+
+    if (std::find(before.begin(), before.end(), key) != before.end())
+      RejectInput(QString("%1 is named twice.").arg(GetKeyName(key)));
 
     return key;
   };
@@ -1850,7 +1853,7 @@ QString QmitkGuiDriver::PressKeys(std::optional<int> id, const QString& text, co
 
   for (const auto& name : up)
   {
-    const auto key = parse(name);
+    const auto key = parse(name, upKeys);
 
     if (!isHeld(key))
       Refuse(QString("%1 is not held down.").arg(GetKeyName(key)));
@@ -1864,7 +1867,7 @@ QString QmitkGuiDriver::PressKeys(std::optional<int> id, const QString& text, co
 
   for (const auto& name : down)
   {
-    const auto key = parse(name);
+    const auto key = parse(name, downKeys);
 
     if (isHeld(key) && std::find(upKeys.begin(), upKeys.end(), key) == upKeys.end())
       Refuse(QString("%1 is held down already.").arg(GetKeyName(key)));

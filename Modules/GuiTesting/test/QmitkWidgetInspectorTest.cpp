@@ -51,6 +51,7 @@ class QmitkWidgetInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(DescribeTree_ListsTheItemsOfATree);
   MITK_TEST(Find_KeepsTheIdOfAWidget);
   MITK_TEST(Find_DoesNotFindHiddenWidgets);
+  MITK_TEST(GetId_ForAWidgetAfterADestroyedOne_IsNew);
   MITK_TEST(Snapshot_ShowsAChangedValue);
   MITK_TEST(Snapshot_ShowsAChangeOfAnItemFarDownAList);
   MITK_TEST(GetDialogs_HoldsTheOpenWindows);
@@ -313,6 +314,20 @@ public:
     // The pointer of a destroyed widget is no widget any more.
     delete m_Count;
     CPPUNIT_ASSERT(inspector.Find(id) == nullptr);
+  }
+
+  void GetId_ForAWidgetAfterADestroyedOne_IsNew()
+  {
+    QmitkWidgetInspector inspector;
+
+    // The second widget often takes the address of the first.
+    auto* first = new QLabel;
+    const auto firstId = inspector.GetId(first);
+    delete first;
+
+    QLabel second;
+    CPPUNIT_ASSERT(inspector.GetId(&second) != firstId);
+    CPPUNIT_ASSERT(inspector.Find(firstId) == nullptr);
   }
 
   void Snapshot_ShowsAChangedValue()

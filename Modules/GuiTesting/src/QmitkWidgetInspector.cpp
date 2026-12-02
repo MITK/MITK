@@ -744,15 +744,19 @@ QWidget* QmitkWidgetInspector::GetMainWindow()
 
 int QmitkWidgetInspector::GetId(QWidget* widget)
 {
-  const auto existing = m_Ids.find(widget);
-
-  // A destroyed widget's address may be reused, so also check the pointer.
-  if (existing != m_Ids.end() && m_Widgets[existing.value()] == widget)
+  if (const auto existing = m_Ids.find(widget); existing != m_Ids.end())
     return existing.value();
 
   const auto id = m_NextId++;
   m_Ids[widget] = id;
   m_Widgets[id] = widget;
+
+  // Also keeps a later widget at the same address from taking over the id.
+  QObject::connect(widget, &QObject::destroyed, &m_Context, [this, widget, id]() {
+    m_Ids.remove(widget);
+    m_Widgets.erase(id);
+  });
+
   return id;
 }
 

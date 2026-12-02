@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include <MitkGuiTestingExports.h>
 
 #include <QHash>
+#include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QWidget>
@@ -87,6 +88,9 @@ private:
   std::map<int, QPointer<QWidget>> m_Widgets;
   QHash<const QWidget*, int> m_Ids;
   int m_NextId;
+
+  /** Scopes the connections that forget destroyed widgets; last, so it goes first. */
+  QObject m_Context;
 };
 
 #endif

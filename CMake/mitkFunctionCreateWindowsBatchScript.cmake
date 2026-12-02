@@ -19,15 +19,28 @@ function(mitkFunctionGetWindowsBatchScriptBuildTypes var)
   set(${var} ${_build_types} PARENT_SCOPE)
 endfunction()
 
-function(_mitk_get_windows_runtime_path var build_type)
+# The build configuration that has the lower-case name <build_type>.
+function(_mitk_get_build_config var build_type)
+  _mitk_get_build_configs(_configs)
+  foreach(_config IN LISTS _configs)
+    string(TOLOWER "${_config}" _lower_case_config)
+    if(_lower_case_config STREQUAL build_type)
+      set(${var} "${_config}" PARENT_SCOPE)
+      return()
+    endif()
+  endforeach()
+  message(FATAL_ERROR "\"${build_type}\" is not a build type of this build tree.")
+endfunction()
+
+function(_mitk_get_windows_runtime_path var config)
   get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
   if(_multi_config)
-    set(_intermediate_dir "${build_type}")
+    set(_intermediate_dir "${config}")
   else()
     set(_intermediate_dir "")
   endif()
-  string(TOUPPER "${build_type}" _config)
-  mitkFunctionGetLibrarySearchPaths(_runtime_path "${_intermediate_dir}" ${_config})
+  string(TOUPPER "${config}" _config_keyword)
+  mitkFunctionGetLibrarySearchPaths(_runtime_path "${_intermediate_dir}" ${_config_keyword})
   set(${var} "${_runtime_path}" PARENT_SCOPE)
 endfunction()
 
@@ -38,7 +51,7 @@ function(_mitk_create_windows_env_scripts)
   _mitk_get_build_configs(_configs)
   foreach(MITK_BUILD_CONFIG IN LISTS _configs)
     string(TOLOWER "${MITK_BUILD_CONFIG}" MITK_ENV_BUILD_TYPE)
-    _mitk_get_windows_runtime_path(MITK_RUNTIME_PATH ${MITK_ENV_BUILD_TYPE})
+    _mitk_get_windows_runtime_path(MITK_RUNTIME_PATH ${MITK_BUILD_CONFIG})
     configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/mitk_env.bat.in"
                    "${_dir}/mitk_env_${MITK_ENV_BUILD_TYPE}.bat" @ONLY)
     if(BUILD_TESTING)
@@ -92,14 +105,20 @@ function(mitkFunctionCreateWindowsBatchScript in out build_type)
   get_property(_env_dir GLOBAL PROPERTY MITK_WINDOWS_ENV_SCRIPT_DIR)
   file(TO_NATIVE_PATH "${_env_dir}/mitk_env_${build_type}.bat" MITK_ENV_SCRIPT)
 
+  # Windows finds the directory in any spelling, but an application sees the
+  # path it was started with and derives other locations from it, the one of
+  # its profile for example. Only the spelling of the build tree gives the
+  # same locations as a start from the IDE.
+  _mitk_get_build_config(_config ${build_type})
+
   get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
   if(_multi_config)
-    set(MITK_EXEC_SUBDIR "${build_type}\\")
+    set(MITK_EXEC_SUBDIR "${_config}\\")
   else()
     set(MITK_EXEC_SUBDIR "")
   endif()
 
-  _mitk_get_windows_runtime_path(MITK_RUNTIME_PATH ${build_type})
+  _mitk_get_windows_runtime_path(MITK_RUNTIME_PATH ${_config})
   set(VS_BUILD_TYPE ${build_type})
 
   configure_file(${in} ${out} @ONLY)

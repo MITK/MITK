@@ -253,7 +253,10 @@ public:
    * The data is what the source would drag: with \p item, that item, or the
    * whole selection if the item is part of it, as a press on it would drag;
    * without, the selection. The target gets the drag over it and the drop
-   * as from the window system, with the action it accepts.
+   * as from the window system, with the action it accepts. A view whose
+   * drag and drop mode is InternalMove is refused as the target: it takes
+   * only drags that it started itself, which only a drag of the system can
+   * tell it.
    *
    * \param targetItem An item of the target, if that is a list, tree or table.
    * \param point Where on the target, in the pixels of its screenshot;

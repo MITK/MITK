@@ -1221,6 +1221,10 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE(note.toStdString() + "\n" + names.join(", ").toStdString(), names.startsWith("Kidney") && names.size() == 4);
 
+    // Only a drag of the system tells such a view that the drop comes from itself.
+    tree->setDragDropMode(QAbstractItemView::InternalMove);
+    CPPUNIT_ASSERT_THROW(m_Driver->Drop(this->Id(tree), "Spleen", this->Id(tree), "Liver", std::nullopt, QmitkGuiDriver::DropPlace::Above, Qt::IgnoreAction), mitk::GuiActionRefusedException);
+
     delete tree;
   }
 

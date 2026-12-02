@@ -597,7 +597,8 @@ mitk::GuiTestingRoutes::GuiTestingRoutes(IRestServerService* server)
     "targetItem an item of it, place on (default), above or below that item, which a tree tells apart for "
     "reordering; or point [x, y] in the pixels of the target's screenshot. action (copy, move or link) limits what "
     "the drag offers, which is otherwise what the source offers. The target gets the drag and the drop as from the "
-    "window system; what it accepted follows in the report. Anything else than items cannot be dragged, and POST "
+    "window system; what it accepted follows in the report. A list, tree or table that takes only its own items, "
+    "to reorder them, refuses the drop. Anything else than items cannot be dragged, and POST "
     "/gui/gesture refuses drags that would start the drag of the system. " + ReportDescription;
   drop.Handler = [session](const RestRequest& request) {
     const auto body = request.GetJsonBody();

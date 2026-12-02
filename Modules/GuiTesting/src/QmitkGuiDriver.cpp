@@ -2035,6 +2035,14 @@ QString QmitkGuiDriver::Drop(int sourceId, const QString& item, int targetId, co
     Refuse(QString("[%1] has no data for %2.").arg(sourceId).arg(dragged));
 
   auto* target = this->GetWidgetForInput(targetId);
+
+  // Without a drag of the system, a drop comes from no source that such a view could tell is itself.
+  if (const auto* targetView = qobject_cast<QAbstractItemView*>(target); targetView != nullptr && targetView->dragDropMode() == QAbstractItemView::InternalMove)
+  {
+    Refuse(QString("[%1] takes only items that it drags itself, which only the drag and drop of the system can tell "
+      "it. That waits for the real mouse, so these items cannot be moved here.").arg(targetId));
+  }
+
   QWidget* receiver = target;
   QPoint position;
   QString destination = QString("on [%1]").arg(targetId);

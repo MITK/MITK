@@ -29,7 +29,8 @@ namespace mitk
    * GET /gui/state and GET /gui/widgets describe the application as text,
    * with an id for every widget. The POST routes act on a widget, wait until
    * the application has settled, and answer with what changed meanwhile.
-   * GET /gui/widgets/:id/screenshot answers with a picture.
+   * GET /gui/widgets/:id/screenshot answers with a picture. GET and POST
+   * /gui/clipboard read the clipboard and put back what it held.
    *
    * The routes reach everything a user reaches, file dialogs included. They
    * are therefore not bound by the file access restrictions of the server.

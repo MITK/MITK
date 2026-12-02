@@ -50,7 +50,7 @@ found in the LICENSE file.
  *
  * While a driver exists, the application shows Qt's own dialogs instead of
  * those of the system, whose widgets a driver cannot reach, and the lists
- * of dropdowns open without an animation.
+ * of dropdowns and tool tips show without an animation.
  *
  * Use only in the GUI thread.
  *

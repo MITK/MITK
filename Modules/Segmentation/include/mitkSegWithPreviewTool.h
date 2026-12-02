@@ -551,6 +551,12 @@ namespace mitk
 
     TimePointType GetLastTimePointOfUpdate() const;
 
+    /** The time point of the input that the running update computes the given
+     * time step of the preview from: the selected time point of its start for
+     * an update of one time step, which a static preview of a dynamic input
+     * relies on. Throws if no update is running.*/
+    TimePointType GetTimePointOfUpdate(TimeStepType timeStep) const;
+
     MultiLabelSegmentation::LabelValueType GetActiveLabelValueOfPreview() const;
 
     itkGetConstMacro(UserDefinedActiveLabel, Label::PixelType);

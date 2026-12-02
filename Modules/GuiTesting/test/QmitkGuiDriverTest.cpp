@@ -295,6 +295,12 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
     return m_Driver->GetInspector().GetId(widget);
   }
 
+  /** The point of the screenshot of the canvas that shows the given point of the canvas. */
+  QPointF OnCanvasShot(double x, double y) const
+  {
+    return QPointF(x, y) * m_Canvas->devicePixelRatioF();
+  }
+
   void Click(QWidget* widget, const QString& item = QString(), bool doubleClick = false)
   {
     m_Driver->Click(this->Id(widget), item, Qt::LeftButton, doubleClick, Qt::NoModifier);
@@ -670,8 +676,8 @@ public:
 
     const auto disabled = m_Driver->ShowToolTip(this->Id(m_Disabled), QString(), std::nullopt);
     const auto item = m_Driver->ShowToolTip(this->Id(m_List), "Beta", std::nullopt);
-    const auto right = m_Driver->ShowToolTip(this->Id(m_Canvas), QString(), QPointF(150.0, 50.0));
-    const auto left = m_Driver->ShowToolTip(this->Id(m_Canvas), QString(), QPointF(20.0, 50.0));
+    const auto right = m_Driver->ShowToolTip(this->Id(m_Canvas), QString(), this->OnCanvasShot(150.0, 50.0));
+    const auto left = m_Driver->ShowToolTip(this->Id(m_Canvas), QString(), this->OnCanvasShot(20.0, 50.0));
     const auto none = m_Driver->ShowToolTip(this->Id(m_Apply), QString(), std::nullopt);
 
     const auto all = QStringList({ disabled, item, right, left, none }).join("\n").toStdString();
@@ -920,7 +926,7 @@ public:
   {
     QmitkGuiDriver::Gesture gesture;
     gesture.WidgetId = this->Id(m_Canvas);
-    gesture.Points = { { 10.0, 10.0 }, { 110.0, 60.0 }, { 150.0, 20.0 } };
+    gesture.Points = { this->OnCanvasShot(10.0, 10.0), this->OnCanvasShot(110.0, 60.0), this->OnCanvasShot(150.0, 20.0) };
     gesture.Modifiers = Qt::ShiftModifier;
 
     m_Driver->PerformGesture(gesture);
@@ -939,7 +945,7 @@ public:
   {
     QmitkGuiDriver::Gesture gesture;
     gesture.WidgetId = this->Id(m_Canvas);
-    gesture.Points = { { 30.0, 40.0 } };
+    gesture.Points = { this->OnCanvasShot(30.0, 40.0) };
 
     m_Driver->PerformGesture(gesture);
     this->HandleAllInput();
@@ -971,7 +977,7 @@ public:
   {
     QmitkGuiDriver::Gesture gesture;
     gesture.WidgetId = this->Id(m_Canvas);
-    gesture.Points = { { 10.0, 10.0 }, { 60.0, 40.0 } };
+    gesture.Points = { this->OnCanvasShot(10.0, 10.0), this->OnCanvasShot(60.0, 40.0) };
     gesture.Release = false;
 
     m_Driver->PerformGesture(gesture);
@@ -982,7 +988,7 @@ public:
 
     const auto movesOfTheFirstPart = m_Canvas->MovesWhilePressed;
 
-    gesture.Points = { { 150.0, 20.0 } };
+    gesture.Points = { this->OnCanvasShot(150.0, 20.0) };
     gesture.Press = false;
     gesture.Release = true;
 
@@ -1197,6 +1203,10 @@ public:
   {
     const auto image = m_Driver->TakeScreenshot(this->Id(m_Canvas), true);
     CPPUNIT_ASSERT(image.size() == m_Canvas->size() * m_Canvas->devicePixelRatioF());
+
+    const auto plain = m_Driver->TakeScreenshot(this->Id(m_Canvas), false);
+    CPPUNIT_ASSERT_MESSAGE("The grid counts the pixels of the screenshot", image.pixel(50, 25) != plain.pixel(50, 25));
+    CPPUNIT_ASSERT(image.pixel(40, 25) == plain.pixel(40, 25));
   }
 
   void Report_NamesWhatChanged()

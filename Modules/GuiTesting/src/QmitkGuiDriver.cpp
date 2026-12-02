@@ -88,6 +88,21 @@ namespace
     mitkThrowException(mitk::GuiInvalidInputException) << reason.toStdString();
   }
 
+  void RefuseIfBlockedByDialog(const QWidget* widget)
+  {
+    auto* modal = QApplication::activeModalWidget();
+
+    if (modal == nullptr)
+      return;
+
+    // Popups and tool tip windows are not modal, but they belong to whatever opened them.
+    const auto type = widget->window()->windowType();
+    const bool isPopup = type == Qt::Popup || type == Qt::ToolTip;
+
+    if (modal != widget->window() && !isPopup && !modal->isAncestorOf(widget))
+      Refuse(QString("The dialog \"%1\" blocks the rest of the application. Answer it first.").arg(modal->windowTitle()));
+  }
+
   // Both belong to the one event queue of the application, like the input
   // they describe, and are used in the GUI thread only.
 
@@ -1055,16 +1070,7 @@ QWidget* QmitkGuiDriver::GetWidget(int id) const
 QWidget* QmitkGuiDriver::GetWidgetForInput(int id) const
 {
   auto* widget = this->GetWidget(id);
-
-  if (auto* modal = QApplication::activeModalWidget(); modal != nullptr)
-  {
-    // Popups and tool tip windows are not modal, but they belong to whatever opened them.
-    const auto type = widget->window()->windowType();
-    const bool isPopup = type == Qt::Popup || type == Qt::ToolTip;
-
-    if (modal != widget->window() && !isPopup && !modal->isAncestorOf(widget))
-      Refuse(QString("The dialog \"%1\" blocks the rest of the application. Answer it first.").arg(modal->windowTitle()));
-  }
+  RefuseIfBlockedByDialog(widget);
 
   if (!widget->isEnabled())
     Refuse(QString("[%1] is disabled.").arg(id));
@@ -1721,7 +1727,10 @@ QString QmitkGuiDriver::BringToForeground(std::optional<int> id)
 
 QString QmitkGuiDriver::ResizeWindow(int id, const QSize& size)
 {
-  auto* window = this->GetWidget(id)->window();
+  auto* widget = this->GetWidget(id);
+  RefuseIfBlockedByDialog(widget);
+
+  auto* window = widget->window();
 
   if (size.width() < 1 || size.height() < 1)
     RejectInput("Width and height are at least 1.");
@@ -2160,6 +2169,11 @@ QString QmitkGuiDriver::Drop(int sourceId, const QString& item, int targetId, co
 QString QmitkGuiDriver::Hover(int id, bool leave, const QString& item)
 {
   auto* widget = this->GetWidget(id);
+
+  // The mouse can leave a window that a dialog blocks, but nothing there notices it coming in.
+  if (!leave)
+    RefuseIfBlockedByDialog(widget);
+
   auto position = FindVisiblePoint(widget);
   QString itemPath;
 
@@ -2215,7 +2229,10 @@ QString QmitkGuiDriver::Hover(int id, bool leave, const QString& item)
 
 QString QmitkGuiDriver::ShowToolTip(int id, const QString& item, std::optional<QPointF> point)
 {
+  // Not GetWidgetForInput(): tool tips show on disabled widgets too.
   auto* widget = this->GetWidget(id);
+  RefuseIfBlockedByDialog(widget);
+
   QWidget* target = widget;
   QPoint position;
   QString place = QString("[%1]").arg(id);

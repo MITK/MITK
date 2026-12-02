@@ -565,6 +565,7 @@ public:
     m_Driver->Click(this->Id(&open), QString(), Qt::LeftButton, false, Qt::NoModifier);
 
     bool wasBlocked = false;
+    QStringList notBlocked;
     QString opened;
 
     QTimer::singleShot(100, [&]() {
@@ -587,6 +588,24 @@ public:
         wasBlocked = true;
       }
 
+      const std::vector<std::pair<QString, std::function<void()>>> actions = {
+        { "tool tip", [&]() { m_Driver->ShowToolTip(this->Id(m_Apply), QString(), std::nullopt); } },
+        { "hover", [&]() { m_Driver->Hover(this->Id(m_Apply), false, QString()); } },
+        { "resize", [&]() { m_Driver->ResizeWindow(this->Id(m_Apply), QSize(300, 300)); } }
+      };
+
+      for (const auto& [name, action] : actions)
+      {
+        try
+        {
+          action();
+          notBlocked << name;
+        }
+        catch (const mitk::GuiActionRefusedException&)
+        {
+        }
+      }
+
       m_Driver->Click(this->Id(question->findChild<QPushButton*>()), QString(), Qt::LeftButton, false, Qt::NoModifier);
     });
 
@@ -596,6 +615,7 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE("The state lists the dialog", opened.contains("dialog \"Really?\""));
     CPPUNIT_ASSERT_MESSAGE("What the dialog blocks takes no input", wasBlocked);
+    CPPUNIT_ASSERT_MESSAGE("Not refused: " + notBlocked.join(", ").toStdString(), notBlocked.isEmpty());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The dialog was answered through its button", 1, answered);
     CPPUNIT_ASSERT_EQUAL(0, m_ApplyClicks);
   }

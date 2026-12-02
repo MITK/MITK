@@ -12,6 +12,8 @@ found in the LICENSE file.
 
 #include "QmitkMxNSyncBarcodeWidget.h"
 
+#include <QmitkIconTheme.h>
+
 #include <QApplication>
 #include <QFontMetrics>
 #include <QHelpEvent>
@@ -409,7 +411,8 @@ void QmitkMxNSyncBarcodeWidget::resizeEvent(QResizeEvent* event)
 void QmitkMxNSyncBarcodeWidget::paintEvent(QPaintEvent* /*event*/)
 {
   QPainter painter(this);
-  PaintInto(painter, this->rect(), m_Slots, m_Hovered, this->palette().color(QPalette::Mid), m_HoveredSlot);
+  PaintInto(painter, this->rect(), m_Slots, m_Hovered, QColor(QmitkIconTheme::GetMidColor()),
+            m_HoveredSlot);
 }
 
 void QmitkMxNSyncBarcodeWidget::mouseMoveEvent(QMouseEvent* event)

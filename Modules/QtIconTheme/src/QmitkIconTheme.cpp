@@ -45,6 +45,7 @@ namespace
   QString s_WarningTextColor;
   QString s_ErrorColor;
   QString s_WarningColor;
+  QString s_MidColor;
 
   QString ParseColor(const QString &subject, const QString &colorName, const QString &fallback)
   {
@@ -72,6 +73,7 @@ namespace
     s_SelectionColor = ParseColor(styleSheet, QStringLiteral("selectionColor"), QString());
     s_ErrorColor = ParseColor(styleSheet, QStringLiteral("iconErrorColor"), QStringLiteral("#c62828"));
     s_WarningColor = ParseColor(styleSheet, QStringLiteral("iconWarningColor"), QStringLiteral("#b26a00"));
+    s_MidColor = ParseColor(styleSheet, QStringLiteral("midColor"), QStringLiteral("#a0a0a0"));
 
     // Warnings already have a rule of their own, for rich text; reading it
     // keeps the theme from stating the colour twice. The rule may use any CSS
@@ -318,6 +320,12 @@ QString QmitkIconTheme::GetWarningColor()
   return s_WarningColor;
 }
 
+QString QmitkIconTheme::GetMidColor()
+{
+  EnsureParsed();
+  return s_MidColor;
+}
+
 bool QmitkIconTheme::IsDarkTheme()
 {
   // Icons are light in the dark theme and vice versa.
@@ -332,12 +340,14 @@ void QmitkIconTheme::Refresh()
   const auto warningTextColor = s_WarningTextColor;
   const auto errorColor = s_ErrorColor;
   const auto warningColor = s_WarningColor;
+  const auto midColor = s_MidColor;
 
   s_Parsed = false;
   EnsureParsed();
 
   if (color == s_Color && accentColor == s_AccentColor && selectionColor == s_SelectionColor
-      && warningTextColor == s_WarningTextColor && errorColor == s_ErrorColor && warningColor == s_WarningColor)
+      && warningTextColor == s_WarningTextColor && errorColor == s_ErrorColor && warningColor == s_WarningColor
+      && midColor == s_MidColor)
     return;
 
   ++s_Generation;

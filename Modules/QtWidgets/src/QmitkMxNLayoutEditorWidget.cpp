@@ -238,7 +238,7 @@ namespace
         // The axis has no meaning for this window: a struck-through outline
         // instead of a chip, whatever link the window keeps.
         const QRect chip = option.rect.adjusted(2, 2, -2, -2);
-        const QColor ink = option.palette.color(QPalette::Mid);
+        const QColor ink(QmitkIconTheme::GetMidColor());
         painter->setPen(QPen(ink, 1, Qt::DashLine));
         painter->setBrush(Qt::NoBrush);
         painter->drawRoundedRect(QRectF(chip).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
@@ -2098,7 +2098,7 @@ QWidget* QmitkMxNLayoutEditorWidget::BuildGroupCard(const QmitkMxNMultiWidget::S
   menuButton->setMenu(menu);
   headerRow->addWidget(menuButton);
 
-  const QColor hue = info.color.isValid() ? info.color : card->palette().color(QPalette::Mid);
+  const QColor hue = info.color.isValid() ? info.color : QColor(QmitkIconTheme::GetMidColor());
   StyleGroupHeader(header, nameLabel, countLabel, menuButton, hue);
   cardLayout->addWidget(header);
 
@@ -2649,7 +2649,7 @@ void QmitkMxNLayoutEditorWidget::RefreshMatrixCells()
       }
       if (!hue.isValid())
       {
-        hue = this->palette().color(QPalette::Mid);
+        hue = QColor(QmitkIconTheme::GetMidColor());
       }
 
       item->setData(ChipGroupRole, QString::fromStdString(group));

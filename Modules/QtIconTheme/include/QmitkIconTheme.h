@@ -139,6 +139,18 @@ public:
   static QString GetWarningColor();
 
   /**
+   * \brief Returns the medium grey the current theme draws subdued lines and
+   *        outlines with, as declared by its "midColor" line.
+   *
+   * Use it instead of the palette's mid color: a style sheet cannot set that
+   * one, so it follows the operating system's light or dark setting rather
+   * than the theme. "#a0a0a0" when the theme declares none.
+   *
+   * \return A CSS-compatible color string.
+   */
+  static QString GetMidColor();
+
+  /**
    * \brief Returns whether the current theme is dark, judged by its icon color.
    *
    * The dark theme sets widget colors in its style sheet and leaves the
@@ -159,7 +171,7 @@ public:
 Q_SIGNALS:
   /**
    * \brief Emitted by Refresh() when any of the theme colors (icon, accent,
-   *        selection or warning) has changed.
+   *        selection, warning, error or mid) has changed.
    */
   void Changed();
 

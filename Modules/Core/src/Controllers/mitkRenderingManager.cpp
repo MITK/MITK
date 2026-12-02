@@ -60,7 +60,8 @@ namespace mitk
       m_AnimationEpoch(std::chrono::steady_clock::now()),
       m_AnimationFrameRate(60),
       m_AnimationClockRunning(false),
-      m_LastAnimationFrameObserverTag(0)
+      m_LastAnimationFrameObserverTag(0),
+      m_Interacting(false)
   {
     m_ShadingEnabled.assign(3, false);
     m_ShadingValues.assign(4, 0.0);
@@ -180,6 +181,7 @@ namespace mitk
       m_AnimationFrameRequests.erase(renderWindow);
       m_ScheduledAnimationFrames.erase(renderWindow);
       m_RenderedBetweenAnimationFrames.erase(renderWindow);
+      m_UpdateAfterInteraction.erase(renderWindow);
 
       auto callbacks_it = this->m_RenderWindowCallbacksList.find(renderWindow);
       if (callbacks_it != this->m_RenderWindowCallbacksList.end())
@@ -262,6 +264,32 @@ namespace mitk
   {
     const auto it = m_RenderWindowList.find(renderWindow);
     return it != m_RenderWindowList.end() && it->second == RENDERING_REQUESTED;
+  }
+
+  void RenderingManager::ContinueInteraction()
+  {
+    m_Interacting = this->RestartInteractionTimer();
+  }
+
+  bool RenderingManager::IsInteracting() const
+  {
+    return m_Interacting;
+  }
+
+  void RenderingManager::RequestUpdateAfterInteraction(vtkRenderWindow *renderWindow)
+  {
+    if (m_Interacting)
+      m_UpdateAfterInteraction.insert(renderWindow);
+  }
+
+  void RenderingManager::EndInteraction()
+  {
+    m_Interacting = false;
+
+    for (auto *renderWindow : m_UpdateAfterInteraction)
+      this->RequestUpdate(renderWindow);
+
+    m_UpdateAfterInteraction.clear();
   }
 
   void RenderingManager::ForceImmediateUpdate(vtkRenderWindow *renderWindow)

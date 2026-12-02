@@ -227,6 +227,30 @@ namespace mitk
     bool IsUpdateRequested(vtkRenderWindow *renderWindow) const;
 
     /**
+     * \brief Mark one step of a short interaction, such as a turn of the mouse wheel.
+     *
+     * Until no further step has come for a moment, IsInteracting() is true, so expensive mappers
+     * may render a reduced version and ask for the full one with RequestUpdateAfterInteraction().
+     * Without a timer to end the interaction, e.g. in tests, this does nothing.
+     */
+    void ContinueInteraction();
+
+    /**
+     * \brief Whether a short interaction marked by ContinueInteraction() is ongoing.
+     */
+    bool IsInteracting() const;
+
+    /**
+     * \brief Request an update of the specified render window once the interaction marked by
+     * ContinueInteraction() has ended.
+     *
+     * For a mapper that rendered a reduced version while IsInteracting() is true, so that the
+     * full version follows when the interaction rests. Outside such an interaction, this does
+     * nothing.
+     */
+    void RequestUpdateAfterInteraction(vtkRenderWindow *renderWindow);
+
+    /**
      * \brief Request a deferred update for all registered render windows.
      * \param[in] type Filter to update only specific window types (default: all).
      */
@@ -637,6 +661,14 @@ namespace mitk
 
     virtual void StopAnimationTimer() {}
 
+    /** Restarts the platform specific timer that calls EndInteraction() once no interaction step
+     * has come for a moment. Returns false if there is no such timer or it could not be started. */
+    virtual bool RestartInteractionTimer() { return false; }
+
+    /** Ends the interaction marked by ContinueInteraction() and updates the render windows passed
+     * to RequestUpdateAfterInteraction() during it. */
+    void EndInteraction();
+
     /** Called whenever a registered render window finished rendering. */
     void OnRenderWindowRendered(vtkRenderWindow *renderWindow);
 
@@ -779,6 +811,11 @@ namespace mitk
 
     std::map<unsigned long, AnimationFrameObserver> m_AnimationFrameObservers;
     unsigned long m_LastAnimationFrameObserverTag;
+
+    bool m_Interacting;
+
+    /** Render windows to update once the interaction has ended. */
+    std::set<vtkRenderWindow *> m_UpdateAfterInteraction;
   };
 
 #ifdef __GNUC__

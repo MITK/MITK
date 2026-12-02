@@ -61,6 +61,8 @@ protected:
   void StartAnimationTimer(std::chrono::milliseconds interval) override;
   void StopAnimationTimer() override;
 
+  bool RestartInteractionTimer() override;
+
   int pendingTimerCallbacks;
 
 protected slots:
@@ -71,6 +73,7 @@ private:
   friend class QmitkRenderingManagerFactory;
 
   QTimer* m_AnimationTimer;
+  QTimer* m_InteractionTimer;
 };
 
 class QmitkRenderingRequestEvent : public QEvent

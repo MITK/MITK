@@ -421,6 +421,9 @@ bool QmitkRenderWindow::event(QEvent* e)
     }
     case QEvent::Wheel:
     {
+      // A wheel turn arrives as a series of steps. Let expensive mappers keep up until it rests.
+      mitk::RenderingManager::GetInstance()->ContinueInteraction();
+
       auto we = static_cast<QWheelEvent *>(e);
       mousePosition = this->GetMousePosition(we);
       mitkEvent = mitk::MouseWheelEvent::New(m_Renderer, mousePosition, GetButtonState(we), GetModifiers(we), GetDelta(we));

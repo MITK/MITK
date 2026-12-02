@@ -85,6 +85,9 @@ namespace
     {
       ++Moves;
 
+      // Like widgets whose tool tip depends on the part under the mouse.
+      this->setToolTip(event->position().x() < 100 ? "Left half" : "Right half");
+
       if (event->buttons().testFlag(Qt::LeftButton))
         ++MovesWhilePressed;
     }
@@ -164,6 +167,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(Click_OnARowOfATableWhoseModelIgnoresTheParent_SelectsIt);
   MITK_TEST(Hover_OnAnItem_MovesTheMouseThere);
   MITK_TEST(Hover_AfterLeavingTheWindow_EntersTheWidgetAgain);
+  MITK_TEST(ShowToolTip_ReadsWhatShowsWhereTheMouseRests);
   MITK_TEST(Click_Twice_IsNoDoubleClick);
   MITK_TEST(DoubleClick_OnAnItem_ActivatesIt);
   MITK_TEST(Click_ThatOpensAModalDialog_DoesNotBlock);
@@ -557,6 +561,32 @@ public:
 
     CPPUNIT_ASSERT_THROW(m_Driver->Hover(this->Id(m_List), false, "Delta"), mitk::GuiActionRefusedException);
     CPPUNIT_ASSERT_THROW(m_Driver->Hover(this->Id(m_Apply), false, "Beta"), mitk::GuiInvalidInputException);
+  }
+
+  void ShowToolTip_ReadsWhatShowsWhereTheMouseRests()
+  {
+    m_Disabled->setToolTip("Only after Apply");
+    m_List->item(1)->setToolTip("The second letter");
+
+    const auto disabled = m_Driver->ShowToolTip(this->Id(m_Disabled), QString(), std::nullopt);
+    const auto item = m_Driver->ShowToolTip(this->Id(m_List), "Beta", std::nullopt);
+    const auto right = m_Driver->ShowToolTip(this->Id(m_Canvas), QString(), QPointF(150.0, 50.0));
+    const auto left = m_Driver->ShowToolTip(this->Id(m_Canvas), QString(), QPointF(20.0, 50.0));
+    const auto none = m_Driver->ShowToolTip(this->Id(m_Apply), QString(), std::nullopt);
+
+    const auto all = QStringList({ disabled, item, right, left, none }).join("\n").toStdString();
+    CPPUNIT_ASSERT_MESSAGE(all, disabled.endsWith("The tool tip reads: \"Only after Apply\""));
+    CPPUNIT_ASSERT_MESSAGE(item.toStdString(), item.contains("\"Beta\"") && item.endsWith("\"The second letter\""));
+    CPPUNIT_ASSERT_MESSAGE(right.toStdString(), right.endsWith("\"Right half\""));
+    CPPUNIT_ASSERT_MESSAGE(left.toStdString(), left.endsWith("\"Left half\""));
+    CPPUNIT_ASSERT_MESSAGE(none.toStdString(), none.endsWith("No tool tip shows there."));
+
+    // A point on the dialog finds the control under it.
+    const auto center = m_Disabled->mapTo(m_Dialog.get(), m_Disabled->rect().center()) * m_Dialog->devicePixelRatioF();
+    const auto byPoint = m_Driver->ShowToolTip(this->Id(m_Dialog.get()), QString(), QPointF(center));
+    CPPUNIT_ASSERT_MESSAGE(byPoint.toStdString(), byPoint.endsWith("\"Only after Apply\""));
+
+    CPPUNIT_ASSERT_THROW(m_Driver->ShowToolTip(this->Id(m_Canvas), QString(), QPointF(500.0, 5.0)), mitk::GuiInvalidInputException);
   }
 
   void Hover_AfterLeavingTheWindow_EntersTheWidgetAgain()

@@ -70,6 +70,9 @@ public:
    */
   static QString StripMnemonic(const QString& text);
 
+  /** \brief The text that rich text like that of a label or tool tip shows; plain text as it is. */
+  static QString GetPlainText(const QString& text);
+
 private:
   void DescribeMenu(QMenu* menu, QStringList& lines, int& budget);
   void DescribeTree(QWidget* widget, int depth, QStringList& lines, int& budget);

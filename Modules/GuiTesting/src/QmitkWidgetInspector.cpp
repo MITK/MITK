@@ -155,8 +155,8 @@ namespace
     if (qobject_cast<const QGroupBox*>(widget) != nullptr)
       return "group";
 
-    if (const auto* label = qobject_cast<const QLabel*>(widget); label != nullptr)
-      return PlainText(label->text()).trimmed().isEmpty() ? QString() : "label";
+    if (const auto* label = qobject_cast<const QLabel*>(widget); label != nullptr && !PlainText(label->text()).trimmed().isEmpty())
+      return "label";
 
     if (qobject_cast<const QProgressBar*>(widget) != nullptr)
       return "progress bar";
@@ -176,6 +176,10 @@ namespace
     if (qobject_cast<const QmitkSliderLevelWindowWidget*>(widget) != nullptr)
       return "level window";
 
+    // A container or picture is no control, but what its tool tip says is for the user.
+    if (!widget->isWindow() && !widget->toolTip().isEmpty())
+      return "area";
+
     return QString();
   }
 
@@ -185,7 +189,8 @@ namespace
     // Render windows hold their menu bars while the mouse is over them.
     return qobject_cast<const QGroupBox*>(widget) != nullptr
       || qobject_cast<const QToolBar*>(widget) != nullptr
-      || qobject_cast<const QmitkRenderWindow*>(widget) != nullptr;
+      || qobject_cast<const QmitkRenderWindow*>(widget) != nullptr
+      || GetKind(widget) == "area";
   }
 
   /** Whether listings and snapshots leave the widget and its content out. */
@@ -306,7 +311,8 @@ namespace
     if (label.trimmed().isEmpty() && qobject_cast<const QLabel*>(widget) == nullptr)
       label = GetFormLabel(widget);
 
-    if (label.trimmed().isEmpty())
+    // An area has nothing else to be named by, and its tool tip is listed anyway.
+    if (label.trimmed().isEmpty() && GetKind(widget) != "area")
       label = PlainText(widget->toolTip());
 
     // The button Qt adds to a tool bar that is too narrow for all of its buttons.
@@ -440,9 +446,36 @@ namespace
     QStringList titles;
 
     for (const auto column : columns)
-      titles << Abbreviate(itemView->model()->headerData(column, Qt::Horizontal, Qt::DisplayRole).toString(), 60);
+    {
+      auto title = Abbreviate(itemView->model()->headerData(column, Qt::Horizontal, Qt::DisplayRole).toString(), 60);
+
+      if (const auto toolTip = PlainText(itemView->model()->headerData(column, Qt::Horizontal, Qt::ToolTipRole).toString()); !toolTip.isEmpty())
+        title += " (tooltip: " + Quote(toolTip) + ')';
+
+      titles << title;
+    }
 
     return titles.join(" | ");
+  }
+
+  /** What the row header of a table shows for a row, if it shows more than the number of the row. */
+  QString GetRowHeaderText(const QAbstractItemView* itemView, int row, const QModelIndex& parent)
+  {
+    const auto* tableView = qobject_cast<const QTableView*>(itemView);
+
+    if (tableView == nullptr || parent.isValid() || tableView->verticalHeader()->isHidden())
+      return QString();
+
+    const auto* model = itemView->model();
+    QString text;
+
+    if (const auto title = model->headerData(row, Qt::Vertical, Qt::DisplayRole).toString(); title != QString::number(row + 1))
+      text += " row header: " + Quote(title, 60);
+
+    if (const auto toolTip = PlainText(model->headerData(row, Qt::Vertical, Qt::ToolTipRole).toString()); !toolTip.isEmpty())
+      text += " row header tooltip: " + Quote(toolTip);
+
+    return text;
   }
 
   void DescribeItems(const QWidget* view, int depth, QStringList& lines, int maxItems)
@@ -475,7 +508,7 @@ namespace
         if (rowText.trimmed().isEmpty())
           rowText = GetItemWidgetText(itemView, index);
 
-        auto line = QString(2 * level, ' ') + "- " + rowText;
+        auto line = QString(2 * level, ' ') + "- " + rowText + GetRowHeaderText(itemView, row, parent);
 
         // Views mark items by their font, like the open views in the View Navigator.
         if (const auto font = index.data(Qt::FontRole); font.canConvert<QFont>() && font.value<QFont>().bold())
@@ -642,6 +675,11 @@ namespace
 QmitkWidgetInspector::QmitkWidgetInspector()
   : m_NextId(1)
 {
+}
+
+QString QmitkWidgetInspector::GetPlainText(const QString& text)
+{
+  return PlainText(text);
 }
 
 QString QmitkWidgetInspector::StripMnemonic(const QString& text)
@@ -915,6 +953,10 @@ void QmitkWidgetInspector::DescribeMenu(QMenu* menu, QStringList& lines, int& bu
 
     if (!action->shortcut().isEmpty())
       line += " shortcut: " + action->shortcut().toString(QKeySequence::PortableText);
+
+    // Without a tool tip of its own, an action answers with its text.
+    if (const auto toolTip = PlainText(action->toolTip()); !toolTip.isEmpty() && toolTip != StripMnemonic(action->text()).remove("...").trimmed())
+      line += " tooltip: " + Quote(toolTip);
 
     lines << line;
   }

@@ -220,6 +220,18 @@ public:
    */
   QString Hover(int id, bool leave, const QString& item = QString());
 
+  /**
+   * \brief The tool tip that shows where the mouse rests: on the widget, with
+   *        \p item on an item of a list, tree or table, or with \p point at
+   *        that point of the widget's screenshot.
+   *
+   * The mouse is moved there and the widget under it is asked for its tool
+   * tip as Qt asks it when the mouse rests, also if it is disabled. What the
+   * tool tip then shows is read and the tool tip hidden again. Views that
+   * compute their tool tips while the mouse moves are covered that way.
+   */
+  QString ShowToolTip(int id, const QString& item, std::optional<QPointF> point);
+
   /** \brief Turn the mouse wheel over the widget; positive steps turn it away from the user. */
   QString Scroll(int id, int steps, Qt::KeyboardModifiers modifiers);
 
@@ -251,6 +263,8 @@ private:
   QmitkWidgetInspector m_Inspector;
   bool m_UsedNativeDialogs;
   bool m_AnimatedDropdowns;
+  bool m_FadingToolTips;
+  bool m_AnimatedToolTips;
 };
 
 #endif

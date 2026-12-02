@@ -33,6 +33,7 @@ found in the LICENSE file.
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QGroupBox>
+#include <QHelpEvent>
 #include <QLineEdit>
 #include <QLineF>
 #include <QMenu>
@@ -56,6 +57,7 @@ found in the LICENSE file.
 #include <QTabBar>
 #include <QTextEdit>
 #include <QTimer>
+#include <QToolTip>
 #include <QTreeView>
 
 #include <algorithm>
@@ -149,6 +151,25 @@ namespace
     return longest > MaxScreenshotSize
       ? static_cast<double>(MaxScreenshotSize) / longest
       : 1.0;
+  }
+
+  /** A point of the screenshot of a widget in the coordinates of the widget. */
+  QPointF FromScreenshot(const QWidget* widget, int id, const QPointF& point)
+  {
+    const auto deviceSize = GetDeviceSize(widget);
+    const auto scale = GetScreenshotScale(deviceSize);
+    const auto x = point.x() / scale;
+    const auto y = point.y() / scale;
+
+    if (x < 0 || y < 0 || x >= deviceSize.width() || y >= deviceSize.height())
+    {
+      RejectInput(QString("The point (%1, %2) is outside of [%3], whose screenshot is %4 x %5 pixels.")
+        .arg(point.x()).arg(point.y()).arg(id)
+        .arg(qRound(deviceSize.width() * scale)).arg(qRound(deviceSize.height() * scale)));
+    }
+
+    const auto ratio = widget->devicePixelRatioF();
+    return QPointF(x / ratio, y / ratio);
   }
 
   void DrawGrid(QImage& image)
@@ -676,6 +697,19 @@ namespace
     return std::nullopt;
   }
 
+  /**
+   * Remove the tool tip that shows, at once: QToolTip::hideText() lets it
+   * linger with its text for a while.
+   */
+  void RemoveToolTip()
+  {
+    for (auto* widget : QApplication::topLevelWidgets())
+    {
+      if (widget->inherits("QTipLabel"))
+        delete widget;
+    }
+  }
+
   QString GetKeyName(Qt::Key key)
   {
     switch (key)
@@ -773,12 +807,17 @@ namespace
 
 QmitkGuiDriver::QmitkGuiDriver()
   : m_UsedNativeDialogs(!QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs)),
-    m_AnimatedDropdowns(QApplication::isEffectEnabled(Qt::UI_AnimateCombo))
+    m_AnimatedDropdowns(QApplication::isEffectEnabled(Qt::UI_AnimateCombo)),
+    m_FadingToolTips(QApplication::isEffectEnabled(Qt::UI_FadeTooltip)),
+    m_AnimatedToolTips(QApplication::isEffectEnabled(Qt::UI_AnimateTooltip))
 {
   QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 
-  // While the list of a dropdown rolls out, a picture of it covers it.
+  // While the list of a dropdown rolls out or a tool tip fades in, a picture
+  // of it covers it, and it does not count as shown yet.
   QApplication::setEffectEnabled(Qt::UI_AnimateCombo, false);
+  QApplication::setEffectEnabled(Qt::UI_FadeTooltip, false);
+  QApplication::setEffectEnabled(Qt::UI_AnimateTooltip, false);
 }
 
 QmitkGuiDriver::~QmitkGuiDriver()
@@ -787,6 +826,8 @@ QmitkGuiDriver::~QmitkGuiDriver()
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, false);
 
   QApplication::setEffectEnabled(Qt::UI_AnimateCombo, m_AnimatedDropdowns);
+  QApplication::setEffectEnabled(Qt::UI_FadeTooltip, m_FadingToolTips);
+  QApplication::setEffectEnabled(Qt::UI_AnimateTooltip, m_AnimatedToolTips);
 }
 
 QmitkWidgetInspector& QmitkGuiDriver::GetInspector()
@@ -1620,8 +1661,6 @@ QString QmitkGuiDriver::PerformGesture(const Gesture& gesture)
 
   ClosePopupsOutside(widget);
 
-  const auto deviceSize = GetDeviceSize(widget);
-  const auto scale = GetScreenshotScale(deviceSize);
   const auto ratio = widget->devicePixelRatioF();
 
   // Positions in the widget as the mouse reports them.
@@ -1630,17 +1669,7 @@ QString QmitkGuiDriver::PerformGesture(const Gesture& gesture)
 
   for (const auto& point : gesture.Points)
   {
-    const auto x = point.x() / scale;
-    const auto y = point.y() / scale;
-
-    if (x < 0 || y < 0 || x >= deviceSize.width() || y >= deviceSize.height())
-    {
-      RejectInput(QString("The point (%1, %2) is outside of [%3], whose screenshot is %4 x %5 pixels.")
-        .arg(point.x()).arg(point.y()).arg(gesture.WidgetId)
-        .arg(qRound(deviceSize.width() * scale)).arg(qRound(deviceSize.height() * scale)));
-    }
-
-    const QPointF position(x / ratio, y / ratio);
+    const auto position = FromScreenshot(widget, gesture.WidgetId, point);
 
     // Follow the path in steps of at most two device pixels, as a moving mouse reports it.
     if (!path.empty())
@@ -1771,6 +1800,76 @@ QString QmitkGuiDriver::Hover(int id, bool leave, const QString& item)
   return itemPath.isEmpty()
     ? QString("Moved the mouse onto [%1].").arg(id)
     : QString("Moved the mouse onto the item \"%1\".").arg(itemPath);
+}
+
+QString QmitkGuiDriver::ShowToolTip(int id, const QString& item, std::optional<QPointF> point)
+{
+  auto* widget = this->GetWidget(id);
+  QWidget* target = widget;
+  QPoint position;
+  QString place = QString("[%1]").arg(id);
+
+  if (!item.isEmpty())
+  {
+    auto* itemView = qobject_cast<QAbstractItemView*>(widget);
+
+    if (itemView == nullptr)
+      RejectInput(QString("[%1] has no items.").arg(id));
+
+    const auto index = FindItem(itemView, item);
+
+    if (!index.isValid())
+      Refuse(QString("[%1] has no item \"%2\".").arg(id).arg(item));
+
+    place = QString("the item \"%1\"").arg(GetItemPath(index));
+    const auto itemPosition = RevealItem(itemView, index);
+
+    if (!itemPosition.has_value())
+      Refuse(QString("%1 does not show.").arg(place));
+
+    target = itemView->viewport();
+    position = *itemPosition;
+  }
+  else if (point.has_value())
+  {
+    position = FromScreenshot(widget, id, *point).toPoint();
+    place = QString("[%1] at (%2, %3)").arg(id).arg(point->x()).arg(point->y());
+
+    // The mouse rests on the innermost widget there, a disabled one included.
+    if (auto* child = widget->childAt(position); child != nullptr)
+    {
+      position = child->mapFrom(widget, position);
+      target = child;
+    }
+  }
+  else
+  {
+    const auto visiblePoint = FindVisiblePoint(widget);
+
+    if (!visiblePoint.has_value())
+      Refuse(QString("[%1] does not show: it is scrolled out of sight or has no size.").arg(id));
+
+    position = *visiblePoint;
+  }
+
+  ClosePopupsOutside(target);
+
+  // Some widgets set their tool tip while the mouse moves over them.
+  QmitkGuiInput::MoveMouse(target, position);
+  RemoveToolTip();
+
+  // Not posted: a tool tip opens no dialog, and it shows only until the mouse moves on.
+  QHelpEvent event(QEvent::ToolTip, position, target->mapToGlobal(position));
+  QApplication::sendEvent(target, &event);
+
+  // Not QToolTip::isVisible(): a tool tip can be on its way to the screen yet.
+  const auto text = QmitkWidgetInspector::GetPlainText(QToolTip::text());
+
+  RemoveToolTip();
+
+  return text.isEmpty()
+    ? QString("Moved the mouse onto %1. No tool tip shows there.").arg(place)
+    : QString("Moved the mouse onto %1. The tool tip reads: \"%2\"").arg(place).arg(text);
 }
 
 QString QmitkGuiDriver::Scroll(int id, int steps, Qt::KeyboardModifiers modifiers)

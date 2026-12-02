@@ -25,8 +25,10 @@ found in the LICENSE file.
 #include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QTableWidget>
 #include <QToolBox>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -44,6 +46,7 @@ class QmitkWidgetInspectorTestSuite : public mitk::TestFixture
 
   MITK_TEST(DescribeTree_NamesKindLabelValueAndState);
   MITK_TEST(DescribeTree_KeepsALiteralAmpersand);
+  MITK_TEST(DescribeTree_NamesToolTipsOfMenuEntriesHeadersAndAreas);
   MITK_TEST(DescribeTree_LeavesOutHiddenWidgets);
   MITK_TEST(DescribeTree_ListsTheItemsOfATree);
   MITK_TEST(Find_KeepsTheIdOfAWidget);
@@ -193,6 +196,45 @@ public:
     AssertContains(text, "button \"Feedback & Contribution\"");
     AssertContains(text, "label \"Tom & Jerry\"");
     AssertContains(text, "label \"Width & height:\"");
+  }
+
+  void DescribeTree_NamesToolTipsOfMenuEntriesHeadersAndAreas()
+  {
+    QMenu menu;
+    menu.addAction("Open...")->setToolTip("Open a file");
+    menu.addAction("&Save...");
+
+    QmitkWidgetInspector inspector;
+    const auto menuText = inspector.DescribeTree(&menu);
+
+    AssertContains(menuText, "- Open... tooltip: \"Open a file\"");
+    CPPUNIT_ASSERT_MESSAGE("An action without a tool tip of its own answers with its text: " + menuText.toStdString(), !menuText.contains("tooltip: \"Save\""));
+
+    auto* table = new QTableWidget(1, 2);
+    auto* nameHeader = new QTableWidgetItem("Name");
+    nameHeader->setToolTip("What the structure is called");
+    table->setHorizontalHeaderItem(0, nameHeader);
+    table->setHorizontalHeaderItem(1, new QTableWidgetItem("Volume"));
+    auto* rowHeader = new QTableWidgetItem("Liver");
+    rowHeader->setToolTip("An organ");
+    table->setVerticalHeaderItem(0, rowHeader);
+    table->setItem(0, 0, new QTableWidgetItem("Liver"));
+    table->setItem(0, 1, new QTableWidgetItem("1.5 l"));
+    m_Dialog->layout()->addWidget(table);
+
+    auto* area = new QWidget;
+    area->setToolTip("Projections light nothing.");
+    (new QVBoxLayout(area))->addWidget(new QCheckBox("Shading"));
+    area->setEnabled(false);
+    m_Dialog->layout()->addWidget(area);
+    QCoreApplication::processEvents();
+
+    const auto text = inspector.DescribeTree(m_Dialog.get());
+
+    AssertContains(text, "columns: Name (tooltip: \"What the structure is called\") | Volume");
+    AssertContains(text, "- Liver | 1.5 l row header: \"Liver\" row header tooltip: \"An organ\"");
+    AssertContains(text, "area (disabled) tooltip: \"Projections light nothing.\"");
+    AssertContains(text, "checkbox \"Shading\" (unchecked, disabled)");
   }
 
   void DescribeTree_LeavesOutHiddenWidgets()

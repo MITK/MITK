@@ -505,6 +505,31 @@ mitk::GuiTestingRoutes::GuiTestingRoutes(IRestServerService* server)
   };
   routes.push_back(hover);
 
+  RestRoute toolTip;
+  toolTip.Method = "POST";
+  toolTip.Path = "/gui/tooltip";
+  toolTip.Summary = "Read the tool tip where the mouse rests";
+  toolTip.Description =
+    "Body: {id, item?, point?, timeout?}. Moves the mouse onto the widget, with item onto that item of a list, "
+    "tree or table, with point [x, y] to that point of the widget's screenshot, and asks what is there for its "
+    "tool tip as Qt does when the mouse rests, also a disabled control. note quotes the tool tip that shows, or "
+    "says that none does; the tool tip is hidden again. For tool tips that a view computes while the mouse moves, "
+    "like those of headers, plots and the level window; listings give the fixed ones already. " + ReportDescription;
+  toolTip.Handler = [session](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+    const auto id = body.at("id").get<int>();
+    const auto item = QString::fromStdString(body.value("item", std::string()));
+
+    const auto point = body.contains("point")
+      ? std::optional<QPointF>(QPointF(body["point"].at(0).get<double>(), body["point"].at(1).get<double>()))
+      : std::nullopt;
+
+    return session->Act(request, body, [=](QmitkGuiDriver& driver) {
+      return driver.ShowToolTip(id, item, point);
+    });
+  };
+  routes.push_back(toolTip);
+
   RestRoute scroll;
   scroll.Method = "POST";
   scroll.Path = "/gui/scroll";

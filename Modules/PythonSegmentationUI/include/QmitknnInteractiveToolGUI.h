@@ -114,6 +114,8 @@ protected:
 
   /** \brief Tells the user that the session of this GUI's Initialize button
    *         runs on the CPU, which is slow, and how to do better.
+   *
+   * Nothing is shown if the CPU was chosen in the preferences.
    */
   void WarnAboutCpuBackend();
 

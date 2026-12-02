@@ -727,6 +727,10 @@ void QmitknnInteractiveToolGUI::WarnAboutCpuBackend()
   if (!backend.has_value() || backend == mitk::nnInteractive::Backend::CUDA)
     return;
 
+  // Somebody who chose the CPU knows what to expect.
+  if (m_Preferences->Get("nnInteractive/backend", "auto") == "cpu")
+    return;
+
 #if defined(__APPLE__)
   // On macOS nnInteractive has no GPU acceleration and always runs on the CPU,
   // so the NVIDIA-specific guidance in the non-Apple branch does not apply.

@@ -707,7 +707,7 @@ std::optional<QRect> mitk::LongiTrack::PlaceBeside(const QRect& area, const QPoi
   const int left = static_cast<int>(std::lround(anchor.x())) - gap - size.width();
   const auto fits = [&area, &size](int x) { return x >= area.left() && x + size.width() <= area.right() + 1; };
 
-  for (const int x : preferLeft ? std::initializer_list<int>{ left, right } : std::initializer_list<int>{ right, left })
+  for (const int x : preferLeft ? std::array{ left, right } : std::array{ right, left })
   {
     if (fits(x))
       return QRect(QPoint(x, top), size);

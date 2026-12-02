@@ -24,7 +24,7 @@ thread, load_scans and track need initialize, initialize clears all results,
 and a registration is reused until the pair or the refinement steps change.
 
 Linux only, like the backend. Prints READY <host>:<port> once it listens.
-Follows the pinned backend revision 4b385a7.
+Follows the pinned backend revision b197cad.
 """
 
 import argparse

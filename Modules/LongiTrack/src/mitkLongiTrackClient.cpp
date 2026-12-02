@@ -59,10 +59,12 @@ std::vector<mitk::LongiTrack::ClientPackage> mitk::LongiTrack::GetClientPackages
   // SimpleITK's GetArrayFromImage(ReadImage(file)) as (1, z, y, x), and its
   // "sitk_stuff" property the image's origin, spacing and direction. Any
   // .nrrd in a "mitk-LongiTrack-" folder of the temp directory serves while a
-  // case is open. The backend does not pin LongiSeg, whose reader it uses, so
-  // a newly installed server can change this, too.
+  // case is open. The server reads scans with LongiSeg, which the backend pins
+  // only in its "gpu" extra. MITK installs no extras, so the pin binds only a
+  // server installed with that extra; any other server brings its own
+  // LongiSeg and can change this, too.
   return {
-    { "longitrack-backend", "https://github.com/MIC-DKFZ/LongiTrack-backend/archive/4b385a7.zip", false },
+    { "longitrack-backend", "https://github.com/MIC-DKFZ/LongiTrack-backend/archive/b197cad.zip", false },
     { "longitrack-napari", "https://github.com/MIC-DKFZ/LongiTrack-napari/archive/0ee1042.zip", true }
   };
 }

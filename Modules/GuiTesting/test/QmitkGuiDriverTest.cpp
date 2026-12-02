@@ -287,6 +287,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(Click_OnAnOptionOfAnOpenDropdown_ChoosesIt);
   MITK_TEST(SetValue_ChecksABox);
   MITK_TEST(SetValue_ForCheckBoxesWithThreeStates_ClicksUntilTheStateIsReached);
+  MITK_TEST(SetValue_ForACheckBoxWhoseClickOpensADialog_ClicksOnlyOnce);
   MITK_TEST(SetValue_UncheckingTheChosenOption_IsRefused);
   MITK_TEST(SetValue_ClicksTheCheckBoxOfAGroup);
   MITK_TEST(SetValue_ClicksTheCheckBoxOfAnItem);
@@ -564,7 +565,11 @@ public:
     // Returns although the dialog is not answered yet.
     m_Driver->Click(this->Id(&open), QString(), Qt::LeftButton, false, Qt::NoModifier);
 
+    // Accepted before the dialog opens, but runs after.
+    m_Driver->Click(this->Id(m_Apply), QString(), Qt::LeftButton, false, Qt::NoModifier);
+
     bool wasBlocked = false;
+    bool hadTheFocus = false;
     QStringList notBlocked;
     QString opened;
 
@@ -573,6 +578,8 @@ public:
 
       if (question == nullptr)
         return;
+
+      hadTheFocus = QGuiApplication::focusWindow() == question->windowHandle();
 
       const auto state = m_Driver->TakeState(nullptr);
 
@@ -616,6 +623,7 @@ public:
     CPPUNIT_ASSERT_MESSAGE("The state lists the dialog", opened.contains("dialog \"Really?\""));
     CPPUNIT_ASSERT_MESSAGE("What the dialog blocks takes no input", wasBlocked);
     CPPUNIT_ASSERT_MESSAGE("Not refused: " + notBlocked.join(", ").toStdString(), notBlocked.isEmpty());
+    CPPUNIT_ASSERT_MESSAGE("Input posted before the dialog opened leaves it the focus", hadTheFocus);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The dialog was answered through its button", 1, answered);
     CPPUNIT_ASSERT_EQUAL(0, m_ApplyClicks);
   }
@@ -928,6 +936,47 @@ public:
     beta->setCheckState(Qt::PartiallyChecked);
     this->SetValue(m_List, "false", true, "Beta");
     CPPUNIT_ASSERT(beta->checkState() == Qt::Unchecked);
+  }
+
+  void SetValue_ForACheckBoxWhoseClickOpensADialog_ClicksOnlyOnce()
+  {
+    // Takes two clicks to get from unchecked to checked.
+    m_Smooth->setTristate(true);
+    QCoreApplication::processEvents();
+
+    int clicks = 0;
+
+    QObject::connect(m_Smooth, &QCheckBox::clicked, [&]() {
+      ++clicks;
+
+      QDialog question(m_Dialog.get());
+      question.setWindowTitle("Really?");
+      auto* yes = new QPushButton("Yes", &question);
+      QObject::connect(yes, &QPushButton::clicked, &question, &QDialog::accept);
+      question.exec();
+    });
+
+    QString report;
+
+    QTimer::singleShot(100, [&]() {
+      auto* question = QApplication::activeModalWidget();
+
+      if (question == nullptr)
+        return;
+
+      report = m_Driver->Report(QmitkGuiDriver::State(), QmitkGuiDriver::State(), true, 1.0);
+      m_Driver->Click(this->Id(question->findChild<QPushButton*>()), QString(), Qt::LeftButton, false, Qt::NoModifier);
+    });
+
+    m_Driver->SetValue(this->Id(m_Smooth), "true", QString(), true);
+
+    QEventLoop loop;
+    QTimer::singleShot(500, &loop, &QEventLoop::quit);
+    loop.exec();
+
+    CPPUNIT_ASSERT_EQUAL(1, clicks);
+    CPPUNIT_ASSERT(m_Smooth->checkState() == Qt::PartiallyChecked);
+    CPPUNIT_ASSERT_MESSAGE(report.toStdString(), report.contains("opened the dialog \"Really?\""));
   }
 
   void SetValue_UncheckingTheChosenOption_IsRefused()

@@ -71,6 +71,20 @@ namespace
     return { window, position };
   }
 
+  bool IsBlockedByDialog(const QWidget* window)
+  {
+    const auto* modal = QApplication::activeModalWidget();
+
+    // Windows that the dialog owns take input along with it.
+    for (const auto* owner = window; owner != nullptr; owner = owner->parentWidget())
+    {
+      if (owner == modal)
+        return false;
+    }
+
+    return modal != nullptr;
+  }
+
   /** The window that the mouse of this class is in. */
   QPointer<QWindow> g_MouseWindow;
 
@@ -260,6 +274,11 @@ void QmitkGuiInput::Activate(QWidget* widget)
 
     if (topLevel == nullptr)
       topLevel = QmitkWidgetInspector::GetMainWindow();
+  }
+  else if (IsBlockedByDialog(topLevel))
+  {
+    // Input that was posted before the dialog opened must not take the focus from it.
+    topLevel = QApplication::activeModalWidget();
   }
 
   auto* window = topLevel != nullptr ? topLevel->windowHandle() : nullptr;

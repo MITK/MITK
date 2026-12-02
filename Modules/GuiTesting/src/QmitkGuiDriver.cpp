@@ -496,10 +496,19 @@ namespace
     PostClick(widget, position, Qt::LeftButton, Qt::NoModifier, false);
 
     const QPointer<QWidget> target(widget);
+    const QPointer<QWidget> modalBefore(QApplication::activeModalWidget());
 
-    Post(widget, [target, position, hasWantedState, name]() {
+    Post(widget, [target, modalBefore, position, hasWantedState, name]() {
       if (target == nullptr || hasWantedState())
         return;
+
+      // The dialog waits for its answer, as it would for a user.
+      if (auto* modal = QApplication::activeModalWidget(); modal != nullptr && modal != modalBefore)
+      {
+        Remarks << QString("%1 opened the dialog \"%2\" with the first click and takes no second click while it is open.")
+          .arg(name).arg(modal->windowTitle());
+        return;
+      }
 
       QmitkGuiInput::Click(target, position, Qt::LeftButton);
       Remarks << QString("%1 took a second click to get there.").arg(name);

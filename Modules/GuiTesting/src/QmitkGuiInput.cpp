@@ -26,6 +26,7 @@ found in the LICENSE file.
 #include <QtTest/qtestmouse.h>
 #include <QtTest/qtestwheel.h>
 
+#include <private/qhighdpiscaling_p.h>
 #include <qpa/qplatformdrag.h>
 #include <qpa/qwindowsysteminterface.h>
 
@@ -125,8 +126,9 @@ namespace
       if (g_MouseWindow != nullptr)
         QWindowSystemInterface::handleLeaveEvent<QWindowSystemInterface::SynchronousDelivery>(g_MouseWindow);
 
-      QWindowSystemInterface::handleEnterEvent<QWindowSystemInterface::SynchronousDelivery>(
-        window, windowPosition, window->mapToGlobal(windowPosition));
+      QWindowSystemInterface::handleEnterEvent<QWindowSystemInterface::SynchronousDelivery>(window,
+        QHighDpi::toNativeLocalPosition(windowPosition, window),
+        QHighDpi::toNativeGlobalPosition(window->mapToGlobal(windowPosition), window));
 
       g_MouseWindow = window;
     }
@@ -307,9 +309,13 @@ Qt::DropAction QmitkGuiInput::Drop(QWidget* widget, const QPoint& position, cons
 {
   Activate(widget);
 
-  const auto [window, windowPosition] = MapToWindow(widget, position);
+  const auto [window, logicalPosition] = MapToWindow(widget, position);
   const QPointer<QWindow> guard(window);
   const auto modifiers = GetHeldModifiers();
+
+  // Unlike QTest, QWindowSystemInterface takes the pixels of the window
+  // system, which differ from those of the widgets on scaled screens.
+  const auto windowPosition = QHighDpi::toNativeLocalPosition(logicalPosition, window);
 
   // Entering the window and moving to the position, in one.
   const auto dragResponse = QWindowSystemInterface::handleDrag(window, data, windowPosition, actions, Qt::LeftButton, modifiers);

@@ -303,6 +303,10 @@ void QmitkVoxTellToolGUI::OnInitializeButtonToggled(bool checked)
     return;
   }
 
+  // Errors that are shown in a dialog leave the card as it is, which must not
+  // keep the text of an earlier action then.
+  this->SetStatus("VoxTell is not initialized.");
+
   // Installing and loading run event loops, during which the controls must not
   // start anything else, and during which a tool change can delete this GUI.
   m_IsBusy = true;

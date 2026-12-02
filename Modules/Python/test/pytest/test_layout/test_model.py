@@ -16,15 +16,19 @@ hashable / equality contract.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from mitk.mxn.layout import (
     DEFAULT_GROUP,
+    GLOBAL_GROUP_NAME,
     Group,
     LayoutWindow,
     Link,
     LinkDimension,
     MxNLayoutDocument,
+    RenderMode,
     Split,
     ViewDirection,
 )
@@ -38,7 +42,8 @@ class TestLayoutWindowCreate:
         assert w.name is None
         assert w.size == 1
         assert w.selection == "main"
-        assert w.links == {"selection": "main"}
+        assert w.render_mode is RenderMode.TWO_D
+        assert w.links == {"time": "global", "selection": "main"}
 
     def test_string_view_direction_coerced(self):
         w = LayoutWindow.create("mxn__a", "axial")
@@ -51,11 +56,11 @@ class TestLayoutWindowCreate:
 
     def test_selection_accepts_link(self):
         w = LayoutWindow.create("mxn__a", "axial", selection=Link(group="custom"))
-        # v2 normalises to bare-string storage.
-        assert w.links == {"selection": "custom"}
+        # A link without an offset is stored as the bare group name.
+        assert w.links == {"time": "global", "selection": "custom"}
 
     def test_selection_and_links_mutually_exclusive(self):
-        with pytest.raises(ValueError, match="either 'selection' or 'links'"):
+        with pytest.raises(ValueError, match="not both"):
             LayoutWindow.create(
                 "mxn__a",
                 "axial",
@@ -92,8 +97,9 @@ class TestLayoutWindowDirectInit:
 
     def test_direct_init_skips_id_validation(self):
         # Direct construction does NOT raise on a bad id; this is by
-        # design (validation lives in `create()`). MxNLayoutDocument.validate
-        # is the second line of defence for cross-document checks.
+        # design. `create()` checks at construction, and
+        # MxNLayoutDocument.validate checks every window again when a
+        # document is built or written.
         bad = LayoutWindow(
             id="this-is-not-qualified",
             view_direction=ViewDirection.AXIAL,
@@ -133,6 +139,82 @@ class TestLayoutWindowTransformations:
         assert w.linked_to("main")
         assert w.linked_to(Group("main"))
         assert not w.linked_to("row2")
+
+
+class TestWithoutLink:
+    def test_removes_only_that_dimension(self):
+        w = LayoutWindow.create("mxn__a", "axial", slice=GLOBAL_GROUP_NAME, crosshair=GLOBAL_GROUP_NAME)
+        assert w.without_link("slice").links == {
+            "time": GLOBAL_GROUP_NAME, "crosshair": GLOBAL_GROUP_NAME, "selection": "main",
+        }
+
+    def test_removes_a_link_with_an_offset(self):
+        w = LayoutWindow.create("mxn__a", "axial", slice=Link("nav", offset=-1))
+        assert "slice" not in w.without_link(LinkDimension.SLICE).links
+
+    def test_unlinked_dimension_is_a_no_op(self):
+        w = LayoutWindow.create("mxn__a", "axial")
+        assert w.without_link("zoom") == w
+
+    @pytest.mark.parametrize("dimension", ["selection", "time", LinkDimension.SELECTION, LinkDimension.TIME])
+    def test_selection_and_time_refused(self, dimension):
+        key = dimension.value if isinstance(dimension, LinkDimension) else dimension
+        with pytest.raises(ValueError, match=rf"'links\.{key}' cannot be removed"):
+            LayoutWindow.create("mxn__a", "axial").without_link(dimension)
+
+    def test_unknown_dimension_refused(self):
+        with pytest.raises(ValueError, match="slcie"):
+            LayoutWindow.create("mxn__a", "axial").without_link("slcie")
+
+    def test_allowed_on_a_3d_window(self):
+        w = LayoutWindow.create("mxn__vol", "axial", render_mode=RenderMode.THREE_D, slice=GLOBAL_GROUP_NAME)
+        assert "slice" not in w.without_link("slice").links
+
+
+class TestWithRenderMode:
+    def test_2d_window_becomes_a_free_3d_view_in_one_step(self):
+        w = LayoutWindow.create(
+            "mxn__a", "axial", name="Detail", size=2,
+            slice=GLOBAL_GROUP_NAME, crosshair=GLOBAL_GROUP_NAME, windowing="main", lut="main",
+        )
+        turned = w.with_render_mode(RenderMode.THREE_D, view_direction=ViewDirection.FREE)
+        assert turned.render_mode is RenderMode.THREE_D
+        assert turned.view_direction is ViewDirection.FREE
+        assert (turned.id, turned.name, turned.size, turned.links) == (w.id, w.name, w.size, w.links)
+        assert w.render_mode is RenderMode.TWO_D  # the original stays as it was
+
+    def test_without_a_direction_the_window_keeps_its_own(self):
+        to_3d = LayoutWindow.create("mxn__a", "axial").with_render_mode("3d")
+        assert (to_3d.render_mode, to_3d.view_direction) == (RenderMode.THREE_D, ViewDirection.AXIAL)
+        to_2d = LayoutWindow.create("mxn__vol", "coronal", render_mode="3d").with_render_mode("2d")
+        assert (to_2d.render_mode, to_2d.view_direction) == (RenderMode.TWO_D, ViewDirection.CORONAL)
+
+    def test_same_mode_without_a_direction_is_a_no_op(self):
+        w = LayoutWindow.create("mxn__a", "axial")
+        assert w.with_render_mode(RenderMode.TWO_D) == w
+
+    def test_free_window_turned_2d_with_a_direction(self):
+        volume = LayoutWindow.create("mxn__vol", "free", render_mode=RenderMode.THREE_D)
+        turned = volume.with_render_mode("2d", view_direction="coronal")
+        assert (turned.render_mode, turned.view_direction) == (RenderMode.TWO_D, ViewDirection.CORONAL)
+
+    def test_free_window_turned_2d_without_a_direction_refused(self):
+        volume = LayoutWindow.create("mxn__vol", "free", render_mode=RenderMode.THREE_D)
+        with pytest.raises(ValueError, match="free"):
+            volume.with_render_mode("2d")
+
+    def test_free_in_2d_refused(self):
+        with pytest.raises(ValueError, match="free"):
+            LayoutWindow.create("mxn__a", "axial").with_render_mode("2d", view_direction="free")
+
+    def test_original_direction_allowed_in_3d(self):
+        turned = LayoutWindow.create("mxn__a", "axial").with_render_mode("3d", view_direction="original")
+        assert turned.view_direction is ViewDirection.ORIGINAL
+
+    @pytest.mark.parametrize("mode", ["4d", 3])
+    def test_unknown_mode_refused(self, mode):
+        with pytest.raises(ValueError):
+            LayoutWindow.create("mxn__a", "axial").with_render_mode(mode)
 
 
 class TestSplit:
@@ -305,8 +387,8 @@ class TestLinks:
 
     def test_selection_property_for_v3_link_value(self):
         # Force-store a Link object via direct init (private path) and
-        # verify the selection property unwraps it correctly. v2 callers
-        # never see this shape on storage; v3 may.
+        # verify the selection property unwraps it correctly; `create`
+        # stores a selection link as the bare group name.
         w = LayoutWindow(
             id="mxn__a",
             view_direction=ViewDirection.AXIAL,
@@ -319,3 +401,170 @@ class TestDefaultGroup:
     def test_default_group_is_main_with_select_all(self):
         assert DEFAULT_GROUP.name == "main"
         assert DEFAULT_GROUP.select_all is True
+
+
+class TestNavigationLinks:
+    def test_keywords_link_each_dimension(self):
+        w = LayoutWindow.create(
+            "mxn__a",
+            "axial",
+            selection="main",
+            slice="nav",
+            zoom="nav",
+            pan="nav",
+            crosshair="nav",
+            orientation="nav",
+            windowing="main",
+            lut="main",
+        )
+        assert w.links == {
+            "orientation": "nav",
+            "pan": "nav",
+            "zoom": "nav",
+            "slice": "nav",
+            "time": GLOBAL_GROUP_NAME,
+            "crosshair": "nav",
+            "selection": "main",
+            "windowing": "main",
+            "lut": "main",
+        }
+
+    def test_links_are_listed_in_dimension_order(self):
+        w = LayoutWindow.create("mxn__a", "axial", links={"lut": "main", "selection": "main", "pan": "nav"})
+        assert list(w.links) == ["pan", "time", "selection", "lut"]
+
+    def test_omitted_navigation_keyword_leaves_the_dimension_unlinked(self):
+        w = LayoutWindow.create("mxn__a", "axial", slice="nav")
+        assert set(w.links) == {"selection", "time", "slice"}
+
+    def test_offsets_are_stored_canonically(self):
+        w = LayoutWindow.create(
+            "mxn__a",
+            "axial",
+            slice=Link("nav", offset=-1),
+            zoom=Link("nav", offset=2),
+            pan=Link("nav", offset=[1, -2.5]),
+        )
+        assert w.links["slice"] == Link("nav", offset=-1)
+        assert w.links["zoom"] == Link("nav", offset=2.0)
+        assert isinstance(w.links["zoom"].offset, float)
+        assert w.links["pan"] == Link("nav", offset=(1.0, -2.5))
+
+    @pytest.mark.parametrize(
+        "dim, offset",
+        [("slice", 0), ("zoom", 1), ("zoom", 1.0), ("pan", (0, 0)), ("pan", [0.0, 0.0])],
+    )
+    def test_identity_offset_is_stored_as_the_group_name(self, dim, offset):
+        w = LayoutWindow.create("mxn__a", "axial", links={"selection": "main", dim: Link("nav", offset=offset)})
+        assert w.links[dim] == "nav"
+
+    def test_numpy_offsets_are_cast_to_builtin_numbers(self):
+        np = pytest.importorskip("numpy")
+        w = LayoutWindow.create(
+            "mxn__a",
+            "axial",
+            slice=Link("nav", offset=np.int64(-2)),
+            zoom=Link("nav", offset=np.float64(2.5)),
+            pan=Link("nav", offset=np.array([1.0, 2.0])),
+        )
+        assert type(w.links["slice"].offset) is int
+        assert type(w.links["zoom"].offset) is float
+        assert all(type(v) is float for v in w.links["pan"].offset)
+        doc = MxNLayoutDocument.create(root=Split.horizontal(w))
+        json.dumps(doc.to_json())
+
+    @pytest.mark.parametrize("spelling", ["global", "Global", "GLOBAL"])
+    @pytest.mark.parametrize("dim", ["slice", "crosshair"])
+    def test_global_on_a_position_link_is_stored_canonically(self, dim, spelling):
+        w = LayoutWindow.create("mxn__a", "axial", links={"selection": "main", dim: spelling})
+        assert w.links[dim] == GLOBAL_GROUP_NAME
+
+    def test_slice_on_global_takes_an_offset(self):
+        w = LayoutWindow.create("mxn__a", "axial", slice=Link("Global", offset=2))
+        assert w.links["slice"] == Link(GLOBAL_GROUP_NAME, offset=2)
+
+    def test_with_link_normalises_for_the_dimension(self):
+        w = LayoutWindow.create("mxn__a", "axial").with_link(LinkDimension.SLICE, Link("nav", offset=0))
+        assert w.links["slice"] == "nav"
+
+
+class TestTimeLink:
+    def test_keyword_form_adds_time(self):
+        w = LayoutWindow.create("mxn__a", "axial", selection="row2")
+        assert w.links["time"] == GLOBAL_GROUP_NAME
+
+    def test_mapping_form_adds_time(self):
+        w = LayoutWindow.create("mxn__a", "axial", links={"selection": "main"})
+        assert w.links["time"] == GLOBAL_GROUP_NAME
+
+    @pytest.mark.parametrize("time", ["global", "Global", Link("global")])
+    def test_mapping_may_name_time_with_its_one_target(self, time):
+        w = LayoutWindow.create("mxn__a", "axial", links={"selection": "main", "time": time})
+        assert w.links["time"] == GLOBAL_GROUP_NAME
+
+    def test_create_has_no_time_keyword(self):
+        with pytest.raises(TypeError):
+            LayoutWindow.create("mxn__a", "axial", time=GLOBAL_GROUP_NAME)  # type: ignore[call-arg]
+
+
+class TestKeywordsAndMapping:
+    @pytest.mark.parametrize("keyword", ["selection", "slice", "zoom", "pan", "crosshair", "orientation", "windowing", "lut"])
+    def test_every_keyword_is_exclusive_with_links(self, keyword):
+        with pytest.raises(ValueError, match="not both"):
+            LayoutWindow.create("mxn__a", "axial", links={"selection": "main"}, **{keyword: "nav"})
+
+    def test_mapping_accepts_enum_keys(self):
+        w = LayoutWindow.create(
+            "mxn__a", "axial", links={LinkDimension.SELECTION: "main", LinkDimension.ZOOM: "nav"}
+        )
+        assert w.links["zoom"] == "nav"
+
+
+class TestRenderMode:
+    def test_three_d_window(self):
+        w = LayoutWindow.create("mxn__vol", ViewDirection.FREE, render_mode=RenderMode.THREE_D)
+        assert w.render_mode is RenderMode.THREE_D
+        assert w.view_direction is ViewDirection.FREE
+
+    def test_render_mode_string_coerced(self):
+        w = LayoutWindow.create("mxn__vol", "coronal", render_mode="3d")
+        assert w.render_mode is RenderMode.THREE_D
+
+    def test_unknown_render_mode_rejected(self):
+        with pytest.raises(ValueError):
+            LayoutWindow.create("mxn__vol", "coronal", render_mode="4d")
+
+
+class TestGroupMaterialisation:
+    def test_group_a_selection_link_names_gets_select_all(self):
+        a = LayoutWindow.create("mxn__a", "axial", selection="custom", slice="custom")
+        doc = MxNLayoutDocument.create(root=Split.horizontal(a))
+        assert doc.groups["custom"] == Group("custom", select_all=True)
+
+    def test_group_only_navigation_links_name_gets_no_select_all(self):
+        a = LayoutWindow.create("mxn__a", "axial", slice="nav", orientation="nav")
+        doc = MxNLayoutDocument.create(root=Split.horizontal(a))
+        assert doc.groups["nav"] == Group("nav")
+        assert doc.groups["nav"].select_all is None
+
+    def test_global_takes_no_entry(self):
+        a = LayoutWindow.create("mxn__a", "axial", slice=GLOBAL_GROUP_NAME, crosshair=GLOBAL_GROUP_NAME)
+        doc = MxNLayoutDocument.create(root=Split.horizontal(a))
+        assert set(doc.groups) == {"main"}
+
+    def test_group_defaults(self):
+        assert Group("x") == Group("x", select_all=None, color=None, display_name=None)
+
+
+class TestDocumentVersion:
+    def test_version_is_the_written_version(self, fresh_doc):
+        assert fresh_doc.version == "3.0"
+
+    def test_version_is_read_only(self, fresh_doc):
+        with pytest.raises(AttributeError):
+            fresh_doc.version = "2.0"  # type: ignore[misc]
+
+    def test_create_has_no_version_parameter(self):
+        a = LayoutWindow.create("mxn__a", "axial")
+        with pytest.raises(TypeError):
+            MxNLayoutDocument.create(root=Split.horizontal(a), version="3.0")  # type: ignore[call-arg]

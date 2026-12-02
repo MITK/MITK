@@ -25,7 +25,28 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from ._builders import single_window, three_up, two_rows_each_direction
-from ._model import MxNLayoutDocument
+from ._model import DEFAULT_GROUP, Group, LayoutWindow, Link, MxNLayoutDocument, Split
+from ._vocabulary import ViewDirection
+
+
+def _preset_movie_frame() -> MxNLayoutDocument:
+    """Three axial windows on one navigation group, at slice offsets
+    -1 / 0 / +1: the previous, the current and the next slice."""
+    navigation = Group("nav")
+
+    def frame(index: int, offset: int) -> LayoutWindow:
+        return LayoutWindow.create(
+            f"mxn__widget{index}",
+            ViewDirection.AXIAL,
+            slice=Link(navigation.name, offset=offset),
+            orientation=navigation,
+        )
+
+    return MxNLayoutDocument.create(
+        root=Split.horizontal(frame(0, -1), frame(1, 0), frame(2, 1)),
+        name="Movie Frame",
+        groups=[DEFAULT_GROUP, navigation],
+    )
 
 
 def _preset_three_up() -> MxNLayoutDocument:
@@ -44,6 +65,7 @@ def _preset_single() -> MxNLayoutDocument:
 
 
 PRESETS: Mapping[str, Callable[[], MxNLayoutDocument]] = {
+    "movie-frame": _preset_movie_frame,
     "three-up": _preset_three_up,
     "two-rows-each-direction": _preset_two_rows_each_direction,
     "single": _preset_single,

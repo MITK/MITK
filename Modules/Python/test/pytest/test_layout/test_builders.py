@@ -17,6 +17,7 @@ from __future__ import annotations
 import pytest
 
 from mitk.mxn.layout import (
+    GLOBAL_GROUP_NAME,
     Group,
     LayoutWindow,
     MxNLayoutDocument,
@@ -94,6 +95,40 @@ class TestGrid:
             grid(3, 0)
 
 
+class TestTimeLink:
+    @pytest.mark.parametrize(
+        "split",
+        [grid(2, 2), three_up(), two_rows_each_direction(), single_window()],
+        ids=["grid", "three_up", "two_rows_each_direction", "single_window"],
+    )
+    def test_every_built_window_follows_the_application_time(self, split):
+        assert all(w.links["time"] == GLOBAL_GROUP_NAME for w in split.windows())
+
+
+class TestEditorLinks:
+    """Builder windows link like a 2D window of the shipped presets: slice
+    and crosshair follow the application's position, windowing and lut the
+    window's selection group."""
+
+    @pytest.mark.parametrize(
+        ("split", "group"),
+        [
+            (grid(2, 2), "main"),
+            (three_up(), "main"),
+            (single_window(), "main"),
+            (grid(1, 2, group=Group("tumor")), "tumor"),
+        ],
+        ids=["grid", "three_up", "single_window", "grid_with_group"],
+    )
+    def test_every_built_window_links_like_a_shipped_2d_window(self, split, group):
+        expected = {
+            "selection": group, "time": GLOBAL_GROUP_NAME,
+            "slice": GLOBAL_GROUP_NAME, "crosshair": GLOBAL_GROUP_NAME,
+            "windowing": group, "lut": group,
+        }
+        assert all(w.links == expected for w in split.windows())
+
+
 class TestThreeUp:
     def test_shape(self):
         s = three_up()
@@ -114,6 +149,20 @@ class TestTwoRowsEachDirection:
         assert all(w.selection == "main" for w in windows[:3])
         assert all(w.selection == "row2" for w in windows[3:])
         assert s.window_ids() == [f"mxn__widget{i}" for i in range(6)]
+
+    def test_each_row_has_its_own_look_by_default(self):
+        windows = list(two_rows_each_direction().windows())
+        assert all(w.links.get("windowing") == w.links.get("lut") == "main" for w in windows[:3])
+        assert all(w.links.get("windowing") == w.links.get("lut") == "row2" for w in windows[3:])
+
+    def test_shared_look_links_both_rows_to_the_top_group(self):
+        windows = list(two_rows_each_direction(group_top="tumor", shared_look=True).windows())
+        assert all(w.links.get("windowing") == w.links.get("lut") == "tumor" for w in windows)
+        assert all(w.selection == "row2" for w in windows[3:])
+
+    def test_both_rows_follow_the_application_position(self):
+        windows = list(two_rows_each_direction().windows())
+        assert all(w.links.get("slice") == w.links.get("crosshair") == GLOBAL_GROUP_NAME for w in windows)
 
 
 class TestSingleWindow:

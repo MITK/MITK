@@ -34,9 +34,14 @@ from ._model import (
     LinkLike,
     MxNLayoutDocument,
     Split,
+    _coerce_render_mode,
+    _default_group,
+    _link_only_groups,
+    _link_target,
     _normalise_link_value,
+    _referenced_groups,
 )
-from ._vocabulary import LinkDimension, ViewDirection
+from ._vocabulary import LinkDimension, RenderMode, ViewDirection
 
 
 _Source = TypeVar("_Source", MxNLayoutDocument, Split)
@@ -78,19 +83,46 @@ def _rewrite_tree(
     return replace(node, children=new_children)
 
 
-def _ensure_group(source: _Source, group_name: str) -> _Source:
-    """When the source is a document, ensure ``group_name`` is in its
-    groups registry; on ``Split`` sources this is a no-op (groups live on
-    the document).
+def _ensure_group(source: _Source, group_name: str, *, named_by_selection: bool) -> _Source:
+    """When the source is a document and ``group_name`` is new to it, give
+    it the entry ``groups=None`` would materialise. On ``Split`` sources
+    this is a no-op (groups live on the document). The reserved group never
+    takes an entry.
     """
-    if not isinstance(source, MxNLayoutDocument):
+    if not isinstance(source, MxNLayoutDocument) or _v.names_global_group(group_name):
         return source
     if group_name in source.groups:
         return source
     new_groups = dict(source.groups)
-    new_groups[group_name] = Group(group_name)
+    new_groups[group_name] = _default_group(group_name, named_by_selection=named_by_selection)
     new_storage = tuple(sorted(new_groups.items()))
     return replace(source, _groups=new_storage)  # type: ignore[return-value]
+
+
+def _keep_group_roles(before: _Source, after: _Source) -> _Source:
+    """``after`` with the group entries the editor holds after it loaded
+    ``before`` and made the same edit. The editor fixes a group's role at
+    load: it registers a group a selection link names, keeps it registered
+    when its last selection link moves away, and writes ``select_all`` for
+    it, so an entry without ``select_all`` gets it when a selection link
+    starts or stops naming its group. It drops a link-only group with its
+    last link, so the entry of a group that was link-only in ``before`` and
+    that no link of ``after`` names goes. A ``Split`` has no groups."""
+    if not isinstance(before, MxNLayoutDocument) or not isinstance(after, MxNLayoutDocument):
+        return after
+    link_only_before = _link_only_groups(before)
+    named_before = _referenced_groups(before.root)
+    named_after = _referenced_groups(after.root)
+    entries = []
+    for name, group in after._groups:
+        if name in link_only_before and name not in named_after:
+            continue
+        by_selection_before = named_before.get(name) is True
+        by_selection_after = named_after.get(name) is True
+        if group.select_all is None and by_selection_before != by_selection_after:
+            group = replace(group, select_all=True)
+        entries.append((name, group))
+    return replace(after, _groups=tuple(entries))  # type: ignore[return-value]
 
 
 class MxNWindowSelector(Generic[_Source]):
@@ -203,13 +235,19 @@ class MxNWindowSelector(Generic[_Source]):
     ) -> _Source:
         """Re-link every selected window to ``link`` on dimension ``dim``.
 
-        On a document source, materialises a default ``Group`` entry for
-        a previously-unknown group name so strict-mode invariants hold on
-        the returned document. On a ``Split`` source there is no group
-        registry to update.
+        ``link`` may carry an offset (``Link``) on slice, zoom and pan, and
+        may be the reserved group :data:`GLOBAL_GROUP_NAME` on slice and
+        crosshair. On a document source, keeps the groups in step with the
+        links, as the editor does: a group name new to the document gets a
+        default ``Group`` entry, a group a selection link names gets
+        ``select_all`` and keeps it when its last selection link moves away,
+        and the entry of a link-only group goes with its last link. A
+        declared group without ``select_all`` that no window links becomes
+        link-only once only navigation links name it. On a ``Split`` source
+        there is no group registry to update.
         """
-        new_value = _normalise_link_value(link)
         dim_key = _v.validate_dimension_key(dim)
+        new_value = _normalise_link_value(dim_key, link)
 
         ids = {w.id for w in self._selected_windows()}
 
@@ -218,17 +256,72 @@ class MxNWindowSelector(Generic[_Source]):
 
         new_root = _rewrite_tree(_root_of(self._source), transform, lambda w: w.id in ids)
         assert isinstance(new_root, Split)
-        new_source = _rewrap(self._source, new_root)
-        return _ensure_group(new_source, new_value)
+        new_source = _ensure_group(
+            _rewrap(self._source, new_root),
+            _link_target(new_value),
+            named_by_selection=dim_key == LinkDimension.SELECTION.value,
+        )
+        return _keep_group_roles(self._source, new_source)
+
+    def unlink(self, *, dim: LinkDimension | str) -> _Source:
+        """Unlink every selected window on dimension ``dim``, offset
+        included; a window not linked on ``dim`` stays as it is.
+
+        Unlinked, a window keeps its own value on orientation, pan, zoom,
+        slice and crosshair; on slice and crosshair it then no longer
+        follows the application's position, as a link to
+        :data:`GLOBAL_GROUP_NAME` does. On windowing and lut it shows the
+        data node's own level/window and colormap, which the application's
+        controls change. Raises ``ValueError`` for ``selection`` and
+        ``time``, which every window links, also when nothing is selected.
+
+        On a document source, the entry of a link-only group goes with its
+        last link, as the editor drops such a group. On a ``Split`` source
+        there is no group registry to update.
+        """
+        dim_key = _v.validate_unlinkable_dimension(dim)
+        ids = {w.id for w in self._selected_windows()}
+        new_root = _rewrite_tree(
+            _root_of(self._source), lambda w: w.without_link(dim_key), lambda w: w.id in ids
+        )
+        assert isinstance(new_root, Split)
+        return _keep_group_roles(self._source, _rewrap(self._source, new_root))
 
     def with_view_direction(self, vd: ViewDirection | str) -> _Source:
+        """Give every selected window the view direction ``vd``; ``free``
+        only on 3D windows. To turn a 2D window into a ``free`` 3D view in
+        one step, use :meth:`with_render_mode`."""
         target = _coerce_view_direction(vd)
         ids = {w.id for w in self._selected_windows()}
 
         def transform(window: LayoutWindow) -> LayoutWindow:
+            _v.validate_view_for_render_mode(window.id, target, window.render_mode)
             return replace(window, view_direction=target)
 
         new_root = _rewrite_tree(_root_of(self._source), transform, lambda w: w.id in ids)
+        assert isinstance(new_root, Split)
+        return _rewrap(self._source, new_root)
+
+    def with_render_mode(
+        self,
+        mode: RenderMode | str,
+        *,
+        view_direction: ViewDirection | str | None = None,
+    ) -> _Source:
+        """Turn every selected window into a 3D view, or back into a 2D one,
+        as :meth:`LayoutWindow.with_render_mode` does; without
+        ``view_direction`` each window keeps its own direction. Raises
+        ``ValueError`` for ``free`` in 2D, also when nothing is selected."""
+        target_mode = _coerce_render_mode(mode)
+        target_view = None if view_direction is None else _coerce_view_direction(view_direction)
+        if target_view is ViewDirection.FREE and target_mode is not RenderMode.THREE_D:
+            raise ValueError("view_direction 'free' needs render_mode '3d'")
+        ids = {w.id for w in self._selected_windows()}
+        new_root = _rewrite_tree(
+            _root_of(self._source),
+            lambda w: w.with_render_mode(target_mode, view_direction=target_view),
+            lambda w: w.id in ids,
+        )
         assert isinstance(new_root, Split)
         return _rewrap(self._source, new_root)
 
@@ -262,8 +355,7 @@ class MxNWindowSelector(Generic[_Source]):
         The selector preserves no invariants beyond what
         ``MxNLayoutDocument.create`` enforces on construction; if the
         caller introduces a duplicate id, ``MxNLayoutDocument.validate()``
-        will catch it on the next ``validate()`` call (or implicitly via
-        ``MxNLayoutDocument.create`` if the result is rebuilt).
+        catches it on the next ``validate()`` or ``to_json()`` call.
         """
         ids = {w.id for w in self._selected_windows()}
         new_root = _rewrite_tree(_root_of(self._source), fn, lambda w: w.id in ids)

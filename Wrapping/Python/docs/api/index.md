@@ -109,7 +109,8 @@ search box (top right) to jump straight to a class or function.
 
 The `mitk.mxn.layout` subpackage is a typed, transport-free Python DSL
 for constructing, inspecting, transforming, and round-tripping the
-multi-widget layout documents that drive `QmitkMxNMultiWidget`. See
+multi-widget layout documents that drive `QmitkMxNMultiWidget`. It writes
+layout version 3.0 and reads 3.0 and 2.0. See
 {doc}`../user_guide/mxn_layout` for the narrative tour.
 
 ### Model
@@ -166,4 +167,13 @@ multi-widget layout documents that drive `QmitkMxNMultiWidget`. See
 
    mitk.mxn.layout.LinkDimension
    mitk.mxn.layout.ViewDirection
+   mitk.mxn.layout.RenderMode
+   mitk.mxn.layout.LAYOUT_VERSION
+   mitk.mxn.layout.DEFAULT_GROUP_NAME
+   mitk.mxn.layout.DEFAULT_EDITOR_NAME
+   mitk.mxn.layout.NAMESPACE_DELIMITER
+   mitk.mxn.layout.WINDOW_ID_PATTERN
+   mitk.mxn.layout.GROUP_NAME_PATTERN
+   mitk.mxn.layout.GROUP_COLOR_PATTERN
+   mitk.mxn.layout.GLOBAL_GROUP_NAME
 ```

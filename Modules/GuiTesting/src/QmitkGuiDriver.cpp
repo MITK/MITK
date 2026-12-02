@@ -996,12 +996,45 @@ QmitkGuiDriver::QmitkGuiDriver()
 
 QmitkGuiDriver::~QmitkGuiDriver()
 {
+  this->StopObservingDataStorage();
+
   if (m_UsedNativeDialogs)
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, false);
 
   QApplication::setEffectEnabled(Qt::UI_AnimateCombo, m_AnimatedDropdowns);
   QApplication::setEffectEnabled(Qt::UI_FadeTooltip, m_FadingToolTips);
   QApplication::setEffectEnabled(Qt::UI_AnimateTooltip, m_AnimatedToolTips);
+}
+
+unsigned long QmitkGuiDriver::GetNodeNumber(const mitk::DataStorage* dataStorage, const mitk::DataNode* node)
+{
+  if (dataStorage != m_ObservedDataStorage.Lock().GetPointer())
+  {
+    this->StopObservingDataStorage();
+    m_ObservedDataStorage = dataStorage;
+    dataStorage->RemoveNodeEvent.AddListener(mitk::MessageDelegate1<QmitkGuiDriver, const mitk::DataNode*>(this, &QmitkGuiDriver::ForgetNode));
+  }
+
+  const auto [entry, isNew] = m_NodeNumbers.try_emplace(node, m_NextNodeNumber);
+
+  if (isNew)
+    ++m_NextNodeNumber;
+
+  return entry->second;
+}
+
+void QmitkGuiDriver::ForgetNode(const mitk::DataNode* node)
+{
+  m_NodeNumbers.erase(node);
+}
+
+void QmitkGuiDriver::StopObservingDataStorage()
+{
+  if (const auto dataStorage = m_ObservedDataStorage.Lock(); dataStorage.IsNotNull())
+    dataStorage->RemoveNodeEvent.RemoveListener(mitk::MessageDelegate1<QmitkGuiDriver, const mitk::DataNode*>(this, &QmitkGuiDriver::ForgetNode));
+
+  m_ObservedDataStorage = nullptr;
+  m_NodeNumbers.clear();
 }
 
 QmitkWidgetInspector& QmitkGuiDriver::GetInspector()
@@ -1148,7 +1181,7 @@ QmitkGuiDriver::State QmitkGuiDriver::TakeState(const mitk::DataStorage* dataSto
     for (const auto& node : *nodes)
     {
       const auto* data = node->GetData();
-      state.Data[node.GetPointer()] = { node->GetName(), data != nullptr ? data->GetMTime() : 0 };
+      state.Data[this->GetNodeNumber(dataStorage, node)] = { node->GetName(), data != nullptr ? data->GetMTime() : 0 };
     }
   }
 
@@ -1198,11 +1231,14 @@ QString QmitkGuiDriver::Report(const State& before, const State& after, bool set
     if (previous == before.Data.end())
     {
       dataChanges << QString("\"%1\" added").arg(name);
+      continue;
     }
-    else if (previous->second.second != entry.second)
-    {
+
+    if (previous->second.first != entry.first)
+      dataChanges << QString("\"%1\" renamed to \"%2\"").arg(QString::fromStdString(previous->second.first), name);
+
+    if (previous->second.second != entry.second)
       dataChanges << QString("\"%1\" changed").arg(name);
-    }
   }
 
   for (const auto& [node, entry] : before.Data)

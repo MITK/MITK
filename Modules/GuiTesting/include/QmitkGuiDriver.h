@@ -18,6 +18,7 @@ found in the LICENSE file.
 #include <QmitkWidgetInspector.h>
 
 #include <mitkDataStorage.h>
+#include <mitkWeakPointer.h>
 
 #include <QImage>
 #include <QPointF>
@@ -69,8 +70,13 @@ public:
     /** \brief Id to description of the dialogs and menus. */
     std::map<int, QString> Dialogs;
 
-    /** \brief Data node to its name and the modification time of its data. */
-    std::map<const mitk::DataNode*, std::pair<std::string, itk::ModifiedTimeType>> Data;
+    /**
+     * \brief Data node to its name and the modification time of its data.
+     *
+     * A node is named by a number that no other node of the driver had,
+     * unlike its address, which a later node can get.
+     */
+    std::map<unsigned long, std::pair<std::string, itk::ModifiedTimeType>> Data;
 
     QStringList Tasks;
 
@@ -328,7 +334,16 @@ private:
    */
   QString TypeInto(QWidget* field, int id, const QString& text, bool pressReturn, std::function<void()> check = {});
 
+  /** The number of the node for State::Data, which it keeps until it is removed from the data storage. */
+  unsigned long GetNodeNumber(const mitk::DataStorage* dataStorage, const mitk::DataNode* node);
+
+  void ForgetNode(const mitk::DataNode* node);
+  void StopObservingDataStorage();
+
   QmitkWidgetInspector m_Inspector;
+  mitk::WeakPointer<const mitk::DataStorage> m_ObservedDataStorage;
+  std::map<const mitk::DataNode*, unsigned long> m_NodeNumbers;
+  unsigned long m_NextNodeNumber = 0;
   bool m_UsedNativeDialogs;
   bool m_AnimatedDropdowns;
   bool m_FadingToolTips;

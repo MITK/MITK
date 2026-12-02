@@ -14,6 +14,7 @@ found in the LICENSE file.
 
 #include <QmitkGuiDriver.h>
 #include <mitkGuiTestingExceptions.h>
+#include <mitkStandaloneDataStorage.h>
 
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
@@ -278,6 +279,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(Scroll_TurnsTheWheel);
   MITK_TEST(TakeScreenshot_ShowsTheWidget);
   MITK_TEST(Report_NamesWhatChanged);
+  MITK_TEST(Report_TellsANewNodeFromARemovedOne);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -1373,6 +1375,33 @@ public:
     CPPUNIT_ASSERT_MESSAGE("What stayed the same is not reported", !report.contains("Apply"));
 
     CPPUNIT_ASSERT(m_Driver->Report(after, after, true, 20.0).contains("No widget changed."));
+  }
+
+  void Report_TellsANewNodeFromARemovedOne()
+  {
+    auto dataStorage = mitk::StandaloneDataStorage::New();
+    auto preview = mitk::DataNode::New();
+    preview->SetName("Preview");
+    dataStorage->Add(preview);
+    auto kept = mitk::DataNode::New();
+    kept->SetName("Kept");
+    dataStorage->Add(kept);
+
+    const auto before = m_Driver->TakeState(dataStorage);
+
+    // The new node is likely to get the address of the removed one.
+    dataStorage->Remove(preview);
+    preview = nullptr;
+    auto result = mitk::DataNode::New();
+    result->SetName("Result");
+    dataStorage->Add(result);
+    kept->SetName("Renamed");
+
+    const auto after = m_Driver->TakeState(dataStorage);
+    const auto report = m_Driver->Report(before, after, true, 1.0);
+
+    CPPUNIT_ASSERT_MESSAGE(report.toStdString(), report.contains("\"Result\" added") && report.contains("\"Preview\" removed"));
+    CPPUNIT_ASSERT_MESSAGE(report.toStdString(), report.contains("\"Kept\" renamed to \"Renamed\""));
   }
 };
 

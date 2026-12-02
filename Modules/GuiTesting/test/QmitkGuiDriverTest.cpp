@@ -33,6 +33,7 @@ found in the LICENSE file.
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
+#include <QTableView>
 #include <QThread>
 #include <QTimer>
 #include <QTreeWidget>
@@ -105,6 +106,32 @@ namespace
     }
   };
 
+  /**
+   * Answers the number of rows below any item with the number of all of its
+   * rows, as many table models of the application do.
+   */
+  class ParentIgnoringTableModel : public QAbstractTableModel
+  {
+  public:
+    int rowCount(const QModelIndex&) const override
+    {
+      return 3;
+    }
+
+    int columnCount(const QModelIndex&) const override
+    {
+      return 2;
+    }
+
+    QVariant data(const QModelIndex& index, int role) const override
+    {
+      if (role != Qt::DisplayRole)
+        return QVariant();
+
+      return QString("Preset %1 %2").arg(index.row()).arg(index.column() == 0 ? "name" : "value");
+    }
+  };
+
   /** Let the application handle what the driver posted. */
   void HandleInput()
   {
@@ -128,6 +155,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(Click_OnAnUnknownWidget_IsNotFound);
   MITK_TEST(Click_OnAnItem_SelectsIt);
   MITK_TEST(Click_OnAnItemAtAPath_TakesASlashInANameAsPartOfTheName);
+  MITK_TEST(Click_OnARowOfATableWhoseModelIgnoresTheParent_SelectsIt);
   MITK_TEST(Hover_OnAnItem_MovesTheMouseThere);
   MITK_TEST(Hover_AfterLeavingTheWindow_EntersTheWidgetAgain);
   MITK_TEST(Click_Twice_IsNoDoubleClick);
@@ -324,6 +352,22 @@ public:
 
     CPPUNIT_ASSERT_THROW(this->Click(m_List, "Delta"), mitk::GuiActionRefusedException);
     CPPUNIT_ASSERT_THROW(this->Click(m_List), mitk::GuiInvalidInputException);
+  }
+
+  void Click_OnARowOfATableWhoseModelIgnoresTheParent_SelectsIt()
+  {
+    ParentIgnoringTableModel model;
+    auto* table = new QTableView;
+    table->setModel(&model);
+    m_Dialog->layout()->addWidget(table);
+    QCoreApplication::processEvents();
+
+    // Looking for the item below the rows of the first one never ended.
+    this->Click(table, "Preset 2 name");
+
+    CPPUNIT_ASSERT_EQUAL(2, table->currentIndex().row());
+
+    delete table;
   }
 
   void Click_Twice_IsNoDoubleClick()

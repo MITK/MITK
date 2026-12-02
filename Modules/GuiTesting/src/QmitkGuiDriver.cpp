@@ -186,17 +186,33 @@ namespace
     }
   }
 
-  QModelIndex FindItem(const QAbstractItemModel* model, const QModelIndex& parent, const QString& text, bool exact)
+  /**
+   * The number of rows the view shows below an item. Only trees show rows
+   * below an item. Many table and list models answer that question with
+   * the number of all their rows, as no view asks them, so going down there
+   * never ends.
+   */
+  int GetShownRowCount(const QAbstractItemView* itemView, const QModelIndex& parent)
   {
-    for (int row = 0; row < model->rowCount(parent); ++row)
+    const auto* model = itemView->model();
+
+    if (parent.isValid() && (qobject_cast<const QTreeView*>(itemView) == nullptr || !model->hasChildren(parent)))
+      return 0;
+
+    return model->rowCount(parent);
+  }
+
+  QModelIndex FindItem(const QAbstractItemView* itemView, const QModelIndex& parent, const QString& text, bool exact)
+  {
+    for (int row = 0; row < GetShownRowCount(itemView, parent); ++row)
     {
-      const auto index = model->index(row, 0, parent);
+      const auto index = itemView->model()->index(row, 0, parent);
       const auto itemText = index.data(Qt::DisplayRole).toString();
 
       if (exact ? itemText == text : itemText.contains(text, Qt::CaseInsensitive))
         return index;
 
-      if (const auto child = FindItem(model, index, text, exact); child.isValid())
+      if (const auto child = FindItem(itemView, index, text, exact); child.isValid())
         return child;
     }
 
@@ -207,11 +223,11 @@ namespace
    * The item at a path like "Parent/Child" below the given item. The names in
    * a path are not split at slashes up front, as a name can hold one itself.
    */
-  QModelIndex FindItemAtPath(const QAbstractItemModel* model, const QModelIndex& parent, const QString& path)
+  QModelIndex FindItemAtPath(const QAbstractItemView* itemView, const QModelIndex& parent, const QString& path)
   {
-    for (int row = 0; row < model->rowCount(parent); ++row)
+    for (int row = 0; row < GetShownRowCount(itemView, parent); ++row)
     {
-      const auto index = model->index(row, 0, parent);
+      const auto index = itemView->model()->index(row, 0, parent);
       const auto name = index.data(Qt::DisplayRole).toString();
 
       if (name == path)
@@ -220,7 +236,7 @@ namespace
       if (name.isEmpty() || !path.startsWith(name + '/'))
         continue;
 
-      if (const auto found = FindItemAtPath(model, index, path.mid(name.size() + 1)); found.isValid())
+      if (const auto found = FindItemAtPath(itemView, index, path.mid(name.size() + 1)); found.isValid())
         return found;
     }
 
@@ -228,14 +244,14 @@ namespace
   }
 
   /** The item at a path that starts at the given item or anywhere below it. */
-  QModelIndex FindItemAtPathBelow(const QAbstractItemModel* model, const QModelIndex& parent, const QString& path)
+  QModelIndex FindItemAtPathBelow(const QAbstractItemView* itemView, const QModelIndex& parent, const QString& path)
   {
-    if (const auto found = FindItemAtPath(model, parent, path); found.isValid())
+    if (const auto found = FindItemAtPath(itemView, parent, path); found.isValid())
       return found;
 
-    for (int row = 0; row < model->rowCount(parent); ++row)
+    for (int row = 0; row < GetShownRowCount(itemView, parent); ++row)
     {
-      if (const auto found = FindItemAtPathBelow(model, model->index(row, 0, parent), path); found.isValid())
+      if (const auto found = FindItemAtPathBelow(itemView, itemView->model()->index(row, 0, parent), path); found.isValid())
         return found;
     }
 
@@ -248,24 +264,22 @@ namespace
    */
   QModelIndex FindItem(const QAbstractItemView* itemView, const QString& text)
   {
-    const auto* model = itemView->model();
-
-    if (model == nullptr)
+    if (itemView->model() == nullptr)
       return QModelIndex();
 
     const auto root = itemView->rootIndex();
 
-    if (const auto index = FindItem(model, root, text, true); index.isValid())
+    if (const auto index = FindItem(itemView, root, text, true); index.isValid())
       return index;
 
     // A path tells apart items of the same name, like a category and a view.
     if (text.contains('/'))
     {
-      if (const auto index = FindItemAtPathBelow(model, root, text); index.isValid())
+      if (const auto index = FindItemAtPathBelow(itemView, root, text); index.isValid())
         return index;
     }
 
-    return FindItem(model, root, text, false);
+    return FindItem(itemView, root, text, false);
   }
 
   QString GetItemPath(const QModelIndex& index)

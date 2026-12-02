@@ -2399,19 +2399,27 @@ Returns the current MxN layout as a version 3.0 document, of the same shape as a
 
 #### PUT /api/v1/rendering/editors/mxn/layout
 
-Applies a layout document of version 3.0 or 2.0. **All existing cells are torn down and rebuilt from the document** (no positional reuse): any cell `id` a client cached prior to the PUT is invalid afterwards. The 200 response body is the freshly serialized layout, so callers can refresh their cell list from the response without an extra GET.
+Applies a layout document of version 3.0 or 2.0. **All existing cells are torn down and rebuilt from the document** (no positional reuse): any cell `id` a client cached prior to the PUT is invalid afterwards. The 200 response body is the freshly serialized layout, so callers can refresh their cell list from the response without an extra GET. To change the current hanging, GET the layout, change the document and PUT it back whole. `size` weighs a child against its siblings (an omitted one weighs 1), and GET answers it in pixels: in a split you change, give every child a `size` or none.
 
-**Request body (required, `application/json`):** layout document of version 3.0 (`mxn-layout-v3.schema.json`) or 2.0 (`mxn-layout-v2.schema.json`). The example is a 2.0 document.
+**Request body (required, `application/json`):** layout document of version 3.0 (`mxn-layout-v3.schema.json`) or 2.0 (`mxn-layout-v2.schema.json`); their descriptions hold the details.
+
+**Rules of a 3.0 document:** each window links, per dimension, to a group; windows with the same group on a dimension are synchronized on it. The dimensions are `selection` (the window's data, which a document cannot name), `orientation` (its view direction; the windows of one group show the same), `pan`, `zoom`, `slice` (the point its slice goes through), `crosshair` (the cursor), `windowing` (the contrast), `lut` (the color map) and `time`. Every window links `selection` and `time`, and `time` always targets `global`. The reserved group `global` follows the application: its time, and on `slice` and `crosshair` its position, which the StdMultiWidget shares; only these three dimensions take it, and it is never a key of `groups`. When `groups` is present, as in every document GET returns, every other group a link names is a key of it: `{"select_all": true}` for a selection group, `{}` for a group only other dimensions use. After a PUT every window shows all data, whatever `select_all` says; a PUT keeps no choice of data per window, made by the user or a data-based layout. A window shows the nodes whose `visible` property is true in its context, the window id: list them with `GET /datastorage/nodes?filter.visible=true&context=<id>` before the PUT, and PATCH `visible` (`/datastorage/nodes/{uid}/properties`) with that `context` after it. A link is a group name or an object `{"target": group, "offset": value}`; only `slice` (integer, in whole slices, also on `global`), `zoom` (a factor above 0; 2.0 is zoomed in twice as far as 1.0) and `pan` (`[x, y]` in mm, in the window's plane) take an offset. 2D windows share a `pan` group, or show one view direction at different offsets of one `slice` group (`global` included), only within one `orientation` group: pans and slice offsets apply in each window's own plane, so turning one of them alone would send a shared pan another way or break the stack. A 2D window that links `crosshair` links `slice` to the same group, or a click in it moves its partners' cursors without showing the point in their slices. A `slice`, `zoom` or `pan` group takes its value from its first window in document order: the value that window would show without its offset; the slice group `global` keeps the application's position. `windowing` and `lut` groups take no value: every window starts at its data's own level/window and color map, and the group relays later changes.
 
 ```json
 {
-  "version": "2.0",
-  "groups": { "main": { "select_all": true } },
+  "version": "3.0",
+  "name": "Movie frame: three axial cells at slice offsets -1 / 0 / +1",
+  "groups": { "main": { "select_all": true }, "nav": {} },
   "root": {
-    "type": "split", "orientation": "horizontal",
+    "type": "split",
+    "orientation": "horizontal",
     "children": [
-      { "type": "window", "id": "mxn__widget0", "view_direction": "axial",    "links": { "selection": "main" }, "size": 1 },
-      { "type": "window", "id": "mxn__widget1", "view_direction": "sagittal", "links": { "selection": "main" }, "size": 1 }
+      { "type": "window", "id": "mxn__widget0", "view_direction": "axial",
+        "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": -1 }, "orientation": "nav" } },
+      { "type": "window", "id": "mxn__widget1", "view_direction": "axial",
+        "links": { "selection": "main", "time": "global", "slice": "nav", "orientation": "nav" } },
+      { "type": "window", "id": "mxn__widget2", "view_direction": "axial",
+        "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": 1 }, "orientation": "nav" } }
     ]
   }
 }
@@ -2423,7 +2431,7 @@ Applies a layout document of version 3.0 or 2.0. **All existing cells are torn d
 
 | Status | Code | Description |
 |--------|------|-------------|
-| 400 | `INVALID_REQUEST` | Empty body; invalid JSON; schema / structural failure, e.g. version other than 2.0 or 3.0, duplicate window ids, unknown view direction, missing group reference in strict mode, a 3.0 window whose `links.time` is missing or targets anything but `global`, the reserved group `global` in any spelling as a `groups` key or as the target of a link other than `time`, `slice` and `crosshair` (also in 2.0 documents, which read only `links.selection`), type errors; the full rule set is in the schema descriptions. The `detail` field carries the engine's diagnostic message. |
+| 400 | `INVALID_REQUEST` | Empty body; invalid JSON; schema / structural failure, e.g. version other than 2.0 or 3.0, duplicate window ids, unknown view direction, missing group reference, a 3.0 window whose `links.time` is missing or targets anything but `global`, the reserved group `global` in any spelling as a `groups` key or as the target of a link other than `time`, `slice` and `crosshair` (also in 2.0 documents, which read only `links.selection`), a 3.0 window with an unknown key, an unknown `links` key or an unknown link modifier, type errors. The `message` names the problem. |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
 | 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No layout setter registered |

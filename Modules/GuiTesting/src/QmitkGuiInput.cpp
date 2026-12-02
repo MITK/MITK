@@ -16,6 +16,7 @@ found in the LICENSE file.
 
 #include <mitkExceptionMacro.h>
 
+#include <QAbstractEventDispatcher>
 #include <QApplication>
 #include <QPointer>
 #include <QStyleHints>
@@ -37,6 +38,7 @@ found in the LICENSE file.
 #include <algorithm>
 #include <cstdlib>
 #include <iterator>
+#include <memory>
 #include <utility>
 
 namespace
@@ -113,27 +115,77 @@ namespace
     return QString();
   }
 
+  /**
+   * A window system tells a window that the mouse comes in before it sends
+   * what the mouse does there. Qt derives the enter event of the widget
+   * under the mouse from that, and views show controls on it.
+   */
+  void EnterWindow(QWindow* window, const QPoint& windowPosition)
+  {
+    if (window == g_MouseWindow)
+      return;
+
+    if (g_MouseWindow != nullptr)
+      QWindowSystemInterface::handleLeaveEvent<QWindowSystemInterface::SynchronousDelivery>(g_MouseWindow);
+
+    QWindowSystemInterface::handleEnterEvent<QWindowSystemInterface::SynchronousDelivery>(window,
+      QHighDpi::toNativeLocalPosition(windowPosition, window),
+      QHighDpi::toNativeGlobalPosition(window->mapToGlobal(windowPosition), window));
+
+    g_MouseWindow = window;
+  }
+
   void SendMouseEvent(QTest::MouseAction action, QWidget* widget, const QPoint& position, Qt::MouseButton button, Qt::KeyboardModifiers modifiers)
   {
     const auto [window, windowPosition] = MapToWindow(widget, position);
-    modifiers |= GetHeldModifiers();
+    EnterWindow(window, windowPosition);
+    QTest::mouseEvent(action, window, button, modifiers | GetHeldModifiers(), windowPosition);
+  }
 
-    // A window system tells a window that the mouse comes in before it sends
-    // what the mouse does there. Qt derives the enter event of the widget
-    // under the mouse from that, and views show controls on it.
-    if (window != g_MouseWindow)
-    {
-      if (g_MouseWindow != nullptr)
-        QWindowSystemInterface::handleLeaveEvent<QWindowSystemInterface::SynchronousDelivery>(g_MouseWindow);
+  /**
+   * Press or release a mouse button as QTest does, but without processing
+   * the pending events afterwards, which can hold input of their own.
+   */
+  void SendButtonEvent(QWindow* window, const QPoint& windowPosition, Qt::MouseButton button, Qt::KeyboardModifiers modifiers, bool press)
+  {
+    QTestPrivate::qtestMouseButtons.setFlag(button, press);
 
-      QWindowSystemInterface::handleEnterEvent<QWindowSystemInterface::SynchronousDelivery>(window,
-        QHighDpi::toNativeLocalPosition(windowPosition, window),
-        QHighDpi::toNativeGlobalPosition(window->mapToGlobal(windowPosition), window));
+    // The button comes up also if the window is gone, as far as this class is concerned.
+    if (window == nullptr)
+      return;
 
-      g_MouseWindow = window;
-    }
+    qt_handleMouseEvent(window, windowPosition, window->mapToGlobal(QPointF(windowPosition)), QTestPrivate::qtestMouseButtons, button,
+      press ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease, modifiers | GetHeldModifiers(), ++QTest::lastMouseTimestamp);
+  }
 
-    QTest::mouseEvent(action, window, button, modifiers, windowPosition);
+  /**
+   * Press and release a mouse button. The press can start an event loop
+   * that waits for the user, such as that of a context menu that opens on
+   * the press, as on Linux and macOS, or of a dialog that a double-click
+   * opens. A user lets go of the button meanwhile, so then the release is
+   * sent in that loop.
+   */
+  void ClickButton(QWindow* window, const QPoint& windowPosition, Qt::MouseButton button, Qt::KeyboardModifiers modifiers)
+  {
+    if (window == nullptr)
+      return;
+
+    const QPointer<QWindow> guard(window);
+    const auto isReleased = std::make_shared<bool>(false);
+
+    const auto release = [guard, windowPosition, button, modifiers, isReleased]() {
+      if (!std::exchange(*isReleased, true))
+        SendButtonEvent(guard, windowPosition, button, modifiers, false);
+    };
+
+    const auto waiting = QObject::connect(QAbstractEventDispatcher::instance(), &QAbstractEventDispatcher::aboutToBlock, qApp, [release]() {
+      QMetaObject::invokeMethod(qApp, release, Qt::QueuedConnection);
+    }, Qt::SingleShotConnection);
+
+    EnterWindow(window, windowPosition);
+    SendButtonEvent(window, windowPosition, button, modifiers, true);
+    QObject::disconnect(waiting);
+    release();
   }
 
   /** The window that takes the keyboard input, or nullptr if the application has none. */
@@ -304,8 +356,20 @@ void QmitkGuiInput::ReleaseMouse(QWidget* widget, const QPoint& position, Qt::Mo
 void QmitkGuiInput::Click(QWidget* widget, const QPoint& position, Qt::MouseButton button, Qt::KeyboardModifiers modifiers, bool doubleClick)
 {
   Activate(widget);
-  SendMouseEvent(doubleClick ? QTest::MouseDClick : QTest::MouseClick, widget, position, button, modifiers);
+
+  const auto [window, windowPosition] = MapToWindow(widget, position);
+  const QPointer<QWindow> guard(window);
+
+  if (doubleClick)
+    ClickButton(window, windowPosition, button, modifiers);
+
+  ClickButton(guard, windowPosition, button, modifiers);
+
+  // Keeps the next press apart from this click, also one from the pending events.
   QTest::lastMouseTimestamp += QGuiApplication::styleHints()->mouseDoubleClickInterval();
+
+  // As QTest does after its input.
+  QApplication::processEvents();
 }
 
 void QmitkGuiInput::LeaveWindow(QWidget* widget)

@@ -47,6 +47,7 @@ found in the LICENSE file.
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -136,6 +137,38 @@ namespace
   private:
     bool m_HoverHandled = false;
     QPoint m_HoverPosition;
+  };
+
+  /** Waits for the user on a press, like a context menu that opens on the press, as on Linux and macOS. */
+  class WaitingOnPress : public QWidget
+  {
+  public:
+    int Releases = 0;
+    int ReleasesWhileWaiting = -1;
+    std::function<void()> AfterWaiting;
+
+    WaitingOnPress()
+    {
+      this->setFixedSize(60, 30);
+    }
+
+  protected:
+    void mousePressEvent(QMouseEvent*) override
+    {
+      QEventLoop loop;
+      QTimer::singleShot(100, &loop, &QEventLoop::quit);
+      loop.exec();
+
+      ReleasesWhileWaiting = Releases;
+
+      if (AfterWaiting)
+        AfterWaiting();
+    }
+
+    void mouseReleaseEvent(QMouseEvent*) override
+    {
+      ++Releases;
+    }
   };
 
   /** Keeps what was dropped on it. */
@@ -240,6 +273,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(Click_Twice_IsNoDoubleClick);
   MITK_TEST(DoubleClick_OnAnItem_ActivatesIt);
   MITK_TEST(Click_ThatOpensAModalDialog_DoesNotBlock);
+  MITK_TEST(Click_ThatWaitsForTheUserOnThePress_ReleasesTheButtonMeanwhile);
   MITK_TEST(SetValue_TypesIntoATextField);
   MITK_TEST(SetValue_WithoutReturn_DoesNotFinishEditing);
   MITK_TEST(SetValue_TypesNumbers);
@@ -564,6 +598,22 @@ public:
     CPPUNIT_ASSERT_MESSAGE("What the dialog blocks takes no input", wasBlocked);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The dialog was answered through its button", 1, answered);
     CPPUNIT_ASSERT_EQUAL(0, m_ApplyClicks);
+  }
+
+  void Click_ThatWaitsForTheUserOnThePress_ReleasesTheButtonMeanwhile()
+  {
+    WaitingOnPress waiting;
+    m_Dialog->layout()->addWidget(&waiting);
+    QCoreApplication::processEvents();
+
+    QString heldWhileWaiting;
+    waiting.AfterWaiting = [&]() { heldWhileWaiting = m_Driver->TakeState(nullptr).HeldInput; };
+
+    this->Click(&waiting);
+
+    CPPUNIT_ASSERT_EQUAL(1, waiting.ReleasesWhileWaiting);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Released once", 1, waiting.Releases);
+    CPPUNIT_ASSERT_MESSAGE(heldWhileWaiting.toStdString(), heldWhileWaiting.isEmpty());
   }
 
   void SetValue_TypesIntoATextField()

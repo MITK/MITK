@@ -1731,7 +1731,7 @@ QImage QmitkGuiDriver::TakeCursorImage(std::optional<int> id) const
   return cursor->pixmap().toImage();
 }
 
-QString QmitkGuiDriver::PressKeys(std::optional<int> id, const QString& text, const QStringList& keys)
+QString QmitkGuiDriver::PressKeys(std::optional<int> id, const QString& text, const QStringList& keys, const QStringList& down, const QStringList& up)
 {
   std::vector<QKeySequence> sequences;
 
@@ -1749,48 +1749,10 @@ QString QmitkGuiDriver::PressKeys(std::optional<int> id, const QString& text, co
     sequences.push_back(sequence);
   }
 
-  if (text.isEmpty() && sequences.empty())
+  const bool types = !text.isEmpty() || !sequences.empty();
+
+  if (!types && down.isEmpty() && up.isEmpty())
     RejectInput("Neither text nor keys are given.");
-
-  const bool takesFocus = id.has_value();
-  const QPointer<QWidget> target(takesFocus ? this->GetWidgetForInput(*id) : nullptr);
-
-  Post(takesFocus ? static_cast<QObject*>(target) : qApp, [target, takesFocus, text, sequences]() {
-    if (takesFocus)
-    {
-      if (target == nullptr)
-        return;
-
-      QmitkGuiInput::Activate(target);
-      target->setFocus(Qt::OtherFocusReason);
-    }
-
-    QmitkGuiInput::TypeText(text);
-
-    for (const auto& sequence : sequences)
-      QmitkGuiInput::PressKeys(sequence);
-  });
-
-  QStringList done;
-
-  if (!text.isEmpty())
-    done << QString("typed \"%1\"").arg(text);
-
-  if (!keys.isEmpty())
-    done << "pressed " + keys.join(", ");
-
-  auto note = done.join(" and ");
-  note[0] = note[0].toUpper();
-
-  return takesFocus
-    ? QString("%1 in [%2].").arg(note).arg(*id)
-    : note + " for whatever has the keyboard focus.";
-}
-
-QString QmitkGuiDriver::HoldKeys(const QStringList& down, const QStringList& up)
-{
-  if (down.isEmpty() && up.isEmpty())
-    RejectInput("Name the keys to hold down or to release.");
 
   const auto held = QmitkGuiInput::GetHeldKeys();
   auto isHeld = [&held](Qt::Key key) { return std::find(held.begin(), held.end(), key) != held.end(); };
@@ -1832,9 +1794,27 @@ QString QmitkGuiDriver::HoldKeys(const QStringList& down, const QStringList& up)
     downNames << GetKeyName(key);
   }
 
-  Post(qApp, [downKeys, upKeys]() {
+  const bool takesFocus = types && id.has_value();
+  const QPointer<QWidget> target(takesFocus ? this->GetWidgetForInput(*id) : nullptr);
+
+  // All checks are done: nothing of it happens if any of them fails.
+  Post(qApp, [target, takesFocus, types, text, sequences, downKeys, upKeys]() {
     for (const auto key : upKeys)
       QmitkGuiInput::ReleaseKey(key);
+
+    if (types && (!takesFocus || target != nullptr))
+    {
+      if (takesFocus)
+      {
+        QmitkGuiInput::Activate(target);
+        target->setFocus(Qt::OtherFocusReason);
+      }
+
+      QmitkGuiInput::TypeText(text);
+
+      for (const auto& sequence : sequences)
+        QmitkGuiInput::PressKeys(sequence);
+    }
 
     for (const auto key : downKeys)
       QmitkGuiInput::HoldKey(key);
@@ -1845,10 +1825,33 @@ QString QmitkGuiDriver::HoldKeys(const QStringList& down, const QStringList& up)
   if (!upNames.isEmpty())
     notes << QString("Released %1.").arg(upNames.join(", "));
 
+  if (types)
+  {
+    QStringList done;
+
+    if (!text.isEmpty())
+      done << QString("typed \"%1\"").arg(text);
+
+    if (!keys.isEmpty())
+      done << "pressed " + keys.join(", ");
+
+    auto note = done.join(" and ");
+    note[0] = note[0].toUpper();
+
+    notes << (takesFocus
+      ? QString("%1 in [%2].").arg(note).arg(*id)
+      : note + " for whatever has the keyboard focus.");
+  }
+
   if (!downNames.isEmpty())
     notes << QString("Pressed %1 and %2 down; the keys go with all input until they are released.").arg(downNames.join(", ")).arg(downNames.size() == 1 ? "holds it" : "holds them");
 
   return notes.join(' ');
+}
+
+QString QmitkGuiDriver::HoldKeys(const QStringList& down, const QStringList& up)
+{
+  return this->PressKeys(std::nullopt, QString(), {}, down, up);
 }
 
 QString QmitkGuiDriver::PerformGesture(const Gesture& gesture)

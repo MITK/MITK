@@ -206,13 +206,16 @@ public:
   QImage TakeCursorImage(std::optional<int> id) const;
 
   /**
-   * \brief Type text, then press keys like "Ctrl+Z" or "Delete".
+   * \brief Release the keys \p up, type text, press keys like "Ctrl+Z" or
+   *        "Delete", and press the keys \p down and hold them, in this order.
    *
-   * \param id The widget that gets the keyboard focus first; without one,
-   *        the input goes to whatever has the focus.
+   * Nothing of it happens unless all of it can, see HoldKeys() for held keys.
+   *
+   * \param id The widget that gets the keyboard focus before the typing;
+   *        without one, the input goes to whatever has the focus.
    * \param keys Key sequences in the portable text format of QKeySequence.
    */
-  QString PressKeys(std::optional<int> id, const QString& text, const QStringList& keys);
+  QString PressKeys(std::optional<int> id, const QString& text, const QStringList& keys, const QStringList& down = {}, const QStringList& up = {});
 
   /**
    * \brief Release keys that are held down, then press keys and hold them

@@ -260,6 +260,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(PressKeys_TriggersAShortcut);
   MITK_TEST(PressKeys_RejectsWhatIsNoKey);
   MITK_TEST(HoldKeys_HoldsAModifierForTheClicksThatFollow);
+  MITK_TEST(PressKeys_WithKeysToReleaseAndHold_DoesNothingUnlessAllCanBeDone);
   MITK_TEST(HoldKeys_TypesWithAHeldShift);
   MITK_TEST(PerformGesture_WhileAnotherButtonIsHeld_PressesBoth);
   MITK_TEST(PerformGesture_DragsAlongThePath);
@@ -990,6 +991,29 @@ public:
     CPPUNIT_ASSERT_THROW(m_Driver->HoldKeys({}, { "Shift" }), mitk::GuiActionRefusedException);
     CPPUNIT_ASSERT_THROW(m_Driver->HoldKeys({ "Ctrl+Z" }, {}), mitk::GuiInvalidInputException);
     CPPUNIT_ASSERT_THROW(m_Driver->HoldKeys({}, {}), mitk::GuiInvalidInputException);
+  }
+
+  void PressKeys_WithKeysToReleaseAndHold_DoesNothingUnlessAllCanBeDone()
+  {
+    m_Driver->HoldKeys({ "Shift" }, {});
+    HandleInput();
+
+    CPPUNIT_ASSERT_THROW(m_Driver->PressKeys(this->Id(m_Name), "x", { "Bogus" }, {}, { "Shift" }), mitk::GuiInvalidInputException);
+    CPPUNIT_ASSERT_THROW(m_Driver->PressKeys(this->Id(m_Name), "x", {}, { "Shift" }, {}), mitk::GuiActionRefusedException);
+    this->HandleAllInput();
+
+    CPPUNIT_ASSERT_MESSAGE("Nothing was typed", m_Name->text() == "first");
+    CPPUNIT_ASSERT_MESSAGE("Nothing was released", m_Driver->TakeState(nullptr).HeldInput == "keys Shift");
+
+    // A key that is released first can be held again last.
+    m_Driver->PressKeys(this->Id(m_Name), "x", {}, { "Shift" }, { "Shift" });
+    this->HandleAllInput();
+
+    CPPUNIT_ASSERT_EQUAL(std::string("firstx"), m_Name->text().toStdString());
+    CPPUNIT_ASSERT(m_Driver->TakeState(nullptr).HeldInput == "keys Shift");
+
+    m_Driver->HoldKeys({}, { "Shift" });
+    HandleInput();
   }
 
   void HoldKeys_TypesWithAHeldShift()

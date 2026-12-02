@@ -542,24 +542,7 @@ mitk::GuiTestingRoutes::GuiTestingRoutes(IRestServerService* server)
     const auto up = readNames("up");
 
     return session->Act(request, body, [=](QmitkGuiDriver& driver) {
-      if (down.isEmpty() && up.isEmpty())
-        return driver.PressKeys(id, text, keyNames);
-
-      if (text.isEmpty() && keyNames.isEmpty())
-        return driver.HoldKeys(down, up);
-
-      // In the order the description gives: released keys first, held ones last.
-      QStringList notes;
-
-      if (!up.isEmpty())
-        notes << driver.HoldKeys({}, up);
-
-      notes << driver.PressKeys(id, text, keyNames);
-
-      if (!down.isEmpty())
-        notes << driver.HoldKeys(down, {});
-
-      return notes.join(' ');
+      return driver.PressKeys(id, text, keyNames, down, up);
     });
   };
   routes.push_back(keys);

@@ -665,8 +665,11 @@ public:
   {
     int finished = 0;
     QStringList edits;
-    QObject::connect(m_Name, &QLineEdit::editingFinished, [&finished]() { ++finished; });
-    QObject::connect(m_Name, &QLineEdit::textEdited, [&edits](const QString& text) { edits << text; });
+
+    // Ends the connections with the test: tearDown() hides the dialog, which finishes the editing.
+    QObject context;
+    QObject::connect(m_Name, &QLineEdit::editingFinished, &context, [&finished]() { ++finished; });
+    QObject::connect(m_Name, &QLineEdit::textEdited, &context, [&edits](const QString& text) { edits << text; });
 
     this->SetValue(m_Name, "Liver 2");
 
@@ -681,7 +684,10 @@ public:
   void SetValue_WithoutReturn_DoesNotFinishEditing()
   {
     int finished = 0;
-    QObject::connect(m_Name, &QLineEdit::editingFinished, [&finished]() { ++finished; });
+
+    // Ends the connection with the test: tearDown() hides the dialog, which finishes the editing.
+    QObject context;
+    QObject::connect(m_Name, &QLineEdit::editingFinished, &context, [&finished]() { ++finished; });
 
     this->SetValue(m_Name, "second", false);
 

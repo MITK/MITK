@@ -63,6 +63,13 @@ public:
   /** \brief The visible main window of the application, or nullptr. */
   static QWidget* GetMainWindow();
 
+  /**
+   * \brief The text as a control shows it that marks a mnemonic with "&":
+   *        "&Open" reads "Open", "Feedback && Contribution" reads
+   *        "Feedback & Contribution".
+   */
+  static QString StripMnemonic(const QString& text);
+
 private:
   void DescribeMenu(QMenu* menu, QStringList& lines, int& budget);
   void DescribeTree(QWidget* widget, int depth, QStringList& lines, int& budget);

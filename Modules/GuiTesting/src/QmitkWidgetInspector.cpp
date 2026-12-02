@@ -241,6 +241,16 @@ namespace
     return nullptr;
   }
 
+  /** The text of a label as it shows: only a label that names a buddy has a mnemonic. */
+  QString GetLabelText(const QLabel* label)
+  {
+    const auto text = PlainText(label->text());
+
+    return label->buddy() != nullptr
+      ? QmitkWidgetInspector::StripMnemonic(text)
+      : text;
+  }
+
   /** The text of the label that names the widget in a form, or that has it as its buddy. */
   QString GetFormLabel(QWidget* widget)
   {
@@ -250,12 +260,12 @@ namespace
       return QString();
 
     if (const auto* label = FindRowLabel(parent->layout(), widget); label != nullptr)
-      return PlainText(label->text());
+      return GetLabelText(label);
 
     for (const auto* label : parent->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly))
     {
       if (label->buddy() == widget)
-        return PlainText(label->text());
+        return GetLabelText(label);
     }
 
     return QString();
@@ -267,15 +277,15 @@ namespace
 
     if (const auto* button = qobject_cast<const QAbstractButton*>(widget); button != nullptr)
     {
-      label = button->text();
+      label = QmitkWidgetInspector::StripMnemonic(button->text());
     }
     else if (const auto* groupBox = qobject_cast<const QGroupBox*>(widget); groupBox != nullptr)
     {
-      label = groupBox->title();
+      label = QmitkWidgetInspector::StripMnemonic(groupBox->title());
     }
     else if (const auto* textLabel = qobject_cast<const QLabel*>(widget); textLabel != nullptr)
     {
-      label = PlainText(textLabel->text());
+      label = GetLabelText(textLabel);
     }
     else if (const auto* lineEdit = qobject_cast<const QLineEdit*>(widget); lineEdit != nullptr)
     {
@@ -283,20 +293,18 @@ namespace
     }
     else if (const auto* menu = qobject_cast<const QMenu*>(widget); menu != nullptr)
     {
-      label = menu->title();
+      label = QmitkWidgetInspector::StripMnemonic(menu->title());
     }
     else if (widget->isWindow() || qobject_cast<const QToolBar*>(widget) != nullptr)
     {
       label = widget->windowTitle();
     }
 
-    label.remove('&');
-
     if (label.trimmed().isEmpty())
       label = widget->accessibleName();
 
     if (label.trimmed().isEmpty() && qobject_cast<const QLabel*>(widget) == nullptr)
-      label = GetFormLabel(widget).remove('&');
+      label = GetFormLabel(widget);
 
     if (label.trimmed().isEmpty())
       label = PlainText(widget->toolTip());
@@ -624,7 +632,7 @@ namespace
     for (const auto* action : menuBar->actions())
     {
       if (!action->isSeparator() && action->isVisible())
-        entries << action->text().remove('&') + (action->isEnabled() ? "" : " (disabled)");
+        entries << QmitkWidgetInspector::StripMnemonic(action->text()) + (action->isEnabled() ? "" : " (disabled)");
     }
 
     return entries;
@@ -634,6 +642,27 @@ namespace
 QmitkWidgetInspector::QmitkWidgetInspector()
   : m_NextId(1)
 {
+}
+
+QString QmitkWidgetInspector::StripMnemonic(const QString& text)
+{
+  QString stripped;
+  stripped.reserve(text.size());
+
+  for (qsizetype i = 0; i < text.size(); ++i)
+  {
+    if (text[i] != '&')
+    {
+      stripped += text[i];
+    }
+    else if (i + 1 < text.size() && text[i + 1] == '&')
+    {
+      stripped += '&';
+      ++i;
+    }
+  }
+
+  return stripped;
 }
 
 QWidget* QmitkWidgetInspector::GetMainWindow()
@@ -750,7 +779,7 @@ QString QmitkWidgetInspector::Describe(QWidget* widget)
 
     for (int i = 0; i < tabBar->count(); ++i)
     {
-      auto tab = (i == tabBar->currentIndex() ? "*" : "") + tabBar->tabText(i).remove('&');
+      auto tab = (i == tabBar->currentIndex() ? "*" : "") + StripMnemonic(tabBar->tabText(i));
 
       if (auto* closeButton = GetCloseButton(tabBar, i); closeButton != nullptr)
         tab += QString(" [close: %1]").arg(this->GetId(closeButton));
@@ -869,7 +898,7 @@ void QmitkWidgetInspector::DescribeMenu(QMenu* menu, QStringList& lines, int& bu
       continue;
     }
 
-    auto line = "  - " + action->text().remove('&');
+    auto line = "  - " + StripMnemonic(action->text());
     QStringList states;
 
     if (action->isCheckable())

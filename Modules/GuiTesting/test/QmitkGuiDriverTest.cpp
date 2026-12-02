@@ -33,6 +33,7 @@ found in the LICENSE file.
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
+#include <QTabBar>
 #include <QTableView>
 #include <QThread>
 #include <QTimer>
@@ -159,6 +160,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(Click_OnAnUnknownWidget_IsNotFound);
   MITK_TEST(Click_OnAnItem_SelectsIt);
   MITK_TEST(Click_OnAnItemAtAPath_TakesASlashInANameAsPartOfTheName);
+  MITK_TEST(Click_OnATabWithAnAmpersand_FindsItByItsShownText);
   MITK_TEST(Click_OnARowOfATableWhoseModelIgnoresTheParent_SelectsIt);
   MITK_TEST(Hover_OnAnItem_MovesTheMouseThere);
   MITK_TEST(Hover_AfterLeavingTheWindow_EntersTheWidgetAgain);
@@ -375,6 +377,27 @@ public:
     CPPUNIT_ASSERT_EQUAL(2, table->currentIndex().row());
 
     delete table;
+  }
+
+  void Click_OnATabWithAnAmpersand_FindsItByItsShownText()
+  {
+    auto* tabs = new QTabBar;
+    tabs->addTab("&General");
+    tabs->addTab("Feedback && Contribution");
+    m_Dialog->layout()->addWidget(tabs);
+    QCoreApplication::processEvents();
+
+    // Too narrow for both tabs, so that the scroll buttons lie over the second one.
+    tabs->setMaximumWidth(tabs->tabRect(0).width() + tabs->tabRect(1).width() / 2);
+    QCoreApplication::processEvents();
+
+    const auto note = m_Driver->Click(this->Id(tabs), "Feedback & Contribution", Qt::LeftButton, false, Qt::NoModifier);
+    HandleInput();
+
+    CPPUNIT_ASSERT_MESSAGE(note.toStdString(), note.contains("\"Feedback & Contribution\""));
+    CPPUNIT_ASSERT_EQUAL(1, tabs->currentIndex());
+
+    delete tabs;
   }
 
   void Click_Twice_IsNoDoubleClick()

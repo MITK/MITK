@@ -360,7 +360,7 @@ namespace
       if (candidate->isSeparator() || !candidate->isVisible())
         continue;
 
-      const auto text = candidate->text().remove('&');
+      const auto text = QmitkWidgetInspector::StripMnemonic(candidate->text());
 
       if (text.compare(item, Qt::CaseInsensitive) == 0)
         return candidate;
@@ -1080,7 +1080,7 @@ QString QmitkGuiDriver::Click(int id, const QString& item, Qt::MouseButton butto
     if (action == nullptr)
       Refuse(QString("[%1] has no entry \"%2\".").arg(id).arg(item));
 
-    const auto text = action->text().remove('&');
+    const auto text = QmitkWidgetInspector::StripMnemonic(action->text());
 
     if (!action->isEnabled())
       Refuse(QString("The entry \"%1\" is disabled.").arg(text));
@@ -1119,7 +1119,7 @@ QString QmitkGuiDriver::Click(int id, const QString& item, Qt::MouseButton butto
     if (action == nullptr)
       Refuse(QString("[%1] has no menu \"%2\".").arg(id).arg(item));
 
-    const auto text = action->text().remove('&');
+    const auto text = QmitkWidgetInspector::StripMnemonic(action->text());
 
     if (!action->isEnabled())
       Refuse(QString("The menu \"%1\" is disabled.").arg(text));
@@ -1160,17 +1160,28 @@ QString QmitkGuiDriver::Click(int id, const QString& item, Qt::MouseButton butto
 
     for (int i = 0; i < tabBar->count(); ++i)
     {
-      const auto text = tabBar->tabText(i).remove('&');
+      const auto text = QmitkWidgetInspector::StripMnemonic(tabBar->tabText(i));
 
       if (text.compare(item, Qt::CaseInsensitive) != 0)
         continue;
 
-      const auto position = tabBar->tabRect(i).center();
+      // The scroll buttons of the tabs lie over the tabs, and a tab has its close button.
+      QRegion uncovered(tabBar->tabRect(i) & tabBar->rect());
 
-      if (!tabBar->rect().contains(position))
+      for (const auto* child : tabBar->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
+      {
+        if (child->isVisible())
+          uncovered -= child->geometry();
+      }
+
+      if (uncovered.isEmpty())
         Refuse(QString("The tab \"%1\" is scrolled out of sight.").arg(text));
 
-      PostClick(tabBar, position, button, modifiers, doubleClick);
+      const auto largest = std::max_element(uncovered.begin(), uncovered.end(), [](const QRect& a, const QRect& b) {
+        return a.width() * a.height() < b.width() * b.height();
+      });
+
+      PostClick(tabBar, largest->center(), button, modifiers, doubleClick);
       return QString("%1 the tab \"%2\".").arg(clickName, text);
     }
 

@@ -43,6 +43,7 @@ class QmitkWidgetInspectorTestSuite : public mitk::TestFixture
   CPPUNIT_TEST_SUITE(QmitkWidgetInspectorTestSuite);
 
   MITK_TEST(DescribeTree_NamesKindLabelValueAndState);
+  MITK_TEST(DescribeTree_KeepsALiteralAmpersand);
   MITK_TEST(DescribeTree_LeavesOutHiddenWidgets);
   MITK_TEST(DescribeTree_ListsTheItemsOfATree);
   MITK_TEST(Find_KeepsTheIdOfAWidget);
@@ -171,6 +172,27 @@ public:
     AssertContains(text, "dropdown \"How the result is computed\" value=\"Exact\" options: Fast, Exact");
     AssertContains(text, "button \"Apply\" (disabled)");
     AssertContains(text, QString("[%1] button").arg(inspector.GetId(m_Apply)));
+  }
+
+  void DescribeTree_KeepsALiteralAmpersand()
+  {
+    CPPUNIT_ASSERT(QmitkWidgetInspector::StripMnemonic("&Open") == "Open");
+    CPPUNIT_ASSERT(QmitkWidgetInspector::StripMnemonic("Feedback && &Contribution") == "Feedback & Contribution");
+
+    auto* layout = m_Dialog->layout();
+    layout->addWidget(new QPushButton("Feedback && Contribution"));
+    layout->addWidget(new QLabel("Tom & Jerry"));
+    auto* buddyLabel = new QLabel("&Width && height:");
+    buddyLabel->setBuddy(m_Count);
+    layout->addWidget(buddyLabel);
+    QCoreApplication::processEvents();
+
+    QmitkWidgetInspector inspector;
+    const auto text = inspector.DescribeTree(m_Dialog.get());
+
+    AssertContains(text, "button \"Feedback & Contribution\"");
+    AssertContains(text, "label \"Tom & Jerry\"");
+    AssertContains(text, "label \"Width & height:\"");
   }
 
   void DescribeTree_LeavesOutHiddenWidgets()

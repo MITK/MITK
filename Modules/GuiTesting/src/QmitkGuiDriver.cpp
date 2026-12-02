@@ -26,6 +26,7 @@ found in the LICENSE file.
 #include <mitkRenderingManager.h>
 
 #include <QAbstractButton>
+#include <QAbstractEventDispatcher>
 #include <QAbstractItemView>
 #include <QAbstractSlider>
 #include <QApplication>
@@ -185,6 +186,12 @@ namespace
         MITK_ERROR << "Input for the application failed: " << e.what();
         Remarks << QString("The input failed: %1").arg(e.what());
       }
+
+      // Input that ends an event loop, as of a dialog, and then processes
+      // events itself, as QTest does, can take the wake-up from that loop on
+      // some platforms (macOS). It would then wait for the next event, which
+      // may never come.
+      QAbstractEventDispatcher::instance()->interrupt();
     });
   }
 

@@ -33,6 +33,7 @@ found in the LICENSE file.
 #include <QPushButton>
 #include <QSlider>
 #include <QSpinBox>
+#include <QStyleHints>
 #include <QTabBar>
 #include <QTableView>
 #include <QThread>
@@ -177,6 +178,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(SetValue_ForANumberField_RejectsText);
   MITK_TEST(SetValue_ClicksIntoTheField);
   MITK_TEST(SetValue_ChoosesAnOptionInTheOpenedList);
+  MITK_TEST(Click_OnAnOptionOfAnOpenDropdown_ChoosesIt);
   MITK_TEST(SetValue_ChecksABox);
   MITK_TEST(SetValue_ClicksTheCheckBoxOfAGroup);
   MITK_TEST(SetValue_ClicksTheCheckBoxOfAnItem);
@@ -640,6 +642,32 @@ public:
     CPPUNIT_ASSERT_MESSAGE(outcome, !report.contains("without the mouse"));
 
     CPPUNIT_ASSERT_THROW(this->SetValue(m_Method, "Slow"), mitk::GuiActionRefusedException);
+  }
+
+  void Click_OnAnOptionOfAnOpenDropdown_ChoosesIt()
+  {
+    m_Method->showPopup();
+    QCoreApplication::processEvents();
+
+    auto* list = m_Method->view();
+    const auto popupId = this->Id(list->window());
+    const auto state = m_Driver->TakeState(nullptr);
+    const auto screenshot = m_Driver->TakeScreenshot(popupId, false);
+
+    // The list ignores a release of the mouse right after it opened.
+    QElapsedTimer timer;
+    timer.start();
+
+    while (timer.elapsed() < QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50)
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+
+    m_Driver->Click(this->Id(list), "Exact", Qt::LeftButton, false, Qt::NoModifier);
+    HandleInput();
+
+    CPPUNIT_ASSERT_MESSAGE("The open list is listed like a dialog", state.Dialogs.count(popupId) == 1);
+    CPPUNIT_ASSERT(!screenshot.isNull());
+    CPPUNIT_ASSERT(m_Method->currentText() == "Exact");
+    CPPUNIT_ASSERT(!list->isVisible());
   }
 
   void SetValue_ChecksABox()

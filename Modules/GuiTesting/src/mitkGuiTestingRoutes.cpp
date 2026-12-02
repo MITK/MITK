@@ -249,9 +249,11 @@ mitk::GuiTestingRoutes::GuiTestingRoutes(IRestServerService* server)
   state.Summary = "Describe the application as a user sees it";
   state.Description =
     "For tests that operate the application through its widgets. Returns {data: {text}}: the main window, the "
-    "menu bar, tool bars, open dialogs and menus, the tab groups of views with the id of the shown view's "
-    "content, render windows, the level window, the keyboard focus, running tasks, the mouse cursor that the "
-    "application set for all of its windows, and whether the application is in the foreground. Each widget is a "
+    "menu bar, tool bars, open dialogs, menus and other popups (open dropdowns, completers, tool tip windows), "
+    "each window with the position and size of its frame, the tab groups of views with the id of the shown "
+    "view's content, render windows, the level window, the keyboard focus, running tasks, the mouse cursor that "
+    "the application set for all of its windows, keys and mouse buttons held down, and whether the application "
+    "is in the foreground. Each widget is a "
     "line [id] kind \"label\" value (state); ids stay valid as long as the widget exists. Start here, then list a "
     "widget with GET /gui/widgets?root=id.";
   state.Handler = [session](const RestRequest& request) {
@@ -290,7 +292,7 @@ mitk::GuiTestingRoutes::GuiTestingRoutes(IRestServerService* server)
   screenshot.Path = "/gui/widgets/:id/screenshot";
   screenshot.Summary = "Take a picture of a widget";
   screenshot.Description =
-    "A PNG of the widget as it looks on screen (a view, a dialog, a render window, the main window), at most "
+    "A PNG of the widget as it looks on screen (a view, a dialog, a popup, a render window, the main window), at most "
     "1280 pixels wide and high. Query parameter: grid=true (optional) draws faint lines every 50 pixels, "
     "labeled every 100, to read off the coordinates that POST /gui/gesture expects. Error: 404 WIDGET_NOT_FOUND.";
   screenshot.Handler = [session](const RestRequest& request) {

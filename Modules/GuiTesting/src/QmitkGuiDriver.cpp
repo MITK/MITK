@@ -851,8 +851,9 @@ QWidget* QmitkGuiDriver::GetWidgetForInput(int id) const
 
   if (auto* modal = QApplication::activeModalWidget(); modal != nullptr)
   {
-    // Popups are not modal, but they belong to whatever opened them.
-    const bool isPopup = widget->window()->windowType() == Qt::Popup;
+    // Popups and tool tip windows are not modal, but they belong to whatever opened them.
+    const auto type = widget->window()->windowType();
+    const bool isPopup = type == Qt::Popup || type == Qt::ToolTip;
 
     if (modal != widget->window() && !isPopup && !modal->isAncestorOf(widget))
       Refuse(QString("The dialog \"%1\" blocks the rest of the application. Answer it first.").arg(modal->windowTitle()));

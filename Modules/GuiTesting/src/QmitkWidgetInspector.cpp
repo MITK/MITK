@@ -658,6 +658,34 @@ namespace
     return text + ')';
   }
 
+  bool IsPopup(const QWidget* widget)
+  {
+    const auto type = widget->windowType();
+    return type == Qt::Popup || type == Qt::ToolTip;
+  }
+
+  /** Where the window is on screen with its frame, which the window system draws. */
+  QString DescribeFrame(const QWidget* window)
+  {
+    const auto frame = window->frameGeometry();
+    auto text = QString(" frame: %1 x %2 at (%3, %4)").arg(frame.width()).arg(frame.height()).arg(frame.x()).arg(frame.y());
+
+    if (window->isFullScreen())
+    {
+      text += " (full screen)";
+    }
+    else if (window->isMaximized())
+    {
+      text += " (maximized)";
+    }
+    else if (window->isMinimized())
+    {
+      text += " (minimized)";
+    }
+
+    return text;
+  }
+
   QStringList GetEntries(const QMenuBar* menuBar)
   {
     QStringList entries;
@@ -747,7 +775,7 @@ QString QmitkWidgetInspector::Describe(QWidget* widget)
   auto kind = GetKind(widget);
 
   if (kind.isEmpty())
-    kind = widget->isWindow() ? "window" : "widget";
+    kind = widget->isWindow() ? (IsPopup(widget) ? "popup" : "window") : "widget";
 
   QString text = QString("[%1] %2").arg(this->GetId(widget)).arg(kind);
 
@@ -1060,9 +1088,8 @@ std::vector<QWidget*> QmitkWidgetInspector::GetDialogs() const
       continue;
 
     const auto type = widget->windowType();
-    const bool isMenu = type == Qt::Popup && qobject_cast<QMenu*>(widget) != nullptr;
 
-    if (isMenu || type == Qt::Dialog || type == Qt::Window || type == Qt::Tool || type == Qt::Sheet)
+    if (IsPopup(widget) || type == Qt::Dialog || type == Qt::Window || type == Qt::Tool || type == Qt::Sheet)
       dialogs.push_back(widget);
   }
 
@@ -1076,7 +1103,7 @@ QString QmitkWidgetInspector::DescribeWorkbench()
 
   if (mainWindow != nullptr)
   {
-    lines << "Main window: " + this->Describe(mainWindow);
+    lines << "Main window: " + this->Describe(mainWindow) + DescribeFrame(mainWindow);
 
     if (auto* menuBar = mainWindow->findChild<QMenuBar*>(); menuBar != nullptr && menuBar->isVisible())
       lines << "Menu bar: " + this->Describe(menuBar);
@@ -1101,14 +1128,14 @@ QString QmitkWidgetInspector::DescribeWorkbench()
 
   if (dialogs.empty())
   {
-    lines << "Dialogs and menus: none";
+    lines << "Dialogs, menus and popups: none";
   }
   else
   {
-    lines << "Dialogs and menus:";
+    lines << "Dialogs, menus and popups (list one to see its content):";
 
     for (auto* dialog : dialogs)
-      lines << "  " + this->Describe(dialog);
+      lines << "  " + this->Describe(dialog) + DescribeFrame(dialog);
   }
 
   auto* focusWidget = QApplication::focusWidget();

@@ -54,6 +54,7 @@ class QmitkWidgetInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(Snapshot_ShowsAChangedValue);
   MITK_TEST(Snapshot_ShowsAChangeOfAnItemFarDownAList);
   MITK_TEST(GetDialogs_HoldsTheOpenWindows);
+  MITK_TEST(GetDialogs_HoldsPopupsAndToolTipWindows);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -340,6 +341,30 @@ public:
     m_Dialog->hide();
     dialogs = inspector.GetDialogs();
     CPPUNIT_ASSERT(std::find(dialogs.begin(), dialogs.end(), m_Dialog.get()) == dialogs.end());
+  }
+
+  void GetDialogs_HoldsPopupsAndToolTipWindows()
+  {
+    // Like the information a view shows over its controls.
+    QLabel overlay("Three labels match", nullptr, Qt::ToolTip);
+    overlay.show();
+
+    auto* method = m_Dialog->findChild<QComboBox*>();
+    method->showPopup();
+    QCoreApplication::processEvents();
+
+    QmitkWidgetInspector inspector;
+    const auto dialogs = inspector.GetDialogs();
+    auto* list = method->view()->window();
+
+    CPPUNIT_ASSERT(std::find(dialogs.begin(), dialogs.end(), &overlay) != dialogs.end());
+    CPPUNIT_ASSERT(std::find(dialogs.begin(), dialogs.end(), list) != dialogs.end());
+
+    AssertContains(inspector.Describe(&overlay), "label \"Three labels match\"");
+    AssertContains(inspector.Describe(list), "popup");
+    AssertContains(inspector.DescribeTree(list), "- Exact");
+
+    method->hidePopup();
   }
 };
 

@@ -40,7 +40,11 @@ class MITKGUITESTING_EXPORT QmitkWidgetInspector
 public:
   QmitkWidgetInspector();
 
-  /** \brief The main window, dialogs and menus, tool bars, tab groups of views, and render windows. */
+  /**
+   * \brief The main window, dialogs, menus and other popups, tool bars, tab
+   *        groups of views, and render windows. Windows come with the
+   *        position and size of their frame.
+   */
   QString DescribeWorkbench();
 
   /** \brief The widgets inside the given one, as an indented list. */
@@ -52,7 +56,10 @@ public:
   /** \brief The ids and one-line descriptions of everything inside the given widget. */
   std::map<int, QString> Snapshot(QWidget* root);
 
-  /** \brief The visible top-level windows other than the main window, open menus included. */
+  /**
+   * \brief The visible top-level windows other than the main window: dialogs,
+   *        and popups like menus, open dropdowns, completers and tool tip windows.
+   */
   std::vector<QWidget*> GetDialogs() const;
 
   /** \brief The widget with the given id, or nullptr if it is gone or hidden. */

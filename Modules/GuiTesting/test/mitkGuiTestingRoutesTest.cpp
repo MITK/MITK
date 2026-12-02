@@ -281,6 +281,7 @@ public:
     const auto state = nlohmann::json::parse(this->Request("GET", "/gui/state").Body)["data"]["text"].get<std::string>();
 
     CPPUNIT_ASSERT_MESSAGE(state, state.find("window \"Routes\"") != std::string::npos);
+    CPPUNIT_ASSERT_MESSAGE(state, std::regex_search(state, std::regex("window \"Routes\".* frame: [0-9]+ x [0-9]+ at \\(-?[0-9]+, -?[0-9]+\\)")));
     CPPUNIT_ASSERT_MESSAGE(state, state.find("Running tasks: none") != std::string::npos);
   }
 

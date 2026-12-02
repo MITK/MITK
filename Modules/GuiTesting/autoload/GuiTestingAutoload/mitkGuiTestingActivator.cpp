@@ -71,6 +71,16 @@ namespace mitk
       else if (event.GetType() == us::ServiceEvent::UNREGISTERING && reference == m_Server)
       {
         this->RemoveRoutes();
+
+        // The leaving server is still registered while it is unregistering.
+        for (const auto& other : m_Context->GetServiceReferences<IRestServerService>())
+        {
+          if (other != reference)
+          {
+            this->AddRoutes(other);
+            break;
+          }
+        }
       }
     }
 

@@ -171,6 +171,7 @@ public:
     for (MAPPointSetType::PointIdentifier position = 0; position < 3; ++position)
     {
       MAPPointSetType::PointType point;
+      point.Fill(0.0);
       CPPUNIT_ASSERT(movingSet->GetPoint(position, &point));
 
       const mitk::Point3D expected = moving->GetPoint(ids[position]);

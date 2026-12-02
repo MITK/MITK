@@ -250,6 +250,7 @@ class QmitkGuiDriverTestSuite : public mitk::TestFixture
   MITK_TEST(SetValue_ForAnEditableDropdown_TypesTextThatIsOnlyPartOfAnOption);
   MITK_TEST(Click_OnAnOptionOfAnOpenDropdown_ChoosesIt);
   MITK_TEST(SetValue_ChecksABox);
+  MITK_TEST(SetValue_ForCheckBoxesWithThreeStates_ClicksUntilTheStateIsReached);
   MITK_TEST(SetValue_UncheckingTheChosenOption_IsRefused);
   MITK_TEST(SetValue_ClicksTheCheckBoxOfAGroup);
   MITK_TEST(SetValue_ClicksTheCheckBoxOfAnItem);
@@ -807,6 +808,35 @@ public:
 
     CPPUNIT_ASSERT_THROW(this->SetValue(m_Smooth, "maybe"), mitk::GuiInvalidInputException);
     CPPUNIT_ASSERT_THROW(this->SetValue(m_Apply, "true"), mitk::GuiInvalidInputException);
+  }
+
+  void SetValue_ForCheckBoxesWithThreeStates_ClicksUntilTheStateIsReached()
+  {
+    m_Smooth->setTristate(true);
+    QCoreApplication::processEvents();
+
+    int clicks = 0;
+    QObject::connect(m_Smooth, &QCheckBox::clicked, [&clicks]() { ++clicks; });
+
+    this->SetValue(m_Smooth, "true");
+    CPPUNIT_ASSERT(m_Smooth->checkState() == Qt::Checked);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Unchecked, partially checked, checked", 2, clicks);
+
+    m_Smooth->setCheckState(Qt::PartiallyChecked);
+    const auto note = this->SetValue(m_Smooth, "true");
+    CPPUNIT_ASSERT_MESSAGE(note.toStdString(), m_Smooth->checkState() == Qt::Checked);
+
+    auto* beta = m_List->item(1);
+    beta->setFlags(beta->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsUserTristate);
+    beta->setCheckState(Qt::Unchecked);
+    QCoreApplication::processEvents();
+
+    this->SetValue(m_List, "true", true, "Beta");
+    CPPUNIT_ASSERT(beta->checkState() == Qt::Checked);
+
+    beta->setCheckState(Qt::PartiallyChecked);
+    this->SetValue(m_List, "false", true, "Beta");
+    CPPUNIT_ASSERT(beta->checkState() == Qt::Unchecked);
   }
 
   void SetValue_UncheckingTheChosenOption_IsRefused()

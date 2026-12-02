@@ -445,6 +445,25 @@ namespace
   }
 
   /**
+   * Click a check box, and once more if the first click did not give it the
+   * wanted state: a box with three states can take two clicks, as from a user.
+   */
+  void PostCheckBoxClicks(QWidget* widget, const QPoint& position, std::function<bool()> hasWantedState, const QString& name)
+  {
+    PostClick(widget, position, Qt::LeftButton, Qt::NoModifier, false);
+
+    const QPointer<QWidget> target(widget);
+
+    Post(widget, [target, position, hasWantedState, name]() {
+      if (target == nullptr || hasWantedState())
+        return;
+
+      QmitkGuiInput::Click(target, position, Qt::LeftButton);
+      Remarks << QString("%1 took a second click to get there.").arg(name);
+    });
+  }
+
+  /**
    * Click into a field, replace what it holds by the text, and press Return
    * if asked to; then run what checks the outcome.
    */
@@ -1378,13 +1397,30 @@ QString QmitkGuiDriver::SetValue(int id, const QString& value, const QString& it
     if (!isTrue && !isFalse)
       RejectInput("Expected true or false.");
 
-    if (button->isChecked() == isTrue)
+    auto* checkBox = qobject_cast<QCheckBox*>(button);
+
+    // isChecked() holds for a partially checked box as well.
+    const bool hasWantedState = checkBox != nullptr
+      ? checkBox->checkState() == (isTrue ? Qt::Checked : Qt::Unchecked)
+      : button->isChecked() == isTrue;
+
+    if (hasWantedState)
       return QString("[%1] is %2 already.").arg(id).arg(isTrue ? "checked" : "unchecked");
 
-    if (!isTrue && (button->autoExclusive() || (button->group() != nullptr && button->group()->exclusive())))
+    if (!isTrue && button->isChecked() && (button->autoExclusive() || (button->group() != nullptr && button->group()->exclusive())))
       Refuse(QString("[%1] is the chosen one of several exclusive options, which a click cannot uncheck. Choose another option instead.").arg(id));
 
-    return this->Click(id, QString(), Qt::LeftButton, false, Qt::NoModifier);
+    if (checkBox == nullptr)
+      return this->Click(id, QString(), Qt::LeftButton, false, Qt::NoModifier);
+
+    const QPointer<QCheckBox> target(checkBox);
+    const auto wanted = isTrue ? Qt::Checked : Qt::Unchecked;
+
+    PostCheckBoxClicks(checkBox, this->GetClickPosition(checkBox, id), [target, wanted]() {
+      return target == nullptr || target->checkState() == wanted;
+    }, QString("[%1]").arg(id));
+
+    return QString("Clicked [%1].").arg(id);
   }
 
   if (auto* groupBox = qobject_cast<QGroupBox*>(widget); groupBox != nullptr && groupBox->isCheckable())
@@ -1544,7 +1580,9 @@ QString QmitkGuiDriver::SetValue(int id, const QString& value, const QString& it
     if (!isTrue && !isFalse)
       RejectInput("Expected true or false.");
 
-    if ((index.data(Qt::CheckStateRole).toInt() != Qt::Unchecked) == isTrue)
+    const auto wanted = isTrue ? Qt::Checked : Qt::Unchecked;
+
+    if (index.data(Qt::CheckStateRole).toInt() == wanted)
       return QString("The item \"%1\" is %2 already.").arg(path).arg(isTrue ? "checked" : "unchecked");
 
     if (!RevealItem(itemView, index).has_value())
@@ -1552,7 +1590,12 @@ QString QmitkGuiDriver::SetValue(int id, const QString& value, const QString& it
 
     if (const auto position = FindItemCheckBoxPoint(itemView, index); position.has_value())
     {
-      PostClick(itemView->viewport(), *position, Qt::LeftButton, Qt::NoModifier, false);
+      const QPersistentModelIndex target(index);
+
+      PostCheckBoxClicks(itemView->viewport(), *position, [target, wanted]() {
+        return !target.isValid() || target.data(Qt::CheckStateRole).toInt() == wanted;
+      }, QString("The check box of the item \"%1\"").arg(path));
+
       return QString("Clicked the check box of the item \"%1\".").arg(path);
     }
 

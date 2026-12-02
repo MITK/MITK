@@ -938,7 +938,8 @@ void QmitkLongiTrackView::CreateShortcuts()
 
 berry::IPartListener::Events::Types QmitkLongiTrackView::GetPartEventTypes() const
 {
-  return Events::OPENED | Events::CLOSED | Events::VISIBLE | Events::HIDDEN;
+  using PartEvents = berry::IPartListener::Events;
+  return PartEvents::OPENED | PartEvents::CLOSED | PartEvents::VISIBLE | PartEvents::HIDDEN;
 }
 
 void QmitkLongiTrackView::PartOpened(const berry::IWorkbenchPartReference::Pointer& partRef)

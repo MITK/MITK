@@ -69,8 +69,8 @@ namespace mitk::LongiTrack
 
     /** The follow-up's and the baseline's mask when the request was made. Case::ApplySegmentation() keeps a mask
      *  that changed since, because the user edited it during the call. Not checked where absent. */
-    std::optional<MaskSnapshot> FollowupMaskBefore;
-    std::optional<MaskSnapshot> BaselineMaskBefore;
+    std::optional<MaskSnapshot> FollowupMaskBefore = std::nullopt;
+    std::optional<MaskSnapshot> BaselineMaskBefore = std::nullopt;
   };
 
   /** \brief A mask the backend computed for one timepoint, as TransferMask() takes it. */

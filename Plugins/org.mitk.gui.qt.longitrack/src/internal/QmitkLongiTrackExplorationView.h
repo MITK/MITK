@@ -53,7 +53,7 @@ public:
   void CreateQtPartControl(QWidget* parent) override;
   void SetFocus() override;
 
-  Events::Types GetPartEventTypes() const override;
+  berry::IPartListener::Events::Types GetPartEventTypes() const override;
   void PartOpened(const berry::IWorkbenchPartReference::Pointer& partRef) override;
   void PartClosed(const berry::IWorkbenchPartReference::Pointer& partRef) override;
   void PartVisible(const berry::IWorkbenchPartReference::Pointer& partRef) override;

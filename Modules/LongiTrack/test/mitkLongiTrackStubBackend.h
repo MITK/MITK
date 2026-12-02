@@ -45,10 +45,10 @@ namespace mitk::LongiTrack::Test
     {
       std::string Method;
       std::vector<fs::path> Scans;
-      std::vector<ScanIndex> Points;
+      std::vector<ScanIndex> Points = {};
       /** The follow-up's shape. */
       ScanShape Shape = { 0, 0, 0 };
-      std::optional<unsigned int> RefinementSteps;
+      std::optional<unsigned int> RefinementSteps = std::nullopt;
       bool SegmentBaseline = false;
       bool DisableTestTimeAugmentation = false;
       ScanShape BaselineShape = { 0, 0, 0 };

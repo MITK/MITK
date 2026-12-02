@@ -284,7 +284,8 @@ void QmitkLongiTrackExplorationView::SetFocus()
 
 berry::IPartListener::Events::Types QmitkLongiTrackExplorationView::GetPartEventTypes() const
 {
-  return Events::OPENED | Events::CLOSED | Events::VISIBLE | Events::HIDDEN;
+  using PartEvents = berry::IPartListener::Events;
+  return PartEvents::OPENED | PartEvents::CLOSED | PartEvents::VISIBLE | PartEvents::HIDDEN;
 }
 
 void QmitkLongiTrackExplorationView::PartOpened(const berry::IWorkbenchPartReference::Pointer& partRef)

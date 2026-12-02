@@ -64,7 +64,7 @@ public:
   void CreateQtPartControl(QWidget* parent) override;
   void SetFocus() override;
 
-  Events::Types GetPartEventTypes() const override;
+  berry::IPartListener::Events::Types GetPartEventTypes() const override;
   void PartOpened(const berry::IWorkbenchPartReference::Pointer& partRef) override;
   void PartClosed(const berry::IWorkbenchPartReference::Pointer& partRef) override;
   void PartVisible(const berry::IWorkbenchPartReference::Pointer& partRef) override;
@@ -248,7 +248,7 @@ private:
 
     /** The pair the user asked for the correction in, when another pair owns the mask; the display returns to it
      *  once the mask is accepted. */
-    std::optional<std::size_t> ReturnPair;
+    std::optional<std::size_t> ReturnPair = std::nullopt;
   };
 
   std::optional<Correction> m_Correction;

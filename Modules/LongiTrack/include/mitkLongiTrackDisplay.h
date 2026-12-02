@@ -250,10 +250,10 @@ namespace mitk::LongiTrack
     /** BeforeStart: the lesion's start. AfterEnd: the timepoint whose entry ends the chain. BorrowedPosition: the
      *  timepoint whose point the window shows. NoPosition: the timepoint whose point lies outside the scan, the
      *  window's own for an own point; none if no entry with a point is reachable. NotPropagated: none. */
-    std::optional<std::size_t> Timepoint;
+    std::optional<std::size_t> Timepoint = std::nullopt;
 
     /** AfterEnd only: PointState::Absent or PointState::NotAssessable. */
-    std::optional<PointState> EndState;
+    std::optional<PointState> EndState = std::nullopt;
 
     /** BeforeStart and AfterEnd: the lesion has no state on the timepoint at all. */
     bool IsVeiled() const;

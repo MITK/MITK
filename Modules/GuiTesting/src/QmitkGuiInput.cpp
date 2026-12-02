@@ -25,7 +25,6 @@ found in the LICENSE file.
 
 #include <QtTest/qtestkeyboard.h>
 #include <QtTest/qtestmouse.h>
-#include <QtTest/qtestwheel.h>
 
 #include <private/qhighdpiscaling_p.h>
 #include <qpa/qplatformdrag.h>
@@ -439,11 +438,18 @@ void QmitkGuiInput::TurnWheel(QWidget* widget, const QPoint& position, int steps
   for (int i = 0; i < std::abs(steps) && guard != nullptr; ++i)
   {
     const auto [window, windowPosition] = MapToWindow(widget, position);
-    QTest::wheelEvent(window, QPointF(windowPosition), notch, QPoint(), modifiers | GetHeldModifiers());
+    const QPointF logicalPosition(windowPosition);
 
-    // Unlike the mouse and the keyboard, QTest queues the wheel, and not
-    // every platform delivers what is queued by itself.
+    // Not QTest: unlike the mouse, it hands the wheel position to the
+    // window system unscaled, which misses on scaled screens.
+    QWindowSystemInterface::handleWheelEvent(window, QHighDpi::toNativeLocalPosition(logicalPosition, window),
+      QHighDpi::toNativeGlobalPosition(window->mapToGlobal(logicalPosition), window), QPoint(), notch, modifiers | GetHeldModifiers());
+
+    // The wheel is queued, and not every platform delivers what is queued by itself.
     QWindowSystemInterface::flushWindowSystemEvents();
+
+    // As QTest does after its input.
+    QApplication::processEvents();
   }
 }
 

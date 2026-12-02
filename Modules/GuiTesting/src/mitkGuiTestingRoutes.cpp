@@ -347,6 +347,89 @@ mitk::GuiTestingRoutes::GuiTestingRoutes(IRestServerService* server)
   };
   routes.push_back(cursor);
 
+  RestRoute readClipboard;
+  readClipboard.Method = "GET";
+  readClipboard.Path = "/gui/clipboard";
+  readClipboard.Summary = "Read the clipboard";
+  readClipboard.Description =
+    "Returns {data: {formats, text, image?, data?}}: the formats on the clipboard as MIME types, its plain text, "
+    "and its image as a base64-encoded PNG if it holds one. Query parameter: data=true (optional) adds data, the "
+    "content of every format, base64-encoded, keyed by format, which POST /gui/clipboard takes to put it back. "
+    "The clipboard is the one of the computer: save it before a check copies something and restore it after.";
+  readClipboard.Handler = [session](const RestRequest& request) {
+    const auto withData = request.GetQueryParam("data").value_or("false");
+
+    if (withData != "true" && withData != "false")
+      throw RestException(ErrorResponse::InvalidRequest("data must be true or false.", request.Path));
+
+    return AnswerRefusals(request.Path, [&]() {
+      return session->CallDriver([&withData](QmitkGuiDriver& driver) {
+        const auto content = driver.ReadClipboard();
+        nlohmann::json formats = nlohmann::json::array();
+        nlohmann::json data = nlohmann::json::object();
+
+        for (const auto& [format, bytes] : content.Formats)
+        {
+          formats.push_back(format.toStdString());
+
+          if (withData == "true")
+            data[format.toStdString()] = bytes.toBase64().toStdString();
+        }
+
+        nlohmann::json answer = { { "formats", formats }, { "text", content.Text.toStdString() } };
+
+        if (!content.Image.isNull())
+        {
+          QByteArray png;
+          QBuffer buffer(&png);
+          buffer.open(QIODevice::WriteOnly);
+          content.Image.save(&buffer, "PNG");
+          answer["image"] = png.toBase64().toStdString();
+        }
+
+        if (withData == "true")
+          answer["data"] = data;
+
+        return RestResponse::FromData(answer);
+      });
+    });
+  };
+  routes.push_back(readClipboard);
+
+  RestRoute writeClipboard;
+  writeClipboard.Method = "POST";
+  writeClipboard.Path = "/gui/clipboard";
+  writeClipboard.Summary = "Put content on the clipboard";
+  writeClipboard.Description =
+    "Body: {data?, image?}. data maps formats (MIME types) to their base64-encoded content, image is a "
+    "base64-encoded PNG; both as GET /gui/clipboard?data=true returns them. Replaces what the clipboard holds; "
+    "with neither, empties it. For giving the person at the computer their clipboard back after a check, not for "
+    "pasting: a check pastes through the application. Returns {data: {note}}.";
+  writeClipboard.Handler = [session](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+    QmitkGuiDriver::ClipboardContent content;
+
+    // Not in the head of the loop: items() refers to the object, which would be gone by then.
+    const auto data = body.value("data", nlohmann::json::object());
+
+    for (const auto& [format, encoded] : data.items())
+      content.Formats.emplace_back(QString::fromStdString(format), QByteArray::fromBase64(QByteArray::fromStdString(encoded.get<std::string>())));
+
+    if (body.contains("image"))
+    {
+      content.Image = QImage::fromData(QByteArray::fromBase64(QByteArray::fromStdString(body["image"].get<std::string>())), "PNG");
+
+      if (content.Image.isNull())
+        throw RestException(ErrorResponse::InvalidRequest("image is no base64-encoded PNG.", request.Path));
+    }
+
+    return AnswerRefusals(request.Path, [&]() {
+      const auto note = session->CallDriver([&content](QmitkGuiDriver& driver) { return driver.WriteClipboard(content); });
+      return RestResponse::FromData({ { "note", note.toStdString() } });
+    });
+  };
+  routes.push_back(writeClipboard);
+
   RestRoute click;
   click.Method = "POST";
   click.Path = "/gui/click";

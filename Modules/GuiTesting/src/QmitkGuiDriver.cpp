@@ -30,6 +30,7 @@ found in the LICENSE file.
 #include <QAbstractSlider>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QGroupBox>
@@ -39,6 +40,7 @@ found in the LICENSE file.
 #include <QMenu>
 #include <QMenuBar>
 #include <QMetaEnum>
+#include <QMimeData>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QRadioButton>
@@ -1895,6 +1897,51 @@ QString QmitkGuiDriver::Scroll(int id, int steps, Qt::KeyboardModifiers modifier
   });
 
   return QString("Turned the mouse wheel over [%1] by %2 %3.").arg(id).arg(steps).arg(std::abs(steps) == 1 ? "step" : "steps");
+}
+
+QmitkGuiDriver::ClipboardContent QmitkGuiDriver::ReadClipboard() const
+{
+  ClipboardContent content;
+  const auto* mimeData = QGuiApplication::clipboard()->mimeData();
+
+  if (mimeData == nullptr)
+    return content;
+
+  for (const auto& format : mimeData->formats())
+    content.Formats.emplace_back(format, mimeData->data(format));
+
+  if (mimeData->hasImage())
+    content.Image = qvariant_cast<QImage>(mimeData->imageData());
+
+  content.Text = mimeData->text();
+  return content;
+}
+
+QString QmitkGuiDriver::WriteClipboard(const ClipboardContent& content)
+{
+  auto* clipboard = QGuiApplication::clipboard();
+
+  if (content.Formats.empty() && content.Image.isNull())
+  {
+    clipboard->clear();
+    return "Emptied the clipboard.";
+  }
+
+  auto mimeData = std::make_unique<QMimeData>();
+
+  for (const auto& [format, data] : content.Formats)
+    mimeData->setData(format, data);
+
+  // Last, as the image is one of the formats, in a form of its own.
+  if (!content.Image.isNull())
+    mimeData->setImageData(content.Image);
+
+  clipboard->setMimeData(mimeData.release());
+
+  return QString("Put %1 %2 on the clipboard%3.")
+    .arg(content.Formats.size())
+    .arg(content.Formats.size() == 1 ? "format" : "formats")
+    .arg(content.Image.isNull() ? "" : " and an image");
 }
 
 QImage QmitkGuiDriver::TakeScreenshot(int id, bool grid)

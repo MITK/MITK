@@ -121,6 +121,19 @@ public:
     bool Release = true;
   };
 
+  /** \brief What the clipboard of the system holds. */
+  struct ClipboardContent
+  {
+    /** \brief The formats, as MIME types, each with its data. */
+    std::vector<std::pair<QString, QByteArray>> Formats;
+
+    /** \brief The image of the clipboard, or a null image if it holds none. */
+    QImage Image;
+
+    /** \brief The plain text of the clipboard, as an application pastes it; a format of its own when written. */
+    QString Text;
+  };
+
   QmitkGuiDriver();
   ~QmitkGuiDriver();
 
@@ -234,6 +247,19 @@ public:
 
   /** \brief Turn the mouse wheel over the widget; positive steps turn it away from the user. */
   QString Scroll(int id, int steps, Qt::KeyboardModifiers modifiers);
+
+  /**
+   * \brief What the clipboard holds, which belongs to the whole computer, not
+   *        only to the application.
+   */
+  ClipboardContent ReadClipboard() const;
+
+  /**
+   * \brief Put the formats and the image on the clipboard instead of what it
+   *        holds; with neither, empty it. Meant to give back what
+   *        ReadClipboard() found before a test copied something.
+   */
+  QString WriteClipboard(const ClipboardContent& content);
 
   /**
    * \brief A picture of the widget as it looks on screen, at most 1280 pixels

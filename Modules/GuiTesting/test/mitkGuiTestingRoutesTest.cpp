@@ -18,6 +18,7 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 
 #include <QApplication>
+#include <QClipboard>
 #include <QComboBox>
 #include <QCursor>
 #include <QEventLoop>
@@ -130,6 +131,7 @@ class mitkGuiTestingRoutesTestSuite : public mitk::TestFixture
   MITK_TEST(Resize_ResizesTheWindow);
   MITK_TEST(Foreground_AnswersWhatCameOfIt);
   MITK_TEST(Keys_HoldAndReleaseAKey);
+  MITK_TEST(Clipboard_IsReadSavedAndRestored);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -269,7 +271,7 @@ public:
       CPPUNIT_ASSERT_MESSAGE(route.Path, !route.Summary.empty() && !route.Description.empty());
 
       // Old browsers send none of the headers that tell their requests apart with GET.
-      CPPUNIT_ASSERT_MESSAGE(route.Path + " changes state", route.Method == "POST" || route.Path == "/gui/state" || route.Path.rfind("/gui/widgets", 0) == 0);
+      CPPUNIT_ASSERT_MESSAGE(route.Path + " changes state", route.Method == "POST" || route.Path == "/gui/state" || route.Path == "/gui/clipboard" || route.Path.rfind("/gui/widgets", 0) == 0);
     }
 
     m_Routes.reset();
@@ -391,6 +393,37 @@ public:
     CPPUNIT_ASSERT_MESSAGE(data.dump(), data["report"].get<std::string>().find("Held down: nothing (was: keys Ctrl)") != std::string::npos);
 
     CPPUNIT_ASSERT_EQUAL(409, this->GetStatusOfError("POST", "/gui/keys", { { "up", { "Ctrl" } } }));
+  }
+
+  void Clipboard_IsReadSavedAndRestored()
+  {
+    auto* clipboard = QGuiApplication::clipboard();
+    clipboard->setText("What the person at the computer copied");
+
+    const auto saved = nlohmann::json::parse(this->Request("GET", "/gui/clipboard?data=true").Body)["data"];
+    CPPUNIT_ASSERT_MESSAGE(saved.dump(), saved["text"] == "What the person at the computer copied");
+    CPPUNIT_ASSERT_MESSAGE(saved.dump(), saved["data"].contains("text/plain") && !saved.contains("image"));
+
+    QImage picture(4, 3, QImage::Format_RGB32);
+    picture.fill(Qt::green);
+    clipboard->setImage(picture);
+
+    const auto copied = nlohmann::json::parse(this->Request("GET", "/gui/clipboard").Body)["data"];
+    const auto png = QByteArray::fromBase64(QByteArray::fromStdString(copied.value("image", std::string())));
+    CPPUNIT_ASSERT_MESSAGE(copied.dump().substr(0, 300), QImage::fromData(png, "PNG").size() == QSize(4, 3));
+    CPPUNIT_ASSERT_MESSAGE("Without data=true, only the names of the formats", !copied.contains("data"));
+
+    nlohmann::json restore;
+    restore["data"] = saved["data"];
+    this->Request("POST", "/gui/clipboard", restore);
+
+    CPPUNIT_ASSERT(clipboard->text() == "What the person at the computer copied");
+    CPPUNIT_ASSERT(clipboard->image().isNull());
+
+    this->Request("POST", "/gui/clipboard", nlohmann::json::object());
+    CPPUNIT_ASSERT(clipboard->text().isEmpty());
+
+    CPPUNIT_ASSERT_EQUAL(400, this->GetStatusOfError("POST", "/gui/clipboard", { { "image", "bm90IGEgcG5n" } }));
   }
 
   void Foreground_AnswersWhatCameOfIt()

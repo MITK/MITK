@@ -1083,6 +1083,13 @@ public:
 
     CPPUNIT_ASSERT(m_Canvas->Moves > 0);
     CPPUNIT_ASSERT(m_Canvas->Presses.empty() && m_Canvas->Releases.empty() && m_Canvas->MovesWhilePressed == 0);
+
+    // A view takes a release as the end of a click, so none may come without a press.
+    gesture.Release = true;
+    const auto note = m_Driver->PerformGesture(gesture);
+    this->HandleAllInput();
+
+    CPPUNIT_ASSERT_MESSAGE(note.toStdString(), m_Canvas->Releases.empty() && !note.contains("released"));
   }
 
   void Drop_HandsTheDataOfAnItemToTheTarget()

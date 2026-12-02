@@ -1850,7 +1850,9 @@ QString QmitkGuiDriver::PerformGesture(const Gesture& gesture)
   const auto modifiers = gesture.Modifiers;
   const auto doubleClick = gesture.DoubleClick;
   const auto press = gesture.Press;
-  const auto release = gesture.Release;
+
+  // A gesture that only moves the mouse has no button to release.
+  const auto release = gesture.Release && (press || QmitkGuiInput::GetHeldButtons().testFlag(button));
 
   // Like the hand of a user, the mouse arrives before it presses, and the
   // application has a moment to react to it: controls decide by the position

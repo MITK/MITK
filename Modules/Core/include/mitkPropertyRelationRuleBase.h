@@ -234,7 +234,7 @@ namespace mitk
     via the argument "layer". Default is the complete disconnection.
     All RII-properties or properties that define the connection on the data layer in the source
     for the passed destination will be removed.
-    If the relationUID is not part of the source. Nothing will be changed.
+    If the relationUID is not a relation of this rule on the source (see GetExistingRelations()), nothing will be changed.
     @pre source must be a valid instance.
     @param source
     @param relationUID
@@ -248,14 +248,19 @@ namespace mitk
      * \param[in] source Pointer to the Source instance containing the relation properties.
      * \param[in] relationUID UID of the relation to query.
      * \param[in] layer Defines which layer to query:
-     *            - RelationType::ID: returns all RII properties belonging to the relation.
+     *            - RelationType::ID: returns all RII properties belonging to the relation, i.e.
+     *              every property below MITK.Relations.\<instanceID\>, also those a rule stores
+     *              there for its data layer.
      *            - RelationType::Data: returns all data-layer properties (default).
-     *            - RelationType::Complete: returns all properties (ID + Data).
-     * \return A vector of PropertyKeyPath entries for the matching properties.
+     *            - RelationType::Complete or RelationType::None: returns all properties (ID + Data).
+     * \return A vector of PropertyKeyPath entries for the matching properties; empty for a layer
+     *         the relation does not exist on.
      *
      * \pre \p source must be a valid instance.
      * \pre \p relationUID must identify a relation of the passed source and this rule
      *      (must be in the return of GetExistingRelations(source)).
+     * \throw mitk::Exception if \p source is nullptr.
+     * \throw NoPropertyRelationException if \p relationUID is no relation of this rule on \p source.
      */
     std::vector<PropertyKeyPath> GetRelationPropertyPaths(const IPropertyProvider* source,
       RelationUIDType relationUID, RelationType layer = RelationType::Data) const;
@@ -305,7 +310,8 @@ namespace mitk
     If it cannot be deduced an NoPropertyRelationException is thrown.*/
     RelationUIDType GetRelationUIDByInstanceID(const IPropertyProvider *source, const InstanceIDType &instanceID) const;
     /**Helper function that deduces the relation instance ID given the relation UID.
-    If it cannot be deduced an NoPropertyRelationException is thrown.*/
+    Returns NULL_INSTANCE_ID() if source has no instance with that relation UID, e.g. for a relation that exists
+    only on the data layer. Throws mitk::Exception if source is null.*/
     InstanceIDType GetInstanceIDByRelationUID(const IPropertyProvider *source,
                                               const RelationUIDType &relationUID) const;
 
@@ -340,8 +346,21 @@ namespace mitk
     @remark This method should remove all properties that are set for a specific relation by Connect_datalayer(...).
     If the relationUID is not part of the source, nothing will be changed. Disconnect() ensures that source is a valid
     pointer if called.
-    @remark Disconnect() ensures that source is valid and only invokes if instance exists.*/
+    @remark Disconnect() ensures that source is valid and only invokes if relationUID is a relation of the rule on
+    source.*/
     virtual void Disconnect_datalayer(IPropertyOwner *source, const RelationUIDType & relationUID) const = 0;
+
+    /**Is called by GetRelationPropertyPaths() to get the paths of the properties on source that define the passed
+    relation on the data layer. These are the properties Connect_datalayer() sets. For a relation that
+    GetRelationUIDs_DataLayer() detects through other properties (e.g. a legacy property that Connect_datalayer()
+    does not write), they are those properties.
+    Properties stored below MITK.Relations.\<instanceID\> may be omitted, GetRelationPropertyPaths() reports
+    them with the ID layer.
+    @remark GetRelationPropertyPaths() ensures that source is valid and that relationUID is a relation
+    of the rule on source.
+    @return The paths; empty if the relation has no data-layer properties.*/
+    virtual std::vector<PropertyKeyPath> GetRelationPropertyPaths_DataLayer(const IPropertyProvider *source,
+      const RelationUIDType &relationUID) const = 0;
 
     /** Returns if the passed rule ID is supported/relevant for the rule. Either because it is the very ID of the rule (default implementation) or because
     it is an abstract rule which also supports the rule ID.

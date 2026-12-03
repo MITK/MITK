@@ -1097,6 +1097,7 @@ public:
     // Verify node was found and data was returned
     CPPUNIT_ASSERT(result.nodeFound);
     CPPUNIT_ASSERT(result.data.IsNotNull());
+    CPPUNIT_ASSERT_EQUAL(std::string("Image"), result.dataType);
 
     // Verify it's an Image
     auto* imageClone = dynamic_cast<mitk::Image*>(result.data.GetPointer());
@@ -1121,6 +1122,7 @@ public:
     // Node should be found, but data should be nullptr
     CPPUNIT_ASSERT(result.nodeFound);
     CPPUNIT_ASSERT(result.data.IsNull());
+    CPPUNIT_ASSERT(result.dataType.empty());
   }
 
   void GetNodeDataWithNonExistentNode()

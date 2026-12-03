@@ -78,6 +78,7 @@ class mitkSourceImageRelationRuleTestSuite : public mitk::TestFixture
   MITK_TEST(Connect_abstract);
   MITK_TEST(Disconnect_abstract);
   MITK_TEST(Connect_partiallyTaggedDestinationWarns);
+  MITK_TEST(GetRelationPropertyPaths);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -1040,6 +1041,51 @@ public:
     CPPUNIT_ASSERT_MESSAGE(
       "A destination carrying only the SOP Class UID warns",
       countWarnsForConnect(classUIDOnly) >= 1u);
+  }
+
+  static std::vector<std::string> SortedNames(const std::vector<mitk::PropertyKeyPath>& paths)
+  {
+    std::vector<std::string> names;
+    for (const auto& path : paths)
+      names.push_back(mitk::PropertyKeyPathToPropertyName(path));
+    std::sort(names.begin(), names.end());
+    return names;
+  }
+
+  void GetRelationPropertyPaths()
+  {
+    using RelationType = mitk::PropertyRelationRuleBase::RelationType;
+    const auto instanceUIDPropName = mitk::GeneratePropertyNameForDICOMTag(0x0008, 0x0018);
+    const auto classUIDPropName = mitk::GeneratePropertyNameForDICOMTag(0x0008, 0x0016);
+
+    auto first = mitk::Image::New();
+    first->SetProperty(instanceUIDPropName, mitk::TemporoSpatialStringProperty::New("first"));
+    first->SetProperty(classUIDPropName, mitk::TemporoSpatialStringProperty::New("image"));
+    auto second = mitk::Image::New();
+    second->SetProperty(instanceUIDPropName, mitk::TemporoSpatialStringProperty::New("second"));
+    second->SetProperty(classUIDPropName, mitk::TemporoSpatialStringProperty::New("image"));
+
+    auto source = mitk::Image::New();
+    rule->Connect(source, first);
+    const auto secondRelation = rule->Connect(source, second);
+
+    const std::vector<std::string> secondItem = { "DICOM.0008.2112.[1].0008.1150", "DICOM.0008.2112.[1].0008.1155",
+      "DICOM.0008.2112.[1].0040.A170.[0].0008.0104" };
+    CPPUNIT_ASSERT(secondItem == SortedNames(rule->GetRelationPropertyPaths(source, secondRelation)));
+
+    const auto idLayer = SortedNames(rule->GetRelationPropertyPaths(source, secondRelation, RelationType::ID));
+    CPPUNIT_ASSERT_EQUAL(std::size_t(4), idLayer.size());
+    for (const auto& name : idLayer)
+      CPPUNIT_ASSERT_MESSAGE(name, name.starts_with("MITK.Relations."));
+    CPPUNIT_ASSERT(idLayer.end() != std::find_if(idLayer.begin(), idLayer.end(),
+      [&source](const std::string& name) { return name.ends_with(".SourceImageSequenceItem") && "1" == source->GetConstProperty(name)->GetValueAsString(); }));
+
+    // Without its ID layer a relation is named by the property of its referenced SOP Instance UIDs.
+    rule->Disconnect(source, first, RelationType::ID);
+    const std::string dataOnlyRelation = "DICOM.0008.2112.[0].0008.1155";
+    const std::vector<std::string> firstItem = { "DICOM.0008.2112.[0].0008.1150", dataOnlyRelation,
+      "DICOM.0008.2112.[0].0040.A170.[0].0008.0104" };
+    CPPUNIT_ASSERT(firstItem == SortedNames(rule->GetRelationPropertyPaths(source, dataOnlyRelation, RelationType::Complete)));
   }
 
 };

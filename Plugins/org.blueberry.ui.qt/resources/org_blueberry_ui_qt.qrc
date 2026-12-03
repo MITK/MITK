@@ -74,6 +74,10 @@
     <file>dark/checkbox-checked-hover.svg</file>
     <file>dark/checkbox-checked-disabled.svg</file>
     <file>dark/checkbox-checked-selected.svg</file>
+    <file>dark/checkbox-indeterminate.svg</file>
+    <file>dark/checkbox-indeterminate-hover.svg</file>
+    <file>dark/checkbox-indeterminate-disabled.svg</file>
+    <file>dark/checkbox-indeterminate-selected.svg</file>
 
     <file>dark/radiobutton-unchecked.svg</file>
     <file>dark/radiobutton-unchecked-hover.svg</file>

@@ -69,8 +69,12 @@ namespace
     return padFilter->GetOutput();
   }
 
-  vtkSmartPointer<vtkPolyData> ComputeNormals(vtkPolyDataNormals* normalsFilter, vtkPolyData* mesh)
+  // Orienting the normals outward is a serial traversal of the whole mesh. On a group surface
+  // of a hundred million triangles it takes well over a minute, the rest a few seconds.
+  vtkSmartPointer<vtkPolyData> ComputeNormals(vtkPolyDataNormals* normalsFilter, vtkPolyData* mesh, bool orientOutward)
   {
+    normalsFilter->SetConsistency(orientOutward);
+    normalsFilter->SetAutoOrientNormals(orientOutward);
     normalsFilter->SetInputData(mesh);
     normalsFilter->Update();
 
@@ -88,8 +92,6 @@ mitk::MultiLabelSurfaceNetsExtractor::MultiLabelSurfaceNetsExtractor()
   m_SurfaceNets->SetOutputMeshTypeToTriangles();
 
   m_NormalsFilter->SplittingOn();
-  m_NormalsFilter->ConsistencyOn();
-  m_NormalsFilter->AutoOrientNormalsOn();
   m_NormalsFilter->ComputePointNormalsOn();
   m_NormalsFilter->ComputeCellNormalsOff();
   m_NormalsFilter->SetFeatureAngle(30.0);
@@ -129,16 +131,23 @@ void mitk::MultiLabelSurfaceNetsExtractor::UpdateSurfaceNets(
   m_SurfaceNets->Update();
 }
 
-vtkSmartPointer<vtkPolyData> mitk::MultiLabelSurfaceNetsExtractor::Extract(
+mitk::MultiLabelSurfaceNetsExtractor::Extraction mitk::MultiLabelSurfaceNetsExtractor::Extract(
   vtkImageData* groupImage,
-  const std::vector<LabelValueType>& labelValues)
+  const std::vector<LabelValueType>& labelValues,
+  std::optional<vtkIdType> maxNumberOfTriangles)
 {
   if (groupImage == nullptr || labelValues.empty())
-    return vtkSmartPointer<vtkPolyData>::New();
+    return { vtkSmartPointer<vtkPolyData>::New(), 0 };
 
   this->UpdateSurfaceNets(groupImage, labelValues);
 
-  return ComputeNormals(m_NormalsFilter, m_SurfaceNets->GetOutput());
+  auto* surfaceNet = m_SurfaceNets->GetOutput();
+  const auto numberOfTriangles = surfaceNet->GetNumberOfCells();
+
+  if (maxNumberOfTriangles.has_value() && numberOfTriangles > *maxNumberOfTriangles)
+    return { nullptr, numberOfTriangles };
+
+  return { ComputeNormals(m_NormalsFilter, surfaceNet, false), numberOfTriangles };
 }
 
 std::map<mitk::MultiLabelSurfaceNetsExtractor::LabelValueType, vtkSmartPointer<vtkPolyData>>
@@ -180,7 +189,7 @@ mitk::MultiLabelSurfaceNetsExtractor::ExtractPerLabel(
     if (region == nullptr || region->GetNumberOfCells() == 0)
       continue;
 
-    auto polyData = ComputeNormals(m_NormalsFilter, region);
+    auto polyData = ComputeNormals(m_NormalsFilter, region, true);
 
     // Atlas bookkeeping that is not part of this class's output contract. The
     // boundary labels only hold the label itself and its neighbors here, which

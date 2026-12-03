@@ -36,6 +36,25 @@ found in the LICENSE file.
 
 #include <fstream>
 
+namespace
+{
+  /** Data that cannot be copied, like a registration: New() takes an argument, so Clone() gives no BaseData. */
+  class UncopyableTestData : public mitk::BaseData
+  {
+  public:
+    mitkClassMacro(UncopyableTestData, mitk::BaseData);
+    mitkNewMacro1Param(Self, int);
+
+    void SetRequestedRegionToLargestPossibleRegion() override {}
+    bool RequestedRegionIsOutsideOfTheBufferedRegion() override { return false; }
+    bool VerifyRequestedRegion() override { return true; }
+    void SetRequestedRegion(const itk::DataObject*) override {}
+
+  protected:
+    explicit UncopyableTestData(int) {}
+  };
+}
+
 /**
  * @brief Test suite for DataStorageController data endpoints (GET/PUT /nodes/:uid/data).
  *
@@ -52,6 +71,7 @@ class mitkDataStorageControllerDataTestSuite : public mitk::TestFixture
   MITK_TEST(GetDataWithoutDataStorage);
   MITK_TEST(GetDataNodeNotFound);
   MITK_TEST(GetDataNullData);
+  MITK_TEST(GetDataThatCannotBeCopied);
   MITK_TEST(PutDataWithoutDataStorage);
   MITK_TEST(PutDataNodeNotFound);
   MITK_TEST(PutDataEmptyBody);
@@ -289,6 +309,28 @@ public:
     CPPUNIT_ASSERT_EQUAL(404, res.status);
     const auto json = nlohmann::json::parse(res.body);
     CPPUNIT_ASSERT_EQUAL(std::string("NO_DATA"), json["error"]["code"].get<std::string>());
+  }
+
+  void GetDataThatCannotBeCopied()
+  {
+    auto node = mitk::DataNode::New();
+    node->SetName("UncopyableNode");
+    node->SetData(UncopyableTestData::New(0));
+    m_DataStorage->Add(node);
+
+    const std::string uid = this->GetUid(node.GetPointer());
+
+    auto req = this->CreateRequest("/api/v1/datastorage/nodes/" + uid + "/data", "", {{"uid", uid}});
+    httplib::Response res;
+
+    m_Controller->HandleGET_nodes_uid_data(req, res);
+
+    // The node has data; the route just cannot write it.
+    CPPUNIT_ASSERT_EQUAL(415, res.status);
+    const auto json = nlohmann::json::parse(res.body);
+    CPPUNIT_ASSERT_EQUAL(std::string("UNSUPPORTED_FORMAT"), json["error"]["code"].get<std::string>());
+    CPPUNIT_ASSERT_MESSAGE("The message names the data type",
+      json["error"]["message"].get<std::string>().find("UncopyableTestData") != std::string::npos);
   }
 
   void PutDataWithoutDataStorage()
@@ -737,11 +779,10 @@ public:
       CPPUNIT_ASSERT_DOUBLES_EQUAL(0.0, metadata["origin"][1].get<double>(), 1e-6);
       CPPUNIT_ASSERT_DOUBLES_EQUAL(0.0, metadata["origin"][2].get<double>(), 1e-6);
 
-      // Verify pixel type (unsigned char)
-      CPPUNIT_ASSERT(metadata.contains("pixel_type"));
-      const std::string pixelType = metadata["pixel_type"].get<std::string>();
-      // Pixel type string should contain "unsigned char" or similar representation
-      CPPUNIT_ASSERT(!pixelType.empty());
+      // Verify the pixel type by ITK's names: a gray value image of unsigned chars
+      CPPUNIT_ASSERT_EQUAL(std::string("scalar"), metadata["pixel_type"].get<std::string>());
+      CPPUNIT_ASSERT_EQUAL(std::string("unsigned_char"), metadata["component_type"].get<std::string>());
+      CPPUNIT_ASSERT_EQUAL(1, metadata["number_of_components"].get<int>());
     }
     else if (res.status == 415)
     {

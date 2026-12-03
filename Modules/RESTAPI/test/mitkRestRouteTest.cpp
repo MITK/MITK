@@ -266,10 +266,14 @@ class mitkRestRouteTestSuite : public mitk::TestFixture
   MITK_TEST(TokenWithoutFileAccessCannotLoadFiles);
   MITK_TEST(EndpointsListsBuiltInAndAddedRoutes);
   MITK_TEST(JobsCanBeAwaited);
+  MITK_TEST(WaitIsReadFromTheRequest);
   MITK_TEST(EndedJobsAreForgottenBeyondTheLimit);
   MITK_TEST(TokenSurvivesRestartOfTheServer);
   MITK_TEST(SecondStartKeepsTheRunningConfiguration);
   MITK_TEST(JobsCanBeCanceled);
+  MITK_TEST(JobIdsComeFromTasks);
+  MITK_TEST(JobAnswersNameTheirJob);
+  MITK_TEST(JobsReportProgressWhileTheyRun);
   MITK_TEST(StopEndsWaitsForJobs);
   MITK_TEST(InterruptionEndsOnlyTheWaitsOfItsRequests);
   MITK_TEST(StopEndsCallsThatWaitForTheDispatchThread);
@@ -278,6 +282,7 @@ class mitkRestRouteTestSuite : public mitk::TestFixture
   MITK_TEST(DataStorageIsAvailableWhileARequestWaitsForTheDispatchThread);
   MITK_TEST(WorldPointsAreParsed);
   MITK_TEST(RestColorsAreParsedAndFormatted);
+  MITK_TEST(ErrorReasonsLeaveOutTheSourceLocation);
   MITK_TEST(TextThatIsNoUtf8IsReadAsLatin1);
   MITK_TEST(PixelsNeedTheViewStateOfTheirScreenshot);
   MITK_TEST(PixelsMapOntoTheWindowOfTheirScreenshot);
@@ -714,6 +719,14 @@ public:
     }
   }
 
+  void WaitIsReadFromTheRequest()
+  {
+    CPPUNIT_ASSERT(std::chrono::milliseconds(0) == mitk::RestJob::GetWait(MakeRequest("POST", "/work")));
+    CPPUNIT_ASSERT(std::chrono::milliseconds(5000) == mitk::RestJob::GetWait(MakeRequest("POST", "/work?wait=5")));
+    CPPUNIT_ASSERT(std::chrono::milliseconds(120000) == mitk::RestJob::GetWait(MakeRequest("POST", "/work?wait=500")));
+    CPPUNIT_ASSERT_THROW(mitk::RestJob::GetWait(MakeRequest("POST", "/work?wait=abc")), mitk::RestException);
+  }
+
   void JobsCanBeAwaited()
   {
     mitk::RestServer server;
@@ -890,6 +903,83 @@ public:
     CPPUNIT_ASSERT_EQUAL(409, again.Status);
     CPPUNIT_ASSERT_EQUAL(409, refused.Status);
     CPPUNIT_ASSERT(!stubborn->HasEnded());
+  }
+
+  void JobIdsComeFromTasks()
+  {
+    mitk::RestServer server;
+    server.SetConfig(MakeConfig());
+
+    const auto fromTask = server.CreateJob("Register 'MR' onto 'CT'", 17);
+    const auto withoutTask = server.CreateJob("Register 'MR' onto 'CT'", 0);
+
+    CPPUNIT_ASSERT_EQUAL(std::string("17"), fromTask->GetId());
+    CPPUNIT_ASSERT(withoutTask->GetId().starts_with("job_"));
+    CPPUNIT_ASSERT_THROW(server.CreateJob("Another job of the same task", 17), mitk::Exception);
+
+    CPPUNIT_ASSERT(server.Start());
+    const auto found = server.HandleRequest(MakeRequest("GET", "/api/v1/jobs/17"));
+    server.Stop();
+
+    CPPUNIT_ASSERT_EQUAL(200, found.Status);
+    CPPUNIT_ASSERT_EQUAL(std::string("17"), nlohmann::json::parse(found.Body)["data"]["id"].get<std::string>());
+  }
+
+  void JobAnswersNameTheirJob()
+  {
+    mitk::RestServer server;
+    server.SetConfig(MakeConfig());
+
+    const auto running = server.CreateJob("Runs as a task", 17);
+    running->SetCancelHandler([]() {});
+    const auto ended = server.CreateJob("Has ended");
+    ended->Succeed();
+
+    CPPUNIT_ASSERT(server.Start());
+    const auto started = mitk::RestJob::Respond(MakeRequest("POST", "/api/v1/work"), running);
+    const auto endedAtOnce = mitk::RestJob::Respond(MakeRequest("POST", "/api/v1/work"), ended);
+    const auto found = server.HandleRequest(MakeRequest("GET", "/api/v1/jobs/17"));
+    const auto list = server.HandleRequest(MakeRequest("GET", "/api/v1/jobs"));
+    const auto canceled = server.HandleRequest(MakeRequest("DELETE", "/api/v1/jobs/17"));
+    server.Stop();
+
+    const auto contentLocation = [](const mitk::RestResponse& response) {
+      const auto header = response.Headers.find("Content-Location");
+      return header == response.Headers.end() ? std::string("(none)") : header->second;
+    };
+
+    CPPUNIT_ASSERT_EQUAL(202, started.Status);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A running job", std::string("/api/v1/jobs/17"), contentLocation(started));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A job that has ended", "/api/v1/jobs/" + ended->GetId(), contentLocation(endedAtOnce));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The job resource", std::string("/api/v1/jobs/17"), contentLocation(found));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A canceled job", std::string("/api/v1/jobs/17"), contentLocation(canceled));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A list of jobs is no job", std::string("(none)"), contentLocation(list));
+  }
+
+  void JobsReportProgressWhileTheyRun()
+  {
+    mitk::RestJob job("job_1", "Register 'MR' onto 'CT'");
+
+    CPPUNIT_ASSERT(job.ToJson()["progress"].is_null());
+    CPPUNIT_ASSERT(!job.ToJson().contains("message"));
+
+    job.SetProgress(0.5, "Level 2 of 3, iteration 37 of 200");
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.5, job.ToJson()["progress"].get<double>(), 1e-12);
+    CPPUNIT_ASSERT_EQUAL(std::string("Level 2 of 3, iteration 37 of 200"), job.ToJson()["message"].get<std::string>());
+
+    job.SetProgress(1.5);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(1.0, job.ToJson()["progress"].get<double>(), 1e-12);
+    CPPUNIT_ASSERT(!job.ToJson().contains("message"));
+
+    job.SetProgress(-0.2, "Preparing");
+    CPPUNIT_ASSERT(job.ToJson()["progress"].is_null());
+    CPPUNIT_ASSERT_EQUAL(std::string("Preparing"), job.ToJson()["message"].get<std::string>());
+
+    // An ended job reports neither, and progress that comes late changes nothing.
+    job.Succeed();
+    job.SetProgress(0.7, "Late");
+    CPPUNIT_ASSERT(!job.ToJson().contains("progress"));
+    CPPUNIT_ASSERT(!job.ToJson().contains("message"));
   }
 
   void StopEndsWaitsForJobs()
@@ -1355,6 +1445,12 @@ public:
     // Answers of routes take the same way.
     const auto response = mitk::RestResponse::FromData({ { "name", "Extremit\xE4ten" } });
     CPPUNIT_ASSERT_EQUAL(std::string("Extremit\xC3\xA4ten"), nlohmann::json::parse(response.Body)["data"]["name"].get<std::string>());
+
+    const auto withMeta = mitk::RestResponse::FromDataWithMeta({ { "name", "Extremit\xE4ten" } }, { { "location", "Stra\xDF" "e" } }, 201);
+    const auto withMetaBody = nlohmann::json::parse(withMeta.Body);
+    CPPUNIT_ASSERT_EQUAL(201, withMeta.Status);
+    CPPUNIT_ASSERT_EQUAL(std::string("Extremit\xC3\xA4ten"), withMetaBody["data"]["name"].get<std::string>());
+    CPPUNIT_ASSERT_EQUAL(std::string("Stra\xC3\x9F" "e"), withMetaBody["meta"]["location"].get<std::string>());
   }
 
   void RestColorsAreParsedAndFormatted()
@@ -1368,6 +1464,22 @@ public:
       CPPUNIT_ASSERT(!mitk::ParseRestColor(text).has_value());
 
     CPPUNIT_ASSERT_THROW(mitk::ThrowRestError("CODE", "Title", "Detail", 400, "/path"), mitk::RestException);
+  }
+
+  void ErrorReasonsLeaveOutTheSourceLocation()
+  {
+    try
+    {
+      mitkThrow() << "The pixel cannot be read.";
+    }
+    catch (const std::exception& e)
+    {
+      // what() of an ITK exception begins with the file and the line that threw it.
+      CPPUNIT_ASSERT(std::string(e.what()) != "The pixel cannot be read.");
+      CPPUNIT_ASSERT_EQUAL(std::string("The pixel cannot be read."), mitk::GetRestErrorReason(e));
+    }
+
+    CPPUNIT_ASSERT_EQUAL(std::string("Out of range."), mitk::GetRestErrorReason(std::runtime_error("Out of range.")));
   }
 
   void WorldPointsAreParsed()

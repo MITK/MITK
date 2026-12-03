@@ -13,10 +13,12 @@
 """``mitk.mxn.layout`` -- typed Python DSL for MxN multi-widget layouts.
 
 A self-contained, transport-free Python DSL for constructing, inspecting,
-validating, and round-tripping MxN multi-widget layout documents (schema
-v2.0). ``QmitkMxNMultiWidget::ApplyLayout`` accepts the documents it writes.
-``QmitkMxNMultiWidget::SerializeLayout`` and the shipped presets write 3.0
-(``mxn-layout-v3.schema.json``), which the DSL does not read.
+validating, and round-tripping MxN multi-widget layout documents. It writes
+version 3.0 (``mxn-layout-v3.schema.json``), the version
+``QmitkMxNMultiWidget::SerializeLayout`` and the shipped presets write, and
+``QmitkMxNMultiWidget::ApplyLayout`` loads what it writes, provided the
+window ids carry that editor's name as prefix (``mxn__`` for the standard
+MxN editor). It reads 3.0 and 2.0; a 2.0 document is upgraded to 3.0.
 
 Window identity vs. display label
 ---------------------------------
@@ -36,10 +38,11 @@ Public surface
 - :func:`load_preset`, :func:`save_preset` -- file I/O.
 - :class:`MxNWindowSelector` -- pandas-style filter + bulk transform.
 - Vocabulary: :class:`LinkDimension`, :class:`ViewDirection`,
-  :data:`LAYOUT_VERSION`, :data:`DEFAULT_GROUP_NAME`,
+  :class:`RenderMode`, :data:`LAYOUT_VERSION`, :data:`DEFAULT_GROUP_NAME`,
   :data:`DEFAULT_GROUP`, :data:`DEFAULT_EDITOR_NAME`,
   :data:`NAMESPACE_DELIMITER`, :data:`WINDOW_ID_PATTERN`,
-  :data:`GROUP_NAME_PATTERN`, :data:`RESERVED_GROUP_ID`.
+  :data:`GROUP_NAME_PATTERN`, :data:`GROUP_COLOR_PATTERN`,
+  :data:`GLOBAL_GROUP_NAME`.
 """
 
 from __future__ import annotations
@@ -61,12 +64,14 @@ from ._selector import MxNWindowSelector
 from ._vocabulary import (
     DEFAULT_EDITOR_NAME,
     DEFAULT_GROUP_NAME,
+    GLOBAL_GROUP_NAME,
+    GROUP_COLOR_PATTERN,
     GROUP_NAME_PATTERN,
     LAYOUT_VERSION,
     NAMESPACE_DELIMITER,
-    RESERVED_GROUP_ID,
     WINDOW_ID_PATTERN,
     LinkDimension,
+    RenderMode,
     ViewDirection,
 )
 
@@ -80,9 +85,11 @@ __all__ = [
     "NAMESPACE_DELIMITER",
     "WINDOW_ID_PATTERN",
     "GROUP_NAME_PATTERN",
-    "RESERVED_GROUP_ID",
+    "GROUP_COLOR_PATTERN",
+    "GLOBAL_GROUP_NAME",
     "LinkDimension",
     "ViewDirection",
+    "RenderMode",
     # Model
     "Group",
     "Link",

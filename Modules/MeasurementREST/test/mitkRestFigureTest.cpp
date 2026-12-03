@@ -90,14 +90,15 @@ namespace
   void EnsureApplication()
   {
     // QTimer needs an event dispatcher, which the application of the thread provides.
-    static std::unique_ptr<QCoreApplication> application;
-
     if (QCoreApplication::instance() == nullptr)
     {
       static int argc = 1;
       static char name[] = "mitkRestFigureTest";
       static char* argv[] = { name, nullptr };
-      application = std::make_unique<QCoreApplication>(argc, argv);
+
+      // Not a static pointer that is assigned later: its destructor would run
+      // at exit after Qt has already freed the event dispatcher.
+      static QCoreApplication application(argc, argv);
     }
   }
 }

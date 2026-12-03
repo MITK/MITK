@@ -19,6 +19,8 @@ found in the LICENSE file.
 #include <usModuleContext.h>
 #include <usModuleRegistry.h>
 
+#include <itkMacro.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -85,6 +87,12 @@ std::optional<double> mitk::ParseRestDecimal(const std::string& text)
   }
 
   return std::nullopt;
+}
+
+std::string mitk::GetRestErrorReason(const std::exception& e)
+{
+  const auto* itkException = dynamic_cast<const itk::ExceptionObject*>(&e);
+  return itkException != nullptr ? itkException->GetDescription() : e.what();
 }
 
 std::string mitk::ToRestColor(const Color& color)

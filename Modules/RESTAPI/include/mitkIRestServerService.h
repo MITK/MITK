@@ -18,6 +18,7 @@ found in the LICENSE file.
 #include <mitkRestRoute.h>
 #include <mitkRestServerConfig.h>
 #include <mitkDataStorage.h>
+#include <mitkProgressTaskInfo.h>
 
 namespace mitk { class RenderWindowBridge; }
 
@@ -39,10 +40,10 @@ namespace mitk
    */
   struct MITKRESTAPI_EXPORT RequestInfo
   {
-    std::string endpoint;   ///< The endpoint path (e.g., "/nodes", "/nodes/123")
-    std::string method;     ///< HTTP method (GET, POST, PUT, DELETE)
-    int responseCode;       ///< HTTP response code (200, 404, 500, etc.)
-    std::string clientIP;   ///< IP address of the client
+    std::string endpoint;   /**< The endpoint path (e.g., "/nodes", "/nodes/123") */
+    std::string method;     /**< HTTP method (GET, POST, PUT, DELETE) */
+    int responseCode;       /**< HTTP response code (200, 404, 500, etc.) */
+    std::string clientIP;   /**< IP address of the client */
   };
 
   /**
@@ -249,6 +250,23 @@ namespace mitk
      * \param description What the job does, like "Run TotalSegmentator".
      */
     virtual std::shared_ptr<RestJob> CreateJob(const std::string& description) = 0;
+
+    /**
+     * \brief Make a job for work that runs as one progress task, with the
+     *        task's id as the job's id.
+     *
+     * Clients then find the job below /api/v1/jobs under the number that
+     * /api/v1/workbench/tasks shows for the task. The task ends with its
+     * work; the job can stay running a moment longer, while the result is
+     * stored, so only the job tells the outcome.
+     *
+     * \param description What the job does, like "Register 'MR' onto 'CT'".
+     * \param taskId The id of the task, or 0 if there is none (no progress
+     *        service); the job then gets an id of its own, as with
+     *        CreateJob(description).
+     * \throw mitk::Exception if a job with this task's id exists already.
+     */
+    virtual std::shared_ptr<RestJob> CreateJob(const std::string& description, ProgressTaskId taskId) = 0;
 
     /**
      * \brief The node that a UID of the API stands for, or null.

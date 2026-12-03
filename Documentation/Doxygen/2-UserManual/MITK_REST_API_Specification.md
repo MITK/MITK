@@ -1,7 +1,7 @@
 # MITK Workbench REST API Specification {#MITKRESTAPISpec}
 
-**Version:** 1.2.0
-**Date:** May 2, 2026
+**Version:** 1.3.0
+**Date:** October 23, 2026
 **Status:** Experimental, see [Versioning Strategy](#sec-3-base-url-and-versioning)
 
 ---
@@ -114,17 +114,81 @@ Returns API metadata including supported versions and deprecation notices.
 
 ### Plugin Endpoints
 
-Besides the endpoints of this specification, the Workbench and its plugins add endpoints below `/api/v1`, like `/api/v1/workbench/views` or `/api/v1/segmentation/session`. This specification does not describe them, and like its own endpoints they may change or go away without a new major version. The plugins offer these prefixes: Segmentation `/segmentation`, Measurement Toolbox `/statistics` and `/planar-figures`, Reports `/reports`, the REST API plugin `/workbench`, `/manual` and the window, crosshair and layout endpoints below `/rendering`. The endpoints of a prefix exist once their plugin is active, so a prefix can be missing from a Workbench that has not activated the plugin yet. An open Agent view adds `/mcp` for its own agent, which only that agent's token can use. They describe themselves:
+Besides the endpoints of this specification, the Workbench and its plugins add endpoints below `/api/v1`, like `/api/v1/workbench/views` or `/api/v1/segmentation/session`. This specification does not describe them, and like its own endpoints they may change or go away without a new major version. The plugins offer these prefixes: Segmentation `/segmentation`, Measurement Toolbox `/statistics` and `/planar-figures`, Reports `/reports`, MatchPoint Registration `/registration`, the REST API plugin `/workbench`, `/manual` and the window, crosshair and layout endpoints below `/rendering`. The endpoints of a prefix exist once their plugin is active, so a prefix can be missing from a Workbench that has not activated the plugin yet. An open Agent view adds `/mcp` for its own agent, which only that agent's token can use. They describe themselves:
 
 ```http
 GET /api/v1/endpoints
 ```
 
-lists all endpoints with method, path and summary, and marks the plugin endpoints, those that this specification does not describe, with `"experimental": true`. The query parameter `path` limits the list to paths that start with it; `details=true` adds what each endpoint takes and returns.
+lists all endpoints with method, path and summary, and marks the plugin endpoints and the jobs endpoints (see [Jobs](#sec-3-base-url-and-versioning)) with `"experimental": true`. The query parameter `path` limits the list to paths that start with it; `details=true` adds what each endpoint takes and returns.
 
 Plugin endpoints refuse requests that a web page could send (403 `ACCESS_DENIED`): requests that carry an `Origin` header, requests with a `Sec-Fetch-Site` header other than `none` and `same-origin`, and requests whose `Host` header names neither `localhost`, an IP address, the host the server is configured with, the host name of the machine nor, over HTTPS, a name that the server's certificate covers (a browser reaches an HTTPS server only under such a name). Over HTTP, address the machine by its IP address or host name, or configure the server with its domain name as host. Browsers send these headers, other clients do not, so web pages cannot use these endpoints through the user's browser. A request without a `Host` header is not refused.
 
-Long-running work of these endpoints, like running a model, is a job below `/api/v1/jobs`. Jobs are shared by all clients of the server: every client can list and cancel them. A canceled job ends at once, while its work may still finish the step it is in, a download for example; it starts no further step. Until then the tool answers 409 `BUSY`, and `/api/v1/workbench/tasks` shows the work.
+Long-running work of these endpoints, like running a model, is a job below `/api/v1/jobs`. Jobs are shared by all clients of the server: every client can list and cancel them. A canceled job ends at once, while its work may still finish the step it is in, a download for example; it starts no further step. Until then the endpoint answers 409 `BUSY`, and `/api/v1/workbench/tasks` shows the work.
+
+#### Jobs
+
+Plugin endpoints run work that takes longer than a request should, like computing a registration or running a segmentation model, as a job. The endpoints below `/api/v1/jobs` follow such jobs for all of them. `GET /api/v1/endpoints` marks them as experimental like the plugin endpoints, but they are described here because every endpoint that starts a job relies on them.
+
+An endpoint that starts a job answers with the job. It takes the query parameter `wait`, the seconds to wait for the job to end (a number, at most 120, default 0):
+
+| Status | Meaning |
+|--------|---------|
+| 200 | The job ended within `wait`; the body holds its outcome |
+| 202 | The job still runs; the `Location` header gives `/api/v1/jobs/{id}` |
+
+Every answer that is a job, from the endpoint that started it, `GET /api/v1/jobs/{id}` or `DELETE /api/v1/jobs/{id}`, names the job's resource in the `Content-Location` header, `/api/v1/jobs/{id}`. Clients can tell a job from other answers by it without knowing the form of job ids.
+
+At most half as many requests as the server has threads wait for jobs at the same time, rounded down (4 with the default 8 threads; the REST API preference Thread Pool Size sets them, at least 2), as each one occupies a thread of the server. A further request does not wait and answers as if its wait had run out.
+
+**Job:**
+
+```json
+{
+  "data": {
+    "id": "17",
+    "description": "Register 'MR' onto 'CT' as 'Reg #1'",
+    "state": "running",
+    "seconds": 4.2,
+    "progress": 0.35,
+    "message": "Level 2 of 3, iteration 10 of 200",
+    "cancelable": true
+  }
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `id` | The job's id. Endpoints that say so in their description give their job the id of its progress task, written as decimal digits (`"17"`); `/api/v1/workbench/tasks` lists the task under the same number while its work runs, and the user sees it as a progress notification; the job can read `running` a moment longer, while the Workbench stores the result, so only the job tells the outcome. Other jobs have ids of the form `job_N`; take a job's id from the answer that started it. Ids are not reused while the Workbench runs |
+| `description` | What the job does, as the endpoint that started it names it |
+| `state` | `running`, `succeeded`, `failed` or `canceled`. A job canceled through `DELETE /api/v1/jobs/{id}` ends `canceled`; work the user stops in the Workbench ends `failed`, with an error saying so |
+| `seconds` | Time since the job started, until it ended; tenths of a second |
+| `progress` | Only while running: the part of the work that is done, from 0 to 1, or `null` if unknown |
+| `message` | Only while running, optional: what the job is doing |
+| `cancelable` | Only while running: whether `DELETE /api/v1/jobs/{id}` can cancel it |
+| `cancel_also_discards` | Only while running, optional: what a cancel discards beyond the job's own work, like `"the session"`. A client that only stops waiting for the job, rather than wanting its work undone, leaves such a job running |
+| `result` | Only once succeeded: what the endpoint that started the job describes |
+| `error` | Only once failed: the error message |
+
+**Endpoints:**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v1/jobs` | The running jobs and the ended ones still kept, most recently started first: `{data: [job]}` |
+| `GET` | `/api/v1/jobs/{id}` | One job, `{data: job}`, always with status 200. `wait` waits for it to end as above |
+| `DELETE` | `/api/v1/jobs/{id}` | Cancel a job; answers 200 with `{data: job}` |
+
+Canceling ends the job as `canceled` at once, while the work behind it may take a moment to stop; endpoints that run one piece of work at a time say how they treat work that is still stopping. If the work delivered its result while the cancel was on its way, the job stays `succeeded` and the answer holds the result: the `state` in the answer of the `DELETE` counts.
+
+Running jobs are always kept. Whenever a job is started and more than 100 jobs have ended, the server forgets the ended jobs that were started earliest, until 100 are left.
+
+**Error responses:**
+
+| Status | Code | Description |
+|--------|------|-------------|
+| 400 | `INVALID_REQUEST` | `wait` is not a number |
+| 404 | `JOB_NOT_FOUND` | No job has the id, or it ended long ago and was forgotten |
+| 409 | `JOB_NOT_CANCELABLE` | `DELETE` of a job that cannot be canceled or has ended |
 
 ---
 
@@ -269,6 +333,8 @@ The API follows standard REST conventions with the following deliberate deviatio
 **404 for "operation not applicable" on a valid resource.** When a sub-resource path is well-formed and the addressed resource exists, but the requested operation does not apply to that particular resource variant, the API returns **404 `UNSUPPORTED_OPERATION`** rather than 405 / 409 / 422. Example: a screenshot of an editor that shows no render window canvas returns 404 `UNSUPPORTED_OPERATION`. Rationale: the conceptual sub-resource does not exist for that variant, so 404 communicates absence consistently with `RENDER_WINDOW_NOT_FOUND`. Clients should treat any 404 from a per-window sub-resource as "this variant does not expose this operation" and inspect `error.code` to disambiguate from genuine "window not found". A request that needs a 2D window but names the 3D window, such as `GET /rendering/editors/stdmulti/windows/3d/selected-slice`, is a mistake of the request and returns 400 `INVALID_REQUEST`.
 
 **DELETE returns 200 with body, not 204 No Content.** `DELETE /datastorage/nodes/{uid}` and `DELETE /datastorage/nodes/{uid}/properties/{name}` return **200** with a JSON body rather than the conventional 204. Rationale: the response body carries client-useful information (node deletes return `deleted_uid` and `deleted_children`; property deletes echo the resolved `meta.property_scope`) that lets the client confirm what was actually removed without an extra round-trip. Clients should not assume any DELETE in this API returns 204.
+
+**NaN and infinity in pixel values are strings, not null.** JSON has no numbers for NaN and infinity, so endpoints answer `null` for them, like the mean of an image that contains NaN. The pixel values of the plugin endpoint `POST /rendering/windows/{id}/pick` deviate: they are the strings `"NaN"`, `"Infinity"` and `"-Infinity"`. Rationale: a pick reads exactly what a voxel holds, and `null` would not tell NaN from positive or negative infinity. Python's `float()`, JavaScript's `Number()` and `mitk::LexicalCast` read every pixel value, number or string; nlohmann's `get<double>()` throws for the strings as it does for `null`, so check `is_number()` first.
 
 ---
 
@@ -471,7 +537,9 @@ X-MITK-Transfer-Mode: file-reference
     "dimensions": [512, 512, 256],
     "spacing": [0.5, 0.5, 1.0],
     "origin": [0.0, 0.0, 0.0],
-    "pixel_type": "int16"
+    "pixel_type": "scalar",
+    "component_type": "short",
+    "number_of_components": 1
   }
 }
 ```
@@ -501,7 +569,7 @@ All JSON data transfer responses follow the same structure with two clearly sepa
 
 The `transfer` section varies by mode. The `data_metadata` section is consistent across all modes but its contents depend on the data type:
 
-- **Images**: `dimensions`, `spacing`, `origin`, `pixel_type`
+- **Images**: `dimensions`, `spacing`, `origin`, `pixel_type` (the kind of the pixels, like `scalar`, `rgb` or `vector`), `component_type` (the type of each component, like `short` or `float`), `number_of_components`
 - **Surfaces**: `points_count`, `cells_count`, `bounds`
 - **Point Sets**: `points_count`, `bounds`
 
@@ -956,6 +1024,8 @@ DELETE /api/v1/datastorage/nodes/node-001?recursive=true
 ##### GET /api/v1/datastorage/nodes/{uid}/data
 
 Retrieve the actual data (image, mesh, etc.) of a node.
+
+Data that this route cannot write answers `415 UNSUPPORTED_FORMAT` with the data type in the message: data types without a serializer, and data types that cannot be copied, since the route writes a copy of the data. Registrations are such data; save them in the Workbench (Data Manager, *Save...*).
 
 **Headers:**
 
@@ -2329,19 +2399,27 @@ Returns the current MxN layout as a version 3.0 document, of the same shape as a
 
 #### PUT /api/v1/rendering/editors/mxn/layout
 
-Applies a layout document of version 3.0 or 2.0. **All existing cells are torn down and rebuilt from the document** (no positional reuse): any cell `id` a client cached prior to the PUT is invalid afterwards. The 200 response body is the freshly serialized layout, so callers can refresh their cell list from the response without an extra GET.
+Applies a layout document of version 3.0 or 2.0. **All existing cells are torn down and rebuilt from the document** (no positional reuse): any cell `id` a client cached prior to the PUT is invalid afterwards. The 200 response body is the freshly serialized layout, so callers can refresh their cell list from the response without an extra GET. To change the current hanging, GET the layout, change the document and PUT it back whole. `size` weighs a child against its siblings (an omitted one weighs 1), and GET answers it in pixels: in a split you change, give every child a `size` or none.
 
-**Request body (required, `application/json`):** layout document of version 3.0 (`mxn-layout-v3.schema.json`) or 2.0 (`mxn-layout-v2.schema.json`). The example is a 2.0 document.
+**Request body (required, `application/json`):** layout document of version 3.0 (`mxn-layout-v3.schema.json`) or 2.0 (`mxn-layout-v2.schema.json`); their descriptions hold the details.
+
+**Rules of a 3.0 document:** each window links, per dimension, to a group; windows with the same group on a dimension are synchronized on it. The dimensions are `selection` (the window's data, which a document cannot name), `orientation` (its view direction; the windows of one group show the same), `pan`, `zoom`, `slice` (the point its slice goes through), `crosshair` (the cursor), `windowing` (the contrast), `lut` (the color map) and `time`. Every window links `selection` and `time`, and `time` always targets `global`. The reserved group `global` follows the application: its time, and on `slice` and `crosshair` its position, which the StdMultiWidget shares; only these three dimensions take it, and it is never a key of `groups`. When `groups` is present, as in every document GET returns, every other group a link names is a key of it: `{"select_all": true}` for a selection group, `{}` for a group only other dimensions use. After a PUT every window of a `select_all` group shows all data, and a window of any other selection group none; a PUT keeps no choice of data per window, made by the user or a data-based layout. A window shows the nodes whose `visible` property is true in its context, the window id: list them with `GET /datastorage/nodes?filter.visible=true&context=<id>` before the PUT, and PATCH `visible` (`/datastorage/nodes/{uid}/properties`) with that `context` after it. A link is a group name or an object `{"target": group, "offset": value}`; only `slice` (integer, in whole slices, also on `global`), `zoom` (a factor above 0; 2.0 is zoomed in twice as far as 1.0) and `pan` (`[x, y]` in mm, in the window's plane) take an offset. 2D windows share a `pan` group, or show one view direction at different offsets of one `slice` group (`global` included), only within one `orientation` group: pans and slice offsets apply in each window's own plane, so turning one of them alone would send a shared pan another way or break the stack. A 2D window that links `crosshair` links `slice` to the same group, or a click in it moves its partners' cursors without showing the point in their slices. A `slice`, `zoom` or `pan` group takes its value from its first window in document order: the value that window would show without its offset; the slice group `global` keeps the application's position. `windowing` and `lut` groups take no value: every window starts at its data's own level/window and color map, and the group relays later changes.
 
 ```json
 {
-  "version": "2.0",
-  "groups": { "main": { "select_all": true } },
+  "version": "3.0",
+  "name": "Movie frame: three axial cells at slice offsets -1 / 0 / +1",
+  "groups": { "main": { "select_all": true }, "nav": {} },
   "root": {
-    "type": "split", "orientation": "horizontal",
+    "type": "split",
+    "orientation": "horizontal",
     "children": [
-      { "type": "window", "id": "mxn__widget0", "view_direction": "axial",    "links": { "selection": "main" }, "size": 1 },
-      { "type": "window", "id": "mxn__widget1", "view_direction": "sagittal", "links": { "selection": "main" }, "size": 1 }
+      { "type": "window", "id": "mxn__widget0", "view_direction": "axial",
+        "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": -1 }, "orientation": "nav" } },
+      { "type": "window", "id": "mxn__widget1", "view_direction": "axial",
+        "links": { "selection": "main", "time": "global", "slice": "nav", "orientation": "nav" } },
+      { "type": "window", "id": "mxn__widget2", "view_direction": "axial",
+        "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": 1 }, "orientation": "nav" } }
     ]
   }
 }
@@ -2353,7 +2431,7 @@ Applies a layout document of version 3.0 or 2.0. **All existing cells are torn d
 
 | Status | Code | Description |
 |--------|------|-------------|
-| 400 | `INVALID_REQUEST` | Empty body; invalid JSON; schema / structural failure, e.g. version other than 2.0 or 3.0, duplicate window ids, unknown view direction, missing group reference in strict mode, a 3.0 window whose `links.time` is missing or targets anything but `global`, the reserved group `global` in any spelling as a `groups` key or as the target of a link other than `time`, `slice` and `crosshair` (also in 2.0 documents, which read only `links.selection`), type errors; the full rule set is in the schema descriptions. The `detail` field carries the engine's diagnostic message. |
+| 400 | `INVALID_REQUEST` | Empty body; invalid JSON; schema / structural failure, e.g. version other than 2.0 or 3.0, duplicate window ids, unknown view direction, missing group reference, a 3.0 window whose `links.time` is missing or targets anything but `global`, the reserved group `global` in any spelling as a `groups` key or as the target of a link other than `time`, `slice` and `crosshair` (also in 2.0 documents, which read only `links.selection`), a 3.0 window with an unknown key, an unknown `links` key or an unknown link modifier, type errors. The `message` names the problem. |
 | 503 | `EDITOR_NOT_ACTIVE` | MxN editor is not currently open |
 | 503 | `EDITOR_BUSY` | The MxN editor is busy rebuilding or laying out its windows; transient, retry once it has finished |
 | 503 | `RENDER_WINDOW_NOT_AVAILABLE` | No layout setter registered |
@@ -2624,11 +2702,13 @@ Following RFC 9457 (Problem Details for HTTP APIs):
 | 404 | `NODE_NOT_FOUND` | Node with given UID does not exist |
 | 404 | `PROPERTY_NOT_FOUND` | Property does not exist on node |
 | 404 | `NO_DATA` | Node exists but has no data attached (422 in `/rendering` endpoints) |
+| 404 | `JOB_NOT_FOUND` | No job has the id, or it ended long ago and was forgotten (see [Jobs](#sec-3-base-url-and-versioning)) |
 | 404 | `RENDER_WINDOW_NOT_FOUND` | Addressed render window id is not known to the editor |
 | 404 | `UNSUPPORTED_OPERATION` | Sub-resource does not apply to the addressed editor (e.g. a screenshot of an editor without a render window canvas) |
 | 406 | `TRANSFER_MODE_NOT_AVAILABLE` | Requested transfer mode not supported |
 | 409 | `CIRCULAR_HIERARCHY_REFERENCE` | Target parent is a descendant of the node being reparented |
 | 409 | `NODE_HAS_CHILDREN` | Cannot delete node with children |
+| 409 | `JOB_NOT_CANCELABLE` | `DELETE` of a job that cannot be canceled or has ended (see [Jobs](#sec-3-base-url-and-versioning)) |
 | 415 | `UNSUPPORTED_FORMAT` | Data format not supported |
 | 422 | `FILE_NOT_FOUND` | Referenced file path does not exist; told only to clients that may use the path, others get 403 `FILE_ACCESS_DENIED` |
 | 422 | `FILE_READ_ERROR` | Cannot read referenced file |

@@ -83,3 +83,10 @@ void mitk::GenericIDRelationRule::Connect_datalayer(IPropertyOwner * /*source*/,
 void mitk::GenericIDRelationRule::Disconnect_datalayer(IPropertyOwner * /*source*/, const RelationUIDType & /*relationUID*/) const {
   // Data layer is not supported by the class. => Do nothing
 };
+
+std::vector<mitk::PropertyKeyPath> mitk::GenericIDRelationRule::GetRelationPropertyPaths_DataLayer(
+  const IPropertyProvider * /*source*/, const RelationUIDType & /*relationUID*/) const
+{
+  // Data layer is not supported by the class.
+  return {};
+};

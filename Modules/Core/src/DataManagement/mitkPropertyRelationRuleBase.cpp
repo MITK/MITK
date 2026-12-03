@@ -577,6 +577,13 @@ void mitk::PropertyRelationRuleBase::Disconnect(IPropertyOwner *source, Relation
     mitkThrow() << "Error. Source is invalid. Cannot disconnect.";
   }
 
+  // The data-layer hook and the instance lookup do not check that the UID is a relation of this rule.
+  const auto relationUIDs = this->GetExistingRelations(source);
+  if (relationUIDs.end() == std::find(relationUIDs.begin(), relationUIDs.end(), relationUID))
+  {
+    return;
+  }
+
   if (layer == RelationType::Data || layer == RelationType::Complete)
   {
     this->Disconnect_datalayer(source, relationUID);
@@ -585,7 +592,8 @@ void mitk::PropertyRelationRuleBase::Disconnect(IPropertyOwner *source, Relation
   auto instanceID = this->GetInstanceIDByRelationUID(source, relationUID);
   if ((layer == RelationType::ID || layer == RelationType::Complete) && instanceID != NULL_INSTANCE_ID())
   {
-    auto instancePrefix = PropertyKeyPathToPropertyName(GetRootKeyPath().AddElement(instanceID));
+    // With the dot, instance 1 does not match the properties of instance 10.
+    const auto instancePrefix = PropertyKeyPathToPropertyName(GetRootKeyPath().AddElement(instanceID)) + ".";
 
     //workaround until T24729 is done. You can use directly source->GetPropertyKeys again, when fixed.
     const auto keys = GetPropertyKeys(source);
@@ -594,12 +602,59 @@ void mitk::PropertyRelationRuleBase::Disconnect(IPropertyOwner *source, Relation
 
     for (const auto &key : keys)
     {
-      if (key.find(instancePrefix) == 0)
+      if (key.starts_with(instancePrefix))
       {
         source->RemoveProperty(key);
       }
     }
   }
+}
+
+std::vector<mitk::PropertyKeyPath> mitk::PropertyRelationRuleBase::GetRelationPropertyPaths(const IPropertyProvider* source,
+  RelationUIDType relationUID, RelationType layer) const
+{
+  if (source == nullptr)
+  {
+    mitkThrow() << "Error. Source is invalid. Cannot get relation property paths.";
+  }
+
+  const auto relationUIDs = this->GetExistingRelations(source);
+  if (relationUIDs.end() == std::find(relationUIDs.begin(), relationUIDs.end(), relationUID))
+  {
+    mitkThrowException(NoPropertyRelationException) << "Error. Source has no relation " << relationUID
+      << " of rule " << this->GetRuleID() << ".";
+  }
+
+  std::vector<PropertyKeyPath> result;
+
+  if (layer != RelationType::Data)
+  {
+    const auto instanceID = this->GetInstanceIDByRelationUID(source, relationUID);
+    if (instanceID != NULL_INSTANCE_ID())
+    {
+      const auto instancePrefix = PropertyKeyPathToPropertyName(GetRootKeyPath().AddElement(instanceID)) + ".";
+
+      //workaround until T24729 is done. You can use directly source->GetPropertyKeys again, when fixed.
+      const auto keys = GetPropertyKeys(source);
+      //end workaround for T24729
+
+      for (const auto& key : keys)
+      {
+        if (key.starts_with(instancePrefix))
+        {
+          result.push_back(PropertyNameToPropertyKeyPath(key));
+        }
+      }
+    }
+  }
+
+  if (layer != RelationType::ID)
+  {
+    const auto dataPaths = this->GetRelationPropertyPaths_DataLayer(source, relationUID);
+    result.insert(result.end(), dataPaths.begin(), dataPaths.end());
+  }
+
+  return result;
 }
 
 mitk::PropertyRelationRuleBase::RelationUIDType mitk::PropertyRelationRuleBase::CreateRelationUID()

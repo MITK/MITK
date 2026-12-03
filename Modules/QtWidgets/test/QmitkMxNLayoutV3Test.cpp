@@ -1217,7 +1217,7 @@ public:
   }
 
   /** Every 3.0 document in the tree that is applied as it is: the presets, the schema's
-   *  examples and the REST example, each with what it is. */
+   *  examples and the REST examples, each with what it is. */
   static std::vector<std::pair<std::string, nlohmann::json>> InTreeV3Documents()
   {
     std::vector<std::pair<std::string, nlohmann::json>> documents;
@@ -1239,9 +1239,11 @@ public:
     }
 
     const auto openApi = ReadJson(MITK_REST_API_OPENAPI_PATH);
-    documents.emplace_back("openapi.json layout example",
-      openApi.at("paths").at("/rendering/editors/mxn/layout").at("get").at("responses").at("200")
-        .at("content").at("application/json").at("example"));
+    const auto& layoutPath = openApi.at("paths").at("/rendering/editors/mxn/layout");
+    documents.emplace_back("openapi.json GET layout example",
+      layoutPath.at("get").at("responses").at("200").at("content").at("application/json").at("example"));
+    documents.emplace_back("openapi.json PUT layout example",
+      layoutPath.at("put").at("requestBody").at("content").at("application/json").at("example"));
     return documents;
   }
 

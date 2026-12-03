@@ -29,23 +29,22 @@ QtGlobalEventFilter::QtGlobalEventFilter(QObject* parent)
 
 }
 
-bool QtGlobalEventFilter::eventFilter(QObject*  /*obj*/, QEvent* event)
+bool QtGlobalEventFilter::eventFilter(QObject* obj, QEvent* event)
 {
   if (event->type() == QEvent::MouseButtonPress)
   {
-    QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(event);
-    QWidget* widget = QApplication::widgetAt(mouseEvent->globalPosition().toPoint());
-    if (widget)
+    // Starting from the widget that gets the press, not from the widget at
+    // the position of the mouse: the window system answers that question
+    // with whatever window lies on top there, which is another one if the
+    // press was sent to a window that is covered, as tests do.
+    for (QObject* parent = qobject_cast<QWidget*>(obj); parent != nullptr; parent = parent->parent())
     {
-      QObject* parent = widget;
-      while (parent)
+      if (parent->objectName() == "PartPaneControl")
       {
-        if (parent->objectName() == "PartPaneControl")
-        {
-          (dynamic_cast<QtControlWidget*>(parent))->FireActivateEvent();
-          break;
-        }
-        parent = parent->parent();
+        if (auto* control = dynamic_cast<QtControlWidget*>(parent); control != nullptr)
+          control->FireActivateEvent();
+
+        break;
       }
     }
   }

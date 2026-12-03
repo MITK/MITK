@@ -1,4 +1,5 @@
 set(SRC_CPP_FILES
+  mitkMAPAlgorithmCatalog.cpp
   mitkMAPAlgorithmInfoSelection.cpp
   mitkMAPAlgorithmInfoObject.cpp
 )
@@ -11,12 +12,17 @@ set(INTERNAL_CPP_FILES
   QmitkFileListWidget.cpp
 )
 
+if(MITK_HAS_RESTAPI)
+  list(APPEND INTERNAL_CPP_FILES QmitkRegistrationRestRoutes.cpp)
+endif()
+
 set(UI_FILES
   src/internal/QmitkPathListWidget.ui
 )
 
 set(H_FILES
   src/MatchPointBrowserConstants.h
+  src/mitkMAPAlgorithmCatalog.h
   src/mitkMAPAlgorithmInfoSelection.h
   src/mitkMAPAlgorithmInfoObject.h
 )

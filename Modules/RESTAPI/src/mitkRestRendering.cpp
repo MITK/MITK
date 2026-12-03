@@ -16,9 +16,10 @@ found in the LICENSE file.
 #include <mitkCameraController.h>
 #include <mitkDataNode.h>
 #include <mitkErrorResponse.h>
+#include <mitkExceptionMacro.h>
 #include <mitkImage.h>
-#include <mitkImagePixelReadAccessor.h>
-#include <mitkPixelTypeMultiplex.h>
+#include <mitkImagePixelComponents.h>
+#include <mitkLexicalCast.h>
 #include <mitkRestHelpers.h>
 #include <mitkRestTime.h>
 #include <mitkSliceNavigationHelper.h>
@@ -30,6 +31,11 @@ found in the LICENSE file.
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <sstream>
 
 int mitk::ConvertRestSliceNumber(BaseRenderer* renderer, int count, int number)
 {
@@ -324,11 +330,11 @@ void mitk::FocusRestRenderer3D(BaseRenderer* baseRenderer, const std::vector<Poi
   renderer->ResetCameraClippingRange();
 }
 
-std::optional<double> mitk::GetRestImageValue(const Image* image, const Point3D& point, TimePointType timePoint)
+std::optional<std::vector<double>> mitk::GetRestImageValues(const Image* image, const Point3D& point, TimePointType timePoint)
 {
   const auto* timeGeometry = image->GetTimeGeometry();
 
-  if (!timeGeometry->IsValidTimePoint(timePoint) || image->GetDimension() < 3)
+  if (!timeGeometry->IsValidTimePoint(timePoint))
     return std::nullopt;
 
   const auto timeStep = timeGeometry->TimePointToTimeStep(timePoint);
@@ -340,9 +346,79 @@ std::optional<double> mitk::GetRestImageValue(const Image* image, const Point3D&
   itk::Index<3> index;
   geometry->WorldToIndex(point, index);
 
-  ScalarType value = 0;
-  mitkPixelTypeMultiplex5(mitk::FastSinglePixelAccess, image->GetChannelDescriptor().GetPixelType(),
-    mitk::Image::ConstPointer(image), image->GetVolumeData(timeStep), index, value, 0);
+  return ReadPixelComponents(image, index, timeStep);
+}
 
-  return value;
+namespace
+{
+  /** The float as the double that is written with the digits of the float. */
+  double RoundToFloatDigits(float value)
+  {
+    // Six digits always survive the way through a float, nine always tell it from its neighbors.
+    for (auto digits = std::numeric_limits<float>::digits10; digits < std::numeric_limits<float>::max_digits10; ++digits)
+    {
+      std::ostringstream stream;
+      stream.imbue(std::locale::classic());
+      stream << std::setprecision(digits) << value;
+
+      if (const auto text = stream.str(); mitk::LexicalCast<float>(text) == value)
+        return mitk::LexicalCast<double>(text);
+    }
+
+    return mitk::LexicalCast<double>(mitk::ToString(value));
+  }
+}
+
+nlohmann::json mitk::ToRestJson(const std::vector<double>& components, itk::IOComponentEnum componentType)
+{
+  // Below 2^53, a double holds a single integer. 2^53 may have been 2^53 + 1, which is no double.
+  constexpr double exactIntegerLimit = 9007199254740992.0;
+
+  if (itk::IOComponentEnum::UNKNOWNCOMPONENTTYPE == componentType)
+    mitkThrow() << "Components of an unknown type cannot be written.";
+
+  const bool isFloat = componentType == itk::IOComponentEnum::FLOAT;
+  const bool isInteger = !isFloat && componentType != itk::IOComponentEnum::DOUBLE && componentType != itk::IOComponentEnum::LDOUBLE;
+
+  auto json = nlohmann::json::array();
+
+  for (const auto component : components)
+  {
+    // JavaScript's spelling: its Number() reads no other, while Python's float() reads any case.
+    if (std::isnan(component))
+    {
+      json.push_back("NaN");
+    }
+    else if (std::isinf(component))
+    {
+      json.push_back(component > 0 ? "Infinity" : "-Infinity");
+    }
+    else if (isInteger && std::abs(component) < exactIntegerLimit)
+    {
+      json.push_back(static_cast<std::int64_t>(component));
+    }
+    else if (isFloat)
+    {
+      json.push_back(RoundToFloatDigits(static_cast<float>(component)));
+    }
+    else
+    {
+      json.push_back(component);
+    }
+  }
+
+  return json;
+}
+
+std::optional<int> mitk::GetRestDisplayedComponent(const DataNode* node, const BaseRenderer* renderer, std::size_t numberOfComponents)
+{
+  int component = 0;
+
+  if (numberOfComponents < 2 || !node->GetIntProperty("Image.Displayed Component", component, renderer))
+    return std::nullopt;
+
+  if (component < 0 || static_cast<std::size_t>(component) >= numberOfComponents)
+    return std::nullopt;
+
+  return component;
 }

@@ -140,11 +140,11 @@ namespace mitk
     * Code that relates slice positions across renderers (slice offsets, relayed slice steps)
     * must use this one definition so that every renderer agrees on which way is "next".
     *
-    * The reference geometry is the renderer's slice navigation input geometry at its time step
-    * for the selected time point, clamped to its valid time steps, as the renderer planes use it.
-    * A renderer that is not set up yet (no input geometry with time steps or no world geometry)
-    * or shows an 'Original' view has no slice axis to follow; its displayed index is the stepper
-    * position, and the function returns false.
+    * The reference geometry is the input geometry the renderer's slice navigation controller
+    * built the displayed slices from (see SliceNavigationController::GetSlicedInputWorldGeometry).
+    * A renderer that is not set up yet (no world geometry) or shows an 'Original' view has no
+    * slice axis to follow; its displayed index is the stepper position, and the function
+    * returns false.
     *
     * \param renderer The renderer to query.
     *

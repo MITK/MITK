@@ -17,8 +17,10 @@ found in the LICENSE file.
 #include <mitkLabelSetImage.h>
 
 #include <vtkSmartPointer.h>
+#include <vtkType.h>
 
 #include <map>
+#include <optional>
 #include <vector>
 
 class vtkImageData;
@@ -52,6 +54,16 @@ namespace mitk
   public:
     using LabelValueType = MultiLabelSegmentation::LabelValueType;
 
+    /** \brief What Extract() produced. */
+    struct Extraction
+    {
+      /** \brief The surface, or nullptr if it has more triangles than allowed. */
+      vtkSmartPointer<vtkPolyData> m_Surface;
+
+      /** \brief The number of triangles of the surface, also of one that was not finished. */
+      vtkIdType m_NumberOfTriangles = 0;
+    };
+
     MultiLabelSurfaceNetsExtractor();
     ~MultiLabelSurfaceNetsExtractor();
 
@@ -70,14 +82,22 @@ namespace mitk
     /**
      * \brief Extract the boundary surface for the given labels of a single group image.
      *
+     * The point normals are meant for rendering with two-sided lighting: they follow the
+     * winding of each triangle, which depends on the labels on its sides, so they do not
+     * consistently point out of a label.
+     *
      * \param groupImage  vtkImageData of one group of a MultiLabelSegmentation
      *                    (typically obtained via Image::GetVtkImageData(timeStep)).
      * \param labelValues The labels to include. An empty list returns an empty mesh.
-     * \return            A fresh polydata; safe to retain.
+     * \param maxNumberOfTriangles The most triangles the surface may have, or std::nullopt
+     *                    for no limit. Checking it costs only the surface net itself, a
+     *                    small part of the extraction.
+     * \return            The surface, a fresh polydata that is safe to retain, and its size.
      */
-    vtkSmartPointer<vtkPolyData> Extract(
+    Extraction Extract(
       vtkImageData* groupImage,
-      const std::vector<LabelValueType>& labelValues);
+      const std::vector<LabelValueType>& labelValues,
+      std::optional<vtkIdType> maxNumberOfTriangles);
 
     /**
      * \brief Per-label variant. Returns one polydata per label, restricted to the

@@ -737,8 +737,11 @@ void QmitkMeasurementView::OnCurrentSelectionChanged(QList<mitk::DataNode::Point
   {
     const auto* referenceData = d->m_SelectedImageNode->GetData();
 
+    // Aligned views may still not reach the new reference image, e.g. another crop
+    // of the same image, so it must also lie inside them.
     if (nullptr != referenceData
-      && !mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(d->m_RenderWindowPart, referenceData->GetGeometry()))
+      && (!mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(d->m_RenderWindowPart, referenceData->GetTimeGeometry())
+        || !mitk::RenderWindowPartHelper::IsGeometryInsideRenderWindowPart(d->m_RenderWindowPart, referenceData->GetTimeGeometry())))
     {
       d->m_RenderWindowPart->InitializeViews(referenceData->GetTimeGeometry(), false);
     }
@@ -770,7 +773,7 @@ void QmitkMeasurementView::UpdateDrawingControls()
   const auto* referenceData = d->m_SelectedImageNode.IsNotNull() ? d->m_SelectedImageNode->GetData() : nullptr;
   const bool hasReference = nullptr != referenceData;
   const bool isAligned = !hasReference
-    || mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(d->m_RenderWindowPart, referenceData->GetGeometry());
+    || mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(d->m_RenderWindowPart, referenceData->GetTimeGeometry());
 
   // The overlay only covers this view. A pending figure would still accept clicks
   // in the render windows and end up on the wrong plane.

@@ -21,6 +21,7 @@ found in the LICENSE file.
 
 #include <nlohmann/json.hpp>
 
+#include <exception>
 #include <optional>
 #include <string>
 #include <vector>
@@ -61,6 +62,13 @@ namespace mitk
 
   /** \brief A color as clients read it: "#rrggbb" in lower case. */
   MITKRESTAPI_EXPORT std::string ToRestColor(const Color& color);
+
+  /**
+   * \brief What an exception reports, as clients read it: the description of
+   *        an ITK or MITK exception, without the source location that its
+   *        what() begins with, and what() of any other exception.
+   */
+  MITKRESTAPI_EXPORT std::string GetRestErrorReason(const std::exception& e);
 
   /**
    * \brief Offers routes through the IRestServerService of the application,

@@ -711,18 +711,8 @@ void QmitknnInteractiveToolGUI::OnSessionStarted()
       this->OnActiveLabelChanged({ activeLabel->GetValue() });
   }
 
-  const auto backend = this->GetTool()->GetBackend();
-  const bool isAutoZoomAvailable = !backend.has_value() || backend == mitk::nnInteractive::Backend::CUDA;
-
-  // In both directions: an earlier session on the CPU has disabled it, and
-  // only a start by the Initialize button enables it on its own.
-  m_Ui->autoZoomCheckBox->setEnabled(isAutoZoomAvailable);
-
-  if (isAutoZoomAvailable)
-    return;
-
-  m_Ui->autoZoomCheckBox->setChecked(false);
-  m_Ui->autoZoomCheckBox->setToolTip("Auto-zoom is not available with CPU backend.");
+  m_Ui->autoZoomCheckBox->setEnabled(this->GetTool()->IsAutoZoomAvailable());
+  this->OnToolOptionsChanged();
 }
 
 void QmitknnInteractiveToolGUI::WarnAboutCpuBackend()
@@ -735,6 +725,10 @@ void QmitknnInteractiveToolGUI::WarnAboutCpuBackend()
   const auto backend = tool->GetBackend();
 
   if (!backend.has_value() || backend == mitk::nnInteractive::Backend::CUDA)
+    return;
+
+  // Somebody who chose the CPU knows what to expect.
+  if (m_Preferences->Get("nnInteractive/backend", "auto") == "cpu")
     return;
 
 #if defined(__APPLE__)
@@ -1214,6 +1208,10 @@ void QmitknnInteractiveToolGUI::OnSessionEnded()
   m_Ui->promptTypeGroupBox->setEnabled(false);
   m_Ui->interactionToolsGroupBox->setEnabled(false);
 
+  // A session on the CPU has disabled and unchecked it.
+  m_Ui->autoZoomCheckBox->setEnabled(true);
+  this->OnToolOptionsChanged();
+
   // Re-enable Initialize and uncheck it without re-triggering
   // OnInitializeButtonToggled; unchecking also restores the idle label now
   // that no session is running (the session has already been torn down when
@@ -1475,8 +1473,9 @@ void QmitknnInteractiveToolGUI::OnToolOptionsChanged()
   const QSignalBlocker autoRefineBlocker(m_Ui->autoRefineCheckBox);
   m_Ui->autoRefineCheckBox->setChecked(tool->GetAutoRefine());
 
+  // A session on the CPU runs without auto-zoom but keeps the option.
   const QSignalBlocker autoZoomBlocker(m_Ui->autoZoomCheckBox);
-  m_Ui->autoZoomCheckBox->setChecked(tool->GetAutoZoom());
+  m_Ui->autoZoomCheckBox->setChecked(tool->GetAutoZoom() && tool->IsAutoZoomAvailable());
 }
 
 bool QmitknnInteractiveToolGUI::IsAutoCreateNextLabelEnabled() const

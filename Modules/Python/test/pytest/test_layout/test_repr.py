@@ -22,9 +22,12 @@ from __future__ import annotations
 import pytest
 
 from mitk.mxn.layout import (
+    GLOBAL_GROUP_NAME,
     Group,
     LayoutWindow,
+    Link,
     MxNLayoutDocument,
+    RenderMode,
     Split,
     ViewDirection,
 )
@@ -63,6 +66,18 @@ class TestPlainTextRepr:
     def test_window_repr_includes_name_when_set(self):
         w = LayoutWindow.create("mxn__alpha", "axial", name="Hello")
         assert "Hello" in repr(w)
+
+    def test_window_repr_shows_navigation_links_but_not_time(self):
+        w = LayoutWindow.create("mxn__a", "axial", slice=Link("nav", offset=-1), orientation="nav")
+        text = repr(w)
+        assert "slice=Link(group='nav', offset=-1)" in text
+        assert "orientation='nav'" in text
+        assert "time" not in text
+
+    def test_window_repr_shows_3d(self):
+        w = LayoutWindow.create("mxn__a", "free", render_mode=RenderMode.THREE_D)
+        assert "render_mode=THREE_D" in repr(w)
+        assert "render_mode" not in repr(LayoutWindow.create("mxn__b", "axial"))
 
     def test_document_repr(self, fresh_doc):
         text = repr(fresh_doc)
@@ -162,3 +177,35 @@ class TestHtmlStructure:
         assert "<table" in html
         # Three rows, one cell each.
         assert html.count("<tr>") == 3
+
+
+class TestHtmlContent:
+    def test_window_html_shows_offsets_and_not_time(self):
+        w = LayoutWindow.create(
+            "mxn__a", "axial", slice=Link("nav", offset=-1), pan=Link("nav", offset=(1.5, -2)),
+            crosshair=GLOBAL_GROUP_NAME,
+        )
+        html = w._repr_html_()
+        assert "slice: nav (-1)" in html
+        assert "pan: nav (1.5, -2.0)" in html
+        assert f"crosshair: {GLOBAL_GROUP_NAME}" in html
+        assert "time:" not in html
+
+    def test_window_html_shows_3d(self):
+        w = LayoutWindow.create("mxn__a", "coronal", render_mode=RenderMode.THREE_D)
+        assert "view: coronal, 3d" in w._repr_html_()
+
+    def test_document_html_labels_groups_by_role(self):
+        windows = Split.horizontal(
+            LayoutWindow.create("mxn__a", "axial", selection="main", slice="nav"),
+            LayoutWindow.create("mxn__b", "axial", selection="row2", slice="nav"),
+        )
+        doc = MxNLayoutDocument.create(
+            root=windows,
+            groups=[Group("main"), Group("row2", select_all=False), Group("nav"), Group("spare")],
+        )
+        html = doc._repr_html_()
+        assert "main (select-all)" in html
+        assert "row2 (curated)" in html
+        assert "nav (link-only)" in html
+        assert "spare (select-all)" in html

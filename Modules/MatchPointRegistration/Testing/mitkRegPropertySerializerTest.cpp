@@ -31,7 +31,22 @@ class mitkRegPropertySerializerTestSuite : public mitk::TestFixture
   MITK_TEST(RoundTripRegVisColorStyle);
   MITK_TEST(RoundTripRegVisDirection);
   MITK_TEST(RoundTripRegVisStyle);
+  MITK_TEST(Clone_KeepsTypeAndValue);
   CPPUNIT_TEST_SUITE_END();
+
+  /** The class name of the property if its clone has another type or value, else empty. */
+  template <typename TProperty>
+  static std::string GetCloneMismatch(mitk::EnumerationProperty::IdType id)
+  {
+    auto property = TProperty::New(id);
+    const auto clone = property->Clone();
+    const auto* typedClone = dynamic_cast<const TProperty*>(clone.GetPointer());
+
+    if (nullptr == typedClone || id != typedClone->GetValueAsId())
+      return std::string(" ") + property->GetNameOfClass();
+
+    return {};
+  }
 
   template <typename TProperty>
   static void RoundTrip(mitk::EnumerationProperty::IdType id)
@@ -82,6 +97,15 @@ public:
   void RoundTripRegVisStyle()
   {
     RoundTrip<mitk::RegVisStyleProperty>(2);
+  }
+
+  void Clone_KeepsTypeAndValue()
+  {
+    const auto mismatches = GetCloneMismatch<mitk::RegEvalStyleProperty>(2)
+      + GetCloneMismatch<mitk::RegEvalWipeStyleProperty>(1) + GetCloneMismatch<mitk::RegVisColorStyleProperty>(1)
+      + GetCloneMismatch<mitk::RegVisDirectionProperty>(0) + GetCloneMismatch<mitk::RegVisStyleProperty>(2);
+
+    CPPUNIT_ASSERT_MESSAGE("Clones of another type or value:" + mismatches, mismatches.empty());
   }
 };
 

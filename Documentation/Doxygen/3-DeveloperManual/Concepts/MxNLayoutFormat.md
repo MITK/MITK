@@ -294,9 +294,9 @@ group's value, so only the differences between the offsets carry
 meaning: offsets of `-1`, `0` and `+1` and offsets of `0`, `+1` and `+2`
 describe the same layout. The group's *seed* is its first member in document
 order. When the layout is applied, a named group's seed stays where it is
-and gives the group its value (its live state minus its own offset), while
-the slice group `global` keeps the application's position; every member
-shows the value combined with its own offset. From then on a gesture in any
+and gives the group its value (the value it would show without its own
+offset), while the slice group `global` keeps the application's position;
+every member shows the value combined with its own offset. From then on a gesture in any
 member changes the group's value, which every member shows. A member that
 cannot show the value at the end of its slice range or camera bounds shows
 the nearest it can; the group's value stays, and the member returns to its
@@ -649,8 +649,27 @@ because ignoring it would load a 3D window as 2D. And a `"2.0"` document that
 names a group `global`, as a `links.selection` target or a `groups` key, is
 rejected: `global` is meant to follow the application's value on selection
 as well, and a file that loaded it as an ordinary group would then silently
-change its meaning. Unknown keys
-inside a group entry are tolerated in both versions.
+change its meaning. Unknown keys at the top level, on a split and inside a
+group entry are tolerated in both versions.
+
+The format grows by version, for the same reason the schemas are closed:
+an editor must not load a document and silently drop a part it cannot
+honour. A new property of the document, a split, a window or a group, a
+new link modifier or a new synchronization dimension is additive for the
+documents that exist: an optional key whose absence means what a document
+without it meant before. Still, every such extension comes with a new
+version (for example "3.1"), which older editors refuse at their version
+check. The 3.0 loader refuses an unknown key in a window, in `links` or in
+a link object, but ignores one at the top level, on a split or in a group
+entry; there, only the version check keeps an older editor from loading
+the document without the new key. The new reader keeps reading the earlier
+3.x versions, as the 3.0 loader reads 2.0. Once such a version exists,
+writers are to write the lowest 3.x version that can express the document,
+so that a layout using none of the new features stays readable by older
+editors. Version 2.0 is read, and written only by the v1.x migration
+script (see "Migrating from v1.x" above): its output loads in editors from
+before 3.0 as well, and the editor saves it as "3.0". Every other writer
+writes "3.0" today.
 
 ## Where to look in the source
 

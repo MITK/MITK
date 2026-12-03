@@ -72,7 +72,7 @@ protected:
 
   /**
    * this function is overridden as protected, so that the user may not add
-   * additional invalid interpolation types.
+   * further values to the enumeration.
    */
   bool AddEnum( const std::string& name, const IdType& id ) override;
 
@@ -81,10 +81,13 @@ protected:
    */
   void AddTypes();
 
+  RegVisDirectionProperty(const RegVisDirectionProperty& other) = default;
+
+  mitkCloneMacro(Self);
+
 private:
 
   // purposely not implemented
-  RegVisDirectionProperty(const RegVisDirectionProperty&);
   RegVisDirectionProperty& operator=(const RegVisDirectionProperty&);
 };
 

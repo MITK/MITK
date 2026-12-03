@@ -55,6 +55,8 @@ namespace mitk
      *
      * The data can be either images or point sets. If images require pixel type casting
      * and casting is allowed, they will be cast to the algorithm's default internal type.
+     * Point sets are passed in world coordinates, the points of time step 0 through that step's
+     * geometry.
      *
      * \param[in] moving Pointer to the moving data (Image or PointSet).
      * \param[in] target Pointer to the target data (Image or PointSet).
@@ -113,8 +115,11 @@ namespace mitk
      *
      * \param[in] moving Pointer to the moving data.
      * \param[in] target Pointer to the target data.
-     * \param[out] error The specific error type if the data is incompatible.
+     * \param[out] error The specific error type if the data is incompatible: wrongDimension also for an
+     *            image whose dimension differs from the algorithm's, unsupportedDataType also for an image
+     *            pixel type the algorithm cannot take.
      * \return True if the data can be used with the algorithm (considering the AllowImageCasting setting).
+     *         Incompatible data is reported through \p error, never thrown.
      * \pre The algorithm, \p moving, and \p target must be valid pointers.
      */
     bool CheckData(const mitk::BaseData* moving, const mitk::BaseData* target,

@@ -71,6 +71,7 @@ set(MITK_MODULES
   RESTAPI
   SegmentationREST
   MeasurementREST
+  GuiTesting
   Reports
   Agent
   AgentUI

@@ -12,17 +12,11 @@ found in the LICENSE file.
 
 #include <mitkBaseRendererHelper.h>
 
-#include <mitkSlicedGeometry3D.h>
+#include <mitkNodePredicateGeometry.h>
 
 bool mitk::BaseRendererHelper::IsRendererGeometryAlignedWithGeometry(BaseRenderer* renderer, const TimeGeometry* timeGeometry)
 {
   if (nullptr == renderer)
-  {
-    return false;
-  }
-
-  const BaseGeometry* renderWindowGeometry = renderer->GetCurrentWorldGeometry();
-  if (nullptr == renderWindowGeometry)
   {
     return false;
   }
@@ -33,32 +27,14 @@ bool mitk::BaseRendererHelper::IsRendererGeometryAlignedWithGeometry(BaseRendere
     return true;
   }
 
-  const auto viewDirection = renderer->GetSliceNavigationController()->GetViewDirection();
-
-  bool top = false;
-  bool frontside = false;
-  bool rotated = false;
-  switch (viewDirection)
+  const auto* renderWindowGeometry = renderer->GetSliceNavigationController()->GetSlicedInputWorldGeometry();
+  if (nullptr == renderWindowGeometry)
   {
-  case mitk::AnatomicalPlane::Original:
     return false;
-  case mitk::AnatomicalPlane::Axial:
-    rotated = true;
-    break;
-  case mitk::AnatomicalPlane::Coronal:
-    frontside = true;
-    break;
-  case mitk::AnatomicalPlane::Sagittal:
-    top = true;
-    frontside = true;
-    break;
   }
 
   const auto referenceGeometry =
     timeGeometry->GetGeometryForTimeStep(timeGeometry->TimePointToClampedTimeStep(renderer->GetTime()));
 
-  auto orientedGeometry = SlicedGeometry3D::New();
-  orientedGeometry->InitializePlanes(referenceGeometry, viewDirection, top, frontside, rotated);
-
-  return Equal(*orientedGeometry->GetBoundingBox(), *renderWindowGeometry->GetBoundingBox(), eps, true);
+  return IsSameVoxelGrid(*referenceGeometry, *renderWindowGeometry, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION);
 }

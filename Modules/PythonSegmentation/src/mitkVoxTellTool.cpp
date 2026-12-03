@@ -191,7 +191,7 @@ namespace mitk
     {
       std::vector<std::string> Prompts;
       unsigned long long ImageModifiedTime = 0;
-      TimeStepType TimeStep = 0;
+      TimeStepType ReferenceTimeStep = 0;
       std::string Device;
 
       bool operator==(const Run&) const = default;
@@ -951,10 +951,14 @@ void mitk::VoxTellTool::DoUpdatePreview(const Image* /*inputAtTimeStep*/, const 
     // computes, and another segmentation selected meanwhile.
     const MultiLabelSegmentation::ConstPointer segmentation = this->GetTargetSegmentation();
 
+    // A static segmentation of a dynamic image has only time step 0, which
+    // does not tell the time step of the image.
+    const auto referenceTimeStep = referenceImage->GetTimeGeometry()->TimePointToTimeStep(this->GetTimePointOfUpdate(timeStep));
+
     const Impl::Run run{
       m_Impl->Prompts,
       static_cast<unsigned long long>(referenceImage->GetMTime()),
-      timeStep,
+      referenceTimeStep,
       m_Impl->Device
     };
 
@@ -977,9 +981,6 @@ void mitk::VoxTellTool::DoUpdatePreview(const Image* /*inputAtTimeStep*/, const 
 
     m_Impl->CachedRun.reset();
     m_Impl->CachedMasks.clear();
-
-    const auto timePoint = previewImage->GetTimeGeometry()->TimeStepToTimePoint(timeStep);
-    const auto referenceTimeStep = referenceImage->GetTimeGeometry()->TimePointToTimeStep(timePoint);
 
     // Not the input of the base class: a region of interest is not supported
     // by the transfer of the preview into the segmentation.

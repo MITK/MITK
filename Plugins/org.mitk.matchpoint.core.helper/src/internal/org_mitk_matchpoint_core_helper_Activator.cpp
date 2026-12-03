@@ -14,11 +14,22 @@ found in the LICENSE file.
 
 #include "MatchPointBrowserPreferencesPage.h"
 
+#include <mitkMAPAlgorithmCatalog.h>
+#include <mitkMatchPointCoreHelperPluginConfig.h>
+
 #include <QmitkIconTheme.h>
 #include <QmitkNodeDescriptorManager.h>
 #include <mitkNodePredicateDataType.h>
 
 #include <usModuleInitialization.h>
+
+#include <QCoreApplication>
+
+#if MITK_HAS_RESTAPI
+#include "QmitkRegistrationRestRoutes.h"
+
+#include <mitkLog.h>
+#endif
 
 US_INITIALIZE_MODULE
 
@@ -50,11 +61,55 @@ void org_mitk_matchpoint_core_helper_Activator::start(ctkPluginContext* context)
       QmitkIconTheme::GetIcon(QStringLiteral(":/QmitkMatchPointCore/MAPRegData.svg")), isMITKRegistrationWrapper, manager);
 
     manager->AddDescriptor(desc);
+
+    m_AlgorithmCatalog = std::make_shared<mitk::MAPAlgorithmCatalog>();
+
+#if MITK_HAS_RESTAPI
+    m_RestRoutes = std::make_unique<mitk::RestRouteRegistration>();
+
+    if (auto* server = m_RestRoutes->GetServer(); server != nullptr)
+    {
+      try
+      {
+        m_EvaluationCleanup = std::make_shared<QmitkRegistrationEvaluationCleanup>();
+        m_RouteState = std::make_shared<QmitkRegistrationRouteState>();
+        m_RouteState->m_Catalog = m_AlgorithmCatalog;
+
+        // After the event loop the GUI thread only waits: CTK stops the plugins on a worker thread, and stop()
+        // comes late. Work that ends in between must not hand its result to the GUI thread any more.
+        if (auto* application = QCoreApplication::instance(); nullptr != application)
+        {
+          QObject::connect(application, &QCoreApplication::aboutToQuit, this,
+            [state = m_RouteState]() { state->m_Stopped = true; }, Qt::DirectConnection);
+        }
+
+        m_RestRoutes->Add(CreateRegistrationRoutes(server, m_EvaluationCleanup, m_RouteState));
+      }
+      catch (const mitk::Exception& e)
+      {
+        MITK_ERROR << "Cannot offer the registration REST endpoints: " << e.GetDescription();
+      }
+    }
+#endif
 }
 
 void org_mitk_matchpoint_core_helper_Activator::stop(ctkPluginContext* context)
 {
     Q_UNUSED(context)
+
+#if MITK_HAS_RESTAPI
+    if (m_RouteState != nullptr)
+      m_RouteState->m_Stopped = true;
+
+    m_RestRoutes.reset();
+
+    // Detaches from the data storage here, unless a request that still runs holds the routes' share. Requests
+    // and runs still in flight keep the catalogue alive through their share of the state.
+    m_EvaluationCleanup.reset();
+    m_RouteState.reset();
+#endif
+
+    m_AlgorithmCatalog.reset();
 
         this->m_Context = nullptr;
 }
@@ -68,4 +123,9 @@ org_mitk_matchpoint_core_helper_Activator*
 org_mitk_matchpoint_core_helper_Activator::getDefault()
 {
     return m_Instance;
+}
+
+mitk::MAPAlgorithmCatalog* org_mitk_matchpoint_core_helper_Activator::GetAlgorithmCatalog()
+{
+    return nullptr != m_Instance ? m_Instance->m_AlgorithmCatalog.get() : nullptr;
 }

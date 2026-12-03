@@ -17,14 +17,12 @@ found in the LICENSE file.
 
 // Mitk
 #include <mitkStatusBar.h>
-#include <mitkNodePredicateDataProperty.h>
+#include <mitkRelationDestinationResolver.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkRegVisPropertyTags.h>
-#include <mitkMatchPointPropertyTags.h>
-#include <mitkRegEvaluationObject.h>
+#include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationHelper.h>
-#include <mitkRegEvaluationMapper2D.h>
-#include <mitkMAPAlgorithmHelper.h>
+#include <mitkResultNodeGenerationHelper.h>
 #include <mitkProperties.h>
 
 // Qmitk
@@ -136,39 +134,28 @@ void QmitkMatchPointRegistrationEvaluator::CheckInputs()
 
     if (this->m_spSelectedRegNode.IsNotNull() && (this->m_spSelectedMovingNode.IsNull() || autoSelectInput))
     {
-      mitk::BaseProperty* uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgMovingData);
-
-      if (uidProp)
+      const auto moving = mitk::ResolveRelationDestination(*mitk::RegistrationMovingDataRelationRule::New(),
+        this->m_spSelectedRegNode, *this->GetDataStorage());
+      // A preselection the user can change, so an ambiguous relation preselects a candidate too.
+      mitk::DataNode::Pointer movingNode = mitk::RelationDestination::Status::Ambiguous == moving.status ? moving.candidates.front() : moving.node;
+      if (movingNode.IsNotNull())
       {
-        //search for the moving node
-        mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-          uidProp);
-        mitk::DataNode::Pointer movingNode = this->GetDataStorage()->GetNode(predicate);
-        if (movingNode.IsNotNull())
-        {
-          this->m_spSelectedMovingNode = movingNode;
-          QmitkSingleNodeSelectionWidget::NodeList selection({ movingNode });
-          this->m_Controls->movingNodeSelector->SetCurrentSelection(selection);
-        }
+        QmitkSingleNodeSelectionWidget::NodeList selection({ movingNode });
+        this->m_Controls->movingNodeSelector->SetCurrentSelection(selection);
+        this->m_spSelectedMovingNode = this->m_Controls->movingNodeSelector->GetSelectedNode();
       }
     }
 
     if (this->m_spSelectedRegNode.IsNotNull() && (this->m_spSelectedTargetNode.IsNull() || autoSelectInput))
     {
-      mitk::BaseProperty* uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgTargetData);
-
-      if (uidProp)
+      const auto target = mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(),
+        this->m_spSelectedRegNode, *this->GetDataStorage());
+      mitk::DataNode::Pointer targetNode = mitk::RelationDestination::Status::Ambiguous == target.status ? target.candidates.front() : target.node;
+      if (targetNode.IsNotNull())
       {
-        //search for the target node
-        mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-          uidProp);
-        mitk::DataNode::Pointer targetNode = this->GetDataStorage()->GetNode(predicate);
-        if (targetNode.IsNotNull())
-        {
-          this->m_spSelectedTargetNode = targetNode;
-          QmitkSingleNodeSelectionWidget::NodeList selection({ targetNode });
-          this->m_Controls->targetNodeSelector->SetCurrentSelection(selection);
-        }
+        QmitkSingleNodeSelectionWidget::NodeList selection({ targetNode });
+        this->m_Controls->targetNodeSelector->SetCurrentSelection(selection);
+        this->m_spSelectedTargetNode = this->m_Controls->targetNodeSelector->GetSelectedNode();
       }
     }
   }
@@ -244,34 +231,19 @@ void QmitkMatchPointRegistrationEvaluator::OnEvalBtnPushed()
   //reinit view
   mitk::RenderingManager::GetInstance()->InitializeViews(m_spSelectedTargetNode->GetData()->GetTimeGeometry());
 
-  mitk::RegEvaluationObject::Pointer regEval = mitk::RegEvaluationObject::New();
-
-  mitk::MAPRegistrationWrapper::Pointer reg;
-
-  if (m_spSelectedRegNode.IsNotNull())
-  {
-    reg = dynamic_cast<mitk::MAPRegistrationWrapper*>(this->m_spSelectedRegNode->GetData());
-  }
-  else
-  {
-    //generate a dymme reg to use
-    reg = mitk::GenerateIdentityRegistration3D();
-  }
-
-  regEval->SetRegistration(reg);
-  regEval->SetTargetNode(this->m_spSelectedTargetNode);
-  regEval->SetMovingNode(this->m_spSelectedMovingNode);
+  // Without a selected registration, the data is compared without registration. The selection
+  // predicate admits only registration nodes, so the cast does not turn a selection into that.
+  auto* reg = m_spSelectedRegNode.IsNotNull()
+    ? dynamic_cast<mitk::MAPRegistrationWrapper*>(this->m_spSelectedRegNode->GetData())
+    : nullptr;
 
   if (this->m_selectedEvalNode.IsNotNull())
   {
     this->GetDataStorage()->Remove(this->m_selectedEvalNode);
   }
 
-  this->m_selectedEvalNode = mitk::DataNode::New();
-  this->m_selectedEvalNode->SetData(regEval);
-
-  mitk::RegEvaluationMapper2D::SetDefaultProperties(this->m_selectedEvalNode);
-  this->m_selectedEvalNode->SetName(HelperNodeName);
+  this->m_selectedEvalNode =
+    mitk::generateRegEvaluationNode(HelperNodeName, reg, this->m_spSelectedMovingNode, this->m_spSelectedTargetNode);
   this->m_selectedEvalNode->SetBoolProperty("helper object", true);
   this->GetDataStorage()->Add(this->m_selectedEvalNode);
 

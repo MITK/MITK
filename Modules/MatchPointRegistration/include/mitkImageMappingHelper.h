@@ -66,7 +66,8 @@ namespace mitk
      * \brief Creates a TimeGeometry for the mapping result based on the input data and optional result geometry.
      *
      * \param[in] input The input data whose time geometry serves as the template.
-     * \param[in] resultGeometry Optional pointer to the spatial geometry for the result. If nullptr, the input geometry is used.
+     * \param[in] resultGeometry Optional pointer to the spatial geometry for the result. If nullptr, the input
+     *            geometry is used, of each time step its own.
      * \return A smart pointer to the created TimeGeometry.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT TimeGeometry::Pointer CreateResultTimeGeometry(const mitk::BaseData* input,
@@ -78,8 +79,8 @@ namespace mitk
      *
      * \param[in] input Image that should be mapped.
      * \param[in] registration Pointer to the MatchPoint registration to use for mapping.
-     * \param[in] throwOnOutOfInputAreaError If true, throws an exception when the input image does
-     *            not cover the entire requested result region. If false, uses \p paddingValue.
+     * \param[in] throwOnOutOfInputAreaError If true, the mapping always throws: MatchPoint has no
+     *            out-of-input check, so it refuses every request. If false, uses \p paddingValue.
      * \param[in] paddingValue Value to use for voxels outside the input image area (when not throwing).
      * \param[in] resultGeometry Pointer to the geometry defining the output grid. If nullptr,
      *            the input image geometry is used.
@@ -103,7 +104,7 @@ namespace mitk
      *
      * \param[in] input Image that should be mapped.
      * \param[in] registration Pointer to the MITK registration wrapper to use for mapping.
-     * \param[in] throwOnOutOfInputAreaError If true, throws on out-of-input-area errors.
+     * \param[in] throwOnOutOfInputAreaError If true, the mapping always throws (MatchPoint has no out-of-input check).
      * \param[in] paddingValue Padding value for out-of-input-area voxels.
      * \param[in] resultGeometry Pointer to the output grid geometry, or nullptr to use the input geometry.
      * \param[in] throwOnMappingError If true, throws on mapping errors.

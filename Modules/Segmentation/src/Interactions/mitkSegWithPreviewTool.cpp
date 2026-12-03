@@ -976,7 +976,7 @@ void mitk::SegWithPreviewTool::ContinueUpdate()
       // fraction, so each of them gets its own share of the task.
       m_ProgressCommand->SetShare(static_cast<unsigned int>(index), static_cast<unsigned int>(pass.TimeSteps.size()));
 
-      const auto previewTimePoint = pass.Preview->GetTimeGeometry()->TimeStepToTimePoint(timeStep);
+      const auto previewTimePoint = this->GetTimePointOfUpdate(timeStep);
       const auto inputTimeStep = pass.Input->GetTimeGeometry()->TimePointToTimeStep(previewTimePoint);
 
       if (nullptr != this->GetWorkingPlaneGeometry())
@@ -1426,6 +1426,16 @@ void mitk::SegWithPreviewTool::PreparePreviewToResultTransfer(const LabelMapping
 mitk::TimePointType mitk::SegWithPreviewTool::GetLastTimePointOfUpdate() const
 {
   return m_LastTimePointOfUpdate;
+}
+
+mitk::TimePointType mitk::SegWithPreviewTool::GetTimePointOfUpdate(TimeStepType timeStep) const
+{
+  if (nullptr == m_UpdatePass)
+    mitkThrow() << "No update is running.";
+
+  return m_UpdatePass->AllTimeSteps
+    ? m_UpdatePass->Preview->GetTimeGeometry()->TimeStepToTimePoint(timeStep)
+    : m_UpdatePass->TimePoint;
 }
 
 mitk::MultiLabelSegmentation::LabelValueType mitk::SegWithPreviewTool::GetActiveLabelValueOfPreview() const

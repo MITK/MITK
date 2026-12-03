@@ -23,6 +23,7 @@ found in the LICENSE file.
 #include <mitkIRenderWindowPart.h>
 #include <mitkIRestServerService.h>
 #include <mitkLabelSetImage.h>
+#include <mitkLog.h>
 #include <mitkNodePredicateNot.h>
 #include <mitkNodePredicateProperty.h>
 #include <mitkPlanarFigure.h>
@@ -270,9 +271,65 @@ namespace
     return corners;
   }
 
-  /** The gray values and labels under a point, in the data that a window shows. */
-  nlohmann::json DescribeData(const mitk::Point3D& point, mitk::BaseRenderer* renderer,
-    const mitk::DataStorage* dataStorage, const mitk::IRestServerService* server)
+  /**
+   * Adds what a node holds at a point to its entry of a pick: the labels of a segmentation, the pixel of an image.
+   *
+   * \return false if the node holds nothing there, so that it has no entry.
+   * \throw std::exception if the data cannot be read.
+   */
+  bool DescribeNodeData(nlohmann::json& entry, const mitk::DataNode* node, const mitk::Point3D& point,
+    const mitk::BaseRenderer* renderer, mitk::TimePointType timePoint)
+  {
+    if (const auto* segmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(node->GetData()); segmentation != nullptr)
+    {
+      auto labels = nlohmann::json::array();
+
+      for (unsigned int group = 0; group < segmentation->GetNumberOfGroups(); ++group)
+      {
+        // Not GetLabelValuesByCoordinates(): it waits for a job that writes the segmentation, in the GUI thread.
+        const auto values = mitk::GetRestImageValues(segmentation->GetGroupImage(group), point, timePoint);
+
+        if (!values.has_value() || values->front() == 0)
+          continue;
+
+        const auto labelValue = static_cast<mitk::MultiLabelSegmentation::LabelValueType>(values->front());
+        const auto label = segmentation->GetLabel(labelValue);
+        labels.push_back({ { "value", labelValue }, { "name", label.IsNotNull() ? label->GetName() : std::string() } });
+      }
+
+      entry["labels"] = labels;
+      return true;
+    }
+
+    const auto* image = dynamic_cast<const mitk::Image*>(node->GetData());
+
+    if (image == nullptr)
+      return false;
+
+    const auto values = mitk::GetRestImageValues(image, point, timePoint);
+
+    if (!values.has_value())
+      return false;
+
+    const auto pixelType = image->GetPixelType();
+
+    entry["pixel_type"] = pixelType.GetPixelTypeAsString();
+    entry["component_type"] = pixelType.GetComponentTypeAsString();
+    entry["values"] = mitk::ToRestJson(*values, pixelType.GetComponentType());
+
+    if (const auto component = mitk::GetRestDisplayedComponent(node, renderer, values->size()); component.has_value())
+      entry["displayed_component"] = *component;
+
+    return true;
+  }
+
+  /**
+   * The pixel values and labels under a point, in the data that a window shows.
+   *
+   * \param unreadableNodes The nodes that a warning was logged for, to log one per node for all points of a request.
+   */
+  nlohmann::json DescribeData(const mitk::Point3D& point, mitk::BaseRenderer* renderer, const mitk::DataStorage* dataStorage,
+    const mitk::IRestServerService* server, std::set<const mitk::DataNode*>& unreadableNodes)
   {
     auto values = nlohmann::json::array();
 
@@ -290,38 +347,24 @@ namespace
       if (!node->IsVisible(renderer))
         continue;
 
-      nlohmann::json entry = { { "uid", server->GetNodeUid(node) }, { "name", node->GetName() } };
+      const nlohmann::json identity = { { "uid", server->GetNodeUid(node) }, { "name", node->GetName() } };
+      auto entry = identity;
 
-      if (const auto* segmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(node->GetData()); segmentation != nullptr)
+      try
       {
-        auto labels = nlohmann::json::array();
-
-        for (unsigned int group = 0; group < segmentation->GetNumberOfGroups(); ++group)
-        {
-          const auto value = mitk::GetRestImageValue(segmentation->GetGroupImage(group), point, timePoint);
-
-          if (!value.has_value() || *value == 0)
-            continue;
-
-          const auto labelValue = static_cast<mitk::MultiLabelSegmentation::LabelValueType>(*value);
-          const auto label = segmentation->GetLabel(labelValue);
-          labels.push_back({ { "value", labelValue }, { "name", label.IsNotNull() ? label->GetName() : std::string() } });
-        }
-
-        entry["labels"] = labels;
-      }
-      else if (const auto* image = dynamic_cast<const mitk::Image*>(node->GetData()); image != nullptr)
-      {
-        const auto value = mitk::GetRestImageValue(image, point, timePoint);
-
-        if (!value.has_value())
+        if (!DescribeNodeData(entry, node, point, renderer, timePoint))
           continue;
-
-        entry["value"] = *value;
       }
-      else
+      catch (const std::exception& e)
       {
-        continue;
+        // Data that cannot be read costs its own entry, not the answer for all other data of the window.
+        const auto reason = mitk::GetRestErrorReason(e);
+
+        if (unreadableNodes.insert(node).second)
+          MITK_WARN << "The pick cannot read \"" << node->GetName() << "\": " << reason;
+
+        entry = identity;
+        entry["error"] = reason;
       }
 
       values.push_back(std::move(entry));
@@ -768,9 +811,17 @@ std::vector<mitk::RestRoute> mitk::CreateRenderingRoutes(IRestServerService* ser
     "screenshot of that window, which must be a 2D window, with image_size and view_state as its header "
     "X-MITK-Screenshot gives them (409 VIEW_CHANGED if the view has changed since: take a new screenshot), or "
     "{points: [[x, y, z], ...]} in millimeters. "
-    "Returns {data: [{position: [x, y, z] in millimeters, data: [{uid, name, "
-    "value} for images, {uid, name, labels: [{value, name}]} for segmentations]}]}, for the data the window "
-    "shows at each point.";
+    "Returns {data: [{position: [x, y, z] in millimeters, data: [{uid, name, pixel_type, component_type, values, "
+    "displayed_component} for images, {uid, name, labels: [{value, name}]} for segmentations]}]}, for the data the "
+    "window shows at each point. values holds all components of the pixel, a single one for a gray value image. "
+    "pixel_type tells their order: scalar, rgb (r, g, b), rgba (r, g, b, a), vector, covariant_vector, "
+    "diffusion_tensor_3D and symmetric_second_rank_tensor (xx, xy, xz, yy, yz, zz), complex (real, imaginary), "
+    "matrix (row by row) or unknown; a scalar image can have several components, too. component_type is the type "
+    "of each value, like short, unsigned_char or float. NaN and infinite values are the strings \"NaN\", "
+    "\"Infinity\" and \"-Infinity\", not null as in other endpoints, so that they can be told apart. "
+    "displayed_component is the index into values of the component that the window shows, given only if it shows "
+    "a single one, like one volume of a diffusion-weighted image. Data that cannot be read has the entry "
+    "{uid, name, error}.";
   pick.Handler = [server](const RestRequest& request) {
     auto body = request.GetJsonBody();
     body["window"] = request.PathParams.at("id");
@@ -781,9 +832,10 @@ std::vector<mitk::RestRoute> mitk::CreateRenderingRoutes(IRestServerService* ser
     return RestResponse::FromData(CallInGuiThread(*server, [&]() {
       auto* renderer = GetRestRenderer(body["window"].get<std::string>(), request.Path);
       auto json = nlohmann::json::array();
+      std::set<const mitk::DataNode*> unreadableNodes;
 
       for (const auto& point : GetRestWorldPoints(body, request.Path))
-        json.push_back({ { "position", ToRestJson(point) }, { "data", DescribeData(point, renderer, dataStorage, server) } });
+        json.push_back({ { "position", ToRestJson(point) }, { "data", DescribeData(point, renderer, dataStorage, server, unreadableNodes) } });
 
       return json;
     }));

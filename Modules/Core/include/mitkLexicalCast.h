@@ -48,10 +48,12 @@ found in the LICENSE file.
 
 #include <boost/lexical_cast.hpp>
 
+#include <cmath>
 #include <limits>
 #include <locale>
 #include <sstream>
 #include <string>
+#include <type_traits>
 
 namespace mitk
 {
@@ -169,6 +171,49 @@ namespace mitk
     stream.precision(std::numeric_limits<Source>::max_digits10);
     stream << value;
     return stream.str();
+  }
+
+  /**
+   * \brief Convert a floating-point value to a short string that reads back as
+   * the same value (locale-independent).
+   *
+   * The string has the fewest significant digits, from \c digits10 to
+   * \c max_digits10, for which \ref LexicalCast returns \a value again: 0.7f is
+   * written as "0.7", where \ref ToString writes "0.699999988". The floor of
+   * \c digits10 keeps whole numbers of up to \c digits10 digits in fixed
+   * notation ("100", not "1e+02"); larger magnitudes can come out in exponent
+   * form (the float 1000000 as "1e+06"). For subnormal values the floor gives
+   * more digits than strictly needed. Infinity and NaN are written as by
+   * \ref ToString.
+   *
+   * \tparam Source A floating-point type.
+   * \param value The value to convert.
+   * \return The string representation of \a value.
+   */
+  template <typename Source>
+  inline std::string ToShortestString(const Source &value)
+  {
+    static_assert(std::is_floating_point_v<Source>, "ToShortestString needs a floating-point type.");
+
+    if (!std::isfinite(value))
+      return ToString(value);
+
+    using Limits = std::numeric_limits<Source>;
+    std::string result;
+
+    for (auto precision = Limits::digits10; precision <= Limits::max_digits10; ++precision)
+    {
+      std::ostringstream stream;
+      stream.imbue(std::locale::classic());
+      stream.precision(precision);
+      stream << value;
+      result = stream.str();
+
+      if (LexicalCast<Source>(result) == value)
+        break;
+    }
+
+    return result;
   }
 }
 

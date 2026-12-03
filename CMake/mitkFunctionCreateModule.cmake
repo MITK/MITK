@@ -8,6 +8,45 @@ include(usFunctionGetResourceSource)
 
 usFunctionCheckResourceLinking()
 
+# A module loads every library that it finds in its auto-load directory,
+# whether the current configuration builds that library or not. The library
+# of an auto-load module that was switched off or removed since the last
+# configuration would still be loaded, against binaries it does not match
+# anymore. The cache remembers the auto-load libraries of this build tree, so
+# that exactly its own leftovers are removed.
+function(_mitk_remove_stale_autoload_libraries)
+  get_property(_libraries GLOBAL PROPERTY MITK_AUTOLOAD_LIBRARIES)
+
+  foreach(_library IN LISTS MITK_AUTOLOAD_LIBRARIES_OF_LAST_CONFIGURATION)
+    if(NOT _library IN_LIST _libraries)
+      # Covers the configuration subdirectories of multi-config generators
+      # and the files that accompany a library, like program databases and
+      # versioned names.
+      file(GLOB_RECURSE _files "${_library}.*")
+      if(_files)
+        message(STATUS "Removing auto-load module that is not part of the build anymore: ${_files}")
+        file(REMOVE ${_files})
+      endif()
+    endif()
+  endforeach()
+
+  set(MITK_AUTOLOAD_LIBRARIES_OF_LAST_CONFIGURATION "${_libraries}" CACHE INTERNAL
+      "Auto-load libraries of this build tree, each as its path without the extension")
+endfunction()
+
+function(_mitk_schedule_removal_of_stale_autoload_libraries)
+  get_property(_is_scheduled GLOBAL PROPERTY MITK_AUTOLOAD_LIBRARIES_CHECK_IS_SCHEDULED)
+  if(_is_scheduled)
+    return()
+  endif()
+  set_property(GLOBAL PROPERTY MITK_AUTOLOAD_LIBRARIES_CHECK_IS_SCHEDULED TRUE)
+
+  # Modules register their auto-load libraries while they are configured, so
+  # the comparison has to wait for the very end.
+  cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}"
+    CALL _mitk_remove_stale_autoload_libraries)
+endfunction()
+
 ##################################################################
 #
 # mitk_create_module
@@ -139,6 +178,10 @@ function(mitk_create_module)
      )
 
   cmake_parse_arguments(MODULE "${_macro_options}" "${_macro_params}" "${_macro_multiparams}" ${ARGN})
+
+  # Not only for auto-load modules: the last one of them may just have been
+  # switched off.
+  _mitk_schedule_removal_of_stale_autoload_libraries()
 
   set(MODULE_NAME ${MODULE_UNPARSED_ARGUMENTS})
 
@@ -504,6 +547,14 @@ function(mitk_create_module)
         endif()
         set_target_properties(${MODULE_TARGET} PROPERTIES
                               MITK_AUTOLOAD_DIRECTORY ${MODULE_AUTOLOAD_WITH})
+
+        get_target_property(_module_output_dir ${MODULE_TARGET} ${_module_output_prop})
+        get_target_property(_module_output_name ${MODULE_TARGET} OUTPUT_NAME)
+        if(NOT _module_output_name)
+          set(_module_output_name ${MODULE_TARGET})
+        endif()
+        set_property(GLOBAL APPEND PROPERTY MITK_AUTOLOAD_LIBRARIES
+          "${_module_output_dir}/${CMAKE_SHARED_LIBRARY_PREFIX}${_module_output_name}")
 
         # add the auto-load module name as a property
         set_property(TARGET ${MODULE_AUTOLOAD_WITH} APPEND PROPERTY MITK_AUTOLOAD_TARGETS ${MODULE_TARGET})

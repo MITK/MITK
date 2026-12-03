@@ -546,9 +546,11 @@ nlohmann::json DataStorageController::BuildDataMetadata(const mitk::BaseData* da
       metadata["origin"] = {origin[0], origin[1], origin[2]};
     }
 
-    // Pixel type
-    auto pixelType = image->GetPixelType();
-    metadata["pixel_type"] = pixelType.GetComponentTypeAsString();
+    // Pixel type, with ITK's names
+    const auto pixelType = image->GetPixelType();
+    metadata["pixel_type"] = pixelType.GetPixelTypeAsString();
+    metadata["component_type"] = pixelType.GetComponentTypeAsString();
+    metadata["number_of_components"] = pixelType.GetNumberOfComponents();
   }
   // Handle Surface data
   else if (auto* surface = dynamic_cast<const mitk::Surface*>(data))
@@ -1653,7 +1655,17 @@ void DataStorageController::HandleGET_nodes_uid_data(const httplib::Request& req
 
   if (dataResult.data.IsNull())
   {
-    this->SendErrorResponse(res, 404, ErrorResponse::NoData(uid, req.path));
+    if (dataResult.dataType.empty())
+    {
+      this->SendErrorResponse(res, 404, ErrorResponse::NoData(uid, req.path));
+    }
+    else
+    {
+      // The route writes a copy of the data, so data whose class gives no copy cannot be written.
+      this->SendErrorResponse(res, 415, ErrorResponse::UnsupportedFormat(
+        "Data of type " + dataResult.dataType + " cannot be downloaded: this route writes a copy of the data,"
+        " and data of this type cannot be copied.", req.path));
+    }
     return;
   }
 

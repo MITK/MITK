@@ -14,10 +14,13 @@ found in the LICENSE file.
 #include <usModuleContext.h>
 
 #include <mitkBaseRenderer.h>
+#include <mitkCoreServices.h>
+#include <mitkIPropertyRelations.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkMapperProviderBase.h>
 #include <mitkRegEvaluationMapper2D.h>
 #include <mitkRegEvaluationObject.h>
+#include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationWrapperMapper2D.h>
 #include <mitkRegistrationWrapperMapper3D.h>
 
@@ -48,12 +51,12 @@ namespace mitk
    * \brief Module activator for the MatchPointRegistration module.
    *
    * Registers the mapper providers for mitk::MAPRegistrationWrapper and
-   * mitk::RegEvaluationObject.
+   * mitk::RegEvaluationObject, and the registration relation rules.
    */
   class MatchPointRegistrationModuleActivator : public us::ModuleActivator
   {
   public:
-    void Load(us::ModuleContext *) override
+    void Load(us::ModuleContext *context) override
     {
       m_MapperProviders.push_back(
         std::make_unique<MapperProviderBase<MITKRegistrationWrapperMapper2D, MAPRegistrationWrapper>>(
@@ -63,10 +66,23 @@ namespace mitk
           BaseRenderer::Standard3D));
       m_MapperProviders.push_back(
         std::make_unique<RegEvaluationMapperProvider>(BaseRenderer::Standard2D));
+
+      const std::vector<PropertyRelationRuleBase::ConstPointer> rules = {
+        RegistrationMovingDataRelationRule::New().GetPointer(),
+        RegistrationTargetDataRelationRule::New().GetPointer(),
+        MappingInputRelationRule::New().GetPointer(),
+        MappingRegistrationRelationRule::New().GetPointer() };
+
+      CoreServicePointer<IPropertyRelations> relations(CoreServices::GetPropertyRelations(context));
+      for (const auto& rule : rules)
+        relations->AddRule(rule);
     }
 
     void Unload(us::ModuleContext *) override
     {
+      // The relation rules are not removed: on macOS, MitkCore is stopped
+      // before the modules it autoloaded, so its IPropertyRelations service
+      // is already gone here. The rules are released with that service.
       m_MapperProviders.clear();
     }
 

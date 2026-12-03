@@ -1249,8 +1249,34 @@ void QmitkLongiTrackView::RefreshPairSteps()
   const auto inputs = nullptr != aCase ? aCase->GetPropagationInputs(pair).size() : 0;
   const auto requests = nullptr != aCase ? aCase->GetSegmentationRequests(pair).size() : 0;
 
-  using mitk::LongiTrack::Phase;
-  const auto phase = nullptr != aCase ? std::optional<Phase>(mitk::LongiTrack::GetPhase(*aCase, pair)) : std::nullopt;
+  // The pair's next step. Verify and Review are work on single lesions, which
+  // the lesion table, Next and the plate in the display lead through; Done
+  // has none.
+  QPushButton* next = nullptr;
+  bool pastPrompt = false;
+  bool pairDone = false;
+  if (nullptr != aCase)
+  {
+    using mitk::LongiTrack::Phase;
+    const auto phase = mitk::LongiTrack::GetPhase(*aCase, pair);
+    pastPrompt = Phase::Prompt != phase;
+    pairDone = Phase::Done == phase;
+
+    switch (phase)
+    {
+      case Phase::Prompt:
+        next = m_PromptMode;
+        break;
+      case Phase::Propagate:
+        next = m_Propagate;
+        break;
+      case Phase::Segment:
+        next = m_Segment;
+        break;
+      default:
+        break;
+    }
+  }
 
   // What a step leads to waits for the user's decision: the proposals it
   // brought, the masks it computed. A check before those are decided would
@@ -1267,11 +1293,11 @@ void QmitkLongiTrackView::RefreshPairSteps()
   }
 
   // A pair without active lesions is in Prompt, with nothing done.
-  ShowStepStatus(m_PropagateStatus, inputs, toVerify, 0 == inputs && 0 == toVerify && phase.has_value() && Phase::Prompt != *phase,
+  ShowStepStatus(m_PropagateStatus, inputs, toVerify, 0 == inputs && 0 == toVerify && pastPrompt,
     1 == inputs ? tr("1 lesion to propagate") : tr("%1 lesions to propagate").arg(inputs),
     1 == toVerify ? tr("1 lesion waits for the verification of its points") : tr("%1 lesions wait for the verification of their points").arg(toVerify),
     tr("Every lesion of the pair has its follow-up point, and every point is decided"));
-  ShowStepStatus(m_SegmentStatus, requests, toReview, 0 == requests && 0 == toReview && Phase::Done == phase,
+  ShowStepStatus(m_SegmentStatus, requests, toReview, 0 == requests && 0 == toReview && pairDone,
     1 == requests ? tr("1 lesion to segment") : tr("%1 lesions to segment").arg(requests),
     1 == toReview ? tr("1 mask waits for review") : tr("%1 masks wait for review").arg(toReview),
     tr("Every mask of the pair is computed and accepted"));
@@ -1294,28 +1320,6 @@ void QmitkLongiTrackView::RefreshPairSteps()
 
   // Only while the pair has work for them; otherwise nothing is held up.
   m_NotConnectedPlate->setVisible(nullptr != aCase && !hasBackend && (inputs > 0 || requests > 0));
-
-  // The pair's next step. Verify and Review are work on single lesions, which
-  // the lesion table, Next and the plate in the display lead through; Done
-  // has none.
-  QPushButton* next = nullptr;
-  if (phase.has_value())
-  {
-    switch (*phase)
-    {
-      case Phase::Prompt:
-        next = m_PromptMode;
-        break;
-      case Phase::Propagate:
-        next = m_Propagate;
-        break;
-      case Phase::Segment:
-        next = m_Segment;
-        break;
-      default:
-        break;
-    }
-  }
 
   // Default alone does not show: the Workbench's style sheet gives default buttons no look of their own.
   for (auto* button : { m_PromptMode, m_Propagate, m_Segment })

@@ -1327,10 +1327,12 @@ public:
         for (std::size_t timepoint = 0; timepoint < aCase->GetNumberOfTimepoints(); ++timepoint)
         {
           const auto notice = mitk::LongiTrack::GetCellNotice(*aCase, lesion, timepoint);
-          const auto kind = notice.has_value() ? std::optional<CellNoticeKind>(notice->Kind) : std::nullopt;
-          seen.insert(kind);
+          if (notice.has_value())
+            seen.insert(notice->Kind);
+          else
+            seen.insert(std::nullopt);
 
-          const bool shown = !kind.has_value() || CellNoticeKind::BorrowedPosition == *kind;
+          const bool shown = !notice.has_value() || CellNoticeKind::BorrowedPosition == notice->Kind;
           CPPUNIT_ASSERT_EQUAL_MESSAGE("L" + std::to_string(aCase->GetLesionNumber(lesion)) + " on TP" + std::to_string(timepoint + 1),
             shown, mitk::LongiTrack::GetJumpTarget(*aCase, lesion, timepoint).has_value());
         }

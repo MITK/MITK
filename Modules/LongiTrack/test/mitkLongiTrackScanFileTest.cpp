@@ -30,6 +30,7 @@ found in the LICENSE file.
 #include <vnl/vnl_math.h>
 
 #include <algorithm>
+#include <array>
 #include <clocale>
 #include <cmath>
 #include <fstream>
@@ -120,19 +121,28 @@ namespace
     return image;
   }
 
+  constexpr double LargeCTSpacing = 0.810547;
+  constexpr std::array<double, 3> LargeCTOrigin = { -235.2, -226.8, -128.69 };
+
   /** A CT slice grid as dcmqi's ct-3slice series has it. Its spacing and
-   *  origin have no exact single-precision representation. */
-  mitk::Image::Pointer BuildLargeCTImage()
+   *  origin have no exact single-precision representation; with
+   *  singlePrecision, the grid is the one a format such as NIfTI keeps. */
+  mitk::Image::Pointer BuildLargeCTImage(bool singlePrecision)
   {
+    // Rounded in constant expressions, which the compiler must evaluate
+    // exactly. GCC 11 dropped the same rounding done in a loop at run time.
+    constexpr double spacingSingle = static_cast<float>(LargeCTSpacing);
+    constexpr std::array<double, 3> originSingle = { static_cast<float>(LargeCTOrigin[0]),
+      static_cast<float>(LargeCTOrigin[1]), static_cast<float>(LargeCTOrigin[2]) };
+
     mitk::Vector3D spacing;
-    spacing[0] = 0.810547;
-    spacing[1] = 0.810547;
+    spacing[0] = singlePrecision ? spacingSingle : LargeCTSpacing;
+    spacing[1] = spacing[0];
     spacing[2] = 1.0;
 
     mitk::Point3D origin;
-    origin[0] = -235.2;
-    origin[1] = -226.8;
-    origin[2] = -128.69;
+    for (unsigned int d = 0; d < 3; ++d)
+      origin[d] = singlePrecision ? originSingle[d] : LargeCTOrigin[d];
 
     return BuildEmptyImage({ 512u, 512u, 3u }, spacing, origin, false);
   }
@@ -389,7 +399,7 @@ public:
   }
 
   void FileGridEqualsScanGeometry_Rotated() { this->CheckFileGrid(BuildImage(true)); }
-  void FileGridEqualsScanGeometry_LargeCTGrid() { this->CheckFileGrid(BuildLargeCTImage()); }
+  void FileGridEqualsScanGeometry_LargeCTGrid() { this->CheckFileGrid(BuildLargeCTImage(false)); }
   void FileGridEqualsScanGeometry_FarOrigin() { this->CheckFileGrid(BuildFarOriginImage(false)); }
 
   /** Scan files are written next to other threads' file IO, which may switch
@@ -466,22 +476,12 @@ public:
    *  voxels, the rounded spacing moves the far end by 3e-6 mm. */
   void GridCheckRejectsASinglePrecisionGrid()
   {
-    const auto image = BuildLargeCTImage();
+    const auto image = BuildLargeCTImage(false);
     const mitk::LongiTrack::ScanFile scan(image, m_TempPath);
 
-    auto rounded = image->GetGeometry()->Clone();
+    const auto rounded = BuildLargeCTImage(true);
 
-    auto spacing = rounded->GetSpacing();
-    auto origin = rounded->GetOrigin();
-    for (unsigned int d = 0; d < 3; ++d)
-    {
-      spacing[d] = static_cast<float>(spacing[d]);
-      origin[d] = static_cast<float>(origin[d]);
-    }
-
-    rounded->SetSpacing(spacing);
-    rounded->SetOrigin(origin);
-    CPPUNIT_ASSERT_THROW(scan.CheckGrid(*rounded), mitk::LongiTrack::GridMismatchException);
+    CPPUNIT_ASSERT_THROW(scan.CheckGrid(*rounded->GetGeometry()), mitk::LongiTrack::GridMismatchException);
   }
 
   /** A case reopens its timepoint images and their segmentations from files. */

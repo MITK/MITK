@@ -182,8 +182,12 @@ void QmitkUndoRedoView::UpdateUndoRedoList()
   // Current operation position as separator
   QStandardItem* currentPositionItem = new QStandardItem("--- Current Position ---");
   currentPositionItem->setData(Qt::AlignCenter, Qt::TextAlignmentRole);
-  currentPositionItem->setBackground(QBrush(m_Controls->undoRedoListView->palette().color(QPalette::Highlight)));
-  currentPositionItem->setForeground(QBrush(m_Controls->undoRedoListView->palette().color(QPalette::Dark)));
+  const auto& palette = m_Controls->undoRedoListView->palette();
+  const auto themedSelectionColor = QmitkIconTheme::GetSelectionColor();
+  currentPositionItem->setBackground(themedSelectionColor.isEmpty()
+    ? palette.color(QPalette::Highlight)
+    : QColor(themedSelectionColor));
+  currentPositionItem->setForeground(palette.color(QPalette::HighlightedText));
   currentPositionItem->setFlags(Qt::ItemIsEnabled); // Make it non-selectable
 
   // Add undo-able operations (in reverse order - most recent first)

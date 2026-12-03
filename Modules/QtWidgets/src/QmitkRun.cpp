@@ -250,15 +250,43 @@ void QmitkProcessEventsUntil(const std::function<bool()>& done)
   }
 }
 
-void QmitkRunAsyncBlocking(QWidget* parent, const QString& title, const QString& label, std::function<void()> task)
+void QmitkRunAsyncBlocking(QWidget* parent, const QString& title, const QString& label, std::function<void()> task,
+  std::function<void()> cancel)
 {
   QProgressDialog dialog(label, {}, 0, 0, parent);
   dialog.setWindowModality(Qt::ApplicationModal);
   dialog.setWindowTitle(title);
   dialog.setMinimumDuration(250);
+
+  // The dialog also emits canceled() when it is closed, which it is once the task has ended.
+  bool ended = false;
+
+  if (cancel)
+  {
+    dialog.setCancelButtonText(QObject::tr("Cancel"));
+
+    // The dialog would hide itself right away, while the task may take a moment
+    // to end. It connects the two by name, which only a disconnect by name finds.
+    QObject::disconnect(&dialog, SIGNAL(canceled()), &dialog, SLOT(cancel()));
+
+    QObject::connect(&dialog, &QProgressDialog::canceled, &dialog, [&dialog, &cancel, &ended, asked = false]() mutable
+      {
+        if (asked || ended)
+          return;
+
+        asked = true;
+        dialog.setLabelText(QObject::tr("Cancelling..."));
+        cancel();
+      });
+  }
+
   dialog.show();
 
-  RunAndWait(task, [&dialog]() { dialog.close(); });
+  RunAndWait(task, [&dialog, &ended]()
+    {
+      ended = true;
+      dialog.close();
+    });
 }
 
 void QmitkRunWithInputBlocked(std::function<void()> task, const std::vector<const mitk::BaseData *> &read)

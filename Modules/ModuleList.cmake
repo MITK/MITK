@@ -67,6 +67,7 @@ set(MITK_MODULES
   Python
   PythonSegmentation
   PythonSegmentationUI
+  LongiTrack
   RESTAPI
   SegmentationREST
   MeasurementREST

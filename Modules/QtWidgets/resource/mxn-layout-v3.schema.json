@@ -18,7 +18,7 @@
     },
     "groups": {
       "$ref": "#/$defs/groups",
-      "description": "Synchronization groups referenced by cells via `links.<dim>`. Optional. When present, authoritative - every label appearing in any cell's `links` (any dimension) MUST be a key here, except the reserved group `global`, which MUST NOT be; missing labels throw at load time. When absent, every referenced label becomes an implicit group with property defaults. Tool-generated documents SHOULD always include this field.\n\nGroup seeding at load: each group's runtime state is seeded from the cell that appears first in document order whose `links.<dim>` names that group (pre-order traversal of the splitter tree). For `selection` this seeds the per-renderer node properties (visible, layer); for `slice` / `zoom` / `pan` the value the seed cell would show without its own offset becomes the group's value, which every other member shows combined with its declared offset. The slice group `global` takes no seed: it keeps the application's position. Hand-authors who want a specific cell to be the seed should list that cell first among the group's members."
+      "description": "Synchronization groups referenced by cells via `links.<dim>`. Optional. When present, authoritative - every label appearing in any cell's `links` (any dimension) MUST be a key here, except the reserved group `global`, which MUST NOT be; missing labels throw at load time. When absent, every referenced label becomes an implicit group with property defaults. Tool-generated documents SHOULD always include this field.\n\nGroup seeding at load: each group's runtime state is seeded from the cell that appears first in document order whose `links.<dim>` names that group (pre-order traversal of the splitter tree). For `selection` this seeds the per-renderer node properties (visible, layer) of a select-all group, while a curated group starts with no node selected; for `slice` / `zoom` / `pan` the value the seed cell would show without its own offset becomes the group's value, which every other member shows combined with its declared offset. The slice group `global` takes no seed: it keeps the application's position. Hand-authors who want a specific cell to be the seed should list that cell first among the group's members."
     },
     "root": {
       "$ref": "#/$defs/split",
@@ -42,7 +42,7 @@
         "select_all": {
           "type": "boolean",
           "default": true,
-          "description": "Whether cells in this group display all data nodes (true) or a curated subset (false). Persisted state for the selection bundle's UX-mode, shared by every cell whose `links.selection` names this group. Optional; defaults to true. On a group that only navigation links reference, its presence keeps the group after its last link is removed; writers emit it for every group the editor holds as its own."
+          "description": "Whether cells in this group display all data nodes (true) or a curated subset (false). Persisted state for the selection bundle's UX-mode, shared by every cell whose `links.selection` names this group. Optional; defaults to true. A curated group selects no node when the layout is applied: the document cannot name the nodes it curates, so they are added explicitly. On a group that only navigation links reference, its presence keeps the group after its last link is removed; writers emit it for every group the editor holds as its own."
         },
         "color": {
           "type": "string",

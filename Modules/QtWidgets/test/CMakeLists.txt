@@ -153,6 +153,10 @@ mitkAddCustomModuleTest(QmitkRunInputBlockingTest QmitkRunInputBlockingTest
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkRunAsyncBlockingTest QmitkRunAsyncBlockingTest
+  -platform minimal
+)
+
 # The v3 layout documents shipped outside this module's resources - the
 # schema's own examples and the REST API's example - must load. The
 # Workbench style sheets pin the colours the reserved sync group copies.

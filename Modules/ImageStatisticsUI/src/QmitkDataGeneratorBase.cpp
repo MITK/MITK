@@ -141,12 +141,17 @@ void QmitkDataGeneratorBase::OnFinalResultsAvailable(JobResultMapType results, c
     }
   }
 
-  // Without a stored result, the change that discarded it has already started the delayed recheck.
-  if (!resultnodes->empty())
+  if (resultnodes->empty())
   {
-    emit NewDataAvailable(resultnodes.GetPointer());
-    this->EnsureRecheckingAndGeneration();
+    // Not every change of the inputs modifies a node (an undo restores voxels without), so the change that
+    // discarded the results may have started no recheck. Delayed as for node changes, so that the discards of an
+    // interactive edit still end in a single computation. Runs on the generator's thread, which owns the timer.
+    m_RecheckTimer.start();
+    return;
   }
+
+  emit NewDataAvailable(resultnodes.GetPointer());
+  this->EnsureRecheckingAndGeneration();
 }
 
 void QmitkDataGeneratorBase::NodeAddedOrModified(const mitk::DataNode* node)

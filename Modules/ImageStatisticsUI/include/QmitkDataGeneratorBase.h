@@ -67,6 +67,7 @@ public:
    * When enabled, the generator automatically triggers regeneration when:
    * - Input data nodes have been changed or modified
    * - Generation-relevant settings in derived classes have changed
+   * - A job's results were discarded because its inputs changed while it ran
    *
    * Changes of nodes are collected until none arrived for a short while, so
    * the many changes of an interactive edit, like dragging a planar figure,
@@ -124,7 +125,8 @@ public slots:
 protected slots:
   /**
    * \brief Handles completed job results, adds them to the data storage, and emits NewDataAvailable
-   *        unless all of them were discarded.
+   *        unless all of them were discarded. If all were, the inputs changed while the job ran, and with
+   *        auto update on, the generator checks again after the same delay as for node changes.
    * \param[in] results The result map from the completed job.
    * \param[in] job Pointer to the job that produced the results.
    */
@@ -303,8 +305,9 @@ private:
 
   unsigned long m_DataStorageDeletedTag;
 
-  /** Delays the recheck after relevant node changes until they have settled. */
-  QTimer m_RecheckTimer;
+  /** Delays the recheck after relevant node changes, and after discarded results, until the changes have settled.
+   *  Mutable because OnFinalResultsAvailable() starts it. */
+  mutable QTimer m_RecheckTimer;
 };
 
 #endif

@@ -223,7 +223,9 @@
 			image: a new segmentation of the shared image or of the anatomy appears in every
 			column.
 		<li> A layout file keeps the windows and their synchronization, not which data the
-			windows show: a saved dynamic layout reloads with every window showing all data.
+			windows show: the windows of a reloaded dynamic layout start empty. Choose their data
+			with "Choose data..." in a window's data selection, or run <b>Dynamic layout...</b>
+			again.
 		<li> Under a mask, the level/window readout and colorbar of a window act on the image
 			below; the right-drag windowing gesture does not reach it yet.
 	</ul>

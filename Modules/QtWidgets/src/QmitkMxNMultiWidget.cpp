@@ -3166,7 +3166,26 @@ void QmitkMxNMultiWidget::SeedAndNormalizeGroups(
                   << "' has no base renderer.";
     }
 
-    const auto seedSelection = seedSelectionWidget->GetSelectedNodes();
+    const auto groupIt = nameToInt.find(groupName);
+    if (groupIt == nameToInt.end())
+    {
+      mitkThrow() << "SeedAndNormalizeGroups: group '" << groupName
+                  << "' has no engine-internal index assigned.";
+    }
+    auto* connector = this->GetSyncGroupConnector(groupIt->second);
+    if (nullptr == connector)
+    {
+      mitkThrow() << "SeedAndNormalizeGroups: connector for group '" << groupName
+                  << "' is missing.";
+    }
+
+    // A fresh cell selects every node. That is the state a select-all group
+    // wants, but no seed for a curated group: a document cannot name the
+    // nodes it curates, so a curated group starts empty and is populated
+    // explicitly.
+    const auto seedSelection = connector->GetSelectionMode()
+      ? seedSelectionWidget->GetSelectedNodes()
+      : QmitkSynchronizedNodeSelectionWidget::NodeList();
 
     // Divergence detection (pre-seed): compare every non-seed member's
     // per-renderer 'visible' / 'layer' to the seed's, for each node in the
@@ -3213,20 +3232,8 @@ void QmitkMxNMultiWidget::SeedAndNormalizeGroups(
       }
     }
 
-    // Seed the connector from this group's seed cell, then push the seeded
-    // state to every member (including the seed - this is a no-op for it).
-    const auto groupIt = nameToInt.find(groupName);
-    if (groupIt == nameToInt.end())
-    {
-      mitkThrow() << "SeedAndNormalizeGroups: group '" << groupName
-                  << "' has no engine-internal index assigned.";
-    }
-    auto* connector = this->GetSyncGroupConnector(groupIt->second);
-    if (nullptr == connector)
-    {
-      mitkThrow() << "SeedAndNormalizeGroups: connector for group '" << groupName
-                  << "' is missing.";
-    }
+    // Seed the connector, then push the seeded state to every member
+    // (including the seed - for a select-all group this is a no-op for it).
     connector->SeedFromMember(seedSelection, seedRenderer);
 
     if (memberIt != groupMembers.end())
@@ -3727,11 +3734,13 @@ void QmitkMxNMultiWidget::FitCellsDeferredWhileHidden()
       continue;
     }
     const auto cell = this->GetRenderWindowWidget(windowId);
-    for (const auto& change : changes->second)
+    bool setsZoom = false;
+    for (const auto& deferred : changes->second)
     {
+      setsZoom = setsZoom || deferred.setsZoom;
       try
       {
-        change(RendererOf(cell.get()));
+        deferred.change(RendererOf(cell.get()));
       }
       catch (const std::exception& e)
       {
@@ -3741,7 +3750,7 @@ void QmitkMxNMultiWidget::FitCellsDeferredWhileHidden()
     }
     try
     {
-      this->WriteCameraValues(windowId, this->ShownHalfHeight(windowId),
+      this->WriteCameraValues(windowId, setsZoom ? std::optional<double>(this->ShownHalfHeight(windowId)) : std::nullopt,
                               IsThreeD(RendererOf(cell.get())) ? std::nullopt
                                                                : std::optional<mitk::Point2D>(this->ShownCameraPosition(windowId)));
     }
@@ -4081,7 +4090,7 @@ void QmitkMxNMultiWidget::SetCamera(const QString& windowId, const std::function
   if (std::find(m_CellsToFitWhenShown.begin(), m_CellsToFitWhenShown.end(), windowId) != m_CellsToFitWhenShown.end())
   {
     // Applied again, and taken as the groups' values again, once the cell is laid out.
-    m_CameraChangesAfterFit[windowId].push_back(change);
+    m_CameraChangesAfterFit[windowId].push_back({ change, true });
   }
   // The cell's new camera is the value of its zoom and pan groups.
   if (this->HasRealizedCamera(windowId))
@@ -4089,6 +4098,32 @@ void QmitkMxNMultiWidget::SetCamera(const QString& windowId, const std::function
     this->WriteCameraValues(windowId, this->ShownHalfHeight(windowId),
                             IsThreeD(renderer) ? std::nullopt
                                                : std::optional<mitk::Point2D>(this->ShownCameraPosition(windowId)));
+  }
+}
+
+void QmitkMxNMultiWidget::SetCameraPosition(const QString& windowId, const mitk::Point2D& position)
+{
+  const auto cell = this->GetRenderWindowWidget(windowId);
+  auto* renderer = RendererOf(cell.get());
+  if (nullptr == renderer)
+  {
+    mitkThrow() << "SetCameraPosition: '" << windowId.toStdString() << "' names no window with a renderer.";
+  }
+  if (IsThreeD(renderer))
+  {
+    mitkThrow() << "SetCameraPosition: '" << windowId.toStdString() << "' is a 3D window.";
+  }
+  const auto change = [position](mitk::BaseRenderer* target) { target->GetCameraController()->MoveCameraToPoint(position); };
+  change(renderer);
+  mitk::RenderingManager::GetInstance()->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
+  if (std::find(m_CellsToFitWhenShown.begin(), m_CellsToFitWhenShown.end(), windowId) != m_CellsToFitWhenShown.end())
+  {
+    m_CameraChangesAfterFit[windowId].push_back({ change, false });
+  }
+  // Only the pan: a cell at its zoom-out limit shows less than its zoom group asks for.
+  if (this->HasRealizedCamera(windowId))
+  {
+    this->WriteCameraValues(windowId, std::nullopt, this->ShownCameraPosition(windowId));
   }
 }
 

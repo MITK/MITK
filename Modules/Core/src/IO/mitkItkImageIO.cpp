@@ -562,9 +562,6 @@ namespace mitk
 
   void ItkImageIO::PreparImageIOToWriteImage(itk::ImageIOBase* imageIO, const Image* image)
   {
-    // Switch the current locale to "C"
-    LocaleSwitch localeSwitch("C");
-
     // Clone the image geometry, because we might have to change it
     // for writing purposes
     BaseGeometry::Pointer geometry = image->GetGeometry()->Clone();

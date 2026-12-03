@@ -5,6 +5,7 @@ set(MODULE_TESTS
     mitkDICOMSegmentationIORoundTripTest.cpp
     mitkDICOMSegmentationIOWriterTest.cpp
     mitkDICOMSegmentationPropertyHelperTest.cpp
+    mitkLabelCustomPropertyRoundTripTest.cpp
     mitkLabelTest.cpp
     mitkLabelSetImageTest.cpp
     mitkLabelSetImageVtkMapper2DTimeStepTest.cpp

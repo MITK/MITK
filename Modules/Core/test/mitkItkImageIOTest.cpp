@@ -19,18 +19,95 @@ found in the LICENSE file.
 #include <mitkUtf8Util.h>
 #include <mitkITKImageImport.h>
 #include <mitkExtractSliceFilter.h>
+#include <mitkArbitraryTimeGeometry.h>
+#include <mitkImageGenerator.h>
+#include <mitkItkImageIO.h>
 
 #include <itksys/SystemTools.hxx>
 #include <itkImageRegionIterator.h>
+#include <itkNrrdImageIO.h>
 
+#include <clocale>
 #include <fstream>
 #include <iostream>
+#include <optional>
 
 #ifdef WIN32
 #include <process.h>
 #else
 #include <unistd.h>
 #endif
+
+namespace
+{
+  /** Records the C locale's decimal point while the writer's fields are set up. */
+  class LocaleProbeImageIO : public itk::NrrdImageIO
+  {
+  public:
+    using Self = LocaleProbeImageIO;
+    using Superclass = itk::NrrdImageIO;
+    using Pointer = itk::SmartPointer<Self>;
+    itkNewMacro(Self);
+
+    std::string DecimalPoint;
+
+    void SetIORegion(itk::ImageIORegion region) override
+    {
+      DecimalPoint = std::localeconv()->decimal_point;
+      Superclass::SetIORegion(region);
+    }
+  };
+
+  /** Makes a decimal-comma locale the process's while it lives, if one of its usual names exists. */
+  class CommaLocale
+  {
+  public:
+    CommaLocale()
+      : m_Previous(std::setlocale(LC_ALL, nullptr))
+    {
+      for (const char* name : { "de_DE.UTF-8", "de_DE.utf8", "de_DE", "de-DE", "German" })
+      {
+        if (nullptr != std::setlocale(LC_ALL, name) && std::string(",") == std::localeconv()->decimal_point)
+        {
+          m_Active = true;
+          return;
+        }
+      }
+
+      std::setlocale(LC_ALL, m_Previous.c_str());
+    }
+
+    ~CommaLocale()
+    {
+      std::setlocale(LC_ALL, m_Previous.c_str());
+    }
+
+    CommaLocale(const CommaLocale&) = delete;
+    CommaLocale& operator=(const CommaLocale&) = delete;
+
+    bool IsActive() const
+    {
+      return m_Active;
+    }
+
+  private:
+    std::string m_Previous;
+    bool m_Active = false;
+  };
+
+  /** Windows always has a German locale; elsewhere the test machine may lack one. */
+  bool SkipWithoutCommaLocale(const CommaLocale& locale)
+  {
+    if (locale.IsActive())
+      return false;
+
+#ifdef _WIN32
+    CPPUNIT_FAIL("No decimal-comma locale could be set.");
+#endif
+    MITK_INFO << "Skipped: no decimal-comma locale is installed.";
+    return true;
+  }
+}
 
 class mitkItkImageIOTestSuite : public mitk::TestFixture
 {
@@ -44,6 +121,8 @@ class mitkItkImageIOTestSuite : public mitk::TestFixture
   MITK_TEST(TestWrite3DImageWithTwoPlanes);
   MITK_TEST(TestWrite3DplusT_ArbitraryTG);
   MITK_TEST(TestWrite3DplusT_ProportionalTG);
+  MITK_TEST(PreparingTheImageIOKeepsTheProcessLocale);
+  MITK_TEST(TestWrite3DplusT_ArbitraryTG_UnderACommaLocale);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -61,6 +140,58 @@ public:
   void TestWrite3DplusT_ProportionalTG()
   {
     TestImageWriter("3D+t-ITKIO-TestData/LinearModel_4D_prop_time_geometry.nrrd");
+  }
+
+  /** Writers on other threads rely on the process locale; setting up a writer must not switch it. */
+  void PreparingTheImageIOKeepsTheProcessLocale()
+  {
+    const CommaLocale locale;
+    if (SkipWithoutCommaLocale(locale))
+      return;
+
+    const auto image = mitk::ImageGenerator::GenerateGradientImage<short>(4, 4, 4);
+    auto probe = LocaleProbeImageIO::New();
+    mitk::ItkImageIO::PreparImageIOToWriteImage(probe, image);
+
+    CPPUNIT_ASSERT_EQUAL(std::string(","), probe->DecimalPoint);
+  }
+
+  /** The time points are text in the header; a comma locale must not reach it. */
+  void TestWrite3DplusT_ArbitraryTG_UnderACommaLocale()
+  {
+    const std::vector<std::pair<double, double>> bounds = { { 0.5, 1.25 }, { 1.25, 2.75 }, { 2.75, 10.125 } };
+
+    auto timeGeometry = mitk::ArbitraryTimeGeometry::New();
+    timeGeometry->ClearAllGeometries();
+    for (const auto& [minimum, maximum] : bounds)
+      timeGeometry->AppendNewTimeStepClone(mitk::ImageGenerator::GenerateGradientImage<short>(4, 4, 4)->GetGeometry(), minimum, maximum);
+
+    auto image = mitk::Image::New();
+    image->Initialize(mitk::MakeScalarPixelType<short>(), *timeGeometry);
+
+    std::string path;
+    {
+      const CommaLocale locale;
+      if (SkipWithoutCommaLocale(locale))
+        return;
+
+      std::ofstream stream;
+      path = mitk::IOUtil::CreateTemporaryFile(stream, "XXXXXX.nrrd");
+      stream.close();
+
+      mitk::IOUtil::Save(image, path);
+    }
+
+    const auto loaded = mitk::IOUtil::Load<mitk::Image>(path);
+    itksys::SystemTools::RemoveFile(path);
+
+    const auto* loadedGeometry = loaded->GetTimeGeometry();
+    CPPUNIT_ASSERT_EQUAL(mitk::TimeStepType(3), loadedGeometry->CountTimeSteps());
+    for (mitk::TimeStepType step = 0; step < 3; ++step)
+    {
+      CPPUNIT_ASSERT_DOUBLES_EQUAL(bounds[step].first, loadedGeometry->GetMinimumTimePoint(step), 1e-9);
+      CPPUNIT_ASSERT_DOUBLES_EQUAL(bounds[step].second, loadedGeometry->GetMaximumTimePoint(step), 1e-9);
+    }
   }
 
   void TestImageWriterSimple()

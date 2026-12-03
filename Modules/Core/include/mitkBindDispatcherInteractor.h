@@ -50,7 +50,9 @@ namespace mitk
      * \brief Set the DataStorage whose events this class subscribes to.
      *
      * When changed, the class unregisters from the previous DataStorage and
-     * registers with the new one.
+     * registers with the new one. The interactors of nodes already in the new
+     * DataStorage are registered with the dispatcher right away; later
+     * additions and changes are followed through the storage's events.
      *
      * \param dataStorage The DataStorage to observe.
      */

@@ -84,6 +84,7 @@ class QmitkImageStatisticsDataGeneratorTestSuite : public mitk::TestFixture
   MITK_TEST(DataStorageModificationTest);
   MITK_TEST(ChangesAreCollectedTest);
   MITK_TEST(EditDuringJobTest);
+  MITK_TEST(DataChangeDuringJobTest);
   MITK_TEST(FailedJobTest);
   CPPUNIT_TEST_SUITE_END();
 
@@ -135,7 +136,7 @@ public:
     m_PFNode->SetData(m_PF);
     m_DataStorage->Add(m_PFNode);
 
-    int argc = 0;
+    static int argc = 0;
     char** argv = nullptr;
     m_TestApp = new QCoreApplication(argc, argv);
   }
@@ -612,6 +613,48 @@ public:
     threadPool->setMaxThreadCount(maxThreadCount);
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: The result of the figure before the edit was taken as current.", 2, generator.m_DataGenerationStartedEmited);
+    CPPUNIT_ASSERT_EQUAL(1, generator.m_GenerationFinishedEmited);
+    CPPUNIT_ASSERT(generator.m_JobErrorEmited_error.empty());
+    CPPUNIT_ASSERT(1 == generator.m_NewDataAvailable.size());
+    CPPUNIT_ASSERT(generator.Generate());
+  }
+
+  void DataChangeDuringJobTest()
+  {
+    TestQmitkImageStatisticsDataGenerator generator(m_DataStorage);
+    QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType imageNodes{ m_ImageNode1 };
+    QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType roiNodes{ m_MaskImageNode };
+
+    generator.SetImageNodes(imageNodes);
+    generator.SetROINodes(roiNodes);
+    generator.SetAutoUpdate(true);
+
+    // With the only thread of the pool blocked, the mask changes while the job waits with its inputs taken.
+    auto* threadPool = QThreadPool::globalInstance();
+    const auto maxThreadCount = threadPool->maxThreadCount();
+    threadPool->setMaxThreadCount(1);
+
+    QSemaphore blocker;
+    threadPool->start([&blocker]() { blocker.acquire(); });
+
+    generator.Generate();
+
+    // As an undo restores voxels: the data changes, its node is not modified.
+    m_Mask->GetGroupImage(0)->Modified();
+
+    blocker.release();
+
+    // Without a recheck, nothing would end the event loop.
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, []() { QCoreApplication::quit(); });
+    guard.start(10000);
+    m_TestApp->exec();
+
+    threadPool->waitForDone();
+    threadPool->setMaxThreadCount(maxThreadCount);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: The discarded result was not computed again.", 2, generator.m_DataGenerationStartedEmited);
     CPPUNIT_ASSERT_EQUAL(1, generator.m_GenerationFinishedEmited);
     CPPUNIT_ASSERT(generator.m_JobErrorEmited_error.empty());
     CPPUNIT_ASSERT(1 == generator.m_NewDataAvailable.size());

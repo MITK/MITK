@@ -45,4 +45,5 @@ set(MODULE_CUSTOM_TESTS
   QmitkStdMultiWidgetTest.cpp
   QmitkSynchronizedWidgetConnectorTest.cpp
   QmitkRunInputBlockingTest.cpp
+  QmitkRunAsyncBlockingTest.cpp
 )

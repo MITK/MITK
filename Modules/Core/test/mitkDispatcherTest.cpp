@@ -38,6 +38,7 @@ class mitkDispatcherTestSuite : public mitk::TestFixture
   MITK_TEST(RemoveDataNode_RemoveInteractor);
   MITK_TEST(GetReferenceCountDataNode_Success);
   MITK_TEST(GetReferenceCountInteractors_Success);
+  MITK_TEST(SetDataStorageAfterNodeWithInteractor_RegistersInteractor);
   CPPUNIT_TEST_SUITE_END();
 
 private:
@@ -198,6 +199,22 @@ public:
     m_Ei2->SetDataNode(m_Dn2);
     CPPUNIT_ASSERT_MESSAGE("12 Expected number of references of Interactors is 1",
                                                      m_Ei->GetReferenceCount() == 1);
+  }
+
+  void SetDataStorageAfterNodeWithInteractor_RegistersInteractor()
+  {
+    m_Ei->SetDataNode(m_Dn);
+    m_Ds->Add(m_Dn);
+
+    auto renWin = vtkRenderWindow::New();
+    auto renderer = mitk::VtkPropRenderer::New("LateRenderer", renWin);
+    renderer->SetDataStorage(m_Ds);
+    const auto numberOfInteractors = renderer->GetDispatcher()->GetNumberOfInteractors();
+    renderer = nullptr;
+    renWin->Delete();
+
+    CPPUNIT_ASSERT_MESSAGE("13 Expected a renderer that gets the data storage later to register its interactor",
+                           numberOfInteractors == 1);
   }
 };
 MITK_TEST_SUITE_REGISTRATION(mitkDispatcher)

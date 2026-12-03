@@ -209,7 +209,9 @@ The properties of a group entry:
 - `select_all` (the selection bundle's UX mode: whether the group displays
   every data node or a curated subset). Optional, defaults to `true`. It
   applies to every window whose `links.selection` names the group, including
-  windows that join it later.
+  windows that join it later. A curated group (`false`) selects no node when
+  the layout is applied: the document cannot name the nodes it curates, so
+  the user or the code that owns the layout adds them.
 - `color` (v3.0): optional hue as `"#RRGGBB"`, shown verbatim by the sync
   furniture. Without it the editor assigns a default hue by group creation
   order. A malformed value, or one too close to the reserved group's colors
@@ -524,8 +526,8 @@ initial value; `global` takes no seed and keeps the application's position
   dict (e.g. `select_all`) are not seeded from cells: the value declared
   there wins outright.
 - **Selection-list membership** is a runtime concept not encoded in the
-  layout. It is seeded from the data storage's non-helper, non-hidden
-  nodes.
+  layout. A select-all group is seeded from the data storage's non-helper,
+  non-hidden nodes; a curated group starts empty.
 
 If a hand-author wants a specific cell to be the seed, they list that cell
 first among the group's members in the layout document. In the worked

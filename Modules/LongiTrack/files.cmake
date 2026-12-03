@@ -1,0 +1,38 @@
+set(H_FILES
+  mitkLongiTrackExceptions.h
+)
+
+set(CPP_FILES
+  mitkLockFile.cpp
+  mitkLongiTrackBackend.cpp
+  mitkLongiTrackCase.cpp
+  mitkLongiTrackClient.cpp
+  mitkLongiTrackDisplay.cpp
+  mitkLongiTrackExploration.cpp
+  mitkLongiTrackLesionEntry.cpp
+  mitkLongiTrackMaskTransfer.cpp
+  mitkLongiTrackPairOverview.cpp
+  mitkLongiTrackPointSetInteraction.cpp
+  mitkLongiTrackPointState.cpp
+  mitkLongiTrackQuality.cpp
+  mitkLongiTrackScanCache.cpp
+  mitkLongiTrackScanFile.cpp
+  mitkLongiTrackScanFolder.cpp
+  mitkLongiTrackSession.cpp
+  mitkLongiTrackVolumes.cpp
+  mitkLongiTrackWorkerBackend.cpp
+  QmitkLongiTrackCellNotice.cpp
+  QmitkLongiTrackCellNotices.cpp
+  QmitkLongiTrackDecisionPlate.cpp
+  QmitkLongiTrackDecisionPlates.cpp
+  QmitkLongiTrackGlyphs.cpp
+  QmitkLongiTrackPlateStyle.cpp
+)
+
+set(RESOURCE_FILES
+  Interactions/LongiTrackPointSet.xml
+  Interactions/LongiTrackPointSetAdd.xml
+  Interactions/LongiTrackPointSetCorrect.xml
+  Interactions/LongiTrackPointSetMove.xml
+  Python/longitrack_worker.py
+)

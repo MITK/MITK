@@ -18,6 +18,7 @@ found in the LICENSE file.
 #include <QString>
 
 #include <functional>
+#include <utility>
 #include <vector>
 
 class QWidget;
@@ -59,8 +60,16 @@ MITKQTWIDGETS_EXPORT bool QmitkIsWaitingForBlockingTask();
  *
  * \param[in] parent Parent of the progress dialog, usually the window() of the
  *        calling widget, so the dialog is placed over it.
+ * \param[in] title Window title of the progress dialog.
+ * \param[in] label Text of the progress dialog, saying what the task does.
+ * \param[in] task Runs in the background thread.
+ * \param[in] cancel Asks the task to end early. If given, the dialog has a
+ *        Cancel button, which calls it once, on this thread. The wait goes on
+ *        until the task has ended, and what it then returns or throws is
+ *        passed on as usual. Without it, the task cannot be cancelled.
  */
-MITKQTWIDGETS_EXPORT void QmitkRunAsyncBlocking(QWidget* parent, const QString& title, const QString& label, std::function<void()> task);
+MITKQTWIDGETS_EXPORT void QmitkRunAsyncBlocking(QWidget* parent, const QString& title, const QString& label, std::function<void()> task,
+  std::function<void()> cancel = {});
 
 /** \brief Runs a long task that produces a value. \sa QmitkRunAsyncBlocking()
  *
@@ -68,13 +77,14 @@ MITKQTWIDGETS_EXPORT void QmitkRunAsyncBlocking(QWidget* parent, const QString& 
  *         exception is rethrown here, as in the overload above.
  */
 template<typename T>
-T QmitkRunAsyncBlocking(QWidget* parent, const QString& title, const QString& label, std::function<T()> task)
+T QmitkRunAsyncBlocking(QWidget* parent, const QString& title, const QString& label, std::function<T()> task,
+  std::function<void()> cancel = {})
 {
   T result{};
 
   // Resolves to the overload above, which is the better match for an argument
   // that already is a std::function<void()>, so this does not recurse.
-  QmitkRunAsyncBlocking(parent, title, label, std::function<void()>([&result, &task]() { result = task(); }));
+  QmitkRunAsyncBlocking(parent, title, label, std::function<void()>([&result, &task]() { result = task(); }), std::move(cancel));
 
   return result;
 }

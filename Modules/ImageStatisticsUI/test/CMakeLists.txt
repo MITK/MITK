@@ -11,3 +11,7 @@ mitkAddCustomModuleTest(QmitkImageStatisticsDataGeneratorTest QmitkImageStatisti
 mitkAddCustomModuleTest(QmitkImageStatisticsTreeModelTest QmitkImageStatisticsTreeModelTest
   -platform minimal
 )
+
+mitkAddCustomModuleTest(QmitkImageStatisticsSharedResultTest QmitkImageStatisticsSharedResultTest
+  -platform minimal
+)

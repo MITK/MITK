@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/LongiTrack">
+    <file>NewCase.svg</file>
+  </qresource>
+</RCC>

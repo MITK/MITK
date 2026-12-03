@@ -78,8 +78,6 @@ nlohmann::json mitk::DescribeRestLabels(MultiLabelSegmentation* segmentation, co
   for (MultiLabelSegmentation::GroupIndexType group = 0; group < segmentation->GetNumberOfGroups(); ++group)
   {
     const auto* groupImage = segmentation->GetGroupImage(group);
-    const auto spacing = groupImage->GetGeometry()->GetSpacing();
-    const auto voxelMilliliters = spacing[0] * spacing[1] * spacing[2] / 1000.0;
 
     // Nothing for a time step at which a tool writes into the segmentation: the measure never waits for it.
     std::vector<std::optional<MultiLabelSegmentation::LabelMeasureMapType>> measures;
@@ -106,7 +104,7 @@ nlohmann::json mitk::DescribeRestLabels(MultiLabelSegmentation* segmentation, co
       const auto found = measures[i]->find(value);
       const std::uint64_t count = found != measures[i]->end() ? found->second.VoxelCount : 0;
       json["voxels"] = count;
-      json["volume_ml"] = count * voxelMilliliters;
+      json["volume_ml"] = static_cast<double>(count) * segmentation->GetVoxelVolume(timeSteps[i]) / 1000.0;
 
       if (found == measures[i]->end())
       {

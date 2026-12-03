@@ -100,6 +100,7 @@ class mitkLabelSetImageTestSuite : public mitk::TestFixture
   MITK_TEST(TestUpdateCenterOfMass_EmptyLabel_ResetsCenter);
   MITK_TEST(TestUpdateCenterOfMass_Dynamic);
   MITK_TEST(TestMeasureLabels);
+  MITK_TEST(TestGetVoxelVolume);
   CPPUNIT_TEST_SUITE_END();
 
 private:
@@ -928,6 +929,19 @@ public:
 
     mitk::ImageWriteAccessor writer(groupImage);
     CPPUNIT_ASSERT_THROW(segmentation->MeasureLabels(0, 0), mitk::MemoryIsLockedException);
+  }
+
+  void TestGetVoxelVolume()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(2);
+    PaintBox(segmentation->GetGroupImage(0), 0, { 10, 20, 5 }, { 19, 29, 24 }, 5); // 2000 voxels
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(3.0, segmentation->GetVoxelVolume(0), mitk::eps);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(3.0, segmentation->GetVoxelVolume(1), mitk::eps);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(6000.0,
+      static_cast<double>(segmentation->MeasureLabels(0, 0).at(5).VoxelCount) * segmentation->GetVoxelVolume(0), mitk::eps);
+
+    CPPUNIT_ASSERT_THROW(segmentation->GetVoxelVolume(2), mitk::Exception);
   }
 
   void TestEraseLabel_Dynamic()

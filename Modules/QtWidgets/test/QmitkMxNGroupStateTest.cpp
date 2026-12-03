@@ -158,6 +158,7 @@ class QmitkMxNGroupStateTestSuite : public mitk::TestFixture
   MITK_TEST(CameraJoin_TakesTheGroupValue_LeaveKeepsTheCamera);
   MITK_TEST(CameraLeave_AsThreeD_KeepsTheGroupsPanNotAnEarlierOne);
   MITK_TEST(SetCamera_SetsTheZoomAndPanGroups);
+  MITK_TEST(SetCameraPosition_OnAZoomLimitedMember_KeepsTheGroupZoom);
   MITK_TEST(Fit_SetsZoomAndPanFromAFittedTwoDMember);
   MITK_TEST(ReinitWithoutFit_KeepsZoomAndPan);
   MITK_TEST(RenderModeRoundTrip_KeepsTheZoomGroup);
@@ -2115,6 +2116,26 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Fixture: the 3D sender is back", before, back, 1e-6 * before);
     CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 2D member shows the group's zoom with its factor again, no drift",
                                          back / 2.0, this->Scale(0), 1e-6 * back);
+  }
+
+  /** A pan-only setter: the limited member passes its position on, not its limit. */
+  void SetCameraPosition_OnAZoomLimitedMember_KeepsTheGroupZoom()
+  {
+    this->ZoomTheGroupBeyondTheTwoDLimit();
+    const double requested = this->CameraOf(0).requestedHalfHeight;
+    const double threeD = QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1));
+
+    auto position = this->Position(0);
+    position[0] += 1.0;
+    m_Editor->SetCameraPosition(Id(0), position);
+    this->Invariant();
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The zoom group keeps its value", requested, this->CameraOf(0).requestedHalfHeight,
+                                         1e-6 * requested);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The 3D member keeps its zoom", threeD,
+                                         QmitkMxN3DCamera::VisibleHalfHeight(this->Camera(1)), 1e-6 * threeD);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The pan value is what the cell shows", 0.0, this->CameraOf(0).panMissMm, 1e-6);
+    CPPUNIT_ASSERT_THROW(m_Editor->SetCameraPosition(Id(1), position), mitk::Exception);
   }
 
   void Zoom_LimitedTwoDSender_ZoomOutZoomsTheThreeDMemberOut()

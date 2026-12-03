@@ -42,6 +42,15 @@ void mitk::BindDispatcherInteractor::SetDataStorage(mitk::DataStorage::Pointer d
     UnRegisterDataStorageEvents();
     m_DataStorage = dataStorage;
     RegisterDataStorageEvents();
+
+    // The events only announce later changes; a renderer created after its nodes got their interactors
+    // must not miss them.
+    if (m_DataStorage.IsNotNull())
+    {
+      const auto nodes = m_DataStorage->GetAll();
+      for (const auto &node : *nodes)
+        this->RegisterInteractor(node);
+    }
   }
 }
 

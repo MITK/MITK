@@ -18,10 +18,12 @@ found in the LICENSE file.
 #include <mitkLongiTrackSession.h>
 #include <mitkLongiTrackVolumes.h>
 #include <mitkLongiTrackWorkerBackend.h>
+#include <mitkProgressTask.h>
 
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QTimer>
 
 #include <memory>
 #include <optional>
@@ -222,9 +224,11 @@ private:
   std::unique_ptr<mitk::LongiTrack::Volumes> m_Volumes;
   std::shared_ptr<mitk::LongiTrack::Backend> m_Backend;
 
-  /** The backend of a running connect, and the thread it connects on; both null otherwise. */
+  /** The backend of a running connect, the thread it connects on, and the task that shows it; all empty otherwise. */
   std::shared_ptr<mitk::LongiTrack::WorkerBackend> m_Connecting;
   QThread* m_ConnectThread = nullptr;
+  std::optional<mitk::ProgressTask> m_ConnectTask;
+  QTimer m_ConnectCancelPoll;
 
   /** The LongiTrack views that exist, see AttachView(). */
   std::size_t m_Views = 0;

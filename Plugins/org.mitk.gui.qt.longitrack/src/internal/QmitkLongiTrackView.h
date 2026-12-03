@@ -23,6 +23,7 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackClient.h>
 #include <mitkLongiTrackPairOverview.h>
+#include <mitkProgressTask.h>
 
 #include <QColor>
 
@@ -277,7 +278,9 @@ private:
 
   /** The outcome of the latest check of the client's environment; none before it ends. */
   std::optional<mitk::LongiTrack::ClientStatus> m_ClientStatus;
-  bool m_CheckingClient = false;
+
+  /** Exists while a check runs; ends with the view, whose context drops the check's result. */
+  std::optional<mitk::ProgressTask> m_ClientCheck;
   bool m_ClientRecheck = false;
   QComboBox* m_Quality = nullptr;
   QWidget* m_ActivityRow = nullptr;

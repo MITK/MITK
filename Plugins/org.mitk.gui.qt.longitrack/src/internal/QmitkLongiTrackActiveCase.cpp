@@ -20,6 +20,8 @@ found in the LICENSE file.
 
 #include <berryPlatformUI.h>
 
+#include <mitkCoreServices.h>
+#include <mitkIProgressService.h>
 #include <mitkLog.h>
 #include <mitkLongiTrackClient.h>
 #include <mitkLongiTrackPairOverview.h>
@@ -61,7 +63,16 @@ namespace
   }
 }
 
-QmitkLongiTrackActiveCase::QmitkLongiTrackActiveCase() = default;
+QmitkLongiTrackActiveCase::QmitkLongiTrackActiveCase()
+{
+  // A cancel from the task's card goes the way of the view's.
+  m_ConnectCancelPoll.setInterval(100);
+  connect(&m_ConnectCancelPoll, &QTimer::timeout, this, [this]()
+    {
+      if (m_ConnectTask.has_value() && m_ConnectTask->IsCancelRequested())
+        this->CancelConnect();
+    });
+}
 
 QmitkLongiTrackActiveCase::~QmitkLongiTrackActiveCase()
 {
@@ -305,6 +316,8 @@ void QmitkLongiTrackActiveCase::Connect()
       m_ConnectThread->deleteLater();
       m_ConnectThread = nullptr;
       m_Connecting.reset();
+      m_ConnectCancelPoll.stop();
+      m_ConnectTask.reset();
 
       if (outcome->Connected)
         this->SetBackend(backend);
@@ -317,14 +330,26 @@ void QmitkLongiTrackActiveCase::Connect()
         this->ApplyBackendPreferences();
     });
 
+  m_ConnectTask.emplace("LongiTrack: Connecting to the backend", mitk::ProgressTask::Indeterminate, true);
+  m_ConnectCancelPoll.start();
   m_ConnectThread->start();
   emit ConnectionChanged();
 }
 
 void QmitkLongiTrackActiveCase::CancelConnect()
 {
-  if (nullptr != m_Connecting)
-    m_Connecting->Cancel();
+  if (nullptr == m_Connecting)
+    return;
+
+  m_ConnectCancelPoll.stop();
+  m_Connecting->Cancel();
+
+  // The card shows the cancel, too, whichever side it came from.
+  if (m_ConnectTask.has_value() && !m_ConnectTask->IsCancelRequested())
+  {
+    if (mitk::CoreServicePointer<mitk::IProgressService> service(mitk::CoreServices::GetProgressService()); service)
+      service->RequestCancel(m_ConnectTask->GetId());
+  }
 }
 
 bool QmitkLongiTrackActiveCase::IsConnecting() const
@@ -367,6 +392,8 @@ void QmitkLongiTrackActiveCase::StopConnecting()
   delete m_ConnectThread;
   m_ConnectThread = nullptr;
   m_Connecting.reset();
+  m_ConnectCancelPoll.stop();
+  m_ConnectTask.reset();
 }
 
 void QmitkLongiTrackActiveCase::ApplyBackendPreferences()

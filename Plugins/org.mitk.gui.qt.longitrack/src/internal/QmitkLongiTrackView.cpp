@@ -1167,7 +1167,7 @@ void QmitkLongiTrackView::RefreshBackend()
     m_ClientPlate->SetMessage(clientMessage.toHtmlEscaped(), unusable ? QmitkInfoCard::Severity::Error : QmitkInfoCard::Severity::Warning);
     m_ClientPlate->setToolTip(QString::fromStdString(m_ClientStatus->Details));
     m_ClientButton->setText(notInstalled ? tr("Install LongiTrack client...") : tr("Update LongiTrack client..."));
-    m_ClientButton->setEnabled(!m_CheckingClient);
+    m_ClientButton->setEnabled(!m_ClientCheck.has_value());
   }
 
   m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetQuality())));
@@ -2135,13 +2135,13 @@ void QmitkLongiTrackView::Connect(bool quietly)
 void QmitkLongiTrackView::CheckClient()
 {
   // The running check may predate the change that asks for this one.
-  if (m_CheckingClient)
+  if (m_ClientCheck.has_value())
   {
     m_ClientRecheck = true;
     return;
   }
 
-  m_CheckingClient = true;
+  m_ClientCheck.emplace("LongiTrack: Checking the client");
   this->RefreshBackend();
   const auto status = std::make_shared<mitk::LongiTrack::ClientStatus>();
 
@@ -2150,7 +2150,7 @@ void QmitkLongiTrackView::CheckClient()
   auto* thread = QThread::create([status]() { *status = mitk::LongiTrack::CheckClient(); });
   connect(thread, &QThread::finished, this, [this, status]()
     {
-      m_CheckingClient = false;
+      m_ClientCheck.reset();
       m_ClientStatus = *status;
       this->RefreshBackend();
 

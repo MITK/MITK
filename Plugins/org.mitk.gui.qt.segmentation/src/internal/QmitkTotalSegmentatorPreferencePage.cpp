@@ -288,9 +288,9 @@ void QmitkTotalSegmentatorPreferencePage::DetectLicense()
     m_Control, "TotalSegmentator", "Reading the TotalSegmentator license...", [] { return ReadLicense(); });
 
   // Leave the cached state untouched if the license could not be determined
-  // (e.g. a transient subprocess failure), rather than falsely clearing it. This
-  // is the single place that mirrors the authoritative venv config into the cached
-  // TotalSeg/hasLicense preference the tool GUI reads.
+  // (e.g. a transient subprocess failure), rather than falsely clearing it. The
+  // tool refreshes the cached TotalSeg/hasLicense preference as well, whenever
+  // it initializes.
   if (!license.has_value())
     return;
 

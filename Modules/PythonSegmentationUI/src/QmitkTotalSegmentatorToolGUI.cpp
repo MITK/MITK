@@ -85,14 +85,15 @@ QmitkTotalSegmentatorToolGUI::QmitkTotalSegmentatorToolGUI()
     m_Ui(std::make_unique<Ui::QmitkTotalSegmentatorToolGUI>())
 {
   // Only allow confirming once a non-empty preview exists, so a cancelled or
-  // empty run leaves the Confirm button disabled.
-  m_EnableConfirmSegBtnFnc = [this](bool enabled)
+  // empty run leaves the Confirm button disabled. The scope of the labels to
+  // transfer still has to be satisfied, which is what the base class checks.
+  m_EnableConfirmSegBtnFnc = [this, scopeFunction = m_EnableConfirmSegBtnFnc](bool enabled)
   {
     auto tool = this->GetTool();
     if (tool == nullptr || !tool->HasResultToConfirm())
       return false;
 
-    return enabled;
+    return scopeFunction(enabled);
   };
 }
 
@@ -638,7 +639,7 @@ void QmitkTotalSegmentatorToolGUI::ShowRunResult()
     if (!error.empty())
       this->SetStatus(QString::fromStdString(error), true);
     else
-      this->SetStatus("Segmentation was cancelled.", true);
+      this->SetStatus("Segmentation was cancelled.");
   }
 }
 

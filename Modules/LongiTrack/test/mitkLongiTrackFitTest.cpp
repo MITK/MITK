@@ -114,14 +114,21 @@ class mitkLongiTrackFitTestSuite : public mitk::TestFixture
   static std::unique_ptr<mitk::RenderingTestHelper> MakeCell(int width, int height)
   {
     auto helper = std::make_unique<mitk::RenderingTestHelper>(width, height);
+
+    // A visible window gets the size the window manager allows, which depends on the display's size and scaling.
+    // Offscreen buffers keep the requested size.
+    auto* window = helper->GetVtkRenderWindow();
+    window->SetShowWindow(false);
+    window->SetUseOffScreenBuffers(true);
+    window->SetSize(width, height);
+
     auto node = mitk::DataNode::New();
     node->SetData(MakeImage());
     helper->AddNodeToStorage(node);
     helper->SetViewDirection(mitk::AnatomicalPlane::Axial);
     helper->Render();
 
-    // The expected scales follow from the cell's aspect ratio, which a window manager that widens a small window
-    // would change.
+    // The expected scales follow from the cell's aspect ratio.
     const auto* renderer = RendererOf(*helper);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("the cell keeps its width", width, renderer->GetSizeX());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("the cell keeps its height", height, renderer->GetSizeY());
@@ -178,10 +185,8 @@ class mitkLongiTrackFitTestSuite : public mitk::TestFixture
 public:
   void setUp() override
   {
-    // Wide enough that no window manager widens them: Windows did so to a 200 px wide window at high display
-    // scaling.
-    m_Wide = MakeCell(1000, 750);
-    m_Tall = MakeCell(500, 750);
+    m_Wide = MakeCell(400, 300);
+    m_Tall = MakeCell(200, 300);
 
     m_Storage = mitk::StandaloneDataStorage::New();
     const auto baseline = this->AddImage("TP A");

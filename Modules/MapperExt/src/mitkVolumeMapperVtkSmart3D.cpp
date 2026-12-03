@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include <mitkVolumeMapperVtkSmart3D.h>
 #include <mitkTransferFunctionProperty.h>
 #include <mitkLevelWindowProperty.h>
+#include <mitkRenderingManager.h>
 #include <mitkVolumeRenderingMaterial.h>
 #include <vtkObjectFactory.h>
 #include <vtkColorTransferFunction.h>
@@ -23,12 +24,16 @@ found in the LICENSE file.
 
 namespace
 {
-  /** Whether this frame is one of an ongoing interaction, judged the way
-   * vtkSmartVolumeMapper judges it. Absent a render window there is nothing to
-   * ask, and a still frame is the safe answer: it costs time, not fidelity.
+  /** Whether this frame is one of an ongoing interaction: a short one marked by
+   * RenderingManager::ContinueInteraction(), such as a turn of the mouse wheel, or a drag, judged
+   * the way vtkSmartVolumeMapper judges it. Absent a render window there is nothing to ask, and a
+   * still frame is the safe answer: it costs time, not fidelity.
    */
   bool IsInteractiveRender(mitk::BaseRenderer *renderer, double interactiveUpdateRate)
   {
+    if (mitk::RenderingManager::IsInstantiated() && mitk::RenderingManager::GetInstance()->IsInteracting())
+      return true;
+
     auto *vtkRenderer = renderer->GetVtkRenderer();
 
     if (nullptr == vtkRenderer)
@@ -306,8 +311,15 @@ void mitk::VolumeMapperVtkSmart3D::UpdateRenderMode(mitk::BaseRenderer *renderer
 
   // VTK ignores the reach unless the blend is above zero, and both unless Shade is on.
   if (this->GetDataNode()->GetFloatProperty("volumerendering.scattering.blend", value, renderer))
+  {
     localStorage->m_SmartVolumeMapper->SetVolumetricScatteringBlending(
       isInteractive || !composites ? 0.0f : value);
+
+    const bool scatters = composites && value > 0.0f && localStorage->m_VolumeProperty->GetShade();
+
+    if (isInteractive && scatters && mitk::RenderingManager::IsInstantiated())
+      mitk::RenderingManager::GetInstance()->RequestUpdateAfterInteraction(renderer->GetRenderWindow());
+  }
   if (this->GetDataNode()->GetFloatProperty("volumerendering.scattering.reach", value, renderer))
     localStorage->m_SmartVolumeMapper->SetGlobalIlluminationReach(value);
 

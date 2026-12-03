@@ -26,11 +26,6 @@ namespace
     mitkClassMacro(RequestCountingRenderingManager, mitk::RenderingManager);
     itkFactorylessNewMacro(Self);
 
-    bool IsUpdateRequested(vtkRenderWindow* renderWindow) const
-    {
-      return RENDERING_REQUESTED == m_RenderWindowList.at(renderWindow);
-    }
-
     unsigned int GetNumberOfRequestEvents() const
     {
       return m_NumberOfRequestEvents;

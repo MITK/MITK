@@ -96,6 +96,7 @@ set(MODULE_TESTS
   mitkRenderingManagerTest.cpp
   mitkRenderingManagerSuspendTest.cpp
   mitkRenderingManagerAnimationTest.cpp
+  mitkRenderingManagerInteractionTest.cpp
   mitkRenderingManagerViewGeometryChangeTest.cpp
   mitkGlobalPositionTest.cpp
   mitkSliceNavigationHelperTest.cpp

@@ -278,7 +278,7 @@ namespace mitk
 
   void RenderingManager::RequestUpdateAfterInteraction(vtkRenderWindow *renderWindow)
   {
-    if (m_Interacting)
+    if (m_Interacting && m_RenderWindowList.contains(renderWindow))
       m_UpdateAfterInteraction.insert(renderWindow);
   }
 

@@ -466,9 +466,9 @@ waits until the backend has loaded it, which can take minutes.
 
 Under <i>Backend</i>, the <i>LongiTrack</i> preference page holds the backend's
 host (its IP address or host name) and port (default 8765), the private key
-file the backend knows this workstation by, the model location and the
-quality. For a backend on this computer, see
-\ref org_mitk_views_longitrack_LocalBackend.
+file the backend knows this workstation by (see
+\ref org_mitk_views_longitrack_Key), the model location and the quality. For
+a backend on this computer, see \ref org_mitk_views_longitrack_LocalBackend.
 
 The model location says which model the backend loads. Leave it empty for the
 newest LongiTrack model, or the model the server is set up with. Otherwise it
@@ -540,6 +540,73 @@ the windows of each column show:
 A change applies to the open case at once. Below <i>Cells</i>, the page holds
 the viewer settings of the tracking display, as the MxN editor's page has
 them.
+
+\subsection org_mitk_views_longitrack_Key Backend key
+
+A backend reached over the network accepts only workstations it knows by a
+key: an Ed25519 key pair. Its public key lies in the backend's folder of
+authorized keys; its private key file stays on this workstation, and
+<i>Private key file</i> names it. A key from elsewhere can still be chosen
+with <i>Browse...</i>.
+
+<i>Create...</i>, next to <i>Browse...</i>, creates a key with the LongiTrack
+client; it is disabled while the client is not installed. It asks for a name,
+by default <tt>mitk-</tt> followed by the computer's name, and puts the key
+into the folder <tt>.config/longitrack/remote</tt> in your home folder: the
+private key file under that name, and the public key with <tt>.pub</tt> added.
+The key field then names the private key file, and the page shows the key's
+fingerprint. Press <i>OK</i> to keep the setting.
+
+The name may contain letters, digits, dots, underscores and hyphens, has to
+start and end with a letter or digit, and must neither end in <tt>.pub</tt>
+nor be a device name such as <tt>CON</tt> or <tt>NUL</tt>. The dialog says
+what is wrong with a name it does not accept.
+
+The private key file is not encrypted: anyone who can read it can connect to
+the backend as this workstation. Do not copy or send it.
+
+If a key of that name exists, the page asks what to do. <i>Use the existing
+key</i> puts it into the key field and changes no file. <i>Replace it</i>
+creates a new key in its place. The replaced key stays authorized on every
+server that knows it, until an administrator removes it there, and the new
+public key has to be handed over again.
+
+A key whose private key file is missing cannot be used: the page then offers
+only <i>Replace it</i>. A key whose public key file is missing can be used
+with a backend that already knows it, but it cannot be handed over:
+<i>Copy public key</i> stays disabled. To get a key to hand over, replace it.
+
+To hand the key over, <i>Copy public key</i> puts the public key on the
+clipboard: one line that starts with <tt>ssh-ed25519</tt>, from the file next
+to the key file with <tt>.pub</tt> added. <i>Show in folder</i> opens the
+key's folder instead. Send the public key to the backend's administrator,
+never the private key file. The administrator puts it as a <tt>.pub</tt> file
+into the folder <tt>/srv/longitrack/authorized_keys</tt> on the server. Then
+<i>Test connection</i> shows whether the backend accepts the key.
+<i>Copy public key</i> refuses a file that is no Ed25519 public key: the
+backend accepts no other type.
+
+For administrators: the backend reads every <tt>.pub</tt> file in that folder
+on each connection. A single file in it that is no Ed25519 public key makes it
+accept no one, until that file is removed.
+
+With an SSH account on the server, in its <tt>longitrack</tt> group, you can
+copy the public key yourself. For a key named <tt>mitk-pc01</tt>, replace
+<tt>user\@server</tt> with your login on the server and <tt>owner</tt> with
+your name. In Windows PowerShell:
+
+\code
+scp "$env:USERPROFILE\.config\longitrack\remote\mitk-pc01.pub" user@server:/srv/longitrack/authorized_keys/owner--mitk-pc01.pub
+\endcode
+
+In a Linux or macOS shell:
+
+\code
+scp ~/.config/longitrack/remote/mitk-pc01.pub user@server:/srv/longitrack/authorized_keys/owner--mitk-pc01.pub
+\endcode
+
+<tt>scp</tt> comes with the optional Windows feature "OpenSSH Client", and on
+Linux with the package <tt>openssh-client</tt>.
 
 \section org_mitk_views_longitrack_LocalBackend A backend on your own Windows computer
 

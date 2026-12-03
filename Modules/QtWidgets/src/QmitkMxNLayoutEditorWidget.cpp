@@ -203,6 +203,16 @@ namespace
     return QStringLiteral("%1%2").arg(steps > 0 ? "+" : "").arg(steps);
   }
 
+  /**
+   * The color the theme marks selections with. A theme may color selections
+   * only through item-view rules, which do not reach the palette, so it names
+   * the color for code that paints its own; without one, the palette's.
+   */
+  QColor SelectionColorFor(const QPalette& palette)
+  {
+    const QString themed = QmitkIconTheme::GetSelectionColor();
+    return themed.isEmpty() ? palette.color(QPalette::Highlight) : QColor(themed);
+  }
 
   /**
    * Paints a matrix cell as a chip filled in its group's hue: the group name,
@@ -238,7 +248,7 @@ namespace
         // The axis has no meaning for this window: a struck-through outline
         // instead of a chip, whatever link the window keeps.
         const QRect chip = option.rect.adjusted(2, 2, -2, -2);
-        const QColor ink = option.palette.color(QPalette::Mid);
+        const QColor ink(QmitkIconTheme::GetMidColor());
         painter->setPen(QPen(ink, 1, Qt::DashLine));
         painter->setBrush(Qt::NoBrush);
         painter->drawRoundedRect(QRectF(chip).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
@@ -277,7 +287,7 @@ namespace
       if (option.state & QStyle::State_Selected)
       {
         painter->setOpacity(1.0);
-        QPen pen(option.palette.color(QPalette::Highlight));
+        QPen pen(SelectionColorFor(option.palette));
         pen.setWidth(2);
         painter->setPen(pen);
         painter->setBrush(Qt::NoBrush);
@@ -435,7 +445,7 @@ namespace
       if (m_DropHighlight)
       {
         QPainter painter(this);
-        QColor tint = m_Hue.isValid() ? m_Hue : this->palette().color(QPalette::Highlight);
+        QColor tint = m_Hue.isValid() ? m_Hue : SelectionColorFor(this->palette());
         tint.setAlpha(70);
         painter.fillRect(this->rect(), tint);
       }
@@ -2098,7 +2108,7 @@ QWidget* QmitkMxNLayoutEditorWidget::BuildGroupCard(const QmitkMxNMultiWidget::S
   menuButton->setMenu(menu);
   headerRow->addWidget(menuButton);
 
-  const QColor hue = info.color.isValid() ? info.color : card->palette().color(QPalette::Mid);
+  const QColor hue = info.color.isValid() ? info.color : QColor(QmitkIconTheme::GetMidColor());
   StyleGroupHeader(header, nameLabel, countLabel, menuButton, hue);
   cardLayout->addWidget(header);
 
@@ -2649,7 +2659,7 @@ void QmitkMxNLayoutEditorWidget::RefreshMatrixCells()
       }
       if (!hue.isValid())
       {
-        hue = this->palette().color(QPalette::Mid);
+        hue = QColor(QmitkIconTheme::GetMidColor());
       }
 
       item->setData(ChipGroupRole, QString::fromStdString(group));

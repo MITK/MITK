@@ -16,6 +16,7 @@ found in the LICENSE file.
   iconErrorColor   = #ff6b6b <- This line is parsed by MITK
   iconWarningColor = #ffb74d <- This line is parsed by MITK
   selectionColor   = #1c97ea <- This line is parsed by MITK
+  midColor         = #a0a0a0 <- This line is parsed by MITK
 */
 
 font.warning {
@@ -349,6 +350,10 @@ QRadioButton::indicator:checked:hover {
 
 QRadioButton::indicator:checked:disabled {
   image: url(:/org.blueberry.ui.qt/dark/radiobutton-checked-disabled.svg);
+}
+
+QSlider, QSlider:disabled {
+  background-color: none;
 }
 
 QSlider::groove {

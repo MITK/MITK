@@ -292,9 +292,9 @@ group's value, so only the differences between the offsets carry
 meaning: offsets of `-1`, `0` and `+1` and offsets of `0`, `+1` and `+2`
 describe the same layout. The group's *seed* is its first member in document
 order. When the layout is applied, a named group's seed stays where it is
-and gives the group its value (its live state minus its own offset), while
-the slice group `global` keeps the application's position; every member
-shows the value combined with its own offset. From then on a gesture in any
+and gives the group its value (the value it would show without its own
+offset), while the slice group `global` keeps the application's position;
+every member shows the value combined with its own offset. From then on a gesture in any
 member changes the group's value, which every member shows. A member that
 cannot show the value at the end of its slice range or camera bounds shows
 the nearest it can; the group's value stays, and the member returns to its

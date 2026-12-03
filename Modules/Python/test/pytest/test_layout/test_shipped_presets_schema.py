@@ -75,13 +75,14 @@ def _in_tree_v3_documents(repo_root, v3_schema_path):
     for example in _load(v3_schema_path)["examples"]:
         documents.append((f"schema example '{example.get('name', '')}'", example))
     openapi = _load(repo_root / "Modules" / "RESTAPI" / "resource" / "openapi.json")
-    layout_get = openapi["paths"]["/rendering/editors/mxn/layout"]["get"]
-    documents.append(
-        ("openapi.json layout example", layout_get["responses"]["200"]["content"]["application/json"]["example"])
-    )
+    layout_path = openapi["paths"]["/rendering/editors/mxn/layout"]
+    get_example = layout_path["get"]["responses"]["200"]["content"]["application/json"]["example"]
+    put_example = layout_path["put"]["requestBody"]["content"]["application/json"]["example"]
+    documents.append(("openapi.json GET layout example", get_example))
+    documents.append(("openapi.json PUT layout example", put_example))
 
-    # Eight presets, two demo layouts, three schema examples, the REST example.
-    assert len(documents) == 14, [name for name, _ in documents]
+    # Eight presets, two demo layouts, three schema examples, two REST examples.
+    assert len(documents) == 15, [name for name, _ in documents]
     return documents
 
 

@@ -137,6 +137,45 @@ does.
   pixels of an old screenshot no longer fit after a change of the slice or
   the camera.
 
+## The MxN display
+
+The MxN display shows cells arranged by a layout, its hanging.
+`/api/v1/rendering/editors/mxn` lists its cells. While it is closed, its
+endpoints answer 503 `EDITOR_NOT_ACTIVE`: ask the user to open it, as no
+endpoint does.
+
+- To change the hanging, GET `/api/v1/rendering/editors/mxn/layout`, change
+  the document and PUT it back whole, as version "3.0". New cells need ids
+  of the form `mxn__<name>`, unique in the document. In a split you change,
+  give every child a `size` (a weight among them) or none. The PUT rebuilds
+  every cell and answers the new layout: take cell ids from that answer.
+- A cell links, per dimension, to a group; cells with the same group on a
+  dimension share it. The dimensions are `selection` (its data, which a
+  layout cannot choose), `orientation` (its view direction; the cells of
+  one group show the same), `pan`, `zoom`, `slice` (the point its slice
+  goes through), `crosshair` (the cursor; a cell that links it links
+  `slice` to the same group), `windowing` (the contrast), `lut` (the color
+  map) and `time`. Every cell links `selection` and `time`; `time` is
+  always `"global"`.
+- `"global"` follows the application: its time, and on `slice` and
+  `crosshair` its position, which the standard display shares. Only these
+  three take it, and it never goes into `groups`. Every other group needs
+  an entry in `groups`: `{"select_all": true}` for a selection group, `{}`
+  for a group only other dimensions use.
+- An offset is written `{"target": group, "offset": value}`: on `slice`
+  whole slices (on `"global"` too), on `zoom` a factor above 0 (2 is twice
+  as close as 1), on `pan` `[x, y]` in mm. No other dimension takes one.
+  Share `pan`, or set cells of one view direction to different offsets of
+  one `slice` group, only among cells of one `orientation` group.
+- A PUT shows all data in every cell and forgets which data a cell leaves
+  out. List what a cell shows with
+  `/api/v1/datastorage/nodes?filter.visible=true&context=<cell id>` before
+  the PUT; after it, PATCH a node's properties with `?context=<cell id>`
+  and `{"visible": false}` to leave it out again.
+- Look at a cell with
+  `/api/v1/rendering/editors/mxn/windows/{id}/screenshot`, at the whole
+  display with `/api/v1/rendering/editors/mxn/screenshot`.
+
 ## Time
 
 Data can have several time steps, like a 4D image of a beating heart; the

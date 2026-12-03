@@ -149,7 +149,7 @@ nlohmann::json mitk::DescribeRestNNInteractive(nnInteractiveTool* tool)
     { "remote", tool->IsRemoteSession() },
     { "prompt_types", prompts },
     { "can_undo", tool->CanUndo() },
-    { "auto_zoom", tool->GetAutoZoom() },
+    { "auto_zoom", tool->GetAutoZoom() && tool->IsAutoZoomAvailable() },
     { "auto_refine", tool->GetAutoRefine() },
     { "preview_voxels", running ? CountRestPreviewVoxels(tool) : 0 }
   };

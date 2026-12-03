@@ -276,25 +276,31 @@ namespace mitk
      * When auto-zoom is enabled, the nnInteractive model automatically
      * zooms into the region of interest during inference.
      *
+     * This is the chosen option. A session on the CPU runs without auto-zoom
+     * but leaves the option as it is for later sessions.
+     *
      * \return \c true if auto-zoom is enabled, \c false otherwise.
      *
-     * \sa SetAutoZoom()
+     * \sa SetAutoZoom(), IsAutoZoomAvailable()
      */
     bool GetAutoZoom() const;
 
     /** \brief Enables or disables auto-zoom.
      *
-     * If a session is currently running, the setting is applied immediately
-     * to the Python session.
+     * If a session is currently running and auto-zoom is available, the
+     * setting is applied immediately to the Python session.
      *
      * \param[in] autoZoom \c true to enable auto-zoom, \c false to disable.
      *
-     * \note Auto-zoom is automatically disabled when falling back to CPU
-     *       backend.
-     *
-     * \sa GetAutoZoom()
+     * \sa GetAutoZoom(), IsAutoZoomAvailable()
      */
     void SetAutoZoom(bool autoZoom);
+
+    /** \brief Returns whether the session can apply auto-zoom.
+     *
+     * \return \c false while a session runs on the CPU, \c true otherwise.
+     */
+    bool IsAutoZoomAvailable() const;
 
     /** \brief Returns whether auto-refine is enabled.
      *

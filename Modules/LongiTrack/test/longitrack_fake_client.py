@@ -13,7 +13,9 @@
 # A stand-in for the LongiTrack client and its backend, for
 # mitkLongiTrackWorkerBackendTest. Run before longitrack_worker, it registers
 # itself as longitrack_napari.backend.client, so the worker module imports it
-# without a test hook.
+# without a test hook. It also stands in for the key tooling,
+# longitrack_backend.remote_identity, so that no test reaches a real package
+# or the user's home folder.
 #
 # The backend's state lives in a JSON file, so that it outlives a worker, as
 # a server does, and the test can read and steer it between calls. The test
@@ -27,6 +29,7 @@
 import importlib.metadata
 import json
 import os
+import pathlib
 import sys
 import threading
 import time
@@ -263,3 +266,58 @@ if not _options().get('client_missing'):
     sys.modules['longitrack_napari.backend.client'] = sys.modules[__name__]
     _package.backend = _backend
     _backend.client = sys.modules[__name__]
+
+
+# The key tooling. Its folder is the test's, from the option identity_dir or
+# next to the state file.
+_identity = types.ModuleType('longitrack_backend.remote_identity')
+_identity.IDENTITY_DIR = pathlib.Path(_options().get('identity_dir') or os.path.join(os.path.dirname(_STATE_FILE), 'identity'))
+_identity.FINGERPRINT = 'f' * 64
+
+
+def _create_identity(name, *, force=False):
+    state = _load()
+    state['calls'].append({'name': 'create_identity', 'identity': name, 'force': force})
+    _save(state)
+
+    if state['options'].get('identity_error'):
+        raise RuntimeError('The key tooling broke.')
+
+    # MITK refuses every name the tooling refuses, so only this option lets a test reach the refusal.
+    if state['options'].get('identity_name_error') or pathlib.Path(name).name != name or name in {'', '.', '..'}:
+        raise ValueError('--name must be a simple file name, not a path')
+
+    private_path = _identity.IDENTITY_DIR / name
+    public_path = private_path.with_suffix(private_path.suffix + '.pub')
+    if (private_path.exists() or public_path.exists()) and not force:
+        raise FileExistsError(f'{private_path} already exists; use --force only if it is safe to replace it')
+
+    _identity.IDENTITY_DIR.mkdir(parents=True, exist_ok=True)
+    private_path.write_text(f'private {uuid.uuid4().hex}\n', encoding='utf-8')
+    public_path.write_text(f'ssh-ed25519 {uuid.uuid4().hex}\n', encoding='utf-8')
+    return private_path, public_path, _identity.FINGERPRINT
+
+
+_identity.create_identity = _create_identity
+
+
+def _backend_attribute(name):
+    # The real package creates its cache folders when it is imported, so the
+    # log shows LONGITRACK_CACHE at that moment.
+    if name == 'remote_identity':
+        state = _load()
+        state['calls'].append({'name': 'import_backend', 'cache': os.environ.get('LONGITRACK_CACHE')})
+        _save(state)
+        return _identity
+    raise AttributeError(f"module 'longitrack_backend' has no attribute {name!r}")
+
+
+if 'longitrack_backend' not in sys.modules:
+    _backend_package = types.ModuleType('longitrack_backend')
+    _backend_package.__path__ = []
+    sys.modules['longitrack_backend'] = _backend_package
+
+# Handed out by the module __getattr__ only, not as an attribute, so that each
+# import goes through _backend_attribute.
+sys.modules['longitrack_backend'].__getattr__ = _backend_attribute
+sys.modules['longitrack_backend.remote_identity'] = _identity

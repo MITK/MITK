@@ -352,6 +352,10 @@ QRadioButton::indicator:checked:disabled {
   image: url(:/org.blueberry.ui.qt/dark/radiobutton-checked-disabled.svg);
 }
 
+QSlider, QSlider:disabled {
+  background-color: none;
+}
+
 QSlider::groove {
   background-color: #686868;
 }

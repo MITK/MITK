@@ -369,11 +369,13 @@ void mitk::nnInteractiveTool::Deactivated()
   }
 
   this->DisableInteractor();
-
-  // Ended first, so resetting the interactions only clears the local prompts
-  // and cannot report a lost session during the teardown.
   this->EndSession();
-  this->ResetInteractions();
+
+  // No preview update: the superclass discards the preview, and the working
+  // data can already be gone (the tool manager deactivates a tool after
+  // replacing it when its working node is removed).
+  m_Impl->ClearInteractions();
+  this->InteractionsChangedEvent.Send();
 
   Superclass::Deactivated();
 

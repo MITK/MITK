@@ -329,6 +329,7 @@ void mitk::LabelSetImageVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer 
 
   if (activeGroupIsOutdated
       || activeLabelChanged
+      || localStorage->m_LastActiveLabelUpdateTime.GetMTime() < segmentation->GetLookupTable()->GetMTime()
       || PropertyTimeStampIsNewer(node, renderer, "opacity", localStorage->m_LastActiveLabelUpdateTime.GetMTime())
       || PropertyTimeStampIsNewer(node, renderer, "labelset.contour.active", localStorage->m_LastActiveLabelUpdateTime.GetMTime())
       || PropertyTimeStampIsNewer(node, renderer, "labelset.contour.width", localStorage->m_LastActiveLabelUpdateTime.GetMTime())
@@ -459,7 +460,14 @@ void mitk::LabelSetImageVtkMapper2D::GenerateActiveLabelOutline(mitk::BaseRender
   MultiLabelSegmentation::LabelValueType activeLabelValue = nullptr != activeLabel ? activeLabel->GetValue() : MultiLabelSegmentation::UNLABELED_VALUE;
   bool contourActive = false;
   node->GetBoolProperty("labelset.contour.active", contourActive, renderer);
-  if (nullptr != activeLabel && contourActive && activeLabel->GetVisible())
+
+  // As for the fill, the alpha of the lookup table decides whether the label is shown.
+  double rgba[4] = { 0.0, 0.0, 0.0, 0.0 };
+
+  if (nullptr != activeLabel)
+    image->GetLookupTable()->GetTableValue(static_cast<int>(activeLabelValue), rgba);
+
+  if (nullptr != activeLabel && contourActive && rgba[3] > 0.0)
   {
     //generate contours/outlines
     localStorage->m_OutlinePolyData =

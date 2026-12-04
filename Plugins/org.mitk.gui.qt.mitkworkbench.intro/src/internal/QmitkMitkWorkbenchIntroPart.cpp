@@ -66,8 +66,9 @@ namespace
       "#welcomeContent #clearButton:disabled { border-color: transparent; }"
       "#welcomeContent QListWidget { font-size: 16px; }"
       "#welcomeContent QTabWidget::pane { border: none; }"
+      "#welcomeContent QTabWidget::tab-bar { alignment: center; }"
       "#welcomeContent QTabBar::tab { background-color: transparent; border: none;"
-      " border-bottom: 3px solid transparent; color: %4; font-size: 18px; padding: 6px 4px; margin-right: 24px; }"
+      " border-bottom: 3px solid transparent; color: %4; font-size: 18px; padding: 6px 4px; margin: 0 12px; }"
       "#welcomeContent QTabBar::tab:selected { border-bottom-color: %5; color: %3; }"
       "#welcomeContent QTabBar::tab:!selected:hover { color: %3; }")
       .arg(palette.Page.name(), palette.Card.name(), palette.Text.name(), palette.MutedText.name(), palette.Accent.name(), palette.Cell.name());

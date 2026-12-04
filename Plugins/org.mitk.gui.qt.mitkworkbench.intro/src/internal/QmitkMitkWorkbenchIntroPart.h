@@ -45,7 +45,6 @@ class QmitkMitkWorkbenchIntroPart : public berry::QtIntroPart
 public:
 
   QmitkMitkWorkbenchIntroPart();
- ~QmitkMitkWorkbenchIntroPart() override;
 
   void CreateQtPartControl(QWidget *parent) override;
   void StandbyStateChanged(bool) override;

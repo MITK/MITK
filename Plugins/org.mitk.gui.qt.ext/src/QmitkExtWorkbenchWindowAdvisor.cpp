@@ -980,6 +980,15 @@ void QmitkExtWorkbenchWindowAdvisor::PreWindowOpen()
   configurer->ConfigureEditorAreaDropListener(dropTargetListener.data());
 }
 
+void QmitkExtWorkbenchWindowAdvisor::OpenIntro()
+{
+  auto window = this->GetWindowConfigurer()->GetWindow();
+  auto* introManager = window->GetWorkbench()->GetIntroManager();
+
+  if (introManager->HasIntro())
+    introManager->ShowIntro(window, false);
+}
+
 void QmitkExtWorkbenchWindowAdvisor::PostWindowOpen()
 {
   berry::WorkbenchWindowAdvisor::PostWindowOpen();

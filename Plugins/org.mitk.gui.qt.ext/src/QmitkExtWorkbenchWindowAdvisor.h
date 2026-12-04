@@ -50,6 +50,14 @@ public:
 
     void PreWindowOpen() override;
 
+    /**
+     * \brief Shows the intro, if the application has one, on every start.
+     *
+     * The base class shows it on the first start only, unless the intro
+     * re-enables a preference for the next start.
+     */
+    void OpenIntro() override;
+
     void PostWindowOpen() override;
 
     void PostWindowClose() override;

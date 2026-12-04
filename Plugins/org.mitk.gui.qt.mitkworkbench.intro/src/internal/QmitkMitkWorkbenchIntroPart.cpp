@@ -20,14 +20,8 @@ found in the LICENSE file.
 #include "QmitkWelcomeText.h"
 #include "QmitkWelcomeTipsPage.h"
 
-#include <berryIWorkbench.h>
-#include <berryIWorkbenchPage.h>
 #include <berryIWorkbenchWindow.h>
-#include <berryWorkbenchPreferenceConstants.h>
 
-#include <mitkCoreServices.h>
-#include <mitkIPreferencesService.h>
-#include <mitkIPreferences.h>
 #include <mitkRecentData.h>
 
 #include <QmitkIconTheme.h>
@@ -137,19 +131,6 @@ QmitkMitkWorkbenchIntroPart::QmitkMitkWorkbenchIntroPart()
     m_RecentDataPage(nullptr),
     m_ContributePage(nullptr)
 {
-  auto* workbenchPrefs = mitk::CoreServices::GetPreferencesService()->GetSystemPreferences();
-  workbenchPrefs->PutBool(berry::WorkbenchPreferenceConstants::SHOW_INTRO, true);
-  workbenchPrefs->Flush();
-}
-
-QmitkMitkWorkbenchIntroPart::~QmitkMitkWorkbenchIntroPart()
-{
-  // if the workbench is not closing (that means, welcome screen was closed explicitly), set "Show_intro" false
-  bool showIntro = this->GetIntroSite()->GetPage()->GetWorkbenchWindow()->GetWorkbench()->IsClosing();
-
-  auto* workbenchPrefs = mitk::CoreServices::GetPreferencesService()->GetSystemPreferences();
-  workbenchPrefs->PutBool(berry::WorkbenchPreferenceConstants::SHOW_INTRO, showIntro);
-  workbenchPrefs->Flush();
 }
 
 void QmitkMitkWorkbenchIntroPart::CreateQtPartControl(QWidget* parent)

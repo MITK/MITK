@@ -344,8 +344,8 @@ and it stays as it is.
 - For prompts close to small details or borders, zoom in first (the camera's
   `parallel_scale`) so that the structure is large in the screenshot.
 - For a large structure that the result cuts off at a straight edge, PATCH
-  `/api/v1/segmentation/nninteractive` with `{"auto_zoom": true}` if it is
-  off, and prompt again.
+  `/api/v1/segmentation/nninteractive?wait=60` with `{"auto_zoom": true}` if
+  it is off, and prompt again.
 - Stop when nothing visible is wrong; ignore differences of a pixel or two
   along the border. After about eight corrections without improvement,
   confirm the best result and say what is still wrong.

@@ -1148,9 +1148,12 @@ std::vector<mitk::RestRoute> mitk::CreateSegmentationRoutes(IRestServerService* 
     "As the checkboxes of its panel. Body, all optional: {auto_zoom: true|false, auto_refine: true|false}. "
     "auto_zoom widens the region the model looks at when a result reaches its edge, for large structures, "
     "at the cost of speed; it needs a GPU. auto_refine runs the model on the content of a label when it "
-    "becomes the target of the session, instead of taking the content as it is until the next prompt. "
-    "Other fields are refused. While a prompt computes or a session starts, the options cannot change and "
-    "the request gets 409 BUSY. Returns {data: state} as GET does.";
+    "becomes the target of the session, instead of taking the content as it is until the next prompt. As "
+    "long as the session has only that content and no prompt, a change of auto_refine applies to it right "
+    "away, which computes the preview again. Other fields are refused. While a prompt computes or a session "
+    "starts, the options cannot change and the request gets 409 BUSY. Returns a job: query parameter wait "
+    "(seconds) waits for it. Its result is the state as GET gives it, once the preview is computed again, "
+    "if the change does that.";
   nnInteractiveOptions.Handler = [server](const RestRequest& request) {
     const auto body = request.GetJsonBody();
     ThrowIfUnknownRestField(body, { "auto_zoom", "auto_refine" }, "the options of nnInteractive", request.Path);
@@ -1161,7 +1164,8 @@ std::vector<mitk::RestRoute> mitk::CreateSegmentationRoutes(IRestServerService* 
         throw RestException(ErrorResponse::InvalidRequest(std::string("\"") + key + "\" must be true or false.", request.Path));
     }
 
-    return RestResponse::FromData(CallInGuiThread(*server, [&]() {
+    // The state, unless the change computes the preview again.
+    const auto state = CallInGuiThread(*server, [&]() -> std::optional<nlohmann::json> {
       ShowView(request.Path);
       auto* tool = GetNNInteractive(request.Path);
       ThrowIfRestToolBusy(tool, request.Path);
@@ -1179,8 +1183,34 @@ std::vector<mitk::RestRoute> mitk::CreateSegmentationRoutes(IRestServerService* 
       if (body.contains("auto_refine"))
         tool->SetAutoRefine(body["auto_refine"].get<bool>());
 
+      if (tool->IsUpdating() || tool->IsRunningOffGUIThread())
+        return std::nullopt;
+
       return DescribeRestNNInteractive(tool);
-    }));
+    });
+
+    // A job in any case, so that clients read one answer.
+    auto job = server->CreateJob("Change the options of nnInteractive");
+
+    if (state.has_value())
+    {
+      job->Succeed(*state);
+    }
+    else
+    {
+      server->Post([job, path = request.Path]() {
+        try
+        {
+          SucceedRestJobWhenSessionSeeded(job, nnInteractiveTool::Pointer(GetNNInteractive(path)));
+        }
+        catch (...)
+        {
+          FailRestJob(*job, std::current_exception());
+        }
+      });
+    }
+
+    return RestJob::Respond(request, job);
   };
   routes.push_back(nnInteractiveOptions);
 

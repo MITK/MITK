@@ -820,9 +820,15 @@ void mitk::nnInteractiveTool::SetPreviewVisibility(bool visible)
   this->UpdateSeedLabelVisibility();
 }
 
+void mitk::nnInteractiveTool::SetPreviewOpacity(float opacity)
+{
+  Superclass::SetPreviewOpacity(opacity);
+  this->UpdateSeedLabelVisibility();
+}
+
 void mitk::nnInteractiveTool::UpdateSeedLabelVisibility()
 {
-  m_Impl->SetSeedLabelHidden(m_Impl->SeedApplied && this->GetPreviewVisibility());
+  m_Impl->SetSeedLabelHidden(m_Impl->SeedApplied && this->GetPreviewVisibility() && this->GetPreviewOpacity() > 0.0f);
 }
 
 void mitk::nnInteractiveTool::SetPreviewLabel(MultiLabelSegmentation::LabelValueType value, const Color& color)

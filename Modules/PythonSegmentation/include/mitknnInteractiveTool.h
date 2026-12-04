@@ -515,6 +515,13 @@ namespace mitk
      */
     void SetPreviewVisibility(bool visible) override;
 
+    /** \brief Also shows the label of the initial mask while the preview is
+     *         fully transparent, as if it were hidden.
+     *
+     * \sa SetPreviewVisibility()
+     */
+    void SetPreviewOpacity(float opacity) override;
+
     /** \brief Prompts the model as an interactor does, from points instead
      *         of mouse input, and updates the preview.
      *
@@ -760,7 +767,7 @@ namespace mitk
     bool HandleSessionError(const Exception& error);
 
     /** \brief Hides the label of an applied initial mask while the preview is
-     *         visible, and shows it otherwise.
+     *         visible and not fully transparent, and shows it otherwise.
      */
     void UpdateSeedLabelVisibility();
 

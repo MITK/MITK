@@ -798,8 +798,19 @@ void mitk::nnInteractiveTool::InitializeSessionWithMask(Image* mask)
   }
 
   // DoUpdatePreview() runs on this thread before UpdatePreview() returns.
+  // Left set, the flag would keep every later prompt from reaching the model.
   m_Impl->SeedPending = true;
-  this->UpdatePreview();
+
+  try
+  {
+    this->UpdatePreview();
+  }
+  catch (...)
+  {
+    m_Impl->SeedPending = false;
+    throw;
+  }
+
   m_Impl->SeedPending = false;
 }
 

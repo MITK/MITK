@@ -462,6 +462,12 @@ backend's host and port, and, once the first call has loaded the model,
 which model runs and on which device. The first call that needs the model
 waits until the backend has loaded it, which can take minutes.
 
+Connected, the button reads <i>Reconnect</i>. It ends the connection and
+connects anew. The next call sends the scans to the backend again and waits
+until the backend has loaded the model again. Use it when backend calls keep
+failing although the backend runs, for example because the backend no longer
+has a scan it was sent. It is not available while a backend call runs.
+
 \section org_mitk_views_longitrack_Settings Settings
 
 Under <i>Backend</i>, the <i>LongiTrack</i> preference page holds the backend's

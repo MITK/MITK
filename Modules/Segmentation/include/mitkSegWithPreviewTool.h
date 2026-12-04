@@ -322,7 +322,7 @@ namespace mitk
 
     /** Sets whether the preview segmentation is rendered. The value persists
         across preview regenerations. */
-    void SetPreviewVisibility(bool visible);
+    virtual void SetPreviewVisibility(bool visible);
     itkGetConstMacro(PreviewVisibility, bool);
 
   protected:

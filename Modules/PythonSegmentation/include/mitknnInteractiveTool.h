@@ -490,6 +490,11 @@ namespace mitk
      * segmentation. The mask replaces any previous initial segmentation and
      * triggers a preview update.
      *
+     * The mask is taken to be the content of the active label of the target
+     * segmentation, which Confirm replaces with the preview. Once the mask is
+     * in the preview, that label is hidden while the preview is visible, until
+     * the interactions are reset, the result is confirmed or the session ends.
+     *
      * \param[in] mask Pointer to the mask Image to use as initial
      *                 segmentation. If \c nullptr, this is a no-op. A mask
      *                 with several time steps is read at the time step of
@@ -498,6 +503,13 @@ namespace mitk
      * \sa ResetInteractions()
      */
     void InitializeSessionWithMask(Image* mask);
+
+    /** \brief Also shows the label of the initial mask while the preview is
+     *         hidden, so the two can be compared.
+     *
+     * \sa InitializeSessionWithMask()
+     */
+    void SetPreviewVisibility(bool visible) override;
 
     /** \brief Prompts the model as an interactor does, from points instead
      *         of mouse input, and updates the preview.
@@ -742,6 +754,11 @@ namespace mitk
      * rethrow.
      */
     bool HandleSessionError(const Exception& error);
+
+    /** \brief Hides the label of an applied initial mask while the preview is
+     *         visible, and shows it otherwise.
+     */
+    void UpdateSeedLabelVisibility();
 
     class Impl;
     std::unique_ptr<Impl> m_Impl;

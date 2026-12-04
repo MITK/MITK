@@ -17,7 +17,6 @@ found in the LICENSE file.
 
 #include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QPushButton>
 #include <QRandomGenerator>
@@ -122,18 +121,6 @@ void QmitkWelcomeTipsPage::SetPalette(const QmitkWelcomePalette& palette)
 
   // Reloading the tip fetches the theme style sheet and illustrations again.
   this->ShowTip(m_CurrentTip);
-}
-
-void QmitkWelcomeTipsPage::SelectTip(const QString& name)
-{
-  for (int i = 0; i < m_TipFiles.size(); ++i)
-  {
-    if (QFileInfo(m_TipFiles[i]).completeBaseName() == name)
-    {
-      this->ShowTip(i);
-      return;
-    }
-  }
 }
 
 QByteArray QmitkWelcomeTipsPage::GetResource(const QUrl& url) const

@@ -35,13 +35,6 @@ public:
 
   void SetPalette(const QmitkWelcomePalette& palette);
 
-  /**
-   * \brief Shows the tip of the given name, i.e., its file name without extension.
-   *
-   * The current tip is kept if there is no tip of that name.
-   */
-  void SelectTip(const QString& name);
-
 private:
   QByteArray GetResource(const QUrl& url) const;
   void ShowTip(int index);

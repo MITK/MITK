@@ -12,7 +12,6 @@ found in the LICENSE file.
 
 #include "QmitkMitkWorkbenchIntroPart.h"
 
-#include "QmitkMitkWorkbenchIntroPlugin.h"
 #include "QmitkWelcomeContributePage.h"
 #include "QmitkWelcomePalette.h"
 #include "QmitkWelcomePersonalizationPage.h"
@@ -21,8 +20,6 @@ found in the LICENSE file.
 #include "QmitkWelcomeTipsPage.h"
 
 #include <berryIWorkbenchWindow.h>
-
-#include <mitkRecentData.h>
 
 #include <QmitkIconTheme.h>
 
@@ -94,34 +91,8 @@ namespace
     return label;
   }
 
-  // The tips that a few early starts bring up, in an order in which they build
-  // on each other. Other starts show no particular tip.
-  QString GetTipOfStart(int startCount)
-  {
-    switch (startCount)
-    {
-      case 2:
-        return "mouse-navigation";
-
-      case 5:
-        return "image-contrast";
-
-      case 10:
-        return "view-alignment";
-
-      default:
-        return QString();
-    }
-  }
-
-  bool HasRecentData()
-  {
-    return !mitk::RecentData::Get(mitk::RecentData::Kind::Project).isEmpty()
-      || !mitk::RecentData::Get(mitk::RecentData::Kind::File).isEmpty();
-  }
-
   // The names of the pages for SelectPage(), in the order of their tabs.
-  const QStringList PageNames = { "tips", "personalization", "recent", "contribute" };
+  const QStringList PageNames = { "recent", "personalization", "contribute", "tips" };
 }
 
 QmitkMitkWorkbenchIntroPart::QmitkMitkWorkbenchIntroPart()
@@ -179,34 +150,16 @@ void QmitkMitkWorkbenchIntroPart::CreateQtPartControl(QWidget* parent)
   tabs->setIconSize(QSize(14, 20));
   m_Tabs = tabs;
 
-  for (auto* page : std::initializer_list<QWidget*>{ m_TipsPage, personalizationPage, m_RecentDataPage, m_ContributePage })
+  for (auto* page : std::initializer_list<QWidget*>{ m_RecentDataPage, personalizationPage, m_ContributePage, m_TipsPage })
     page->setContentsMargins(0, 16, 0, 0);
 
-  // The tips are rarely shown first, so their tab gets an eye-catching icon.
-  tabs->addTab(m_TipsPage, QmitkIconTheme::GetIcon(QStringLiteral(":/org.mitk.gui.qt.welcomescreen/img/tips/lightbulb.svg")), "Tips");
-  tabs->addTab(personalizationPage, "Personalization");
+  // The first tab is the one shown when no link asks for another.
   tabs->addTab(m_RecentDataPage, "Recent data");
-
-  // Never selected automatically: it is an invitation, not a starting point.
+  tabs->addTab(personalizationPage, "Personalization");
   tabs->addTab(m_ContributePage, "Feedback && Contribution");
 
-  // New users see the settings first, everyone else can pick up their work.
-  // A few early starts bring up the tips instead.
-  const auto tipOfStart = GetTipOfStart(QmitkMitkWorkbenchIntroPlugin::GetDefault()->GetStartCount());
-
-  if (!tipOfStart.isEmpty())
-  {
-    m_TipsPage->SelectTip(tipOfStart);
-    tabs->setCurrentWidget(m_TipsPage);
-  }
-  else if (HasRecentData())
-  {
-    tabs->setCurrentWidget(m_RecentDataPage);
-  }
-  else
-  {
-    tabs->setCurrentWidget(personalizationPage);
-  }
+  // The tips are never shown first, so their tab gets an eye-catching icon.
+  tabs->addTab(m_TipsPage, QmitkIconTheme::GetIcon(QStringLiteral(":/org.mitk.gui.qt.welcomescreen/img/tips/lightbulb.svg")), "Tips");
 
   if (m_PendingPage != -1)
   {

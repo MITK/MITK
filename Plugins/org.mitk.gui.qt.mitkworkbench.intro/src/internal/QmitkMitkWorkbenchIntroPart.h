@@ -29,12 +29,10 @@ class QmitkWelcomeTipsPage;
  * \ingroup org_mitk_gui_qt_welcomescreen_internal
  * \brief Welcome screen shown in the editor area of the MITK Workbench.
  *
- * Introduces the Workbench with a short description above four tabs: usage
- * tips, the most common settings, recently opened data, and ways to
- * contribute to MITK. A few early starts
- * of the Workbench show a particular tip first. Otherwise, the recent data is
- * shown first if there is any, else the settings, so that new users see them
- * first. The screen follows the application theme at runtime.
+ * Introduces the Workbench with a short description above four tabs:
+ * recently opened data, the most common settings, ways to contribute to
+ * MITK, and usage tips. The recent data is shown first. The screen follows
+ * the application theme at runtime.
  */
 class QmitkMitkWorkbenchIntroPart : public berry::QtIntroPart
 {
@@ -51,7 +49,7 @@ public:
   void SetFocus() override;
 
   /**
-   * \brief Selects the tab "tips", "personalization", "recent", or "contribute",
+   * \brief Selects the tab "recent", "personalization", "contribute", or "tips",
    *        and tells whether the name is one of them.
    *
    * Links like "mitk:welcome/contribute" call it by name. Before the tabs are

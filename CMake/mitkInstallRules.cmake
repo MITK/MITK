@@ -120,12 +120,6 @@ if(MITK_USE_sentry AND MITK_EXTERNAL_PROJECT_PREFIX)
       DESTINATION ${_bindir}
       RENAME ${MITK_CRASH_HANDLER_NAME})
   endforeach()
-
-  install(FILES "${MITK_EXTERNAL_PROJECT_PREFIX}/src/sentry/LICENSE"
-    DESTINATION share/licenses/sentry-native)
-  install(FILES "${MITK_EXTERNAL_PROJECT_PREFIX}/src/sentry/external/crashpad/LICENSE"
-    DESTINATION share/licenses/sentry-native
-    RENAME LICENSE.crashpad)
 endif()
 
 #-----------------------------------------------------------------------------

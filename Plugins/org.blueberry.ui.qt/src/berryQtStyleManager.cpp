@@ -371,6 +371,11 @@ void QtStyleManager::UpdateWorkbenchStyleSheet() const
   // The palette goes first, so that whatever reacts to the refresh below
   // already sees the palette of the new theme.
   ApplyPalette(QmitkIconTheme::ParsePalette(sheet));
+
+  // The style sheet does not change the application font, which is the base of
+  // every QFont created without a widget (item models, off-screen painting, text
+  // documents, font metrics before a widget is polished).
+  qApp->setFont(QFont(fontFamily, fontSize));
   qApp->setStyleSheet(sheet);
   QmitkIconTheme::Refresh();
 }

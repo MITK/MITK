@@ -985,8 +985,8 @@ void QmitkExtWorkbenchWindowAdvisor::PreWindowOpen()
 
 void QmitkExtWorkbenchWindowAdvisor::OpenIntro()
 {
-  auto window = this->GetWindowConfigurer()->GetWindow();
-  auto* introManager = window->GetWorkbench()->GetIntroManager();
+  const auto window = this->GetWindowConfigurer()->GetWindow();
+  auto* const introManager = window->GetWorkbench()->GetIntroManager();
 
   if (introManager->HasIntro())
     introManager->ShowIntro(window, false);

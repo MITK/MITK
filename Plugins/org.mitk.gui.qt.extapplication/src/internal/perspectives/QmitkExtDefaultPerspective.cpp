@@ -44,7 +44,7 @@ namespace
   // it is not active yet, but already has its initial size.
   WindowMetrics MeasureWindow()
   {
-    auto* workbench = berry::PlatformUI::GetWorkbench();
+    const auto* workbench = berry::PlatformUI::GetWorkbench();
     auto window = workbench->GetActiveWorkbenchWindow();
 
     if (window.IsNull())
@@ -57,11 +57,11 @@ namespace
       window = windows.front();
     }
 
-    auto* control = window->GetShell()->GetControl();
+    const auto* control = window->GetShell()->GetControl();
     control->ensurePolished();
 
     // Tool bars docked at the sides are not part of the page.
-    const auto* mainWindow = qobject_cast<QMainWindow*>(control);
+    const auto* mainWindow = qobject_cast<const QMainWindow*>(control);
     const auto* page = mainWindow != nullptr && mainWindow->centralWidget() != nullptr
       ? mainWindow->centralWidget()
       : control;

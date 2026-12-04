@@ -315,6 +315,10 @@ namespace mitk
 
     /** \brief Enables or disables auto-refine.
      *
+     * If the initial mask is all a running session has, the mask is applied
+     * again, so the change takes effect right away. Otherwise it applies to
+     * the next initial mask.
+     *
      * \param[in] autoRefine \c true to enable auto-refine, \c false to
      *                       disable.
      *

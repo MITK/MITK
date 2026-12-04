@@ -302,6 +302,10 @@ namespace mitk
     bool SeedApplied = false;
     bool SeedLabelHidden = false;
 
+    // Makes DoUpdatePreview() apply the initial mask even while an interactor
+    // is enabled that has no prompt yet.
+    bool SeedPending = false;
+
     bool AutoZoom;
     bool AutoRefine;
     bool Remote = false;
@@ -668,6 +672,35 @@ void mitk::nnInteractiveTool::SetAutoRefine(bool autoRefine)
 
   m_Impl->AutoRefine = autoRefine;
   this->OptionsChangedEvent.Send();
+
+  // As long as the initial mask is all the session has, it is applied again,
+  // so the change shows right away. A prompt already made is not discarded for
+  // it; the change then applies to the next initial mask.
+  if (!this->IsSessionRunning() || this->IsUpdating() || m_Impl->InitialSeg.IsNull())
+    return;
+
+  for (const auto& [interactionType, interactor] : m_Impl->Interactors)
+  {
+    if (interactor->HasInteractions())
+      return;
+  }
+
+  try
+  {
+    m_Impl->ResetInteractions();
+  }
+  catch (const Exception& e)
+  {
+    // A lost session is reported to the GUI, which tears it down.
+    if (this->HandleSessionError(e))
+      return;
+
+    LogPythonTraceback(e);
+    throw;
+  }
+
+  m_Impl->ClearLastInteraction();
+  this->InitializeSessionWithMask(m_Impl->InitialSeg);
 }
 
 std::optional<Backend> mitk::nnInteractiveTool::GetBackend() const
@@ -704,7 +737,10 @@ void mitk::nnInteractiveTool::InitializeSessionWithMask(Image* mask)
       m_Impl->SetSeedLabel(segmentation, activeLabel->GetValue());
   }
 
+  // DoUpdatePreview() runs on this thread before UpdatePreview() returns.
+  m_Impl->SeedPending = true;
   this->UpdatePreview();
+  m_Impl->SeedPending = false;
 }
 
 void mitk::nnInteractiveTool::SetPreviewVisibility(bool visible)
@@ -813,7 +849,7 @@ void mitk::nnInteractiveTool::DoUpdatePreview(const Image* inputAtTimeStep, cons
     promptType = prompt.PromptType;
     byProgram = true;
   }
-  else if (interactor != nullptr)
+  else if (interactor != nullptr && !m_Impl->SeedPending)
   {
     interactionType = interactor->GetType();
     const bool include = promptType == PromptType::Positive;

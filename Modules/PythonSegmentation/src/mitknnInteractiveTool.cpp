@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include <mitkCoreServices.h>
 #include <mitkIPreferences.h>
 #include <mitkIPreferencesService.h>
+#include <mitkITKEventObserverGuard.h>
 #include <mitknnInteractiveBoundingBox.h>
 #include <mitknnInteractiveBoxInteractor.h>
 #include <mitknnInteractiveLassoInteractor.h>
@@ -143,6 +144,8 @@ namespace mitk
 
     ~Impl()
     {
+      // No render request: the rendering can be shut down already at exit.
+      this->ShowSeedLabel();
     }
 
     Interactor* GetEnabledInteractor() const
@@ -249,26 +252,75 @@ namespace mitk
       if (hidden == this->SeedLabelHidden)
         return;
 
-      auto segmentation = this->SeedSegmentation.Lock();
-
-      if (segmentation.IsNull() || !this->SeedLabelValue.has_value() || !segmentation->ExistLabel(*this->SeedLabelValue))
+      if (!hidden)
       {
-        this->SeedLabelHidden = false;
+        if (this->ShowSeedLabel())
+          RenderingManager::GetInstance()->RequestUpdateAll();
+
         return;
       }
 
-      auto label = segmentation->GetLabel(*this->SeedLabelValue);
+      const auto segmentation = this->SeedSegmentation.Lock();
 
-      // A label the user has hidden is left alone, so it is not shown later.
-      if (hidden && !label->GetVisible())
+      if (segmentation.IsNull() || !this->SeedLabelValue.has_value() || !segmentation->ExistLabel(*this->SeedLabelValue))
         return;
 
-      label->SetVisible(!hidden);
+      auto* lookupTable = segmentation->GetLookupTable();
+      this->SeedLabelHidden = true;
+
+      // Whoever changes the label, the eye icon of the label list for example,
+      // rebuilds its entry from it, which would show the label again.
+      this->SeedLookupTableObserver.Reset(lookupTable, itk::ModifiedEvent(), [this](const itk::EventObject&) {
+        if (this->HideSeedLabelEntry())
+          RenderingManager::GetInstance()->RequestUpdateAll();
+      });
+
+      if (this->HideSeedLabelEntry())
+        RenderingManager::GetInstance()->RequestUpdateAll();
+    }
+
+    /** Makes the lookup table entry of the seed label transparent. Returns
+     *  whether the entry changed. */
+    bool HideSeedLabelEntry()
+    {
+      const auto segmentation = this->SeedSegmentation.Lock();
+
+      if (segmentation.IsNull() || !this->SeedLabelValue.has_value() || !segmentation->ExistLabel(*this->SeedLabelValue))
+        return false;
+
+      auto* lookupTable = segmentation->GetLookupTable();
+      const auto entry = static_cast<int>(*this->SeedLabelValue);
+
+      double rgba[4];
+      lookupTable->GetTableValue(entry, rgba);
+
+      if (rgba[3] == 0.0)
+        return false;
+
+      rgba[3] = 0.0;
+      lookupTable->SetTableValue(entry, rgba);
+      lookupTable->Modified(); // Notifies the observer again, which finds the entry transparent.
+      return true;
+    }
+
+    /** Rebuilds the lookup table entry of the seed label from the label, which
+     *  the hiding left untouched. Returns whether the entry was rebuilt. */
+    bool ShowSeedLabel()
+    {
+      if (!this->SeedLabelHidden)
+        return false;
+
+      this->SeedLabelHidden = false;
+      this->SeedLookupTableObserver.Reset();
+
+      const auto segmentation = this->SeedSegmentation.Lock();
+
+      if (segmentation.IsNull() || !this->SeedLabelValue.has_value() || !segmentation->ExistLabel(*this->SeedLabelValue))
+        return false;
+
       segmentation->UpdateLookupTable(*this->SeedLabelValue);
       segmentation->GetLookupTable()->Modified();
-      RenderingManager::GetInstance()->RequestUpdateAll();
-
-      this->SeedLabelHidden = hidden;
+      return true;
     }
 
     void ReleaseSeedLabel()
@@ -297,10 +349,14 @@ namespace mitk
     // Confirm replaces the content of the label the initial mask came from with
     // the preview. So once the mask is in the preview, the label is hidden while
     // the preview is shown; both on top of each other are hard to tell apart.
+    // Only its lookup table entry is made transparent: the label itself, which
+    // is saved, cloned and recorded for undo, stays as it is, and every rebuild
+    // of the entry shows the label again.
     WeakPointer<MultiLabelSegmentation> SeedSegmentation;
     std::optional<MultiLabelSegmentation::LabelValueType> SeedLabelValue;
     bool SeedApplied = false;
     bool SeedLabelHidden = false;
+    ITKEventObserverGuard SeedLookupTableObserver;
 
     // Makes DoUpdatePreview() apply the initial mask even while an interactor
     // is enabled that has no prompt yet.
@@ -422,6 +478,10 @@ void mitk::nnInteractiveTool::Deactivated()
   if (this->IsUpdating())
   {
     m_Impl->AbortRequested = true;
+
+    // The preview goes now, not only once the prompt has stopped.
+    m_Impl->ReleaseSeedLabel();
+
     this->DisableInteractor();
     Superclass::Deactivated();
     this->DeactivatedEvent.Send();

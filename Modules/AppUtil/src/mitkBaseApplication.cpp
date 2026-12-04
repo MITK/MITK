@@ -701,7 +701,9 @@ namespace mitk
     // macOS reports 72 logical DPI, so point-based font sizes render about
     // 25% smaller than on Windows and Linux (96 DPI). Pin the font DPI to 96
     // for a consistent cross-platform text size. Respect an explicit user
-    // override.
+    // override. Qt also derives its high-DPI scale factor from QT_FONT_DPI
+    // (QT_FONT_DPI / 72 on macOS), which would enlarge the whole UI; the
+    // rounding policy set in getQApplication() prevents that.
     if (qEnvironmentVariableIsEmpty("QT_FONT_DPI"))
       qputenv("QT_FONT_DPI", "96");
 
@@ -922,9 +924,16 @@ namespace mitk
 
 #ifdef Q_OS_MACOS
       QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+
+      // Round the scale factor of 96 / 72 that results from QT_FONT_DPI (see
+      // initializeQt()) down to 1. The UI keeps its native size and Qt applies
+      // the remainder to the font DPI only. Retina scaling is done by macOS
+      // itself and is not affected.
+      QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::Floor);
+#else
+      QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 #endif
 
-      QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
       QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
 
       d->m_QApp = this->getSingleMode()

@@ -35,6 +35,7 @@ found in the LICENSE file.
 
 #include <berryPlatformUI.h>
 #include <berryPlatform.h>
+#include <berryUIException.h>
 
 #include <Poco/Util/OptionProcessor.h>
 
@@ -52,6 +53,35 @@ found in the LICENSE file.
 #endif
 
 US_INITIALIZE_MODULE
+
+namespace
+{
+  // Like opening files from the File menu, brings the display of the data
+  // storage to the front, which the welcome screen might cover.
+  void ShowDisplay(const mitk::IDataStorageService* dsService, const mitk::DataStorage* dataStorage)
+  {
+    const auto label = dsService->GetLabel(dataStorage);
+
+    if (!label.has_value())
+      return;
+
+    const auto dsRef = dsService->GetDataStorageReference(*label);
+    const auto window = berry::PlatformUI::GetWorkbench()->GetActiveWorkbenchWindow();
+
+    if (!dsRef.has_value() || window.IsNull() || window->GetActivePage().IsNull())
+      return;
+
+    try
+    {
+      const mitk::DataStorageEditorInput::Pointer input(new mitk::DataStorageEditorInput(*dsRef));
+      mitk::WorkbenchUtil::OpenEditor(window->GetActivePage(), input, true);
+    }
+    catch (const berry::PartInitException& e)
+    {
+      MITK_ERROR << "Cannot show the display: " << e.message().toStdString();
+    }
+  }
+}
 
 ctkPluginContext* QmitkCommonExtPlugin::_context = nullptr;
 
@@ -177,6 +207,11 @@ void QmitkCommonExtPlugin::loadDataFromDisk(const QStringList &arguments, bool a
        {
          // calculate bounding geometry
          mitk::RenderingManager::GetInstance()->InitializeViews(dataStorage->ComputeBoundingGeometry3D());
+       }
+       else if (argumentsAdded > 0)
+       {
+         // At startup, the window opens later and keeps the display in front itself.
+         ShowDisplay(dsService.Get(), dataStorage);
        }
     }
     else

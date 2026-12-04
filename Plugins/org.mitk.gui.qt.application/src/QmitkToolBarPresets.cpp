@@ -265,7 +265,7 @@ QmitkCategoryToolBar::CategoryLabel QmitkToolBarPresets::GetCategoryLabel()
   // Until a category label is stored, respect if category names were turned
   // off by the former on/off choice.
   return prefs->GetBool(QmitkApplicationConstants::TOOL_BARS_SHOW_CATEGORIES, true)
-    ? CategoryLabel::AboveButtons
+    ? CategoryLabel::OnHover
     : CategoryLabel::Hidden;
 }
 

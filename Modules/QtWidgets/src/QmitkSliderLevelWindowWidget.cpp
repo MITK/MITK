@@ -100,9 +100,8 @@ void QmitkSliderLevelWindowWidget::OnPropertyModified(const itk::EventObject &)
 
 void QmitkSliderLevelWindowWidget::paintEvent(QPaintEvent *itkNotUsed(e))
 {
-  QPixmap pm(width(), height());
-  pm.fill(this->palette().color(this->backgroundRole()));
-  QPainter painter(&pm);
+  QPainter painter(this);
+  painter.fillRect(this->rect(), this->palette().color(this->backgroundRole()));
 
   painter.setFont(m_Font);
   painter.setPen(this->palette().color(this->foregroundRole()));
@@ -296,10 +295,6 @@ void QmitkSliderLevelWindowWidget::paintEvent(QPaintEvent *itkNotUsed(e))
   painter.setPen(cd);
   painter.drawLine(m_Rect.topRight(), m_Rect.bottomRight());
   painter.drawLine(m_Rect.bottomRight(), m_Rect.bottomLeft());
-  painter.end();
-
-  QPainter p(this);
-  p.drawPixmap(0, 0, pm);
 }
 
 void QmitkSliderLevelWindowWidget::mouseMoveEvent(QMouseEvent *mouseEvent)

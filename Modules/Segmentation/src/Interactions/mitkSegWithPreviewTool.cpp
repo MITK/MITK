@@ -873,7 +873,11 @@ bool mitk::SegWithPreviewTool::EnsureUpToDateUserDefinedActiveLabel()
 {
   bool labelChanged = true;
 
-  const auto workingImage = dynamic_cast<const MultiLabelSegmentation*>(this->GetToolManager()->GetWorkingData(0)->GetData());
+  const auto* workingNode = this->GetToolManager()->GetWorkingData(0);
+  const auto* workingImage = workingNode != nullptr
+    ? dynamic_cast<const MultiLabelSegmentation*>(workingNode->GetData())
+    : nullptr;
+
   if (nullptr != workingImage)
   {
     // this is a fix for T28131 / T28986, which should be refactored if T28524 is being worked on

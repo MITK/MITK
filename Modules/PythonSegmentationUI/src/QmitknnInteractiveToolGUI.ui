@@ -247,7 +247,7 @@
          <string>Auto-refine preexisting label content</string>
         </property>
         <property name="toolTip">
-         <string>If off, the label's content is used as-is until your next interaction.</string>
+         <string>Refines the content of a label when it is selected. If off, the label's content is used as-is until your next interaction. A change applies right away as long as no prompt has been made.</string>
         </property>
        </widget>
       </item>

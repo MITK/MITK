@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include <mitkCoreServices.h>
 #include <mitkIPreferences.h>
 #include <mitkIPreferencesService.h>
+#include <mitkITKEventObserverGuard.h>
 #include <mitknnInteractiveBoundingBox.h>
 #include <mitknnInteractiveBoxInteractor.h>
 #include <mitknnInteractiveLassoInteractor.h>
@@ -29,6 +30,7 @@ found in the LICENSE file.
 #include <mitkSharedBuffer.h>
 #include <mitkToolManager.h>
 #include <mitkTorchDevice.h>
+#include <mitkWeakPointer.h>
 
 #include "mitkPythonWorkerModules.h"
 #include "mitkStopHook.h"
@@ -142,6 +144,8 @@ namespace mitk
 
     ~Impl()
     {
+      // No render request: the rendering can be shut down already at exit.
+      this->ShowSeedLabel();
     }
 
     Interactor* GetEnabledInteractor() const
@@ -229,7 +233,102 @@ namespace mitk
         interactor->Reset();
 
       this->InitialSeg = nullptr;
+      this->ReleaseSeedLabel();
       this->ClearLastInteraction();
+    }
+
+    void SetSeedLabel(MultiLabelSegmentation* segmentation, MultiLabelSegmentation::LabelValueType labelValue)
+    {
+      if (this->SeedSegmentation.Lock().GetPointer() == segmentation && this->SeedLabelValue == labelValue)
+        return;
+
+      this->ReleaseSeedLabel();
+      this->SeedSegmentation = segmentation;
+      this->SeedLabelValue = labelValue;
+    }
+
+    void SetSeedLabelHidden(bool hidden)
+    {
+      if (hidden == this->SeedLabelHidden)
+        return;
+
+      if (!hidden)
+      {
+        if (this->ShowSeedLabel())
+          RenderingManager::GetInstance()->RequestUpdateAll();
+
+        return;
+      }
+
+      const auto segmentation = this->SeedSegmentation.Lock();
+
+      if (segmentation.IsNull() || !this->SeedLabelValue.has_value() || !segmentation->ExistLabel(*this->SeedLabelValue))
+        return;
+
+      auto* lookupTable = segmentation->GetLookupTable();
+      this->SeedLabelHidden = true;
+
+      // Whoever changes the label, the eye icon of the label list for example,
+      // rebuilds its entry from it, which would show the label again.
+      this->SeedLookupTableObserver.Reset(lookupTable, itk::ModifiedEvent(), [this](const itk::EventObject&) {
+        if (this->HideSeedLabelEntry())
+          RenderingManager::GetInstance()->RequestUpdateAll();
+      });
+
+      if (this->HideSeedLabelEntry())
+        RenderingManager::GetInstance()->RequestUpdateAll();
+    }
+
+    /** Makes the lookup table entry of the seed label transparent. Returns
+     *  whether the entry changed. */
+    bool HideSeedLabelEntry()
+    {
+      const auto segmentation = this->SeedSegmentation.Lock();
+
+      if (segmentation.IsNull() || !this->SeedLabelValue.has_value() || !segmentation->ExistLabel(*this->SeedLabelValue))
+        return false;
+
+      auto* lookupTable = segmentation->GetLookupTable();
+      const auto entry = static_cast<int>(*this->SeedLabelValue);
+
+      double rgba[4];
+      lookupTable->GetTableValue(entry, rgba);
+
+      if (rgba[3] == 0.0)
+        return false;
+
+      rgba[3] = 0.0;
+      lookupTable->SetTableValue(entry, rgba);
+      lookupTable->Modified(); // Notifies the observer again, which finds the entry transparent.
+      return true;
+    }
+
+    /** Rebuilds the lookup table entry of the seed label from the label, which
+     *  the hiding left untouched. Returns whether the entry was rebuilt. */
+    bool ShowSeedLabel()
+    {
+      if (!this->SeedLabelHidden)
+        return false;
+
+      this->SeedLabelHidden = false;
+      this->SeedLookupTableObserver.Reset();
+
+      const auto segmentation = this->SeedSegmentation.Lock();
+
+      if (segmentation.IsNull() || !this->SeedLabelValue.has_value() || !segmentation->ExistLabel(*this->SeedLabelValue))
+        return false;
+
+      segmentation->UpdateLookupTable(*this->SeedLabelValue);
+      segmentation->GetLookupTable()->Modified();
+      return true;
+    }
+
+    void ReleaseSeedLabel()
+    {
+      this->SetSeedLabelHidden(false);
+      this->SeedApplied = false;
+      this->SeedSegmentation = nullptr;
+      this->SeedLabelValue.reset();
     }
 
     std::unique_ptr<PythonWorker> Worker;
@@ -246,6 +345,23 @@ namespace mitk
     nnInteractive::PromptType PromptType;
     InteractorMap Interactors;
     Image::Pointer InitialSeg;
+
+    // Confirm replaces the content of the label the initial mask came from with
+    // the preview. So once the mask is in the preview, the label is hidden while
+    // the preview is shown; both on top of each other are hard to tell apart.
+    // Only its lookup table entry is made transparent: the label itself, which
+    // is saved, cloned and recorded for undo, stays as it is, and every rebuild
+    // of the entry shows the label again.
+    WeakPointer<MultiLabelSegmentation> SeedSegmentation;
+    std::optional<MultiLabelSegmentation::LabelValueType> SeedLabelValue;
+    bool SeedApplied = false;
+    bool SeedLabelHidden = false;
+    ITKEventObserverGuard SeedLookupTableObserver;
+
+    // Makes DoUpdatePreview() apply the initial mask even while an interactor
+    // is enabled that has no prompt yet.
+    bool SeedPending = false;
+
     bool AutoZoom;
     bool AutoRefine;
     bool Remote = false;
@@ -362,6 +478,10 @@ void mitk::nnInteractiveTool::Deactivated()
   if (this->IsUpdating())
   {
     m_Impl->AbortRequested = true;
+
+    // The preview goes now, not only once the prompt has stopped.
+    m_Impl->ReleaseSeedLabel();
+
     this->DisableInteractor();
     Superclass::Deactivated();
     this->DeactivatedEvent.Send();
@@ -369,11 +489,13 @@ void mitk::nnInteractiveTool::Deactivated()
   }
 
   this->DisableInteractor();
-
-  // Ended first, so resetting the interactions only clears the local prompts
-  // and cannot report a lost session during the teardown.
   this->EndSession();
-  this->ResetInteractions();
+
+  // No preview update: the superclass discards the preview, and the working
+  // data can already be gone (the tool manager deactivates a tool after
+  // replacing it when its working node is removed).
+  m_Impl->ClearInteractions();
+  this->InteractionsChangedEvent.Send();
 
   Superclass::Deactivated();
 
@@ -528,6 +650,7 @@ void mitk::nnInteractiveTool::UndoLastInteraction()
   else if (m_Impl->LastInteractionWasMask)
   {
     m_Impl->InitialSeg = nullptr;
+    m_Impl->ReleaseSeedLabel();
   }
 
   m_Impl->ClearLastInteraction();
@@ -609,6 +732,35 @@ void mitk::nnInteractiveTool::SetAutoRefine(bool autoRefine)
 
   m_Impl->AutoRefine = autoRefine;
   this->OptionsChangedEvent.Send();
+
+  // As long as the initial mask is all the session has, it is applied again,
+  // so the change shows right away. A prompt already made is not discarded for
+  // it; the change then applies to the next initial mask.
+  if (!this->IsSessionRunning() || this->IsUpdating() || m_Impl->InitialSeg.IsNull())
+    return;
+
+  for (const auto& [interactionType, interactor] : m_Impl->Interactors)
+  {
+    if (interactor->HasInteractions())
+      return;
+  }
+
+  try
+  {
+    m_Impl->ResetInteractions();
+  }
+  catch (const Exception& e)
+  {
+    // A lost session is reported to the GUI, which tears it down.
+    if (this->HandleSessionError(e))
+      return;
+
+    LogPythonTraceback(e);
+    throw;
+  }
+
+  m_Impl->ClearLastInteraction();
+  this->InitializeSessionWithMask(m_Impl->InitialSeg);
 }
 
 std::optional<Backend> mitk::nnInteractiveTool::GetBackend() const
@@ -636,7 +788,47 @@ void mitk::nnInteractiveTool::InitializeSessionWithMask(Image* mask)
   }
 
   m_Impl->InitialSeg = mask;
-  this->UpdatePreview();
+
+  // Confirm transfers the preview into the active label, so that is the label
+  // the preview stands in for.
+  if (auto* segmentation = this->GetTargetSegmentation(); segmentation != nullptr)
+  {
+    if (const auto* activeLabel = segmentation->GetActiveLabel(); activeLabel != nullptr)
+      m_Impl->SetSeedLabel(segmentation, activeLabel->GetValue());
+  }
+
+  // DoUpdatePreview() runs on this thread before UpdatePreview() returns.
+  // Left set, the flag would keep every later prompt from reaching the model.
+  m_Impl->SeedPending = true;
+
+  try
+  {
+    this->UpdatePreview();
+  }
+  catch (...)
+  {
+    m_Impl->SeedPending = false;
+    throw;
+  }
+
+  m_Impl->SeedPending = false;
+}
+
+void mitk::nnInteractiveTool::SetPreviewVisibility(bool visible)
+{
+  Superclass::SetPreviewVisibility(visible);
+  this->UpdateSeedLabelVisibility();
+}
+
+void mitk::nnInteractiveTool::SetPreviewOpacity(float opacity)
+{
+  Superclass::SetPreviewOpacity(opacity);
+  this->UpdateSeedLabelVisibility();
+}
+
+void mitk::nnInteractiveTool::UpdateSeedLabelVisibility()
+{
+  m_Impl->SetSeedLabelHidden(m_Impl->SeedApplied && this->GetPreviewVisibility() && this->GetPreviewOpacity() > 0.0f);
 }
 
 void mitk::nnInteractiveTool::SetPreviewLabel(MultiLabelSegmentation::LabelValueType value, const Color& color)
@@ -734,7 +926,7 @@ void mitk::nnInteractiveTool::DoUpdatePreview(const Image* inputAtTimeStep, cons
     promptType = prompt.PromptType;
     byProgram = true;
   }
-  else if (interactor != nullptr)
+  else if (interactor != nullptr && !m_Impl->SeedPending)
   {
     interactionType = interactor->GetType();
     const bool include = promptType == PromptType::Positive;
@@ -900,6 +1092,9 @@ void mitk::nnInteractiveTool::DoUpdatePreview(const Image* inputAtTimeStep, cons
         m_Impl->ClearLastInteraction();
         m_Impl->LastInteractionWasMask = true;
 
+        m_Impl->SeedApplied = true;
+        this->UpdateSeedLabelVisibility();
+
         this->InteractionsChangedEvent.Send();
       }
     });
@@ -961,6 +1156,8 @@ void mitk::nnInteractiveTool::Notify(InteractionEvent* event, bool isHandled)
 
 void mitk::nnInteractiveTool::ConfirmCleanUp()
 {
+  // The label holds what the preview showed now.
+  m_Impl->ReleaseSeedLabel();
   this->ConfirmCleanUpEvent.Send(true);
 }
 
@@ -1440,6 +1637,7 @@ void mitk::nnInteractiveTool::EndSession()
   m_Impl->SessionWorkingDataTimeStep = 0;
   m_Impl->ClearLastInteraction();
   m_Impl->UndoRefreshPending = false;
+  m_Impl->ReleaseSeedLabel();
 
   this->SessionEndedEvent.Send();
 }

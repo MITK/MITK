@@ -582,7 +582,9 @@ The <b>Auto-zoom</b> option, enabled by default, lets the model widen the region
 It improves completeness at the cost of speed and is not available on the CPU.
 
 If the active label already contains a segmentation, nnInteractive uses it as a starting point, so you can refine an existing result instead of starting over.
+While the preview shows that content, the label itself is hidden, so it is not drawn twice; hiding the preview (V) or setting its opacity to 0 shows the label again for comparison.
 With <b>Auto-refine preexisting label content</b> enabled, the model refines that content immediately; with it disabled, the existing content is kept as-is until your next interaction.
+Changing the option before your first interaction applies it right away.
 Refining preexisting content requires a model or server that supports it.
 
 You can undo the most recent interaction with the <b>Undo</b> button (or press <tt>U</tt>).

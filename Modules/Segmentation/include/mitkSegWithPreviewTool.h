@@ -317,12 +317,12 @@ namespace mitk
 
     /** Sets the opacity (0.0 - 1.0) used to render the preview
         segmentation. The value persists across preview regenerations. */
-    void SetPreviewOpacity(float opacity);
+    virtual void SetPreviewOpacity(float opacity);
     itkGetConstMacro(PreviewOpacity, float);
 
     /** Sets whether the preview segmentation is rendered. The value persists
         across preview regenerations. */
-    void SetPreviewVisibility(bool visible);
+    virtual void SetPreviewVisibility(bool visible);
     itkGetConstMacro(PreviewVisibility, bool);
 
   protected:

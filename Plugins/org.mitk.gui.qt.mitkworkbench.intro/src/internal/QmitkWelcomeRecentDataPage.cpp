@@ -14,10 +14,12 @@ found in the LICENSE file.
 
 #include <mitkWorkbenchUtil.h>
 
+#include <QmitkFileOpenAction.h>
 #include <QmitkIOUtil.h>
 #include <QmitkIconTheme.h>
 
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -30,6 +32,7 @@ found in the LICENSE file.
 #include <QPainter>
 #include <QPromise>
 #include <QPushButton>
+#include <QStyle>
 #include <QStyledItemDelegate>
 #include <QThreadPool>
 #include <QToolTip>
@@ -100,6 +103,16 @@ namespace
     }
 
     return folderFont;
+  }
+
+  // The tool bar's icon for opening files, in the accent color.
+  QIcon CreateOpenFileIcon()
+  {
+    QFile file(QStringLiteral(":/org_mitk_icons/icons/awesome/scalable/actions/document-open.svg"));
+
+    return file.open(QIODevice::ReadOnly)
+      ? QmitkIconTheme::GetIcon(file.readAll(), QmitkIconTheme::GetAccentColor())
+      : QIcon();
   }
 
   // Draws the file name above its folder, which is elided in the middle so
@@ -285,18 +298,35 @@ QmitkWelcomeRecentDataPage::QmitkWelcomeRecentDataPage(berry::IWorkbenchWindow::
   : QWidget(parent),
     m_Window(window),
     m_Palette(palette),
+    m_OpenFileButton(nullptr),
     m_Projects{ mitk::RecentData::Kind::Project, nullptr, nullptr, nullptr },
     m_Files{ mitk::RecentData::Kind::File, nullptr, nullptr, nullptr },
     m_IsAvailabilityCheckPending(false)
 {
+  // The action of the tool bar and the File menu, so that files are opened
+  // the same way from everywhere.
+  auto* openFileAction = new QmitkFileOpenAction(window);
+  openFileAction->setParent(this);
+
+  // The leading space separates the text from the icon.
+  m_OpenFileButton = new QPushButton(" Open File...");
+  m_OpenFileButton->setObjectName("openFileButton");
+  m_OpenFileButton->setCursor(Qt::PointingHandCursor);
+  m_OpenFileButton->setToolTip(openFileAction->toolTip());
+  m_OpenFileButton->setIcon(CreateOpenFileIcon());
+
+  connect(m_OpenFileButton, &QPushButton::clicked, openFileAction, &QAction::trigger);
+
   auto* cards = new QHBoxLayout;
   cards->setSpacing(16);
-  cards->addWidget(this->CreateCard("Recent projects", "Projects you open or save appear here.", m_Projects), 1);
   cards->addWidget(this->CreateCard("Recent files", "Files you open appear here.", m_Files), 1);
+  cards->addWidget(this->CreateCard("Recent projects", "Projects you open or save appear here.", m_Projects), 1);
 
   // The tabs are as high as their highest page, which the cards would fill.
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(16);
+  layout->addWidget(m_OpenFileButton, 0, Qt::AlignHCenter);
   layout->addLayout(cards);
   layout->addStretch(1);
 
@@ -316,6 +346,9 @@ QmitkWelcomeRecentDataPage::~QmitkWelcomeRecentDataPage()
 void QmitkWelcomeRecentDataPage::SetPalette(const QmitkWelcomePalette& palette)
 {
   m_Palette = palette;
+
+  // An icon in a custom color does not follow theme switches by itself.
+  m_OpenFileButton->setIcon(CreateOpenFileIcon());
 
   m_Projects.List->viewport()->update();
   m_Files.List->viewport()->update();
@@ -431,6 +464,18 @@ void QmitkWelcomeRecentDataPage::UpdateLists()
   this->UpdateList(m_Projects);
   this->UpdateList(m_Files);
   this->CheckAvailability();
+
+  // With nothing to pick up, opening a file is all there is to do here.
+  const bool isLarge = m_Projects.List->count() == 0 && m_Files.List->count() == 0;
+
+  if (m_OpenFileButton->property("large").toBool() != isLarge)
+  {
+    m_OpenFileButton->setProperty("large", isLarge);
+
+    // Style sheets do not follow changes of dynamic properties by themselves.
+    m_OpenFileButton->style()->unpolish(m_OpenFileButton);
+    m_OpenFileButton->style()->polish(m_OpenFileButton);
+  }
 }
 
 void QmitkWelcomeRecentDataPage::UpdateAvailability(const RecentList& recentList)

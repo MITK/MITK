@@ -29,8 +29,9 @@ class QListWidgetItem;
 class QPushButton;
 
 /**
- * \brief Welcome screen page that lists recently opened projects and files.
+ * \brief Welcome screen page that lists recently opened files and projects.
  *
+ * A button above the lists opens files like File > Open File... does.
  * Clicking an entry loads it like File > Open, i.e., into the data that is
  * already loaded. Entries whose files no longer exist are shown but cannot be
  * opened. Instead, they can be removed from the list or located elsewhere.
@@ -74,6 +75,7 @@ private:
 
   berry::IWorkbenchWindow::WeakPtr m_Window;
   QmitkWelcomePalette m_Palette;
+  QPushButton* m_OpenFileButton;
   RecentList m_Projects;
   RecentList m_Files;
   QSet<QString> m_MissingPaths;

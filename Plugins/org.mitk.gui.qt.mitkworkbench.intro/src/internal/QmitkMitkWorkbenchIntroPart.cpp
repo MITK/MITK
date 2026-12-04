@@ -51,8 +51,15 @@ namespace
       "#welcomeContent #tipsBox, #welcomeContent #welcomeCard { background-color: %2; border-radius: 16px; }"
       "#welcomeContent #optionList { background-color: %6; border-radius: 8px; }"
       "#welcomeContent #nextTipButton, #welcomeContent #cardButton { background-color: %2; border: 2px solid %3;"
-      " color: %3; font-size: 18px; padding: 6px 14px; }"
+      " border-radius: 8px; color: %3; font-size: 18px; padding: 6px 14px; }"
       "#welcomeContent #nextTipButton:hover, #welcomeContent #cardButton:hover { background-color: %3; color: %2; }"
+      // Inverting the colors on hover like the other buttons would put the
+      // accent-colored icon on a background it barely stands out from.
+      "#welcomeContent #openFileButton { background-color: %2; border: 2px solid %3; border-radius: 8px;"
+      " color: %3; font-size: 20px; icon-size: 24px; padding: 10px 20px; }"
+      "#welcomeContent #openFileButton[large=\"true\"] { border-radius: 12px; font-size: 30px; icon-size: 36px;"
+      " padding: 15px 30px; }"
+      "#welcomeContent #openFileButton:hover { background-color: %6; border-color: %5; }"
       "#welcomeContent #clearButton { border: 1px solid %4; border-radius: 4px; color: %4;"
       " font-size: 14px; padding: 2px 10px; }"
       "#welcomeContent #clearButton:hover { border-color: %3; color: %3; }"

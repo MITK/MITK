@@ -71,20 +71,25 @@ internet.
   what contains them all. Mind the active segmentation tool (see
   "Segmenting").
 
-## Views
+## Views and editors
 
 `/api/v1/workbench/views` lists the views; `?open=true` only the open ones.
 PATCH `/api/v1/workbench/views/{id}` with `{"open": true}` opens a view,
 `false` closes it. Never close the Agent view (`org.mitk.views.agent`),
 which is where the user talks to you.
 
+`/api/v1/workbench/editors` lists the editors that you can open and close:
+the standard display, the MxN display and the Welcome page. PATCH
+`/api/v1/workbench/editors/{id}` with `{"open": true}` opens one or brings
+it to the front, `false` closes it. Close an editor only when the user asks
+for it; the endpoints of a display's render windows need it open.
+
 ## Render windows
 
 The standard display has three 2D windows (`axial`, `sagittal`, `coronal`)
 and a 3D window (`3d`). `/api/v1/rendering/windows` tells which slice each
 2D window shows. The endpoints of the render windows need the standard
-display open: if they answer 503, ask the user to open it, as no endpoint
-does.
+display open: if they answer 503 `EDITOR_NOT_ACTIVE`, open it.
 
 - Look at the images with
   `mcp__mitk__api_get /api/v1/rendering/windows/{id}/screenshot`.
@@ -141,8 +146,7 @@ does.
 
 The MxN display shows cells arranged by a layout, its hanging.
 `/api/v1/rendering/editors/mxn` lists its cells. While it is closed, its
-endpoints answer 503 `EDITOR_NOT_ACTIVE`: ask the user to open it, as no
-endpoint does.
+endpoints answer 503 `EDITOR_NOT_ACTIVE`: open it.
 
 - To change the hanging, GET `/api/v1/rendering/editors/mxn/layout`, change
   the document and PUT it back whole, as version "3.0". New cells need ids

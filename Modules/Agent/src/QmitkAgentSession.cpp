@@ -29,6 +29,7 @@ found in the LICENSE file.
 #include <QtConcurrent>
 
 #include <algorithm>
+#include <optional>
 
 namespace
 {
@@ -126,6 +127,48 @@ namespace
       ? reason
       : QString("%1: %2").arg(status, reason);
   }
+
+  QmitkAgentSession::UsageLimitType ParseUsageLimitType(const QString& type)
+  {
+    using Type = QmitkAgentSession::UsageLimitType;
+
+    if (type == "five_hour")
+      return Type::FiveHour;
+
+    if (type == "seven_day")
+      return Type::Weekly;
+
+    if (type == "seven_day_opus")
+      return Type::WeeklyOpus;
+
+    if (type == "seven_day_sonnet")
+      return Type::WeeklySonnet;
+
+    // Claude Code names this one "Fable limit".
+    if (type == "seven_day_overage_included")
+      return Type::WeeklyFable;
+
+    if (type == "overage")
+      return Type::Credit;
+
+    return Type::Unknown;
+  }
+
+  std::optional<QmitkAgentSession::UsageLimitState> ParseUsageLimitState(const QString& status)
+  {
+    using State = QmitkAgentSession::UsageLimitState;
+
+    if (status == "allowed")
+      return State::Allowed;
+
+    if (status == "allowed_warning")
+      return State::Warning;
+
+    if (status == "rejected")
+      return State::Reached;
+
+    return std::nullopt;
+  }
 }
 
 QmitkAgentSession::QmitkAgentSession(QObject* parent)
@@ -133,6 +176,7 @@ QmitkAgentSession::QmitkAgentSession(QObject* parent)
     m_Process(new QmitkClaudeCodeProcess(this)),
     m_IgnoreApiKeyVariable(false),
     m_SignedIn(false),
+    m_BilledPerToken(false),
     m_CheckPending(false),
     m_AccountChanged(false),
     m_RestartPending(false),
@@ -231,6 +275,10 @@ void QmitkAgentSession::CheckClaudeCode()
 {
   const auto query = ++m_AuthQueries;
 
+  // They may belong to another account now. Every way out of here reports a status.
+  m_BilledPerToken = false;
+  m_UsageLimit = UsageLimit();
+
   m_Executable = m_ConfiguredExecutable.isEmpty()
     ? QmitkClaudeCodeProcess::FindExecutable()
     : m_ConfiguredExecutable;
@@ -271,6 +319,7 @@ void QmitkAgentSession::CheckClaudeCode()
     else
     {
       m_SignedIn = true;
+      m_BilledPerToken = status.IsBilledPerToken();
       this->SetStatus(StatusKind::SignedIn, QString("Claude Code, signed in %1.").arg(status.Describe()), status.ApiKeySource == "ANTHROPIC_API_KEY");
 
       if (m_Prepared && !m_Process->IsRunning())
@@ -495,6 +544,16 @@ double QmitkAgentSession::GetConversationCost() const
   return m_ConversationCost;
 }
 
+bool QmitkAgentSession::IsBilledPerToken() const
+{
+  return m_BilledPerToken;
+}
+
+const QmitkAgentSession::UsageLimit& QmitkAgentSession::GetUsageLimit() const
+{
+  return m_UsageLimit;
+}
+
 QmitkClaudeCodeProcess::Options QmitkAgentSession::GetBaseOptions() const
 {
   QmitkClaudeCodeProcess::Options options;
@@ -647,6 +706,10 @@ void QmitkAgentSession::OnMessageReceived(const QJsonObject& message)
   else if (type == "user")
   {
     this->OnToolResults(message);
+  }
+  else if (type == "rate_limit_event")
+  {
+    this->OnRateLimitEvent(message);
   }
   else if (type == "result")
   {
@@ -833,6 +896,39 @@ void QmitkAgentSession::OnToolResults(const QJsonObject& message)
   }
 }
 
+void QmitkAgentSession::OnRateLimitEvent(const QJsonObject& message)
+{
+  const auto info = message.value("rate_limit_info").toObject();
+  const auto status = info.value("status").toString();
+  const auto state = ParseUsageLimitState(status);
+
+  if (!state)
+  {
+    MITK_WARN << "Claude Code reported an unknown state of a usage limit: \"" << status.toStdString() << "\"";
+    return;
+  }
+
+  UsageLimit limit;
+  limit.State = *state;
+  limit.Type = ParseUsageLimitType(info.value("rateLimitType").toString());
+  limit.Utilization = info.value("utilization").toDouble(-1.0);
+  limit.UsingExtraUsage = info.value("isUsingOverage").toBool();
+
+  if (const auto extraUsageStatus = info.value("overageStatus").toString(); !extraUsageStatus.isEmpty())
+  {
+    if (const auto extraUsageState = ParseUsageLimitState(extraUsageStatus); extraUsageState)
+      limit.ExtraUsageState = *extraUsageState;
+    else
+      MITK_WARN << "Claude Code reported an unknown state of extra usage: \"" << extraUsageStatus.toStdString() << "\"";
+  }
+
+  if (const auto resetsAt = info.value("resetsAt"); resetsAt.isDouble())
+    limit.ResetsAt = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(resetsAt.toDouble()));
+
+  m_UsageLimit = limit;
+  emit UsageLimitChanged();
+}
+
 void QmitkAgentSession::OnResult(const QJsonObject& message)
 {
   // A process that was started ahead and cannot resume ends with a result
@@ -877,7 +973,10 @@ void QmitkAgentSession::OnResult(const QJsonObject& message)
     }
     else
     {
-      emit NoteAdded(QString("Done in %1 s (API-equivalent cost $%2).").arg(seconds, 0, 'f', 1).arg(cost, 0, 'f', 2));
+      // A subscription is not charged per token, and a dollar amount would only make its users wonder.
+      emit NoteAdded(m_BilledPerToken
+        ? QString("Done in %1 s ($%2).").arg(seconds, 0, 'f', 1).arg(cost, 0, 'f', 2)
+        : QString("Done in %1 s.").arg(seconds, 0, 'f', 1));
     }
   }
   else if (subtype == "error_during_execution")

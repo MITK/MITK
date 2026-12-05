@@ -2,7 +2,7 @@
 <ui version="4.0">
  <class>QmitkAgentWidget</class>
  <widget class="QWidget" name="QmitkAgentWidget">
-  <layout class="QVBoxLayout" name="verticalLayout" stretch="0,0,1,0,0,0,0">
+  <layout class="QVBoxLayout" name="verticalLayout" stretch="0,0,1,0,0">
    <property name="leftMargin">
     <number>0</number>
    </property>
@@ -64,59 +64,88 @@
     </layout>
    </item>
    <item>
-    <widget class="QmitkAgentConversationWidget" name="conversation">
-     <property name="placeholderText">
-      <string>The conversation appears here.</string>
+    <widget class="QSplitter" name="splitter">
+     <property name="orientation">
+      <enum>Qt::Orientation::Vertical</enum>
      </property>
-    </widget>
-   </item>
-   <item>
-    <layout class="QHBoxLayout" name="activityLayout" stretch="1,0">
-     <item>
-      <widget class="QLabel" name="activityLabel">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Ignored" vsizetype="Preferred">
-         <horstretch>0</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
+     <property name="handleWidth">
+      <number>2</number>
+     </property>
+     <property name="childrenCollapsible">
+      <bool>false</bool>
+     </property>
+     <widget class="QWidget" name="conversationPane">
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+        <horstretch>0</horstretch>
+        <verstretch>1</verstretch>
+       </sizepolicy>
+      </property>
+      <layout class="QVBoxLayout" name="conversationLayout" stretch="1,0">
+       <property name="leftMargin">
+        <number>0</number>
        </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QLabel" name="costLabel">
-       <property name="toolTip">
-        <string>What the conversation would cost with an API key. A subscription is not charged per token, but the conversation counts toward its usage limits.</string>
+       <property name="topMargin">
+        <number>0</number>
        </property>
-      </widget>
-     </item>
-    </layout>
-   </item>
-   <item>
-    <widget class="QmitkSpeechBubbleFrame" name="inputBubble">
-     <layout class="QVBoxLayout" name="inputLayout">
-      <property name="leftMargin">
-       <number>0</number>
-      </property>
-      <property name="topMargin">
-       <number>0</number>
-      </property>
-      <property name="rightMargin">
-       <number>0</number>
-      </property>
-      <property name="bottomMargin">
-       <number>0</number>
-      </property>
-      <item>
-       <widget class="QPlainTextEdit" name="messageInput">
-        <property name="frameShape">
-         <enum>QFrame::Shape::NoFrame</enum>
-        </property>
-        <property name="placeholderText">
-         <string>Describe what you want to do. Enter sends, Shift+Enter starts a new line.</string>
-        </property>
-       </widget>
-      </item>
-     </layout>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+       <item>
+        <widget class="QmitkAgentConversationWidget" name="conversation">
+         <property name="placeholderText">
+          <string>The conversation appears here.</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="activityLayout" stretch="1,0">
+         <item>
+          <widget class="QLabel" name="activityLabel">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Ignored" vsizetype="Preferred">
+             <horstretch>0</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="usageLabel"/>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QmitkSpeechBubbleFrame" name="inputBubble">
+      <layout class="QVBoxLayout" name="inputLayout">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+       <item>
+        <widget class="QPlainTextEdit" name="messageInput">
+         <property name="frameShape">
+          <enum>QFrame::Shape::NoFrame</enum>
+         </property>
+         <property name="placeholderText">
+          <string>Describe what you want to do. Enter sends, Shift+Enter starts a new line.</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
     </widget>
    </item>
    <item>

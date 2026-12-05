@@ -881,7 +881,7 @@ QTreeView::indicator:indeterminate:selected, QListView::indicator:indeterminate:
   image: url(:/org.blueberry.ui.qt/light/checkbox-indeterminate-selected.svg);
 }
 
-QSplitter#QmitkSegmentationViewSplitter::handle {
+QSplitter#QmitkSegmentationViewSplitter::handle, QmitkAgentWidget QSplitter::handle {
   background-color: transparent;
   border-bottom: 1px dotted #a3a3a3;
   border-top: 1px dotted #a3a3a3;

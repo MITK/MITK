@@ -12,7 +12,6 @@ found in the LICENSE file.
 
 #include "QmitkMitkWorkbenchIntroPart.h"
 
-#include "QmitkMitkWorkbenchIntroPlugin.h"
 #include "QmitkWelcomeContributePage.h"
 #include "QmitkWelcomePalette.h"
 #include "QmitkWelcomePersonalizationPage.h"
@@ -20,18 +19,11 @@ found in the LICENSE file.
 #include "QmitkWelcomeText.h"
 #include "QmitkWelcomeTipsPage.h"
 
-#include <berryIWorkbench.h>
-#include <berryIWorkbenchPage.h>
 #include <berryIWorkbenchWindow.h>
-#include <berryWorkbenchPreferenceConstants.h>
-
-#include <mitkCoreServices.h>
-#include <mitkIPreferencesService.h>
-#include <mitkIPreferences.h>
-#include <mitkRecentData.h>
 
 #include <QmitkIconTheme.h>
 
+#include <QFile>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -60,16 +52,24 @@ namespace
       "#welcomeContent #tipsBox, #welcomeContent #welcomeCard { background-color: %2; border-radius: 16px; }"
       "#welcomeContent #optionList { background-color: %6; border-radius: 8px; }"
       "#welcomeContent #nextTipButton, #welcomeContent #cardButton { background-color: %2; border: 2px solid %3;"
-      " color: %3; font-size: 18px; padding: 6px 14px; }"
+      " border-radius: 8px; color: %3; font-size: 18px; padding: 6px 14px; }"
       "#welcomeContent #nextTipButton:hover, #welcomeContent #cardButton:hover { background-color: %3; color: %2; }"
+      // Inverting the colors on hover like the other buttons would put the
+      // accent-colored icon on a background it barely stands out from.
+      "#welcomeContent #openFileButton { background-color: %2; border: 2px solid %3; border-radius: 8px;"
+      " color: %3; font-size: 20px; icon-size: 24px; padding: 10px 20px; }"
+      "#welcomeContent #openFileButton[large=\"true\"] { border-radius: 12px; font-size: 30px; icon-size: 36px;"
+      " padding: 15px 30px; }"
+      "#welcomeContent #openFileButton:hover { background-color: %6; border-color: %5; }"
       "#welcomeContent #clearButton { border: 1px solid %4; border-radius: 4px; color: %4;"
       " font-size: 14px; padding: 2px 10px; }"
       "#welcomeContent #clearButton:hover { border-color: %3; color: %3; }"
       "#welcomeContent #clearButton:disabled { border-color: transparent; }"
       "#welcomeContent QListWidget { font-size: 16px; }"
       "#welcomeContent QTabWidget::pane { border: none; }"
+      "#welcomeContent QTabWidget::tab-bar { alignment: center; }"
       "#welcomeContent QTabBar::tab { background-color: transparent; border: none;"
-      " border-bottom: 3px solid transparent; color: %4; font-size: 18px; padding: 6px 4px; margin-right: 24px; }"
+      " border-bottom: 3px solid transparent; color: %4; font-size: 18px; padding: 6px 4px; margin: 0 12px; }"
       "#welcomeContent QTabBar::tab:selected { border-bottom-color: %5; color: %3; }"
       "#welcomeContent QTabBar::tab:!selected:hover { color: %3; }")
       .arg(palette.Page.name(), palette.Card.name(), palette.Text.name(), palette.MutedText.name(), palette.Accent.name(), palette.Cell.name());
@@ -100,34 +100,15 @@ namespace
     return label;
   }
 
-  // The tips that a few early starts bring up, in an order in which they build
-  // on each other. Other starts show no particular tip.
-  QString GetTipOfStart(int startCount)
-  {
-    switch (startCount)
-    {
-      case 2:
-        return "mouse-navigation";
-
-      case 5:
-        return "image-contrast";
-
-      case 10:
-        return "view-alignment";
-
-      default:
-        return QString();
-    }
-  }
-
-  bool HasRecentData()
-  {
-    return !mitk::RecentData::Get(mitk::RecentData::Kind::Project).isEmpty()
-      || !mitk::RecentData::Get(mitk::RecentData::Kind::File).isEmpty();
-  }
-
   // The names of the pages for SelectPage(), in the order of their tabs.
-  const QStringList PageNames = { "tips", "personalization", "recent", "contribute" };
+  const QStringList PageNames = { "recent", "personalization", "contribute", "tips" };
+
+  // The icons of the tabs before the tips, in the order of their tabs.
+  const QStringList TabIconPaths = {
+    ":/org.mitk.gui.qt.welcomescreen/img/tabs/recent.svg",
+    ":/org.mitk.gui.qt.welcomescreen/img/tabs/personalization.svg",
+    ":/org.mitk.gui.qt.welcomescreen/img/tabs/contribute.svg"
+  };
 }
 
 QmitkMitkWorkbenchIntroPart::QmitkMitkWorkbenchIntroPart()
@@ -137,19 +118,6 @@ QmitkMitkWorkbenchIntroPart::QmitkMitkWorkbenchIntroPart()
     m_RecentDataPage(nullptr),
     m_ContributePage(nullptr)
 {
-  auto* workbenchPrefs = mitk::CoreServices::GetPreferencesService()->GetSystemPreferences();
-  workbenchPrefs->PutBool(berry::WorkbenchPreferenceConstants::SHOW_INTRO, true);
-  workbenchPrefs->Flush();
-}
-
-QmitkMitkWorkbenchIntroPart::~QmitkMitkWorkbenchIntroPart()
-{
-  // if the workbench is not closing (that means, welcome screen was closed explicitly), set "Show_intro" false
-  bool showIntro = this->GetIntroSite()->GetPage()->GetWorkbenchWindow()->GetWorkbench()->IsClosing();
-
-  auto* workbenchPrefs = mitk::CoreServices::GetPreferencesService()->GetSystemPreferences();
-  workbenchPrefs->PutBool(berry::WorkbenchPreferenceConstants::SHOW_INTRO, showIntro);
-  workbenchPrefs->Flush();
 }
 
 void QmitkMitkWorkbenchIntroPart::CreateQtPartControl(QWidget* parent)
@@ -193,45 +161,29 @@ void QmitkMitkWorkbenchIntroPart::CreateQtPartControl(QWidget* parent)
   m_RecentDataPage = new QmitkWelcomeRecentDataPage(this->GetIntroSite()->GetWorkbenchWindow(), palette);
   m_ContributePage = new QmitkWelcomeContributePage(palette);
 
-  // The size matches the aspect ratio of the light bulb, which is the only tab icon.
   auto* tabs = new QTabWidget;
-  tabs->setIconSize(QSize(14, 20));
+  tabs->setIconSize(QSize(20, 20));
   m_Tabs = tabs;
 
-  for (auto* page : std::initializer_list<QWidget*>{ m_TipsPage, personalizationPage, m_RecentDataPage, m_ContributePage })
+  for (auto* page : std::initializer_list<QWidget*>{ m_RecentDataPage, personalizationPage, m_ContributePage, m_TipsPage })
     page->setContentsMargins(0, 16, 0, 0);
 
-  // The tips are rarely shown first, so their tab gets an eye-catching icon.
-  tabs->addTab(m_TipsPage, QmitkIconTheme::GetIcon(QStringLiteral(":/org.mitk.gui.qt.welcomescreen/img/tips/lightbulb.svg")), "Tips");
-  tabs->addTab(personalizationPage, "Personalization");
+  // The first tab is the one shown when no link asks for another.
   tabs->addTab(m_RecentDataPage, "Recent data");
-
-  // Never selected automatically: it is an invitation, not a starting point.
+  tabs->addTab(personalizationPage, "Personalization");
   tabs->addTab(m_ContributePage, "Feedback && Contribution");
 
-  // New users see the settings first, everyone else can pick up their work.
-  // A few early starts bring up the tips instead.
-  const auto tipOfStart = GetTipOfStart(QmitkMitkWorkbenchIntroPlugin::GetDefault()->GetStartCount());
-
-  if (!tipOfStart.isEmpty())
-  {
-    m_TipsPage->SelectTip(tipOfStart);
-    tabs->setCurrentWidget(m_TipsPage);
-  }
-  else if (HasRecentData())
-  {
-    tabs->setCurrentWidget(m_RecentDataPage);
-  }
-  else
-  {
-    tabs->setCurrentWidget(personalizationPage);
-  }
+  // The tips are never shown first, so only their tab icon has the accent color.
+  tabs->addTab(m_TipsPage, QmitkIconTheme::GetIcon(QStringLiteral(":/org.mitk.gui.qt.welcomescreen/img/tips/lightbulb.svg")), "Tips");
 
   if (m_PendingPage != -1)
   {
     tabs->setCurrentIndex(m_PendingPage);
     m_PendingPage = -1;
   }
+
+  this->UpdateTabIcons();
+  connect(tabs, &QTabWidget::currentChanged, this, &QmitkMitkWorkbenchIntroPart::UpdateTabIcons);
 
   columnLayout->addWidget(tabs);
   columnLayout->addStretch(1);
@@ -291,4 +243,27 @@ void QmitkMitkWorkbenchIntroPart::ApplyTheme()
   m_TipsPage->SetPalette(palette);
   m_RecentDataPage->SetPalette(palette);
   m_ContributePage->SetPalette(palette);
+  this->UpdateTabIcons();
+}
+
+void QmitkMitkWorkbenchIntroPart::UpdateTabIcons()
+{
+  const auto palette = QmitkWelcomePalette::GetCurrent();
+  const auto currentIndex = m_Tabs->currentIndex();
+
+  // The icons take the color of their tab name, which the style sheet mutes
+  // unless the tab is selected.
+  for (int i = 0; i < TabIconPaths.size(); ++i)
+  {
+    QFile file(TabIconPaths[i]);
+
+    if (!file.open(QIODevice::ReadOnly))
+      continue;
+
+    const auto& color = i == currentIndex
+      ? palette.Text
+      : palette.MutedText;
+
+    m_Tabs->setTabIcon(i, QmitkIconTheme::GetIcon(file.readAll(), color.name()));
+  }
 }

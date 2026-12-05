@@ -43,14 +43,6 @@ public:
    */
   berry::IQtStyleManager* GetStyleManager() const;
 
-  /**
-   * \brief Returns how often the plugin was started, including this time.
-   *
-   * The count only grows in sessions that show the welcome screen, which is
-   * when this plugin is activated.
-   */
-  int GetStartCount() const;
-
   void start(ctkPluginContext*) override;
 
   QString GetQtHelpCollectionFile() const;
@@ -60,7 +52,6 @@ private:
   static QmitkMitkWorkbenchIntroPlugin* inst;
 
   ctkPluginContext* context;
-  int m_StartCount;
 };
 
 #endif

@@ -74,6 +74,9 @@ found in the LICENSE file.
 #include <mitkDataStorageEditorInput.h>
 #include <mitkDataStorageReference.h>
 #include <mitkIDataStorageService.h>
+#include <mitkNodePredicateNot.h>
+#include <mitkNodePredicateProperty.h>
+#include <mitkProperties.h>
 #include <mitkWorkbenchUtil.h>
 #include <mitkCoreServices.h>
 
@@ -980,22 +983,43 @@ void QmitkExtWorkbenchWindowAdvisor::PreWindowOpen()
   configurer->ConfigureEditorAreaDropListener(dropTargetListener.data());
 }
 
+void QmitkExtWorkbenchWindowAdvisor::OpenIntro()
+{
+  const auto window = this->GetWindowConfigurer()->GetWindow();
+  auto* const introManager = window->GetWorkbench()->GetIntroManager();
+
+  if (introManager->HasIntro())
+    introManager->ShowIntro(window, false);
+}
+
 void QmitkExtWorkbenchWindowAdvisor::PostWindowOpen()
 {
   berry::WorkbenchWindowAdvisor::PostWindowOpen();
   // Force Rendering Window Creation on startup.
   berry::IWorkbenchWindowConfigurer::Pointer configurer = GetWindowConfigurer();
 
+  // Files loaded before the window opened, e.g. from the command line, stay in
+  // front of the intro.
+  bool hasData = false;
+
   mitk::CoreServicePointer<mitk::IDataStorageService> dsService(mitk::CoreServices::GetDataStorageService());
   if (dsService)
   {
     mitk::DataStorageReference dsRef = dsService->GetActiveDataStorageReference();
+
+    if (dsRef.IsValid())
+    {
+      const auto isNoHelperObject = mitk::NodePredicateNot::New(
+        mitk::NodePredicateProperty::New("helper object", mitk::BoolProperty::New(true)));
+      hasData = !dsRef.GetStorage()->GetSubset(isNoHelperObject)->empty();
+    }
+
     mitk::DataStorageEditorInput::Pointer dsInput(new mitk::DataStorageEditorInput(dsRef));
     mitk::WorkbenchUtil::OpenEditor(configurer->GetWindow()->GetActivePage(), dsInput);
   }
 
   auto introPart = configurer->GetWindow()->GetWorkbench()->GetIntroManager()->GetIntro();
-  if (introPart.IsNotNull())
+  if (introPart.IsNotNull() && !hasData)
   {
     configurer->GetWindow()->GetWorkbench()->GetIntroManager()->ShowIntro(GetWindowConfigurer()->GetWindow(), false);
   }

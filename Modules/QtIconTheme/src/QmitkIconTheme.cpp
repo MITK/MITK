@@ -18,8 +18,10 @@ found in the LICENSE file.
 #include <QColor>
 #include <QCryptographicHash>
 #include <QFile>
+#include <QHash>
 #include <QIconEngine>
 #include <QImage>
+#include <QMetaEnum>
 #include <QPainter>
 #include <QPixmap>
 #include <QPixmapCache>
@@ -28,6 +30,7 @@ found in the LICENSE file.
 #include <QStyleOption>
 #include <QSvgRenderer>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 
@@ -47,16 +50,37 @@ namespace
   QString s_WarningColor;
   QString s_MidColor;
 
-  QString ParseColor(const QString &subject, const QString &colorName, const QString &fallback)
+  /* Returns the declared colors keyed by their lower-case names. The pattern
+   * also picks up CSS declarations such as "color: #ffffff", which no lookup
+   * asks for. */
+  QHash<QString, QString> ParseDeclarations(const QString &styleSheet)
   {
-    const QString pattern = QString("%1\\s*[=:]\\s*(#[0-9a-f]{6})").arg(colorName);
+    static const QRegularExpression declaration(QStringLiteral(R"(([\w.]+)\s*[=:]\s*(#[0-9a-f]{6}))"),
+      QRegularExpression::CaseInsensitiveOption);
 
-    QRegularExpression re(pattern, QRegularExpression::CaseInsensitiveOption);
-    auto match = re.match(subject);
+    QHash<QString, QString> declarations;
 
-    return match.hasMatch()
-      ? match.captured(1)
-      : fallback;
+    for (auto it = declaration.globalMatch(styleSheet); it.hasNext();)
+    {
+      const auto match = it.next();
+      const auto name = match.captured(1).toLower();
+
+      if (!declarations.contains(name))
+        declarations.insert(name, match.captured(2));
+    }
+
+    return declarations;
+  }
+
+  int KeyToValue(const QMetaEnum &metaEnum, QStringView key)
+  {
+    for (int i = 0; i < metaEnum.keyCount(); ++i)
+    {
+      if (key.compare(QLatin1StringView(metaEnum.key(i)), Qt::CaseInsensitive) == 0)
+        return metaEnum.value(i);
+    }
+
+    return -1;
   }
 
   void EnsureParsed()
@@ -68,12 +92,18 @@ namespace
       ? qApp->styleSheet()
       : QString();
 
-    s_Color = ParseColor(styleSheet, QStringLiteral("iconColor"), QStringLiteral("#000000"));
-    s_AccentColor = ParseColor(styleSheet, QStringLiteral("iconAccentColor"), QStringLiteral("#ffffff"));
-    s_SelectionColor = ParseColor(styleSheet, QStringLiteral("selectionColor"), QString());
-    s_ErrorColor = ParseColor(styleSheet, QStringLiteral("iconErrorColor"), QStringLiteral("#c62828"));
-    s_WarningColor = ParseColor(styleSheet, QStringLiteral("iconWarningColor"), QStringLiteral("#b26a00"));
-    s_MidColor = ParseColor(styleSheet, QStringLiteral("midColor"), QStringLiteral("#a0a0a0"));
+    const auto declarations = ParseDeclarations(styleSheet);
+
+    auto declared = [&declarations](const QString &name, const QString &fallback) {
+      return declarations.value(name.toLower(), fallback);
+    };
+
+    s_Color = declared(QStringLiteral("iconColor"), QStringLiteral("#000000"));
+    s_AccentColor = declared(QStringLiteral("iconAccentColor"), QStringLiteral("#ffffff"));
+    s_SelectionColor = declared(QStringLiteral("selectionColor"), QString());
+    s_ErrorColor = declared(QStringLiteral("iconErrorColor"), QStringLiteral("#c62828"));
+    s_WarningColor = declared(QStringLiteral("iconWarningColor"), QStringLiteral("#b26a00"));
+    s_MidColor = declared(QStringLiteral("midColor"), QStringLiteral("#a0a0a0"));
 
     // Warnings already have a rule of their own, for rich text; reading it
     // keeps the theme from stating the colour twice. The rule may use any CSS
@@ -330,6 +360,53 @@ bool QmitkIconTheme::IsDarkTheme()
 {
   // Icons are light in the dark theme and vice versa.
   return QColor(GetColor()).lightness() > 127;
+}
+
+QPalette QmitkIconTheme::ParsePalette(const QString &styleSheet)
+{
+  static const QString prefix = QStringLiteral("palette.");
+
+  const auto declarations = ParseDeclarations(styleSheet);
+  const auto roles = QMetaEnum::fromType<QPalette::ColorRole>();
+  const auto groups = QMetaEnum::fromType<QPalette::ColorGroup>();
+
+  struct Entry
+  {
+    QPalette::ColorGroup Group;
+    QPalette::ColorRole Role;
+    QColor Color;
+  };
+
+  QList<Entry> entries;
+
+  for (auto it = declarations.cbegin(); it != declarations.cend(); ++it)
+  {
+    if (!it.key().startsWith(prefix))
+      continue;
+
+    const auto parts = QStringView(it.key()).mid(prefix.size()).split(QLatin1Char('.'));
+    const auto role = parts.size() <= 2 ? KeyToValue(roles, parts.back()) : -1;
+    const auto group = parts.size() == 2 ? KeyToValue(groups, parts.front()) : static_cast<int>(QPalette::All);
+    const auto validGroup = group == QPalette::All || (group >= 0 && group < QPalette::NColorGroups);
+
+    if (role < 0 || role >= QPalette::NColorRoles || !validGroup)
+    {
+      MITK_WARN << "The style sheet declares the unknown palette color " << it.key().toStdString();
+      continue;
+    }
+
+    entries.append({static_cast<QPalette::ColorGroup>(group), static_cast<QPalette::ColorRole>(role), QColor(it.value())});
+  }
+
+  // Declarations for all groups go first, so that group-specific ones override them.
+  std::stable_partition(entries.begin(), entries.end(), [](const Entry &entry) { return entry.Group == QPalette::All; });
+
+  QPalette palette;
+
+  for (const auto &entry : entries)
+    palette.setColor(entry.Group, entry.Role, entry.Color);
+
+  return palette;
 }
 
 void QmitkIconTheme::Refresh()

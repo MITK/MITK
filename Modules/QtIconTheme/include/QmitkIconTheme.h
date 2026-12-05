@@ -18,10 +18,15 @@ found in the LICENSE file.
 #include <QByteArray>
 #include <QIcon>
 #include <QObject>
+#include <QPalette>
 #include <QString>
 
 /**
  * \brief Theme-aware icon and color management.
+ *
+ * A theme declares its colors in lines of the form "name = #rrggbb",
+ * conventionally in a comment at the top of its style sheet. Names are
+ * case-insensitive, and the first declaration of a name counts.
  *
  * SVG icons are recolored by replacing the magic icon color \#00ff00 and the
  * magic accent color \#ff00ff, in six-digit or three-digit notation, with the
@@ -142,9 +147,10 @@ public:
    * \brief Returns the medium grey the current theme draws subdued lines and
    *        outlines with, as declared by its "midColor" line.
    *
-   * Use it instead of the palette's mid color: a style sheet cannot set that
-   * one, so it follows the operating system's light or dark setting rather
-   * than the theme. "#a0a0a0" when the theme declares none.
+   * Unlike the palette's mid color, it is available for themes that do not
+   * declare a palette (see ParsePalette()), whose palette colors follow the
+   * operating system rather than the theme. "#a0a0a0" when the theme
+   * declares none.
    *
    * \return A CSS-compatible color string.
    */
@@ -153,11 +159,23 @@ public:
   /**
    * \brief Returns whether the current theme is dark, judged by its icon color.
    *
-   * The dark theme sets widget colors in its style sheet and leaves the
-   * palette untouched, so palette() colors reflect the theme only in the
-   * light theme. Code that styles widgets itself can pick colors with this.
+   * Code that styles widgets itself can pick colors with this. It also works
+   * for themes that do not declare a palette, whose palette() colors do not
+   * tell a dark theme apart.
    */
   static bool IsDarkTheme();
+
+  /**
+   * \brief Returns the application palette that \p styleSheet declares.
+   *
+   * "palette.<Role> = #rrggbb" sets a role in all color groups,
+   * "palette.<Group>.<Role> = #rrggbb" sets it in one group and takes
+   * precedence. Roles and groups are named as in QPalette. Roles that are
+   * not declared stay unresolved, so they follow the platform palette when
+   * the palette is applied; without any palette lines, no role is resolved.
+   * Unknown names are reported as warnings and ignored.
+   */
+  static QPalette ParsePalette(const QString &styleSheet);
 
   /**
    * \brief Re-reads the theme colors from the application style sheet.

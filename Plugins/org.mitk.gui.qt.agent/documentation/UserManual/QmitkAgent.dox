@@ -37,13 +37,20 @@ The preference page "Agent" has these settings:
   the agent to use your subscription although the variable is set, check this box: the agent does not
   get the variable then.
 
-\subsection org_mitk_views_agent_cost Cost
+\subsection org_mitk_views_agent_cost Cost and usage limits
 
-A Claude subscription is not charged per token, but the conversation counts toward its usage limits.
-With an API key or a Console account, usage is billed per token. Under the conversation, the view shows
-"Conversation: $x", what the conversation would cost with an API key, and each answer ends with its own
-"API-equivalent cost". These are the only figures the view shows; what you actually pay or use up is
-told by your account.
+A Claude subscription is not charged per token, so the view shows no cost then. The conversation counts
+toward the usage limits of the subscription, like any other use of Claude. Once Claude Code warns that
+one of them comes close, the view shows under the conversation how much of it is used, for example
+"91% of weekly limit used". It also tells when a limit is reached, when your account pays for extra
+usage beyond it, and when that extra usage comes close to its own limit. The tool tip says when the
+limit resets.
+
+With any other sign-in, for example an API key, a Console account, a gateway or a cloud provider like
+Amazon Bedrock, usage is billed per token.
+Under the conversation, the view then shows "Conversation: $x", what Claude Code estimates the
+conversation to cost, and each answer ends with its own cost. What you actually pay is told by your
+account.
 
 The model and the effort that the agent works with are chosen below the input. More effort takes longer
 and uses more of the usage limits. A change applies from the next message on, and the conversation
@@ -134,7 +141,7 @@ steps is one line, for example "12 steps", that you can click to show the steps 
 check box "Show steps" shows them all the time. Screenshots that the agent took appear in the steps as
 small images; click one to see it larger in a window of its own.
 
-An answer ends with a note, for example "Done in 42.0 s (API-equivalent cost $0.35)", or with "Stopped."
+An answer ends with a note, for example "Done in 42.0 s", or with "Stopped."
 or "Failed." If Claude Code cannot continue the conversation, the view says so; your next message
 then starts a new conversation, in which the agent does not know the earlier messages, and you have to
 send the message again.

@@ -91,6 +91,14 @@ QString QmitkClaudeCodeProcess::AuthStatus::Describe() const
   return QString("via %1").arg(Method);
 }
 
+bool QmitkClaudeCodeProcess::AuthStatus::IsBilledPerToken() const
+{
+  // "oauth_token" stands for a gateway's token as well as for a subscription's
+  // token from "claude setup-token". A cost estimate for a subscription misleads
+  // less than no cost at all for an account that pays per token.
+  return Method != "claude.ai";
+}
+
 QmitkClaudeCodeProcess::QmitkClaudeCodeProcess(QObject* parent)
   : QObject(parent),
     m_Process(new QProcess(this)),

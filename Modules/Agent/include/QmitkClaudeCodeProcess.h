@@ -118,6 +118,13 @@ public:
 
     /** \brief How Claude Code signs in and who pays, for example "with a Claude subscription (team)". */
     QString Describe() const;
+
+    /**
+     * \brief Whether usage counts as billed per token: with every sign-in but a Claude subscription's.
+     *
+     * A token from "claude setup-token" counts as billed per token, too, although a subscription pays for it.
+     */
+    bool IsBilledPerToken() const;
   };
 
   /** \brief A model that the account can use. */

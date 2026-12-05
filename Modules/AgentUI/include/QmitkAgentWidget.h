@@ -128,7 +128,8 @@ private:
   void ClearMemory();
   void UpdateControls();
   void UpdateActivityLabel();
-  void UpdateCostLabel();
+  /** \brief Shows the cost of the conversation if it is billed per token, or else how close the subscription is to its limit. */
+  void UpdateUsageLabel();
 
   void OnModelsChanged(const QList<QmitkClaudeCodeProcess::ModelInfo>& models);
   void OnDefaultEffortReported(const QString& model, const QString& effort);
@@ -141,6 +142,7 @@ private:
   QmitkAgentSession* m_Session;
   mitk::IPreferences* m_Preferences;
   QTimer* m_ActivityTimer;
+  QTimer* m_UsageResetTimer;
 
   /** \brief What the status label shows, to show it again in the colors of another theme. */
   QString m_Status;

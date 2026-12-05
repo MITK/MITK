@@ -25,7 +25,9 @@ found in the LICENSE file.
 #include <mitkIPreferences.h>
 
 #include <QCheckBox>
+#include <QDateTime>
 #include <QKeyEvent>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QSignalBlocker>
@@ -35,6 +37,7 @@ found in the LICENSE file.
 #include <QUrl>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace
@@ -64,6 +67,38 @@ namespace
 
     return QString("Default (%1)").arg(model != models.end() ? model->DisplayName : info.ResolvedModel);
   }
+
+  /** \brief Mostly as Claude Code names the limit, which leaves "weekly" out of the model limits. */
+  QString GetUsageLimitName(QmitkAgentSession::UsageLimitType type)
+  {
+    using Type = QmitkAgentSession::UsageLimitType;
+
+    switch (type)
+    {
+      case Type::FiveHour:
+        return "5-hour limit";
+
+      case Type::Weekly:
+        return "weekly limit";
+
+      case Type::WeeklyOpus:
+        return "weekly Opus limit";
+
+      case Type::WeeklySonnet:
+        return "weekly Sonnet limit";
+
+      case Type::WeeklyFable:
+        return "weekly Fable limit";
+
+      case Type::Credit:
+        return "usage credit limit";
+
+      case Type::Unknown:
+        break;
+    }
+
+    return "usage limit";
+  }
 }
 
 const std::string QmitkAgentWidget::PREFERENCE_PAGE_ID = "org.mitk.AgentPreferencePage";
@@ -81,7 +116,8 @@ QmitkAgentWidget::QmitkAgentWidget(QmitkAgentSession* session, mitk::IPreference
     m_Ui(std::make_unique<Ui::QmitkAgentWidget>()),
     m_Session(session),
     m_Preferences(preferences),
-    m_ActivityTimer(new QTimer(this))
+    m_ActivityTimer(new QTimer(this)),
+    m_UsageResetTimer(new QTimer(this))
 {
   m_Ui->setupUi(this);
 
@@ -160,6 +196,8 @@ QmitkAgentWidget::QmitkAgentWidget(QmitkAgentSession* session, mitk::IPreference
   connect(m_Ui->modelBox, &QComboBox::currentIndexChanged, this, &QmitkAgentWidget::OnModelSelected);
   connect(m_Ui->effortBox, &QComboBox::currentIndexChanged, this, &QmitkAgentWidget::OnEffortSelected);
   connect(m_ActivityTimer, &QTimer::timeout, this, &QmitkAgentWidget::UpdateActivityLabel);
+  m_UsageResetTimer->setSingleShot(true);
+  connect(m_UsageResetTimer, &QTimer::timeout, this, &QmitkAgentWidget::UpdateUsageLabel);
 
   auto* conversation = m_Ui->conversation;
 
@@ -168,7 +206,8 @@ QmitkAgentWidget::QmitkAgentWidget(QmitkAgentSession* session, mitk::IPreference
   connect(m_Session, &QmitkAgentSession::DefaultEffortReported, this, &QmitkAgentWidget::OnDefaultEffortReported);
   connect(m_Session, &QmitkAgentSession::TurnStateChanged, this, &QmitkAgentWidget::UpdateControls);
   connect(m_Session, &QmitkAgentSession::ActivityChanged, this, &QmitkAgentWidget::UpdateActivityLabel);
-  connect(m_Session, &QmitkAgentSession::CostChanged, this, &QmitkAgentWidget::UpdateCostLabel);
+  connect(m_Session, &QmitkAgentSession::CostChanged, this, &QmitkAgentWidget::UpdateUsageLabel);
+  connect(m_Session, &QmitkAgentSession::UsageLimitChanged, this, &QmitkAgentWidget::UpdateUsageLabel);
   connect(m_Session, &QmitkAgentSession::UserMessageAdded, conversation, &QmitkAgentConversationWidget::AppendUserMessage);
   connect(m_Session, &QmitkAgentSession::TextStarted, conversation, &QmitkAgentConversationWidget::BeginStreamedText);
   connect(m_Session, &QmitkAgentSession::TextAdded, conversation, &QmitkAgentConversationWidget::AppendStreamedText);
@@ -179,15 +218,15 @@ QmitkAgentWidget::QmitkAgentWidget(QmitkAgentSession* session, mitk::IPreference
   connect(m_Session, &QmitkAgentSession::NoteAdded, conversation, &QmitkAgentConversationWidget::AppendNote);
   connect(m_Session, &QmitkAgentSession::ErrorAdded, conversation, &QmitkAgentConversationWidget::AppendError);
 
-  // The activity of a turn is the session's, which may end before the widget.
+  // The activity of a turn and the usage limit are the session's, which may end before the widget.
   connect(m_Session, &QObject::destroyed, m_ActivityTimer, &QTimer::stop);
+  connect(m_Session, &QObject::destroyed, m_UsageResetTimer, &QTimer::stop);
 
   m_Session->SetModel(QString::fromStdString(m_Preferences->Get("model", "")));
   m_Session->SetEffort(QString::fromStdString(m_Preferences->Get("effort", "")));
   m_Session->SetExecutable(QString::fromStdString(m_Preferences->Get("executable", "")));
   m_Session->SetIgnoreApiKeyVariable(m_Preferences->GetBool("ignoreApiKeyVariable", false));
 
-  this->UpdateCostLabel();
   this->UpdateControls();
 
   // Later, as offering the tools may ask the user, which a widget should not
@@ -376,6 +415,9 @@ void QmitkAgentWidget::OnStatusChanged(const QmitkAgentSession::Status& status)
     ? QString("Claude Code prefers this key over a Claude subscription. To use a subscription instead, sign in "
         "with it in the settings and choose to ignore ANTHROPIC_API_KEY.")
     : QString());
+
+  // A check of the sign-in tells whether the account is billed per token.
+  this->UpdateUsageLabel();
 }
 
 void QmitkAgentWidget::SetStatus(const QString& text, const QString& linkText)
@@ -494,6 +536,9 @@ void QmitkAgentWidget::UpdateControls()
   }
 
   this->UpdateActivityLabel();
+
+  // Also to drop a limit that has reset meanwhile.
+  this->UpdateUsageLabel();
 }
 
 void QmitkAgentWidget::UpdateActivityLabel()
@@ -507,9 +552,80 @@ void QmitkAgentWidget::UpdateActivityLabel()
   m_Ui->activityLabel->setText(QString("%1... %2 s").arg(m_Session->GetActivity()).arg(m_Session->GetTurnDuration() / 1000));
 }
 
-void QmitkAgentWidget::UpdateCostLabel()
+void QmitkAgentWidget::UpdateUsageLabel()
 {
-  m_Ui->costLabel->setText(QString("Conversation: $%1").arg(m_Session->GetConversationCost(), 0, 'f', 2));
+  auto* label = m_Ui->usageLabel;
+  m_UsageResetTimer->stop();
+
+  if (m_Session->IsBilledPerToken())
+  {
+    label->setText(QString("Conversation: $%1").arg(m_Session->GetConversationCost(), 0, 'f', 2));
+    label->setToolTip("What Claude Code estimates the conversation to cost, from the tokens it used. What you pay is "
+      "told by your account.");
+    return;
+  }
+
+  using State = QmitkAgentSession::UsageLimitState;
+  const auto& limit = m_Session->GetUsageLimit();
+  const auto now = QDateTime::currentDateTime();
+
+  // Claude Code reports a limit when it changes, but not when it resets.
+  const bool hasReset = limit.ResetsAt.isValid() && limit.ResetsAt <= now;
+
+  // A subscription is not charged per token, so only a limit that comes close is worth a word.
+  if (hasReset || (limit.State == State::Allowed && !limit.UsingExtraUsage))
+  {
+    label->clear();
+    label->setToolTip(QString());
+    return;
+  }
+
+  if (limit.ResetsAt.isValid())
+    m_UsageResetTimer->start(std::chrono::milliseconds(now.msecsTo(limit.ResetsAt)));
+
+  const auto resetText = limit.ResetsAt.isValid()
+    ? QString(" It resets on %1.").arg(QLocale::system().toString(limit.ResetsAt, QLocale::ShortFormat))
+    : QString();
+
+  if (limit.UsingExtraUsage)
+  {
+    switch (limit.ExtraUsageState)
+    {
+      case State::Allowed:
+        label->setText("Billed as extra usage");
+        label->setToolTip(QString("Your subscription's usage limit is used up, so your account pays for further usage "
+          "as extra usage.%1").arg(resetText));
+        break;
+
+      case State::Warning:
+        label->setText("Close to the usage credit limit");
+        label->setToolTip(QString("Your subscription's usage limit is used up, and the extra usage that your account "
+          "pays for comes close to its own limit.%1").arg(resetText));
+        break;
+
+      case State::Reached:
+        label->setText("Usage credit limit reached");
+        label->setToolTip(QString("Your subscription's usage limit is used up, and so is the extra usage that your "
+          "account allows. Requests are refused until a limit resets.%1").arg(resetText));
+        break;
+    }
+  }
+  else if (limit.State == State::Reached)
+  {
+    const auto name = GetUsageLimitName(limit.Type);
+    label->setText(name.left(1).toUpper() + name.mid(1) + " reached");
+    label->setToolTip(QString("Your subscription takes no further requests until the limit resets.%1").arg(resetText));
+  }
+  else
+  {
+    const auto name = GetUsageLimitName(limit.Type);
+    label->setText(limit.Utilization >= 0.0
+      ? QString("%1% of %2 used").arg(QString::number(qRound(limit.Utilization * 100)), name)
+      : QString("Close to the %1").arg(name));
+
+    label->setToolTip(QString("The agent counts toward the usage limits of your Claude subscription, like any other "
+      "use of Claude.%1").arg(resetText));
+  }
 }
 
 void QmitkAgentWidget::OnModelsChanged(const QList<QmitkClaudeCodeProcess::ModelInfo>& models)

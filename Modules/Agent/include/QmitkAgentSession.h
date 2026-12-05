@@ -18,6 +18,7 @@ found in the LICENSE file.
 #include <QmitkAgentStep.h>
 #include <QmitkClaudeCodeProcess.h>
 
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QHash>
@@ -65,6 +66,52 @@ public:
 
     /** \brief Whether Claude Code signs in with the key in ANTHROPIC_API_KEY, which it prefers over a subscription. */
     bool UsesApiKeyVariable = false;
+  };
+
+  enum class UsageLimitState
+  {
+    Allowed,
+
+    /** \brief Past a threshold at which Claude Code warns. */
+    Warning,
+
+    /** \brief Used up: requests are refused until the limit resets. */
+    Reached
+  };
+
+  enum class UsageLimitType
+  {
+    FiveHour,
+    Weekly,
+    WeeklyOpus,
+    WeeklySonnet,
+    WeeklyFable,
+
+    /** \brief The limit of the extra usage that the account pays for. */
+    Credit,
+
+    /** \brief A limit that Claude Code does not name, or one that this version does not know. */
+    Unknown
+  };
+
+  /** \brief The usage limit of a subscription that binds it now, as Claude Code reports it. */
+  struct UsageLimit
+  {
+    UsageLimitState State = UsageLimitState::Allowed;
+
+    UsageLimitType Type = UsageLimitType::Unknown;
+
+    /** \brief The fraction used, which may exceed 1; negative if Claude Code does not say. */
+    double Utilization = -1.0;
+
+    /** \brief When the limit resets; invalid if Claude Code does not say. */
+    QDateTime ResetsAt;
+
+    /** \brief Whether the account pays for extra usage beyond the limit. */
+    bool UsingExtraUsage = false;
+
+    /** \brief How far the extra usage has come toward its own limit, while the account pays for it. */
+    UsageLimitState ExtraUsageState = UsageLimitState::Allowed;
   };
 
   explicit QmitkAgentSession(QObject* parent = nullptr);
@@ -190,8 +237,20 @@ public:
   /** \brief Milliseconds since the running turn started. */
   qint64 GetTurnDuration() const;
 
-  /** \brief What the conversation would cost with an API key, in US dollars. */
+  /** \brief What the conversation would cost with an API key, in US dollars, also for a subscription. */
   double GetConversationCost() const;
+
+  /** \brief Whether the account that Claude Code signed in with is billed per token; false until the sign-in is known. */
+  bool IsBilledPerToken() const;
+
+  /**
+   * \brief The usage limit that binds the subscription now.
+   *
+   * Claude Code reports it to subscriptions only, after the first answer, and
+   * again when it changes, so it may be out of date after its reset time.
+   * Forgotten when the sign-in is checked again.
+   */
+  const UsageLimit& GetUsageLimit() const;
 
 signals:
   void StatusChanged(const QmitkAgentSession::Status& status);
@@ -210,6 +269,7 @@ signals:
 
   void ActivityChanged();
   void CostChanged();
+  void UsageLimitChanged();
 
   void UserMessageAdded(const QString& text);
 
@@ -262,6 +322,7 @@ private:
   void OnStreamEvent(const QJsonObject& message);
   void OnAssistantMessage(const QJsonObject& message);
   void OnToolResults(const QJsonObject& message);
+  void OnRateLimitEvent(const QJsonObject& message);
   void OnResult(const QJsonObject& message);
   void OnProcessFinished(int exitCode, const QString& errorOutput);
 
@@ -280,6 +341,7 @@ private:
 
   bool m_IgnoreApiKeyVariable;
   bool m_SignedIn;
+  bool m_BilledPerToken;
 
   /** \brief Whether CheckClaudeCodeAgain() waits for the running turn to end. */
   bool m_CheckPending;
@@ -347,6 +409,8 @@ private:
 
   /** \brief Claude Code reports the cost of the whole session, even across processes. */
   double m_ConversationCost;
+
+  UsageLimit m_UsageLimit;
 };
 
 #endif

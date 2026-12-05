@@ -114,11 +114,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QLabel" name="costLabel">
-           <property name="toolTip">
-            <string>What the conversation would cost with an API key. A subscription is not charged per token, but the conversation counts toward its usage limits.</string>
-           </property>
-          </widget>
+          <widget class="QLabel" name="usageLabel"/>
          </item>
         </layout>
        </item>

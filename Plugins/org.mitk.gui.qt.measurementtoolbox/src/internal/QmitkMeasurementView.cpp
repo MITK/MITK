@@ -688,7 +688,7 @@ void QmitkMeasurementView::UpdateColorButton()
 
   // Keeps colors close to the background apart from it.
   QPainter painter(&swatch);
-  painter.setPen(QColor(QmitkIconTheme::GetMidColor()));
+  painter.setPen(d->m_Controls->colorButton->palette().color(QPalette::Mid));
   painter.drawRect(swatch.rect().adjusted(0, 0, -1, -1));
   painter.end();
 

@@ -20,7 +20,6 @@ found in the LICENSE file.
   iconErrorColor   = #ff6b6b
   iconWarningColor = #ffb74d
   selectionColor   = #1c97ea
-  midColor         = #a0a0a0
 
   palette.Window          = #2d2d30
   palette.WindowText      = #f1f1f1

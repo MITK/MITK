@@ -85,7 +85,6 @@ class QmitkIconThemeTestSuite : public mitk::TestFixture
   MITK_TEST(SelectionColorIsEmptyUnlessTheThemeDefinesOne);
   MITK_TEST(WarningTextColorIsReadFromTheWarningRule);
   MITK_TEST(ErrorAndWarningColorsFollowRefresh);
-  MITK_TEST(MidColorFollowsRefresh);
   MITK_TEST(DarkThemeHasLightIcons);
   MITK_TEST(DeclarationNamesAreCaseInsensitive);
   MITK_TEST(PaletteIsUnresolvedWithoutDeclarations);
@@ -249,23 +248,6 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(std::string("#123456"), QmitkIconTheme::GetErrorColor().toStdString());
     CPPUNIT_ASSERT_EQUAL(std::string("#abcdef"), QmitkIconTheme::GetWarningColor().toStdString());
-    CPPUNIT_ASSERT_EQUAL(1, count);
-  }
-
-  void MidColorFollowsRefresh()
-  {
-    // Without declaration, as in an application without the workbench style sheets
-    CPPUNIT_ASSERT_EQUAL(std::string("#a0a0a0"), QmitkIconTheme::GetMidColor().toStdString());
-
-    int count = 0;
-    const auto connection = QObject::connect(QmitkIconTheme::GetInstance(), &QmitkIconTheme::Changed, [&count] { ++count; });
-
-    qApp->setStyleSheet(QStringLiteral("/*\n  midColor = #123456\n*/\n"));
-    QmitkIconTheme::Refresh();
-
-    QObject::disconnect(connection);
-
-    CPPUNIT_ASSERT_EQUAL(std::string("#123456"), QmitkIconTheme::GetMidColor().toStdString());
     CPPUNIT_ASSERT_EQUAL(1, count);
   }
 

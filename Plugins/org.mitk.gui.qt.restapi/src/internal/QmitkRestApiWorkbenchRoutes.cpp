@@ -15,7 +15,9 @@ found in the LICENSE file.
 #include <mitkActionOriginScope.h>
 #include <mitkCoreServices.h>
 #include <mitkDataNodeSelection.h>
+#include <mitkDataStorageEditorInput.h>
 #include <mitkErrorResponse.h>
+#include <mitkIDataStorageService.h>
 #include <mitkIProgressService.h>
 #include <mitkIRestServerService.h>
 #include <mitkRestGuiThread.h>
@@ -25,7 +27,12 @@ found in the LICENSE file.
 #include <mitkUndoController.h>
 #include <mitkVerboseLimitedLinearUndo.h>
 
+#include <berryIEditorDescriptor.h>
+#include <berryIEditorReference.h>
+#include <berryIEditorRegistry.h>
+#include <berryIIntroManager.h>
 #include <berryIViewDescriptor.h>
+#include <berryIViewPart.h>
 #include <berryIViewRegistry.h>
 #include <berryIWorkbench.h>
 #include <berryIWorkbenchPage.h>
@@ -46,6 +53,19 @@ found in the LICENSE file.
 namespace
 {
   const QString DataManagerViewId = "org.mitk.views.datamanager";
+
+  /** The editor in which BlueBerry shows the Welcome page, its intro. */
+  const QString IntroEditorId = "org.blueberry.ui.internal.introeditor";
+
+  /**
+   * The editors that clients may open and close. Others hold what closing
+   * would lose, like a report, or need an input of their own.
+   */
+  const QStringList ManagedEditorIds = {
+    "org.mitk.editors.stdmultiwidget",
+    "org.mitk.editors.mxnmultiwidget",
+    IntroEditorId
+  };
 
   /** The window the user works in, also while another application is active. */
   berry::IWorkbenchWindow::Pointer GetWindow(const std::string& path)
@@ -94,6 +114,97 @@ namespace
     return view;
   }
 
+  /** The managed editors that this Workbench has, see ManagedEditorIds. */
+  QList<berry::IEditorDescriptor::Pointer> GetManagedEditors()
+  {
+    auto* workbench = berry::PlatformUI::GetWorkbench();
+    QList<berry::IEditorDescriptor::Pointer> editors;
+
+    for (const auto& id : ManagedEditorIds)
+    {
+      if (id == IntroEditorId && !workbench->GetIntroManager()->HasIntro())
+        continue;
+
+      if (const auto editor = workbench->GetEditorRegistry()->FindEditor(id); editor.IsNotNull())
+        editors.push_back(editor);
+    }
+
+    return editors;
+  }
+
+  berry::IEditorDescriptor::Pointer FindEditor(const mitk::RestRequest& request)
+  {
+    const auto id = QString::fromStdString(request.PathParams.at("id"));
+    const auto editors = GetManagedEditors();
+
+    const auto editor = std::find_if(editors.begin(), editors.end(), [&id](const berry::IEditorDescriptor::Pointer& editor) {
+      return editor->GetId() == id;
+    });
+
+    if (editor == editors.end())
+    {
+      throw mitk::RestException(mitk::ErrorResponse::Create("EDITOR_NOT_FOUND", "Not Found",
+        "There is no editor " + id.toStdString() + " to open or close. GET /api/v1/workbench/editors lists them.", 404, request.Path));
+    }
+
+    return *editor;
+  }
+
+  QList<berry::IEditorReference::Pointer> FindOpenEditors(const berry::IWorkbenchPage::Pointer& page, const QString& id)
+  {
+    return page->FindEditors(berry::IEditorInput::Pointer(), id, berry::IWorkbenchPage::MATCH_ID);
+  }
+
+  nlohmann::json ToJson(const berry::IEditorDescriptor::Pointer& editor, const berry::IWorkbenchPage::Pointer& page)
+  {
+    const auto references = FindOpenEditors(page, editor->GetId());
+
+    const bool visible = std::any_of(references.begin(), references.end(), [&page](const berry::IEditorReference::Pointer& reference) {
+      const auto part = reference->GetPart(false);
+      return part.IsNotNull() && page->IsPartVisible(part);
+    });
+
+    return {
+      { "id", editor->GetId().toStdString() },
+      { "label", editor->GetLabel().toStdString() },
+      { "open", !references.isEmpty() },
+      { "visible", visible }
+    };
+  }
+
+  /**
+   * Opens a managed editor, or brings it to the top. The keyboard focus stays
+   * in a view that has it; an editor that the managed one covers passes it on.
+   */
+  void OpenManagedEditor(const QString& id, const berry::IWorkbenchPage::Pointer& page, const std::string& path)
+  {
+    if (id == IntroEditorId)
+    {
+      // Only the intro manager creates the Welcome page, and it activates it.
+      // Activating an editor again would bring it to the top of its stack,
+      // over the Welcome page that usually shares that stack.
+      const auto activePart = page->GetActivePart();
+      berry::PlatformUI::GetWorkbench()->GetIntroManager()->ShowIntro(page->GetWorkbenchWindow(), false);
+
+      if (activePart.Cast<berry::IViewPart>().IsNotNull())
+        page->Activate(activePart);
+
+      return;
+    }
+
+    // The displays show the active data storage, as when the user opens them from the menu.
+    const mitk::CoreServicePointer<mitk::IDataStorageService> service(mitk::CoreServices::GetDataStorageService());
+
+    if (!service)
+    {
+      throw mitk::RestException(mitk::ErrorResponse::Create("WORKBENCH_NOT_AVAILABLE", "Service Unavailable",
+        "The Workbench has no data storage to display.", 503, path));
+    }
+
+    const berry::IEditorInput::Pointer input(new mitk::DataStorageEditorInput(service->GetActiveDataStorageReference()));
+    page->OpenEditor(input, id, false, berry::IWorkbenchPage::MATCH_ID);
+  }
+
   /**
    * Whether a drag runs. Its QDrag is a child of the widget it started from
    * until the drag has ended. On Windows the drag runs a native loop, which
@@ -108,17 +219,24 @@ namespace
     });
   }
 
-  /** Refuses to close a view that something still runs in. In the GUI thread. */
-  void ThrowIfViewMayNotClose(const QString& id, const std::string& path)
+  /** Refuses to close a view or an editor while a dialog, a menu or a drag runs. In the GUI thread. */
+  void ThrowIfPartMayNotClose(const std::string& path)
   {
     // The event loop of a dialog, of a menu or of a drag, in which this runs,
-    // would go on with a view that is gone. A menu's exec() runs one without a
+    // would go on with a part that is gone. A menu's exec() runs one without a
     // modal widget; the Workbench's own loop is the first one.
     if (QApplication::activeModalWidget() != nullptr || QThread::currentThread()->loopLevel() > 1 || IsDragRunning())
     {
       throw mitk::RestException(mitk::ErrorResponse::Create("DIALOG_OPEN", "Conflict",
-        "A dialog or a menu of the Workbench is open, or a drag runs. Views can be closed once it has ended.", 409, path));
+        "A dialog or a menu of the Workbench is open, or a drag runs. Views and editors can be closed once it has "
+        "ended.", 409, path));
     }
+  }
+
+  /** Refuses to close a view that something still runs in. In the GUI thread. */
+  void ThrowIfViewMayNotClose(const QString& id, const std::string& path)
+  {
+    ThrowIfPartMayNotClose(path);
 
     // The program that operates the Workbench works through its own view, and
     // its calls, this one among them, would wait for themselves.
@@ -269,6 +387,64 @@ std::vector<mitk::RestRoute> mitk::CreateWorkbenchRoutes(const IRestServerServic
     }));
   };
   routes.push_back(openView);
+
+  RestRoute editors;
+  editors.Method = "GET";
+  editors.Path = "/workbench/editors";
+  editors.Summary = "List the editors of the Workbench that can be opened and closed";
+  editors.Description =
+    "The standard display, the MxN display and the Welcome page, as far as the Workbench has them. Other "
+    "editors, like those of reports, are not listed. Returns {data: [{id, label, open, visible}]}; visible means "
+    "the editor is open and in front of the others.";
+  editors.Handler = [server](const RestRequest& request) {
+    return RestResponse::FromData(CallInGuiThread(*server, [&request]() {
+      const auto page = GetWindow(request.Path)->GetActivePage();
+      auto json = nlohmann::json::array();
+
+      for (const auto& editor : GetManagedEditors())
+        json.push_back(ToJson(editor, page));
+
+      return json;
+    }));
+  };
+  routes.push_back(editors);
+
+  RestRoute openEditor;
+  openEditor.Method = "PATCH";
+  openEditor.Path = "/workbench/editors/:id";
+  openEditor.Summary = "Open or close an editor of the Workbench";
+  openEditor.Description =
+    "Body: {open: true|false}. Opening shows the editor in front of the others, also if it is open already. "
+    "The keyboard focus stays in a view that has it; an editor that the opened one covers passes it on. "
+    "Closing answers 409 DIALOG_OPEN while a dialog or a menu "
+    "of the Workbench is open or a drag runs. 404 EDITOR_NOT_FOUND for an editor that GET "
+    "/api/v1/workbench/editors does not list. Returns {data: editor}, as GET /api/v1/workbench/editors lists it.";
+  openEditor.Handler = [server](const RestRequest& request) {
+    const auto body = request.GetJsonBody();
+
+    if (!body.contains("open") || !body["open"].is_boolean())
+      throw RestException(ErrorResponse::InvalidRequest("The body needs \"open\": true or false.", request.Path));
+
+    const bool open = body["open"].get<bool>();
+
+    return RestResponse::FromData(CallInGuiThread(*server, [&request, open]() {
+      const auto descriptor = FindEditor(request);
+      const auto page = GetWindow(request.Path)->GetActivePage();
+
+      if (open)
+      {
+        OpenManagedEditor(descriptor->GetId(), page, request.Path);
+      }
+      else if (const auto references = FindOpenEditors(page, descriptor->GetId()); !references.isEmpty())
+      {
+        ThrowIfPartMayNotClose(request.Path);
+        page->CloseEditors(references, false);
+      }
+
+      return ToJson(descriptor, page);
+    }));
+  };
+  routes.push_back(openEditor);
 
   RestRoute selection;
   selection.Method = "GET";

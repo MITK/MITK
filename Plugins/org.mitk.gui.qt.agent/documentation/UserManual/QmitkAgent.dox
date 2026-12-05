@@ -3,8 +3,8 @@
 
 The Agent view is a chat with an AI agent that works in the Workbench for you. You describe what you
 want, for example "segment the liver in this CT and report its volume", and watch the Workbench while
-the agent does it: it opens views, changes how data is displayed, segments, measures and writes
-reports. The agent is your own installation of Claude Code; the Workbench starts it in the background
+the agent does it: it opens views and displays, changes how data is shown, segments, measures and
+writes reports. The agent is your own installation of Claude Code; the Workbench starts it in the background
 and gives it a set of tools that reach the Workbench through its REST API.
 
 What the agent does is the work of a language model. Look at its results as you would at those of a

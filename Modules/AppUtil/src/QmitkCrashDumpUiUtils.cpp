@@ -178,9 +178,8 @@ QWidget* QmitkCrashDumpUi::CreateHeader(const QString& title, const QString& sub
   auto* header = new QFrame;
   header->setObjectName("crashDumpHeader");
   header->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-  // Translucent grey instead of a palette colour: BlueBerry themes through
-  // the stylesheet alone, so the palette does not tell light from dark, and a
-  // tint reads as a band on either.
+  // Translucent grey instead of a palette colour reads as a band on the
+  // light and the dark theme alike.
   header->setStyleSheet(QString(
     "QFrame#crashDumpHeader { background-color: rgba(128, 128, 128, 28); border: none; "
     "border-left: 4px solid %1; border-bottom: 1px solid rgba(128, 128, 128, 90); }").arg(accent.name()));

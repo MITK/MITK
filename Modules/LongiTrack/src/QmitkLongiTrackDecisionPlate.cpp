@@ -598,7 +598,7 @@ void QmitkLongiTrackDecisionPlate::paintEvent(QPaintEvent*)
   const auto& palette = this->palette();
   auto surface = palette.color(QPalette::Window);
   surface.setAlpha(this->underMouse() ? HoveredAlpha : RestingAlpha);
-  QmitkLongiTrackPlateStyle::PaintBox(painter, this->rect(), surface, palette.color(QPalette::Highlight));
+  QmitkLongiTrackPlateStyle::PaintBox(painter, this->rect(), surface, palette.color(QPalette::Accent));
 
   const auto text = palette.color(QPalette::WindowText);
   painter.setPen(text);
@@ -615,7 +615,7 @@ void QmitkLongiTrackDecisionPlate::paintEvent(QPaintEvent*)
       if (index != m_Hover || !this->IsArmed())
         return;
 
-      auto hover = palette.color(QPalette::Highlight);
+      auto hover = palette.color(QPalette::Accent);
       hover.setAlpha(index == m_Pressed ? 160 : 90);
       painter.setPen(Qt::NoPen);
       painter.setBrush(hover);

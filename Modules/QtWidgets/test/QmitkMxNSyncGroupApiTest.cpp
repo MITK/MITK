@@ -94,12 +94,12 @@ class QmitkMxNSyncGroupApiTestSuite : public mitk::TestFixture
   MITK_TEST(Reserved_SetSyncGroupDisplayNameOfGlobal_Throws);
   MITK_TEST(Reserved_SetSyncGroupColorOfGlobal_Throws);
   MITK_TEST(Reserved_DisplayNameGlobal_Throws);
-  MITK_TEST(ReservedBand_RefusesNearWhiteAndNearBlack);
+  MITK_TEST(ReservedBand_RefusesNearBothIconColors);
   MITK_TEST(ReservedBand_RefusesTheLiveIconColor);
   MITK_TEST(GetSyncGroupInfos_DoesNotListGlobal);
   MITK_TEST(GetSyncGroupColorAndName_GlobalIsReserved);
   MITK_TEST(GetSyncGroupColor_GlobalFollowsTheStyleSheet);
-  MITK_TEST(GetSyncGroupColor_LightStyleTakesBlackIcons);
+  MITK_TEST(GetSyncGroupColor_LightStyleTakesDarkGrayIcons);
   MITK_TEST(GlobalTakesNoPaletteSlot);
   MITK_TEST(ResolveCellGroupIdentity_FreshWindowStaysMono);
   MITK_TEST(SyncAxes_AreInFamilyOrder);
@@ -750,16 +750,19 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::string("Global view"), widget.GetSyncGroupDisplayName(group));
   }
 
-  void ReservedBand_RefusesNearWhiteAndNearBlack()
+  void ReservedBand_RefusesNearBothIconColors()
   {
+    // As in the Light style, the live icon color lies on the fixed band, so
+    // that the band alone decides.
+    const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QStringLiteral("#424242")));
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
     widget.InitializeMultiWidget();
     const auto group = widget.GetDefaultSyncGroupName();
     widget.SetSyncGroupColor(group, QColor("#ff0000"));
 
-    // Below a CIE76 distance of 15 to #c7c7c7 or to black.
-    for (const auto* color : { "#c7c7c7", "#e8e8e8", "#a0a0a0", "#c7c0c0", "#000000", "#202020" })
+    // Below a CIE76 distance of 15 to #c7c7c7 or to #424242.
+    for (const auto* color : { "#c7c7c7", "#e8e8e8", "#a0a0a0", "#c7c0c0", "#424242", "#303030", "#505050" })
     {
       CPPUNIT_ASSERT_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)),
                                    QmitkMxNReservedGroupException);
@@ -768,7 +771,7 @@ public:
     }
 
     // Just outside the band, and every default hue.
-    for (const auto* color : { "#ffffff", "#808080", "#303030", "#6FA8DC", "#93C47D", "#B08FD9", "#76C7C0",
+    for (const auto* color : { "#ffffff", "#808080", "#000000", "#6FA8DC", "#93C47D", "#B08FD9", "#76C7C0",
                                "#C9C97A", "#D08FB8", "#F0B26B", "#E1707A" })
     {
       CPPUNIT_ASSERT_NO_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)));
@@ -776,14 +779,14 @@ public:
     }
 
     // The edge of the band at 15: the grays one step inside and one step outside
-    // it, at about 14.9 / 15.3 above #c7c7c7, 14.8 / 15.1 below it and 14.7 / 15.2
-    // from black.
-    for (const auto* color : { "#f1f1f1", "#9f9f9f", "#252525" })
+    // it, at about 14.9 / 15.3 above #c7c7c7, 14.8 / 15.1 below it, 14.8 / 15.2
+    // above #424242 and 14.7 / 15.2 below it.
+    for (const auto* color : { "#f1f1f1", "#9f9f9f", "#656565", "#222222" })
     {
       CPPUNIT_ASSERT_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)),
                                    QmitkMxNReservedGroupException);
     }
-    for (const auto* color : { "#f2f2f2", "#9e9e9e", "#262626" })
+    for (const auto* color : { "#f2f2f2", "#9e9e9e", "#666666", "#212121" })
     {
       CPPUNIT_ASSERT_NO_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)));
     }
@@ -791,20 +794,20 @@ public:
 
   void ReservedBand_RefusesTheLiveIconColor()
   {
-    // A custom style sheet whose icon color is neither black nor #c7c7c7
+    // A custom style sheet whose icon color is neither #424242 nor #c7c7c7
     // still keeps user groups from looking like the reserved one.
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
     widget.InitializeMultiWidget();
     const auto group = widget.GetDefaultSyncGroupName();
 
-    CPPUNIT_ASSERT_NO_THROW_MESSAGE("Fixture: #2b2b2b lies outside the fixed band",
-                                    widget.SetSyncGroupColor(group, QColor("#2b2b2b")));
+    CPPUNIT_ASSERT_NO_THROW_MESSAGE("Fixture: #808080 lies outside the fixed band",
+                                    widget.SetSyncGroupColor(group, QColor("#808080")));
     widget.SetSyncGroupColor(group, QColor("#ff0000"));
 
-    const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QStringLiteral("#2b2b2b")));
+    const QmitkMxNTest::ScopedStyleSheet style(QmitkMxNTest::IconColorStyleSheet(QStringLiteral("#808080")));
 
-    for (const auto* color : { "#2b2b2b", "#303030" })
+    for (const auto* color : { "#808080", "#888888" })
     {
       CPPUNIT_ASSERT_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)),
                                    QmitkMxNReservedGroupException);
@@ -872,15 +875,15 @@ public:
                                  QmitkMxNReservedGroupException);
   }
 
-  void GetSyncGroupColor_LightStyleTakesBlackIcons()
+  void GetSyncGroupColor_LightStyleTakesDarkGrayIcons()
   {
-    // The band anchors the Light style on black: its icon color must stay there.
+    // The band anchors the Light style on #424242: its icon color must stay there.
     const QmitkMxNTest::ScopedStyleSheet style(WorkbenchStyleSheet(MITK_LIGHTSTYLE_QSS_PATH));
     QmitkMxNMultiWidget widget;
     widget.SetDataStorage(m_DataStorage);
     widget.InitializeMultiWidget();
     const auto icon = widget.GetSyncGroupColor(QmitkMxNGlobalGroupId);
-    CPPUNIT_ASSERT_EQUAL(std::string("#000000"), icon.name().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("#424242"), icon.name().toStdString());
     CPPUNIT_ASSERT_THROW_MESSAGE("It lies in the reserved band",
                                  widget.SetSyncGroupColor(widget.GetDefaultSyncGroupName(), icon),
                                  QmitkMxNReservedGroupException);

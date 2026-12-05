@@ -29,8 +29,8 @@ namespace
   constexpr int DialogWidth = 500;
   constexpr int SideMargin = 18;
 
-  // The themes style widgets through the application style sheet only, so
-  // the palette cannot tell light from dark. These match the feedback dialog.
+  // The palette's placeholder text color is too faint for text that must
+  // stay readable. These match the feedback dialog.
   QString MutedColor()
   {
     return QmitkIconTheme::IsDarkTheme() ? "#a6a6a6" : "#5f5f5f";

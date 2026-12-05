@@ -74,7 +74,7 @@ DIMENSIONS_ACCEPTING_GLOBAL: Final = frozenset(
 # The reserved group's colours, the Dark style's icon colour and the Light
 # style's. The editor ignores a group colour closer (CIE76) than this to
 # either, as it could not be told apart from the reserved group.
-_RESERVED_GROUP_COLORS: Final = ("#c7c7c7", "#000000")
+_RESERVED_GROUP_COLORS: Final = ("#c7c7c7", "#424242")
 _RESERVED_COLOR_DISTANCE: Final = 15.0
 
 # The offset each dimension accepts, in the schema's terms; the dimensions not

@@ -1,102 +1,899 @@
+/*============================================================================
+
+The Medical Imaging Interaction Toolkit (MITK)
+
+Copyright (c) German Cancer Research Center (DKFZ)
+All rights reserved.
+
+Use of this source code is governed by a 3-clause BSD license that can be
+found in the LICENSE file.
+
+============================================================================*/
+
 /*
-  iconColor        = #000000 <- This line is parsed by MITK
-  iconAccentColor  = #2067bd <- This line is parsed by MITK
-  iconErrorColor   = #c62828 <- This line is parsed by MITK
-  iconWarningColor = #b26a00 <- This line is parsed by MITK
-  midColor         = #a0a0a0 <- This line is parsed by MITK
+  MITK parses the color declarations below (see QmitkIconTheme). The
+  palette.* lines set the application palette; declaring all roles keeps
+  the operating system's palette, light or dark, out of the theme.
+
+  iconColor        = #424242
+  iconAccentColor  = #005fb8
+  iconErrorColor   = #c42b1c
+  iconWarningColor = #9d5d00
+  selectionColor   = #d4e5f7
+
+  palette.Window          = #f3f3f3
+  palette.WindowText      = #1a1a1a
+  palette.Base            = #ffffff
+  palette.AlternateBase   = #f7f7f7
+  palette.ToolTipBase     = #ffffff
+  palette.ToolTipText     = #1a1a1a
+  palette.PlaceholderText = #8a8a8a
+  palette.Text            = #1a1a1a
+  palette.Button          = #fbfbfb
+  palette.ButtonText      = #1a1a1a
+  palette.BrightText      = #ffffff
+  palette.Light           = #ffffff
+  palette.Midlight        = #e5e5e5
+  palette.Mid             = #a0a0a0
+  palette.Dark            = #8a8a8a
+  palette.Shadow          = #5c5c5c
+  palette.Highlight       = #d4e5f7
+  palette.HighlightedText = #1a1a1a
+  palette.Link            = #005fb8
+  palette.LinkVisited     = #005fb8
+  palette.Accent          = #005fb8
+
+  palette.Disabled.WindowText      = #a0a0a0
+  palette.Disabled.Text            = #a0a0a0
+  palette.Disabled.ButtonText      = #a0a0a0
+  palette.Disabled.Base            = #f7f7f7
+  palette.Disabled.Highlight       = #e5e5e5
+  palette.Disabled.HighlightedText = #a0a0a0
 */
 
 font.warning {
-  color: red;
+  color: #c42b1c;
   font-weight: bold;
 }
 
 font.normal {
-  color: #000000;
+  color: #1a1a1a;
 }
 
 font.highlight {
-  color: #2067bd;
+  color: #005fb8;
 }
 
 font.disabled {
-  color: #808080;
+  color: #a0a0a0;
 }
 
-berry--QCTabBar::tab {
-    background: palette(window);
-    min-height: 24px;
-    border-top: 1px solid palette(mid);
-    border-left: 1px solid palette(mid);
-    border-bottom: 1px solid palette(mid);
-    margin-top: -1px;
-    padding-left: 5px
+QWidget {
+  background-color: #f3f3f3;
+  border: none;
+  color: #1a1a1a;
+  placeholder-text-color: #8a8a8a;
+  selection-background-color: #d4e5f7;
+  selection-color: #1a1a1a;
 }
 
-berry--QCTabBar::tab:only-one {
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
-    min-height: 25px;
-    margin-left: -1px
+QWidget:disabled {
+  background-color: #f3f3f3;
+  border-color: #e5e5e5;
+  color: #a0a0a0;
 }
 
-berry--QCTabBar::tab:first {
-    margin-left: -1px;
-    border-left: 0px;
-    border-top-left-radius: 8px;
+QFrame[frameShape="1"] {
+  border: 1px solid #d1d1d1;
 }
 
-berry--QCTabBar::tab:last {
-    border-right: 1px solid palette(mid);
-    border-top-right-radius: 8px
+QStackedWidget {
+  background-color: transparent;
 }
 
-berry--QCTabBar::tab:previous-selected {
-    border-left: 0px
+/* Without a hover or pressed state, flat buttons and tool buttons take on the
+   background of whatever they sit on, such as the interior of a group box.
+   This rule has to precede the hover and pressed rules of equal specificity. */
+QPushButton[flat="true"], QToolButton, QPushButton[flat="true"]:disabled, QToolButton:disabled {
+  background-color: transparent;
 }
 
-berry--QCTabBar::tab:selected {
-    border-right: 1px solid palette(Mid);
-    border-bottom: 0px;
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
+QAbstractButton:hover {
+  background-color: #e8e8e8;
 }
 
-berry--QCTabBar QToolButton {
-    border: 1px solid palette(window);
-    max-height: 22px;
-    background: palette(window);
+QAbstractButton:pressed, QAbstractButton:checked {
+  background-color: #dcdcdc;
 }
 
-berry--QCTabBar QToolButton#TabCloseButton
-{
-    border: none;
-    background: none;
+QPushButton {
+  padding: 4px 8px;
+}
+
+QPushButton[flat="false"] {
+  background-color: #fbfbfb;
+  border: 1px solid #d1d1d1;
+  border-radius: 3px;
+}
+
+QPushButton[flat="false"]:hover {
+  background-color: #e8e8e8;
+}
+
+QPushButton[flat="false"]:pressed, QPushButton[flat="false"]:checked {
+  background-color: #dcdcdc;
+}
+
+QPushButton[flat="false"]:disabled {
+  background-color: #f3f3f3;
+  border-color: #e5e5e5;
+}
+
+QPushButton:default {
+  border: 1px solid #005fb8;
+}
+
+QPushButton:checked, QToolButton:checked {
+  border: 1px solid #005fb8;
+}
+
+QToolButton {
+  border-radius: 3px;
+  padding: 2px;
+}
+
+QToolBar QToolButton {
+  padding: 4px;
 }
 
 QToolButton#qt_toolbar_ext_button {
-    background-color: transparent;
-    border: none;
-    padding: 0;
+  background-color: transparent;
+  border: none;
+  padding: 0;
+}
+
+QToolBox::tab {
+  background-color: #fbfbfb;
+  border: 1px solid #d1d1d1;
+}
+
+QToolBox::tab:hover {
+  background-color: #e8e8e8;
+}
+
+QToolBox::tab:selected {
+  background-color: #d4e5f7;
+  border: 1px solid #005fb8;
+  color: #1a1a1a;
+}
+
+QTextEdit[readOnly="false"], QPlainTextEdit[readOnly="false"] {
+  background-color: #ffffff;
+  border: 1px solid #d1d1d1;
+}
+
+QTextEdit[readOnly="true"], QPlainTextEdit[readOnly="true"] {
+  background-color: #f7f7f7;
+}
+
+QTextEdit[frameShape="0"], QPlainTextEdit[frameShape="0"] {
+  border: none;
+}
+
+QAbstractItemView {
+  alternate-background-color: #f7f7f7;
+  background-color: #ffffff;
+}
+
+QAbstractItemView:disabled {
+  background-color: #f7f7f7;
+}
+
+QAbstractItemView::item {
+  color: #1a1a1a;
+}
+
+QAbstractItemView::item:selected {
+  background-color: #d4e5f7;
+  color: #1a1a1a;
+}
+
+QAbstractItemView::item:disabled {
+  color: #a0a0a0;
+}
+
+QHeaderView::section {
+  background-color: #ededed;
+  border: 1px solid transparent;
+}
+
+QHeaderView::section:horizontal {
+  border-bottom: 1px solid #e5e5e5;
+  border-right: 1px solid #e5e5e5;
+}
+
+QHeaderView::section:vertical {
+  border-bottom: 1px solid #e5e5e5;
+  border-right: 1px solid #e5e5e5;
+}
+
+QHeaderView::section:vertical:checked {
+  background-color: #d4e5f7;
+}
+
+QHeaderView::section:vertical:pressed {
+  background-color: #d4e5f7;
+  font-weight: bold;
+}
+
+QTableCornerButton::section {
+  background-color: #ededed;
+  border: 1px solid transparent;
+  border-bottom: 1px solid #e5e5e5;
+  border-right: 1px solid #e5e5e5;
+}
+
+QHeaderView::down-arrow {
+  image: url(:/org.blueberry.ui.qt/light/down-arrow.svg);
+  height: 16px;
+  width: 16px;
+}
+
+QHeaderView::down-arrow:hover {
+  image: url(:/org.blueberry.ui.qt/light/down-arrow-hover.svg);
+}
+
+QHeaderView::down-arrow:pressed {
+  image: url(:/org.blueberry.ui.qt/light/down-arrow-pressed.svg);
+}
+
+QHeaderView::up-arrow {
+  image: url(:/org.blueberry.ui.qt/light/up-arrow.svg);
+  height: 16px;
+  width: 16px;
+}
+
+QHeaderView::up-arrow:hover {
+  image: url(:/org.blueberry.ui.qt/light/up-arrow-hover.svg);
+}
+
+QHeaderView::up-arrow:pressed {
+  image: url(:/org.blueberry.ui.qt/light/up-arrow-pressed.svg);
+}
+
+QGroupBox {
+  border: 1px solid #d1d1d1;
+  border-radius: 3px;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+QGroupBox, QGroupBox:disabled {
+  background-color: #f9f9f9;
+}
+
+QGroupBox::title {
+  padding: 0 4px;
+  subcontrol-origin: margin;
+  subcontrol-position: top center;
+}
+
+QGroupBox::indicator {
+  height: 13px;
+  width: 13px;
+}
+
+QGroupBox::indicator:unchecked {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-unchecked.svg);
+}
+
+QGroupBox::indicator:unchecked:hover {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-unchecked-hover.svg);
+}
+
+QGroupBox::indicator:unchecked:disabled {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-unchecked-disabled.svg);
+}
+
+QGroupBox::indicator:checked {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-checked.svg);
+}
+
+QGroupBox::indicator:checked:hover {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-checked-hover.svg);
+}
+
+QGroupBox::indicator:checked:disabled {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-checked-disabled.svg);
+}
+
+QAbstractScrollArea::corner {
+  background-color: #ececec;
+}
+
+QProgressBar {
+  background-color: #ececec;
+  border: none;
+  padding-right: 4px;
+  text-align: right;
+}
+
+QProgressBar::chunk {
+  background-color: #005fb8;
+}
+
+QComboBox, QLineEdit, QAbstractSpinBox {
+  background-color: #ffffff;
+  border: 1px solid #d1d1d1;
+  border-radius: 3px;
+}
+
+QComboBox:hover, QLineEdit:hover, QAbstractSpinBox:hover,
+QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:editable:focus {
+  border: 1px solid #005fb8;
+}
+
+QComboBox QLineEdit, QComboBox QLineEdit:hover, QComboBox QLineEdit:focus {
+  background-color: transparent;
+  border: none;
+}
+
+QComboBox QAbstractItemView {
+  background-color: #ffffff;
+  border: 1px solid #d1d1d1;
+  selection-background-color: #e8e8e8;
+  selection-color: #1a1a1a;
+}
+
+QComboBox::drop-down {
+  image: url(:/org.blueberry.ui.qt/light/down-arrow.svg);
+  subcontrol-origin: margin;
+  subcontrol-position: right;
+  width: 12px;
+}
+
+QComboBox::drop-down:hover {
+  background-color: #e8e8e8;
+  border-left: 1px solid #005fb8;
+  image: url(:/org.blueberry.ui.qt/light/down-arrow-pressed.svg);
+}
+
+QComboBox::drop-down:disabled {
+  image: url(:/org.blueberry.ui.qt/light/down-arrow-disabled.svg);
+}
+
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
+  background-color: transparent;
+  border: none;
+  height: 9px;
+}
+
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {
+  background-color: #e8e8e8;
+}
+
+QAbstractSpinBox::up-arrow {
+  image: url(:/org.blueberry.ui.qt/light/tight-up-arrow.svg);
+}
+
+QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off {
+  image: url(:/org.blueberry.ui.qt/light/tight-up-arrow-disabled.svg);
+}
+
+QAbstractSpinBox::up-arrow:hover {
+  image: url(:/org.blueberry.ui.qt/light/tight-up-arrow-hover.svg);
+}
+
+QAbstractSpinBox::up-arrow:pressed {
+  image: url(:/org.blueberry.ui.qt/light/tight-up-arrow-pressed.svg);
+}
+
+QAbstractSpinBox::down-arrow {
+  image: url(:/org.blueberry.ui.qt/light/tight-down-arrow.svg);
+}
+
+QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off {
+  image: url(:/org.blueberry.ui.qt/light/tight-down-arrow-disabled.svg);
+}
+
+QAbstractSpinBox::down-arrow:hover {
+  image: url(:/org.blueberry.ui.qt/light/tight-down-arrow-hover.svg);
+}
+
+QAbstractSpinBox::down-arrow:pressed {
+  image: url(:/org.blueberry.ui.qt/light/tight-down-arrow-pressed.svg);
+}
+
+QCheckBox, QCheckBox:hover, QCheckBox:disabled, QCheckBox:checked, QRadioButton, QRadioButton:hover, QRadioButton:disabled, QRadioButton:checked {
+  background-color: none;
+}
+
+QCheckBox::indicator, QRadioButton::indicator {
+  height: 13px;
+  width: 13px;
+}
+
+QCheckBox::indicator:unchecked {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-unchecked.svg);
+}
+
+QCheckBox::indicator:unchecked:hover {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-unchecked-hover.svg);
+}
+
+QCheckBox::indicator:unchecked:disabled {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-unchecked-disabled.svg);
+}
+
+QCheckBox::indicator:checked {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-checked.svg);
+}
+
+QCheckBox::indicator:checked:hover {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-checked-hover.svg);
+}
+
+QCheckBox::indicator:checked:disabled {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-checked-disabled.svg);
+}
+
+QCheckBox::indicator:indeterminate {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-indeterminate.svg);
+}
+
+QCheckBox::indicator:indeterminate:hover {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-indeterminate-hover.svg);
+}
+
+QCheckBox::indicator:indeterminate:disabled {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-indeterminate-disabled.svg);
+}
+
+QRadioButton::indicator:unchecked {
+  image: url(:/org.blueberry.ui.qt/light/radiobutton-unchecked.svg);
+}
+
+QRadioButton::indicator:unchecked:hover {
+  image: url(:/org.blueberry.ui.qt/light/radiobutton-unchecked-hover.svg);
+}
+
+QRadioButton::indicator:unchecked:disabled {
+  image: url(:/org.blueberry.ui.qt/light/radiobutton-unchecked-disabled.svg);
+}
+
+QRadioButton::indicator:checked {
+  image: url(:/org.blueberry.ui.qt/light/radiobutton-checked.svg);
+}
+
+QRadioButton::indicator:checked:hover {
+  image: url(:/org.blueberry.ui.qt/light/radiobutton-checked-hover.svg);
+}
+
+QRadioButton::indicator:checked:disabled {
+  image: url(:/org.blueberry.ui.qt/light/radiobutton-checked-disabled.svg);
+}
+
+QSlider, QSlider:disabled {
+  background-color: none;
+}
+
+QSlider::groove {
+  background-color: #c2c2c2;
+}
+
+QSlider::groove:hover {
+  background-color: #a3a3a3;
+}
+
+QSlider::groove:horizontal {
+  height: 3px;
+}
+
+QSlider::groove:vertical {
+  width: 3px;
+}
+
+QSlider::handle {
+  background-color: #5c5c5c;
+}
+
+QSlider::handle:hover {
+  background-color: #005fb8;
+}
+
+QSlider::handle:pressed {
+  background-color: #004c94;
+}
+
+QSlider::handle:disabled {
+  background-color: #a0a0a0;
+}
+
+QSlider::handle:horizontal {
+  margin: -8px 0;
+  width: 8px;
+}
+
+QSlider::handle::vertical {
+  margin: 0 -8px;
+  height: 8px;
+}
+
+QLineEdit {
+  lineedit-clear-button-icon: url(:/org.blueberry.ui.qt/light/lineedit-clear.svg);
+}
+
+QLabel, QLabel:disabled {
+  background-color: none;
+}
+
+QToolTip {
+  background-color: #ffffff;
+  border: 1px solid #d1d1d1;
+  color: #1a1a1a;
+  padding: 2px;
+}
+
+QMenu {
+  border: 1px solid #d1d1d1;
+}
+
+QMenu QWidget {
+  background-color: #ffffff;
+}
+
+QMenu::item {
+  background-color: #ffffff;
+}
+
+QMenu::item:selected {
+  background-color: #e8e8e8;
+  color: #1a1a1a;
+}
+
+QMenu::item:disabled {
+  color: #a0a0a0;
+}
+
+QMenu::separator {
+  background-color: #e5e5e5;
+  height: 1px;
+}
+
+QMenuBar::item {
+  background-color: #f3f3f3;
+}
+
+QMenuBar::item:selected {
+  background-color: #e8e8e8;
+}
+
+QScrollBar {
+  background-color: #ececec;
+}
+
+QScrollBar:horizontal {
+  height: 18px;
+  margin: 0 18px 0 18px;
+}
+
+QScrollBar:vertical {
+  width: 18px;
+  margin: 18px 0 18px 0;
+}
+
+QScrollBar::handle {
+  background-color: #c2c2c2;
+}
+
+QScrollBar::handle:hover {
+  background-color: #a3a3a3;
+}
+
+QScrollBar::handle:pressed {
+  background-color: #8a8a8a;
+}
+
+QScrollBar::handle:horizontal {
+  min-width: 18px;
+  margin: 4px 0 5px 0;
+}
+
+QScrollBar::handle:vertical {
+  min-height: 18px;
+  margin: 0 5px 0 4px;
+}
+
+QScrollBar::add-page, QScrollBar::sub-page {
+  background-color: none;
+}
+
+QScrollBar::add-line, QScrollBar::sub-line {
+  background-color: #ececec;
+  subcontrol-origin: margin;
+}
+
+QScrollBar::add-line:horizontal {
+  subcontrol-position: right;
+  width: 18px;
+}
+
+QScrollBar::sub-line:horizontal {
+  subcontrol-position: left;
+  width: 18px;
+}
+
+QScrollBar::add-line:vertical {
+  subcontrol-position: bottom;
+  height: 18px;
+}
+
+QScrollBar::sub-line:vertical {
+  subcontrol-position: top;
+  height: 18px;
+}
+
+QScrollBar::up-arrow, QScrollBar::right-arrow, QScrollBar:down-arrow, QScrollBar:left-arrow {
+  width: 18px;
+  height: 18px;
+}
+
+QScrollBar::down-arrow {
+  image: url(:/org.blueberry.ui.qt/light/down-arrow.svg);
+}
+
+QScrollBar::down-arrow:disabled {
+  image: url(:/org.blueberry.ui.qt/light/down-arrow-disabled.svg);
+}
+
+QScrollBar::down-arrow:hover {
+  image: url(:/org.blueberry.ui.qt/light/down-arrow-hover.svg);
+}
+
+QScrollBar::down-arrow:pressed {
+  image: url(:/org.blueberry.ui.qt/light/down-arrow-pressed.svg);
+}
+
+QScrollBar::left-arrow {
+  image: url(:/org.blueberry.ui.qt/light/left-arrow.svg);
+}
+
+QScrollBar::left-arrow:disabled {
+  image: url(:/org.blueberry.ui.qt/light/left-arrow-disabled.svg);
+}
+
+QScrollBar::left-arrow:hover {
+  image: url(:/org.blueberry.ui.qt/light/left-arrow-hover.svg);
+}
+
+QScrollBar::left-arrow:pressed {
+  image: url(:/org.blueberry.ui.qt/light/left-arrow-pressed.svg);
+}
+
+QScrollBar::right-arrow {
+  image: url(:/org.blueberry.ui.qt/light/right-arrow.svg);
+}
+
+QScrollBar::right-arrow:disabled {
+  image: url(:/org.blueberry.ui.qt/light/right-arrow-disabled.svg);
+}
+
+QScrollBar::right-arrow:hover {
+  image: url(:/org.blueberry.ui.qt/light/right-arrow-hover.svg);
+}
+
+QScrollBar::right-arrow:pressed {
+  image: url(:/org.blueberry.ui.qt/light/right-arrow-pressed.svg);
+}
+
+QScrollBar::up-arrow {
+  image: url(:/org.blueberry.ui.qt/light/up-arrow.svg);
+}
+
+QScrollBar::up-arrow:disabled {
+  image: url(:/org.blueberry.ui.qt/light/up-arrow-disabled.svg);
+}
+
+QScrollBar::up-arrow:hover {
+  image: url(:/org.blueberry.ui.qt/light/up-arrow-hover.svg);
+}
+
+QScrollBar::up-arrow:pressed {
+  image: url(:/org.blueberry.ui.qt/light/up-arrow-pressed.svg);
+}
+
+/* The generic tab rules are scoped to tab widgets, so they do not compete
+   with the rules for the view tabs (berry--QCTabBar) further down. */
+QTabWidget::pane {
+  border: 1px solid #d1d1d1;
+}
+
+QTabWidget QTabBar::tab {
+  background-color: #e9e9e9;
+  border: 1px solid #d1d1d1;
+  border-bottom: none;
+  padding: 4px 8px;
+}
+
+QTabWidget QTabBar::tab:middle, QTabWidget QTabBar::tab:last {
+  border-left: none;
+}
+
+QTabWidget QTabBar::tab:next-selected {
+  border-right: none;
+}
+
+QTabWidget QTabBar::tab:selected {
+  background-color: #ffffff;
+  border: 1px solid #d1d1d1;
+  border-bottom: none;
+}
+
+QTabWidget QTabBar::tab:!selected:hover {
+  background-color: #e8e8e8;
+}
+
+QTabBar QToolButton::left-arrow {
+  image: url(:/org.blueberry.ui.qt/light/tight-left-arrow.svg);
+}
+
+QTabBar QToolButton::left-arrow:hover {
+  image: url(:/org.blueberry.ui.qt/light/tight-left-arrow-hover.svg);
+}
+
+QTabBar QToolButton::left-arrow:pressed {
+  image: url(:/org.blueberry.ui.qt/light/tight-left-arrow-pressed.svg);
+}
+
+QTabBar QToolButton::left-arrow:disabled {
+  image: url(:/org.blueberry.ui.qt/light/tight-left-arrow-disabled.svg);
+}
+
+QTabBar QToolButton::right-arrow {
+  image: url(:/org.blueberry.ui.qt/light/tight-right-arrow.svg);
+}
+
+QTabBar QToolButton::right-arrow:hover {
+  image: url(:/org.blueberry.ui.qt/light/tight-right-arrow-hover.svg);
+}
+
+QTabBar QToolButton::right-arrow:pressed {
+  image: url(:/org.blueberry.ui.qt/light/tight-right-arrow-pressed.svg);
+}
+
+QTabBar QToolButton::right-arrow:disabled {
+  image: url(:/org.blueberry.ui.qt/light/tight-right-arrow-disabled.svg);
+}
+
+berry--QCTabBar::tab {
+  background-color: #e9e9e9;
+  border-bottom: 1px solid #d1d1d1;
+  border-left: 1px solid #d1d1d1;
+  border-top: 1px solid #d1d1d1;
+  margin-top: -1px;
+  min-height: 24px;
+  padding-left: 5px;
+}
+
+berry--QCTabBar::tab:hover {
+  background-color: #e8e8e8;
+}
+
+berry--QCTabBar::tab:only-one {
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+  margin-left: -1px;
+  min-height: 25px;
+}
+
+berry--QCTabBar::tab:first {
+  border-left: 0px;
+  border-top-left-radius: 6px;
+  margin-left: -1px;
+}
+
+berry--QCTabBar::tab:last {
+  border-right: 1px solid #d1d1d1;
+  border-top-right-radius: 6px;
+}
+
+berry--QCTabBar::tab:previous-selected {
+  border-left: 0px;
+}
+
+berry--QCTabBar::tab:selected {
+  border-bottom: 0px;
+  border-right: 1px solid #d1d1d1;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+}
+
+berry--QCTabBar QToolButton {
+  background-color: #f3f3f3;
+  border: 1px solid #f3f3f3;
+  max-height: 22px;
+}
+
+berry--QCTabBar QToolButton#TabCloseButton {
+  background: none;
+  border: none;
 }
 
 QWidget#TabTopRightControls {
-    border: 1px solid palette(mid);
-    border-left: 0px;
-    border-top: 0px;
-    border-right: 0px;
+  border-bottom: 1px solid #d1d1d1;
 }
 
 QWidget#ViewForm {
-    border: 1px solid palette(mid);
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
+  border: 1px solid #d1d1d1;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
 }
 
 QWidget#StandaloneViewForm {
-    border: 1px solid palette(mid);
+  border: 1px solid #d1d1d1;
 }
 
 QWidget#PageCompositeControlWidget {
-    margin: 3px;
+  margin: 3px;
+}
+
+QTreeView::branch:closed:has-children:has-siblings,
+QTreeView::branch:closed:has-children:!has-siblings {
+  image: url(:/org.blueberry.ui.qt/light/right-arrow.svg);
+}
+
+QTreeView::branch:closed:has-children:has-siblings:hover,
+QTreeView::branch:closed:has-children:!has-siblings:hover {
+  image: url(:/org.blueberry.ui.qt/light/right-arrow-hover.svg);
+}
+
+QTreeView::branch:open:has-children:has-siblings,
+QTreeView::branch:open:has-children:!has-siblings {
+  image: url(:/org.blueberry.ui.qt/light/down-arrow.svg);
+}
+
+QTreeView::branch:open:has-children:has-siblings:hover,
+QTreeView::branch:open:has-children:!has-siblings:hover {
+  image: url(:/org.blueberry.ui.qt/light/down-arrow-hover.svg);
+}
+
+QTreeView::indicator:unchecked, QListView::indicator:unchecked {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-unchecked.svg);
+}
+
+QTreeView::indicator:unchecked:selected, QListView::indicator:unchecked:selected {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-unchecked-selected.svg);
+}
+
+QTreeView::indicator:checked, QListView::indicator:checked {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-checked.svg);
+}
+
+QTreeView::indicator:checked:selected, QListView::indicator:checked:selected {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-checked-selected.svg);
+}
+
+QTreeView::indicator:indeterminate, QListView::indicator:indeterminate {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-indeterminate.svg);
+}
+
+QTreeView::indicator:indeterminate:selected, QListView::indicator:indeterminate:selected {
+  image: url(:/org.blueberry.ui.qt/light/checkbox-indeterminate-selected.svg);
+}
+
+QSplitter#QmitkSegmentationViewSplitter::handle {
+  background-color: transparent;
+  border-bottom: 1px dotted #a3a3a3;
+  border-top: 1px dotted #a3a3a3;
+  margin-bottom: 4px;
+  margin-top: 4px;
+}
+
+QmitkRenderWindowMenuBar QToolButton {
+  background-color: transparent;
+  padding: 0;
+}
+
+QmitkRenderWindowMenuBar QToolButton:hover, QmitkRenderWindowMenuBar QToolButton:pressed {
+  border-radius: 4px;
 }

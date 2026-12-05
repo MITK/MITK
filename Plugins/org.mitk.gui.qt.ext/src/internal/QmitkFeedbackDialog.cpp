@@ -86,9 +86,8 @@ namespace
   // up with the check box text.
   constexpr int SummaryIndent = 24;
 
-  // The themes style widgets through the application style sheet only, so
-  // the palette cannot tell light from dark. These match the themes' text
-  // colors at reduced emphasis and their "font.warning" class.
+  // The palette's placeholder text color is too faint for text that must
+  // stay readable. These match the themes' text colors at reduced emphasis.
   QString MutedColor()
   {
     return QmitkIconTheme::IsDarkTheme() ? "#a6a6a6" : "#5f5f5f";
@@ -96,7 +95,8 @@ namespace
 
   QString WarningColor()
   {
-    return QmitkIconTheme::IsDarkTheme() ? "#ff5c33" : "#d00000";
+    const auto color = QmitkIconTheme::GetWarningTextColor();
+    return color.isEmpty() ? QmitkIconTheme::GetWarningColor() : color;
   }
 
   QLabel* CreateMutedLabel(const QString& text = QString())

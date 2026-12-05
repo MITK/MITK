@@ -20,6 +20,8 @@ found in the LICENSE file.
 #include <QDirIterator>
 #include <QFont>
 #include <QFontDatabase>
+#include <QPalette>
+#include <QStyleHints>
 
 #include <berryLog.h>
 #include "berryPlatformUI.h"
@@ -30,6 +32,28 @@ found in the LICENSE file.
 #include <mitkIPreferences.h>
 
 #include <QmitkIconTheme.h>
+
+namespace
+{
+  /* A theme that declares its palette also decides the color scheme, which
+   * Qt applies to title bars and native dialogs. Without a declared palette,
+   * both follow the operating system. */
+  void ApplyPalette(const QPalette &palette)
+  {
+    QApplication::setPalette(palette);
+
+    auto colorScheme = Qt::ColorScheme::Unknown;
+
+    if (palette.isBrushSet(QPalette::Active, QPalette::Window))
+    {
+      colorScheme = palette.color(QPalette::Active, QPalette::Window).lightness() < 128
+        ? Qt::ColorScheme::Dark
+        : Qt::ColorScheme::Light;
+    }
+
+    QGuiApplication::styleHints()->setColorScheme(colorScheme);
+  }
+}
 
 namespace berry
 {
@@ -344,6 +368,9 @@ void QtStyleManager::UpdateWorkbenchStyleSheet() const
     .arg(fontSize)
     .arg(currentStyle->stylesheet);
 
+  // The palette goes first, so that whatever reacts to the refresh below
+  // already sees the palette of the new theme.
+  ApplyPalette(QmitkIconTheme::ParsePalette(sheet));
   qApp->setStyleSheet(sheet);
   QmitkIconTheme::Refresh();
 }

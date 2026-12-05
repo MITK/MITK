@@ -85,8 +85,12 @@ class QmitkIconThemeTestSuite : public mitk::TestFixture
   MITK_TEST(SelectionColorIsEmptyUnlessTheThemeDefinesOne);
   MITK_TEST(WarningTextColorIsReadFromTheWarningRule);
   MITK_TEST(ErrorAndWarningColorsFollowRefresh);
-  MITK_TEST(MidColorFollowsRefresh);
   MITK_TEST(DarkThemeHasLightIcons);
+  MITK_TEST(DeclarationNamesAreCaseInsensitive);
+  MITK_TEST(PaletteIsUnresolvedWithoutDeclarations);
+  MITK_TEST(PaletteRoleAppliesToAllGroups);
+  MITK_TEST(PaletteGroupDeclarationOverridesRole);
+  MITK_TEST(UnknownPaletteNamesAreIgnored);
   MITK_TEST(RendersAtTheRequestedSize);
   MITK_TEST(RendersInDevicePixels);
   MITK_TEST(KeepsTheAspectRatio);
@@ -247,23 +251,6 @@ public:
     CPPUNIT_ASSERT_EQUAL(1, count);
   }
 
-  void MidColorFollowsRefresh()
-  {
-    // Without declaration, as in an application without the workbench style sheets
-    CPPUNIT_ASSERT_EQUAL(std::string("#a0a0a0"), QmitkIconTheme::GetMidColor().toStdString());
-
-    int count = 0;
-    const auto connection = QObject::connect(QmitkIconTheme::GetInstance(), &QmitkIconTheme::Changed, [&count] { ++count; });
-
-    qApp->setStyleSheet(QStringLiteral("/*\n  midColor = #123456\n*/\n"));
-    QmitkIconTheme::Refresh();
-
-    QObject::disconnect(connection);
-
-    CPPUNIT_ASSERT_EQUAL(std::string("#123456"), QmitkIconTheme::GetMidColor().toStdString());
-    CPPUNIT_ASSERT_EQUAL(1, count);
-  }
-
   void DarkThemeHasLightIcons()
   {
     ApplyTheme("#f1f1f1", "#ffffff");
@@ -271,6 +258,61 @@ public:
 
     ApplyTheme("#1e1e1e", "#ffffff");
     CPPUNIT_ASSERT(!QmitkIconTheme::IsDarkTheme());
+  }
+
+  void DeclarationNamesAreCaseInsensitive()
+  {
+    qApp->setStyleSheet(QStringLiteral("/*\n  ICONCOLOR = #123456\n  iconColor = #abcdef\n*/\n"));
+    QmitkIconTheme::Refresh();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The first declaration counts, whatever its case",
+      std::string("#123456"), QmitkIconTheme::GetColor().toStdString());
+
+    const auto palette = QmitkIconTheme::ParsePalette(QStringLiteral("/*\n  PALETTE.window = #102030\n  palette.disabled.TEXT = #405060\n*/\n"));
+
+    CPPUNIT_ASSERT_EQUAL(std::string("#102030"), palette.color(QPalette::Active, QPalette::Window).name().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("#405060"), palette.color(QPalette::Disabled, QPalette::Text).name().toStdString());
+  }
+
+  void PaletteIsUnresolvedWithoutDeclarations()
+  {
+    const auto palette = QmitkIconTheme::ParsePalette(QStringLiteral("/*\n  iconColor = #123456\n*/\nQWidget {\n  color: #ffffff;\n}\n"));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("No role is resolved, so all follow the platform", quint64(0), palette.resolveMask());
+  }
+
+  void PaletteRoleAppliesToAllGroups()
+  {
+    const auto palette = QmitkIconTheme::ParsePalette(QStringLiteral("/*\n  palette.Window = #102030\n*/\n"));
+
+    for (const auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
+    {
+      CPPUNIT_ASSERT(palette.isBrushSet(group, QPalette::Window));
+      CPPUNIT_ASSERT_EQUAL(std::string("#102030"), palette.color(group, QPalette::Window).name().toStdString());
+    }
+
+    CPPUNIT_ASSERT_MESSAGE("Undeclared roles stay unresolved", !palette.isBrushSet(QPalette::Active, QPalette::Base));
+  }
+
+  void PaletteGroupDeclarationOverridesRole()
+  {
+    // The group-specific line comes first to show that order does not matter.
+    const auto palette = QmitkIconTheme::ParsePalette(
+      QStringLiteral("/*\n  palette.Disabled.Text = #aaaaaa\n  palette.Text = #111111\n*/\n"));
+
+    CPPUNIT_ASSERT_EQUAL(std::string("#111111"), palette.color(QPalette::Active, QPalette::Text).name().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("#111111"), palette.color(QPalette::Inactive, QPalette::Text).name().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("#aaaaaa"), palette.color(QPalette::Disabled, QPalette::Text).name().toStdString());
+  }
+
+  void UnknownPaletteNamesAreIgnored()
+  {
+    const auto palette = QmitkIconTheme::ParsePalette(QStringLiteral(
+      "/*\n  palette.Nonsense = #123456\n  palette.Nonsense.Text = #123456\n  palette.Active.Text.Extra = #123456\n"
+      "  palette.Window = #102030\n*/\n"));
+
+    CPPUNIT_ASSERT(palette.isBrushSet(QPalette::Active, QPalette::Window));
+    CPPUNIT_ASSERT(!palette.isBrushSet(QPalette::Active, QPalette::Text));
+    CPPUNIT_ASSERT(!palette.isBrushSet(QPalette::Disabled, QPalette::Text));
   }
 
   void RendersAtTheRequestedSize()

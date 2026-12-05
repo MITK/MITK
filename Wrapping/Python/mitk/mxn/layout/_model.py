@@ -78,7 +78,7 @@ class Group:
     ``display_name`` is the optional human-readable label, written as the
     entry's ``name``; ``color`` is an optional hex RGB hue
     (:data:`GROUP_COLOR_PATTERN`) at a CIE76 distance of at least 15 from the
-    reserved group's colours, ``#c7c7c7`` and black; the editor would ignore
+    reserved group's colours, ``#c7c7c7`` and ``#424242``; the editor would ignore
     a closer one.
 
     ``select_all`` is ``None`` when the entry carries no ``select_all`` key.

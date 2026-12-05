@@ -156,7 +156,7 @@ namespace
       }
 
       painter->setPen(editing
-        ? option.palette.color(QPalette::Highlight)
+        ? option.palette.color(QPalette::Accent)
         : QmitkSpeechBubbleFrame::GetBorderColor(option.palette));
 
       painter->drawPath(frame);

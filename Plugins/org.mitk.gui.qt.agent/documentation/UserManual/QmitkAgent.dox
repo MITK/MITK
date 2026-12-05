@@ -126,7 +126,8 @@ current state again at the start of each turn.
 \section org_mitk_views_agent_conversation The conversation
 
 Your messages and the agent's answers appear in the conversation. Enter sends a message,
-Shift+Enter starts a new line. Links in the answers open in your web browser.
+Shift+Enter starts a new line. Links in the answers open in your web browser. To give the input more or
+less room, drag the dotted line above it; the view keeps the height of the input.
 
 The work the agent does between your message and its answer is shown as steps. By default, each run of
 steps is one line, for example "12 steps", that you can click to show the steps with their results. The

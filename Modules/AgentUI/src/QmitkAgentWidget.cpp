@@ -29,10 +29,13 @@ found in the LICENSE file.
 #include <QMenu>
 #include <QMessageBox>
 #include <QSignalBlocker>
+#include <QSplitter>
+#include <QTextDocument>
 #include <QTimer>
 #include <QUrl>
 
 #include <algorithm>
+#include <cmath>
 
 namespace
 {
@@ -111,9 +114,20 @@ QmitkAgentWidget::QmitkAgentWidget(QmitkAgentSession* session, mitk::IPreference
     inputStyleSheet += QString("QPlainTextEdit { font-size: %1pt; }").arg(fontSize * QmitkAgentConversationWidget::TextScale);
 
   input->setStyleSheet(inputStyleSheet);
-  input->setMaximumHeight(input->fontMetrics().lineSpacing() * 5);
   input->installEventFilter(this);
   this->setFocusProxy(input);
+
+  // Down to two lines: the minimum that its scroll bar implies is about as
+  // tall as the default height, which would leave nothing to shrink.
+  const auto lineSpacing = input->fontMetrics().lineSpacing();
+  const auto documentMargin = static_cast<int>(std::ceil(input->document()->documentMargin()));
+  input->setMinimumHeight(lineSpacing * 2 + documentMargin * 2);
+
+  // Only the conversation stretches (see the .ui), so its size here is merely
+  // a weight: the input keeps its height when the view is resized.
+  const auto bubbleMargins = m_Ui->inputBubble->contentsMargins();
+  const auto defaultInputHeight = lineSpacing * 5 + bubbleMargins.top() + bubbleMargins.bottom();
+  m_Ui->splitter->setSizes({ 1, m_Preferences->GetInt("inputHeight", defaultInputHeight) });
 
   // Wide enough for the longest entry if there is room, but in a narrow view
   // they may shrink to the width of their placeholder, instead of making the
@@ -130,6 +144,10 @@ QmitkAgentWidget::QmitkAgentWidget(QmitkAgentSession* session, mitk::IPreference
     const auto count = m_Session->GetMemory().GetNotes().size();
     showMemoryAction->setText(count == 1 ? QString("Show 1 note...") : QString("Show %1 notes...").arg(count));
     clearMemoryAction->setEnabled(count > 0);
+  });
+
+  connect(m_Ui->splitter, &QSplitter::splitterMoved, this, [this]() {
+    m_Preferences->PutInt("inputHeight", m_Ui->inputBubble->height());
   });
 
   connect(m_Ui->showStepsCheckBox, &QCheckBox::toggled, this, &QmitkAgentWidget::OnShowStepsToggled);

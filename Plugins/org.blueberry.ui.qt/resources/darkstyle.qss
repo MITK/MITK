@@ -440,6 +440,15 @@ QLabel, QLabel:disabled {
   background-color: none;
 }
 
+/* Tooltips match no QWidget or QLabel rule. Without a rule of their own, the
+   native styles draw their light background under the palette's light text. */
+QToolTip {
+  background-color: #1b1b1c;
+  border: 1px solid #434346;
+  color: #f1f1f1;
+  padding: 2px;
+}
+
 QMenu {
   border: 1px solid #3e3e40;
 }

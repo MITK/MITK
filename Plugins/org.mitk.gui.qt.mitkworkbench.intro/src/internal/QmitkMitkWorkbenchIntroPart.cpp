@@ -23,6 +23,7 @@ found in the LICENSE file.
 
 #include <QmitkIconTheme.h>
 
+#include <QFile>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -101,6 +102,13 @@ namespace
 
   // The names of the pages for SelectPage(), in the order of their tabs.
   const QStringList PageNames = { "recent", "personalization", "contribute", "tips" };
+
+  // The icons of the tabs before the tips, in the order of their tabs.
+  const QStringList TabIconPaths = {
+    ":/org.mitk.gui.qt.welcomescreen/img/tabs/recent.svg",
+    ":/org.mitk.gui.qt.welcomescreen/img/tabs/personalization.svg",
+    ":/org.mitk.gui.qt.welcomescreen/img/tabs/contribute.svg"
+  };
 }
 
 QmitkMitkWorkbenchIntroPart::QmitkMitkWorkbenchIntroPart()
@@ -153,9 +161,8 @@ void QmitkMitkWorkbenchIntroPart::CreateQtPartControl(QWidget* parent)
   m_RecentDataPage = new QmitkWelcomeRecentDataPage(this->GetIntroSite()->GetWorkbenchWindow(), palette);
   m_ContributePage = new QmitkWelcomeContributePage(palette);
 
-  // The size matches the aspect ratio of the light bulb, which is the only tab icon.
   auto* tabs = new QTabWidget;
-  tabs->setIconSize(QSize(14, 20));
+  tabs->setIconSize(QSize(20, 20));
   m_Tabs = tabs;
 
   for (auto* page : std::initializer_list<QWidget*>{ m_RecentDataPage, personalizationPage, m_ContributePage, m_TipsPage })
@@ -166,7 +173,7 @@ void QmitkMitkWorkbenchIntroPart::CreateQtPartControl(QWidget* parent)
   tabs->addTab(personalizationPage, "Personalization");
   tabs->addTab(m_ContributePage, "Feedback && Contribution");
 
-  // The tips are never shown first, so their tab gets an eye-catching icon.
+  // The tips are never shown first, so only their tab icon has the accent color.
   tabs->addTab(m_TipsPage, QmitkIconTheme::GetIcon(QStringLiteral(":/org.mitk.gui.qt.welcomescreen/img/tips/lightbulb.svg")), "Tips");
 
   if (m_PendingPage != -1)
@@ -174,6 +181,9 @@ void QmitkMitkWorkbenchIntroPart::CreateQtPartControl(QWidget* parent)
     tabs->setCurrentIndex(m_PendingPage);
     m_PendingPage = -1;
   }
+
+  this->UpdateTabIcons();
+  connect(tabs, &QTabWidget::currentChanged, this, &QmitkMitkWorkbenchIntroPart::UpdateTabIcons);
 
   columnLayout->addWidget(tabs);
   columnLayout->addStretch(1);
@@ -233,4 +243,27 @@ void QmitkMitkWorkbenchIntroPart::ApplyTheme()
   m_TipsPage->SetPalette(palette);
   m_RecentDataPage->SetPalette(palette);
   m_ContributePage->SetPalette(palette);
+  this->UpdateTabIcons();
+}
+
+void QmitkMitkWorkbenchIntroPart::UpdateTabIcons()
+{
+  const auto palette = QmitkWelcomePalette::GetCurrent();
+  const auto currentIndex = m_Tabs->currentIndex();
+
+  // The icons take the color of their tab name, which the style sheet mutes
+  // unless the tab is selected.
+  for (int i = 0; i < TabIconPaths.size(); ++i)
+  {
+    QFile file(TabIconPaths[i]);
+
+    if (!file.open(QIODevice::ReadOnly))
+      continue;
+
+    const auto& color = i == currentIndex
+      ? palette.Text
+      : palette.MutedText;
+
+    m_Tabs->setTabIcon(i, QmitkIconTheme::GetIcon(file.readAll(), color.name()));
+  }
 }

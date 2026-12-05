@@ -59,6 +59,7 @@ public:
 
 private:
   void ApplyTheme();
+  void UpdateTabIcons();
 
   // Root of all widgets below, which the workbench may destroy before the part.
   QPointer<QWidget> m_Content;

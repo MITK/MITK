@@ -227,11 +227,8 @@ void QmitkInfoCard::UpdateText()
 
   // Rich text colors links with the link color of the application palette, which
   // does not read on a colored surface. An underlined link in the text color
-  // does. The dark theme sets its text color in its style sheet and leaves the
-  // palette untouched.
-  const auto textColor = QmitkIconTheme::IsDarkTheme()
-    ? QStringLiteral("#f1f1f1")
-    : this->palette().color(QPalette::WindowText).name();
+  // does.
+  const auto textColor = this->palette().color(QPalette::WindowText).name();
 
   m_MessageLabel->setText(QStringLiteral("<style>a { color: %1; }</style>").arg(textColor) + m_Message);
 }

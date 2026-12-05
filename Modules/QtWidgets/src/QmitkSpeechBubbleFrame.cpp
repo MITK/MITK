@@ -69,8 +69,9 @@ QmitkSpeechBubbleFrame::QmitkSpeechBubbleFrame(QWidget* parent)
 
 QmitkSpeechBubbleFrame::~QmitkSpeechBubbleFrame() = default;
 
-// The colors of the text fields of the theme. The dark theme sets them in its
-// style sheet and leaves the palette untouched.
+// The colors of the text fields of the theme. The dark theme's text fields
+// are lighter than its palette's base color, which its item views use, and
+// their outline is no palette color.
 QColor QmitkSpeechBubbleFrame::GetFillColor(const QPalette& palette, bool enabled)
 {
   if (QmitkIconTheme::IsDarkTheme())

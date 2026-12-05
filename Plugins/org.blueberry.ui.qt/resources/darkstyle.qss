@@ -11,12 +11,45 @@ found in the LICENSE file.
 ============================================================================*/
 
 /*
-  iconColor        = #c7c7c7 <- This line is parsed by MITK
-  iconAccentColor  = #d4821e <- This line is parsed by MITK
-  iconErrorColor   = #ff6b6b <- This line is parsed by MITK
-  iconWarningColor = #ffb74d <- This line is parsed by MITK
-  selectionColor   = #1c97ea <- This line is parsed by MITK
-  midColor         = #a0a0a0 <- This line is parsed by MITK
+  MITK parses the color declarations below (see QmitkIconTheme). The
+  palette.* lines set the application palette; declaring all roles keeps
+  the operating system's palette, light or dark, out of the theme.
+
+  iconColor        = #c7c7c7
+  iconAccentColor  = #d4821e
+  iconErrorColor   = #ff6b6b
+  iconWarningColor = #ffb74d
+  selectionColor   = #1c97ea
+  midColor         = #a0a0a0
+
+  palette.Window          = #2d2d30
+  palette.WindowText      = #f1f1f1
+  palette.Base            = #252526
+  palette.AlternateBase   = #1b1b1c
+  palette.ToolTipBase     = #1b1b1c
+  palette.ToolTipText     = #f1f1f1
+  palette.PlaceholderText = #8c8c8c
+  palette.Text            = #f1f1f1
+  palette.Button          = #2d2d30
+  palette.ButtonText      = #f1f1f1
+  palette.BrightText      = #ffffff
+  palette.Light           = #4d4d52
+  palette.Midlight        = #3f3f46
+  palette.Mid             = #a0a0a0
+  palette.Dark            = #1b1b1c
+  palette.Shadow          = #000000
+  palette.Highlight       = #1c97ea
+  palette.HighlightedText = #ffffff
+  palette.Link            = #4aa8ff
+  palette.LinkVisited     = #4aa8ff
+  palette.Accent          = #1c97ea
+
+  palette.Disabled.WindowText      = #656565
+  palette.Disabled.Text            = #656565
+  palette.Disabled.ButtonText      = #656565
+  palette.Disabled.Base            = #1b1b1c
+  palette.Disabled.Highlight       = #434346
+  palette.Disabled.HighlightedText = #656565
 */
 
 font.warning {

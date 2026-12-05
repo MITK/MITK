@@ -355,7 +355,7 @@
 	<ul>
 		<li> "Rename..." and "Change color..." set the display name and the hue. Both are
 			saved with the layout. The name "Global" and colors too close to its gray,
-			to black or to the current style's icon color belong to the reserved group Global;
+			to the dark gray of the Light style or to the current style's icon color belong to the reserved group Global;
 			the editor refuses them and says why in a notice.
 		<li> "Add selected windows" and "Remove selected windows" act on the windows
 			selected on the plates.

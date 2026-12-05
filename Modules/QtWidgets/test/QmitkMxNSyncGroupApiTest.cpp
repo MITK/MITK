@@ -779,8 +779,8 @@ public:
     }
 
     // The edge of the band at 15: the grays one step inside and one step outside
-    // it, at about 14.9 / 15.3 above #c7c7c7, 14.8 / 15.1 below it and 14.8 / 15.2
-    // on either side of #424242.
+    // it, at about 14.9 / 15.3 above #c7c7c7, 14.8 / 15.1 below it, 14.8 / 15.2
+    // above #424242 and 14.7 / 15.2 below it.
     for (const auto* color : { "#f1f1f1", "#9f9f9f", "#656565", "#222222" })
     {
       CPPUNIT_ASSERT_THROW_MESSAGE(color, widget.SetSyncGroupColor(group, QColor(color)),

@@ -176,6 +176,10 @@ QTextEdit[readOnly="true"], QPlainTextEdit[readOnly="true"] {
   background-color: #f7f7f7;
 }
 
+QTextEdit[frameShape="0"], QPlainTextEdit[frameShape="0"] {
+  border: none;
+}
+
 QAbstractItemView {
   alternate-background-color: #f7f7f7;
   background-color: #ffffff;

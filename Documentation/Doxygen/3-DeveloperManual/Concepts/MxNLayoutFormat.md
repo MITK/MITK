@@ -364,9 +364,10 @@ the selected position (Pixel Value and others) follow it too.
   surfaces that follow the style, such as the layout editor.
 - No user group can take either: a group `name` "Global" (in any case,
   ignoring surrounding blanks) or a `color` at a CIE76 distance below 15 to
-  `#c7c7c7` or to black is ignored with a warning when a layout is loaded,
-  like a malformed one. The band is the same in every style, so a layout
-  loads the same in each. The v3.0 schema refuses such a `name`.
+  `#c7c7c7` or to `#424242` (the Light style's icon color) is ignored with
+  a warning when a layout is loaded, like a malformed one. The band is the
+  same in every style, so a layout loads the same in each. The v3.0 schema
+  refuses such a `name`.
 
 ## 3D windows
 

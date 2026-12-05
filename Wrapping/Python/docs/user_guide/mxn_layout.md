@@ -204,7 +204,7 @@ For documents with multiple synchronization groups, declare them up
 front so their properties survive the round trip: `select_all`, and the
 cosmetic `color` (a hex RGB string, `GROUP_COLOR_PATTERN`) and
 `display_name` that the editor shows on its window plates and barcodes. A
-`color` too close to the gray `#c7c7c7` or the black of the reserved group
+`color` too close to the grays `#c7c7c7` or `#424242` of the reserved group
 `global`, a CIE76 distance below 15, is refused, since the editor would
 ignore it:
 

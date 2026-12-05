@@ -276,7 +276,7 @@ namespace
   constexpr const char* GLOBAL_GROUP_OVERLAY_COLOR = "#c7c7c7";
 
   // The Light style's icon color.
-  constexpr const char* LIGHT_STYLE_ICON_COLOR = "#000000";
+  constexpr const char* LIGHT_STYLE_ICON_COLOR = "#424242";
 
   constexpr const char* GLOBAL_GROUP_DISPLAY_NAME = "Global";
 

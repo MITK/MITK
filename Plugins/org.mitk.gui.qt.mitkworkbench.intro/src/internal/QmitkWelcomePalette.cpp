@@ -24,7 +24,7 @@ namespace
 
   const QmitkWelcomePalette LIGHT_PALETTE = {
     QColor("#f3f3f3"), QColor("#ffffff"), QColor("#ebebeb"),
-    QColor("#1e1e1e"), QColor("#5f5f66"), QColor("#2067bd")
+    QColor("#1e1e1e"), QColor("#5f5f66"), QColor("#005fb8")
   };
 }
 

@@ -357,7 +357,7 @@ def _refusal_cases():
             root=Split.horizontal(_plain_window()), groups=[Group("main", color=color)]), "color"))
         cases.append((f"color {color!r}, from_json", lambda color=color: MxNLayoutDocument.from_json(
             _v3_document(groups={"main": {"color": color}})), "color"))
-    for color in ["#c7c7c7", "#C7C7C7", "#c0c0c0", "#000000", "#101010"]:
+    for color in ["#c7c7c7", "#C7C7C7", "#c0c0c0", "#424242", "#303030"]:
         cases.append((f"color {color!r} in the reserved band", lambda color=color: MxNLayoutDocument.create(
             root=Split.horizontal(_plain_window()), groups=[Group("main", color=color)]), _RESERVED_BAND))
         cases.append((f"color {color!r} in the reserved band, from_json",
@@ -421,8 +421,8 @@ class TestReservedColorBand:
     included, so both sides pin the same boundary."""
 
     @pytest.mark.parametrize("color", [
-        "#c7c7c7", "#e8e8e8", "#a0a0a0", "#c7c0c0", "#000000", "#202020",
-        "#f1f1f1", "#9f9f9f", "#252525",
+        "#c7c7c7", "#e8e8e8", "#a0a0a0", "#c7c0c0", "#424242", "#303030", "#505050",
+        "#f1f1f1", "#9f9f9f", "#656565", "#222222",
         # 14.99999 from #c7c7c7, the colour nearest the edge inside the band.
         "#d5c2db",
     ])
@@ -431,9 +431,9 @@ class TestReservedColorBand:
             _document_with_group_color(color)
 
     @pytest.mark.parametrize("color", [
-        "#ffffff", "#808080", "#303030", "#6FA8DC", "#93C47D", "#B08FD9", "#76C7C0",
+        "#ffffff", "#808080", "#000000", "#6FA8DC", "#93C47D", "#B08FD9", "#76C7C0",
         "#C9C97A", "#D08FB8", "#F0B26B", "#E1707A",
-        "#f2f2f2", "#9e9e9e", "#262626",
+        "#f2f2f2", "#9e9e9e", "#666666", "#212121",
     ])
     def test_accepted_outside_the_band(self, color):
         assert _document_with_group_color(color).to_json()["groups"]["main"]["color"] == color

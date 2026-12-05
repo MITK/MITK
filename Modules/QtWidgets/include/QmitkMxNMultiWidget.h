@@ -1126,7 +1126,7 @@ public:
   * \throws QmitkMxNReservedGroupException for the reserved id
   *         QmitkMxNGlobalGroupId in any spelling, and for a color that could
   *         not be told apart from the colours the reserved group takes: a
-  *         CIE76 distance below 15 to \#c7c7c7 or to black, in either style,
+  *         CIE76 distance below 15 to \#c7c7c7 or to \#424242, in either style,
   *         or to the current style's icon color. A later style switch does
   *         not re-check colors already set.
   */

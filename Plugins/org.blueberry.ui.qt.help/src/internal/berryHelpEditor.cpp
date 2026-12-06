@@ -156,6 +156,14 @@ void HelpEditor::InitializeTitle()
 {
   QString title = m_WebView->documentTitle();
   this->SetPartName(title);
+
+  // The part name is also the title tool tip, whose listeners only follow PROP_TITLE.
+  this->FirePropertyChange(IWorkbenchPartConstants::PROP_TITLE);
+}
+
+QString HelpEditor::GetTitleToolTip() const
+{
+  return this->GetPartName();
 }
 
 void HelpEditor::SetFocus()

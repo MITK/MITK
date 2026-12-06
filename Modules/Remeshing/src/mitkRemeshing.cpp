@@ -18,6 +18,7 @@ found in the LICENSE file.
 
 #include <vtkCellArray.h>
 #include <vtkCleanPolyData.h>
+#include <vtkFeatureEdges.h>
 #include <vtkIdList.h>
 #include <vtkIntArray.h>
 #include <vtkIsotropicDiscreteRemeshing.h>
@@ -161,6 +162,20 @@ namespace
     cleaner->Update();
 
     return cleaner->GetOutput();
+  }
+
+  bool HasBoundaryEdges(vtkPolyData* polyData)
+  {
+    auto boundaryEdges = vtkSmartPointer<vtkFeatureEdges>::New();
+    boundaryEdges->SetInputData(polyData);
+    boundaryEdges->BoundaryEdgesOn();
+    boundaryEdges->FeatureEdgesOff();
+    boundaryEdges->ManifoldEdgesOff();
+    boundaryEdges->NonManifoldEdgesOff();
+    boundaryEdges->ColoringOff();
+    boundaryEdges->Update();
+
+    return boundaryEdges->GetOutput()->GetNumberOfLines() != 0;
   }
 
   int GetNumVertices(vtkIdType numInputVertices, double density, int minNumVertices)
@@ -358,18 +373,21 @@ mitk::Surface::Pointer mitk::Remesh(const Surface* surface,
   if (optimizationLevel != 0)
     OptimizeVertexPositions(remesher, optimizationLevel);
 
-  auto normals = vtkSmartPointer<vtkPolyDataNormals>::New();
-
   // A piece that got fewer than three clusters leaves vertices without a triangle.
-  normals->SetInputData(CopyPolygons(remesher->GetOutput()));
+  const auto remeshedPolyData = CopyPolygons(remesher->GetOutput());
+
+  auto normals = vtkSmartPointer<vtkPolyDataNormals>::New();
+  normals->SetInputData(remeshedPolyData);
 
   // ACVD builds each triangle in the vertex order of an input triangle, so the
-  // remeshed surface faces like the input. Auto orientation would guess the
-  // facing of each piece from its leftmost point, which flips open pieces.
-  // Boundary fixing appends triangles in arbitrary order. The consistency
-  // traversal turns them to match the others, as it starts each piece from its
-  // first triangle.
-  normals->AutoOrientNormalsOff();
+  // consistency traversal, which starts each piece from its first triangle,
+  // keeps the facing of the input. It also turns the triangles that boundary
+  // fixing appends in arbitrary order to match the rest of their piece; a
+  // piece of such triangles alone keeps an arbitrary facing. Auto orientation
+  // instead turns each piece outward, judged from its leftmost point. That
+  // only holds for closed pieces, but there it also corrects input that faces
+  // inward or is wound inconsistently.
+  normals->SetAutoOrientNormals(!HasBoundaryEdges(remeshedPolyData));
   normals->ComputeCellNormalsOff();
   normals->ComputePointNormalsOn();
   normals->ConsistencyOn();

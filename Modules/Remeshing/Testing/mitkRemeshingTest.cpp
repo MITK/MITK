@@ -25,6 +25,7 @@ found in the LICENSE file.
 #include <vtkNew.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
+#include <vtkReverseSense.h>
 #include <vtkSmartPointer.h>
 #include <vtkSphereSource.h>
 
@@ -41,6 +42,7 @@ class mitkRemeshingTestSuite : public mitk::TestFixture
   MITK_TEST(RemeshFilter_UnusedPoints_LeftOut);
   MITK_TEST(Remesh_Specks_NoVerticesWithoutTriangles);
   MITK_TEST(Remesh_OpenSurface_KeepsOrientation);
+  MITK_TEST(Remesh_ClosedSurfaceFacingInward_FacesOutward);
   MITK_TEST(EstimateMemory_TimeSteps_CoversMostDemandingTimeStep);
   MITK_TEST(EstimateMemory_UnusedPoints_SameAsWithout);
   MITK_TEST(EstimateMemory_Densities_SameAsOneByOne);
@@ -298,6 +300,21 @@ public:
       const auto result = mitk::Remesh(input, 0, 200, 0.5, 10, 0.0, 1, false, boundaryFixing);
       CPPUNIT_ASSERT_EQUAL(vtkIdType(0), CountInwardTriangles(result->GetVtkPolyData()));
     }
+  }
+
+  void Remesh_ClosedSurfaceFacingInward_FacesOutward()
+  {
+    vtkNew<vtkReverseSense> reverser;
+    reverser->SetInputData(MakeSphere(false)->GetVtkPolyData());
+    reverser->ReverseCellsOn();
+    reverser->Update();
+
+    auto input = mitk::Surface::New();
+    input->SetVtkPolyData(reverser->GetOutput());
+    CPPUNIT_ASSERT_EQUAL(input->GetVtkPolyData()->GetNumberOfPolys(), CountInwardTriangles(input->GetVtkPolyData()));
+
+    const auto result = mitk::Remesh(input, 0, 200, 0.5, 10, 0.0, 1, false, false);
+    CPPUNIT_ASSERT_EQUAL(vtkIdType(0), CountInwardTriangles(result->GetVtkPolyData()));
   }
 
   void RemeshFilter_NoPolygons_Throws()

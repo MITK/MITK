@@ -48,7 +48,8 @@ namespace
 }
 
 QmitkViewItem::QmitkViewItem(const berry::IViewDescriptor* view)
-  : QStandardItem(view->GetImageDescriptor(), view->GetLabel())
+  : QStandardItem(view->GetImageDescriptor(), view->GetLabel()),
+    m_View(view)
 {
   this->setData(view->GetId());
   this->setToolTip(view->GetDescription());
@@ -57,6 +58,11 @@ QmitkViewItem::QmitkViewItem(const berry::IViewDescriptor* view)
 
 QmitkViewItem::~QmitkViewItem()
 {
+}
+
+const berry::IViewDescriptor* QmitkViewItem::GetView() const
+{
+  return m_View.GetPointer();
 }
 
 void QmitkViewItem::SetBoldFont(bool enable)

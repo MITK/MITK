@@ -22,6 +22,9 @@ found in the LICENSE file.
 
 #include <berryPlatformUI.h>
 
+#include <algorithm>
+#include <utility>
+
 namespace
 {
   mitk::IPreferences* GetPreferences()
@@ -65,16 +68,18 @@ void QmitkToolBarsPreferencePage::CreateQtControl(QWidget* parent)
     categoryItem->setText(0, category);
     categoryItem->setCheckState(0, Qt::Checked);
 
-    auto [viewIter, end] = views.equal_range(category);
+    auto categoryViews = views.values(category);
+    std::sort(categoryViews.begin(), categoryViews.end(), [](const auto& lhs, const auto& rhs) {
+      return QmitkToolBarPresets::IsViewBefore(lhs.GetPointer(), rhs.GetPointer());
+    });
 
-    while (viewIter != end)
+    for (const auto& view : std::as_const(categoryViews))
     {
       auto viewItem = new QTreeWidgetItem;
-      viewItem->setText(0, (*viewIter)->GetLabel());
-      viewItem->setIcon(0, (*viewIter)->GetImageDescriptor());
+      viewItem->setText(0, view->GetLabel());
+      viewItem->setIcon(0, view->GetImageDescriptor());
 
       categoryItem->addChild(viewItem);
-      ++viewIter;
     }
 
     m_Ui->treeWidget->addTopLevelItem(categoryItem);

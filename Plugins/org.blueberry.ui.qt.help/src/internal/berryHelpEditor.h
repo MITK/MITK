@@ -39,6 +39,9 @@ public:
 
   void SetFocus() override;
 
+  /** \brief The title of the shown page, for the tab tool tip and the window title, instead of its URL. */
+  QString GetTitleToolTip() const override;
+
   void DoSave() override {}
   void DoSaveAs() override {}
   bool IsDirty() const override { return false; }

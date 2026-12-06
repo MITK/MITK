@@ -144,7 +144,7 @@ consider activating the preview only when needed.
 \remark The preview objects are automatically removed when the session is cancelled or confirmed.
 
 \section MAP_REGMANIP_EvalSettings Evaluation settings
-The settings you can choose are equal to the settings of the evaluation view (\ref org_mitk_views_matchpoint_evaluator).
+The settings you can choose are equal to the settings of the evaluation view (MatchPoint Registration Evaluator).
 Please see the documentation of the MatchPoint Registration Evaluator view for more details.
 
 */

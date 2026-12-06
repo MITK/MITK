@@ -138,6 +138,20 @@ namespace
     return leading.size();
   }
 
+  qsizetype GetViewRank(const QString& viewId)
+  {
+    const QStringList leading = {
+      "org.mitk.views.segmentation",
+      "org.mitk.views.segmentationutilities",
+      "org.mitk.views.segmentationtasklist",
+      "org.mitk.views.longitrack",
+      "org.mitk.views.longitrack.exploration"
+    };
+
+    const auto index = leading.indexOf(viewId);
+    return index != -1 ? index : leading.size();
+  }
+
   bool ApplyToToolBar(const QList<QToolBar*>& toolBars, const QString& category, bool isVisible)
   {
     auto it = std::find_if(toolBars.cbegin(), toolBars.cend(), [&category](const QToolBar* toolBar) {
@@ -227,7 +241,12 @@ void QmitkToolBarPresets::CreateToolBars(berry::IWorkbenchWindow* window, QMainW
 
     toolBar->setVisible(prefs->GetBool(category.toStdString(), true));
 
-    for (const auto& view : viewsByCategory.values(category))
+    auto categoryViews = viewsByCategory.values(category);
+    std::sort(categoryViews.begin(), categoryViews.end(), [](const auto& lhs, const auto& rhs) {
+      return IsViewBefore(lhs.GetPointer(), rhs.GetPointer());
+    });
+
+    for (const auto& view : std::as_const(categoryViews))
       toolBar->addAction(new berry::QtShowViewAction(berry::IWorkbenchWindow::Pointer(window), view));
   }
 }
@@ -248,6 +267,16 @@ bool QmitkToolBarPresets::IsCategoryBefore(const QString& lhs, const QString& rh
   return lhsRank != rhsRank
     ? lhsRank < rhsRank
     : lhs.compare(rhs, Qt::CaseInsensitive) < 0;
+}
+
+bool QmitkToolBarPresets::IsViewBefore(const berry::IViewDescriptor* lhs, const berry::IViewDescriptor* rhs)
+{
+  const auto lhsRank = GetViewRank(lhs->GetId());
+  const auto rhsRank = GetViewRank(rhs->GetId());
+
+  return lhsRank != rhsRank
+    ? lhsRank < rhsRank
+    : lhs->GetLabel().compare(rhs->GetLabel(), Qt::CaseInsensitive) < 0;
 }
 
 QmitkCategoryToolBar::CategoryLabel QmitkToolBarPresets::GetCategoryLabel()

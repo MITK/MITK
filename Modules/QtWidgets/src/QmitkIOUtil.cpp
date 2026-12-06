@@ -199,6 +199,10 @@ QList<mitk::BaseData::Pointer> QmitkIOUtil::Load(const QStringList &paths, QWidg
     QMessageBox::warning(parent, "Error reading files", QString::fromStdString(errMsg));
     mitkThrow() << errMsg;
   }
+  if (std::any_of(loadInfos.begin(), loadInfos.end(), [](const LoadInfo &loadInfo) { return loadInfo.m_Cancel; }))
+  {
+    mitkThrow() << "Reading canceled by the user.";
+  }
 
   QList<mitk::BaseData::Pointer> qResult;
   for (std::vector<LoadInfo>::const_iterator iter = loadInfos.begin(), iterEnd = loadInfos.end(); iter != iterEnd;
@@ -466,6 +470,10 @@ QStringList QmitkIOUtil::Save(const std::vector<const mitk::BaseData *> &data,
     {
       QMessageBox::warning(parent, "Error writing files", QString::fromStdString(errMsg));
       mitkThrow() << errMsg;
+    }
+    if (std::any_of(saveInfos.begin(), saveInfos.end(), [](const SaveInfo &saveInfo) { return saveInfo.m_Cancel; }))
+    {
+      mitkThrow() << "Writing canceled by the user.";
     }
   }
 

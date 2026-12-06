@@ -9,7 +9,7 @@ Welcome to the basic MITK user manual. This document gives a concise overview of
 
 The layout of the MITK applications is designed to give a clear distinction between the different work areas. The following figure gives an overview of the main sections of the user interface.
 
-\imageMacro{MITKUserManual_GUICommented.png,"The Common MITK Application Graphical User Interface",16.00}
+\imageMacroEx{MITKUserManual_GUICommented.png,"The Common MITK Application Graphical User Interface",16,800px}
 
 \section MITKWorkbenchManualPage_Menu Menu
 
@@ -49,15 +49,15 @@ Keep in mind that image processing is a highly memory intensive task and monitor
 
 \section MITKWorkbenchManualPage_DataManager Data Manager
 The Data Manager is the central component of MITK to manage medical data like images, segmentation masks, registrations, surfaces, point sets, annotations and measurements.
-For a detailed description of the Data Manager please be referred to the view documentation:   \ref org_mitk_views_datamanager.
+For a detailed description, see the manual of the Data Manager: press F1 in the view or open it in Help > User Manuals.
 
 \section MITKWorkbenchManualPage_ImageNavigator Image Navigator
 Fast movement through the available data can be achieved by using the Image Navigator. By moving the sliders around you can scroll through the slices and time steps.
-For a detailed description of the Image Navigator please be referred to the Image Navigator view documentation:   \ref org_mitk_views_imagenavigator.
+For a detailed description, see the manual of the Image Navigator: press F1 in the view or open it in Help > User Manuals.
 
 \section MITKWorkbenchManualPage_FourWindowView Standard Display
 
-The four window view of the standard display is the heart of the MITK image viewing. For a detailed description of the four window view and the levelwindow please be referred to the standard display view documentation:   \ref org_mitk_editors_stdmultiwidget.
+The four window view of the standard display is the heart of the MITK image viewing. For a detailed description of the four window view and the levelwindow, see the manual of the Standard Display: press F1 in the display or open it in Help > User Manuals.
 
 \section MITKWorkbenchManualPage_Feedback Reporting a Problem
 

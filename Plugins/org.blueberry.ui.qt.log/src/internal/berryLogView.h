@@ -19,6 +19,8 @@ found in the LICENSE file.
 
 namespace berry {
 
+class QtLogView;
+
 class LogView : public QtViewPart
 {
   Q_OBJECT
@@ -32,6 +34,10 @@ public:
 protected:
 
   void CreateQtPartControl(QWidget* parent) override;
+
+private:
+
+  QtLogView* m_LogView = nullptr;
 
 };
 

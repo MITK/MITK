@@ -662,6 +662,10 @@ namespace mitk
     {
       mitkThrow() << errMsg;
     }
+    if (std::any_of(loadInfos.begin(), loadInfos.end(), [](const LoadInfo& loadInfo) { return loadInfo.m_Cancel; }))
+    {
+      mitkThrow() << "Reading canceled by the user.";
+    }
     return nodeResult;
   }
 
@@ -677,6 +681,10 @@ namespace mitk
     if (!errMsg.empty())
     {
       mitkThrow() << errMsg;
+    }
+    if (std::any_of(loadInfos.begin(), loadInfos.end(), [](const LoadInfo& loadInfo) { return loadInfo.m_Cancel; }))
+    {
+      mitkThrow() << "Reading canceled by the user.";
     }
 
     for (std::vector<LoadInfo>::const_iterator iter = loadInfos.begin(), iterEnd = loadInfos.end(); iter != iterEnd;
@@ -789,10 +797,7 @@ namespace mitk
       }
 
       if (loadInfo.m_Cancel)
-      {
-        errMsg += "Reading operation(s) cancelled.";
         break;
-      }
 
       IFileReader *reader = loadInfo.m_ReaderSelector.GetSelected().GetReader();
       if (reader == nullptr)
@@ -1097,10 +1102,7 @@ namespace mitk
       }
 
       if (saveInfo.m_Cancel)
-      {
-        errMsg += "Writing operation(s) cancelled.";
         break;
-      }
 
       IFileWriter *writer = saveInfo.m_WriterSelector.GetSelected().GetWriter();
       if (writer == nullptr)

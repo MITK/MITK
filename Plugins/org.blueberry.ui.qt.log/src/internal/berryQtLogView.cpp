@@ -84,6 +84,7 @@ QtLogView::QtLogView(QWidget *parent)
     m_FirstShow(true)
 {
   ui->setupUi(this);
+  this->setFocusProxy(ui->filterContent);
 
   auto* prefs = GetPreferences();
 

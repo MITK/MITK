@@ -7,7 +7,7 @@
 
 \section MAP_RUN_Introduction Introduction
 This plugin offers the user a way to register data (images or point sets) in order to establish a spatial correlation/mapping (stored as registration object in the data storage). To determine a registration the user has to select
-a registration algorithm. For the selection of an algorithm please see MatchPoint Algorithm Browser (\ref org_mitk_views_matchpoint_algorithm_browser).
+a registration algorithm. For the selection of an algorithm please see the manual of the MatchPoint Algorithm Browser.
 
 \section MAP_RUN_Usage Usage
 \imageMacro{map_control_example.png, "Example screenshot showing the control plugin in use.", 10}

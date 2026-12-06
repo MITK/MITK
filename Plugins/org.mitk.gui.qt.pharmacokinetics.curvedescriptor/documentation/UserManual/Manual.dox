@@ -19,7 +19,7 @@ Currently the following parameters are offered by the tool (visualized in figure
 - <i>maximum signal</i>: The overall maximum of all data points of the curve.
 
 These parameters are usually calculated directly from the raw data signal intensities of the acquired MR image.
-Alternatively, if semi-quantitative parameters should be calculated from concentration time curves, use the \ref org_mitk_views_pharmacokinetics_concentration_mri prior to the parameter calculation.
+Alternatively, if semi-quantitative parameters should be calculated from concentration time curves, use the Concentration Curve Converter prior to the parameter calculation.
 Parameters of interest can be selected from the list. Selecting a 4D image enables the <i>Calculate Parameters</i> button.
 Resulting parameter maps will afterwards be added to the data manager as subnodes to the analyzed 4D image.
 

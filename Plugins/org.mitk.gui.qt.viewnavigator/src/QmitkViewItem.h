@@ -13,14 +13,11 @@ found in the LICENSE file.
 #ifndef QmitkViewItem_h
 #define QmitkViewItem_h
 
+#include <berryIViewDescriptor.h>
+
 #include <QRegularExpression>
 #include <QStandardItem>
 #include <QStringList>
-
-namespace berry
-{
-  struct IViewDescriptor;
-}
 
 class QmitkViewItem : public QStandardItem
 {
@@ -29,6 +26,8 @@ public:
 
   explicit QmitkViewItem(const berry::IViewDescriptor* view);
   ~QmitkViewItem() override;
+
+  const berry::IViewDescriptor* GetView() const;
 
   /** \brief Enable or disable bold font for this item.
    */
@@ -46,6 +45,8 @@ public:
 
 private:
   void SetKeywords(const QStringList& keywords);
+
+  berry::IViewDescriptor::ConstPointer m_View;
 };
 
 #endif

@@ -29,6 +29,7 @@ found in the LICENSE file.
 #include <berryObjectStringMap.h>
 
 #include <QLabel>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -139,7 +140,7 @@ void QmitkMxNMultiWidgetEditorPreferencePage::CreateQtControl(QWidget* parent)
 
   m_Ui->setupUi(m_MainControl);
 
-  connect(m_Ui->m_ResetButton, SIGNAL(clicked()), SLOT(ResetPreferencesAndGUI()));
+  connect(m_Ui->m_ResetButton, &QPushButton::clicked, this, &QmitkMxNMultiWidgetEditorPreferencePage::RestoreDefaults);
 
   m_Ui->m_StartLayout->addItem(tr("One window"), QString());
   for (const auto& preset : QmitkMxNPresets::All())
@@ -191,34 +192,40 @@ void QmitkMxNMultiWidgetEditorPreferencePage::PerformCancel()
 
 void QmitkMxNMultiWidgetEditorPreferencePage::Update()
 {
-  if (!m_ConfigurationErrors.isEmpty())
-  {
-    return;
-  }
-
-  auto* prefs = this->GetPreferences();
-
-  m_Ui->m_ShowLevelWindowReadout->setChecked(prefs->GetBool("Show level/window readout", true));
-  m_Ui->m_ShowWindowTitles->setChecked(prefs->GetBool("Show window titles", true));
-  m_Ui->m_ExpandedNavigator->setChecked(prefs->GetBool("Expanded navigator", false));
-  m_Ui->m_PACSLikeMouseMode->setChecked(prefs->GetBool("PACS like mouse interaction", false));
-
-  m_Ui->m_CrosshairGapSize->setValue(prefs->GetInt("crosshair gap size", 32));
-  // A preset that no longer exists shows as the default.
-  const auto startLayout = m_Ui->m_StartLayout->findData(QString::fromStdString(prefs->Get("Layout when opened", "")));
-  m_Ui->m_StartLayout->setCurrentIndex(std::max(0, startLayout));
+  this->UpdateControls(false);
 }
 
-void QmitkMxNMultiWidgetEditorPreferencePage::ResetPreferencesAndGUI()
+void QmitkMxNMultiWidgetEditorPreferencePage::RestoreDefaults()
+{
+  this->UpdateControls(true);
+}
+
+void QmitkMxNMultiWidgetEditorPreferencePage::UpdateControls(bool defaults)
 {
   if (!m_ConfigurationErrors.isEmpty())
   {
     return;
   }
 
-  auto prefs = this->GetPreferences();
-  prefs->Clear();
+  const auto* prefs = this->GetPreferences();
 
-  this->Update();
-  this->PerformOk();
+  const auto get = [prefs, defaults](const std::string& key, const std::string& defaultValue) {
+    return defaults ? defaultValue : prefs->Get(key, defaultValue);
+  };
+  const auto getBool = [prefs, defaults](const std::string& key, bool defaultValue) {
+    return defaults ? defaultValue : prefs->GetBool(key, defaultValue);
+  };
+  const auto getInt = [prefs, defaults](const std::string& key, int defaultValue) {
+    return defaults ? defaultValue : prefs->GetInt(key, defaultValue);
+  };
+
+  m_Ui->m_ShowLevelWindowReadout->setChecked(getBool("Show level/window readout", true));
+  m_Ui->m_ShowWindowTitles->setChecked(getBool("Show window titles", true));
+  m_Ui->m_ExpandedNavigator->setChecked(getBool("Expanded navigator", false));
+  m_Ui->m_PACSLikeMouseMode->setChecked(getBool("PACS like mouse interaction", false));
+
+  m_Ui->m_CrosshairGapSize->setValue(getInt("crosshair gap size", 32));
+  // A preset that no longer exists shows as the default.
+  const auto startLayout = m_Ui->m_StartLayout->findData(QString::fromStdString(get("Layout when opened", "")));
+  m_Ui->m_StartLayout->setCurrentIndex(std::max(0, startLayout));
 }

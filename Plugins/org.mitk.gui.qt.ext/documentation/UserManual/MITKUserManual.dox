@@ -9,7 +9,7 @@ Welcome to the basic MITK user manual. This document gives a concise overview of
 
 The layout of the MITK applications is designed to give a clear distinction between the different work areas. The following figure gives an overview of the main sections of the user interface.
 
-\imageMacro{MITKUserManual_GUICommented.png,"The Common MITK Application Graphical User Interface",16.00}
+\imageMacroEx{MITKUserManual_GUICommented.png,"The Common MITK Application Graphical User Interface",16,800px}
 
 \section MITKWorkbenchManualPage_Menu Menu
 

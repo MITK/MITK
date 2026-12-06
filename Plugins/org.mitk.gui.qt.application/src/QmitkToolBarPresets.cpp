@@ -227,7 +227,10 @@ void QmitkToolBarPresets::CreateToolBars(berry::IWorkbenchWindow* window, QMainW
 
     toolBar->setVisible(prefs->GetBool(category.toStdString(), true));
 
-    for (const auto& view : viewsByCategory.values(category))
+    auto categoryViews = viewsByCategory.values(category);
+    std::sort(categoryViews.begin(), categoryViews.end(), IsViewBefore);
+
+    for (const auto& view : std::as_const(categoryViews))
       toolBar->addAction(new berry::QtShowViewAction(berry::IWorkbenchWindow::Pointer(window), view));
   }
 }
@@ -248,6 +251,11 @@ bool QmitkToolBarPresets::IsCategoryBefore(const QString& lhs, const QString& rh
   return lhsRank != rhsRank
     ? lhsRank < rhsRank
     : lhs.compare(rhs, Qt::CaseInsensitive) < 0;
+}
+
+bool QmitkToolBarPresets::IsViewBefore(const berry::IViewDescriptor::Pointer& lhs, const berry::IViewDescriptor::Pointer& rhs)
+{
+  return lhs->GetLabel().compare(rhs->GetLabel(), Qt::CaseInsensitive) < 0;
 }
 
 QmitkCategoryToolBar::CategoryLabel QmitkToolBarPresets::GetCategoryLabel()

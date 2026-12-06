@@ -65,9 +65,9 @@ public:
   /**
    * \brief Adds a tool bar for each category of the given views to the main window.
    *
-   * The tool bars are ordered by IsCategoryBefore(). Views without a
-   * category share a tool bar without a name. The stored visibility and
-   * category label are applied.
+   * The tool bars are ordered by IsCategoryBefore(), their buttons by
+   * IsViewBefore(). Views without a category share a tool bar without a
+   * name. The stored visibility and category label are applied.
    */
   static void CreateToolBars(berry::IWorkbenchWindow* window, QMainWindow* mainWindow, const QList<berry::IViewDescriptor::Pointer>& views);
 
@@ -84,6 +84,13 @@ public:
    * categories are sorted by name and placed in front of utilities and help.
    */
   static bool IsCategoryBefore(const QString& lhs, const QString& rhs);
+
+  /**
+   * \brief Returns whether the button of view \p lhs comes before the one of \p rhs in a tool bar.
+   *
+   * Views are sorted by label, ignoring case, as in the View Navigator.
+   */
+  static bool IsViewBefore(const berry::IViewDescriptor::Pointer& lhs, const berry::IViewDescriptor::Pointer& rhs);
 
   static QmitkCategoryToolBar::CategoryLabel GetCategoryLabel();
 

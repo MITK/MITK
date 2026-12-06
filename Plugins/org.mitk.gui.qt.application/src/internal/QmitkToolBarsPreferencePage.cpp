@@ -69,7 +69,9 @@ void QmitkToolBarsPreferencePage::CreateQtControl(QWidget* parent)
     categoryItem->setCheckState(0, Qt::Checked);
 
     auto categoryViews = views.values(category);
-    std::sort(categoryViews.begin(), categoryViews.end(), QmitkToolBarPresets::IsViewBefore);
+    std::sort(categoryViews.begin(), categoryViews.end(), [](const auto& lhs, const auto& rhs) {
+      return QmitkToolBarPresets::IsViewBefore(lhs.GetPointer(), rhs.GetPointer());
+    });
 
     for (const auto& view : std::as_const(categoryViews))
     {

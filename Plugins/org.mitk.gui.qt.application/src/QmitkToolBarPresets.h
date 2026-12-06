@@ -88,9 +88,11 @@ public:
   /**
    * \brief Returns whether the button of view \p lhs comes before the one of \p rhs in a tool bar.
    *
-   * Views are sorted by label, ignoring case, as in the View Navigator.
+   * A few views shipped with MITK come first in a fixed order, like the
+   * segmentation views. Other views are sorted by label, ignoring case.
+   * The View Navigator orders the views of a category the same way.
    */
-  static bool IsViewBefore(const berry::IViewDescriptor::Pointer& lhs, const berry::IViewDescriptor::Pointer& rhs);
+  static bool IsViewBefore(const berry::IViewDescriptor* lhs, const berry::IViewDescriptor* rhs);
 
   static QmitkCategoryToolBar::CategoryLabel GetCategoryLabel();
 

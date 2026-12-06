@@ -210,6 +210,16 @@
      </property>
      <layout class="QVBoxLayout" name="optionsLayout">
       <item>
+       <widget class="QCheckBox" name="keepBordersCheckBox">
+        <property name="text">
+         <string>Keep borders of open surfaces</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
        <widget class="QCheckBox" name="replaceCheckBox">
         <property name="text">
          <string>Replace original surface</string>

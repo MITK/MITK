@@ -314,6 +314,10 @@ void QmitkRemeshingView::SetUpHoverInfo(QWidget* parent)
   const QString remeshing = "<b>Remeshing:</b> Adaptive places more vertices where the surface bends and fewer where "
                             "it is flat, which keeps fine details even at low density. Regular spreads them evenly.";
 
+  const QString keepBorders = "<b>Keep borders of open surfaces:</b> Adds vertices along the borders so that they "
+                              "stay in place, at the cost of more vertices than the density sets and uneven triangles "
+                              "there. Otherwise, borders shrink irregularly.";
+
   const QString replace = "<b>Replace original surface:</b> The remeshed surface takes the place of the original in "
                           "its node, which keeps all its properties. The original surface is gone afterwards.";
 
@@ -345,6 +349,7 @@ void QmitkRemeshingView::SetUpHoverInfo(QWidget* parent)
     { m_Controls->regularButton, remeshing },
     { m_Controls->remeshPushButton, QString() },
     { m_Controls->optionsGroupBox, QString() },
+    { m_Controls->keepBordersCheckBox, keepBorders },
     { m_Controls->replaceCheckBox, replace },
     { m_Controls->hideCheckBox, hide },
     { m_Controls->wireframeCheckBox, wireframe },
@@ -510,7 +515,7 @@ void QmitkRemeshingView::OnRemeshButtonClicked()
   remesher->SetEdgeSplitting(0.0);
   remesher->SetOptimizationLevel(1.0);
   remesher->SetForceManifold(false);
-  remesher->SetBoundaryFixing(true);
+  remesher->SetBoundaryFixing(m_Controls->keepBordersCheckBox->isChecked());
 
   // What the result takes from the original, in case the original is gone
   // by the time the result is ready.
@@ -719,6 +724,7 @@ void QmitkRemeshingView::EnableWidgets(bool enable)
   m_Controls->regularButton->setEnabled(enable);
   m_Controls->qualityComboBox->setEnabled(enable);
   m_Controls->remeshPushButton->setEnabled(enable && hasInput);
+  m_Controls->keepBordersCheckBox->setEnabled(enable);
   m_Controls->replaceCheckBox->setEnabled(enable);
   m_Controls->hideCheckBox->setEnabled(enable && !m_Controls->replaceCheckBox->isChecked());
   m_Controls->wireframeCheckBox->setEnabled(enable);

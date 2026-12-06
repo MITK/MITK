@@ -550,6 +550,11 @@
 \subsubsection org_mitk_editors_mxnmultiwidget_WindowingOverlay Level/window and colormap overlay
 	The intensity of the topmost visible image is controlled from the right edge and the
 	bottom-right corner; masks and segmentations are skipped.
+	Adjusting the level window with the mouse (see
+	\ref org_mitk_editors_mxnmultiwidget_Interaction_Mode) acts on the topmost visible image
+	under the mouse cursor instead. Where that is another image, for example because the
+	topmost image does not reach the cursor, the drag changes that image while these controls
+	keep showing their own.
 	<ul>
 		<li> On reveal, the name of that image shows above the level/window readout, so a
 			window with several images says which one these controls act on. To act on

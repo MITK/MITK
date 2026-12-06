@@ -80,6 +80,8 @@ Right-clicking the slider opens the context menu of the levelwindow. <i>Set slid
 
 The name of the image that the levelwindow currently adjusts is written along the right edge of the slider. By default this is the topmost visible image, that is the visible image with the highest layer in the Data Manager. In the <i>Standard Display</i> preference page you can instead let the levelwindow follow the image selected in the Data Manager. In that mode the levelwindow disappears while no visible image is selected, and the option <i>Apply changes to all selected images</i> adjusts all selected visible images together. The preference page also allows hiding the image name.
 
+Adjusting the level window with the mouse in the render windows (see \ref org_mitk_editors_stdmultiwidget_FourWindowView_PACS) does not follow this choice: it always changes the topmost visible image under the mouse cursor. Where that is another image, for example because the topmost image does not reach the cursor, the levelwindow keeps showing its own image and values.
+
 The <i>Images</i> submenu of the levelwindow's context menu switches between the topmost and the selected image for the current session and additionally lists all visible images, so that you can pick a specific image directly. Such a pick stays in effect until you choose one of the two automatic modes again or the picked image is removed. The context menu also toggles the image name for the current session, next to the entry that toggles the scale.
 
 

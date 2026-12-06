@@ -49,8 +49,8 @@ This makes the triangles of the result a little more uniform, but multiplies com
 
 The density sets the number of vertices of the result relative to the input: 50% halves it, and surfaces that are much denser than necessary often do well with 1-10%.
 Only vertices of the input that belong to a triangle count, and remeshing leaves out all others.
-The result has at least 100 vertices.
-Of a surface with several time steps, each time step is remeshed to the density of its own number of vertices, again to at least 100 vertices.
+The density never sets fewer than 100 vertices.
+Of a surface with several time steps, each time step is remeshed to the density of its own number of vertices, again no fewer than 100.
 
 The bar below the slider shows how much memory remeshing needs at each density, compared to the memory currently available:
 

@@ -101,12 +101,13 @@ namespace mitk
   /**
    * \brief ITK/VTK-style filter that remeshes every time step of a surface with mitk::Remesh().
    *
-   * Each time step with polygons is remeshed to the given density of the number of points its polygons use, but to
-   * at least the minimum number of vertices. Time steps without polygons stay empty. The output keeps the time
-   * geometry of the input, so its time steps and their geometries match those of the input.
+   * Each time step with polygons is passed to Remesh() with the given density of the number of points its polygons
+   * use as the number of vertices, but no fewer than the minimum number of vertices. Time steps without polygons stay
+   * empty. The output keeps the time geometry of the input, so its time steps and their geometries match those of the
+   * input.
    *
    * Default parameter values:
-   * - Density: 1.0 (keep the vertex count of each time step)
+   * - Density: 1.0 (as many vertices as the polygons of each time step use)
    * - MinNumVertices: 100
    * - Gradation: 0.5
    * - Subsampling: 10

@@ -275,7 +275,8 @@ namespace
     }
 
     if (numUnclusteredItems != 0)
-      MITK_INFO << numUnclusteredItems << " vertices of the input belong to separate pieces too small to get a vertex";
+      MITK_INFO << numUnclusteredItems << " vertices of the input, counted after any subdivision, belong to separate "
+                   "pieces too small to get a vertex";
 
     for (int cluster = 0; cluster < numClusters; ++cluster)
       clusterBegin[cluster + 1] += clusterBegin[cluster];

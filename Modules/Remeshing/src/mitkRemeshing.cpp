@@ -362,10 +362,17 @@ mitk::Surface::Pointer mitk::Remesh(const Surface* surface,
 
   // A piece that got fewer than three clusters leaves vertices without a triangle.
   normals->SetInputData(CopyPolygons(remesher->GetOutput()));
-  normals->AutoOrientNormalsOn();
+
+  // ACVD builds each triangle in the vertex order of an input triangle, so the
+  // remeshed surface faces like the input. Auto orientation would guess the
+  // facing of each piece from its leftmost point, which flips open pieces.
+  // Boundary fixing appends triangles in arbitrary order. The consistency
+  // traversal turns them to match the others, as it starts each piece from its
+  // first triangle.
+  normals->AutoOrientNormalsOff();
   normals->ComputeCellNormalsOff();
   normals->ComputePointNormalsOn();
-  normals->ConsistencyOff();
+  normals->ConsistencyOn();
   normals->FlipNormalsOff();
   normals->NonManifoldTraversalOff();
   normals->SplittingOff();

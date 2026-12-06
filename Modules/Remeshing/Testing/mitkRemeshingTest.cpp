@@ -21,6 +21,7 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 
 #include <vtkCellArray.h>
+#include <vtkMath.h>
 #include <vtkNew.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
@@ -39,6 +40,7 @@ class mitkRemeshingTestSuite : public mitk::TestFixture
   MITK_TEST(RemeshFilter_NoPolygons_Throws);
   MITK_TEST(RemeshFilter_UnusedPoints_LeftOut);
   MITK_TEST(Remesh_Specks_NoVerticesWithoutTriangles);
+  MITK_TEST(Remesh_OpenSurface_KeepsOrientation);
   MITK_TEST(EstimateMemory_TimeSteps_CoversMostDemandingTimeStep);
   MITK_TEST(EstimateMemory_UnusedPoints_SameAsWithout);
   MITK_TEST(EstimateMemory_Densities_SameAsOneByOne);
@@ -109,6 +111,61 @@ private:
     auto result = mitk::Surface::New();
     result->SetVtkPolyData(polyData);
     return result;
+  }
+
+  // The half of the sphere of MakeSphere() at x >= 0, with outward normals.
+  static mitk::Surface::Pointer MakeHalfSphere()
+  {
+    vtkNew<vtkSphereSource> source;
+    source->SetThetaResolution(32);
+    source->SetPhiResolution(32);
+    source->SetStartTheta(0.0);
+    source->SetEndTheta(180.0);
+    source->Update();
+
+    auto polyData = vtkSmartPointer<vtkPolyData>::New();
+    polyData->DeepCopy(source->GetOutput());
+
+    // The source makes the half at y >= 0. A rotation keeps the normals outward.
+    auto* points = polyData->GetPoints();
+
+    for (vtkIdType i = 0; i < points->GetNumberOfPoints(); ++i)
+    {
+      double point[3];
+      points->GetPoint(i, point);
+      points->SetPoint(i, point[1], -point[0], point[2]);
+    }
+
+    auto surface = mitk::Surface::New();
+    surface->SetVtkPolyData(polyData);
+    return surface;
+  }
+
+  // Triangles of a surface around the origin that face it.
+  static vtkIdType CountInwardTriangles(vtkPolyData* polyData)
+  {
+    auto* polys = polyData->GetPolys();
+    vtkIdType numInward = 0;
+    vtkIdType numPoints = 0;
+    const vtkIdType* pointIds = nullptr;
+
+    for (polys->InitTraversal(); polys->GetNextCell(numPoints, pointIds);)
+    {
+      double p0[3], p1[3], p2[3];
+      polyData->GetPoint(pointIds[0], p0);
+      polyData->GetPoint(pointIds[1], p1);
+      polyData->GetPoint(pointIds[2], p2);
+
+      double e1[3], e2[3], normal[3];
+      vtkMath::Subtract(p1, p0, e1);
+      vtkMath::Subtract(p2, p0, e2);
+      vtkMath::Cross(e1, e2, normal);
+
+      if (vtkMath::Dot(normal, p0) < 0.0)
+        ++numInward;
+    }
+
+    return numInward;
   }
 
   static vtkIdType CountPolygonPoints(vtkPolyData* polyData)
@@ -227,6 +284,20 @@ public:
     // triangle.
     CPPUNIT_ASSERT(output->GetNumberOfPoints() > 0);
     CPPUNIT_ASSERT_EQUAL(output->GetNumberOfPoints(), CountPolygonPoints(output));
+  }
+
+  void Remesh_OpenSurface_KeepsOrientation()
+  {
+    const auto input = MakeHalfSphere();
+    CPPUNIT_ASSERT_EQUAL(vtkIdType(0), CountInwardTriangles(input->GetVtkPolyData()));
+
+    // The leftmost triangles of the half sphere face right, so guessing the
+    // facing from them turns the surface inside out.
+    for (const bool boundaryFixing : { false, true })
+    {
+      const auto result = mitk::Remesh(input, 0, 200, 0.5, 10, 0.0, 1, false, boundaryFixing);
+      CPPUNIT_ASSERT_EQUAL(vtkIdType(0), CountInwardTriangles(result->GetVtkPolyData()));
+    }
   }
 
   void RemeshFilter_NoPolygons_Throws()

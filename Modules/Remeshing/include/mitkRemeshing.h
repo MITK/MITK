@@ -30,7 +30,8 @@ namespace mitk
    * Uniform Polygonal Mesh Coarsening" by S. Valette, and J. M. Chassery.
    * Remeshing takes only the polygons of the input and the points they use; points that no polygon uses are left
    * out. Separate pieces of the input too small for a triangle at \p numVertices vanish, so the remeshed surface of
-   * many small pieces has fewer vertices than \p numVertices.
+   * many small pieces has fewer vertices than \p numVertices. The remeshed surface keeps the orientation of the input
+   * polygons.
    * There are a few rules of thumbs regarding the ranges of parameters to gain high quality remeshed surfaces:
    *
    * <ul>

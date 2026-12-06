@@ -48,8 +48,9 @@ This makes the triangles of the result a little more uniform, but multiplies com
 \subsection org_mitk_views_remeshingDensity Density
 
 The density sets the number of vertices of the result relative to the input: 50% halves it, and surfaces that are much denser than necessary often do well with 1-10%.
-The result has at least 100 vertices.
-Of a surface with several time steps, each time step is remeshed to the density of its own number of vertices, again to at least 100 vertices.
+Only vertices of the input that belong to a triangle count, and remeshing leaves out all others.
+The density never sets fewer than 100 vertices.
+Of a surface with several time steps, each time step is remeshed to the density of its own number of vertices, again no fewer than 100.
 
 The bar below the slider shows how much memory remeshing needs at each density, compared to the memory currently available:
 
@@ -69,6 +70,11 @@ A density just above a step therefore needs two and a half to four times the mem
 \subsection org_mitk_views_remeshingOptions Options
 
 <ul>
+  <li> <b>Keep borders of open surfaces:</b> remeshing adds vertices along the borders of an open surface so that they stay in place.
+       The result then has more vertices than the density sets, and its triangles along the borders are less evenly shaped than elsewhere.
+       Without this option, the borders shrink irregularly.
+       For a surface that consists mostly of borders, such as one of many small or torn pieces, switching it off gives far more even triangles.
+       The option is on by default and does not affect closed surfaces.
   <li> <b>Replace original surface:</b> the remeshed surface takes the place of the original in its node, which keeps its name, color, opacity, all other properties and its place in the Data Manager.
        The original surface is gone afterwards.
   <li> <b>Hide original surface:</b> once the remeshed surface is added, the original is hidden so that it does not cover the result.
@@ -82,7 +88,7 @@ A density just above a step therefore needs two and a half to four times the mem
        This option is off by default and applies only when the current time step is remeshed on its own and does not replace its original.
 </ul>
 
-By default, the result is added as a new node, shown as wireframe, and the original is hidden.
+By default, open surfaces keep their borders, the result is added as a new node, shown as wireframe, and the original is hidden.
 
 \section org_mitk_views_remeshingRunning While remeshing runs
 
@@ -107,10 +113,10 @@ If the original was removed while remeshing ran, the result is added at the top 
 <ul>
   <li> Surfaces made of polygons other than triangles are triangulated first.
        Triangle strips, lines and single points are ignored.
+  <li> Separate pieces of a surface that are too small for a triangle at the chosen density, such as specks of a noisy segmentation, vanish.
+       A surface of many such pieces therefore gets fewer vertices than the density sets.
   <li> Of a surface with several time steps, every time step is remeshed, and the result keeps the time steps of the original, unless only the \ref org_mitk_views_remeshingOptions "current time step" is remeshed.
        Time steps in which the surface is empty stay empty.
-  <li> Open surfaces keep their borders.
-       For this, remeshing adds vertices along the borders, so the result has somewhat more vertices than the density sets, and its triangles along the borders are less evenly shaped than elsewhere.
   <li> Remeshing the same surface twice gives slightly different, equally good results.
   <li> Remeshing with more memory than is available can fail, usually with a message, and in the worst case end MITK.
        Keep the memory bar out of the red, choose a lower density or quality, or close other applications.

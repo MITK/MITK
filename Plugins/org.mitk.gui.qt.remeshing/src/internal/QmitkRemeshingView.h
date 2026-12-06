@@ -27,6 +27,7 @@ found in the LICENSE file.
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace Ui
 {
@@ -79,6 +80,7 @@ private:
   void EnableWidgets(bool enable);
   int GetSubsampling() const;
   void UpdateMemoryEstimate();
+  void ShowMemoryEstimate();
   void SetUpHoverInfo(QWidget* parent);
   void OnTimeChanged();
 
@@ -99,6 +101,9 @@ private:
 
   std::unique_ptr<Ui::QmitkRemeshingViewControls> m_Controls;
   std::optional<unsigned long> m_TimeObserverTag;
+
+  /** \brief The memory remeshing needs at each density of the slider, as of the last UpdateMemoryEstimate(). */
+  std::vector<size_t> m_MemoryEstimates;
 
   /** \brief What the info label shows while the mouse is over a widget. */
   std::map<QObject*, QString> m_HoverInfo;

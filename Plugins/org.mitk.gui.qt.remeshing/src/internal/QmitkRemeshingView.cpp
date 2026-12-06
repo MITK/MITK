@@ -314,6 +314,10 @@ void QmitkRemeshingView::SetUpHoverInfo(QWidget* parent)
   const QString remeshing = "<b>Remeshing:</b> Adaptive places more vertices where the surface bends and fewer where "
                             "it is flat, which keeps fine details even at low density. Regular spreads them evenly.";
 
+  const QString keepBorders = "<b>Keep borders of open surfaces:</b> Adds vertices along the borders so that they "
+                              "stay in place, at the cost of more vertices than the density sets and uneven triangles "
+                              "there. Otherwise, borders shrink irregularly.";
+
   const QString replace = "<b>Replace original surface:</b> The remeshed surface takes the place of the original in "
                           "its node, which keeps all its properties. The original surface is gone afterwards.";
 
@@ -345,6 +349,7 @@ void QmitkRemeshingView::SetUpHoverInfo(QWidget* parent)
     { m_Controls->regularButton, remeshing },
     { m_Controls->remeshPushButton, QString() },
     { m_Controls->optionsGroupBox, QString() },
+    { m_Controls->keepBordersCheckBox, keepBorders },
     { m_Controls->replaceCheckBox, replace },
     { m_Controls->hideCheckBox, hide },
     { m_Controls->wireframeCheckBox, wireframe },
@@ -391,7 +396,7 @@ void QmitkRemeshingView::OnDensityChanged(int density)
   if (density != m_Controls->densitySpinBox->value())
     m_Controls->densitySpinBox->setValue(density);
 
-  this->UpdateMemoryEstimate();
+  this->ShowMemoryEstimate();
 }
 
 int QmitkRemeshingView::GetSubsampling() const
@@ -411,6 +416,8 @@ int QmitkRemeshingView::GetSubsampling() const
 
 void QmitkRemeshingView::UpdateMemoryEstimate()
 {
+  m_MemoryEstimates.clear();
+
   auto* memoryBar = m_Controls->densityMemoryBar;
 
   memoryBar->SetColors({});
@@ -432,13 +439,16 @@ void QmitkRemeshingView::UpdateMemoryEstimate()
   auto estimator = mitk::RemeshFilter::New();
   estimator->SetInput(input);
   estimator->SetSubsampling(this->GetSubsampling());
-  estimator->SetDensity(m_Controls->densitySpinBox->value() * 0.01);
 
-  size_t needed = 0;
+  const auto* densitySlider = m_Controls->densitySlider;
+  std::vector<double> densities;
+
+  for (int density = densitySlider->minimum(); density <= densitySlider->maximum(); ++density)
+    densities.push_back(density * 0.01);
 
   try
   {
-    needed = estimator->EstimateMemory();
+    m_MemoryEstimates = estimator->EstimateMemory(densities);
   }
   catch (const mitk::Exception&)
   {
@@ -446,6 +456,18 @@ void QmitkRemeshingView::UpdateMemoryEstimate()
     return;
   }
 
+  this->ShowMemoryEstimate();
+}
+
+void QmitkRemeshingView::ShowMemoryEstimate()
+{
+  if (m_MemoryEstimates.empty())
+    return;
+
+  auto* memoryBar = m_Controls->densityMemoryBar;
+  const auto* densitySlider = m_Controls->densitySlider;
+
+  const size_t needed = m_MemoryEstimates[densitySlider->value() - densitySlider->minimum()];
   const QLocale locale;
   const size_t available = mitk::MemoryUtilities::GetAvailableSizeOfPhysicalRam();
 
@@ -464,14 +486,10 @@ void QmitkRemeshingView::UpdateMemoryEstimate()
         .arg(locale.formattedDataSize(static_cast<qint64>(available), 1, QLocale::DataSizeTraditionalFormat)),
       fraction > 0.85 ? GetMemoryColor(fraction) : QColor());
 
-    const auto* densitySlider = m_Controls->densitySlider;
     std::vector<QColor> colors;
 
-    for (int density = densitySlider->minimum(); density <= densitySlider->maximum(); ++density)
-    {
-      estimator->SetDensity(density * 0.01);
-      colors.push_back(GetMemoryColor(static_cast<double>(estimator->EstimateMemory()) / available));
-    }
+    for (const auto estimate : m_MemoryEstimates)
+      colors.push_back(GetMemoryColor(static_cast<double>(estimate) / available));
 
     memoryBar->SetColors(colors);
   }
@@ -508,7 +526,7 @@ void QmitkRemeshingView::OnRemeshButtonClicked()
   remesher->SetEdgeSplitting(0.0);
   remesher->SetOptimizationLevel(1.0);
   remesher->SetForceManifold(false);
-  remesher->SetBoundaryFixing(true);
+  remesher->SetBoundaryFixing(m_Controls->keepBordersCheckBox->isChecked());
 
   // What the result takes from the original, in case the original is gone
   // by the time the result is ready.
@@ -717,6 +735,7 @@ void QmitkRemeshingView::EnableWidgets(bool enable)
   m_Controls->regularButton->setEnabled(enable);
   m_Controls->qualityComboBox->setEnabled(enable);
   m_Controls->remeshPushButton->setEnabled(enable && hasInput);
+  m_Controls->keepBordersCheckBox->setEnabled(enable);
   m_Controls->replaceCheckBox->setEnabled(enable);
   m_Controls->hideCheckBox->setEnabled(enable && !m_Controls->replaceCheckBox->isChecked());
   m_Controls->wireframeCheckBox->setEnabled(enable);

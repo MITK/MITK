@@ -32,8 +32,8 @@ Coronal.png and 3D.png for the Standard Display).
 \section QmitkScreenshotMakerOptions Options
 
 \li Background: choose the background of the screenshot: white, black, transparent, or a custom
-color (the last button opens a color dialog). Transparent screenshots are always saved as PNG,
-because JPEG does not support transparency.
+color (the last button opens a color dialog). Transparent screenshots can only be saved as PNG,
+because JPEG does not support transparency, so the save dialog does not offer JPEG then.
 \li Crop: "To content" cuts the screenshot down to the part of the scene that is not background,
 and the padding keeps that many pixels of background around it. With an opaque background,
 pixels that have the background's color count as background, so a dark part of the image at the

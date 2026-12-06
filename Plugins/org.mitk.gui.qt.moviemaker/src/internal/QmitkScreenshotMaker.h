@@ -93,12 +93,12 @@ private:
   \brief Take a screenshot of the given render window on the chosen background.
   \param window the render window to capture
   \param scale upsampling factor (1 = on-screen resolution)
-  \param fileName file location and name where the screenshot is saved
-  \param filter selected file-type filter, used to derive the suffix when missing
+  \param fileName file location and name where the screenshot is saved; a .jpg or .jpeg suffix saves a JPEG,
+         anything else a PNG
   \return Why no file was saved (the window could not be captured, the file could not be written, a crop found
           only background), or an empty string if the screenshot was saved.
   */
-  QString TakeScreenshot(QmitkRenderWindow* window, unsigned int scale, const QString& fileName, const QString& filter = QString());
+  QString TakeScreenshot(QmitkRenderWindow* window, unsigned int scale, const QString& fileName);
 
   QWidget* m_Parent = nullptr;
   std::unique_ptr<Ui::QmitkScreenshotMakerControls> m_Controls;

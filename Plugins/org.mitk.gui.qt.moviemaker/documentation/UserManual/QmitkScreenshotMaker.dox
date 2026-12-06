@@ -26,8 +26,10 @@ display window.
 \section QmitkScreenshotMakerAll Screenshot of all display windows
 
 Click "Screenshot all display windows" and choose a folder. One screenshot per display window
-is saved into that folder, named after the window (for example Axial.png, Sagittal.png,
-Coronal.png and 3D.png for the Standard Display).
+is saved into that folder, named after the window (for example Axial_001.png, Sagittal_001.png,
+Coronal_001.png and 3D_001.png for the Standard Display). In the MxN Display, a window is named
+after the name given with "Rename window...", or after its id (widget0, widget1, ...) if it has
+none.
 
 \section QmitkScreenshotMakerOptions Options
 

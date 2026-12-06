@@ -464,12 +464,18 @@ void QmitkScreenshotMaker::OnScreenshotAll()
     if (nullptr == window)
       continue;
 
-    QString baseName = it.key();
+    QString baseName;
     if (auto* renderWindowWidget = dynamic_cast<QmitkRenderWindowWidget*>(window->parentWidget()))
     {
-      const auto cornerAnnotation = renderWindowWidget->GetCornerAnnotationText();
-      if (!cornerAnnotation.empty())
-        baseName = QString::fromStdString(cornerAnnotation);
+      baseName = renderWindowWidget->GetDisplayName();
+      if (baseName.isEmpty())
+        baseName = QString::fromStdString(renderWindowWidget->GetCornerAnnotationText());
+    }
+    if (baseName.isEmpty())
+    {
+      // Window keys are "<editor>__<window>"; the editor prefix is the same for all of them.
+      const auto separator = it.key().indexOf("__");
+      baseName = separator >= 0 ? it.key().mid(separator + 2) : it.key();
     }
     baseName.replace(QRegularExpression("[^\\w.-]"), "_");
 

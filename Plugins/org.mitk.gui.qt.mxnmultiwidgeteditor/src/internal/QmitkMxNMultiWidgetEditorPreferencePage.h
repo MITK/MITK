@@ -65,13 +65,13 @@ public:
   void PerformCancel() override;
   void Update() override;
 
-public slots:
-  /**
-   * @brief Clears the editor's preferences and refreshes the GUI.
-   */
-  void ResetPreferencesAndGUI();
-
 private:
+
+  /** @brief Show the defaults on the page. Like any other edit, they are stored only by PerformOk(). */
+  void RestoreDefaults();
+
+  /** @brief Show the stored values on the page, or the defaults if \p defaults is true. */
+  void UpdateControls(bool defaults);
 
   std::unique_ptr<Ui::QmitkMxNMultiWidgetEditorPreferencePage> m_Ui;
   QWidget* m_MainControl = nullptr;

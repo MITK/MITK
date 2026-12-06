@@ -42,13 +42,13 @@ public:
   bool PerformOk() override;
   void Update() override;
 
-public slots:
-  /**
-   * @brief Clear all preferences of this page and refresh the GUI with the defaults.
-   */
-  void ResetPreferencesAndGUI();
-
 private:
+  /** @brief Show the defaults on the page. Like any other edit, they are stored only by PerformOk(). */
+  void RestoreDefaults();
+
+  /** @brief Show the stored values on the page, or the defaults if \p defaults is true. */
+  void UpdateControls(bool defaults);
+
   /** @brief When sync is enabled, copy the changed 2D window's background to the other 2D windows. */
   void OnBackgroundChanged(int sourceIndex);
 

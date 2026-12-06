@@ -12,7 +12,7 @@ This is for example useful if you have a dynamic image with motion artifacts in 
 
 \section MAP_FRAME_Usage Usage
 \imageMacro{"map_framereg_example.png" , "Example screenshot of the view.", 15}
-To use the view, a 3D+t image must be selected and a registration algorithm must be loaded. For the selection of an algorithm please see \ref org_mitk_views_matchpoint_algorithm_browser .\n
+To use the view, a 3D+t image must be selected and a registration algorithm must be loaded. For the selection of an algorithm please see the manual of the MatchPoint Algorithm Browser.\n
 The correction is performed such that every time frame of the image is registered to the first time frame. And the corrected time frames are mapped to the same geometry as the first frame.\n
 If the loaded algorithm supports masks, you can also select a target mask: a segmentation, and below it the label that serves as mask. The mask applies to the first frame, onto which every frame is registered.\n
 When an algorithm is loaded, the view automatically switches to the <i>Execution</i> tab.
@@ -20,7 +20,7 @@ When an algorithm is loaded, the view automatically switches to the <i>Execution
 \subsection MAP_FRAME_Usage_selection Algorithm selection tab
 \imageMacro{map_step1_selection.png, "Details of the algorithm selection tab.", 6}
 In this tab, you can load the algorithm selected in the MatchPoint Algorithm Browser. In the area below the selection button the profile information of the registration algorithm is displayed.
-For a detailed description of the profile characteristics the user is referred to \ref org_mitk_views_matchpoint_algorithm_browser .\n
+For a detailed description of the profile characteristics the user is referred to the manual of the MatchPoint Algorithm Browser.\n
 When clicking the <i>Load selected algorithm</i> button, the selected algorithm will be used by the view for the frame correction and the ID of the algorithm will be displayed in the text field <i>Loaded algorithm</i> at the top of the view.\n
 At this point, it has no effect if you change the the selection in the algorithm browser. The view will keep the loaded algorithm until you choose to load another one.
 

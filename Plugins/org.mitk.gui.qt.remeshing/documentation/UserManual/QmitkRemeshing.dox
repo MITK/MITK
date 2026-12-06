@@ -108,6 +108,8 @@ If the original was removed while remeshing ran, the result is added at the top 
 <ul>
   <li> Surfaces made of polygons other than triangles are triangulated first.
        Triangle strips, lines and single points are ignored.
+  <li> Separate pieces of a surface that are too small for a triangle at the chosen density, such as specks of a noisy segmentation, vanish.
+       A surface of many such pieces therefore gets fewer vertices than the density sets.
   <li> Of a surface with several time steps, every time step is remeshed, and the result keeps the time steps of the original, unless only the \ref org_mitk_views_remeshingOptions "current time step" is remeshed.
        Time steps in which the surface is empty stay empty.
   <li> Open surfaces keep their borders.

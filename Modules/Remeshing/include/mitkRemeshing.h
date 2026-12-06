@@ -29,7 +29,8 @@ namespace mitk
    * The %ACVD library is used for remeshing which is based on the paper "Approximated Centroidal Voronoi Diagrams for
    * Uniform Polygonal Mesh Coarsening" by S. Valette, and J. M. Chassery.
    * Remeshing takes only the polygons of the input and the points they use; points that no polygon uses are left
-   * out.
+   * out. Separate pieces of the input too small for a triangle at \p numVertices vanish, so the remeshed surface of
+   * many small pieces has fewer vertices than \p numVertices.
    * There are a few rules of thumbs regarding the ranges of parameters to gain high quality remeshed surfaces:
    *
    * <ul>

@@ -38,6 +38,7 @@ class mitkRemeshingTestSuite : public mitk::TestFixture
   MITK_TEST(RemeshFilter_TimeSteps_EachRemeshedToItsOwnDensity);
   MITK_TEST(RemeshFilter_NoPolygons_Throws);
   MITK_TEST(RemeshFilter_UnusedPoints_LeftOut);
+  MITK_TEST(Remesh_Specks_NoVerticesWithoutTriangles);
   MITK_TEST(EstimateMemory_TimeSteps_CoversMostDemandingTimeStep);
   MITK_TEST(EstimateMemory_UnusedPoints_SameAsWithout);
   MITK_TEST(EstimateMemory_Densities_SameAsOneByOne);
@@ -76,6 +77,34 @@ private:
 
     for (vtkIdType i = 0; i < numUnusedPoints; ++i)
       polyData->GetPoints()->InsertNextPoint(2.0 + 0.01 * i, 0.0, 0.0);
+
+    auto result = mitk::Surface::New();
+    result->SetVtkPolyData(polyData);
+    return result;
+  }
+
+  // Tiny triangles away from the sphere of MakeSphere(), like the specks of a
+  // noisy segmentation.
+  static mitk::Surface::Pointer AddSpecks(const mitk::Surface* surface, int numSpecks)
+  {
+    auto polyData = vtkSmartPointer<vtkPolyData>::New();
+    polyData->DeepCopy(surface->GetVtkPolyData());
+
+    auto polys = vtkSmartPointer<vtkCellArray>::New();
+    polys->DeepCopy(polyData->GetPolys());
+
+    auto* points = polyData->GetPoints();
+
+    for (int i = 0; i < numSpecks; ++i)
+    {
+      const double x = 2.0 + 0.1 * i;
+      const vtkIdType speck[] = { points->InsertNextPoint(x, 0.0, 0.0),
+                                  points->InsertNextPoint(x + 0.01, 0.0, 0.0),
+                                  points->InsertNextPoint(x, 0.01, 0.0) };
+      polys->InsertNextCell(3, speck);
+    }
+
+    polyData->SetPolys(polys);
 
     auto result = mitk::Surface::New();
     result->SetVtkPolyData(polyData);
@@ -186,6 +215,17 @@ public:
     // surface, at the expense of the vertices on it.
     auto* output = remesher->GetOutput()->GetVtkPolyData();
     CPPUNIT_ASSERT_EQUAL(numUsedPoints / 2, output->GetNumberOfPoints());
+    CPPUNIT_ASSERT_EQUAL(output->GetNumberOfPoints(), CountPolygonPoints(output));
+  }
+
+  void Remesh_Specks_NoVerticesWithoutTriangles()
+  {
+    auto result = mitk::Remesh(AddSpecks(MakeSphere(false), 100), 0, 200, 0.5, 10, 0.0, 1, false, false);
+    auto* output = result->GetVtkPolyData();
+
+    // ACVD gives some of the vertices to the specks, which are too small for a
+    // triangle.
+    CPPUNIT_ASSERT(output->GetNumberOfPoints() > 0);
     CPPUNIT_ASSERT_EQUAL(output->GetNumberOfPoints(), CountPolygonPoints(output));
   }
 

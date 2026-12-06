@@ -147,11 +147,7 @@ namespace
     return static_cast<double>(polys->GetNumberOfConnectivityIds() - 2 * polys->GetNumberOfCells());
   }
 
-  /** \brief A copy of the polygons and the points they use.
-   *
-   * ACVD clusters every point, and a point that no polygon uses forms a
-   * cluster of its own, which ends up as a vertex outside the remeshed surface.
-   */
+  /** \brief A copy of the polygons and the points they use. */
   vtkSmartPointer<vtkPolyData> CopyPolygons(vtkPolyData* polyData)
   {
     auto polygons = vtkSmartPointer<vtkPolyData>::New();
@@ -264,7 +260,7 @@ namespace
     }
 
     if (numUnclusteredItems != 0)
-      MITK_WARN << numUnclusteredItems << " items of the input surface do not belong to any cluster";
+      MITK_INFO << numUnclusteredItems << " vertices of the input belong to separate pieces too small to get a vertex";
 
     for (int cluster = 0; cluster < numClusters; ++cluster)
       clusterBegin[cluster + 1] += clusterBegin[cluster];
@@ -327,6 +323,8 @@ mitk::Surface::Pointer mitk::Remesh(const Surface* surface,
 
   ValidateSurface(surface, t);
 
+  // ACVD clusters every point, and a point that no polygon uses forms a
+  // cluster of its own, which ends up as a vertex outside the remeshed surface.
   auto surfacePolyData = CopyPolygons(surface->GetVtkPolyData(t));
 
   auto mesh = vtkSmartPointer<vtkSurface>::New();
@@ -362,7 +360,8 @@ mitk::Surface::Pointer mitk::Remesh(const Surface* surface,
 
   auto normals = vtkSmartPointer<vtkPolyDataNormals>::New();
 
-  normals->SetInputData(remesher->GetOutput());
+  // A piece that got fewer than three clusters leaves vertices without a triangle.
+  normals->SetInputData(CopyPolygons(remesher->GetOutput()));
   normals->AutoOrientNormalsOn();
   normals->ComputeCellNormalsOff();
   normals->ComputePointNormalsOn();

@@ -396,7 +396,7 @@ void QmitkRemeshingView::OnDensityChanged(int density)
   if (density != m_Controls->densitySpinBox->value())
     m_Controls->densitySpinBox->setValue(density);
 
-  this->UpdateMemoryEstimate();
+  this->ShowMemoryEstimate();
 }
 
 int QmitkRemeshingView::GetSubsampling() const
@@ -416,6 +416,8 @@ int QmitkRemeshingView::GetSubsampling() const
 
 void QmitkRemeshingView::UpdateMemoryEstimate()
 {
+  m_MemoryEstimates.clear();
+
   auto* memoryBar = m_Controls->densityMemoryBar;
 
   memoryBar->SetColors({});
@@ -444,11 +446,9 @@ void QmitkRemeshingView::UpdateMemoryEstimate()
   for (int density = densitySlider->minimum(); density <= densitySlider->maximum(); ++density)
     densities.push_back(density * 0.01);
 
-  std::vector<size_t> estimates;
-
   try
   {
-    estimates = estimator->EstimateMemory(densities);
+    m_MemoryEstimates = estimator->EstimateMemory(densities);
   }
   catch (const mitk::Exception&)
   {
@@ -456,7 +456,18 @@ void QmitkRemeshingView::UpdateMemoryEstimate()
     return;
   }
 
-  const size_t needed = estimates[densitySlider->value() - densitySlider->minimum()];
+  this->ShowMemoryEstimate();
+}
+
+void QmitkRemeshingView::ShowMemoryEstimate()
+{
+  if (m_MemoryEstimates.empty())
+    return;
+
+  auto* memoryBar = m_Controls->densityMemoryBar;
+  const auto* densitySlider = m_Controls->densitySlider;
+
+  const size_t needed = m_MemoryEstimates[densitySlider->value() - densitySlider->minimum()];
   const QLocale locale;
   const size_t available = mitk::MemoryUtilities::GetAvailableSizeOfPhysicalRam();
 
@@ -477,7 +488,7 @@ void QmitkRemeshingView::UpdateMemoryEstimate()
 
     std::vector<QColor> colors;
 
-    for (const auto estimate : estimates)
+    for (const auto estimate : m_MemoryEstimates)
       colors.push_back(GetMemoryColor(static_cast<double>(estimate) / available));
 
     memoryBar->SetColors(colors);

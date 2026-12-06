@@ -16,6 +16,8 @@ found in the LICENSE file.
 
 #include <itkMacro.h>
 
+#include <vtkCellArray.h>
+#include <vtkCleanPolyData.h>
 #include <vtkIdList.h>
 #include <vtkIntArray.h>
 #include <vtkIsotropicDiscreteRemeshing.h>
@@ -113,10 +115,88 @@ namespace
     return polyData != nullptr && polyData->GetNumberOfPolys() != 0;
   }
 
-  int GetNumVertices(const mitk::Surface* surface, mitk::TimeStepType t, double density, int minNumVertices)
+  struct PolygonPointCounter : public vtkCellArray::DispatchUtilities
   {
-    const auto numInputVertices = surface->GetVtkPolyData(t)->GetNumberOfPoints();
+    template <class OffsetsT, class ConnectivityT>
+    void operator()(OffsetsT*, ConnectivityT* connectivity, std::vector<bool>& isUsed, vtkIdType& numUsed) const
+    {
+      for (const vtkIdType pointId : GetRange(connectivity))
+      {
+        if (!isUsed[pointId])
+        {
+          isUsed[pointId] = true;
+          ++numUsed;
+        }
+      }
+    }
+  };
+
+  /** \brief The number of points that polygons use, the only points remeshing takes from the input. */
+  vtkIdType CountPolygonPoints(vtkPolyData* polyData)
+  {
+    std::vector<bool> isUsed(polyData->GetNumberOfPoints(), false);
+    vtkIdType numUsed = 0;
+    polyData->GetPolys()->Dispatch(PolygonPointCounter{}, isUsed, numUsed);
+    return numUsed;
+  }
+
+  /** \brief The number of triangles ACVD splits the polygons into. */
+  double CountTriangles(vtkPolyData* polyData)
+  {
+    auto* polys = polyData->GetPolys();
+    return static_cast<double>(polys->GetNumberOfConnectivityIds() - 2 * polys->GetNumberOfCells());
+  }
+
+  /** \brief A copy of the polygons and the points they use.
+   *
+   * ACVD clusters every point, and a point that no polygon uses forms a
+   * cluster of its own, which ends up as a vertex outside the remeshed surface.
+   */
+  vtkSmartPointer<vtkPolyData> CopyPolygons(vtkPolyData* polyData)
+  {
+    auto polygons = vtkSmartPointer<vtkPolyData>::New();
+    polygons->SetPoints(polyData->GetPoints());
+    polygons->SetPolys(polyData->GetPolys());
+
+    auto cleaner = vtkSmartPointer<vtkCleanPolyData>::New();
+    cleaner->SetInputData(polygons);
+    cleaner->PointMergingOff();
+    cleaner->ConvertPolysToLinesOff();
+    cleaner->Update();
+
+    return cleaner->GetOutput();
+  }
+
+  int GetNumVertices(vtkIdType numInputVertices, double density, int minNumVertices)
+  {
     return std::max(minNumVertices, static_cast<int>(numInputVertices * density));
+  }
+
+  size_t EstimatePeakMemory(double numInputVertices, double numTriangles, double numOutputVertices, int subsampling)
+  {
+    // ACVD triangulates the input and subdivides it until there are enough
+    // vertices to cluster. A subdivision adds a vertex on every edge and splits
+    // every triangle into four.
+    double numEdges = 1.5 * numTriangles; // Exact for a closed surface
+    double numItems = numInputVertices;
+
+    while (numItems < subsampling * numOutputVertices && numEdges > 0.0)
+    {
+      numItems += numEdges;
+      numEdges = 2.0 * numEdges + 3.0 * numTriangles;
+      numTriangles *= 4.0;
+    }
+
+    // Fitted to the peak memory of 200 remeshings of surfaces with 10k to 4M
+    // vertices, on 64-bit Windows. Above 300 MB the estimate was 2% off on
+    // average and at most 8% too low.
+    constexpr double BytesPerItem = 450.0;
+    constexpr double BytesPerInputVertex = 340.0;
+    constexpr double BytesPerOutputVertex = 1000.0;
+
+    return static_cast<size_t>(BytesPerItem * numItems +
+                               BytesPerInputVertex * numInputVertices +
+                               BytesPerOutputVertex * numOutputVertices);
   }
 
   /** \brief The time steps of the surface that have polygons to remesh. */
@@ -247,8 +327,7 @@ mitk::Surface::Pointer mitk::Remesh(const Surface* surface,
 
   ValidateSurface(surface, t);
 
-  auto surfacePolyData = vtkSmartPointer<vtkPolyData>::New();
-  surfacePolyData->DeepCopy(surface->GetVtkPolyData(t));
+  auto surfacePolyData = CopyPolygons(surface->GetVtkPolyData(t));
 
   auto mesh = vtkSmartPointer<vtkSurface>::New();
 
@@ -305,37 +384,13 @@ size_t mitk::EstimateRemeshingMemory(const Surface* surface, TimeStepType t, int
   ValidateSurface(surface, t);
 
   auto* polyData = surface->GetVtkPolyData(t);
-  const auto numInputVertices = static_cast<double>(polyData->GetNumberOfPoints());
+  const auto numInputVertices = static_cast<double>(CountPolygonPoints(polyData));
 
   const double numOutputVertices = numVertices != 0
     ? numVertices
     : numInputVertices;
 
-  // ACVD triangulates the input and subdivides it until there are enough
-  // vertices to cluster. A subdivision adds a vertex on every edge and splits
-  // every triangle into four.
-  auto* polys = polyData->GetPolys();
-  double numTriangles = static_cast<double>(polys->GetNumberOfConnectivityIds() - 2 * polys->GetNumberOfCells());
-  double numEdges = 1.5 * numTriangles; // Exact for a closed surface
-  double numItems = numInputVertices;
-
-  while (numItems < subsampling * numOutputVertices && numEdges > 0.0)
-  {
-    numItems += numEdges;
-    numEdges = 2.0 * numEdges + 3.0 * numTriangles;
-    numTriangles *= 4.0;
-  }
-
-  // Fitted to the peak memory of 200 remeshings of surfaces with 10k to 4M
-  // vertices, on 64-bit Windows. Above 300 MB the estimate was 2% off on
-  // average and at most 8% too low.
-  constexpr double BytesPerItem = 450.0;
-  constexpr double BytesPerInputVertex = 340.0;
-  constexpr double BytesPerOutputVertex = 1000.0;
-
-  return static_cast<size_t>(BytesPerItem * numItems +
-                             BytesPerInputVertex * numInputVertices +
-                             BytesPerOutputVertex * numOutputVertices);
+  return EstimatePeakMemory(numInputVertices, CountTriangles(polyData), numOutputVertices, subsampling);
 }
 
 mitk::RemeshFilter::RemeshFilter()
@@ -373,12 +428,15 @@ mitk::ProgressTask* mitk::RemeshFilter::GetProgressTask() const
 
 size_t mitk::RemeshFilter::EstimateMemory() const
 {
+  return this->EstimateMemory(std::vector<double>{ m_Density }).front();
+}
+
+std::vector<size_t> mitk::RemeshFilter::EstimateMemory(const std::vector<double>& densities) const
+{
   const auto* input = dynamic_cast<const Surface*>(this->itk::ProcessObject::GetInput(0));
   const auto timeStepsToRemesh = GetTimeStepsToRemesh(input);
 
-  size_t peak = 0;
   size_t inputSize = 0;
-  size_t peakTimeStepSize = 0;
 
   for (TimeStepType t = 0; t < input->GetSizeOfPolyDataSeries(); ++t)
   {
@@ -386,19 +444,51 @@ size_t mitk::RemeshFilter::EstimateMemory() const
       inputSize += static_cast<size_t>(polyData->GetActualMemorySize()) * 1024;
   }
 
+  struct TimeStep
+  {
+    vtkIdType NumInputVertices;
+    double NumTriangles;
+    size_t Size;
+  };
+
+  std::vector<TimeStep> timeSteps;
+
   for (const auto t : timeStepsToRemesh)
   {
-    const auto needed = EstimateRemeshingMemory(input, t, GetNumVertices(input, t, m_Density, m_MinNumVertices), m_Subsampling);
-
-    if (needed > peak)
-    {
-      peak = needed;
-      peakTimeStepSize = static_cast<size_t>(input->GetVtkPolyData(t)->GetActualMemorySize()) * 1024;
-    }
+    auto* polyData = input->GetVtkPolyData(t);
+    timeSteps.push_back({ CountPolygonPoints(polyData),
+                          CountTriangles(polyData),
+                          static_cast<size_t>(polyData->GetActualMemorySize()) * 1024 });
   }
 
-  // The estimate of a time step includes its own copy of the input.
-  return peak + inputSize - peakTimeStepSize;
+  std::vector<size_t> estimates;
+  estimates.reserve(densities.size());
+
+  for (const auto density : densities)
+  {
+    size_t peak = 0;
+    size_t peakTimeStepSize = 0;
+
+    for (const auto& timeStep : timeSteps)
+    {
+      const auto numOutputVertices = GetNumVertices(timeStep.NumInputVertices, density, m_MinNumVertices);
+      const auto needed = EstimatePeakMemory(static_cast<double>(timeStep.NumInputVertices),
+                                             timeStep.NumTriangles,
+                                             numOutputVertices,
+                                             m_Subsampling);
+
+      if (needed > peak)
+      {
+        peak = needed;
+        peakTimeStepSize = timeStep.Size;
+      }
+    }
+
+    // The estimate of a time step includes its own copy of the input.
+    estimates.push_back(peak + inputSize - peakTimeStepSize);
+  }
+
+  return estimates;
 }
 
 void mitk::RemeshFilter::GenerateData()
@@ -422,9 +512,11 @@ void mitk::RemeshFilter::GenerateData()
 
   for (const auto t : timeStepsToRemesh)
   {
+    const auto numVertices = GetNumVertices(CountPolygonPoints(input->GetVtkPolyData(t)), m_Density, m_MinNumVertices);
+
     auto remeshedSurface = Remesh(input,
                                   t,
-                                  GetNumVertices(input, t, m_Density, m_MinNumVertices),
+                                  numVertices,
                                   m_Gradation,
                                   m_Subsampling,
                                   m_EdgeSplitting,

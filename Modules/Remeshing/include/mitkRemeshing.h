@@ -18,6 +18,8 @@ found in the LICENSE file.
 #include <mitkTimeGeometry.h>
 #include <MitkRemeshingExports.h>
 
+#include <vector>
+
 namespace mitk
 {
   class ProgressTask;
@@ -26,6 +28,8 @@ namespace mitk
    *
    * The %ACVD library is used for remeshing which is based on the paper "Approximated Centroidal Voronoi Diagrams for
    * Uniform Polygonal Mesh Coarsening" by S. Valette, and J. M. Chassery.
+   * Remeshing takes only the polygons of the input and the points they use; points that no polygon uses are left
+   * out.
    * There are a few rules of thumbs regarding the ranges of parameters to gain high quality remeshed surfaces:
    *
    * <ul>
@@ -42,8 +46,8 @@ namespace mitk
    *
    * \param[in] surface Input surface.
    * \param[in] t Time step of a four-dimensional input surface, zero otherwise.
-   * \param[in] numVertices Desired number of vertices in the remeshed surface, set to zero to keep original vertex
-   * count.
+   * \param[in] numVertices Desired number of vertices in the remeshed surface, set to zero for the number of points
+   * the polygons of the input use.
    * \param[in] gradation Influence of surface curvature on polygon size.
    * \param[in] subsampling Subsample input surface until number of vertices exceeds initial count times this
    * parameter.
@@ -71,9 +75,9 @@ namespace mitk
 
   /** \brief Estimate how much memory Remesh() needs at its peak.
    *
-   * The memory grows with the number of vertices ACVD clusters, which is the number of input vertices after
-   * subdividing the input until it has at least \p subsampling times \p numVertices of them. A high subsampling
-   * at a high density therefore needs a multiple of what the input itself takes.
+   * The memory grows with the number of vertices ACVD clusters, which is the number of points the polygons of the
+   * input use, after subdividing the input until it has at least \p subsampling times \p numVertices of them. A high
+   * subsampling at a high density therefore needs a multiple of what the input itself takes.
    *
    * The estimate includes one copy of the input surface at time step \p t, so it is what remeshing needs on top of a
    * surface that is already in memory when Remesh() gets a copy of it, as it should if the original stays on display
@@ -81,7 +85,8 @@ namespace mitk
    *
    * \param[in] surface Input surface.
    * \param[in] t Time step of a four-dimensional input surface, zero otherwise.
-   * \param[in] numVertices Desired number of vertices in the remeshed surface, zero for the original vertex count.
+   * \param[in] numVertices Desired number of vertices in the remeshed surface, zero for the number of points the
+   * polygons of the input use.
    * \param[in] subsampling Subsampling as passed to Remesh().
    * \return The estimated peak memory in bytes.
    * \throw mitk::Exception The input surface is missing or has no polygons at time step \p t.
@@ -94,9 +99,9 @@ namespace mitk
   /**
    * \brief ITK/VTK-style filter that remeshes every time step of a surface with mitk::Remesh().
    *
-   * Each time step with polygons is remeshed to the given density of its own vertex count, but to at least the
-   * minimum number of vertices. Time steps without polygons stay empty. The output keeps the time geometry of the
-   * input, so its time steps and their geometries match those of the input.
+   * Each time step with polygons is remeshed to the given density of the number of points its polygons use, but to
+   * at least the minimum number of vertices. Time steps without polygons stay empty. The output keeps the time
+   * geometry of the input, so its time steps and their geometries match those of the input.
    *
    * Default parameter values:
    * - Density: 1.0 (keep the vertex count of each time step)
@@ -118,7 +123,9 @@ namespace mitk
     itkFactorylessNewMacro(Self);
     itkCloneMacro(Self);
 
-    /** \brief Set the vertex count of each remeshed time step relative to that of the input time step. */
+    /** \brief Set the vertex count of each remeshed time step relative to the number of points the polygons of the
+     * input time step use.
+     */
     itkSetMacro(Density, double);
     /** \brief Set the lower bound of the vertex count of each remeshed time step. */
     itkSetMacro(MinNumVertices, int);
@@ -157,6 +164,18 @@ namespace mitk
      * \throw mitk::Exception The input surface is missing or has no polygons at any time step.
      */
     size_t EstimateMemory() const;
+
+    /**
+     * \brief Estimate how much memory Update() needs at its peak, for each of the given densities.
+     *
+     * Unlike a call of EstimateMemory() per density, this goes through the polygons of the input only once, which
+     * matters for many densities of a large surface, such as one per value of a slider.
+     *
+     * \param[in] densities Densities as passed to SetDensity().
+     * \return The estimated peak memory in bytes for each density, in the order of \p densities.
+     * \throw mitk::Exception The input surface is missing or has no polygons at any time step.
+     */
+    std::vector<size_t> EstimateMemory(const std::vector<double>& densities) const;
 
   protected:
     void GenerateData() override;

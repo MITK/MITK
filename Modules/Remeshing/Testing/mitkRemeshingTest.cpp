@@ -22,9 +22,13 @@ found in the LICENSE file.
 
 #include <vtkCellArray.h>
 #include <vtkNew.h>
+#include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkSmartPointer.h>
 #include <vtkSphereSource.h>
+
+#include <algorithm>
+#include <vector>
 
 class mitkRemeshingTestSuite : public mitk::TestFixture
 {
@@ -33,7 +37,10 @@ class mitkRemeshingTestSuite : public mitk::TestFixture
   MITK_TEST(Remesh_FixedSize32BitCellStorage_ProducesPolygons);
   MITK_TEST(RemeshFilter_TimeSteps_EachRemeshedToItsOwnDensity);
   MITK_TEST(RemeshFilter_NoPolygons_Throws);
+  MITK_TEST(RemeshFilter_UnusedPoints_LeftOut);
   MITK_TEST(EstimateMemory_TimeSteps_CoversMostDemandingTimeStep);
+  MITK_TEST(EstimateMemory_UnusedPoints_SameAsWithout);
+  MITK_TEST(EstimateMemory_Densities_SameAsOneByOne);
   MITK_TEST(SetInput_TimeSteps_InputNotCopied);
   MITK_TEST(Remesh_CancelRequested_AbortsBeforeTouchingInput);
   CPPUNIT_TEST_SUITE_END();
@@ -58,6 +65,45 @@ private:
     auto surface = mitk::Surface::New();
     surface->SetVtkPolyData(polyData);
     return surface;
+  }
+
+  // Points that no polygon uses, as some filters leave them behind, away from
+  // the sphere of MakeSphere().
+  static mitk::Surface::Pointer AddUnusedPoints(const mitk::Surface* surface, vtkIdType numUnusedPoints)
+  {
+    auto polyData = vtkSmartPointer<vtkPolyData>::New();
+    polyData->DeepCopy(surface->GetVtkPolyData());
+
+    for (vtkIdType i = 0; i < numUnusedPoints; ++i)
+      polyData->GetPoints()->InsertNextPoint(2.0 + 0.01 * i, 0.0, 0.0);
+
+    auto result = mitk::Surface::New();
+    result->SetVtkPolyData(polyData);
+    return result;
+  }
+
+  static vtkIdType CountPolygonPoints(vtkPolyData* polyData)
+  {
+    std::vector<bool> isUsed(polyData->GetNumberOfPoints(), false);
+    auto* polys = polyData->GetPolys();
+    vtkIdType numPoints = 0;
+    const vtkIdType* pointIds = nullptr;
+
+    for (polys->InitTraversal(); polys->GetNextCell(numPoints, pointIds);)
+    {
+      for (vtkIdType i = 0; i < numPoints; ++i)
+        isUsed[pointIds[i]] = true;
+    }
+
+    return static_cast<vtkIdType>(std::count(isUsed.begin(), isUsed.end(), true));
+  }
+
+  static size_t EstimateMemoryAtHalfDensity(const mitk::Surface* surface)
+  {
+    auto remesher = mitk::RemeshFilter::New();
+    remesher->SetInput(surface);
+    remesher->SetDensity(0.5);
+    return remesher->EstimateMemory();
   }
 
   static void RemeshAndCheck(const mitk::Surface* surface)
@@ -126,6 +172,23 @@ public:
     CPPUNIT_ASSERT_EQUAL(2u, task.GetStepsToDo());
   }
 
+  void RemeshFilter_UnusedPoints_LeftOut()
+  {
+    const auto sphere = MakeSphere(false);
+    const auto numUsedPoints = sphere->GetVtkPolyData()->GetNumberOfPoints();
+
+    auto remesher = mitk::RemeshFilter::New();
+    remesher->SetInput(AddUnusedPoints(sphere, 2 * numUsedPoints));
+    remesher->SetDensity(0.5);
+    remesher->Update();
+
+    // ACVD would turn every unused point into a vertex outside the remeshed
+    // surface, at the expense of the vertices on it.
+    auto* output = remesher->GetOutput()->GetVtkPolyData();
+    CPPUNIT_ASSERT_EQUAL(numUsedPoints / 2, output->GetNumberOfPoints());
+    CPPUNIT_ASSERT_EQUAL(output->GetNumberOfPoints(), CountPolygonPoints(output));
+  }
+
   void RemeshFilter_NoPolygons_Throws()
   {
     auto input = mitk::Surface::New();
@@ -153,6 +216,31 @@ public:
     const auto numVerticesOfFirst = static_cast<int>(input->GetVtkPolyData(0)->GetNumberOfPoints() / 2);
     CPPUNIT_ASSERT(remesher->EstimateMemory() < mitk::EstimateRemeshingMemory(input, 0, numVerticesOfFirst) +
                                                   mitk::EstimateRemeshingMemory(input, 2, numVertices));
+  }
+
+  void EstimateMemory_UnusedPoints_SameAsWithout()
+  {
+    const auto sphere = MakeSphere(false);
+    const auto input = AddUnusedPoints(sphere, 2 * sphere->GetVtkPolyData()->GetNumberOfPoints());
+
+    CPPUNIT_ASSERT_EQUAL(mitk::EstimateRemeshingMemory(sphere, 0, 0), mitk::EstimateRemeshingMemory(input, 0, 0));
+    CPPUNIT_ASSERT_EQUAL(EstimateMemoryAtHalfDensity(sphere), EstimateMemoryAtHalfDensity(input));
+  }
+
+  void EstimateMemory_Densities_SameAsOneByOne()
+  {
+    auto remesher = mitk::RemeshFilter::New();
+    remesher->SetInput(MakeTimeResolvedSphere());
+
+    const std::vector<double> densities = { 1.0, 0.01, 0.5 };
+    const auto estimates = remesher->EstimateMemory(densities);
+    CPPUNIT_ASSERT_EQUAL(densities.size(), estimates.size());
+
+    for (size_t i = 0; i < densities.size(); ++i)
+    {
+      remesher->SetDensity(densities[i]);
+      CPPUNIT_ASSERT_EQUAL(remesher->EstimateMemory(), estimates[i]);
+    }
   }
 
   void SetInput_TimeSteps_InputNotCopied()

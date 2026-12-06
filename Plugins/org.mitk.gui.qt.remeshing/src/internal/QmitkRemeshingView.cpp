@@ -432,13 +432,18 @@ void QmitkRemeshingView::UpdateMemoryEstimate()
   auto estimator = mitk::RemeshFilter::New();
   estimator->SetInput(input);
   estimator->SetSubsampling(this->GetSubsampling());
-  estimator->SetDensity(m_Controls->densitySpinBox->value() * 0.01);
 
-  size_t needed = 0;
+  const auto* densitySlider = m_Controls->densitySlider;
+  std::vector<double> densities;
+
+  for (int density = densitySlider->minimum(); density <= densitySlider->maximum(); ++density)
+    densities.push_back(density * 0.01);
+
+  std::vector<size_t> estimates;
 
   try
   {
-    needed = estimator->EstimateMemory();
+    estimates = estimator->EstimateMemory(densities);
   }
   catch (const mitk::Exception&)
   {
@@ -446,6 +451,7 @@ void QmitkRemeshingView::UpdateMemoryEstimate()
     return;
   }
 
+  const size_t needed = estimates[densitySlider->value() - densitySlider->minimum()];
   const QLocale locale;
   const size_t available = mitk::MemoryUtilities::GetAvailableSizeOfPhysicalRam();
 
@@ -464,14 +470,10 @@ void QmitkRemeshingView::UpdateMemoryEstimate()
         .arg(locale.formattedDataSize(static_cast<qint64>(available), 1, QLocale::DataSizeTraditionalFormat)),
       fraction > 0.85 ? GetMemoryColor(fraction) : QColor());
 
-    const auto* densitySlider = m_Controls->densitySlider;
     std::vector<QColor> colors;
 
-    for (int density = densitySlider->minimum(); density <= densitySlider->maximum(); ++density)
-    {
-      estimator->SetDensity(density * 0.01);
-      colors.push_back(GetMemoryColor(static_cast<double>(estimator->EstimateMemory()) / available));
-    }
+    for (const auto estimate : estimates)
+      colors.push_back(GetMemoryColor(static_cast<double>(estimate) / available));
 
     memoryBar->SetColors(colors);
   }

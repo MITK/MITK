@@ -802,8 +802,10 @@ void QmitkMeasurementView::UpdateColorButton()
 
 void QmitkMeasurementView::OnColorButtonClicked()
 {
-  const auto title = this->GetSelectedFigures().empty()
-    ? QStringLiteral("Color of New Figures")
+  const auto numberOfSelectedFigures = this->GetSelectedFigures().size();
+
+  const auto title = 0 == numberOfSelectedFigures ? QStringLiteral("Color of New Figures")
+    : 1 == numberOfSelectedFigures ? QStringLiteral("Color of the Selected Figure")
     : QStringLiteral("Color of the Selected Figures");
 
   const auto color = QColorDialog::getColor(d->m_ShownAppearance.Color, d->m_Controls->colorButton, title);

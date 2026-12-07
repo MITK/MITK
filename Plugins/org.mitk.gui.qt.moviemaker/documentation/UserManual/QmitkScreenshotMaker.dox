@@ -4,7 +4,9 @@
 \imageMacroEx{QmitkMovieMaker_ScreenshotMakerInterface.png, "The Screenshot Maker user interface", 9, 341px}
 
 The Screenshot Maker saves screenshots of the display (render) windows. It works with any
-display editor, including the Standard Display and the MxN Display.
+display editor, including the Standard Display and the MxN Display. It always captures the
+display used last; if that display is covered, for example by the Welcome page, both screenshot
+buttons bring it to the front first.
 
 Screenshots capture the window contents (image data, crosshair and the chosen background).
 Corner annotations and the MITK logo are left out so the result is a clean
@@ -21,7 +23,7 @@ proposed file name counts up automatically (screenshot_001.png, screenshot_002.p
 existing screenshots are not overwritten.
 
 To cancel without taking a screenshot, press Escape, click the button again, or right-click a
-display window.
+display window. Clicking "Screenshot all display windows" also cancels it.
 
 \section QmitkScreenshotMakerAll Screenshot of all display windows
 

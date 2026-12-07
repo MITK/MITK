@@ -24,7 +24,6 @@ found in the LICENSE file.
 class vtkImageData;
 class vtkMatrix4x4;
 class vtkPolyData;
-class vtkPolyDataNormals;
 class vtkSurfaceNets3D;
 
 namespace mitk
@@ -113,7 +112,6 @@ namespace mitk
     void UpdateSurfaceNets(vtkImageData* groupImage, const std::vector<LabelValueType>& labelValues);
 
     vtkSmartPointer<vtkSurfaceNets3D> m_SurfaceNets;
-    vtkSmartPointer<vtkPolyDataNormals> m_NormalsFilter;
     bool m_Smoothing;
   };
 

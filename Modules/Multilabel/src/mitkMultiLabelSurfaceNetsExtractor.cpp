@@ -22,8 +22,13 @@ found in the LICENSE file.
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataNormals.h>
+#include <vtkSMPTools.h>
 #include <vtkSurfaceNets3D.h>
 #include <vtkSurfaceNetsAtlas.h>
+
+#include <iterator>
+#include <unordered_set>
+#include <utility>
 
 namespace
 {
@@ -69,32 +74,30 @@ namespace
     return padFilter->GetOutput();
   }
 
-  // Orienting the normals outward is a serial traversal of the whole mesh. On a group surface
-  // of a hundred million triangles it takes well over a minute, the rest a few seconds.
-  vtkSmartPointer<vtkPolyData> ComputeNormals(vtkPolyDataNormals* normalsFilter, vtkPolyData* mesh, bool orientOutward)
+  // The normals follow the winding of the triangles. Orienting them consistently instead is a
+  // serial traversal of the whole mesh, which on a group surface of a hundred million
+  // triangles takes well over a minute, the rest a few seconds.
+  vtkSmartPointer<vtkPolyData> ComputeNormals(vtkPolyData* mesh)
   {
-    normalsFilter->SetConsistency(orientOutward);
-    normalsFilter->SetAutoOrientNormals(orientOutward);
+    auto normalsFilter = vtkSmartPointer<vtkPolyDataNormals>::New();
+    normalsFilter->SplittingOn();
+    normalsFilter->ConsistencyOff();
+    normalsFilter->AutoOrientNormalsOff();
+    normalsFilter->ComputePointNormalsOn();
+    normalsFilter->ComputeCellNormalsOff();
+    normalsFilter->SetFeatureAngle(30.0);
     normalsFilter->SetInputData(mesh);
     normalsFilter->Update();
 
-    auto output = vtkSmartPointer<vtkPolyData>::New();
-    output->DeepCopy(normalsFilter->GetOutput());
-    return output;
+    return normalsFilter->GetOutput();
   }
 }
 
 mitk::MultiLabelSurfaceNetsExtractor::MultiLabelSurfaceNetsExtractor()
   : m_SurfaceNets(vtkSmartPointer<vtkSurfaceNets3D>::New()),
-    m_NormalsFilter(vtkSmartPointer<vtkPolyDataNormals>::New()),
     m_Smoothing(true)
 {
   m_SurfaceNets->SetOutputMeshTypeToTriangles();
-
-  m_NormalsFilter->SplittingOn();
-  m_NormalsFilter->ComputePointNormalsOn();
-  m_NormalsFilter->ComputeCellNormalsOff();
-  m_NormalsFilter->SetFeatureAngle(30.0);
 }
 
 mitk::MultiLabelSurfaceNetsExtractor::~MultiLabelSurfaceNetsExtractor() = default;
@@ -140,7 +143,7 @@ vtkSmartPointer<vtkPolyData> mitk::MultiLabelSurfaceNetsExtractor::Extract(
 
   this->UpdateSurfaceNets(groupImage, labelValues);
 
-  return ComputeNormals(m_NormalsFilter, m_SurfaceNets->GetOutput(), false);
+  return ComputeNormals(m_SurfaceNets->GetOutput());
 }
 
 std::map<mitk::MultiLabelSurfaceNetsExtractor::LabelValueType, vtkSmartPointer<vtkPolyData>>
@@ -148,55 +151,62 @@ mitk::MultiLabelSurfaceNetsExtractor::ExtractPerLabel(
   vtkImageData* groupImage,
   const std::vector<LabelValueType>& labelValues)
 {
-  std::map<LabelValueType, vtkSmartPointer<vtkPolyData>> results;
   if (groupImage == nullptr || labelValues.empty())
-    return results;
+    return {};
 
   this->UpdateSurfaceNets(groupImage, labelValues);
 
   // The atlas splits the shared surface net into per-label regions without re-running
-  // the extraction, so the smoothing stays consistent across adjacent labels.
+  // the extraction, so the smoothing stays consistent across adjacent labels. It winds
+  // each region so that its normals point out of the label. All regions come from a
+  // single update, as every update allocates scratch buffers the size of the whole net.
   auto atlas = vtkSmartPointer<vtkSurfaceNetsAtlas>::New();
   atlas->SetInputConnection(m_SurfaceNets->GetOutputPort());
   atlas->SetBackgroundLabel(static_cast<vtkIdType>(m_SurfaceNets->GetBackgroundLabel()));
-  atlas->SetExtractionModeToLabelSet();
+  atlas->SetExtractionModeToAll();
   atlas->SetOutputStyleToAll();
   atlas->GeneratePatchesOff();
-  atlas->Update(); // Builds the label database; the empty selection emits no regions yet.
+  atlas->Update();
 
-  for (auto label : labelValues)
+  const std::unordered_set<LabelValueType> requested(labelValues.cbegin(), labelValues.cend());
+  std::vector<std::pair<LabelValueType, vtkSmartPointer<vtkPolyData>>> regions;
+
+  auto* atlasOutput = atlas->GetOutput();
+  for (unsigned int i = 0; i < atlasOutput->GetNumberOfPartitionedDataSets(); ++i)
   {
-    const auto atlasLabel = static_cast<vtkIdType>(label);
-    if (!atlas->HasLabel(atlasLabel))
+    if (atlasOutput->GetNumberOfPartitions(i) == 0)
       continue;
 
-    atlas->ClearSelectedLabels();
-    atlas->AddSelectedLabel(atlasLabel);
-    atlas->Update();
-
-    auto* regions = atlas->GetOutput();
-    if (regions->GetNumberOfPartitionedDataSets() == 0 || regions->GetNumberOfPartitions(0) == 0)
-      continue;
-
-    auto* region = vtkPolyData::SafeDownCast(regions->GetPartitionAsDataObject(0, 0));
+    auto* region = vtkPolyData::SafeDownCast(atlasOutput->GetPartitionAsDataObject(i, 0));
     if (region == nullptr || region->GetNumberOfCells() == 0)
       continue;
 
-    auto polyData = ComputeNormals(m_NormalsFilter, region, true);
-
-    // Atlas bookkeeping that is not part of this class's output contract. The
-    // boundary labels only hold the label itself and its neighbors here, which
-    // nothing uses, and a time step remeshed later would lack them.
-    polyData->GetCellData()->RemoveArray("Label");
-    polyData->GetCellData()->RemoveArray("LID");
-    polyData->GetCellData()->RemoveArray("BoundaryLabels");
-    polyData->GetFieldData()->RemoveArray("AdjacentLabels");
-    polyData->GetFieldData()->RemoveArray("PatchIDs");
-
-    results[label] = polyData;
+    const auto label = static_cast<LabelValueType>(region->GetCellData()->GetArray("Label")->GetTuple1(0));
+    if (requested.contains(label))
+      regions.emplace_back(label, region);
   }
 
-  return results;
+  // Each region is small next to the whole net, so the parallelism is across them.
+  vtkSMPTools::For(0, static_cast<vtkIdType>(regions.size()), [&regions](vtkIdType begin, vtkIdType end)
+    {
+      for (auto i = begin; i < end; ++i)
+      {
+        auto polyData = ComputeNormals(regions[i].second);
+
+        // Atlas bookkeeping that is not part of this class's output contract. The
+        // boundary labels only hold the label itself and its neighbors here, which
+        // nothing uses, and a time step remeshed later would lack them.
+        polyData->GetCellData()->RemoveArray("Label");
+        polyData->GetCellData()->RemoveArray("LID");
+        polyData->GetCellData()->RemoveArray("BoundaryLabels");
+        polyData->GetFieldData()->RemoveArray("AdjacentLabels");
+        polyData->GetFieldData()->RemoveArray("PatchIDs");
+
+        regions[i].second = polyData;
+      }
+    });
+
+  return { std::make_move_iterator(regions.begin()), std::make_move_iterator(regions.end()) };
 }
 
 vtkSmartPointer<vtkMatrix4x4> mitk::MultiLabelSurfaceNetsExtractor::GetImageToWorldMatrix(const BaseGeometry* geometry)

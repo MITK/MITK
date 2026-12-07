@@ -225,6 +225,15 @@ protected:
    */
   virtual void RemoveObsoleteDataNodes(const mitk::DataNode* imageNode, const mitk::DataNode* roiNode) const = 0;
   /**
+   * \brief Removes the result nodes generated from the given data from the data storage.
+   *
+   * Called after a node holding the data was removed from the data storage, so that results
+   * of inputs that are gone do not pile up. The default implementation removes nothing.
+   *
+   * \param[in] source The data of the removed node.
+   */
+  virtual void RemoveResultsOfSource(const mitk::BaseData* source) const;
+  /**
    * \brief Wraps a generation result in a data node suitable for storage.
    * \param[in] label The result label from the job's result map.
    * \param[in] result The generated data to store.
@@ -302,6 +311,7 @@ private:
 
   /**Member is called when a node is added to the storage.*/
   void NodeAddedOrModified(const mitk::DataNode* node);
+  void NodeRemoved(const mitk::DataNode* node);
 
   unsigned long m_DataStorageDeletedTag;
 

@@ -54,7 +54,7 @@ public:
    * \param[in] roiNode The ROI data node (may be nullptr).
    * \return True if a valid final result is available; false otherwise.
    */
-  bool IsValidResultAvailable(const mitk::DataNode* imageNode, const mitk::DataNode* roiNode) const;
+  bool IsValidResultAvailable(const mitk::DataNode* imageNode, const mitk::DataNode* roiNode) const override;
 
   /**
    * \brief Returns the latest statistics result node for a given image/ROI pair and current settings.
@@ -109,11 +109,12 @@ public:
   unsigned int GetHistogramNBins() const;
 
 protected:
-  bool ChangedNodeIsRelevant(const mitk::DataNode* changedNode) const;
-  void IndicateFutureResults(const mitk::DataNode* imageNode, const mitk::DataNode* roiNode) const;
-  std::pair<QmitkDataGenerationJobBase*, mitk::DataNode::Pointer> GetNextMissingGenerationJob(const mitk::DataNode* imageNode, const mitk::DataNode* roiNode) const;
-  void RemoveObsoleteDataNodes(const mitk::DataNode* imageNode, const mitk::DataNode* roiNode) const;
-  mitk::DataNode::Pointer PrepareResultForStorage(const std::string& label, mitk::BaseData* result, const QmitkDataGenerationJobBase* job) const;
+  bool ChangedNodeIsRelevant(const mitk::DataNode* changedNode) const override;
+  void IndicateFutureResults(const mitk::DataNode* imageNode, const mitk::DataNode* roiNode) const override;
+  std::pair<QmitkDataGenerationJobBase*, mitk::DataNode::Pointer> GetNextMissingGenerationJob(const mitk::DataNode* imageNode, const mitk::DataNode* roiNode) const override;
+  void RemoveObsoleteDataNodes(const mitk::DataNode* imageNode, const mitk::DataNode* roiNode) const override;
+  void RemoveResultsOfSource(const mitk::BaseData* source) const override;
+  mitk::DataNode::Pointer PrepareResultForStorage(const std::string& label, mitk::BaseData* result, const QmitkDataGenerationJobBase* job) const override;
 
   QmitkImageStatisticsDataGenerator(const QmitkImageStatisticsDataGenerator&) = delete;
   QmitkImageStatisticsDataGenerator& operator = (const QmitkImageStatisticsDataGenerator&) = delete;

@@ -24,6 +24,7 @@ found in the LICENSE file.
 #include <mitkStatisticsToImageRelationRule.h>
 #include <mitkStatisticsToMaskRelationRule.h>
 #include <mitkImageStatisticsContainerManager.h>
+#include <mitkNodePredicateDataType.h>
 #include <mitkProperties.h>
 
 #include <QmitkImageStatisticsCalculationRunnable.h>
@@ -82,6 +83,8 @@ class QmitkImageStatisticsDataGeneratorTestSuite : public mitk::TestFixture
   MITK_TEST(InputChangedTest);
   MITK_TEST(SettingsChangedTest);
   MITK_TEST(DataStorageModificationTest);
+  MITK_TEST(SourceRemovalTest);
+  MITK_TEST(SourceRemovalDuringJobTest);
   MITK_TEST(ChangesAreCollectedTest);
   MITK_TEST(EditDuringJobTest);
   MITK_TEST(DataChangeDuringJobTest);
@@ -546,6 +549,80 @@ public:
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Auto update was triggered, but only irrelevant node was added.", 3, generator.m_GenerationFinishedEmited);
     CPPUNIT_ASSERT_MESSAGE("Error: Auto update was triggered, but only irrelevant node was added.", generator.m_JobErrorEmited_error.empty());
     CPPUNIT_ASSERT_MESSAGE("Error: Auto update was triggered, but only irrelevant node was added.", 3 == generator.m_NewDataAvailable.size());
+  }
+
+  std::vector<mitk::DataNode::Pointer> GetStatisticsNodes() const
+  {
+    const auto predicate = mitk::TNodePredicateDataType<mitk::ImageStatisticsContainer>::New();
+    return m_DataStorage->GetSubset(predicate)->CastToSTLConstContainer();
+  }
+
+  void SourceRemovalTest()
+  {
+    TestQmitkImageStatisticsDataGenerator generator(m_DataStorage);
+
+    generator.SetImageNodes(QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType{ m_ImageNode1, m_ImageNode2 });
+    generator.Generate();
+    m_TestApp->exec();
+
+    generator.SetROINodes(QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType{ m_MaskImageNode });
+    generator.Generate();
+    m_TestApp->exec();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Precondition failed: statistics are missing.", std::size_t(4), this->GetStatisticsNodes().size());
+
+    m_DataStorage->Remove(m_MaskImageNode);
+    this->ProcessEventsBeyondRecheck();
+
+    auto statisticsNodes = this->GetStatisticsNodes();
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Statistics of the removed mask were kept.", std::size_t(2), statisticsNodes.size());
+    CPPUNIT_ASSERT(this->CheckResultNode(statisticsNodes, m_ImageNode1, nullptr));
+    CPPUNIT_ASSERT(this->CheckResultNode(statisticsNodes, m_ImageNode2, nullptr));
+
+    m_DataStorage->Remove(m_ImageNode1);
+    this->ProcessEventsBeyondRecheck();
+
+    statisticsNodes = this->GetStatisticsNodes();
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Statistics of the removed image were kept.", std::size_t(1), statisticsNodes.size());
+    CPPUNIT_ASSERT(this->CheckResultNode(statisticsNodes, m_ImageNode2, nullptr));
+
+    auto sharingNode = mitk::DataNode::New();
+    sharingNode->SetData(m_Image2);
+    m_DataStorage->Add(sharingNode);
+    m_DataStorage->Remove(sharingNode);
+    this->ProcessEventsBeyondRecheck();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Statistics of data still held by another node were removed.", std::size_t(1), this->GetStatisticsNodes().size());
+  }
+
+  void SourceRemovalDuringJobTest()
+  {
+    TestQmitkImageStatisticsDataGenerator generator(m_DataStorage);
+    generator.SetImageNodes(QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType{ m_ImageNode1 });
+
+    // With the only thread of the pool blocked, the image is removed while the job waits with its inputs taken.
+    auto* threadPool = QThreadPool::globalInstance();
+    const auto maxThreadCount = threadPool->maxThreadCount();
+    threadPool->setMaxThreadCount(1);
+
+    QSemaphore blocker;
+    threadPool->start([&blocker]() { blocker.acquire(); });
+
+    generator.Generate();
+    m_DataStorage->Remove(m_ImageNode1);
+
+    blocker.release();
+
+    // The job needs the event loop of this thread, e.g. for calls the data storage dispatches to it.
+    while (!threadPool->waitForDone(10))
+      QCoreApplication::processEvents();
+
+    threadPool->setMaxThreadCount(maxThreadCount);
+    this->ProcessEventsBeyondRecheck();
+
+    CPPUNIT_ASSERT_EQUAL(1, generator.m_DataGenerationStartedEmited);
+    CPPUNIT_ASSERT_MESSAGE("The result of the removed image was added.", generator.m_NewDataAvailable.empty());
+    CPPUNIT_ASSERT_MESSAGE("Statistics of the removed image were kept.", this->GetStatisticsNodes().empty());
   }
 
   void ChangesAreCollectedTest()

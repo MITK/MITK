@@ -103,6 +103,7 @@ void QmitkProgressNotification::Finish(const mitk::ProgressTaskInfo& info)
   this->Update(info);
 
   m_Controls->closeButton->setEnabled(false);
+  m_Controls->closeButton->setToolTip(QString());
 
   QTimer::singleShot(LINGER_DURATION_IN_MS, this, &QmitkProgressNotification::FadeOut);
 }
@@ -172,9 +173,12 @@ void QmitkProgressNotification::ApplyState()
   // again nor dismissed. What it does changes instead, which
   // OnCloseButtonClicked() decides from the same two flags.
   m_Controls->closeButton->setEnabled(true);
-  m_Controls->closeButton->setToolTip(m_Info.Cancelable && !m_Info.CancelRequested
-    ? QStringLiteral("Cancel this operation")
-    : QStringLiteral("Hide this notification. The operation keeps running."));
+  if (!m_Info.Cancelable)
+    m_Controls->closeButton->setToolTip(QStringLiteral("Hide this notification. The operation keeps running."));
+  else if (!m_Info.CancelRequested)
+    m_Controls->closeButton->setToolTip(QStringLiteral("Cancel this operation"));
+  else
+    m_Controls->closeButton->setToolTip(QStringLiteral("Hide this notification. The operation stops as soon as it can."));
 }
 
 void QmitkProgressNotification::UpdateNameLabel()

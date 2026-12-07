@@ -17,7 +17,7 @@ See S. Valette and J.-M. Chassery, "Approximated Centroidal Voronoi Diagrams for
 \section org_mitk_views_remeshingUsage Remeshing a surface
 
 <ol>
-  <li> Select the surface to remesh.
+  <li> Select the surface to remesh. When the view opens, it starts with the surface selected in the Data Manager.
   <li> Choose between \ref org_mitk_views_remeshingMode "Adaptive and Regular" remeshing.
   <li> Choose a \ref org_mitk_views_remeshingQuality "quality" and a \ref org_mitk_views_remeshingDensity "density", and check that the memory it needs is available.
   <li> Adjust the \ref org_mitk_views_remeshingOptions "options" if the defaults do not fit.
@@ -100,6 +100,7 @@ The settings of the view are locked until it is done.
        When a single time step is remeshed, it has no percentage, since how long remeshing takes depends too much on the shape of the surface to be predicted.
        When several time steps are remeshed, it shows the share of them that is done.
        Its <b>cancel</b> button stops the remeshing.
+       Remeshing notices a cancel only between its steps, so on large surfaces at Very high or Maximum quality it can keep running for a good while after the cancel.
   <li> The original surface pulses in the 3D view until the result is ready.
   <li> Closing the view cancels the remeshing.
 </ul>
@@ -120,5 +121,6 @@ If the original was removed while remeshing ran, the result is added at the top 
   <li> Remeshing the same surface twice gives slightly different, equally good results.
   <li> Remeshing with more memory than is available can fail, usually with a message, and in the worst case end MITK.
        Keep the memory bar out of the red, choose a lower density or quality, or close other applications.
+       If the estimate exceeds the available memory, <b>Remesh</b> asks before it starts.
 </ul>
 */

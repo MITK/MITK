@@ -81,6 +81,13 @@ private:
   int GetSubsampling() const;
   void UpdateMemoryEstimate();
   void ShowMemoryEstimate();
+
+  /** \brief The memory remeshing needs at the current density, if estimated. */
+  std::optional<size_t> GetMemoryEstimate() const;
+
+  /** \brief Whether remeshing may start: asks first if it needs more memory than is available. */
+  bool ConfirmMemory();
+
   void SetUpHoverInfo(QWidget* parent);
   void OnTimeChanged();
 

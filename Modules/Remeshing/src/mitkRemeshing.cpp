@@ -75,6 +75,18 @@ namespace
 
     ~Remesher() override = default;
 
+    void Init() override
+    {
+      // ACVD splits the items into PoolingRatio regions per thread to cluster
+      // them in parallel. It counts the regions in its array of cluster sizes,
+      // past whose end it writes if there are more regions than clusters, so
+      // when few output vertices are asked for, whatever the input size.
+      this->NumberOfThreads = std::min(this->NumberOfThreads, std::max(1, this->NumberOfClusters / this->PoolingRatio));
+      this->PoolingRatio = std::min(this->PoolingRatio, std::max(1, this->NumberOfClusters / this->NumberOfThreads));
+
+      vtkIsotropicDiscreteRemeshing::Init();
+    }
+
     void MinimizeEnergy() override
     {
       // A manifold output makes ACVD minimize again after each round of
@@ -100,6 +112,23 @@ namespace
         this->MaxNumberOfLoops = this->NumberOfLoops;
 
       return movedItems;
+    }
+
+    // Clustering is ACVD's longest phase, and setting it up takes seconds on
+    // a large input; what follows it builds the mesh only for it to be thrown
+    // away. Throwing is safe outside the base call only: inside, it would skip
+    // the deletion of a timer that ProcessClustering() keeps in a local.
+    vtkIntArray* ProcessClustering(vtkIdList* list = nullptr) override
+    {
+      if (this->IsCancelRequested())
+        throw itk::ProcessAborted(__FILE__, __LINE__);
+
+      auto* clustering = vtkIsotropicDiscreteRemeshing::ProcessClustering(list);
+
+      if (this->IsCancelRequested())
+        throw itk::ProcessAborted(__FILE__, __LINE__);
+
+      return clustering;
     }
 
   private:
@@ -364,6 +393,10 @@ mitk::Surface::Pointer mitk::Remesh(const Surface* surface,
   remesher->SetNumberOfClusters(numVertices);
   remesher->SetSubsamplingThreshold(subsampling);
   remesher->SetProgressTask(progressTask);
+
+  // Converting the input takes seconds on a large surface.
+  if (remesher->IsCancelRequested())
+    throw itk::ProcessAborted(__FILE__, __LINE__);
 
   remesher->Remesh();
 

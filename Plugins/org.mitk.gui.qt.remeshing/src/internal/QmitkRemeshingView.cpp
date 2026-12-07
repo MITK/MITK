@@ -234,11 +234,25 @@ void QmitkRemeshingView::CreateQtPartControl(QWidget* parent)
   m_Controls->selectionWidget->SetSelectionIsOptional(true);
   m_Controls->selectionWidget->SetEmptyInfo(QStringLiteral("Select a surface"));
   m_Controls->selectionWidget->SetAutoSelectNewNodes(true);
-  m_Controls->selectionWidget->SetNodePredicate(mitk::NodePredicateAnd::New(
+
+  auto predicate = mitk::NodePredicateAnd::New(
     mitk::TNodePredicateDataType<mitk::Surface>::New(),
     mitk::NodePredicateNot::New(mitk::NodePredicateOr::New(
       mitk::NodePredicateProperty::New("helper object"),
-      mitk::NodePredicateProperty::New("hidden object")))));
+      mitk::NodePredicateProperty::New("hidden object"))));
+
+  m_Controls->selectionWidget->SetNodePredicate(predicate);
+
+  // Auto selection takes the first surface in the data storage, which need
+  // not be the one selected in the Data Manager.
+  for (const auto& node : this->GetDataManagerSelection())
+  {
+    if (predicate->CheckNode(node))
+    {
+      m_Controls->selectionWidget->SetCurrentSelection({ node });
+      break;
+    }
+  }
 
   connect(&m_Watcher, &QFutureWatcher<RemeshingResult>::finished, this, &QmitkRemeshingView::OnRemeshingFinished);
   connect(m_Controls->selectionWidget, &QmitkSingleNodeSelectionWidget::CurrentSelectionChanged, this, &QmitkRemeshingView::OnSurfaceChanged);
@@ -459,15 +473,45 @@ void QmitkRemeshingView::UpdateMemoryEstimate()
   this->ShowMemoryEstimate();
 }
 
-void QmitkRemeshingView::ShowMemoryEstimate()
+std::optional<size_t> QmitkRemeshingView::GetMemoryEstimate() const
 {
   if (m_MemoryEstimates.empty())
+    return std::nullopt;
+
+  const auto* densitySlider = m_Controls->densitySlider;
+  return m_MemoryEstimates[densitySlider->value() - densitySlider->minimum()];
+}
+
+bool QmitkRemeshingView::ConfirmMemory()
+{
+  const auto needed = this->GetMemoryEstimate();
+  const size_t available = mitk::MemoryUtilities::GetAvailableSizeOfPhysicalRam();
+
+  if (!needed.has_value() || available == 0 || *needed <= available)
+    return true;
+
+  // The estimate may be off, and swap may make up for missing memory, so the
+  // user has the last word.
+  const QLocale locale;
+  const auto answer = QMessageBox::warning(m_Parent, "Remeshing",
+    QString("Remeshing needs about %1, but only %2 of memory is available. It may fail or end MITK.\n\nRemesh anyway?")
+      .arg(locale.formattedDataSize(static_cast<qint64>(*needed), 1, QLocale::DataSizeTraditionalFormat))
+      .arg(locale.formattedDataSize(static_cast<qint64>(available), 1, QLocale::DataSizeTraditionalFormat)),
+    QMessageBox::Yes | QMessageBox::No,
+    QMessageBox::No);
+
+  return answer == QMessageBox::Yes;
+}
+
+void QmitkRemeshingView::ShowMemoryEstimate()
+{
+  const auto estimate = this->GetMemoryEstimate();
+
+  if (!estimate.has_value())
     return;
 
   auto* memoryBar = m_Controls->densityMemoryBar;
-  const auto* densitySlider = m_Controls->densitySlider;
-
-  const size_t needed = m_MemoryEstimates[densitySlider->value() - densitySlider->minimum()];
+  const size_t needed = *estimate;
   const QLocale locale;
   const size_t available = mitk::MemoryUtilities::GetAvailableSizeOfPhysicalRam();
 
@@ -497,10 +541,14 @@ void QmitkRemeshingView::ShowMemoryEstimate()
 
 void QmitkRemeshingView::OnRemeshButtonClicked()
 {
+  // The question runs an event loop, so look at the state only after it.
+  if (!this->ConfirmMemory() || this->IsRemeshing())
+    return;
+
   auto selectedNode = m_Controls->selectionWidget->GetSelectedNode();
   const auto* selectedSurface = GetSurface(selectedNode);
 
-  if (this->IsRemeshing() || nullptr == selectedSurface)
+  if (nullptr == selectedSurface)
     return;
 
   // A copy, as the original stays on display and open to changes while the
@@ -596,6 +644,13 @@ void QmitkRemeshingView::OnRemeshButtonClicked()
     });
 
   m_Watcher.setFuture(future);
+
+  // All controls are disabled while remeshing runs. Qt would pass the focus
+  // on to the close button of the view's tab, where Space or Return closes
+  // the view and so cancels the remeshing.
+  if (m_Parent->isAncestorOf(m_Parent->window()->focusWidget()))
+    m_Parent->setFocus();
+
   this->EnableWidgets(false);
 }
 
@@ -642,6 +697,9 @@ void QmitkRemeshingView::OnRemeshingFinished()
     SetPulsing(original, m_OriginalWasPulsing);
 
   this->EnableWidgets(nullptr != GetSurface(m_Controls->selectionWidget->GetSelectedNode()));
+
+  if (m_Parent->window()->focusWidget() == m_Parent)
+    this->SetFocus();
 
   if (result.Error)
   {
@@ -748,5 +806,10 @@ void QmitkRemeshingView::EnableWidgets(bool enable)
 
 void QmitkRemeshingView::SetFocus()
 {
-  m_Controls->selectionWidget->setFocus();
+  // The selection widget is disabled while remeshing runs and would not take
+  // the focus, which could then stay on the close button of the view's tab.
+  if (this->IsRemeshing())
+    m_Parent->setFocus();
+  else
+    m_Controls->selectionWidget->setFocus();
 }

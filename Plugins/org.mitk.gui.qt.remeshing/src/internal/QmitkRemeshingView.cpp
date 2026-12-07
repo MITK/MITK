@@ -40,6 +40,7 @@ found in the LICENSE file.
 #include <vtkProperty.h>
 #include <vtkSmartPointer.h>
 
+#include <QApplication>
 #include <QColor>
 #include <QLocale>
 #include <QMessageBox>
@@ -596,6 +597,13 @@ void QmitkRemeshingView::OnRemeshButtonClicked()
     });
 
   m_Watcher.setFuture(future);
+
+  // All controls are disabled while remeshing runs. Qt would pass the focus
+  // on to the close button of the view's tab, where Space or Return closes
+  // the view and so cancels the remeshing.
+  if (m_Parent->isAncestorOf(QApplication::focusWidget()))
+    m_Parent->setFocus();
+
   this->EnableWidgets(false);
 }
 
@@ -642,6 +650,9 @@ void QmitkRemeshingView::OnRemeshingFinished()
     SetPulsing(original, m_OriginalWasPulsing);
 
   this->EnableWidgets(nullptr != GetSurface(m_Controls->selectionWidget->GetSelectedNode()));
+
+  if (QApplication::focusWidget() == m_Parent)
+    this->SetFocus();
 
   if (result.Error)
   {

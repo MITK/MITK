@@ -17,6 +17,7 @@ found in the LICENSE file.
 #include <mitkLevelWindowManager.h>
 #include <mitkRenderingModeProperty.h>
 #include <mitkStandaloneDataStorage.h>
+#include <mitkSurface.h>
 
 #include <itkEventObject.h>
 
@@ -36,6 +37,8 @@ class mitkLevelWindowManagerTestSuite : public mitk::TestFixture
   MITK_TEST(TestExplicitNodeInvisibleThenVisible);
   MITK_TEST(TestModeSticksAcrossNodeAdd);
   MITK_TEST(TestModeSticksAcrossSetDataStorage);
+  MITK_TEST(TestNodeWithoutLevelWindowIsIgnored);
+  MITK_TEST(TestRemovedNodeOutsideDataStorageIsIgnored);
   MITK_TEST(TestRemoveDataNodes);
   MITK_TEST(TestRemoveNodeInSelectedImageMode);
   MITK_TEST(TestRemoveNodeInExplicitImageMode);
@@ -442,6 +445,42 @@ public:
     m_LevelWindowManager->SetDataStorage(m_DataManager);
     CPPUNIT_ASSERT_MESSAGE("Mode was reset by setting the data storage again", Mode::ExplicitImage == m_LevelWindowManager->GetMode());
     CPPUNIT_ASSERT_MESSAGE("Pinned node is not the current node", AssertCurrentNode(m_DataNode2));
+  }
+
+  void TestNodeWithoutLevelWindowIsIgnored()
+  {
+    // Like the polygon models of a segmentation, of which thousands are added at once:
+    // each notification would make the level window widgets repaint.
+    unsigned int numberOfModifications = 0;
+    m_LevelWindowManager->AddObserver(itk::ModifiedEvent(), [&numberOfModifications](const itk::EventObject &) { ++numberOfModifications; });
+
+    auto surfaceNode = mitk::DataNode::New();
+    surfaceNode->SetData(mitk::Surface::New());
+    m_DataManager->Add(surfaceNode);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Adding a surface notified about a change", 0u, numberOfModifications);
+    CPPUNIT_ASSERT_MESSAGE("Adding a surface changed the observers", m_LevelWindowManager->GetNumberOfObservers() == 3);
+    CPPUNIT_ASSERT_MESSAGE("Adding a surface changed the current node", this->AssertCurrentNode(m_DataNode3));
+
+    m_DataManager->Remove(surfaceNode);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Removing a surface notified about a change", 0u, numberOfModifications);
+    CPPUNIT_ASSERT_MESSAGE("Removing a surface changed the observers", m_LevelWindowManager->GetNumberOfObservers() == 3);
+
+    auto imageNode = this->AddImageNode(4);
+
+    CPPUNIT_ASSERT_MESSAGE("Adding an image did not notify about a change", numberOfModifications > 0);
+    CPPUNIT_ASSERT_MESSAGE("Adding an image did not make it the current node", this->AssertCurrentNode(imageNode));
+  }
+
+  void TestRemovedNodeOutsideDataStorageIsIgnored()
+  {
+    auto imageNode = mitk::DataNode::New();
+    imageNode->SetData(mitk::ImageGenerator::GenerateGradientImage<unsigned char>(8, 8, 8));
+
+    CPPUNIT_ASSERT_NO_THROW(m_LevelWindowManager->DataStorageRemovedNode(imageNode));
+    CPPUNIT_ASSERT_MESSAGE("A node outside the data storage changed the observers", m_LevelWindowManager->GetNumberOfObservers() == 3);
+    CPPUNIT_ASSERT_MESSAGE("A node outside the data storage changed the current node", this->AssertCurrentNode(m_DataNode3));
   }
 
   void TestRemoveDataNodes()

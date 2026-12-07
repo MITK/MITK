@@ -39,6 +39,7 @@ class QmitkLineEditLevelWindowWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(FocusOut_AfterProgrammaticUpdate_KeepsLevelWindow);
   MITK_TEST(Return_AfterTyping_AppliesWindow);
   MITK_TEST(FocusOut_AfterTyping_AppliesLevel);
+  MITK_TEST(Update_ShowsLeadingDigitsOfUnfocusedFields);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -153,6 +154,24 @@ public:
 
     CPPUNIT_ASSERT_DOUBLES_EQUAL(500.0, this->CurrentLevelWindow().GetLevel(), 1e-9);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(3265.5, this->CurrentLevelWindow().GetWindow(), 1e-9);
+  }
+
+  void Update_ShowsLeadingDigitsOfUnfocusedFields()
+  {
+    m_Widget->activateWindow();
+    this->WindowField()->setFocus();
+    CPPUNIT_ASSERT(this->WindowField()->hasFocus());
+
+    mitk::LevelWindow levelWindow;
+    levelWindow.SetFloatingValues(true);
+    levelWindow.SetRangeMinMax(-1e6, 4e6);
+    levelWindow.SetLevelWindow(1.61e5, 1.72e6);
+    m_Node->SetLevelWindow(levelWindow);
+
+    CPPUNIT_ASSERT_EQUAL(std::string("1.61e+05"), this->LevelField()->text().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("1.72e+06"), this->WindowField()->text().toStdString());
+    CPPUNIT_ASSERT_EQUAL(0, this->LevelField()->cursorPosition());
+    CPPUNIT_ASSERT_EQUAL(8, this->WindowField()->cursorPosition());
   }
 };
 

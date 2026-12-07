@@ -113,6 +113,12 @@ void QmitkLineEditLevelWindowWidget::OnPropertyModified(const itk::EventObject &
     }
     m_LevelInput->setText(level);
     m_WindowInput->setText(window);
+    // The fields are narrower than long values; show their leading digits,
+    // but leave the cursor of a field the user is typing in where it is.
+    if (!m_LevelInput->hasFocus())
+      m_LevelInput->setCursorPosition(0);
+    if (!m_WindowInput->hasFocus())
+      m_WindowInput->setCursorPosition(0);
     m_LevelInput->setEnabled(!m_LevelWindow.IsFixed());
     m_WindowInput->setEnabled(!m_LevelWindow.IsFixed());
     this->show();

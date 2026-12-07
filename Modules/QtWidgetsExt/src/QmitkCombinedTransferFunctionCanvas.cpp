@@ -24,6 +24,7 @@ found in the LICENSE file.
 #include <QToolTip>
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace
 {
@@ -251,11 +252,11 @@ bool QmitkCombinedTransferFunctionCanvas::event(QEvent *e)
     const auto *helpEvent = static_cast<QHelpEvent *>(e);
     const QPoint pos = helpEvent->pos();
 
-    // Asked as a press asks, with the reach GetNearHandle is given by default,
-    // so that the text shows over exactly the markers a click would take as the
-    // stops beyond the axis rather than over one that sits on its very end.
+    // Asked as a press asks, so that the text shows over exactly the markers a
+    // click would take as the stops beyond the axis rather than over one that
+    // sits on its very end.
     const int stop = this->PressGrabsColorStop(pos)
-      ? this->ColorStopNear(pos.x(), 100)
+      ? this->ColorStopAt(pos.x())
       : -1;
 
     if (stop != -1 && this->IsColorStopOffAxis(stop))
@@ -355,6 +356,42 @@ void QmitkCombinedTransferFunctionCanvas::paintEvent(QPaintEvent * /*e*/)
   this->PaintHandles(painter);
 }
 
+std::vector<int> QmitkCombinedTransferFunctionCanvas::MarkersInPaintOrder() const
+{
+  const int selected = this->GetSelectedColorStop();
+  const int lowerEdge = this->EdgeColorStop(AxisEdge::Lower);
+  const int upperEdge = this->EdgeColorStop(AxisEdge::Upper);
+
+  std::vector<int> markers;
+
+  for (int i = 0; i < this->GetColorStopCount(); ++i)
+  {
+    if (i != selected && !this->IsColorStopOffAxis(i))
+      markers.push_back(i);
+  }
+
+  // Every stop beyond an end of the axis is drawn on that end, so only the one
+  // nearest it is: the rest would land underneath and say nothing. Those two go
+  // over the stops on the axis. They lie wholly in the margins, where a stop on
+  // the very end of the axis has only the outer half of its marker, so that stop
+  // keeps its inner half to be seen and clicked; drawn underneath, an edge
+  // marker would vanish under it entirely.
+  for (const int edge : { lowerEdge, upperEdge })
+  {
+    if (edge != -1 && edge != selected)
+      markers.push_back(edge);
+  }
+
+  // The selected one last, since markers are wide enough that two close stops
+  // overlap and the one being worked on is the one that has to stay whole. It
+  // is drawn wherever it lies, so that picking one from the list beside the
+  // canvas shows here too.
+  if (selected != -1)
+    markers.push_back(selected);
+
+  return markers;
+}
+
 void QmitkCombinedTransferFunctionCanvas::PaintHandles(QPainter &painter)
 {
   if (!m_Editable)
@@ -366,29 +403,9 @@ void QmitkCombinedTransferFunctionCanvas::PaintHandles(QPainter &painter)
   painter.setRenderHint(QPainter::Antialiasing);
 
   const int selected = this->GetSelectedColorStop();
-  const int lowerEdge = this->EdgeColorStop(AxisEdge::Lower);
-  const int upperEdge = this->EdgeColorStop(AxisEdge::Upper);
 
-  // Every stop beyond an end of the axis is drawn on that end, so only the one
-  // nearest it is: the rest would land underneath and say nothing. The selected
-  // one is always drawn, so that picking one from the list beside the canvas
-  // shows here too.
-  const auto isShown = [&](int index)
-  {
-    return index == selected || index == lowerEdge || index == upperEdge ||
-           !this->IsColorStopOffAxis(index);
-  };
-
-  // The selected one last, since markers are wide enough that two close stops
-  // overlap and the one being worked on is the one that has to stay whole.
-  for (int i = 0; i < this->GetColorStopCount(); ++i)
-  {
-    if (i != selected && isShown(i))
-      this->PaintColorStop(painter, i, false);
-  }
-
-  if (selected != -1)
-    this->PaintColorStop(painter, selected, true);
+  for (const int index : this->MarkersInPaintOrder())
+    this->PaintColorStop(painter, index, index == selected);
 
   // Over the markers, since a point at low opacity reaches down onto the rail
   // and is the one a press there grabs.
@@ -589,50 +606,23 @@ int QmitkCombinedTransferFunctionCanvas::GetNearHandle(int x, int y, unsigned in
   if (m_ActiveFunction != ActiveFunction::Color)
     return QmitkPiecewiseFunctionCanvas::GetNearHandle(x, y, maxSquaredDistance);
 
-  return this->ColorStopNear(x, maxSquaredDistance);
+  return this->ColorStopAt(x);
 }
 
-int QmitkCombinedTransferFunctionCanvas::ColorStopNear(int x, unsigned int maxSquaredDistance)
+int QmitkCombinedTransferFunctionCanvas::ColorStopAt(int x)
 {
-  // A color stop has no height, so only the distance along the axis decides
-  // which one a click means. The nearest rather than the first within reach:
-  // markers are wide enough to stand side by side and still overlap.
-  int nearest = -1;
-  unsigned int nearestDistance = maxSquaredDistance;
+  // A color stop has no height, so only the position along the rail decides
+  // which one a click means. Top down, because markers are wide enough to
+  // overlap, and the one a click lands on is the one drawn over the others.
+  // Measured from where each marker is drawn rather than from the value it
+  // names, which for a stop beyond the axis lies out of sight.
+  const auto markers = this->MarkersInPaintOrder();
 
-  for (int i = 0; i < this->GetColorStopCount(); ++i)
+  for (auto it = markers.rbegin(); it != markers.rend(); ++it)
   {
-    // Passed over rather than measured: a stop beyond the axis is drawn on the
-    // edge instead of where it sits, so its own position says nothing about
-    // what a click means - and is far enough out to overflow the squaring.
-    if (this->IsColorStopOffAxis(i))
-      continue;
-
-    const auto handle = this->FunctionToCanvas(std::make_pair(this->GetColorStopValue(i), 0.0));
-    const int distance = handle.first - x;
-    const auto squaredDistance = static_cast<unsigned int>(distance * distance);
-
-    if (squaredDistance < nearestDistance)
-    {
-      nearest = i;
-      nearestDistance = squaredDistance;
-    }
+    if (std::abs(this->MarkerX(*it) - x) <= MARKER_WIDTH / 2)
+      return *it;
   }
-
-  if (nearest != -1)
-    return nearest;
-
-  // Nothing on the axis was within reach, so a gesture past either end of the
-  // plot is one on the marker standing for what lies beyond that end. The stops
-  // on the axis are answered for first, since a stop sitting on the very end is
-  // drawn across the frame and would otherwise be unreachable.
-  const QRect contents = this->contentsRect();
-
-  if (x < contents.left())
-    return this->EdgeColorStop(AxisEdge::Lower);
-
-  if (x > contents.right())
-    return this->EdgeColorStop(AxisEdge::Upper);
 
   return -1;
 }

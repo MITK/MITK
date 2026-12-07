@@ -171,6 +171,9 @@ class MITKQTWIDGETSEXT_EXPORT QmitkCombinedTransferFunctionCanvas : public Qmitk
      * The base drives every gesture through these, so overriding them is what
      * lets one canvas edit two functions. The base class knows only the opacity
      * function, so the color half is spelled out here.
+     *
+     * For color stops GetNearHandle ignores maxSquaredDistance: it returns the
+     * topmost marker whose drawn width covers x.
      */
     int GetNearHandle(int x, int y, unsigned int maxSquaredDistance = 100) override;
     int AddFunctionPoint(double x, double val) override;
@@ -251,12 +254,24 @@ class MITKQTWIDGETSEXT_EXPORT QmitkCombinedTransferFunctionCanvas : public Qmitk
     int EdgeColorStop(AxisEdge edge) const;
 
     /**
-     * \brief The stop a gesture on the rail at this x means, or -1.
+     * \brief The stops whose markers are on show, from the one painted first to
+     *        the one on top.
+     *
+     * Painting and picking both follow this, so that a press takes the marker
+     * it lands on as drawn. Of the stops beyond either end only the nearest one
+     * has a marker, unless another is selected. Those markers come after the
+     * ones on the axis, over them; the selected stop comes last.
+     */
+    std::vector<int> MarkersInPaintOrder() const;
+
+    /**
+     * \brief The stop whose marker is drawn at this x, the topmost where
+     *        markers overlap, or -1.
      *
      * Apart from GetNearHandle, which answers for whichever function the last
      * press chose, so that a tooltip can ask without choosing one.
      */
-    int ColorStopNear(int x, unsigned int maxSquaredDistance);
+    int ColorStopAt(int x);
 
     /** \brief Where a stop's marker is drawn: on the value it names, or pressed
      *         against the edge it lies beyond.

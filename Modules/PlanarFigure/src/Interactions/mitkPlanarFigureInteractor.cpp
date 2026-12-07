@@ -480,7 +480,7 @@ std::optional<mitk::Point2D> mitk::PlanarFigureInteractor::GetPlanePosition(cons
   const auto *figurePlane = figure->GetPlaneGeometry();
   const auto *rendererPlane = interactionEvent->GetSender()->GetCurrentWorldPlaneGeometry();
 
-  if (nullptr == figurePlane || nullptr == rendererPlane || !PlanarFigureViewHelpers::IsOnPlane(figurePlane, rendererPlane))
+  if (nullptr == figurePlane || !figure->IsOnPlane(rendererPlane))
     return std::nullopt;
 
   Point2D position;

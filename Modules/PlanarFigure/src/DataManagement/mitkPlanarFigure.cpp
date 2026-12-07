@@ -78,6 +78,19 @@ const mitk::PlaneGeometry *mitk::PlanarFigure::GetPlaneGeometry() const
   return dynamic_cast<const PlaneGeometry *>(this->GetGeometry(0));
 }
 
+bool mitk::PlanarFigure::IsOnPlane(const PlaneGeometry *plane) const
+{
+  const auto *figurePlane = this->GetPlaneGeometry();
+
+  if (nullptr == figurePlane || nullptr == plane)
+    return false;
+
+  // A little less than half the thickness: the neighbors of a slice in a geometry with half
+  // the spacing lie exactly at half of it, where the last bit would decide.
+  return figurePlane->IsParallel(plane) &&
+         figurePlane->DistanceFromPlane(plane) < 0.5 * (1.0 - 1e-6) * figurePlane->GetExtentInMM(2);
+}
+
 void mitk::PlanarFigure::SetTimeGeometry(TimeGeometry *geometry)
 {
   CheckTimeGeometry(geometry);

@@ -46,14 +46,6 @@ namespace mitk::PlanarFigureViewHelpers
   /** \brief Scale of a pulsing figure at an animation time, from 1 at rest to 1 + PulseAmplitude. */
   double GetPulseScale(double time, double frequency);
 
-  /**
-   * \brief Whether a render window shows the plane of a figure.
-   *
-   * The planes are parallel and closer than half the thickness of the plane
-   * of the figure, i.e. the window shows the slice the figure was drawn on.
-   */
-  bool IsOnPlane(const PlaneGeometry *figurePlane, const PlaneGeometry *rendererPlane);
-
   /** \brief Device pixels per logical pixel of the render window. */
   double GetPixelScale(const BaseRenderer *renderer);
 

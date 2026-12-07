@@ -156,6 +156,15 @@ namespace mitk
     const PlaneGeometry *GetPlaneGeometry() const;
 
     /**
+     * \brief Whether a render window that shows the given plane shows the figure.
+     *
+     * The planes are parallel and closer than half the thickness of the plane
+     * of the figure, i.e. the window shows the slice the figure was drawn on.
+     * Only there the figure is drawn in 2D and can be placed and edited.
+     */
+    bool IsOnPlane(const PlaneGeometry *plane) const;
+
+    /**
      * \brief Takes a time geometry of a single time step that holds a flat plane.
      *
      * \throw mitk::Exception for any other geometry.

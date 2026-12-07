@@ -348,7 +348,7 @@ void mitk::PlanarFigureVtkMapper2D::Draw(BaseRenderer *renderer, LocalStorage *l
   const auto isStampElsewhere = figure != nullptr && figure->IsBeingPlaced() && figure->IsShapeLocked() && !isPlacedHere;
 
   if (figurePlane == nullptr || rendererPlane == nullptr || 0 == figure->GetNumberOfControlPoints() || isStampElsewhere ||
-      !node->IsVisible(renderer) || !PlanarFigureViewHelpers::IsOnPlane(figurePlane, rendererPlane))
+      !node->IsVisible(renderer) || !figure->IsOnPlane(rendererPlane))
   {
     localStorage->m_PropAssembly->SetVisibility(false);
     return;

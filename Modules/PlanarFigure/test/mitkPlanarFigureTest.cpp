@@ -81,6 +81,7 @@ class mitkPlanarFigureTestSuite : public mitk::TestFixture
   MITK_TEST(Clone_CopiesStateIndependently);
   MITK_TEST(Equal_ComparesWhatDefinesTheFigure);
   MITK_TEST(SetTimeGeometry_WithoutPlane_Throws);
+  MITK_TEST(IsOnPlane_WithinHalfTheSliceThickness);
   MITK_TEST(FormatValue_TypesetsUnit);
 
   CPPUNIT_TEST_SUITE_END();
@@ -307,6 +308,32 @@ public:
     timeGeometry->Initialize(mitk::Geometry3D::New(), 1);
 
     CPPUNIT_ASSERT_THROW(line->SetTimeGeometry(timeGeometry), mitk::Exception);
+  }
+
+  void IsOnPlane_WithinHalfTheSliceThickness()
+  {
+    auto line = mitk::PlanarLine::New();
+    line->SetPlaneGeometry(CreatePlane());
+    CPPUNIT_ASSERT(!line->IsOnPlane(nullptr));
+
+    const auto shiftedPlane = [](double distance) {
+      auto plane = CreatePlane();
+      auto normal = plane->GetNormal();
+      normal.Normalize();
+      plane->SetOrigin(plane->GetOrigin() + normal * distance);
+      return plane;
+    };
+
+    CPPUNIT_ASSERT_MESSAGE("Same slice", line->IsOnPlane(shiftedPlane(0.4)));
+    CPPUNIT_ASSERT_MESSAGE("Neighbor of a geometry with half the spacing", !line->IsOnPlane(shiftedPlane(0.5)));
+    CPPUNIT_ASSERT_MESSAGE("Next slice", !line->IsOnPlane(shiftedPlane(1.0)));
+
+    mitk::Vector3D spacing;
+    spacing.Fill(1.0);
+
+    auto sagittalPlane = mitk::PlaneGeometry::New();
+    sagittalPlane->InitializeStandardPlane(100.0, 100.0, spacing, mitk::AnatomicalPlane::Sagittal);
+    CPPUNIT_ASSERT_MESSAGE("Perpendicular", !line->IsOnPlane(sagittalPlane));
   }
 
   void FormatValue_TypesetsUnit()

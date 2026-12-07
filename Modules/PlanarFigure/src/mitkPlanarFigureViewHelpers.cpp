@@ -20,14 +20,6 @@ found in the LICENSE file.
 #include <cmath>
 #include <numbers>
 
-bool mitk::PlanarFigureViewHelpers::IsOnPlane(const PlaneGeometry *figurePlane, const PlaneGeometry *rendererPlane)
-{
-  // A little less than half the thickness: the neighbours of a slice in a geometry with half
-  // the spacing lie exactly at half of it, where the last bit would decide.
-  return figurePlane->IsParallel(rendererPlane) &&
-         figurePlane->DistanceFromPlane(rendererPlane) < 0.5 * (1.0 - 1e-6) * figurePlane->GetExtentInMM(2);
-}
-
 double mitk::PlanarFigureViewHelpers::GetPixelScale(const BaseRenderer *renderer)
 {
   return renderer->GetRenderWindow()->GetDPI() / 72.0;

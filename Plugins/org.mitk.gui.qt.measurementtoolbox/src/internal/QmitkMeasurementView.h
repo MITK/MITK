@@ -49,9 +49,6 @@ public:
   void CreateQtPartControl(QWidget* parent) override;
   void SetFocus() override {}
 
-  /** Lets a press on a value row of the measurement tree act on its figure row. */
-  bool eventFilter(QObject* watched, QEvent* event) override;
-
 private:
   void OnSelectionChanged(berry::IWorkbenchPart::Pointer part, const QList<mitk::DataNode::Pointer>& nodes) override;
   void NodeAdded(const mitk::DataNode* node) override;
@@ -111,7 +108,10 @@ private:
   /** Shows the options of the active tool only. */
   void UpdateToolOptions();
 
-  /** Shows how to place the pending figure, how to edit the selected one, or how to start. */
+  /**
+   * Shows how to place the pending figure, or that it lies on another slice, how to edit the
+   * selected one, or how to start.
+   */
   void UpdateHint();
 
   /** Updates the measurement tree on the next turn of the event loop, once for a burst of changes. */
@@ -123,7 +123,7 @@ private:
   /** Selects the rows of the selected figures. */
   void UpdateMeasurementTreeSelection();
 
-  /** Names what the copy button copies: the selected rows, or all of them. */
+  /** Enables the copy button while there are measurements and names what it copies: the selected rows, or all of them. */
   void UpdateCopyButton();
 
   void OnMeasurementTreeSelectionChanged();
@@ -132,7 +132,10 @@ private:
   /** Renames the figure of a row whose name was edited. */
   void OnMeasurementTreeItemChanged(QTreeWidgetItem* item, int column);
 
-  /** Moves the views to the figure, and turns the closest view into its plane if no view shows it. */
+  /**
+   * Moves the views to the center of the figure, and turns the closest view into its plane if no
+   * view shows it. Views of its plane that do not show all of it are centered on it, at their zoom.
+   */
   void ShowFigure(const mitk::DataNode* node);
 
   std::vector<mitk::DataNode*> GetMeasuredFigures() const;

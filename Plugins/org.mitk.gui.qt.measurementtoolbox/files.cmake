@@ -3,6 +3,7 @@ set(SRC_CPP_FILES
 )
 
 set(INTERNAL_CPP_FILES
+  QmitkMeasurementTreeWidget.cpp
   QmitkMeasurementView.cpp
   QmitkImageStatisticsView.cpp
   mitkPluginActivator.cpp
@@ -21,6 +22,7 @@ set(UI_FILES
 )
 
 set(MOC_H_FILES
+  src/internal/QmitkMeasurementTreeWidget.h
   src/internal/QmitkMeasurementView.h
   src/internal/QmitkImageStatisticsView.h
   src/internal/mitkPluginActivator.h

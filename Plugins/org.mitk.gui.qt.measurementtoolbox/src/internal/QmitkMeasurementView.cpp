@@ -18,7 +18,6 @@ found in the LICENSE file.
 #include <QClipboard>
 #include <QColorDialog>
 #include <QHeaderView>
-#include <QMouseEvent>
 #include <QPainter>
 #include <QShortcut>
 #include <QStyledItemDelegate>
@@ -26,6 +25,7 @@ found in the LICENSE file.
 #include <QToolButton>
 #include <QTreeWidget>
 
+#include <mitkCameraController.h>
 #include <mitkException.h>
 #include <mitkExclusiveInteraction.h>
 #include <mitkIPreferences.h>
@@ -58,8 +58,10 @@ found in the LICENSE file.
 
 #include <QmitkButtonOverlayWidget.h>
 #include <QmitkIconTheme.h>
+#include <QmitkInfoCard.h>
 #include <QmitkNodeDescriptorManager.h>
 #include <QmitkRenderWindow.h>
+#include <QmitkSliceNavigationListener.h>
 
 #include <usModuleRegistry.h>
 
@@ -238,6 +240,20 @@ namespace
     return hint + QStringLiteral(" Press Esc to cancel.");
   }
 
+  /** Whether a 2D render window of the part shows the plane of the figure, where clicks can place its points. */
+  bool IsShownInAnyRenderWindow(const mitk::IRenderWindowPart* renderWindowPart, const mitk::PlanarFigure* figure)
+  {
+    for (auto* renderWindow : renderWindowPart->GetQmitkRenderWindows())
+    {
+      const auto* renderer = renderWindow->GetRenderer();
+
+      if (nullptr != renderer && mitk::BaseRenderer::Standard2D == renderer->GetMapperID() && figure->IsOnPlane(renderer->GetCurrentWorldPlaneGeometry()))
+        return true;
+    }
+
+    return false;
+  }
+
   QString GetEditingHint(const mitk::PlanarFigure* figure)
   {
     if (figure->IsShapeLocked())
@@ -249,6 +265,87 @@ namespace
       hint += QStringLiteral(" Ctrl+click on the outline to add a point, or on a point to remove it.");
 
     return hint;
+  }
+
+  /** An axis-aligned rectangle in 2D plane coordinates (mm). */
+  struct PlaneBounds
+  {
+    mitk::Point2D Minimum;
+    mitk::Point2D Maximum;
+
+    void Extend(const mitk::Point2D& point)
+    {
+      for (int i = 0; i < 2; ++i)
+      {
+        this->Minimum[i] = std::min(this->Minimum[i], point[i]);
+        this->Maximum[i] = std::max(this->Maximum[i], point[i]);
+      }
+    }
+  };
+
+  /**
+   * The bounds of a figure as drawn, in its plane. Their center is the center of the figure;
+   * the control points of a circle, for example, are its center and a point on its rim.
+   */
+  std::optional<PlaneBounds> GetContourBounds(const mitk::PlanarFigure* figure)
+  {
+    std::optional<PlaneBounds> bounds;
+
+    for (const auto& contour : figure->GetContours())
+    {
+      for (const auto& point : contour.Points)
+      {
+        if (bounds.has_value())
+          bounds->Extend(point);
+        else
+          bounds = PlaneBounds{ point, point };
+      }
+    }
+
+    return bounds;
+  }
+
+  /** Centers a 2D renderer on a figure that it does not show completely. Keeps the zoom. */
+  void PanToFigure(mitk::BaseRenderer* renderer, const mitk::PlaneGeometry* figurePlane, const PlaneBounds& figureBounds)
+  {
+    const auto* rendererPlane = renderer->GetCurrentWorldPlaneGeometry();
+
+    if (nullptr == rendererPlane)
+      return;
+
+    std::optional<PlaneBounds> bounds; // of the figure in the plane of the renderer
+
+    for (const auto x : { figureBounds.Minimum[0], figureBounds.Maximum[0] })
+    {
+      for (const auto y : { figureBounds.Minimum[1], figureBounds.Maximum[1] })
+      {
+        mitk::Point2D corner;
+        corner[0] = x;
+        corner[1] = y;
+
+        mitk::Point3D worldCorner;
+        figurePlane->Map(corner, worldCorner);
+        rendererPlane->Map(worldCorner, corner);
+
+        if (bounds.has_value())
+          bounds->Extend(corner);
+        else
+          bounds = PlaneBounds{ corner, corner };
+      }
+    }
+
+    auto* cameraController = renderer->GetCameraController();
+    const auto viewCenter = cameraController->GetCameraPositionOnPlane();
+    const auto viewSize = renderer->GetViewportSizeInMM();
+
+    for (int i = 0; i < 2; ++i)
+    {
+      if (bounds->Minimum[i] < viewCenter[i] - 0.5 * viewSize[i] || bounds->Maximum[i] > viewCenter[i] + 0.5 * viewSize[i])
+      {
+        cameraController->MoveCameraToPoint(bounds->Minimum + (bounds->Maximum - bounds->Minimum) * 0.5);
+        return;
+      }
+    }
   }
 }
 
@@ -358,6 +455,9 @@ struct QmitkMeasurementViewData
 
   mitk::ITKEventObserverGuard m_ViewsInitializedObserver;
 
+  /** Keeps the hint in step while the slice changes during a placement. */
+  QmitkSliceNavigationListener m_SliceNavigationListener;
+
   /** Set while a figure is being placed: the interaction reference geometry to hand
       back afterwards. Holds a null geometry if there was none to begin with. */
   std::optional<mitk::TimeGeometry::ConstPointer> m_RestoreInteractionReferenceGeometry;
@@ -414,13 +514,18 @@ void QmitkMeasurementView::CreateQtPartControl(QWidget* parent)
   header->setStretchLastSection(false);
   header->setSectionResizeMode(0, QHeaderView::Stretch);
   header->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-  d->m_Controls->measurementsTree->viewport()->installEventFilter(this);
 
   // Figures are renamed in the first column, which holds the name of a figure row.
   d->m_Controls->measurementsTree->setItemDelegateForColumn(1, new QmitkReadOnlyColumnDelegate(d->m_Controls->measurementsTree));
 
   d->m_Controls->tools->setEnabled(false);
+  this->UpdateCopyButton();
   d->m_Controls->thicknessSpinBox->setMaximum(d->m_Controls->radiusSpinBox->value());
+
+  // The values in the list, in the labels and in the CSV have a decimal point, whatever the system locale.
+  d->m_Controls->radiusSpinBox->setLocale(QLocale::c());
+  d->m_Controls->thicknessSpinBox->setLocale(QLocale::c());
+
   d->m_Controls->hintCard->hide();
   this->UpdateToolOptions();
 
@@ -505,6 +610,11 @@ void QmitkMeasurementView::CreateConnections()
   connect(d->m_Controls->measurementsTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
     if (Qt::NoButton == QApplication::mouseButtons())
       this->OnMeasurementTreeItemActivated(item);
+  });
+
+  connect(&d->m_SliceNavigationListener, &QmitkSliceNavigationListener::SliceChanged, this, [this]() {
+    if (d->m_PendingNode.IsNotNull())
+      this->UpdateHint();
   });
 
   connect(d->m_Controls->radiusSpinBox, &QDoubleSpinBox::valueChanged, d->m_Controls->thicknessSpinBox, &QDoubleSpinBox::setMaximum);
@@ -697,8 +807,10 @@ void QmitkMeasurementView::UpdateColorButton()
 
 void QmitkMeasurementView::OnColorButtonClicked()
 {
-  const auto title = this->GetSelectedFigures().empty()
-    ? QStringLiteral("Color of New Figures")
+  const auto numberOfSelectedFigures = this->GetSelectedFigures().size();
+
+  const auto title = 0 == numberOfSelectedFigures ? QStringLiteral("Color of New Figures")
+    : 1 == numberOfSelectedFigures ? QStringLiteral("Color of the Selected Figure")
     : QStringLiteral("Color of the Selected Figures");
 
   const auto color = QColorDialog::getColor(d->m_ShownAppearance.Color, d->m_Controls->colorButton, title);
@@ -743,7 +855,8 @@ void QmitkMeasurementView::OnCurrentSelectionChanged(QList<mitk::DataNode::Point
       && (!mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(d->m_RenderWindowPart, referenceData->GetTimeGeometry())
         || !mitk::RenderWindowPartHelper::IsGeometryInsideRenderWindowPart(d->m_RenderWindowPart, referenceData->GetTimeGeometry())))
     {
-      d->m_RenderWindowPart->InitializeViews(referenceData->GetTimeGeometry(), false);
+      // The zoom and pan of the views belong to the previous image.
+      d->m_RenderWindowPart->InitializeViews(referenceData->GetTimeGeometry(), true);
     }
   }
 
@@ -801,11 +914,25 @@ void QmitkMeasurementView::UpdateHint()
     return;
 
   QString hint;
+  auto severity = QmitkInfoCard::Severity::Info;
 
   if (d->m_PendingNode.IsNotNull())
   {
     if (const auto* figure = dynamic_cast<const mitk::PlanarFigure*>(d->m_PendingNode->GetData()); nullptr != figure)
-      hint = GetPlacementHint(figure);
+    {
+      // Clicks on other slices are ignored once the first point fixed the plane of the figure.
+      // A figure of fixed size is not affected, it follows the mouse until it is dropped.
+      if (figure->GetNumberOfControlPoints() > 0 && !figure->IsShapeLocked() && nullptr != d->m_RenderWindowPart
+        && !IsShownInAnyRenderWindow(d->m_RenderWindowPart, figure))
+      {
+        hint = QStringLiteral("The figure lies on another slice. Go back to it to continue, or press Esc to cancel.");
+        severity = QmitkInfoCard::Severity::Hint;
+      }
+      else
+      {
+        hint = GetPlacementHint(figure);
+      }
+    }
   }
   else if (!d->m_Controls->tools->testAttribute(Qt::WA_ForceDisabled))
   {
@@ -818,8 +945,8 @@ void QmitkMeasurementView::UpdateHint()
       : QStringLiteral("Pick a tool to draw a measurement on the reference image.");
   }
 
-  if (hint != d->m_Controls->hintCard->GetMessage())
-    d->m_Controls->hintCard->SetMessage(hint);
+  if (hint != d->m_Controls->hintCard->GetMessage() || severity != d->m_Controls->hintCard->GetSeverity())
+    d->m_Controls->hintCard->SetMessage(hint, severity);
 
   d->m_Controls->hintCard->setVisible(!hint.isEmpty());
 }
@@ -1384,7 +1511,10 @@ void QmitkMeasurementView::UpdateMeasurementTreeSelection()
 
 void QmitkMeasurementView::UpdateCopyButton()
 {
-  d->m_Controls->copyButton->setText(d->m_Controls->measurementsTree->selectedItems().empty()
+  const auto* tree = d->m_Controls->measurementsTree;
+
+  d->m_Controls->copyButton->setEnabled(tree->topLevelItemCount() > 0);
+  d->m_Controls->copyButton->setText(tree->selectedItems().empty()
     ? QStringLiteral("Copy all as CSV")
     : QStringLiteral("Copy selection as CSV"));
 }
@@ -1442,34 +1572,6 @@ void QmitkMeasurementView::OnMeasurementTreeItemChanged(QTreeWidgetItem* item, i
   this->RequestRenderWindowUpdate();
 }
 
-bool QmitkMeasurementView::eventFilter(QObject* watched, QEvent* event)
-{
-  auto* tree = d->m_Controls->measurementsTree;
-
-  if (nullptr != tree && watched == tree->viewport() &&
-      (QEvent::MouseButtonPress == event->type() || QEvent::MouseButtonDblClick == event->type()))
-  {
-    const auto* mouseEvent = static_cast<const QMouseEvent*>(event);
-    const auto* item = tree->itemAt(mouseEvent->position().toPoint());
-    auto* figureItem = nullptr != item ? item->parent() : nullptr;
-
-    // Pressing a value row would clear the selection, since the row is not selectable.
-    // Shift is left to Qt: its range reaches the figure rows up to the value row anyway.
-    if (nullptr != figureItem && Qt::LeftButton == mouseEvent->button() && !mouseEvent->modifiers().testFlag(Qt::ShiftModifier))
-    {
-      const auto command = mouseEvent->modifiers().testFlag(Qt::ControlModifier)
-        ? QItemSelectionModel::Toggle
-        : QItemSelectionModel::ClearAndSelect;
-
-      tree->setCurrentItem(figureItem, 0, command | QItemSelectionModel::Rows);
-      this->OnMeasurementTreeItemActivated(figureItem);
-      return true;
-    }
-  }
-
-  return QmitkAbstractView::eventFilter(watched, event);
-}
-
 void QmitkMeasurementView::ShowFigure(const mitk::DataNode* node)
 {
   if (nullptr == d->m_RenderWindowPart)
@@ -1481,20 +1583,13 @@ void QmitkMeasurementView::ShowFigure(const mitk::DataNode* node)
   if (nullptr == plane || !figure->IsComplete())
     return;
 
-  const auto points = figure->GetControlPoints();
+  const auto bounds = GetContourBounds(figure);
 
-  mitk::Vector2D sum;
-  sum.Fill(0.0);
-
-  for (const auto& point : points)
-    sum += point.GetVectorFromOrigin();
-
-  mitk::Point2D planeCenter;
-  planeCenter.Fill(0.0);
-  planeCenter += sum / static_cast<double>(points.size());
+  if (!bounds.has_value())
+    return;
 
   mitk::Point3D center;
-  plane->Map(planeCenter, center);
+  plane->Map(bounds->Minimum + (bounds->Maximum - bounds->Minimum) * 0.5, center);
 
   try
   {
@@ -1512,6 +1607,7 @@ void QmitkMeasurementView::ShowFigure(const mitk::DataNode* node)
 
   QmitkRenderWindow* closestRenderWindow = nullptr;
   double closestAlignment = -1.0;
+  bool isShown = false;
 
   for (auto* renderWindow : d->m_RenderWindowPart->GetQmitkRenderWindows())
   {
@@ -1525,14 +1621,18 @@ void QmitkMeasurementView::ShowFigure(const mitk::DataNode* node)
     if (nullptr == rendererPlane)
       continue;
 
+    // A parallel window may still show another slice, e.g. one that does not follow the active window.
+    if (figure->IsOnPlane(rendererPlane))
+    {
+      PanToFigure(renderer, plane, *bounds);
+      isShown = true;
+      continue;
+    }
+
     auto rendererNormal = rendererPlane->GetNormal();
     rendererNormal.Normalize();
 
     const auto alignment = std::abs(normal * rendererNormal);
-
-    // Planes of rotated views carry the rounding errors of the rotation.
-    if (alignment > 1.0 - 1e-6)
-      return; // shown already
 
     if (alignment > closestAlignment)
     {
@@ -1541,11 +1641,13 @@ void QmitkMeasurementView::ShowFigure(const mitk::DataNode* node)
     }
   }
 
-  if (nullptr != closestRenderWindow)
+  if (!isShown && nullptr != closestRenderWindow)
   {
     closestRenderWindow->GetSliceNavigationController()->ReorientSlices(center, plane->GetNormal());
-    this->RequestRenderWindowUpdate();
+    PanToFigure(closestRenderWindow->GetRenderer(), plane, *bounds);
   }
+
+  this->RequestRenderWindowUpdate();
 }
 
 void QmitkMeasurementView::AddAllInteractors()

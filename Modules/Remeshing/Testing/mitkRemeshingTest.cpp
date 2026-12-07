@@ -312,18 +312,22 @@ public:
 
   void Remesh_FewerVerticesThanThreadRegions_DoesNotCrash()
   {
+    // Restores the thread count even when Remesh throws, as later tests in this
+    // process would otherwise run with it.
+    struct ThreadCountGuard
+    {
+      const int Saved = vtkMultiThreader::GetGlobalDefaultNumberOfThreads();
+      ~ThreadCountGuard() { vtkMultiThreader::SetGlobalDefaultNumberOfThreads(this->Saved); }
+    } threadCountGuard;
+
     // ACVD splits the input into five regions per thread and wrote past the end
     // of its cluster sizes on a small input with more regions than clusters.
     // With the most threads VTK supports, that holds on any machine. The box
     // only gets its first region, as gradation weighs its flat faces zero, and
     // remeshes to nothing for the same reason.
-    const int numThreads = vtkMultiThreader::GetGlobalDefaultNumberOfThreads();
     vtkMultiThreader::SetGlobalDefaultNumberOfThreads(vtkMultiThreader::GetGlobalStaticMaximumNumberOfThreads());
 
-    auto result = mitk::Remesh(MakeThinBox(), 0, 100, 0.5, 10, 0.0, 1, false, true);
-
-    vtkMultiThreader::SetGlobalDefaultNumberOfThreads(numThreads);
-
+    const auto result = mitk::Remesh(MakeThinBox(), 0, 100, 0.5, 10, 0.0, 1, false, true);
     CPPUNIT_ASSERT(result.IsNotNull());
   }
 

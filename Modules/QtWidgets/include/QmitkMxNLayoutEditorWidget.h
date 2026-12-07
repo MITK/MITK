@@ -178,7 +178,8 @@ public:
    *        ApplySelectionToGroup for the selection axis).
    *        Public so tests can drive the axis interaction directly. A no-op on
    *        Time and for the reserved group in any spelling, whose card changes
-   *        no link.
+   *        no link. It never asks; the card's axis strip asks before a click
+   *        that would take every window out of the group.
    */
   void ToggleGroupAxis(const std::string& groupId, QmitkMxNSyncAxis axis);
 
@@ -521,6 +522,27 @@ private:
    *         every window for the reserved group, so a public action that
    *         changes a group returns early for it. */
   std::vector<QString> GroupMembers(const std::string& group) const;
+
+  /** \brief What ToggleGroupAxis does to the links of a group's members on one axis. */
+  enum class AxisToggleEffect
+  {
+    None,  /**< changes no link: the reserved group, a group without members, Time, or an
+                axis that does not apply to the members */
+    Link,  /**< links the axis for all of them */
+    Unlink /**< unlinks the axis for all of them */
+  };
+
+  /** \brief What ToggleGroupAxis does to the links of the members of 'groupId' on 'axis'. */
+  AxisToggleEffect GroupAxisToggleEffect(const std::string& groupId, QmitkMxNSyncAxis axis) const;
+
+  /** \brief Whether ToggleGroupAxis on 'axis' unlinks the only axis that ties the members
+   *         to 'groupId', which takes them all out of the group (see GroupMembers). */
+  bool GroupAxisToggleEmptiesGroup(const std::string& groupId, QmitkMxNSyncAxis axis) const;
+
+  /** \brief Ask before ToggleGroupAxis takes every window out of 'groupId', and toggle on
+   *         Yes if the toggle still unlinks; nothing while the editor is busy (see
+   *         QmitkMxNMultiWidget::IsBusy). */
+  void ConfirmGroupAxisToggleThatEmptiesGroup(const std::string& groupId, QmitkMxNSyncAxis axis);
 
   /** \brief Dimensions the group currently links for at least one cell. */
   std::vector<QmitkMxNSyncDimension> GroupDimensions(const std::string& group) const;

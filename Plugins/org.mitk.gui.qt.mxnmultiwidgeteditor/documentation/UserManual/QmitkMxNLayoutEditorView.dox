@@ -341,7 +341,14 @@
 		<li> The axis strip below shows which of the nine axes the group synchronizes.
 			Clicking an axis links or unlinks it for every window in the group; switching
 			slice or crosshair off puts the windows back on Global there, and switching
-			level/window or colormap off on the default group unlinks them. An axis drawn
+			level/window or colormap off on the default group unlinks them. A group's
+			windows are the windows it links on any axis, so unlinking the last axis that
+			ties them takes them all out of the group; the editor asks before it does. A
+			group created with "+ Group" stays as an empty card, also after the layout is
+			saved and loaded, and so does one that a layout brings in for data selection
+			or as an empty card, such as "Look B". A group that a layout uses only to link
+			windows, such as the column groups of "Same data, two looks", is removed with
+			its last link. An axis drawn
 			dashed is linked for only some of them, and one with a cut-away lower-right
 			corner has at least one member sitting at an offset - the card speaks for
 			several windows, so it marks that a shift exists without saying whose. For

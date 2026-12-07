@@ -54,6 +54,7 @@ found in the LICENSE file.
 #include <QLabel>
 #include <QLayout>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
@@ -130,6 +131,13 @@ class QmitkMxNLayoutEditorWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(Assign_FillEmptyMode_SelectionOnlyWhenResting);
   MITK_TEST(Assign_MergeMode_OverwritesCoveredKeepsRest);
   MITK_TEST(Selection_TogglesForUserGroup);
+  MITK_TEST(CardLastUnlink_Cancel_KeepsTheMembers);
+  MITK_TEST(CardLastUnlink_Yes_RegisteredGroupStaysEmpty);
+  MITK_TEST(CardLastUnlink_Yes_LinkOnlyGroupIsRemoved);
+  MITK_TEST(CardUnlink_OtherTieRemains_AsksNothing);
+  MITK_TEST(CardLastUnlink_Selection_Asks);
+  MITK_TEST(CardUnlink_DefaultGroupSelection_AsksNothing);
+  MITK_TEST(CardLastUnlink_DeliveredWhileBusy_IsDropped);
   MITK_TEST(MultiSelect_SurvivesActiveMirror);
 
   MITK_TEST(NonTrivialConfig_FalseForFreshDefault);
@@ -779,6 +787,187 @@ public:
     m_Widget->ToggleGroupAxis("G", QmitkMxNSyncAxis::Selection);
     CPPUNIT_ASSERT_MESSAGE("Toggling it off returns the member to the default selection group",
                            m_Editor->GetCellSelectionGroup(CellId(0)) != "G");
+  }
+
+  // --- Confirmation before the card's last unlink -------------------------------
+
+  /** Clicks 'axis' on the card strip of 'groupId' and answers every message box that comes up
+   *  with 'answer'; returns the titles of the boxes seen. */
+  QStringList ClickCardAxis(const std::string& groupId, QmitkMxNSyncAxis axis, QMessageBox::StandardButton answer)
+  {
+    Pump();
+    auto* card = CardFor(groupId);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the group has a card", nullptr != card);
+    auto* strip = card->findChild<QmitkMxNSyncBarcodeWidget*>();
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the card has an axis strip", nullptr != strip);
+
+    QStringList titles;
+    QTimer poll;
+    poll.setInterval(5);
+    QObject::connect(&poll, &QTimer::timeout, [&titles, answer]()
+    {
+      if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); nullptr != box)
+      {
+        titles.append(box->windowTitle());
+        box->button(answer)->click();
+      }
+    });
+    poll.start();
+    emit strip->AxisClicked(QmitkMxNSyncAxisToSlot(axis));
+    // A click that asks is posted, so its dialog comes up in this pump.
+    Pump();
+    poll.stop();
+    Pump();
+    return titles;
+  }
+
+  static const QString& LastUnlinkTitle()
+  {
+    static const QString title = QStringLiteral("Remove the group's last link?");
+    return title;
+  }
+
+  void CardLastUnlink_Cancel_KeepsTheMembers()
+  {
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Zoom, "G");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Zoom, "G");
+
+    const auto titles = this->ClickCardAxis("G", QmitkMxNSyncAxis::Zoom, QMessageBox::Cancel);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Unlinking the only axis that ties the windows asks once", 1,
+                                 static_cast<int>(titles.size()));
+    CPPUNIT_ASSERT_EQUAL(LastUnlinkTitle().toStdString(), titles.front().toStdString());
+    CPPUNIT_ASSERT_MESSAGE("Cancel keeps both windows in the group",
+                           IsLinked(0, QmitkMxNSyncDimension::Zoom, "G") && IsLinked(1, QmitkMxNSyncDimension::Zoom, "G"));
+  }
+
+  void CardLastUnlink_Yes_RegisteredGroupStaysEmpty()
+  {
+    const auto group = m_Widget->CreateGroup();
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Zoom, group);
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Zoom, group);
+
+    const auto titles = this->ClickCardAxis(group, QmitkMxNSyncAxis::Zoom, QMessageBox::Yes);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The last unlink asks once", 1, static_cast<int>(titles.size()));
+    CPPUNIT_ASSERT_MESSAGE("Yes unlinks both windows",
+                           !IsLinked(0, QmitkMxNSyncDimension::Zoom, group) && !IsLinked(1, QmitkMxNSyncDimension::Zoom, group));
+    CPPUNIT_ASSERT_MESSAGE("A group created with \"+ Group\" stays as an empty card", nullptr != CardFor(group));
+  }
+
+  void CardLastUnlink_Yes_LinkOnlyGroupIsRemoved()
+  {
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Zoom, "G");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Zoom, "G");
+
+    const auto titles = this->ClickCardAxis("G", QmitkMxNSyncAxis::Zoom, QMessageBox::Yes);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The last unlink asks once", 1, static_cast<int>(titles.size()));
+    const auto infos = m_Editor->GetSyncGroupInfos();
+    CPPUNIT_ASSERT_MESSAGE("A group only its links defined is gone",
+                           std::none_of(infos.begin(), infos.end(), [](const auto& info) { return "G" == info.id; }));
+    CPPUNIT_ASSERT_MESSAGE("and so is its card", nullptr == CardFor("G"));
+  }
+
+  void CardUnlink_OtherTieRemains_AsksNothing()
+  {
+    for (const std::size_t cell : { 0, 1 })
+    {
+      m_Editor->SetSyncLink(CellId(cell), QmitkMxNSyncDimension::Zoom, "G");
+      m_Editor->SetSyncLink(CellId(cell), QmitkMxNSyncDimension::Pan, "G");
+    }
+
+    const auto titles = this->ClickCardAxis("G", QmitkMxNSyncAxis::Zoom, QMessageBox::Cancel);
+
+    CPPUNIT_ASSERT_MESSAGE("Pan still ties the windows, so nothing asks", titles.isEmpty());
+    CPPUNIT_ASSERT_MESSAGE("Zoom is unlinked",
+                           !IsLinked(0, QmitkMxNSyncDimension::Zoom, "G") && !IsLinked(1, QmitkMxNSyncDimension::Zoom, "G"));
+    CPPUNIT_ASSERT_MESSAGE("and both windows stay in the group",
+                           IsLinked(0, QmitkMxNSyncDimension::Pan, "G") && IsLinked(1, QmitkMxNSyncDimension::Pan, "G"));
+  }
+
+  void CardLastUnlink_Selection_Asks()
+  {
+    const auto group = m_Widget->CreateGroup();
+    m_Editor->SetCellSelectionGroup(CellId(0), group);
+    m_Editor->SetCellSelectionGroup(CellId(1), group);
+
+    const auto titles = this->ClickCardAxis(group, QmitkMxNSyncAxis::Selection, QMessageBox::Cancel);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Unlinking the data selection that alone ties the windows asks once", 1,
+                                 static_cast<int>(titles.size()));
+    CPPUNIT_ASSERT_MESSAGE("Cancel keeps both windows in the group",
+                           group == m_Editor->GetCellSelectionGroup(CellId(0))
+                             && group == m_Editor->GetCellSelectionGroup(CellId(1)));
+  }
+
+  void CardUnlink_DefaultGroupSelection_AsksNothing()
+  {
+    // New windows are on the default group for level/window and colormap too; without them,
+    // only the data selection ties them, which the default group never gives up.
+    const auto defaultGroup = m_Editor->GetDefaultSyncGroupName();
+    for (const std::size_t cell : { 0, 1, 2 })
+    {
+      m_Editor->ClearSyncLink(CellId(cell), QmitkMxNSyncDimension::Windowing);
+      m_Editor->ClearSyncLink(CellId(cell), QmitkMxNSyncDimension::Lut);
+      CPPUNIT_ASSERT_MESSAGE("Precondition: the window is on the default group by its data selection",
+                             defaultGroup == m_Editor->GetCellSelectionGroup(CellId(cell)));
+    }
+
+    const auto titles = this->ClickCardAxis(defaultGroup, QmitkMxNSyncAxis::Selection, QMessageBox::Cancel);
+
+    CPPUNIT_ASSERT_MESSAGE("The click takes no window out of the default group, so nothing asks", titles.isEmpty());
+    for (const std::size_t cell : { 0, 1, 2 })
+    {
+      CPPUNIT_ASSERT_EQUAL(defaultGroup, m_Editor->GetCellSelectionGroup(CellId(cell)));
+    }
+  }
+
+  void CardLastUnlink_DeliveredWhileBusy_IsDropped()
+  {
+    // A click that asks is posted. A layout change that starts before it is delivered pumps the
+    // event loop while the cell tree is half built, and replaces the clicked card.
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Zoom, "G");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Zoom, "G");
+    Pump();
+    auto* card = CardFor("G");
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the group has a card", nullptr != card);
+    auto* strip = card->findChild<QmitkMxNSyncBarcodeWidget*>();
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the card has an axis strip", nullptr != strip);
+
+    QStringList titles;
+    QTimer poll;
+    poll.setInterval(5);
+    QObject::connect(&poll, &QTimer::timeout, [&titles]()
+    {
+      if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); nullptr != box)
+      {
+        titles.append(box->windowTitle());
+        box->button(QMessageBox::Yes)->click();
+      }
+    });
+    poll.start();
+    emit strip->AxisClicked(QmitkMxNSyncAxisToSlot(QmitkMxNSyncAxis::Zoom));
+    m_Editor->ShowLayoutLoadFeedback();
+    Pump();
+    const bool askedWhileBusy = !titles.isEmpty();
+    const bool linkedWhileBusy =
+      IsLinked(0, QmitkMxNSyncDimension::Zoom, "G") && IsLinked(1, QmitkMxNSyncDimension::Zoom, "G");
+    m_Editor->HideLayoutLoadFeedback();
+
+    QElapsedTimer clock;
+    clock.start();
+    while (clock.elapsed() < 200)
+    {
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    poll.stop();
+
+    CPPUNIT_ASSERT_MESSAGE("Nothing asks while a layout is being applied", !askedWhileBusy);
+    CPPUNIT_ASSERT_MESSAGE("and no link changes", linkedWhileBusy);
+    CPPUNIT_ASSERT_MESSAGE("The click is dropped, not asked once the load is over", titles.isEmpty());
+    CPPUNIT_ASSERT_MESSAGE("Both windows stay in the group",
+                           IsLinked(0, QmitkMxNSyncDimension::Zoom, "G") && IsLinked(1, QmitkMxNSyncDimension::Zoom, "G"));
   }
 
   // --- Selection as an axis, "main" default, Replace join ----------------------

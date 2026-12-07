@@ -562,6 +562,9 @@ namespace mitk
 
   void ItkImageIO::PreparImageIOToWriteImage(itk::ImageIOBase* imageIO, const Image* image)
   {
+    if (image->GetDimension() > 4)
+      mitkThrow() << "Cannot write an image with " << image->GetDimension() << " dimensions; at most 4 are supported.";
+
     // Clone the image geometry, because we might have to change it
     // for writing purposes
     BaseGeometry::Pointer geometry = image->GetGeometry()->Clone();

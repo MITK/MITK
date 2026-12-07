@@ -126,6 +126,7 @@ class mitkItkImageIOTestSuite : public mitk::TestFixture
   MITK_TEST(PreparingTheImageIOKeepsTheProcessLocale);
   MITK_TEST(TestWrite3DplusT_ArbitraryTG_UnderACommaLocale);
   MITK_TEST(TheTimeAxisDirectionIsIndependentOfTheSpatialGeometry);
+  MITK_TEST(ImagesWithMoreThanFourDimensionsAreRejected);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -232,6 +233,16 @@ public:
     CPPUNIT_ASSERT_EQUAL(expected.size(), timeAxis.size());
     for (std::size_t i = 0; i < expected.size(); ++i)
       CPPUNIT_ASSERT_DOUBLES_EQUAL(expected[i], timeAxis[i], 1e-12);
+  }
+
+  void ImagesWithMoreThanFourDimensionsAreRejected()
+  {
+    const unsigned int dimensions[] = { 2, 2, 2, 2, 2 };
+    auto image = mitk::Image::New();
+    image->Initialize(mitk::MakeScalarPixelType<short>(), 5, dimensions);
+
+    auto imageIO = itk::NrrdImageIO::New();
+    CPPUNIT_ASSERT_THROW(mitk::ItkImageIO::PreparImageIOToWriteImage(imageIO, image), mitk::Exception);
   }
 
   void TestImageWriterSimple()

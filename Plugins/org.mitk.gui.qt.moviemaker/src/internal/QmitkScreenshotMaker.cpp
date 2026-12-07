@@ -528,11 +528,11 @@ void QmitkScreenshotMaker::OnScreenshotAll()
 QString QmitkScreenshotMaker::TakeScreenshot(QmitkRenderWindow* window, unsigned int scale, const QString& fileName)
 {
   if (nullptr == window || scale < 1 || fileName.isEmpty())
-    return QString();
+    return "The window could not be captured.";
 
   auto* renderWindowPart = this->GetLastUsedRenderWindowPart();
   if (nullptr == renderWindowPart)
-    return QString();
+    return "No display is open.";
 
   const QString suffix = QFileInfo(fileName).suffix().toLower();
   const bool useJpeg = "jpg" == suffix || "jpeg" == suffix;

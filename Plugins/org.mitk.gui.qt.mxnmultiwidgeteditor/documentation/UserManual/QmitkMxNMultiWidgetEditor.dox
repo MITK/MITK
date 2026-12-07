@@ -489,12 +489,16 @@
 	shows the slice through its cursor. A pan offset is kept for a 3D view and applies again
 	once it returns to 2D; it is not shown while the view renders 3D.
 
-	Pan and zoom couple 2D and 3D views both ways. Zooming a 3D view (mouse wheel or right
-	drag) sets how much its zoom group shows, measured at the 3D camera's focal point, and a
-	3D view in a zoom group shows as much of the data as the group's 2D windows. Panning a 3D view (middle drag)
-	moves the members of its pan group the same distance; a 2D window follows the part of the
-	move that lies in its plane. Pan stays relative for 3D views: joining a pan group never
-	moves a 3D camera, so a 3D view keeps looking at its own center.
+	Pan and zoom couple 2D and 3D views both ways. A zoom group keeps one value: how much of
+	the data its windows show, measured for a 3D view at its camera's focal point. Zooming any
+	member sets it (a 3D view zooms with the mouse wheel or right drag), and a window that
+	joins a group without a value gives the group its own zoom. A 3D view always shows the
+	group's value; a 2D window that cannot zoom out that far shows its whole plane instead,
+	and the group keeps its value.
+	Panning a 3D view (middle drag) moves the members of its pan group the same distance; a 2D
+	window follows the part of the move that lies in its plane. Pan stays relative for 3D
+	views: joining a pan group never moves a 3D camera, so a 3D view keeps looking at its own
+	center.
 
 \subsection org_mitk_editors_mxnmultiwidget_DimSync Per-dimension synchronization
 	Window views are coupled per dimension - the nine axes in the table below.

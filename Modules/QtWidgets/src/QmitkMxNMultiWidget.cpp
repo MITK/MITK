@@ -82,6 +82,7 @@ found in the LICENSE file.
 #include <limits>
 #include <numeric>
 #include <fstream>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -8184,7 +8185,7 @@ void QmitkMxNMultiWidget::EnsureCameraValues()
   // A group whose 2D members partly show other planes applies its value to them as is (see
   // SyncOffset); a group without a 2D member keeps its value for a member that returns to 2D. A
   // dropped value starts over from the fitted view (PanValueOf).
-  const auto showsPlane = [this](const std::vector<QString>& candidates, mitk::AnatomicalPlane plane)
+  const auto showsPlane = [this](std::span<const QString> candidates, mitk::AnatomicalPlane plane)
   {
     bool hasTwoDMember = false;
     for (const auto& candidate : candidates)
@@ -8201,7 +8202,7 @@ void QmitkMxNMultiWidget::EnsureCameraValues()
     return !hasTwoDMember;
   };
   std::erase_if(m_CellCameraPositions, [&showsPlane](const auto& entry)
-                { return !showsPlane({ entry.first }, entry.second.plane); });
+                { return !showsPlane(std::span(&entry.first, 1), entry.second.plane); });
   std::erase_if(m_GroupCameraPositions, [this, &showsPlane](const auto& entry)
   {
     std::vector<QString> members;

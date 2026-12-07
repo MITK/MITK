@@ -199,8 +199,18 @@ protected:
   bool m_AllowHierarchyChange;
 
 private:
+  bool m_LayerAdjustmentPending = false;
+
   void AddNodeInternal(const mitk::DataNode *);
   void RemoveNodeInternal(const mitk::DataNode *);
+
+  /**
+   * \brief Adjusts the layers once control returns to the event loop.
+   *
+   * Nodes are added and removed one at a time, so adjusting the layers right away
+   * would rewrite all of them once per node of a batch.
+   */
+  void RequestLayerAdjustment();
 
   /**
    * \brief Moves an item, with the items below it, before another child of a new parent item, or to its end.

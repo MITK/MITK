@@ -610,7 +610,7 @@ void QmitkDataStorageTreeModel::AddNodeInternal(const mitk::DataNode *node)
 
   if(m_PlaceNewNodesOnTop)
   {
-    this->AdjustLayerProperty();
+    this->RequestLayerAdjustment();
   }
 }
 
@@ -674,7 +674,7 @@ void QmitkDataStorageTreeModel::RemoveNodeInternal(const mitk::DataNode *node)
   delete treeItem;
   this->endRemoveRows();
 
-  this->AdjustLayerProperty();
+  this->RequestLayerAdjustment();
 }
 
 void QmitkDataStorageTreeModel::RemoveNode(const mitk::DataNode *node)
@@ -822,6 +822,19 @@ void QmitkDataStorageTreeModel::AdjustLayerProperty()
     --i;
   }
   mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+}
+
+void QmitkDataStorageTreeModel::RequestLayerAdjustment()
+{
+  if (m_LayerAdjustmentPending)
+    return;
+
+  m_LayerAdjustmentPending = true;
+
+  QMetaObject::invokeMethod(this, [this]() {
+    m_LayerAdjustmentPending = false;
+    this->AdjustLayerProperty();
+  }, Qt::QueuedConnection);
 }
 
 void QmitkDataStorageTreeModel::TreeToVector(TreeItem *parent, std::vector<TreeItem *> &vec) const

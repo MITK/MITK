@@ -40,22 +40,6 @@ namespace
     Smoothed = 2  // Surface with constrained smoothing applied.
   };
 
-  // Mirrors mitk::MultiLabelSegmentationVtkMapper3D::PROPERTY_NAME_3D_IGNORE_SIZE_LIMIT(), as
-  // org.mitk.gui.qt.application must not depend on MitkMultilabel.
-  constexpr auto IGNORE_SIZE_LIMIT_PROPERTY = "org.mitk.multilabel.3D.ignoreSizeLimit";
-
-  void RequestUpdate(mitk::BaseRenderer* renderer)
-  {
-    if (nullptr == renderer)
-    {
-      mitk::RenderingManager::GetInstance()->RequestUpdateAll();
-    }
-    else
-    {
-      mitk::RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
-    }
-  }
-
   // Mirrors mitk::MultiLabelSegmentationVtkMapper3D::ResolveSmoothed. Duplicated
   // rather than reused because org.mitk.gui.qt.application must not depend on
   // MitkMultilabel. Keep both copies in sync if defaults or preference keys change.
@@ -130,28 +114,6 @@ void Qmitk3DMultiSegVisStyleAction::OnMenuAboutShow()
   addItem(tr("Off"), Vis3DMode::Off);
   addItem(tr("Exact"), Vis3DMode::Exact);
   addItem(tr("Smoothed"), Vis3DMode::Smoothed);
-
-  bool ignoreSizeLimit = false;
-  dataNode->GetBoolProperty(IGNORE_SIZE_LIMIT_PROPERTY, ignoreSizeLimit, baseRenderer);
-
-  this->menu()->addSeparator();
-  auto* ignoreSizeLimitAction = this->menu()->addAction(tr("Ignore size limit"));
-  ignoreSizeLimitAction->setCheckable(true);
-  ignoreSizeLimitAction->setChecked(ignoreSizeLimit);
-  connect(ignoreSizeLimitAction, &QAction::triggered, this, &Qmitk3DMultiSegVisStyleAction::OnIgnoreSizeLimitToggled);
-}
-
-void Qmitk3DMultiSegVisStyleAction::OnIgnoreSizeLimitToggled(bool checked)
-{
-  mitk::BaseRenderer::Pointer baseRenderer = this->GetBaseRenderer();
-
-  for (auto& dataNode : this->GetSelectedNodes())
-  {
-    if (dataNode.IsNotNull())
-      dataNode->SetBoolProperty(IGNORE_SIZE_LIMIT_PROPERTY, checked, baseRenderer);
-  }
-
-  RequestUpdate(baseRenderer);
 }
 
 void Qmitk3DMultiSegVisStyleAction::OnActionTriggered(bool /*checked*/)
@@ -189,5 +151,13 @@ void Qmitk3DMultiSegVisStyleAction::OnActionTriggered(bool /*checked*/)
     }
   }
 
-  RequestUpdate(baseRenderer);
+  if (nullptr == baseRenderer)
+  {
+    mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+  }
+  else
+  {
+    mitk::RenderingManager::GetInstance()->RequestUpdate(baseRenderer->GetRenderWindow());
+  }
+
 }

@@ -33,7 +33,6 @@ private Q_SLOTS:
 
   void OnMenuAboutShow();
   void OnActionTriggered(bool);
-  void OnIgnoreSizeLimitToggled(bool checked);
 
 protected:
 

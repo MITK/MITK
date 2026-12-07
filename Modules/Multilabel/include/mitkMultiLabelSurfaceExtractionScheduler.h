@@ -17,7 +17,6 @@ found in the LICENSE file.
 #include <mitkLabelSetImage.h>
 
 #include <vtkSmartPointer.h>
-#include <vtkType.h>
 
 #include <memory>
 #include <optional>
@@ -61,22 +60,18 @@ namespace mitk
   public:
     using LabelValueType = MultiLabelSegmentation::LabelValueType;
 
-    /** \brief What a group surface is extracted from, and how. */
+    /** \brief What a group surface is extracted from. */
     struct MITKMULTILABEL_EXPORT Stamp
     {
       itk::ModifiedTimeType m_DataMTime = 0;
       TimeStepType m_TimeStep = 0;
       bool m_Smoothed = true;
 
-      /** \brief The most triangles the surface may have, or std::nullopt for no limit. */
-      std::optional<vtkIdType> m_MaxNumberOfTriangles;
-
       /**
        * \brief The stamp of extracting the given time step of a group image as it is now.
        * \pre groupImage is not nullptr.
        */
-      static Stamp Of(const Image* groupImage, TimeStepType timeStep, bool smoothed,
-        std::optional<vtkIdType> maxNumberOfTriangles);
+      static Stamp Of(const Image* groupImage, TimeStepType timeStep, bool smoothed);
 
       bool operator==(const Stamp&) const = default;
     };
@@ -84,16 +79,8 @@ namespace mitk
     /** \brief A finished extraction. */
     struct Result
     {
-      /** \brief The surface, empty if it is too large. */
       vtkSmartPointer<vtkPolyData> m_Surface;
-
       Stamp m_Stamp;
-
-      /** \brief The number of triangles of the surface, also of one that is too large. */
-      vtkIdType m_NumberOfTriangles = 0;
-
-      /** \brief Whether the surface has more triangles than the stamp allows. */
-      bool m_TooLarge = false;
     };
 
     MultiLabelSurfaceExtractionScheduler();
@@ -112,14 +99,12 @@ namespace mitk
      * \param[in] groupImage The group image, which also identifies the group.
      * \param[in] timeStep The time step to extract.
      * \param[in] smoothed Whether to smooth the surface.
-     * \param[in] maxNumberOfTriangles The most triangles the surface may have, or std::nullopt
-     * for no limit. A larger surface is left empty, at a fraction of the cost of extracting it.
      * \param[in] labelValues The labels of the group.
      * \throw mitk::Exception if groupImage is nullptr, does not have the time step, or has a
      * pixel type or dimension without VTK equivalent.
      */
     void Request(const Image* groupImage, TimeStepType timeStep, bool smoothed,
-      std::optional<vtkIdType> maxNumberOfTriangles, const std::vector<LabelValueType>& labelValues);
+      const std::vector<LabelValueType>& labelValues);
 
     /**
      * \brief The finished extraction of a time step of a group image that fits best, if any.

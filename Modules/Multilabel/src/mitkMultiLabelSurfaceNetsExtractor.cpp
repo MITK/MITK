@@ -131,23 +131,16 @@ void mitk::MultiLabelSurfaceNetsExtractor::UpdateSurfaceNets(
   m_SurfaceNets->Update();
 }
 
-mitk::MultiLabelSurfaceNetsExtractor::Extraction mitk::MultiLabelSurfaceNetsExtractor::Extract(
+vtkSmartPointer<vtkPolyData> mitk::MultiLabelSurfaceNetsExtractor::Extract(
   vtkImageData* groupImage,
-  const std::vector<LabelValueType>& labelValues,
-  std::optional<vtkIdType> maxNumberOfTriangles)
+  const std::vector<LabelValueType>& labelValues)
 {
   if (groupImage == nullptr || labelValues.empty())
-    return { vtkSmartPointer<vtkPolyData>::New(), 0 };
+    return vtkSmartPointer<vtkPolyData>::New();
 
   this->UpdateSurfaceNets(groupImage, labelValues);
 
-  auto* surfaceNet = m_SurfaceNets->GetOutput();
-  const auto numberOfTriangles = surfaceNet->GetNumberOfCells();
-
-  if (maxNumberOfTriangles.has_value() && numberOfTriangles > *maxNumberOfTriangles)
-    return { nullptr, numberOfTriangles };
-
-  return { ComputeNormals(m_NormalsFilter, surfaceNet, false), numberOfTriangles };
+  return ComputeNormals(m_NormalsFilter, m_SurfaceNets->GetOutput(), false);
 }
 
 std::map<mitk::MultiLabelSurfaceNetsExtractor::LabelValueType, vtkSmartPointer<vtkPolyData>>

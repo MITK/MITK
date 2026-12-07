@@ -135,27 +135,21 @@ namespace
     return pins;
   }
 
-  Scheduler::Result Extract(mitk::MultiLabelSurfaceNetsExtractor& extractor, const Job& job)
+  vtkSmartPointer<vtkPolyData> Extract(mitk::MultiLabelSurfaceNetsExtractor& extractor, const Job& job)
   {
     // An exception must not escape the worker, and a result, even an empty one, lets
     // the group settle instead of being requested over and over.
     try
     {
       extractor.SetSmoothing(job.m_Stamp.m_Smoothed);
-      const auto [surface, numberOfTriangles] =
-        extractor.Extract(job.m_Pins.m_View, job.m_LabelValues, job.m_Stamp.m_MaxNumberOfTriangles);
-
-      if (nullptr == surface)
-        return { vtkSmartPointer<vtkPolyData>::New(), job.m_Stamp, numberOfTriangles, true };
-
-      return { surface, job.m_Stamp, numberOfTriangles, false };
+      return extractor.Extract(job.m_Pins.m_View, job.m_LabelValues);
     }
     catch (const std::exception& e)
     {
       MITK_ERROR << "Extracting the surface of a segmentation group failed: " << e.what();
     }
 
-    return { vtkSmartPointer<vtkPolyData>::New(), job.m_Stamp, 0, false };
+    return vtkSmartPointer<vtkPolyData>::New();
   }
 }
 
@@ -203,7 +197,7 @@ void mitk::MultiLabelSurfaceExtractionScheduler::Shared::Work(Shared* shared)
 
     lock.unlock();
 
-    auto result = [&extractor, &job]()
+    const auto surface = [&extractor, &job]()
     {
       ProgressTask task("Computing 3D segmentation surface");
       return Extract(extractor, job);
@@ -217,7 +211,7 @@ void mitk::MultiLabelSurfaceExtractionScheduler::Shared::Work(Shared* shared)
       found != shared->m_Groups.end() && found->second.m_Running.has_value() && found->second.m_Running->m_Id == job.m_Id)
     {
       found->second.m_Running.reset();
-      found->second.Store(std::move(result));
+      found->second.Store(Result{ surface, job.m_Stamp });
     }
 
     lock.unlock();
@@ -246,9 +240,9 @@ std::optional<Job> mitk::MultiLabelSurfaceExtractionScheduler::Shared::Unqueue(c
 }
 
 mitk::MultiLabelSurfaceExtractionScheduler::Stamp mitk::MultiLabelSurfaceExtractionScheduler::Stamp::Of(
-  const Image* groupImage, TimeStepType timeStep, bool smoothed, std::optional<vtkIdType> maxNumberOfTriangles)
+  const Image* groupImage, TimeStepType timeStep, bool smoothed)
 {
-  return { std::max(groupImage->GetMTime(), groupImage->GetPipelineMTime()), timeStep, smoothed, maxNumberOfTriangles };
+  return { std::max(groupImage->GetMTime(), groupImage->GetPipelineMTime()), timeStep, smoothed };
 }
 
 mitk::MultiLabelSurfaceExtractionScheduler::MultiLabelSurfaceExtractionScheduler()
@@ -277,12 +271,12 @@ mitk::MultiLabelSurfaceExtractionScheduler::~MultiLabelSurfaceExtractionSchedule
 }
 
 void mitk::MultiLabelSurfaceExtractionScheduler::Request(const Image* groupImage, TimeStepType timeStep, bool smoothed,
-  std::optional<vtkIdType> maxNumberOfTriangles, const std::vector<LabelValueType>& labelValues)
+  const std::vector<LabelValueType>& labelValues)
 {
   if (nullptr == groupImage)
     mitkThrow() << "Cannot extract the surface of a group image. Passed image is nullptr.";
 
-  const auto stamp = Stamp::Of(groupImage, timeStep, smoothed, maxNumberOfTriangles);
+  const auto stamp = Stamp::Of(groupImage, timeStep, smoothed);
 
   // Released outside the lock.
   std::optional<Job> replaced;
@@ -312,7 +306,7 @@ void mitk::MultiLabelSurfaceExtractionScheduler::Request(const Image* groupImage
   if (!HasStorageThread())
   {
     MultiLabelSurfaceNetsExtractor extractor;
-    auto result = Extract(extractor, job);
+    auto surface = Extract(extractor, job);
 
     std::lock_guard lock(m_Shared->m_Mutex);
 
@@ -321,7 +315,7 @@ void mitk::MultiLabelSurfaceExtractionScheduler::Request(const Image* groupImage
 
     // Newer than whatever may still be running.
     group.m_Running.reset();
-    group.Store(std::move(result));
+    group.Store(Result{ surface, stamp });
 
     return;
   }

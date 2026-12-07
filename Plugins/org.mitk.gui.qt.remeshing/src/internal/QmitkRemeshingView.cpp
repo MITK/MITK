@@ -542,10 +542,14 @@ void QmitkRemeshingView::ShowMemoryEstimate()
 
 void QmitkRemeshingView::OnRemeshButtonClicked()
 {
+  // The question runs an event loop, so look at the state only after it.
+  if (!this->ConfirmMemory() || this->IsRemeshing())
+    return;
+
   auto selectedNode = m_Controls->selectionWidget->GetSelectedNode();
   const auto* selectedSurface = GetSurface(selectedNode);
 
-  if (this->IsRemeshing() || nullptr == selectedSurface || !this->ConfirmMemory())
+  if (nullptr == selectedSurface)
     return;
 
   // A copy, as the original stays on display and open to changes while the

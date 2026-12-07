@@ -87,7 +87,7 @@ namespace mitk
 
     itk::NrrdImageIO::Pointer nrrdImageIo = itk::NrrdImageIO::New();
 
-    ItkImageIO::PreparImageIOToWriteImage(nrrdImageIo, inputVector);
+    ItkImageIO::PrepareImageIOToWriteImage(nrrdImageIo, inputVector);
 
     LocalFile localFile(this);
     const std::string path = localFile.GetFileName();

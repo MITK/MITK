@@ -143,7 +143,7 @@ namespace mitk
 
     const auto writeImage = [&imageIO](const Image* image, const std::string& fileName)
       {
-        ItkImageIO::PreparImageIOToWriteImage(imageIO, image);
+        ItkImageIO::PrepareImageIOToWriteImage(imageIO, image);
         imageIO->SetFileName(fileName);
 
         ImageReadAccessor imageAccess(image);

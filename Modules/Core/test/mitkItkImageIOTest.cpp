@@ -155,7 +155,7 @@ public:
 
     const auto image = mitk::ImageGenerator::GenerateGradientImage<short>(4, 4, 4);
     auto probe = LocaleProbeImageIO::New();
-    mitk::ItkImageIO::PreparImageIOToWriteImage(probe, image);
+    mitk::ItkImageIO::PrepareImageIOToWriteImage(probe, image);
 
     CPPUNIT_ASSERT_EQUAL(std::string(","), probe->DecimalPoint);
   }
@@ -226,7 +226,7 @@ public:
     image->Initialize(mitk::MakeScalarPixelType<short>(), *timeGeometry);
 
     auto imageIO = itk::NrrdImageIO::New();
-    mitk::ItkImageIO::PreparImageIOToWriteImage(imageIO, image);
+    mitk::ItkImageIO::PrepareImageIOToWriteImage(imageIO, image);
 
     const std::vector<double> expected = { 0.0, 0.0, 0.0, 1.0 };
     const auto timeAxis = imageIO->GetDirection(3);
@@ -242,7 +242,7 @@ public:
     image->Initialize(mitk::MakeScalarPixelType<short>(), 5, dimensions);
 
     auto imageIO = itk::NrrdImageIO::New();
-    CPPUNIT_ASSERT_THROW(mitk::ItkImageIO::PreparImageIOToWriteImage(imageIO, image), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::ItkImageIO::PrepareImageIOToWriteImage(imageIO, image), mitk::Exception);
   }
 
   void TestImageWriterSimple()

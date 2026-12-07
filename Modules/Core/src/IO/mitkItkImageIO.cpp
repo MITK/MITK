@@ -560,7 +560,7 @@ namespace mitk
     return m_ImageIO->CanReadFile(GetLocalFileName().c_str()) ? IFileReader::Supported : IFileReader::Unsupported;
   }
 
-  void ItkImageIO::PreparImageIOToWriteImage(itk::ImageIOBase* imageIO, const Image* image)
+  void ItkImageIO::PrepareImageIOToWriteImage(itk::ImageIOBase* imageIO, const Image* image)
   {
     if (image->GetDimension() > 4)
       mitkThrow() << "Cannot write an image with " << image->GetDimension() << " dimensions; at most 4 are supported.";
@@ -719,7 +719,7 @@ namespace mitk
       mitkThrow() << "Cannot write non-image data";
     }
 
-    PreparImageIOToWriteImage(m_ImageIO, image);
+    PrepareImageIOToWriteImage(m_ImageIO, image);
 
     LocalFile localFile(this);
     const std::string path = localFile.GetFileName();

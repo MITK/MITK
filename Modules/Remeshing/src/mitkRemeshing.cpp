@@ -75,6 +75,18 @@ namespace
 
     ~Remesher() override = default;
 
+    void Init() override
+    {
+      // ACVD splits the items into PoolingRatio regions per thread to cluster
+      // them in parallel. It counts the regions in its array of cluster sizes,
+      // past whose end it writes on a small input if there are more regions
+      // than clusters.
+      this->NumberOfThreads = std::min(this->NumberOfThreads, std::max(1, this->NumberOfClusters / this->PoolingRatio));
+      this->PoolingRatio = std::min(this->PoolingRatio, std::max(1, this->NumberOfClusters / this->NumberOfThreads));
+
+      vtkIsotropicDiscreteRemeshing::Init();
+    }
+
     void MinimizeEnergy() override
     {
       // A manifold output makes ACVD minimize again after each round of

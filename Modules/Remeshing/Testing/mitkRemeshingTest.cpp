@@ -21,7 +21,10 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 
 #include <vtkCellArray.h>
+#include <vtkCleanPolyData.h>
+#include <vtkCubeSource.h>
 #include <vtkMath.h>
+#include <vtkMultiThreader.h>
 #include <vtkNew.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
@@ -41,6 +44,7 @@ class mitkRemeshingTestSuite : public mitk::TestFixture
   MITK_TEST(RemeshFilter_NoPolygons_Throws);
   MITK_TEST(RemeshFilter_UnusedPoints_LeftOut);
   MITK_TEST(Remesh_Specks_NoVerticesWithoutTriangles);
+  MITK_TEST(Remesh_FewerVerticesThanThreadRegions_DoesNotCrash);
   MITK_TEST(Remesh_OpenSurface_KeepsOrientation);
   MITK_TEST(Remesh_ClosedSurfaceFacingInward_FacesOutward);
   MITK_TEST(EstimateMemory_TimeSteps_CoversMostDemandingTimeStep);
@@ -113,6 +117,24 @@ private:
     auto result = mitk::Surface::New();
     result->SetVtkPolyData(polyData);
     return result;
+  }
+
+  // A box of eight points with flat faces.
+  static mitk::Surface::Pointer MakeThinBox()
+  {
+    vtkNew<vtkCubeSource> source;
+    source->SetXLength(245.0);
+    source->SetYLength(34.0);
+    source->SetZLength(3.0);
+
+    // vtkCubeSource gives each face points of its own.
+    vtkNew<vtkCleanPolyData> cleaner;
+    cleaner->SetInputConnection(source->GetOutputPort());
+    cleaner->Update();
+
+    auto surface = mitk::Surface::New();
+    surface->SetVtkPolyData(cleaner->GetOutput());
+    return surface;
   }
 
   // The half of the sphere of MakeSphere() at x >= 0, with outward normals.
@@ -286,6 +308,23 @@ public:
     // triangle.
     CPPUNIT_ASSERT(output->GetNumberOfPoints() > 0);
     CPPUNIT_ASSERT_EQUAL(output->GetNumberOfPoints(), CountPolygonPoints(output));
+  }
+
+  void Remesh_FewerVerticesThanThreadRegions_DoesNotCrash()
+  {
+    // ACVD splits the input into five regions per thread and wrote past the end
+    // of its cluster sizes on a small input with more regions than clusters.
+    // With the most threads VTK supports, that holds on any machine. The box
+    // only gets its first region, as gradation weighs its flat faces zero, and
+    // remeshes to nothing for the same reason.
+    const int numThreads = vtkMultiThreader::GetGlobalDefaultNumberOfThreads();
+    vtkMultiThreader::SetGlobalDefaultNumberOfThreads(vtkMultiThreader::GetGlobalStaticMaximumNumberOfThreads());
+
+    auto result = mitk::Remesh(MakeThinBox(), 0, 100, 0.5, 10, 0.0, 1, false, true);
+
+    vtkMultiThreader::SetGlobalDefaultNumberOfThreads(numThreads);
+
+    CPPUNIT_ASSERT(result.IsNotNull());
   }
 
   void Remesh_OpenSurface_KeepsOrientation()

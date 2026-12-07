@@ -4,7 +4,7 @@
 \imageMacro{PixelValueIcon.png,"Icon of the Pixel Value Plugin.",2.00}
 
 The pixel value plugin displays the value of the currently selected pixel.
-To avoid ambiguity, is also shows the name of the image of which the pixel value is sourced.
+To avoid ambiguity, it also shows the name of the image of which the pixel value is sourced.
 Values of images with integer pixel types are shown as whole numbers; all other values are shown with two decimals, or in scientific notation for very large or small values.
 
 Pixels with several components, like those of RGB, vector, or tensor images, are shown with all their values, for example "(255, 128, 0)".

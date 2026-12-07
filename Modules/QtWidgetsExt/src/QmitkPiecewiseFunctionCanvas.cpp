@@ -21,17 +21,29 @@ QmitkPiecewiseFunctionCanvas::QmitkPiecewiseFunctionCanvas(QWidget *parent, Qt::
 
 int QmitkPiecewiseFunctionCanvas::GetNearHandle(int x, int y, unsigned int maxSquaredDistance)
 {
-  double *dp = m_PiecewiseFunction->GetDataPointer();
-  for (int i = 0; i < m_PiecewiseFunction->GetSize(); i++)
+  // The nearest rather than the first within reach: handles a few pixels apart
+  // are both within it, and the first would take a click aimed at its neighbor.
+  // A tie goes to the later point, which is the one painted on top.
+  int nearest = -1;
+  unsigned int nearestDistance = maxSquaredDistance;
+
+  const double *dp = m_PiecewiseFunction->GetDataPointer();
+
+  for (int i = 0; i < m_PiecewiseFunction->GetSize(); ++i)
   {
-    std::pair<int, int> point = this->FunctionToCanvas(std::make_pair(dp[i * 2], dp[i * 2 + 1]));
-    if ((unsigned int)((point.first - x) * (point.first - x) + (point.second - y) * (point.second - y)) <=
-        maxSquaredDistance)
+    const auto point = this->FunctionToCanvas(std::make_pair(dp[i * 2], dp[i * 2 + 1]));
+    const int dx = point.first - x;
+    const int dy = point.second - y;
+    const auto squaredDistance = static_cast<unsigned int>(dx * dx + dy * dy);
+
+    if (squaredDistance <= nearestDistance)
     {
-      return i;
+      nearest = i;
+      nearestDistance = squaredDistance;
     }
   }
-  return -1;
+
+  return nearest;
 }
 
 void QmitkPiecewiseFunctionCanvas::MoveFunctionPoint(int index, std::pair<double, double> pos)

@@ -90,7 +90,7 @@ namespace
   constexpr int TopStripHeight = 4;
   constexpr int SliceTickHeight = 8;
   constexpr int LineGap = 1;              // between the two bottom-left lines
-  constexpr int TickScaleWidth = 34;      // labels left of the active colorbar
+  constexpr int TickLabelGap = 7;         // between the tick labels and the active colorbar
   constexpr int RevealSlideOffset = 6;    // px the reveal furniture slides in
   constexpr int TimeTriangleHalfWidth = 3;
   constexpr int NavRowHeight = 16;        // one navigator slider row
@@ -264,7 +264,8 @@ namespace
 
   QString FormatValue(double value)
   {
-    return QString::number(std::llround(value));
+    // std::llround is unspecified outside the range of long long.
+    return QString::number(std::llround(std::clamp(value, -1e15, 1e15)));
   }
 
   /** \brief A copy of 'base' with its alpha scaled by 'factor' (0..1). */
@@ -639,6 +640,41 @@ QRect QmitkMxNCellOverlay::RibbonRect() const
   // animates.
   return QRect(area.right() - ActiveRibbonWidth + 1, area.top() + ColorbarInsetTop,
                ActiveRibbonWidth, area.height() - ColorbarInsetTop - ColorbarInsetBottom(this->font()));
+}
+
+int QmitkMxNCellOverlay::TickLabelWidth() const
+{
+  if (!m_HasLevelWindow)
+  {
+    return 0;
+  }
+  // The labels are integers between the window bounds, which stay within the range, so a
+  // range end gives the widest; it does not change while the user drags the level/window.
+  // A range far wider than its image's values (a float image with outliers) is bounded, so
+  // that the navigator keeps room; a label that does not fit takes a shorter form.
+  const QFontMetrics metrics(ReadoutFont(this->font()));
+  const int widest = std::max(metrics.horizontalAdvance(FormatValue(m_LevelWindow.GetRangeMin())),
+                              metrics.horizontalAdvance(FormatValue(m_LevelWindow.GetRangeMax())));
+  return std::min(widest, metrics.horizontalAdvance(QStringLiteral("-9999999")));
+}
+
+QString QmitkMxNCellOverlay::TickLabelText(double value, const QFontMetrics& metrics, int width)
+{
+  const QString rounded = FormatValue(value);
+  if (metrics.horizontalAdvance(rounded) <= width)
+  {
+    return rounded;
+  }
+  // From the value itself, as FormatValue saturates; a clipped label would read as another number.
+  for (const int precision : { 3, 2, 1 })
+  {
+    const QString shorter = QString::number(value, 'g', precision);
+    if (metrics.horizontalAdvance(shorter) <= width)
+    {
+      return shorter;
+    }
+  }
+  return metrics.elidedText(QString::number(value, 'g', 1), Qt::ElideLeft, width);
 }
 
 QRect QmitkMxNCellOverlay::SliceReadoutRect() const
@@ -1485,11 +1521,11 @@ QRect QmitkMxNCellOverlay::NavigatorBandRect() const
   const int bandBottom = area.bottom() - passiveBottom - NavRowGap;
   const int left = area.left() + ReadoutMargin;
   // Stop where the intensity cluster begins. The colorbar is not just the
-  // ribbon: its range labels occupy a further TickScaleWidth to the ribbon's
-  // left, and a slider running under them makes both unreadable. A cell with no
-  // level window paints neither, so there the band takes the full width.
+  // ribbon: its range labels occupy a further column to the ribbon's left, and
+  // a slider running under them makes both unreadable. A cell with no level
+  // window paints neither, so there the band takes the full width.
   const int right = m_HasLevelWindow
-    ? this->RibbonRect().left() - TickScaleWidth - ReadoutMargin
+    ? this->RibbonRect().left() - TickLabelGap - this->TickLabelWidth() - ReadoutMargin
     : area.right() - ReadoutMargin;
   if (right <= left)
   {
@@ -1689,8 +1725,9 @@ void QmitkMxNCellOverlay::UpdateInteractivity()
   mask += this->ImageNameRect();
   if (ribbon.isValid() && m_RevealProgress > 0.0)
   {
-    // The value tick scale is painted left of the widened colorbar.
-    mask += QRect(ribbon.left() - TickScaleWidth, ribbon.top(), TickScaleWidth, ribbon.height());
+    // The value tick scale is painted left of the widened colorbar, further left while it slides in.
+    const int tickScaleWidth = TickLabelGap + RevealSlideOffset + this->TickLabelWidth();
+    mask += QRect(ribbon.left() - tickScaleWidth, ribbon.top(), tickScaleWidth, ribbon.height());
   }
 
   // Paint-only passive furniture still needs mask coverage or it would vanish
@@ -1852,6 +1889,7 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
       const QColor labelColor =
         Faded(m_Hover == HoverTarget::Ribbon ? ActiveText : IdleText, m_RevealProgress);
 
+      const int labelWidth = this->TickLabelWidth();
       const int divisions = std::clamp(ribbon.height() / 44, 2, 6);
       for (int i = 0; i <= divisions; ++i)
       {
@@ -1863,13 +1901,13 @@ void QmitkMxNCellOverlay::paintEvent(QPaintEvent* /*event*/)
         // The end labels align to (not straddle) their tick - top label below
         // the top tick, bottom label above the bottom tick - so they stay
         // inside the bar span and are never clipped; middle labels are centred.
-        const int labelRight = ribbon.left() - 7 - slideX;
+        const int labelRight = ribbon.left() - TickLabelGap - slideX;
         const int labelTop = (i == 0) ? y
                            : (i == divisions) ? y - metrics.height()
                            : y - metrics.height() / 2;
         painter.setPen(labelColor);
-        painter.drawText(QRect(labelRight - TickScaleWidth, labelTop, TickScaleWidth, metrics.height()),
-                         Qt::AlignRight | Qt::AlignVCenter, FormatValue(upper - t * span));
+        painter.drawText(QRect(labelRight - labelWidth, labelTop, labelWidth, metrics.height()),
+                         Qt::AlignRight | Qt::AlignVCenter, TickLabelText(upper - t * span, metrics, labelWidth));
       }
     }
   }
@@ -3295,7 +3333,9 @@ void QmitkMxNCellOverlay::RefreshValues()
     || outOfRangeChanged
     || (hasLevelWindow
         && (levelWindow.GetLevel() != m_LevelWindow.GetLevel()
-            || levelWindow.GetWindow() != m_LevelWindow.GetWindow()));
+            || levelWindow.GetWindow() != m_LevelWindow.GetWindow()
+            || levelWindow.GetRangeMin() != m_LevelWindow.GetRangeMin()
+            || levelWindow.GetRangeMax() != m_LevelWindow.GetRangeMax()));
 
   if (!changed)
   {

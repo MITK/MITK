@@ -45,6 +45,7 @@ class QmitkMxNMultiWidget;
 enum class QmitkMxNLayoutLock;
 class QmitkRenderWindowWidget;
 class QFont;
+class QFontMetrics;
 class QMenu;
 class QPropertyAnimation;
 class vtkRenderWindow;
@@ -398,6 +399,10 @@ public:
    *         Exposed for verification. */
   QRect NavigatorBandRect() const;
 
+  /** \brief The interactive (revealed, inset) colorbar rect used for the drag,
+   *         tick scale, and colormap-chip anchor. Exposed for verification. */
+  QRect RibbonRect() const;
+
   /** \brief Whether the bottom hairline is painted: a 2D cell with a slice
    *         bar, or a 3D cell with several time steps (the time marker alone).
    *         Exposed for verification. */
@@ -429,6 +434,14 @@ public:
   *        offset's ribbon. Static so it is testable without a realized overlay.
   */
   static QRect PeekBadgeRect(const QRect& glyph, int glyphBox);
+
+  /**
+  * \brief The text of the colorbar's tick label for 'value' in a column 'width'
+  *        pixels wide in 'metrics': the rounded value, or a shorter exponent form
+  *        where that is too wide. Static so it is testable without a realized
+  *        overlay.
+  */
+  static QString TickLabelText(double value, const QFontMetrics& metrics, int width);
 
   /** \brief Whether the furniture is laid out for a 3D cell, as of the last
    *         value refresh. Exposed for verification. */
@@ -528,9 +541,9 @@ private:
   /** \brief The render window's rect in cell (== overlay) coordinates. */
   QRect RenderWindowRect() const;
 
-  /** \brief The interactive (revealed, inset) colorbar rect used for the drag,
-   *         tick scale, and colormap-chip anchor. */
-  QRect RibbonRect() const;
+  /** \brief The width of the tick-label column left of the colorbar: the widest label the
+   *         level window's range can give, bounded; 0 without a level window. */
+  int TickLabelWidth() const;
 
   /** \brief The text ImageNameRect holds; empty while it is invalid. */
   QString ElidedImageName() const;

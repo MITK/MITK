@@ -51,7 +51,9 @@ found in the LICENSE file.
 #include <QTimer>
 #include <QWheelEvent>
 
+#include <cmath>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -103,6 +105,10 @@ class QmitkMxNCellOverlayTestSuite : public mitk::TestFixture
   MITK_TEST(Title_NarrowWindowHidesBothTitles);
   MITK_TEST(Title_RenameRepaintsAndResizes);
   MITK_TEST(LevelWindow_ActsOnTheImageUnderABinaryOverlay);
+  MITK_TEST(TickLabels_WideRangeLabelIsMaskedAndClearOfTheNavigator);
+  MITK_TEST(TickLabels_HugeRangeKeepsTheNavigator);
+  MITK_TEST(TickLabels_FollowARangeChangeAlone);
+  MITK_TEST(TickLabels_TooWideLabelKeepsSignAndMagnitude);
   MITK_TEST(ImageName_ShownAboveTheReadoutOnlyWhileRevealed);
   MITK_TEST(ImageName_FollowsTheImageTheColorbarActsOn);
   MITK_TEST(ImageName_FollowsARename);
@@ -1014,6 +1020,114 @@ public:
                              m_Editor->GetRenderWindowWidget(CellId(0))->GetRenderWindow()->GetVtkRenderWindow())));
     CPPUNIT_ASSERT_MESSAGE("The level/window furniture acts on the image, not on the mask",
                            m_ImageNode.GetPointer() == this->Overlay(0)->LevelWindowNode());
+  }
+
+  /** Gives the image a level window spanning its whole range [rangeMin, rangeMax]. */
+  void SetFullRangeLevelWindow(double rangeMin, double rangeMax) const
+  {
+    mitk::LevelWindow levelWindow;
+    levelWindow.SetRangeMinMax(rangeMin, rangeMax);
+    levelWindow.SetWindowBounds(rangeMin, rangeMax);
+    m_ImageNode->SetProperty("levelwindow", mitk::LevelWindowProperty::New(levelWindow));
+  }
+
+  /** Rests the pointer on the colorbar of cell 'index' and reveals its tick scale. */
+  QmitkMxNCellOverlay* PointAtTheColorbar(std::size_t index) const
+  {
+    const QRect area = m_Editor->GetRenderWindowWidget(CellId(index))->GetRenderWindow()->geometry();
+    this->Proximity(index)->HandlePointerMoved(QPoint(area.right() - 2, area.center().y()));
+    auto* overlay = this->Overlay(index);
+    overlay->SetRevealProgress(1.0);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the overlay takes input over the colorbar",
+                           !overlay->testAttribute(Qt::WA_TransparentForMouseEvents));
+    return overlay;
+  }
+
+  void TickLabels_WideRangeLabelIsMaskedAndClearOfTheNavigator()
+  {
+    // The lowest tick label is the range minimum, far wider than a few digits.
+    this->SetFullRangeLevelWindow(-100000.0, 100.0);
+    this->ShowEditor();
+    auto* overlay = this->PointAtTheColorbar(0);
+
+    const QRect ribbon = overlay->RibbonRect();
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the cell has a colorbar", ribbon.isValid());
+    // The labels end 7 px left of the colorbar, right-aligned, in the readout font.
+    const QFontMetrics metrics(QmitkMxNCellOverlay::TitleFont(overlay->font()));
+    const QPoint labelLeft(ribbon.left() - 7 - metrics.horizontalAdvance(QStringLiteral("-100000")),
+                           ribbon.center().y());
+    CPPUNIT_ASSERT_MESSAGE("The mask covers the widest tick label, so it is painted completely",
+                           overlay->mask().contains(labelLeft));
+
+    const QRect band = overlay->NavigatorBandRect();
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the cell has a navigator band", band.isValid());
+    CPPUNIT_ASSERT_MESSAGE("The navigator band ends left of the tick labels", band.right() < labelLeft.x());
+    overlay->grab();
+  }
+
+  void TickLabels_HugeRangeKeepsTheNavigator()
+  {
+    // A float image with outliers: its labels cannot all fit, but the column stays bounded.
+    this->SetFullRangeLevelWindow(-1e300, 1e300);
+    m_Editor->resize(1200, 480);
+    m_Editor->show();
+    QmitkTestPopupProbe::Pump(200);
+    auto* overlay = this->PointAtTheColorbar(0);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the cell is about 400 px wide", overlay->width() >= 380);
+
+    CPPUNIT_ASSERT_MESSAGE("The navigator band keeps room", overlay->NavigatorBandRect().isValid());
+    overlay->grab();
+  }
+
+  void TickLabels_FollowARangeChangeAlone()
+  {
+    mitk::LevelWindow narrow;
+    narrow.SetRangeMinMax(-100.0, 100.0);
+    narrow.SetWindowBounds(-50.0, 50.0);
+    m_ImageNode->SetProperty("levelwindow", mitk::LevelWindowProperty::New(narrow));
+    this->ShowEditor();
+    auto* overlay = this->PointAtTheColorbar(0);
+    const QRect bandBefore = overlay->NavigatorBandRect();
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the cell has a navigator band", bandBefore.isValid());
+
+    // What the level window's "Change range" does: the range changes, level and window stay.
+    mitk::LevelWindow wide;
+    wide.SetRangeMinMax(-100000.0, 100.0);
+    wide.SetWindowBounds(-50.0, 50.0);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: level and window stay",
+                           narrow.GetLevel() == wide.GetLevel() && narrow.GetWindow() == wide.GetWindow());
+    m_ImageNode->SetProperty("levelwindow", mitk::LevelWindowProperty::New(wide));
+    this->AnnounceRenderEnd(0);
+
+    CPPUNIT_ASSERT_MESSAGE("The navigator band makes room for the wider labels",
+                           overlay->NavigatorBandRect().right() < bandBefore.right());
+    const QRect ribbon = overlay->RibbonRect();
+    const QFontMetrics metrics(QmitkMxNCellOverlay::TitleFont(overlay->font()));
+    const QPoint labelLeft(ribbon.left() - 7 - metrics.horizontalAdvance(QStringLiteral("-100000")),
+                           ribbon.center().y());
+    CPPUNIT_ASSERT_MESSAGE("The mask covers the widest tick label of the new range",
+                           overlay->mask().contains(labelLeft));
+  }
+
+  void TickLabels_TooWideLabelKeepsSignAndMagnitude()
+  {
+    const QFontMetrics metrics(QmitkMxNCellOverlay::TitleFont(QApplication::font()));
+    // The bound of the label column.
+    const int width = metrics.horizontalAdvance(QStringLiteral("-9999999"));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A label that fits is the rounded value", std::string("-1022"),
+                                 QmitkMxNCellOverlay::TickLabelText(-1022.0, metrics, width).toStdString());
+    for (const double value : { -123456789.0, 1e15, 1e300, -1e300 })
+    {
+      const QString text = QmitkMxNCellOverlay::TickLabelText(value, metrics, width);
+      const std::string context = std::to_string(value) + " reads \"" + text.toStdString() + "\"";
+      CPPUNIT_ASSERT_MESSAGE("The label fits the column: " + context, metrics.horizontalAdvance(text) <= width);
+      bool isNumber = false;
+      const double shown = text.toDouble(&isNumber);
+      CPPUNIT_ASSERT_MESSAGE("The label is a number: " + context, isNumber);
+      CPPUNIT_ASSERT_MESSAGE("The label keeps the sign: " + context, (shown < 0.0) == (value < 0.0));
+      CPPUNIT_ASSERT_MESSAGE("The label keeps the order of magnitude: " + context,
+                             std::abs(std::log10(std::abs(shown)) - std::log10(std::abs(value))) < 1.0);
+    }
   }
 
   // --- Image name -----------------------------------------------------------

@@ -103,6 +103,7 @@ void QmitkProgressNotification::Finish(const mitk::ProgressTaskInfo& info)
   this->Update(info);
 
   m_Controls->closeButton->setEnabled(false);
+  m_Controls->closeButton->setToolTip(QString());
 
   QTimer::singleShot(LINGER_DURATION_IN_MS, this, &QmitkProgressNotification::FadeOut);
 }

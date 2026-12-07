@@ -100,6 +100,7 @@ The settings of the view are locked until it is done.
        When a single time step is remeshed, it has no percentage, since how long remeshing takes depends too much on the shape of the surface to be predicted.
        When several time steps are remeshed, it shows the share of them that is done.
        Its <b>cancel</b> button stops the remeshing.
+       Remeshing notices a cancel only between its steps, so on large surfaces at Very high or Maximum quality it can keep running for a good while after the cancel.
   <li> The original surface pulses in the 3D view until the result is ready.
   <li> Closing the view cancels the remeshing.
 </ul>

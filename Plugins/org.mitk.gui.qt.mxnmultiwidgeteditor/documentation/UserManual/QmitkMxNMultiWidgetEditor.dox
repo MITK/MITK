@@ -573,6 +573,18 @@
 	window taken out of windowing or LUT synchronization altogether behaves like the classic
 	global controls.
 
+	In the PACS interaction mouse mode (see
+	\ref org_mitk_editors_mxnmultiwidget_Interaction_Mode), dragging with the right mouse
+	button, or with the left one while "Level/Window" is selected in the interaction tool
+	bar, does not act on the image of the readout and colorbar but on the topmost visible
+	image under the mouse cursor. Where that is another image, for example because the
+	topmost image does not reach the cursor, the drag changes that image while the readout
+	and colorbar keep showing their own. Unlike the readout and colorbar, the drag does not
+	skip masks: while a visible mask covers the mouse cursor, the drag has no visible effect
+	and leaves the image underneath unchanged. The mask's whole extent counts, not only its
+	colored pixels, so a mask made for an image usually blocks the drag on all of it; hide
+	the mask to adjust the image.
+
 \subsubsection org_mitk_editors_mxnmultiwidget_CleanView Clean view
 	The clean-view button in a window view's utility menu, or Shift+F11, hides all MxN
 	viewport furniture in every window of the editor (readouts, colorbars, navigator, and

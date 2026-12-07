@@ -82,5 +82,7 @@ The name of the image that the levelwindow currently adjusts is written along th
 
 The <i>Images</i> submenu of the levelwindow's context menu switches between the topmost and the selected image for the current session and additionally lists all visible images, so that you can pick a specific image directly. Such a pick stays in effect until you choose one of the two automatic modes again or the picked image is removed. The context menu also toggles the image name for the current session, next to the entry that toggles the scale.
 
+With the PACS mouse interaction (see \ref org_mitk_editors_stdmultiwidget_FourWindowView_PACS), dragging in a 2D window with the right mouse button, or with the left one while <i>Level/Window</i> is selected in the toolbar, follows neither the preference nor the <i>Images</i> submenu: it always changes only the topmost visible image under the mouse cursor. If that is not the image the levelwindow adjusts, the levelwindow keeps showing its own image and values. The levelwindow skips masks, but the drag does not: while a visible mask covers the mouse cursor, the drag has no visible effect and leaves the image underneath unchanged. The mask's whole extent counts, not only its colored pixels, so a mask made for an image usually blocks the drag on all of it; hide the mask to adjust the image.
+
 
 */

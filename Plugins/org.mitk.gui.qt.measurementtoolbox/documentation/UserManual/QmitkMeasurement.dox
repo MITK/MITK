@@ -24,7 +24,7 @@ The tools are grouped into <i>Distances</i>, <i>Angles</i> and <i>Areas</i>. Cli
 <li> The other measurements are placed point by point with left-clicks. A double-click or Enter finishes them, and Backspace or Delete removes the last point.
 </ul>
 
-A measurement that has not been placed yet can be canceled by pressing Esc, by clicking the active tool again, or by switching to another tool.
+A measurement that has not been placed yet can be canceled by pressing Esc, by clicking the active tool again, or by switching to another tool. Its first point fixes the slice it lies on. If you scroll to another slice before it is finished, clicks are ignored and the hint says so; go back to its slice to continue.
 
 New measurements are named after their type, e.g. <i>Circle</i>, <i>Circle 2</i> and so on.
 

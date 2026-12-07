@@ -58,8 +58,10 @@ found in the LICENSE file.
 
 #include <QmitkButtonOverlayWidget.h>
 #include <QmitkIconTheme.h>
+#include <QmitkInfoCard.h>
 #include <QmitkNodeDescriptorManager.h>
 #include <QmitkRenderWindow.h>
+#include <QmitkSliceNavigationListener.h>
 
 #include <usModuleRegistry.h>
 
@@ -236,6 +238,20 @@ namespace
       hint += QStringLiteral(" Backspace removes the last point.");
 
     return hint + QStringLiteral(" Press Esc to cancel.");
+  }
+
+  /** Whether a 2D render window of the part shows the plane of the figure, where clicks can place its points. */
+  bool IsShownInAnyRenderWindow(const mitk::IRenderWindowPart* renderWindowPart, const mitk::PlanarFigure* figure)
+  {
+    for (auto* renderWindow : renderWindowPart->GetQmitkRenderWindows())
+    {
+      const auto* renderer = renderWindow->GetRenderer();
+
+      if (nullptr != renderer && mitk::BaseRenderer::Standard2D == renderer->GetMapperID() && figure->IsOnPlane(renderer->GetCurrentWorldPlaneGeometry()))
+        return true;
+    }
+
+    return false;
   }
 
   QString GetEditingHint(const mitk::PlanarFigure* figure)
@@ -439,6 +455,9 @@ struct QmitkMeasurementViewData
 
   mitk::ITKEventObserverGuard m_ViewsInitializedObserver;
 
+  /** Keeps the hint in step while the slice changes during a placement. */
+  QmitkSliceNavigationListener m_SliceNavigationListener;
+
   /** Set while a figure is being placed: the interaction reference geometry to hand
       back afterwards. Holds a null geometry if there was none to begin with. */
   std::optional<mitk::TimeGeometry::ConstPointer> m_RestoreInteractionReferenceGeometry;
@@ -585,6 +604,11 @@ void QmitkMeasurementView::CreateConnections()
   connect(d->m_Controls->measurementsTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
     if (Qt::NoButton == QApplication::mouseButtons())
       this->OnMeasurementTreeItemActivated(item);
+  });
+
+  connect(&d->m_SliceNavigationListener, &QmitkSliceNavigationListener::SliceChanged, this, [this]() {
+    if (d->m_PendingNode.IsNotNull())
+      this->UpdateHint();
   });
 
   connect(d->m_Controls->radiusSpinBox, &QDoubleSpinBox::valueChanged, d->m_Controls->thicknessSpinBox, &QDoubleSpinBox::setMaximum);
@@ -881,11 +905,25 @@ void QmitkMeasurementView::UpdateHint()
     return;
 
   QString hint;
+  auto severity = QmitkInfoCard::Severity::Info;
 
   if (d->m_PendingNode.IsNotNull())
   {
     if (const auto* figure = dynamic_cast<const mitk::PlanarFigure*>(d->m_PendingNode->GetData()); nullptr != figure)
-      hint = GetPlacementHint(figure);
+    {
+      // Clicks on other slices are ignored once the first point fixed the plane of the figure.
+      // A figure of fixed size is not affected, it follows the mouse until it is dropped.
+      if (figure->GetNumberOfControlPoints() > 0 && !figure->IsShapeLocked() && nullptr != d->m_RenderWindowPart
+        && !IsShownInAnyRenderWindow(d->m_RenderWindowPart, figure))
+      {
+        hint = QStringLiteral("The figure lies on another slice. Go back to it to continue, or press Esc to cancel.");
+        severity = QmitkInfoCard::Severity::Hint;
+      }
+      else
+      {
+        hint = GetPlacementHint(figure);
+      }
+    }
   }
   else if (!d->m_Controls->tools->testAttribute(Qt::WA_ForceDisabled))
   {
@@ -898,8 +936,8 @@ void QmitkMeasurementView::UpdateHint()
       : QStringLiteral("Pick a tool to draw a measurement on the reference image.");
   }
 
-  if (hint != d->m_Controls->hintCard->GetMessage())
-    d->m_Controls->hintCard->SetMessage(hint);
+  if (hint != d->m_Controls->hintCard->GetMessage() || severity != d->m_Controls->hintCard->GetSeverity())
+    d->m_Controls->hintCard->SetMessage(hint, severity);
 
   d->m_Controls->hintCard->setVisible(!hint.isEmpty());
 }

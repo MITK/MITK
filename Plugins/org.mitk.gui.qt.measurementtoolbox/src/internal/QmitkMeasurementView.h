@@ -108,7 +108,10 @@ private:
   /** Shows the options of the active tool only. */
   void UpdateToolOptions();
 
-  /** Shows how to place the pending figure, how to edit the selected one, or how to start. */
+  /**
+   * Shows how to place the pending figure, or that it lies on another slice, how to edit the
+   * selected one, or how to start.
+   */
   void UpdateHint();
 
   /** Updates the measurement tree on the next turn of the event loop, once for a burst of changes. */

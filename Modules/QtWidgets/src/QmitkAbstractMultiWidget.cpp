@@ -531,10 +531,7 @@ void QmitkAbstractMultiWidget::RemoveRenderWindowWidget()
     return;
   }
 
-  auto last = std::prev(m_Impl->m_RenderWindowWidgets.end());
-  RenderWindowWidgetPointer renderWindowWidgetToRemove = last->second;
-  disconnect(renderWindowWidgetToRemove.get(), 0, 0, 0);
-  m_Impl->m_RenderWindowWidgets.erase(last);
+  m_Impl->m_RenderWindowWidgets.erase(std::prev(m_Impl->m_RenderWindowWidgets.end()));
 }
 
 void QmitkAbstractMultiWidget::RemoveRenderWindowWidget(const QString& widgetName)
@@ -545,7 +542,5 @@ void QmitkAbstractMultiWidget::RemoveRenderWindowWidget(const QString& widgetNam
     return;
   }
 
-  RenderWindowWidgetPointer renderWindowWidgetToRemove = iterator->second;
-  disconnect(renderWindowWidgetToRemove.get(), 0, 0, 0);
   m_Impl->m_RenderWindowWidgets.erase(iterator);
 }

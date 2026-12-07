@@ -114,6 +114,23 @@ namespace
       return movedItems;
     }
 
+    // Clustering is ACVD's longest phase, and setting it up takes seconds on
+    // a large input; what follows it builds the mesh only for it to be thrown
+    // away. Throwing is safe outside the base call only: inside, it would skip
+    // the deletion of a timer that ProcessClustering() keeps in a local.
+    vtkIntArray* ProcessClustering(vtkIdList* list = nullptr) override
+    {
+      if (this->IsCancelRequested())
+        throw itk::ProcessAborted(__FILE__, __LINE__);
+
+      auto* clustering = vtkIsotropicDiscreteRemeshing::ProcessClustering(list);
+
+      if (this->IsCancelRequested())
+        throw itk::ProcessAborted(__FILE__, __LINE__);
+
+      return clustering;
+    }
+
   private:
     const mitk::ProgressTask* m_ProgressTask;
     int m_LoopBudget;
@@ -376,6 +393,10 @@ mitk::Surface::Pointer mitk::Remesh(const Surface* surface,
   remesher->SetNumberOfClusters(numVertices);
   remesher->SetSubsamplingThreshold(subsampling);
   remesher->SetProgressTask(progressTask);
+
+  // Converting the input takes seconds on a large surface.
+  if (remesher->IsCancelRequested())
+    throw itk::ProcessAborted(__FILE__, __LINE__);
 
   remesher->Remesh();
 

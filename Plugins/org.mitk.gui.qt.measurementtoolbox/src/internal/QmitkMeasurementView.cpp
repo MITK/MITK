@@ -521,6 +521,11 @@ void QmitkMeasurementView::CreateQtPartControl(QWidget* parent)
   d->m_Controls->tools->setEnabled(false);
   this->UpdateCopyButton();
   d->m_Controls->thicknessSpinBox->setMaximum(d->m_Controls->radiusSpinBox->value());
+
+  // The values in the list, in the labels and in the CSV have a decimal point, whatever the system locale.
+  d->m_Controls->radiusSpinBox->setLocale(QLocale::c());
+  d->m_Controls->thicknessSpinBox->setLocale(QLocale::c());
+
   d->m_Controls->hintCard->hide();
   this->UpdateToolOptions();
 

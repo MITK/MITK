@@ -12,6 +12,9 @@ found in the LICENSE file.
 
 #include "QmitkTestQApplication.h"
 
+#include <QmitkCustomVariants.h>
+#include <QmitkEnums.h>
+#include <QmitkRenderWindowDataNodeTableModel.h>
 #include <QmitkSynchronizedNodeSelectionWidget.h>
 #include <QmitkSynchronizedWidgetConnector.h>
 
@@ -25,7 +28,10 @@ found in the LICENSE file.
 #include <vtkRenderWindow.h>
 #include <vtkSmartPointer.h>
 
+#include <QCheckBox>
+
 #include <algorithm>
+#include <memory>
 
 /**
  * Test-only subclass that surfaces the protected `SeedFromMember` contract
@@ -68,6 +74,13 @@ class QmitkSynchronizedWidgetConnectorTestSuite : public mitk::TestFixture
   MITK_TEST(SeedFromMember_NullRenderer_Throws);
   MITK_TEST(SeedFromMember_ReplacesInternalSelection);
   MITK_TEST(SeedFromMember_DoesNotTouchSelectAll);
+
+  // bookkeeping of the hidden nodes a joining widget gets
+  MITK_TEST(HiddenNodeRemovedAndReselected_JoinerShowsIt);
+  MITK_TEST(DisconnectedWidget_NoLongerWritesTheGroupsHiddenSet);
+  MITK_TEST(NodeDeletedWithMembers_JoinerGetsNoReplay);
+  MITK_TEST(HiddenWhileSelectionLags_NodeDeleted_JoinerGetsNoReplay);
+  MITK_TEST(LastWidgetLeaves_HiddenSetIsCleared);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -357,6 +370,164 @@ public:
     connector.ChangeSelectionMode(false);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Unchanged mode should not re-emit",
                                  1, emissions);
+  }
+
+  // ---------- Hidden nodes replayed onto a joining widget ----------
+
+  /** A selection widget bound to a renderer of its own, as in a render window. Members are
+   *  destroyed in reverse order: the widget before the renderer it removes its properties from. */
+  struct Member
+  {
+    vtkSmartPointer<vtkRenderWindow> window;
+    mitk::VtkPropRenderer::Pointer renderer;
+    std::unique_ptr<QmitkSynchronizedNodeSelectionWidget> widget;
+  };
+
+  std::unique_ptr<Member> MakeMember(const std::string& name) const
+  {
+    auto member = std::make_unique<Member>();
+    member->window = vtkSmartPointer<vtkRenderWindow>::New();
+    member->renderer = mitk::VtkPropRenderer::New(name.c_str(), member->window);
+    member->widget = std::make_unique<QmitkSynchronizedNodeSelectionWidget>(nullptr);
+    member->widget->SetDataStorage(m_DataStorage);
+    member->widget->SetBaseRenderer(member->renderer);
+    return member;
+  }
+
+  static void Join(QmitkSynchronizedWidgetConnector& connector, const Member& member)
+  {
+    connector.ConnectWidget(member.widget.get());
+    connector.SynchronizeWidget(member.widget.get());
+  }
+
+  /** Clicks the node list's cell of 'node' in 'column' (1: the eye, 3: the remove "x"). */
+  static void ClickNodeCell(const Member& member, const mitk::DataNode* node, int column)
+  {
+    auto* model = member.widget->GetStorageModel();
+    for (int row = 0; row < model->rowCount(); ++row)
+    {
+      const auto index = model->index(row, column);
+      if (index.data(QmitkDataNodeRole).value<mitk::DataNode::Pointer>().GetPointer() == node)
+      {
+        CPPUNIT_ASSERT(QMetaObject::invokeMethod(member.widget.get(), "OnTableClicked", Qt::DirectConnection,
+                                                 Q_ARG(QModelIndex, index)));
+        return;
+      }
+    }
+    CPPUNIT_FAIL("Test setup: the node is not listed in the widget");
+  }
+
+  void HiddenNodeRemovedAndReselected_JoinerShowsIt()
+  {
+    QmitkSynchronizedWidgetConnector connector;
+    const auto w0 = this->MakeMember("connector-test-w0");
+    Join(connector, *w0);
+
+    ClickNodeCell(*w0, m_Node2, 1);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the eye hides node2", !m_Node2->IsVisible(w0->renderer));
+    ClickNodeCell(*w0, m_Node2, 3);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: \"x\" removes node2 from the selection",
+                           !ListContains(connector.GetNodeSelection(), m_Node2));
+    auto* selectAll = w0->widget->findChild<QCheckBox*>(QStringLiteral("selectionModeCheckBox"));
+    CPPUNIT_ASSERT(nullptr != selectAll);
+    selectAll->click();
+    CPPUNIT_ASSERT_MESSAGE("Precondition: \"Select all data\" selects node2 again",
+                           ListContains(connector.GetNodeSelection(), m_Node2));
+    CPPUNIT_ASSERT_MESSAGE("Precondition: and shows it", m_Node2->IsVisible(w0->renderer));
+
+    const auto w1 = this->MakeMember("connector-test-w1");
+    Join(connector, *w1);
+
+    CPPUNIT_ASSERT_MESSAGE("A joining widget shows node2, as the group does", m_Node2->IsVisible(w1->renderer));
+  }
+
+  void DisconnectedWidget_NoLongerWritesTheGroupsHiddenSet()
+  {
+    QmitkSynchronizedWidgetConnector groupA;
+    QmitkSynchronizedWidgetConnector groupB;
+    const auto w0 = this->MakeMember("connector-test-w0");
+    Join(groupA, *w0);
+    groupA.DisconnectWidget(w0->widget.get());
+    Join(groupB, *w0);
+
+    ClickNodeCell(*w0, m_Node2, 1);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the eye hides node2", !m_Node2->IsVisible(w0->renderer));
+
+    const auto w1 = this->MakeMember("connector-test-w1");
+    Join(groupA, *w1);
+
+    CPPUNIT_ASSERT_MESSAGE("A group the widget left does not take its hidden nodes",
+                           m_Node2->IsVisible(w1->renderer));
+  }
+
+  void NodeDeletedWithMembers_JoinerGetsNoReplay()
+  {
+    QmitkSynchronizedWidgetConnector connector;
+    const auto w0 = this->MakeMember("connector-test-w0");
+    Join(connector, *w0);
+
+    ClickNodeCell(*w0, m_Node3, 1);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the eye hides node3", !m_Node3->IsVisible(w0->renderer));
+    // The test keeps m_Node3 alive, so a replay of the removed node shows as a property instead
+    // of a write through a freed pointer.
+    m_DataStorage->Remove(m_Node3);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the removed node left the selection",
+                           !ListContains(connector.GetNodeSelection(), m_Node3));
+
+    const auto w1 = this->MakeMember("connector-test-w1");
+    Join(connector, *w1);
+
+    const auto* rendererProperties = m_Node3->GetPropertyList(w1->renderer);
+    const auto* visible = nullptr != rendererProperties ? rendererProperties->GetProperty("visible") : nullptr;
+    CPPUNIT_ASSERT_MESSAGE("A removed node is not written for a joining widget", nullptr == visible);
+  }
+
+  void HiddenWhileSelectionLags_NodeDeleted_JoinerGetsNoReplay()
+  {
+    // A group that stored its selection before node3 was loaded. A select-all widget that holds
+    // every node already reports nothing when it joins, so the stored selection lags behind.
+    QmitkSynchronizedWidgetConnector connector;
+    QmitkSynchronizedWidgetConnector::NodeList before;
+    before.append(m_Node1);
+    before.append(m_Node2);
+    connector.ChangeSelection(before);
+    const auto w0 = this->MakeMember("connector-test-w0");
+    w0->widget->SelectAll();
+    Join(connector, *w0);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the stored selection lags behind the widget's",
+                           !ListContains(connector.GetNodeSelection(), m_Node3));
+
+    ClickNodeCell(*w0, m_Node3, 1);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the eye hides node3", !m_Node3->IsVisible(w0->renderer));
+    // The test keeps m_Node3 alive, so a replay of the removed node shows as a property instead
+    // of a write through a freed pointer.
+    m_DataStorage->Remove(m_Node3);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the removed node left the widget's selection",
+                           !ListContains(w0->widget->GetSelectedNodes(), m_Node3));
+
+    const auto w1 = this->MakeMember("connector-test-w1");
+    Join(connector, *w1);
+
+    const auto* rendererProperties = m_Node3->GetPropertyList(w1->renderer);
+    const auto* visible = nullptr != rendererProperties ? rendererProperties->GetProperty("visible") : nullptr;
+    CPPUNIT_ASSERT_MESSAGE("A removed node is not written for a joining widget", nullptr == visible);
+  }
+
+  void LastWidgetLeaves_HiddenSetIsCleared()
+  {
+    QmitkSynchronizedWidgetConnector connector;
+    const auto w0 = this->MakeMember("connector-test-w0");
+    Join(connector, *w0);
+
+    ClickNodeCell(*w0, m_Node2, 1);
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the eye hides node2", !m_Node2->IsVisible(w0->renderer));
+    connector.DisconnectWidget(w0->widget.get());
+
+    const auto w1 = this->MakeMember("connector-test-w1");
+    Join(connector, *w1);
+
+    CPPUNIT_ASSERT_MESSAGE("A group every widget left starts with all data shown, as select-all is re-armed",
+                           m_Node2->IsVisible(w1->renderer));
   }
 };
 

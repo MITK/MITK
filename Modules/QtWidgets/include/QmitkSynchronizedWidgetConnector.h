@@ -55,6 +55,12 @@ found in the LICENSE file.
 *        a runtime concept tracked at the widget level. select_all is group-scoped
 *        and authored in the layout document; the protected SeedFromMember entry
 *        deliberately does NOT touch it.
+*
+*        The invisibles set records the nodes a connected widget hid. Every
+*        selection a connected widget reports drops from the set the nodes that
+*        selection does not list. When the last widget disconnects, the set is
+*        emptied as select_all is re-armed, so a widget that joins a group no
+*        widget is in shows all of its data.
 */
 class MITKQTWIDGETS_EXPORT QmitkSynchronizedWidgetConnector : public QObject
 {
@@ -168,6 +174,8 @@ public Q_SLOTS:
   * \brief When the visibility of a node is changed in a connected widget,
   *        update the internal set of invisible selected nodes.
   *        This information is needed to fully synchronize newly connected widgets.
+  *        The set is pruned to each reported selection and emptied when the last
+  *        widget disconnects (see the class description).
   * \param  node   A pointer to the data node for which visibility was toggled.
   * \param  visibility   The new visibility of the respective data node.
   */

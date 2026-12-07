@@ -15,6 +15,8 @@ found in the LICENSE file.
 
 #include <mitkException.h>
 
+#include <algorithm>
+
 bool NodeListsEqual(const QmitkSynchronizedWidgetConnector::NodeList& selection1, const QmitkSynchronizedWidgetConnector::NodeList& selection2)
 {
   if (selection1.size() != selection2.size())
@@ -89,6 +91,9 @@ void QmitkSynchronizedWidgetConnector::DisconnectWidget(const QmitkSynchronizedN
 
   disconnect(nodeSelectionWidget, &QmitkSynchronizedNodeSelectionWidget::NodeVisibilityChanged,
     this, &QmitkSynchronizedWidgetConnector::NodeVisibilityChanged);
+
+  disconnect(nodeSelectionWidget, &QmitkSynchronizedNodeSelectionWidget::NodeVisibilityChanged,
+    this, &QmitkSynchronizedWidgetConnector::OnNodeVisibilityChanged);
 
   disconnect(this, &QmitkSynchronizedWidgetConnector::NodeVisibilityChanged,
     nodeSelectionWidget, &QmitkSynchronizedNodeSelectionWidget::SetNodeVisibility);
@@ -172,9 +177,21 @@ bool QmitkSynchronizedWidgetConnector::GetSelectionMode() const
 
 void QmitkSynchronizedWidgetConnector::ChangeSelection(NodeList nodes)
 {
-  if (!NodeListsEqual(m_InternalSelection, nodes))
+  const bool changed = !NodeListsEqual(m_InternalSelection, nodes);
+  if (changed)
   {
     m_InternalSelection = nodes;
+  }
+  // Also for an unchanged selection: the stored one can lag behind a widget's, as a select-all
+  // widget that holds every node already reports nothing when it joins.
+  // By pointer value only: a hidden node that left the selection may be deleted already.
+  std::erase_if(m_InternalInvisibles, [this](const mitk::DataNode* hidden)
+  {
+    return std::none_of(m_InternalSelection.begin(), m_InternalSelection.end(),
+                        [hidden](const mitk::DataNode::Pointer& node) { return node.GetPointer() == hidden; });
+  });
+  if (changed)
+  {
     emit NodeSelectionChanged(m_InternalSelection);
   }
 }
@@ -201,9 +218,11 @@ void QmitkSynchronizedWidgetConnector::DeregisterWidget()
   m_ConnectionCounter--;
 
   // When no more widgets are synchronized anymore, turn on SelectAll to avoid losing
-  // nodes that are added until synchronization of a widget is turned on again.
+  // nodes that are added until synchronization of a widget is turned on again. No widget
+  // tracks the selection meanwhile, so the hidden nodes cannot be kept up to date either.
   if (m_ConnectionCounter == 0)
   {
     m_SelectAll = true;
+    m_InternalInvisibles.clear();
   }
 }

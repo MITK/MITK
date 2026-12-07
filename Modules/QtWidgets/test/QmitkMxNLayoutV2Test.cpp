@@ -634,15 +634,18 @@ public:
     QApplication::processEvents();
 
     CPPUNIT_ASSERT_EQUAL(1u, editor->GetNumberOfRenderWindowWidgets());
+    unsigned int removedCells = 0;
     for (const auto& name : originalCells)
     {
       if (nullptr == editor->GetRenderWindowWidget(name))
       {
+        ++removedCells;
         CPPUNIT_ASSERT_MESSAGE(
           "Removing a cell must not sever its destroyed() connection: " + name.toStdString(),
           destroyedCells.contains(name));
       }
     }
+    CPPUNIT_ASSERT_EQUAL(3u, removedCells);
   }
 
   // ====================================================================

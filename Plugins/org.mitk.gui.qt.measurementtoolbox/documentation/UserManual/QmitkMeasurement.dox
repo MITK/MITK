@@ -89,7 +89,7 @@ The list at the bottom of the view shows the measured values of all measurements
 
 <h2>Save the measurement information</h2>
 
-The entire scene containing the image and the measurements can be saved for future use. Scenes are saved with a '.mitk' extension by pressing 'Save Project' and contain all nodes and relevant information. Alternatively, you can save a single measurement (with file extension '.pf.json') by right-clicking its node in the Data Manager. Measurements saved by previous versions of MITK (with file extension '.pf') can still be opened. An opened measurement is added at the top level of the Data Manager; drag it onto its image to list it in the view.
+The entire scene containing the image and the measurements can be saved for future use. Scenes are saved with a '.mitk' extension by pressing 'Save Project' and contain all nodes and relevant information. Alternatively, you can save a single measurement (with file extension '.pf.json') by right-clicking its node in the Data Manager. Such a file holds only the measurement itself, not its appearance: an opened measurement is drawn with the default color and line width, while a scene keeps its appearance as well. Measurements saved by previous versions of MITK (with file extension '.pf') can still be opened. An opened measurement is added at the top level of the Data Manager; drag it onto its image to list it in the view.
 
 <h2>Remove measurements or the image</h2>
 

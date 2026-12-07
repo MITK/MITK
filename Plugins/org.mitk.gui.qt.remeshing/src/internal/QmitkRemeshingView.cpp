@@ -460,15 +460,45 @@ void QmitkRemeshingView::UpdateMemoryEstimate()
   this->ShowMemoryEstimate();
 }
 
-void QmitkRemeshingView::ShowMemoryEstimate()
+std::optional<size_t> QmitkRemeshingView::GetMemoryEstimate() const
 {
   if (m_MemoryEstimates.empty())
+    return std::nullopt;
+
+  const auto* densitySlider = m_Controls->densitySlider;
+  return m_MemoryEstimates[densitySlider->value() - densitySlider->minimum()];
+}
+
+bool QmitkRemeshingView::ConfirmMemory()
+{
+  const auto needed = this->GetMemoryEstimate();
+  const size_t available = mitk::MemoryUtilities::GetAvailableSizeOfPhysicalRam();
+
+  if (!needed.has_value() || available == 0 || *needed <= available)
+    return true;
+
+  // The estimate may be off, and swap may make up for missing memory, so the
+  // user has the last word.
+  const QLocale locale;
+  const auto answer = QMessageBox::warning(m_Parent, "Remeshing",
+    QString("Remeshing needs about %1, but only %2 of memory is available. It may fail or end MITK.\n\nRemesh anyway?")
+      .arg(locale.formattedDataSize(static_cast<qint64>(*needed), 1, QLocale::DataSizeTraditionalFormat))
+      .arg(locale.formattedDataSize(static_cast<qint64>(available), 1, QLocale::DataSizeTraditionalFormat)),
+    QMessageBox::Yes | QMessageBox::No,
+    QMessageBox::No);
+
+  return answer == QMessageBox::Yes;
+}
+
+void QmitkRemeshingView::ShowMemoryEstimate()
+{
+  const auto estimate = this->GetMemoryEstimate();
+
+  if (!estimate.has_value())
     return;
 
   auto* memoryBar = m_Controls->densityMemoryBar;
-  const auto* densitySlider = m_Controls->densitySlider;
-
-  const size_t needed = m_MemoryEstimates[densitySlider->value() - densitySlider->minimum()];
+  const size_t needed = *estimate;
   const QLocale locale;
   const size_t available = mitk::MemoryUtilities::GetAvailableSizeOfPhysicalRam();
 
@@ -501,7 +531,7 @@ void QmitkRemeshingView::OnRemeshButtonClicked()
   auto selectedNode = m_Controls->selectionWidget->GetSelectedNode();
   const auto* selectedSurface = GetSurface(selectedNode);
 
-  if (this->IsRemeshing() || nullptr == selectedSurface)
+  if (this->IsRemeshing() || nullptr == selectedSurface || !this->ConfirmMemory())
     return;
 
   // A copy, as the original stays on display and open to changes while the

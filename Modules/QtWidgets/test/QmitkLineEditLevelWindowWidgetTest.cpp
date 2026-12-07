@@ -40,6 +40,7 @@ class QmitkLineEditLevelWindowWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(Return_AfterTyping_AppliesWindow);
   MITK_TEST(FocusOut_AfterTyping_AppliesLevel);
   MITK_TEST(Update_ShowsLeadingDigitsOfUnfocusedFields);
+  MITK_TEST(Update_RoundsIntegerValues);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -118,7 +119,7 @@ public:
     m_DataStorage->Add(node);
     m_Node = node;
 
-    CPPUNIT_ASSERT_EQUAL(std::string("3265"), this->WindowField()->text().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("3266"), this->WindowField()->text().toStdString());
     CPPUNIT_ASSERT_EQUAL(std::string("1000"), this->LevelField()->text().toStdString());
   }
 
@@ -172,6 +173,18 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::string("1.72e+06"), this->WindowField()->text().toStdString());
     CPPUNIT_ASSERT_EQUAL(0, this->LevelField()->cursorPosition());
     CPPUNIT_ASSERT_EQUAL(8, this->WindowField()->cursorPosition());
+  }
+
+  void Update_RoundsIntegerValues()
+  {
+    // A window beyond the int range is possible for unsigned int images.
+    mitk::LevelWindow levelWindow;
+    levelWindow.SetRangeMinMax(-1e10, 1e10);
+    levelWindow.SetLevelWindow(-0.4, 3e9);
+    m_Node->SetLevelWindow(levelWindow);
+
+    CPPUNIT_ASSERT_EQUAL(std::string("0"), this->LevelField()->text().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("3000000000"), this->WindowField()->text().toStdString());
   }
 };
 

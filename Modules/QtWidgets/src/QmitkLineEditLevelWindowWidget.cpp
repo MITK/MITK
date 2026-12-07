@@ -27,7 +27,17 @@ found in the LICENSE file.
 #include <itkCommand.h>
 
 // c++
+#include <cmath>
 #include <sstream>
+
+namespace
+{
+  QString FormatRounded(double value)
+  {
+    // Adding 0.0 turns the -0 of std::round(-0.4) into 0.
+    return QString::number(std::round(value) + 0.0, 'f', 0);
+  }
+}
 
 QmitkLineEditLevelWindowWidget::QmitkLineEditLevelWindowWidget(QWidget *parent, Qt::WindowFlags f) : QWidget(parent, f)
 {
@@ -108,8 +118,8 @@ void QmitkLineEditLevelWindowWidget::OnPropertyModified(const itk::EventObject &
     }
     else
     {
-      level.setNum((int)(m_LevelWindow.GetLevel()));
-      window.setNum((int)(m_LevelWindow.GetWindow()));
+      level = FormatRounded(m_LevelWindow.GetLevel());
+      window = FormatRounded(m_LevelWindow.GetWindow());
     }
     m_LevelInput->setText(level);
     m_WindowInput->setText(window);

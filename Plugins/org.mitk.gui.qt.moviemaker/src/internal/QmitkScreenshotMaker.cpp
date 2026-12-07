@@ -441,6 +441,8 @@ void QmitkScreenshotMaker::CaptureSingleWindow(QmitkRenderWindow* window)
 
 void QmitkScreenshotMaker::OnScreenshotAll()
 {
+  this->DisarmPickMode();
+
   auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
   if (nullptr == renderWindowPart)
     return;

@@ -855,7 +855,8 @@ void QmitkMeasurementView::OnCurrentSelectionChanged(QList<mitk::DataNode::Point
       && (!mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(d->m_RenderWindowPart, referenceData->GetTimeGeometry())
         || !mitk::RenderWindowPartHelper::IsGeometryInsideRenderWindowPart(d->m_RenderWindowPart, referenceData->GetTimeGeometry())))
     {
-      d->m_RenderWindowPart->InitializeViews(referenceData->GetTimeGeometry(), false);
+      // The zoom and pan of the views belong to the previous image.
+      d->m_RenderWindowPart->InitializeViews(referenceData->GetTimeGeometry(), true);
     }
   }
 

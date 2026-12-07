@@ -275,16 +275,6 @@ void QmitkScreenshotMaker::OnScreenshotWindow()
 
 mitk::IRenderWindowPart* QmitkScreenshotMaker::GetLastUsedRenderWindowPart() const
 {
-  // With displays side by side, the coordinator does not follow clicks between them; the active editor does.
-  if (const auto page = this->GetSite()->GetPage(); page.IsNotNull())
-  {
-    const berry::IWorkbenchPart::Pointer activeEditor = page->GetActiveEditor();
-
-    if (auto* renderWindowPart = dynamic_cast<mitk::IRenderWindowPart*>(activeEditor.GetPointer());
-        nullptr != renderWindowPart && page->IsPartVisible(activeEditor))
-      return renderWindowPart;
-  }
-
   return nullptr != m_RenderWindowPart
     ? m_RenderWindowPart
     : this->GetRenderWindowPart();

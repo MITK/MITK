@@ -78,8 +78,8 @@ private:
   void DisarmPickMode();
 
   /**
-   * \brief The display used last: the active editor if it is a visible display, else the display the view
-   *        coordinator reported last, else the one GetRenderWindowPart() finds now.
+   * \brief The display used last: the display the view coordinator reported last, else the one
+   *        GetRenderWindowPart() finds now.
    * \return The display, or nullptr if no display is open.
    */
   mitk::IRenderWindowPart* GetLastUsedRenderWindowPart() const;
@@ -108,8 +108,8 @@ private:
   \param scale upsampling factor (1 = on-screen resolution)
   \param fileName file location and name where the screenshot is saved; a .jpg or .jpeg suffix saves a JPEG,
          anything else a PNG
-  \return Why no file was saved (the window could not be captured, the file could not be written, a crop found
-          only background), or an empty string if the screenshot was saved.
+  \return Why no file was saved (no display is open, the window could not be captured, the file could not be
+          written, a crop found only background), or an empty string if the screenshot was saved.
   */
   QString TakeScreenshot(QmitkRenderWindow* window, unsigned int scale, const QString& fileName);
 

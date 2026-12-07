@@ -77,6 +77,8 @@ private:
 
   void SetDefaultGUI();
 
+  void UpdateTimeStepOption(const mitk::BaseData* data);
+
   QString AdaptBoundingObjectName(const QString& name) const;
 
   QWidget* m_ParentWidget;

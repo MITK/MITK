@@ -321,10 +321,10 @@ public:
     } threadCountGuard;
 
     // ACVD splits the input into five regions per thread and wrote past the end
-    // of its cluster sizes on a small input with more regions than clusters.
-    // With the most threads VTK supports, that holds on any machine. The box
-    // only gets its first region, as gradation weighs its flat faces zero, and
-    // remeshes to nothing for the same reason.
+    // of its cluster sizes when there were more regions than clusters, that
+    // is, output vertices. With the most threads VTK supports, that holds on
+    // any machine. The box only gets its first region, as gradation weighs its
+    // flat faces zero, and remeshes to nothing for the same reason.
     vtkMultiThreader::SetGlobalDefaultNumberOfThreads(vtkMultiThreader::GetGlobalStaticMaximumNumberOfThreads());
 
     const auto result = mitk::Remesh(MakeThinBox(), 0, 100, 0.5, 10, 0.0, 1, false, true);

@@ -79,8 +79,8 @@ namespace
     {
       // ACVD splits the items into PoolingRatio regions per thread to cluster
       // them in parallel. It counts the regions in its array of cluster sizes,
-      // past whose end it writes on a small input if there are more regions
-      // than clusters.
+      // past whose end it writes if there are more regions than clusters, so
+      // when few output vertices are asked for, whatever the input size.
       this->NumberOfThreads = std::min(this->NumberOfThreads, std::max(1, this->NumberOfClusters / this->PoolingRatio));
       this->PoolingRatio = std::min(this->PoolingRatio, std::max(1, this->NumberOfClusters / this->NumberOfThreads));
 

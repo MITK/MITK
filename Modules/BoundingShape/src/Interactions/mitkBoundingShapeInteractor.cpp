@@ -32,7 +32,7 @@ namespace mitk
   {
   public:
     Point3D InitialPickedWorldPoint;
-    Point3D LastPickedWorldPoint;
+    Point3D InitialOrigin;
     BaseGeometry::BoundsArrayType InitialBounds;
     std::vector<Handle> Handles;
     Handle ActiveHandle;
@@ -399,11 +399,12 @@ bool mitk::BoundingShapeInteractor::InitMembers(InteractionEvent *interactionEve
   // get initial position coordinates; a scale drag in a 3D window is measured on the
   // camera-parallel plane through the grabbed handle
   m_Impl->InitialPickedWorldPoint = GetHandleDragWorldPoint(positionEvent, m_Impl->ActiveHandle.GetPosition());
-  m_Impl->LastPickedWorldPoint = m_Impl->InitialPickedWorldPoint;
 
-  // scale drags apply absolute mouse offsets to the bounds captured at the press
+  // drags apply absolute mouse offsets to the origin and bounds captured at the press
   const TimeStepType timeStep = interactionEvent->GetSender()->GetTimeStep(this->GetDataNode()->GetData());
-  m_Impl->InitialBounds = this->GetDataNode()->GetData()->GetGeometry(timeStep)->GetBounds();
+  const BaseGeometry *geometry = this->GetDataNode()->GetData()->GetGeometry(timeStep);
+  m_Impl->InitialOrigin = geometry->GetOrigin();
+  m_Impl->InitialBounds = geometry->GetBounds();
 
   return true;
 }
@@ -420,33 +421,26 @@ void mitk::BoundingShapeInteractor::TranslateObject(StateMachineAction *, Intera
   Point3D currentPickedPoint;
   interactionEvent->GetSender()->DisplayToWorld(positionEvent->GetPointerPositionOnScreen(), currentPickedPoint);
 
-  Vector3D worldMove;
-  worldMove[0] = currentPickedPoint[0] - m_Impl->LastPickedWorldPoint[0];
-  worldMove[1] = currentPickedPoint[1] - m_Impl->LastPickedWorldPoint[1];
-  worldMove[2] = currentPickedPoint[2] - m_Impl->LastPickedWorldPoint[2];
-
-  // Snap the translation to whole voxels in the box's own (index) space so the box stays on the
-  // voxel grid for any orientation, matching the resize behaviour (a per-world-axis rounding would
-  // drift an oblique box off the grid).
+  // Snap the total mouse offset since the press to whole voxels in the box's own (index) space,
+  // like the resize does: the box stays on the voxel grid for any orientation (a per-world-axis
+  // rounding would drift an oblique box off the grid) and keeps up with the cursor, because
+  // sub-voxel remainders are not dropped between events.
   auto inverse = mitk::AffineTransform3D::New();
   geometry->GetIndexToWorldTransform()->GetInverse(inverse);
-  Vector3D indexMove = inverse->TransformVector(worldMove);
+  Vector3D indexMove = inverse->TransformVector(currentPickedPoint - m_Impl->InitialPickedWorldPoint);
   indexMove[0] = std::round(indexMove[0]);
   indexMove[1] = std::round(indexMove[1]);
   indexMove[2] = std::round(indexMove[2]);
-  Vector3D interactionMove = geometry->GetIndexToWorldTransform()->TransformVector(indexMove);
+  const Point3D newOrigin = m_Impl->InitialOrigin + geometry->GetIndexToWorldTransform()->TransformVector(indexMove);
 
-  if (indexMove[0] != 0.0 || indexMove[1] != 0.0 || indexMove[2] != 0.0) // only update if at least one voxel moved
-  {
-    m_Impl->LastPickedWorldPoint = currentPickedPoint;
+  if (newOrigin == geometry->GetOrigin()) // update only if the box moved by at least one voxel
+    return;
 
-    geometry->SetOrigin(geometry->GetOrigin() + interactionMove);
+  geometry->SetOrigin(newOrigin);
 
-    this->GetDataNode()->GetData()->UpdateOutputInformation(); // Geometry is up-to-date
-    this->GetDataNode()->GetData()->Modified();
-    mitk::RenderingManager::GetInstance()->RequestUpdateAll();
-  }
-  return;
+  this->GetDataNode()->GetData()->UpdateOutputInformation(); // Geometry is up-to-date
+  this->GetDataNode()->GetData()->Modified();
+  mitk::RenderingManager::GetInstance()->RequestUpdateAll();
 }
 
 void mitk::BoundingShapeInteractor::ScaleObject(StateMachineAction *, InteractionEvent *interactionEvent)

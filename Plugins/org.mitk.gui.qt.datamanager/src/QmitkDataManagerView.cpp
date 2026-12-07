@@ -133,6 +133,7 @@ void QmitkDataManagerView::CreateQtPartControl(QWidget* parent)
 
 void QmitkDataManagerView::SetFocus()
 {
+  m_NodeTreeView->setFocus();
 }
 
 //////////////////////////////////////////////////////////////////////////

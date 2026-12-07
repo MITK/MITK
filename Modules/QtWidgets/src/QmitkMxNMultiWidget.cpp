@@ -4980,7 +4980,6 @@ void QmitkMxNMultiWidget::SetRenderMode(const QString& windowId, RenderMode mode
   auto* sliceNavigation = widget->GetSliceNavigationController();
   auto* renderingManager = mitk::RenderingManager::GetInstance();
   const mitk::TimeGeometry::ConstPointer referenceGeometry = sliceNavigation->GetInputWorldTimeGeometry();
-  const auto timePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
 
   // The initialization fits the camera (a 3D cell needs its view set up), but a render-mode
   // switch changes no value: back in 2D, the cell shows its groups' values again.
@@ -5007,13 +5006,6 @@ void QmitkMxNMultiWidget::SetRenderMode(const QString& windowId, RenderMode mode
     if (referenceGeometry.IsNotNull())
     {
       renderingManager->InitializeView(widget->GetRenderWindow()->GetVtkRenderWindow(), referenceGeometry, true);
-      // Initializing a view resets the application-global time; switching how
-      // one cell renders must not move it.
-      if (referenceGeometry->IsValidTimePoint(timePoint))
-      {
-        renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(
-          static_cast<unsigned int>(referenceGeometry->TimePointToTimeStep(timePoint)));
-      }
     }
 
     if (RenderMode::ThreeD == mode)
@@ -5655,9 +5647,8 @@ void QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId,
 
   // Only the reference geometry changes; zoom, pan, the slice position and the time step stay
   // what the user set. Re-initializing resets the slice stepper, which the cells' slice groups
-  // restore, and the time navigation, which is restored here. A fitted first initialization
-  // has no value to keep either: the cell shows its groups' values.
-  const auto timePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
+  // restore. A fitted first initialization has no value to keep either: the cell shows its
+  // groups' values.
   this->RunOwnInitialization(reinitialized, InitEffect::KeepValues, [&]()
   {
     for (const auto& memberId : fitted)
@@ -5671,12 +5662,6 @@ void QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId,
         this->GetRenderWindowWidget(memberId)->GetRenderWindow()->GetVtkRenderWindow(), referenceGeometry, false);
     }
   });
-  // A time point outside the reference has no step to return to.
-  if (!reinitialized.empty() && referenceGeometry->IsValidTimePoint(timePoint))
-  {
-    renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(
-      static_cast<unsigned int>(referenceGeometry->TimePointToTimeStep(timePoint)));
-  }
 }
 
 void QmitkMxNMultiWidget::ReinitSyncGroupGeometry(const QString& windowId)
@@ -5723,12 +5708,18 @@ void QmitkMxNMultiWidget::RunOwnInitialization(const std::vector<QString>& windo
                                                const std::function<void()>& initialize)
 {
   auto* renderingManager = mitk::RenderingManager::GetInstance();
+  auto* timeNavigation = renderingManager->GetTimeNavigationController();
   const bool opens = !renderingManager->IsChangingViewGeometry();
   const bool own = opens || m_InOwnViewGeometryChange;
+  // Every view initialization resets the application-global time step. A run nested in an own
+  // change starts after an outer initialization did, so the whole change keeps the time point
+  // its first run found.
+  const auto timePoint = m_InOwnViewGeometryChange ? m_OwnChangeTimePoint : timeNavigation->GetSelectedTimePoint();
   NavigationWrite write(this);
   mitk::ViewGeometryChangeScope scope(*renderingManager);
   // Restored before the scope closes, so that the flag covers exactly this editor's own work.
   const QScopedValueRollback<bool> ownChange(m_InOwnViewGeometryChange, own);
+  const QScopedValueRollback<mitk::TimePointType> ownChangeTime(m_OwnChangeTimePoint, timePoint);
   if (own)
   {
     for (const auto& windowId : windowIds)
@@ -5742,7 +5733,13 @@ void QmitkMxNMultiWidget::RunOwnInitialization(const std::vector<QString>& windo
   try
   {
     initialize();
-    if (InitEffect::Fit == effect)
+    if (InitEffect::KeepValues == effect)
+    {
+      // Before the projections, so that they show the values at the user's time step. A time
+      // point the new time geometry does not cover keeps the step the initialization set.
+      RestoreGlobalTime(timeNavigation, nullptr, timePoint);
+    }
+    else
     {
       this->TakeFittedValues(windowIds);
       this->TakeFittedCameraValues(windowIds);

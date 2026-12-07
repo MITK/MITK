@@ -420,9 +420,9 @@ void QmitkFlowApplicationWorkbenchWindowAdvisor::PostWindowCreate()
   QMenuBar* menuBar = mainWindow->menuBar();
   menuBar->setContextMenuPolicy(Qt::PreventContextMenu);
 
-#ifdef __APPLE__
-  menuBar->setNativeMenuBar(true);
-#else
+  // macOS keeps the native menu bar, which Qt uses there by default, unless
+  // Qt::AA_DontUseNativeMenuBar is set (GUI testing does that).
+#ifndef __APPLE__
   menuBar->setNativeMenuBar(false);
 #endif
 

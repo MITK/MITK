@@ -20,6 +20,8 @@ found in the LICENSE file.
 #include <usServiceEvent.h>
 #include <usServiceProperties.h>
 
+#include <QCoreApplication>
+
 #include <memory>
 #include <string>
 
@@ -35,6 +37,11 @@ namespace mitk
   public:
     void Load(us::ModuleContext* context) override
     {
+      // A native menu bar (macOS) has no widgets that the routes could list
+      // and click. Takes effect for menu bars created from now on, which
+      // includes the one of the main window.
+      QCoreApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
+
       m_Context = context;
 
       const auto filter = "(" + us::ServiceConstants::OBJECTCLASS() + "=" + us_service_interface_iid<IRestServerService>() + ")";

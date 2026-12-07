@@ -148,6 +148,11 @@ void QmitkLineEditLevelWindowWidget::SetDataStorage(mitk::DataStorage *ds)
 
 void QmitkLineEditLevelWindowWidget::SetLevelValue()
 {
+  // setText() alone makes QLineEdit emit editingFinished on the next focus
+  // loss, and the text is rounded, so only typed input may be applied.
+  if (!m_LevelInput->isModified())
+    return;
+
   double level = m_LevelInput->text().toDouble();
   m_LevelWindow.SetLevelWindow(level, m_LevelWindow.GetWindow());
   m_Manager->SetLevelWindow(m_LevelWindow);
@@ -156,6 +161,9 @@ void QmitkLineEditLevelWindowWidget::SetLevelValue()
 
 void QmitkLineEditLevelWindowWidget::SetWindowValue()
 {
+  if (!m_WindowInput->isModified())
+    return;
+
   double window = m_WindowInput->text().toDouble();
   m_LevelWindow.SetLevelWindow(m_LevelWindow.GetLevel(), window);
   m_Manager->SetLevelWindow(m_LevelWindow);

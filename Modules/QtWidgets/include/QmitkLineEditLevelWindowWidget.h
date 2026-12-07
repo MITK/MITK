@@ -91,16 +91,20 @@ private:
 public Q_SLOTS:
 
   /**
-   * \brief Reads the level input field and applies the value.
+   * \brief Applies the value typed into the level input field.
    *
-   * Called when Enter is pressed in the level QLineEdit.
+   * Connected to editingFinished (Enter or focus loss). Does nothing unless
+   * the user edited the field, so the rounded text the widget displays is
+   * never written back.
    */
   void SetLevelValue();
 
   /**
-   * \brief Reads the window input field and applies the value.
+   * \brief Applies the value typed into the window input field.
    *
-   * Called when Enter is pressed in the window QLineEdit.
+   * Connected to editingFinished (Enter or focus loss). Does nothing unless
+   * the user edited the field, so the rounded text the widget displays is
+   * never written back.
    */
   void SetWindowValue();
 

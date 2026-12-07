@@ -38,6 +38,10 @@ mitkAddCustomModuleTest(QmitkLinkHandlerTest QmitkLinkHandlerTest
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkLineEditLevelWindowWidgetTest QmitkLineEditLevelWindowWidgetTest
+  -platform minimal
+)
+
 mitkAddCustomModuleTest(QmitkMxN3DCellTest QmitkMxN3DCellTest
   -platform minimal
 )

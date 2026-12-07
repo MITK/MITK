@@ -729,6 +729,18 @@ QTreeView::indicator:indeterminate:selected, QListView::indicator:indeterminate:
   image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate-selected.svg);
 }
 
+QTreeView::indicator:unchecked:disabled, QListView::indicator:unchecked:disabled {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-unchecked-disabled.svg);
+}
+
+QTreeView::indicator:checked:disabled, QListView::indicator:checked:disabled {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-checked-disabled.svg);
+}
+
+QTreeView::indicator:indeterminate:disabled, QListView::indicator:indeterminate:disabled {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate-disabled.svg);
+}
+
 QSplitter#QmitkSegmentationViewSplitter::handle, QmitkAgentWidget QSplitter::handle {
     margin-top: 4px;
     margin-bottom: 4px;

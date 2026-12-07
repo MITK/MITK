@@ -39,7 +39,7 @@ By enabling this checkbox the image is replaced by the cropped subvolume. Be car
 
 If you have an xD + t image, the whole time series (all timesteps) is cropped by default. In this case, the 'time geometry' of the current time step is used.
 
-If the checkbox 'Only crop current time step' is ticked, the xD + t image is reduced to an xD image (e.g., 3D+t --> 3D) with the current time step only. That can be useful if you want to extract a single image or its corresponding subvolume of the time series. 
+If the checkbox 'Only crop current time step' is ticked, the xD + t image is reduced to an xD image (e.g., 3D+t --> 3D) with the current time step only. That can be useful if you want to extract a single image or its corresponding subvolume of the time series. The checkbox is only available for images with more than one time step.
 
 \section org_mitk_views_imagecropperIssues Current issues
 

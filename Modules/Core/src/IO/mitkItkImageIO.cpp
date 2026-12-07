@@ -560,8 +560,11 @@ namespace mitk
     return m_ImageIO->CanReadFile(GetLocalFileName().c_str()) ? IFileReader::Supported : IFileReader::Unsupported;
   }
 
-  void ItkImageIO::PreparImageIOToWriteImage(itk::ImageIOBase* imageIO, const Image* image)
+  void ItkImageIO::PrepareImageIOToWriteImage(itk::ImageIOBase* imageIO, const Image* image)
   {
+    if (image->GetDimension() > 4)
+      mitkThrow() << "Cannot write an image with " << image->GetDimension() << " dimensions; at most 4 are supported.";
+
     // Clone the image geometry, because we might have to change it
     // for writing purposes
     BaseGeometry::Pointer geometry = image->GetGeometry()->Clone();
@@ -622,7 +625,10 @@ namespace mitk
       imageIO->SetOrigin(i, origin4D[i]);
 
       mitk::Vector3D mitkDirection(0.0);
-      mitkDirection.SetVnlVector(geometry->GetIndexToWorldTransform()->GetMatrix().GetVnlMatrix().get_column(i).as_ref());
+      if (i < 3)
+      {
+        mitkDirection.SetVnlVector(geometry->GetIndexToWorldTransform()->GetMatrix().GetVnlMatrix().get_column(i).as_ref());
+      }
       itk::Vector<double, 4u> direction4D;
       direction4D[0] = mitkDirection[0];
       direction4D[1] = mitkDirection[1];
@@ -713,7 +719,7 @@ namespace mitk
       mitkThrow() << "Cannot write non-image data";
     }
 
-    PreparImageIOToWriteImage(m_ImageIO, image);
+    PrepareImageIOToWriteImage(m_ImageIO, image);
 
     LocalFile localFile(this);
     const std::string path = localFile.GetFileName();

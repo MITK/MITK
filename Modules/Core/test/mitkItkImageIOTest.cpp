@@ -22,12 +22,14 @@ found in the LICENSE file.
 #include <mitkArbitraryTimeGeometry.h>
 #include <mitkImageGenerator.h>
 #include <mitkItkImageIO.h>
+#include <mitkProportionalTimeGeometry.h>
 
 #include <itksys/SystemTools.hxx>
 #include <itkImageRegionIterator.h>
 #include <itkNrrdImageIO.h>
 
 #include <clocale>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -123,6 +125,8 @@ class mitkItkImageIOTestSuite : public mitk::TestFixture
   MITK_TEST(TestWrite3DplusT_ProportionalTG);
   MITK_TEST(PreparingTheImageIOKeepsTheProcessLocale);
   MITK_TEST(TestWrite3DplusT_ArbitraryTG_UnderACommaLocale);
+  MITK_TEST(TheTimeAxisDirectionIsIndependentOfTheSpatialGeometry);
+  MITK_TEST(ImagesWithMoreThanFourDimensionsAreRejected);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -151,7 +155,7 @@ public:
 
     const auto image = mitk::ImageGenerator::GenerateGradientImage<short>(4, 4, 4);
     auto probe = LocaleProbeImageIO::New();
-    mitk::ItkImageIO::PreparImageIOToWriteImage(probe, image);
+    mitk::ItkImageIO::PrepareImageIOToWriteImage(probe, image);
 
     CPPUNIT_ASSERT_EQUAL(std::string(","), probe->DecimalPoint);
   }
@@ -192,6 +196,53 @@ public:
       CPPUNIT_ASSERT_DOUBLES_EQUAL(bounds[step].first, loadedGeometry->GetMinimumTimePoint(step), 1e-9);
       CPPUNIT_ASSERT_DOUBLES_EQUAL(bounds[step].second, loadedGeometry->GetMaximumTimePoint(step), 1e-9);
     }
+  }
+
+  /** An oblique geometry with an offset origin must leave the time axis of a 3D+t image pure. */
+  void TheTimeAxisDirectionIsIndependentOfTheSpatialGeometry()
+  {
+    auto geometry = mitk::ImageGenerator::GenerateGradientImage<short>(4, 4, 4)->GetGeometry()->Clone();
+
+    mitk::AffineTransform3D::MatrixType rotation;
+    rotation.SetIdentity();
+    rotation[0][0] = std::cos(0.5);
+    rotation[0][1] = -std::sin(0.5);
+    rotation[1][0] = std::sin(0.5);
+    rotation[1][1] = std::cos(0.5);
+
+    auto transform = mitk::AffineTransform3D::New();
+    transform->SetMatrix(rotation);
+    mitk::AffineTransform3D::OutputVectorType translation;
+    translation[0] = 67.0;
+    translation[1] = -4.0;
+    translation[2] = 12.0;
+    transform->SetTranslation(translation);
+    geometry->SetIndexToWorldTransform(transform);
+
+    auto timeGeometry = mitk::ProportionalTimeGeometry::New();
+    timeGeometry->Initialize(geometry, 2);
+
+    auto image = mitk::Image::New();
+    image->Initialize(mitk::MakeScalarPixelType<short>(), *timeGeometry);
+
+    auto imageIO = itk::NrrdImageIO::New();
+    mitk::ItkImageIO::PrepareImageIOToWriteImage(imageIO, image);
+
+    const std::vector<double> expected = { 0.0, 0.0, 0.0, 1.0 };
+    const auto timeAxis = imageIO->GetDirection(3);
+    CPPUNIT_ASSERT_EQUAL(expected.size(), timeAxis.size());
+    for (std::size_t i = 0; i < expected.size(); ++i)
+      CPPUNIT_ASSERT_DOUBLES_EQUAL(expected[i], timeAxis[i], 1e-12);
+  }
+
+  void ImagesWithMoreThanFourDimensionsAreRejected()
+  {
+    const unsigned int dimensions[] = { 2, 2, 2, 2, 2 };
+    auto image = mitk::Image::New();
+    image->Initialize(mitk::MakeScalarPixelType<short>(), 5, dimensions);
+
+    auto imageIO = itk::NrrdImageIO::New();
+    CPPUNIT_ASSERT_THROW(mitk::ItkImageIO::PrepareImageIOToWriteImage(imageIO, image), mitk::Exception);
   }
 
   void TestImageWriterSimple()

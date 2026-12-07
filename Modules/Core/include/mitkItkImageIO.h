@@ -96,8 +96,9 @@ namespace mitk
      *
      * \param imageIO The ITK ImageIOBase instance to configure.
      * \param image The MITK image to be written.
+     * \throws mitk::Exception if the image has more than 4 dimensions.
      */
-    static void PreparImageIOToWriteImage(itk::ImageIOBase* imageIO, const Image* image);
+    static void PrepareImageIOToWriteImage(itk::ImageIOBase* imageIO, const Image* image);
 
     /**
      * \brief Save a PropertyList as meta data in an ITK MetaDataDictionary.

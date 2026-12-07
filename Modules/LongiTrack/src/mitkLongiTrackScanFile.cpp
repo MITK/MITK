@@ -103,7 +103,7 @@ mitk::LongiTrack::ScanFile::ScanFile(const Image* image, const fs::path& directo
   // Not IOUtil::Save: it writes every persistent property into the header,
   // DICOM tags among them, and this file leaves the machine.
   auto io = itk::NrrdImageIO::New();
-  ItkImageIO::PreparImageIOToWriteImage(io, image);
+  ItkImageIO::PrepareImageIOToWriteImage(io, image);
   io->SetMetaDataDictionary(itk::MetaDataDictionary());
   io->UseCompressionOn();
   io->SetCompressionLevel(2);

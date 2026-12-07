@@ -1488,7 +1488,7 @@ void mitkImageStatisticsCalculatorTestSuite::TestPic3DCroppedNoMask()
   mitk::ImageStatisticsContainer::RealType expected_standarddev = 382.02987234223366;
   mitk::ImageStatisticsContainer::RealType expected_min = -927;
   mitk::ImageStatisticsContainer::RealType expected_max = 147;
-  mitk::ImageStatisticsContainer::RealType expected_RMS = 681.32955052662169;
+  mitk::ImageStatisticsContainer::RealType expected_RMS = 677.35110431630551;
   mitk::ImageStatisticsContainer::IndexType expected_minIndex;
   expected_minIndex.set_size(3);
   expected_minIndex[0] = 2;
@@ -1539,7 +1539,7 @@ void mitkImageStatisticsCalculatorTestSuite::TestPic3DCroppedBinMask()
   mitk::ImageStatisticsContainer::RealType expected_mean = -464;
   mitk::ImageStatisticsContainer::RealType expected_min = -846;
   mitk::ImageStatisticsContainer::VoxelCountType expected_N = 4;
-  mitk::ImageStatisticsContainer::RealType expected_RMS = 633.20191618998331;
+  mitk::ImageStatisticsContainer::RealType expected_RMS = 595.42631785973322;
   mitk::ImageStatisticsContainer::RealType expected_skewness = 0.0544059290851858;
   mitk::ImageStatisticsContainer::RealType expected_standarddev = 430.86966320067910;
   mitk::ImageStatisticsContainer::RealType expected_variance = 185648.66666666663;
@@ -1598,7 +1598,7 @@ void mitkImageStatisticsCalculatorTestSuite::TestPic3DCroppedMultilabelMask()
   mitk::ImageStatisticsContainer::RealType expected_mean = -586.33333333333333;
   mitk::ImageStatisticsContainer::RealType expected_min = -916;
   mitk::ImageStatisticsContainer::VoxelCountType expected_N = 3;
-  mitk::ImageStatisticsContainer::RealType expected_RMS = 764.78566351044469;
+  mitk::ImageStatisticsContainer::RealType expected_RMS = 710.3006405741163;
   mitk::ImageStatisticsContainer::RealType expected_skewness = 0.6774469597523700;
   mitk::ImageStatisticsContainer::RealType expected_standarddev = 491.02987010296363;
   mitk::ImageStatisticsContainer::RealType expected_variance = 241110.33333333334;
@@ -1657,7 +1657,7 @@ void mitkImageStatisticsCalculatorTestSuite::TestPic3DCroppedPlanarFigure()
   mitk::ImageStatisticsContainer::RealType expected_mean = -446;
   mitk::ImageStatisticsContainer::RealType expected_min = -825;
   mitk::ImageStatisticsContainer::VoxelCountType expected_N = 2;
-  mitk::ImageStatisticsContainer::RealType expected_RMS = 697.27899724572228;
+  mitk::ImageStatisticsContainer::RealType expected_RMS = 585.28369189650243;
   mitk::ImageStatisticsContainer::RealType expected_skewness = 0;
   mitk::ImageStatisticsContainer::RealType expected_standarddev = 535.98694013940303;
   mitk::ImageStatisticsContainer::RealType expected_variance = 287282.0;
@@ -1711,7 +1711,7 @@ void mitkImageStatisticsCalculatorTestSuite::TestUS4DCroppedNoMaskTimeStep1()
   mitk::ImageStatisticsContainer::RealType expected_mean = 157.74074074074073;
   mitk::ImageStatisticsContainer::RealType expected_min = 101;
   mitk::ImageStatisticsContainer::VoxelCountType expected_N = 27;
-  mitk::ImageStatisticsContainer::RealType expected_RMS = 161.11544579426010;
+  mitk::ImageStatisticsContainer::RealType expected_RMS = 160.99171821349486;
   mitk::ImageStatisticsContainer::RealType expected_skewness = 0.0347280313508018;
   mitk::ImageStatisticsContainer::RealType expected_standarddev = 32.803133753432512;
   mitk::ImageStatisticsContainer::RealType expected_variance = 1076.0455840455834;
@@ -1765,7 +1765,7 @@ void mitkImageStatisticsCalculatorTestSuite::TestUS4DCroppedBinMaskTimeStep1()
   mitk::ImageStatisticsContainer::RealType expected_mean = 166.75;
   mitk::ImageStatisticsContainer::RealType expected_min = 120;
   mitk::ImageStatisticsContainer::VoxelCountType expected_N = 4;
-  mitk::ImageStatisticsContainer::RealType expected_RMS = 170.68043971117487;
+  mitk::ImageStatisticsContainer::RealType expected_RMS = 169.70636405273669;
   mitk::ImageStatisticsContainer::RealType expected_skewness = -0.4285540263894276;
   mitk::ImageStatisticsContainer::RealType expected_standarddev = 36.417715469260287;
   mitk::ImageStatisticsContainer::RealType expected_variance = 1326.25;
@@ -1823,7 +1823,7 @@ void mitkImageStatisticsCalculatorTestSuite::TestUS4DCroppedMultilabelMaskTimeSt
   mitk::ImageStatisticsContainer::RealType expected_mean = 159.75;
   mitk::ImageStatisticsContainer::RealType expected_min = 120;
   mitk::ImageStatisticsContainer::VoxelCountType expected_N = 4;
-  mitk::ImageStatisticsContainer::RealType expected_RMS = 165.05447333128134;
+  mitk::ImageStatisticsContainer::RealType expected_RMS = 163.74446555532802;
   mitk::ImageStatisticsContainer::RealType expected_skewness = -0.004329226115093;
   mitk::ImageStatisticsContainer::RealType expected_standarddev = 41.508031351374242;
   mitk::ImageStatisticsContainer::RealType expected_variance = 1722.9166666666670;
@@ -1881,7 +1881,7 @@ void mitkImageStatisticsCalculatorTestSuite::TestUS4DCroppedPlanarFigureTimeStep
   mitk::ImageStatisticsContainer::RealType expected_mean = 172.5;
   mitk::ImageStatisticsContainer::RealType expected_min = 148;
   mitk::ImageStatisticsContainer::VoxelCountType expected_N = 2;
-  mitk::ImageStatisticsContainer::RealType expected_RMS = 175.94530400098776;
+  mitk::ImageStatisticsContainer::RealType expected_RMS = 174.23116827938679;
   mitk::ImageStatisticsContainer::RealType expected_skewness = 0;
   mitk::ImageStatisticsContainer::RealType expected_standarddev = 34.648232278140831;
   mitk::ImageStatisticsContainer::RealType expected_variance = 1200.5000000000002;
@@ -1990,7 +1990,7 @@ void mitkImageStatisticsCalculatorTestSuite::TestUS4DCropped3DMask()
   mitk::ImageStatisticsContainer::RealType expected_mean = 198;
   mitk::ImageStatisticsContainer::RealType expected_min = 197;
   mitk::ImageStatisticsContainer::VoxelCountType expected_N = 2;
-  mitk::ImageStatisticsContainer::RealType expected_RMS = 198.00505044063902;
+  mitk::ImageStatisticsContainer::RealType expected_RMS = 198.00252523642217;
   mitk::ImageStatisticsContainer::RealType expected_skewness = 0;
   mitk::ImageStatisticsContainer::RealType expected_standarddev = 1.4142135623730951;
   mitk::ImageStatisticsContainer::RealType expected_variance = 2;

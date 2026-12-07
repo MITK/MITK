@@ -257,10 +257,7 @@ void QmitkScreenshotMaker::CreateQtPartControl(QWidget *parent)
     this->CreateConnections();
   }
 
-  if (nullptr == m_RenderWindowPart)
-    m_RenderWindowPart = this->GetRenderWindowPart();
-
-  m_Parent->setEnabled(nullptr != m_RenderWindowPart);
+  m_Parent->setEnabled(nullptr != this->GetLastUsedRenderWindowPart());
 }
 
 void QmitkScreenshotMaker::SetFocus()
@@ -276,18 +273,36 @@ void QmitkScreenshotMaker::OnScreenshotWindow()
     this->ArmPickMode();
 }
 
+mitk::IRenderWindowPart* QmitkScreenshotMaker::GetLastUsedRenderWindowPart() const
+{
+  // With displays side by side, the coordinator does not follow clicks between them; the active editor does.
+  if (const auto page = this->GetSite()->GetPage(); page.IsNotNull())
+  {
+    const berry::IWorkbenchPart::Pointer activeEditor = page->GetActiveEditor();
+
+    if (auto* renderWindowPart = dynamic_cast<mitk::IRenderWindowPart*>(activeEditor.GetPointer());
+        nullptr != renderWindowPart && page->IsPartVisible(activeEditor))
+      return renderWindowPart;
+  }
+
+  return nullptr != m_RenderWindowPart
+    ? m_RenderWindowPart
+    : this->GetRenderWindowPart();
+}
+
 mitk::IRenderWindowPart* QmitkScreenshotMaker::ShowRenderWindowPart()
 {
-  if (nullptr == m_RenderWindowPart)
+  auto* renderWindowPart = this->GetLastUsedRenderWindowPart();
+  if (nullptr == renderWindowPart)
     return nullptr;
 
   const auto page = this->GetSite()->GetPage();
-  const berry::IWorkbenchPart::Pointer part(dynamic_cast<berry::IWorkbenchPart*>(m_RenderWindowPart));
+  const berry::IWorkbenchPart::Pointer part(dynamic_cast<berry::IWorkbenchPart*>(renderWindowPart));
 
   if (page.IsNotNull() && part.IsNotNull() && !page->IsPartVisible(part))
     page->BringToTop(part);
 
-  return m_RenderWindowPart;
+  return renderWindowPart;
 }
 
 void QmitkScreenshotMaker::ArmPickMode()
@@ -515,7 +530,8 @@ QString QmitkScreenshotMaker::TakeScreenshot(QmitkRenderWindow* window, unsigned
   if (nullptr == window || scale < 1 || fileName.isEmpty())
     return QString();
 
-  if (nullptr == m_RenderWindowPart)
+  auto* renderWindowPart = this->GetLastUsedRenderWindowPart();
+  if (nullptr == renderWindowPart)
     return QString();
 
   const QString suffix = QFileInfo(fileName).suffix().toLower();
@@ -535,7 +551,7 @@ QString QmitkScreenshotMaker::TakeScreenshot(QmitkRenderWindow* window, unsigned
 
   try
   {
-    image = QmitkRenderWindowScreenshot::Take(m_RenderWindowPart, window, options);
+    image = QmitkRenderWindowScreenshot::Take(renderWindowPart, window, options);
   }
   catch (const mitk::Exception& e)
   {

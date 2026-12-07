@@ -78,6 +78,13 @@ private:
   void DisarmPickMode();
 
   /**
+   * \brief The display used last: the active editor if it is a visible display, else the display the view
+   *        coordinator reported last, else the one GetRenderWindowPart() finds now.
+   * \return The display, or nullptr if no display is open.
+   */
+  mitk::IRenderWindowPart* GetLastUsedRenderWindowPart() const;
+
+  /**
    * \brief Bring the display used last to the front, e.g. from behind the Welcome page.
    * \return The display, or nullptr if no display is open.
    */
@@ -109,7 +116,8 @@ private:
   QWidget* m_Parent = nullptr;
 
   /** The display the view coordinator reported last. It stays set while the Welcome page covers it,
-      whereas GetRenderWindowPart() would fall back to the default editor then. */
+      whereas GetRenderWindowPart() would fall back to the default editor then. Only the coordinator
+      sets it, because only the coordinator reliably clears it when that display is closed. */
   mitk::IRenderWindowPart* m_RenderWindowPart = nullptr;
 
   std::unique_ptr<Ui::QmitkScreenshotMakerControls> m_Controls;

@@ -21,7 +21,8 @@ found in the LICENSE file.
 #include <mitkIRenderWindowPart.h>
 #include <mitkLog.h>
 #include <mitkStatusBar.h>
-#include <mitkWorkbenchUtil.h>
+
+#include <berryIWorkbenchPage.h>
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -256,7 +257,10 @@ void QmitkScreenshotMaker::CreateQtPartControl(QWidget *parent)
     this->CreateConnections();
   }
 
-  m_Parent->setEnabled(nullptr != this->GetRenderWindowPart());
+  if (nullptr == m_RenderWindowPart)
+    m_RenderWindowPart = this->GetRenderWindowPart();
+
+  m_Parent->setEnabled(nullptr != m_RenderWindowPart);
 }
 
 void QmitkScreenshotMaker::SetFocus()
@@ -272,9 +276,23 @@ void QmitkScreenshotMaker::OnScreenshotWindow()
     this->ArmPickMode();
 }
 
+mitk::IRenderWindowPart* QmitkScreenshotMaker::ShowRenderWindowPart()
+{
+  if (nullptr == m_RenderWindowPart)
+    return nullptr;
+
+  const auto page = this->GetSite()->GetPage();
+  const berry::IWorkbenchPart::Pointer part(dynamic_cast<berry::IWorkbenchPart*>(m_RenderWindowPart));
+
+  if (page.IsNotNull() && part.IsNotNull() && !page->IsPartVisible(part))
+    page->BringToTop(part);
+
+  return m_RenderWindowPart;
+}
+
 void QmitkScreenshotMaker::ArmPickMode()
 {
-  if (auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN))
+  if (auto* renderWindowPart = this->ShowRenderWindowPart())
   {
     const auto renderWindows = renderWindowPart->GetQmitkRenderWindows();
     for (auto* window : renderWindows)
@@ -443,7 +461,7 @@ void QmitkScreenshotMaker::OnScreenshotAll()
 {
   this->DisarmPickMode();
 
-  auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
+  auto* renderWindowPart = this->ShowRenderWindowPart();
   if (nullptr == renderWindowPart)
     return;
 
@@ -497,8 +515,7 @@ QString QmitkScreenshotMaker::TakeScreenshot(QmitkRenderWindow* window, unsigned
   if (nullptr == window || scale < 1 || fileName.isEmpty())
     return QString();
 
-  auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
-  if (nullptr == renderWindowPart)
+  if (nullptr == m_RenderWindowPart)
     return QString();
 
   const QString suffix = QFileInfo(fileName).suffix().toLower();
@@ -518,7 +535,7 @@ QString QmitkScreenshotMaker::TakeScreenshot(QmitkRenderWindow* window, unsigned
 
   try
   {
-    image = QmitkRenderWindowScreenshot::Take(renderWindowPart, window, options);
+    image = QmitkRenderWindowScreenshot::Take(m_RenderWindowPart, window, options);
   }
   catch (const mitk::Exception& e)
   {
@@ -541,8 +558,9 @@ QString QmitkScreenshotMaker::TakeScreenshot(QmitkRenderWindow* window, unsigned
   return QString();
 }
 
-void QmitkScreenshotMaker::RenderWindowPartActivated(mitk::IRenderWindowPart* /*renderWindowPart*/)
+void QmitkScreenshotMaker::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
 {
+  m_RenderWindowPart = renderWindowPart;
   m_Parent->setEnabled(true);
 }
 
@@ -555,5 +573,6 @@ void QmitkScreenshotMaker::RenderWindowPartInputChanged(mitk::IRenderWindowPart*
 void QmitkScreenshotMaker::RenderWindowPartDeactivated(mitk::IRenderWindowPart* /*renderWindowPart*/)
 {
   this->DisarmPickMode();
+  m_RenderWindowPart = nullptr;
   m_Parent->setEnabled(false);
 }

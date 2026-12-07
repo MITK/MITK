@@ -40,8 +40,8 @@ class QShortcut;
  *
  * Works with any editor that provides render windows via mitk::IRenderWindowPart
  * (Standard Display and MxN Display). Screenshots can be taken of a single render
- * window picked by clicking it, or of all render windows of the active editor at
- * once. An optional upsampling factor produces higher-resolution screenshots,
+ * window picked by clicking it, or of all render windows of the display used last
+ * at once. An optional upsampling factor produces higher-resolution screenshots,
  * the background color of the screenshot can be chosen (including transparent),
  * and screenshots can be cropped to the part of the scene that is not background.
  */
@@ -77,6 +77,12 @@ private:
   /** \brief Leave pick mode and restore cursor, button and status bar. */
   void DisarmPickMode();
 
+  /**
+   * \brief Bring the display used last to the front, e.g. from behind the Welcome page.
+   * \return The display, or nullptr if no display is open.
+   */
+  mitk::IRenderWindowPart* ShowRenderWindowPart();
+
   /** \brief Ask for a file name and take a screenshot of the given render window. */
   void CaptureSingleWindow(QmitkRenderWindow* window);
 
@@ -101,6 +107,11 @@ private:
   QString TakeScreenshot(QmitkRenderWindow* window, unsigned int scale, const QString& fileName);
 
   QWidget* m_Parent = nullptr;
+
+  /** The display the view coordinator reported last. It stays set while the Welcome page covers it,
+      whereas GetRenderWindowPart() would fall back to the default editor then. */
+  mitk::IRenderWindowPart* m_RenderWindowPart = nullptr;
+
   std::unique_ptr<Ui::QmitkScreenshotMakerControls> m_Controls;
 
   bool m_PickArmed = false;

@@ -135,6 +135,10 @@ class QmitkMxNLayoutV3TestSuite : public mitk::TestFixture
   MITK_TEST(AddGridColumn_NarrowNewWindows_ShowTheirWholePlane);
   MITK_TEST(AddGridRow_NarrowNewWindows_ShowTheirWholePlane);
   MITK_TEST(Apply_WhileHidden_EndsAsAppliedWhileShown);
+  MITK_TEST(Apply_WhileHidden_ThreeDWindowInZoomGroup_EndsAsAppliedWhileShown);
+  MITK_TEST(Apply_WhileHidden_FocusContextPreset_EndsAsAppliedWhileShown);
+  MITK_TEST(Apply_WhileHidden_ThreeDWindowSortsFirst_ZoomGroupEndsAsAppliedWhileShown);
+  MITK_TEST(Apply_WhileHidden_ThreeDWindowsAroundTwoD_ZoomGroupEndsAsAppliedWhileShown);
   MITK_TEST(Apply_WhileHidden_CameraSetBeforeShowIsKept);
   MITK_TEST(Apply_WhileHidden_PartialCameraChange_KeepsTheFit);
   MITK_TEST(Apply_WhileHidden_CameraPositionSetBeforeShow_KeepsTheGroupZoom);
@@ -1573,6 +1577,174 @@ public:
                                              hidden.at(windowId), 1e-6);
       }
     }
+  }
+
+  /** The parallel scale and focal point of a window's camera. */
+  struct CameraValues
+  {
+    double scale = 0.0;
+    mitk::Point3D focalPoint;
+  };
+
+  /** The cameras of the 2D windows after applying 'doc' to an editor of 'size' that is shown
+   *  before or only after the layout is applied. With 'slicesKeptByTheShow', the 2D windows'
+   *  slice positions of an editor shown only afterwards must be the ones the apply set. */
+  std::map<QString, CameraValues> TwoDCamerasAfterApplying(const nlohmann::json& doc, bool shownBefore,
+                                                           const QSize& size, bool slicesKeptByTheShow)
+  {
+    auto editor = MakeEditor();
+    editor->resize(size);
+    const VtkSizeFollowsWidget vtkSizes;
+    if (shownBefore)
+    {
+      editor->show();
+      Pump();
+    }
+    editor->ApplyLayout(doc);
+    std::map<QString, unsigned int> slicesBeforeTheShow;
+    for (const auto& windowId : WindowIds(*editor))
+    {
+      slicesBeforeTheShow[windowId] =
+        editor->GetRenderWindowWidget(windowId)->GetSliceNavigationController()->GetStepper()->GetPos();
+    }
+    editor->show();
+    Pump();
+
+    std::map<QString, CameraValues> cameras;
+    for (const auto& windowId : WindowIds(*editor))
+    {
+      if (QmitkMxNMultiWidget::RenderMode::ThreeD == editor->GetRenderMode(windowId))
+      {
+        continue;
+      }
+      if (!shownBefore && slicesKeptByTheShow)
+      {
+        CPPUNIT_ASSERT_EQUAL_MESSAGE("The show keeps the slice of " + windowId.toStdString(),
+                                     slicesBeforeTheShow.at(windowId),
+                                     editor->GetRenderWindowWidget(windowId)->GetSliceNavigationController()->GetStepper()->GetPos());
+      }
+      auto* camera = CameraOf(*editor, windowId);
+      CameraValues values;
+      values.scale = camera->GetParallelScale();
+      camera->GetFocalPoint(values.focalPoint.GetDataPointer());
+      cameras[windowId] = values;
+    }
+    return cameras;
+  }
+
+  /** The 2D windows end with the same cameras whether 'doc' was applied while shown or hidden. */
+  void AssertHiddenApplyEndsAsShown(const nlohmann::json& doc, bool comparePositions,
+                                    const QSize& size = QSize(900, 600), bool slicesKeptByTheShow = false)
+  {
+    const auto shown = this->TwoDCamerasAfterApplying(doc, true, size, false);
+    const auto hidden = this->TwoDCamerasAfterApplying(doc, false, size, slicesKeptByTheShow);
+
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the document has 2D windows", !shown.empty());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The same 2D windows", shown.size(), hidden.size());
+    for (const auto& [windowId, values] : shown)
+    {
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The zoom of " + windowId.toStdString(), values.scale,
+                                           hidden.at(windowId).scale, 1e-6);
+      if (comparePositions)
+      {
+        CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The camera position of " + windowId.toStdString(), 0.0,
+                                             (values.focalPoint - hidden.at(windowId).focalPoint).GetNorm(), 1e-6);
+      }
+    }
+  }
+
+  void Apply_WhileHidden_ThreeDWindowInZoomGroup_EndsAsAppliedWhileShown()
+  {
+    // A 3D window initializes its view in the deferred fit; that must not show the group's value
+    // from before the fit on a 2D window fitted earlier. Both paths seed the zoom group from the
+    // same window only because 'mxn__narrow' comes first in window-id order (the hidden path)
+    // and in document order (the shown path).
+    AddSquareImage();
+    const auto doc = nlohmann::json::parse(R"json({
+      "version": "3.0",
+      "root": { "type": "split", "orientation": "horizontal", "children": [
+        { "type": "window", "id": "mxn__narrow", "size": 20, "view_direction": "axial",
+          "links": { "selection": "main", "time": "global", "zoom": "z" } },
+        { "type": "window", "id": "mxn__wide", "size": 50, "view_direction": "axial",
+          "links": { "selection": "main", "time": "global", "zoom": "z" } },
+        { "type": "window", "id": "mxn__volume", "size": 30, "view_direction": "axial", "render_mode": "3d",
+          "links": { "selection": "main", "time": "global", "zoom": "z" } }
+      ] }
+    })json");
+
+    this->AssertHiddenApplyEndsAsShown(doc, false);
+  }
+
+  void Apply_WhileHidden_FocusContextPreset_EndsAsAppliedWhileShown()
+  {
+    // The shipped preset as the layout a display opens with. In a portrait editor the working
+    // plane is taller than wide, so its fit differs from the camera it was built with. Only
+    // the 2D windows' slices are compared: a 3D window shows no slice.
+    AddSquareImage();
+    const auto resource = us::ModuleRegistry::GetModule("MitkQtWidgets")->GetResource("mxnLayout_02_focusContext.json");
+    CPPUNIT_ASSERT(resource.IsValid());
+    us::ModuleResourceStream stream(resource);
+    const auto doc = nlohmann::json::parse(stream);
+
+    this->AssertHiddenApplyEndsAsShown(doc, false, QSize(600, 900), true);
+  }
+
+  void Apply_WhileHidden_ThreeDWindowSortsFirst_ZoomGroupEndsAsAppliedWhileShown()
+  {
+    // A 3D window that comes first initializes its view before the 2D windows are fitted. The
+    // projection that follows seeds the 2D windows' zoom group, which the 3D window is not in,
+    // from the first of them; it must find that camera fitted.
+    AddSquareImage();
+    const auto doc = nlohmann::json::parse(R"json({
+      "version": "3.0",
+      "root": { "type": "split", "orientation": "horizontal", "children": [
+        { "type": "window", "id": "mxn__a3d", "size": 30, "view_direction": "axial", "render_mode": "3d",
+          "links": { "selection": "main", "time": "global" } },
+        { "type": "window", "id": "mxn__b", "size": 20, "view_direction": "axial",
+          "links": { "selection": "main", "time": "global", "zoom": "z", "pan": "p" } },
+        { "type": "window", "id": "mxn__c", "size": 50, "view_direction": "axial",
+          "links": { "selection": "main", "time": "global", "zoom": "z", "pan": "p" } }
+      ] }
+    })json");
+
+    this->AssertHiddenApplyEndsAsShown(doc, true);
+  }
+
+  void Apply_WhileHidden_ThreeDWindowsAroundTwoD_ZoomGroupEndsAsAppliedWhileShown()
+  {
+    // The deferred fit initializes the 3D windows in window-id order, 'mxn__a3d' first. The
+    // group's first member in layout order, 'mxn__z3d', still has the camera of its 2D
+    // construction then, hundreds of meters from its plane; the group must not take that.
+    AddSquareImage();
+    const auto doc = nlohmann::json::parse(R"json({
+      "version": "3.0",
+      "root": { "type": "split", "orientation": "horizontal", "children": [
+        { "type": "window", "id": "mxn__z3d", "size": 40, "view_direction": "axial", "render_mode": "3d",
+          "links": { "selection": "main", "time": "global", "zoom": "z" } },
+        { "type": "window", "id": "mxn__narrow", "size": 20, "view_direction": "axial",
+          "links": { "selection": "main", "time": "global", "zoom": "z" } },
+        { "type": "window", "id": "mxn__a3d", "size": 40, "view_direction": "axial", "render_mode": "3d",
+          "links": { "selection": "main", "time": "global", "zoom": "z" } }
+      ] }
+    })json");
+
+    {
+      auto editor = MakeEditor();
+      editor->resize(900, 600);
+      const VtkSizeFollowsWidget vtkSizes;
+      editor->ApplyLayout(doc);
+      editor->show();
+      Pump();
+      for (const auto& windowId : { QStringLiteral("mxn__z3d"), QStringLiteral("mxn__a3d") })
+      {
+        const double halfHeight = QmitkMxN3DCamera::VisibleHalfHeight(CameraOf(*editor, windowId));
+        CPPUNIT_ASSERT_MESSAGE("The 3D window " + windowId.toStdString()
+                                 + " frames the 16 mm image; it shows a half-height of "
+                                 + std::to_string(halfHeight) + " mm",
+                               halfHeight < 100.0);
+      }
+    }
+    this->AssertHiddenApplyEndsAsShown(doc, false);
   }
 
   static nlohmann::json TwoAxialWindowsDoc()

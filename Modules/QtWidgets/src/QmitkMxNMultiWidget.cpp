@@ -3620,40 +3620,12 @@ void QmitkMxNMultiWidget::FitNewCellsToTheirSize(const std::vector<QString>& win
   // A repair of the cells' cameras; the time it found stays.
   const mitk::TimeGeometry::ConstPointer timeGeometry = timeNavigation->GetInputWorldTimeGeometry();
   const auto timePoint = timeNavigation->GetSelectedTimePoint();
-  for (const auto& windowId : windowIds)
-  {
-    const auto cell = this->GetRenderWindowWidget(windowId);
-    auto* renderer = RendererOf(cell.get());
-    if (nullptr == renderer)
-    {
-      continue;
-    }
-    if (IsThreeD(renderer))
-    {
-      // A cell turned 3D while it was built still has the camera of its 2D
-      // construction. It gets the view initialization a cell switched to 3D
-      // later gets; the editor applies its direction afterwards.
-      const auto* geometry = cell->GetSliceNavigationController()->GetInputWorldTimeGeometry();
-      if (nullptr != geometry)
-      {
-        renderingManager->InitializeView(cell->GetRenderWindow()->GetVtkRenderWindow(), geometry, true);
-      }
-    }
-    else if (nullptr != renderer->GetCurrentWorldPlaneGeometry())
-    {
-      // The camera only: slice and time step stay as the construction set them.
-      renderer->GetCameraController()->Fit();
-      renderingManager->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
-      // The construction camera the cell's own groups took their values from meant nothing.
-      m_CellHalfHeights.erase(windowId);
-      m_CellCameraPositions.erase(windowId);
-    }
-  }
-  RestoreGlobalTime(timeNavigation, timeGeometry, timePoint);
 
   // A group whose members were all just fitted took its value from cameras that meant
   // nothing (cells built while the editor was hidden): it takes the fitted one. A group with
-  // other members keeps its value, and the fitted cells show it.
+  // other members keeps its value, and the fitted cells show it. Dropped before any cell is
+  // touched: the view initialization of a 3D cell below projects the group values, and an
+  // old value would replace the fit of a 2D cell.
   const std::set<QString> fitted(windowIds.begin(), windowIds.end());
   for (const auto dimension : { QmitkMxNSyncDimension::Zoom, QmitkMxNSyncDimension::Pan })
   {
@@ -3674,6 +3646,51 @@ void QmitkMxNMultiWidget::FitNewCellsToTheirSize(const std::vector<QString>& win
       }
     }
   }
+
+  // The 2D cells first, then the 3D cells in one view geometry change: the projection that
+  // follows it seeds a group without a value from its first member in layout order, 2D or 3D,
+  // so every camera must be fitted by then.
+  std::vector<QString> threeDCells;
+  for (const auto& windowId : windowIds)
+  {
+    const auto cell = this->GetRenderWindowWidget(windowId);
+    auto* renderer = RendererOf(cell.get());
+    if (nullptr == renderer)
+    {
+      continue;
+    }
+    if (IsThreeD(renderer))
+    {
+      threeDCells.push_back(windowId);
+    }
+    else if (nullptr != renderer->GetCurrentWorldPlaneGeometry())
+    {
+      // The camera only: slice and time step stay as the construction set them.
+      renderer->GetCameraController()->Fit();
+      renderingManager->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
+      // The construction camera the cell's own groups took their values from meant nothing.
+      m_CellHalfHeights.erase(windowId);
+      m_CellCameraPositions.erase(windowId);
+    }
+  }
+  if (!threeDCells.empty())
+  {
+    // Not opened without a 3D cell: closing a change notifies also when it changed no view.
+    mitk::ViewGeometryChangeScope scope(*renderingManager);
+    for (const auto& windowId : threeDCells)
+    {
+      // A cell turned 3D while it was built still has the camera of its 2D
+      // construction. It gets the view initialization a cell switched to 3D
+      // later gets; the editor applies its direction afterwards.
+      const auto cell = this->GetRenderWindowWidget(windowId);
+      const auto* geometry = nullptr != cell ? cell->GetSliceNavigationController()->GetInputWorldTimeGeometry() : nullptr;
+      if (nullptr != geometry)
+      {
+        renderingManager->InitializeView(cell->GetRenderWindow()->GetVtkRenderWindow(), geometry, true);
+      }
+    }
+  }
+  RestoreGlobalTime(timeNavigation, timeGeometry, timePoint);
   this->ProjectCameras();
 }
 

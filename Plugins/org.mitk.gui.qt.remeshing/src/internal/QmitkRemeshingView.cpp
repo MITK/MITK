@@ -40,7 +40,6 @@ found in the LICENSE file.
 #include <vtkProperty.h>
 #include <vtkSmartPointer.h>
 
-#include <QApplication>
 #include <QColor>
 #include <QLocale>
 #include <QMessageBox>
@@ -649,7 +648,7 @@ void QmitkRemeshingView::OnRemeshButtonClicked()
   // All controls are disabled while remeshing runs. Qt would pass the focus
   // on to the close button of the view's tab, where Space or Return closes
   // the view and so cancels the remeshing.
-  if (m_Parent->isAncestorOf(QApplication::focusWidget()))
+  if (m_Parent->isAncestorOf(m_Parent->window()->focusWidget()))
     m_Parent->setFocus();
 
   this->EnableWidgets(false);
@@ -699,7 +698,7 @@ void QmitkRemeshingView::OnRemeshingFinished()
 
   this->EnableWidgets(nullptr != GetSurface(m_Controls->selectionWidget->GetSelectedNode()));
 
-  if (QApplication::focusWidget() == m_Parent)
+  if (m_Parent->window()->focusWidget() == m_Parent)
     this->SetFocus();
 
   if (result.Error)
@@ -807,5 +806,10 @@ void QmitkRemeshingView::EnableWidgets(bool enable)
 
 void QmitkRemeshingView::SetFocus()
 {
-  m_Controls->selectionWidget->setFocus();
+  // The selection widget is disabled while remeshing runs and would not take
+  // the focus, which could then stay on the close button of the view's tab.
+  if (this->IsRemeshing())
+    m_Parent->setFocus();
+  else
+    m_Controls->selectionWidget->setFocus();
 }

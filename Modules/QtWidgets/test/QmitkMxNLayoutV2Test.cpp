@@ -62,6 +62,7 @@ class QmitkMxNLayoutV2TestSuite : public mitk::TestFixture
 
   // --- Engine-state semantics ---
   MITK_TEST(TearDown_DestroysAllOldCells);
+  MITK_TEST(TearDown_RemovedCellsEmitDestroyed);
   MITK_TEST(Apply_ShapeError_KeepsPreviousLayout);
   MITK_TEST(Apply_ShapeErrors_KeepPreviousLayout);
   MITK_TEST(Groups_NonObjectUnreferencedEntry_Throws);
@@ -568,12 +569,9 @@ public:
     editor->SetLayout(2, 2);
     CPPUNIT_ASSERT_EQUAL(4u, editor->GetNumberOfRenderWindowWidgets());
 
-    // Hold weak references to the four cells. Connecting to QObject::destroyed
-    // would be the natural observer, but RemoveRenderWindowWidget calls
-    // disconnect(widget, 0, 0, 0) which severs the destroyed-signal handler
-    // before the widget actually dies. weak_ptr expiry directly tracks shared_ptr
-    // refcount hitting zero (= ~QmitkRenderWindowWidget ran), which is exactly
-    // the invariant we want to verify.
+    // Hold weak references to the four cells. weak_ptr expiry directly tracks
+    // shared_ptr refcount hitting zero (= ~QmitkRenderWindowWidget ran), which
+    // is exactly the invariant we want to verify.
     std::vector<std::weak_ptr<QmitkRenderWindowWidget>> weakCells;
     for ([[maybe_unused]] const auto& [name, widget] : editor->GetRenderWindowWidgets())
     {
@@ -607,6 +605,47 @@ public:
       "Every existing cell must be destroyed during tear-down, before the new layout is built",
       4, destroyedCount);
     CPPUNIT_ASSERT_EQUAL(1u, editor->GetNumberOfRenderWindowWidgets());
+  }
+
+  // ====================================================================
+  // Removed cells still emit QObject::destroyed
+  // ====================================================================
+  void TearDown_RemovedCellsEmitDestroyed()
+  {
+    // Qt's style sheet style forgets a widget only on its destroyed() signal.
+    // A removed cell that dies without it stays in the style cache, and the
+    // next application style sheet change dereferences the dead cell.
+    // Declared before the editor, whose remaining cell reports into it on
+    // destruction.
+    std::vector<QString> originalCells;
+    std::set<QString> destroyedCells;
+
+    auto editor = MakeEditor();
+    editor->SetLayout(2, 2);
+    CPPUNIT_ASSERT_EQUAL(4u, editor->GetNumberOfRenderWindowWidgets());
+
+    for (const auto& [name, widget] : editor->GetRenderWindowWidgets())
+    {
+      originalCells.push_back(name);
+      QObject::connect(widget.get(), &QObject::destroyed, [&destroyedCells, name]() { destroyedCells.insert(name); });
+    }
+
+    editor->SetLayout(1, 1);
+    QApplication::processEvents();
+
+    CPPUNIT_ASSERT_EQUAL(1u, editor->GetNumberOfRenderWindowWidgets());
+    unsigned int removedCells = 0;
+    for (const auto& name : originalCells)
+    {
+      if (nullptr == editor->GetRenderWindowWidget(name))
+      {
+        ++removedCells;
+        CPPUNIT_ASSERT_MESSAGE(
+          "Removing a cell must not sever its destroyed() connection: " + name.toStdString(),
+          destroyedCells.contains(name));
+      }
+    }
+    CPPUNIT_ASSERT_EQUAL(3u, removedCells);
   }
 
   // ====================================================================

@@ -3268,8 +3268,8 @@ void QmitkMxNMultiWidget::TearDownAllCells()
   //      itself would copy the shared_ptrs along with it and keep cells
   //      alive past the loop).
   //   3. Remove cells one-by-one through the public name-keyed path. Each
-  //      removal disconnects signals and drops the map's shared_ptr; with
-  //      no other strong refs left, the cell self-destructs.
+  //      removal drops the map's shared_ptr; with no other strong refs left,
+  //      the cell self-destructs.
   // The maximize is a view state over the cells about to go, and its captured
   // sizes describe splitters that go with them.
   this->SetMaximizedCell(QString());

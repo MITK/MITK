@@ -1907,9 +1907,9 @@ private:
     const std::map<std::string, GroupSyncIndexType>& nameToInt);
 
   /**
-  * \brief Tear down the current cell set: disconnect all per-cell signals,
-  *        drop strong refs (cells self-destruct), delete the layout/splitter
-  *        tree, clear sync-group connectors, null the active-widget pointer.
+  * \brief Tear down the current cell set: drop strong refs (cells
+  *        self-destruct), delete the layout/splitter tree, clear sync-group
+  *        connectors, null the active-widget pointer.
   *
   *   Used by 'ApplyLayout' before construction and by 'RollBackToSingleDefaultCell'.
   */

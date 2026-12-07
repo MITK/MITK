@@ -76,6 +76,17 @@ mitk::SurfaceVtkMapper2D::LocalStorage::LocalStorage()
   m_Cutter = vtkSmartPointer<vtkPolyDataPlaneCutter>::New();
   m_Cutter->SetPlane(m_CuttingPlane);
   m_Mapper->SetInputConnection(m_Cutter->GetOutputPort());
+}
+
+// destructor LocalStorage
+mitk::SurfaceVtkMapper2D::LocalStorage::~LocalStorage()
+{
+}
+
+void mitk::SurfaceVtkMapper2D::LocalStorage::EnsureNormalsPipeline()
+{
+  if (m_NormalActor != nullptr)
+    return;
 
   m_NormalGlyph = vtkSmartPointer<vtkGlyph3D>::New();
 
@@ -116,11 +127,6 @@ mitk::SurfaceVtkMapper2D::LocalStorage::LocalStorage()
 
   m_WorldCutFilter = vtkSmartPointer<vtkTransformPolyDataFilter>::New();
   m_WorldCutFilter->SetInputConnection(m_Cutter->GetOutputPort());
-}
-
-// destructor LocalStorage
-mitk::SurfaceVtkMapper2D::LocalStorage::~LocalStorage()
-{
 }
 
 const mitk::Surface *mitk::SurfaceVtkMapper2D::GetInput() const
@@ -242,6 +248,14 @@ void mitk::SurfaceVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer *rende
     return;
   }
 
+  bool generateNormals = false;
+  node->GetBoolProperty("draw normals 2D", generateNormals);
+  bool generateInverseNormals = false;
+  node->GetBoolProperty("invert normals", generateInverseNormals);
+
+  if (generateNormals || generateInverseNormals)
+    localStorage->EnsureNormalsPipeline();
+
   // apply color and opacity read from the PropertyList
   this->ApplyAllProperties(renderer);
 
@@ -292,10 +306,9 @@ void mitk::SurfaceVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer *rende
   localStorage->m_Cutter->SetInputData(inputPolyData);
   localStorage->m_Cutter->Update();
 
-  localStorage->m_WorldCutFilter->SetTransform(dataToWorld);
+  if (generateNormals || generateInverseNormals)
+    localStorage->m_WorldCutFilter->SetTransform(dataToWorld);
 
-  bool generateNormals = false;
-  node->GetBoolProperty("draw normals 2D", generateNormals);
   if (generateNormals)
   {
     localStorage->m_NormalGlyph->SetInputConnection(localStorage->m_WorldCutFilter->GetOutputPort());
@@ -305,14 +318,12 @@ void mitk::SurfaceVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer *rende
 
     localStorage->m_PropAssembly->AddPart(localStorage->m_NormalActor);
   }
-  else
+  else if (localStorage->m_NormalActor != nullptr)
   {
     localStorage->m_NormalGlyph->SetInputConnection(nullptr);
     localStorage->m_PropAssembly->RemovePart(localStorage->m_NormalActor);
   }
 
-  bool generateInverseNormals = false;
-  node->GetBoolProperty("invert normals", generateInverseNormals);
   if (generateInverseNormals)
   {
     localStorage->m_ReverseSense->SetInputConnection(localStorage->m_WorldCutFilter->GetOutputPort());
@@ -326,7 +337,7 @@ void mitk::SurfaceVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer *rende
 
     localStorage->m_PropAssembly->AddPart(localStorage->m_InverseNormalActor);
   }
-  else
+  else if (localStorage->m_InverseNormalActor != nullptr)
   {
     localStorage->m_ReverseSense->SetInputConnection(nullptr);
     localStorage->m_PropAssembly->RemovePart(localStorage->m_InverseNormalActor);
@@ -373,8 +384,6 @@ void mitk::SurfaceVtkMapper2D::ApplyAllProperties(mitk::BaseRenderer *renderer)
   // Pass properties to VTK
   localStorage->m_Actor->GetProperty()->SetColor(color[0], color[1], color[2]);
   localStorage->m_Actor->GetProperty()->SetOpacity(opacity);
-  localStorage->m_NormalActor->GetProperty()->SetOpacity(opacity);
-  localStorage->m_InverseNormalActor->GetProperty()->SetOpacity(opacity);
   localStorage->m_Actor->GetProperty()->SetLineWidth(lineWidth);
   // By default, the cutter will also copy/compute normals of the cut
   // to the output polydata. The normals will influence the
@@ -431,6 +440,12 @@ void mitk::SurfaceVtkMapper2D::ApplyAllProperties(mitk::BaseRenderer *renderer)
 
     localStorage->m_Mapper->SetScalarRange(scalarsMin, scalarsMax);
   }
+
+  if (localStorage->m_NormalActor == nullptr)
+    return;
+
+  localStorage->m_NormalActor->GetProperty()->SetOpacity(opacity);
+  localStorage->m_InverseNormalActor->GetProperty()->SetOpacity(opacity);
 
   // color for inverse normals
   float inverseNormalsColor[3] = {1.0f, 0.0f, 0.0f};

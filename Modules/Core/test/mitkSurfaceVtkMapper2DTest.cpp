@@ -42,6 +42,7 @@ class mitkSurfaceVtkMapper2DTestSuite : public mitk::TestFixture
   MITK_TEST(RenderRedBinary);
   MITK_TEST(RenderEmptyTimeStep_DrawsNothing);
   MITK_TEST(RenderSliceBesideSurfaces_DrawsNothing);
+  MITK_TEST(RenderNormals_DrawsThemOnlyWhileEnabled);
   MITK_TEST(RenderNormalsOfScaledSurface_UsesWorldNormals);
   CPPUNIT_TEST_SUITE_END();
 
@@ -228,6 +229,33 @@ public:
       CPPUNIT_ASSERT_EQUAL_MESSAGE("Slice at z = " + std::to_string(z),
                                    z != 50.0,
                                    m_RenderingTestHelper.RendersAnything());
+    }
+  }
+
+  void RenderNormals_DrawsThemOnlyWhileEnabled()
+  {
+    auto sphere = vtkSmartPointer<vtkSphereSource>::New();
+    sphere->SetRadius(10.0);
+    sphere->Update();
+
+    auto surface = mitk::Surface::New();
+    surface->SetVtkPolyData(sphere->GetOutput());
+
+    // The cut has the color of the background, so only the normals show.
+    auto node = mitk::DataNode::New();
+    node->SetData(surface);
+    node->SetColor(0.0f, 0.0f, 0.0f);
+    m_RenderingTestHelper.AddNodeToStorage(node);
+
+    CPPUNIT_ASSERT_MESSAGE("Without normals", !m_RenderingTestHelper.RendersAnything());
+
+    for (const std::string property : { "draw normals 2D", "invert normals" })
+    {
+      node->SetBoolProperty(property.c_str(), true);
+      CPPUNIT_ASSERT_MESSAGE(property + " on", m_RenderingTestHelper.RendersAnything());
+
+      node->SetBoolProperty(property.c_str(), false);
+      CPPUNIT_ASSERT_MESSAGE(property + " off", !m_RenderingTestHelper.RendersAnything());
     }
   }
 

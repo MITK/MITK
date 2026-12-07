@@ -136,6 +136,11 @@ namespace mitk
          */
       vtkSmartPointer<vtkPlane> m_CuttingPlane;
 
+      /*
+       * m_NormalActor, m_InverseNormalActor and the members below are null until
+       * EnsureNormalsPipeline() creates them, as most surfaces never show their normals.
+       */
+
       /**
        * @brief m_NormalMapper Mapper for the normals.
        */
@@ -178,6 +183,9 @@ namespace mitk
       LocalStorage();
       /** \brief Default deconstructor of the local storage. */
       ~LocalStorage() override;
+
+      /** \brief Creates the members that draw the normals, unless they exist. */
+      void EnsureNormalsPipeline();
     };
 
     /** \brief The LocalStorageHandler holds all (three) LocalStorages for the three 2D render windows. */

@@ -276,10 +276,16 @@ void QmitkImageStatisticsView::UpdateHistogramWidget()
     segmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(roiNode->GetData());
   }
 
-  const auto statisticsNode = m_DataGenerator->GetLatestResult(imageNode, roiNode, true);
-  const auto* statistics = statisticsNode.IsNull()
+  // Not only up-to-date results: recoloring or renaming a label bumps the modification time of
+  // the segmentation without invalidating its statistics, and starts no new computation. A
+  // running or failed computation is the newest result then, a placeholder without statistics.
+  const auto latestNode = m_DataGenerator->GetLatestResult(imageNode, roiNode, false, false);
+  const auto* latest = latestNode.IsNull()
     ? nullptr
-    : dynamic_cast<const mitk::ImageStatisticsContainer*>(statisticsNode->GetData());
+    : dynamic_cast<const mitk::ImageStatisticsContainer*>(latestNode->GetData());
+  const auto* statistics = latest != nullptr && !latest->IsWIP() && !latest->IsFailed()
+    ? latest
+    : nullptr;
 
   // While statistics are computed, the check boxes keep their state instead of appearing until
   // statistics without histograms arrive.
@@ -296,7 +302,7 @@ void QmitkImageStatisticsView::UpdateHistogramWidget()
   if (!timeGeometry->IsValidTimePoint(timePoint))
     return;
 
-  if (statistics == nullptr || statistics->IsWIP() || !HasHistograms(statistics))
+  if (statistics == nullptr || !HasHistograms(statistics))
     return;
 
   const auto timeStep = timeGeometry->TimePointToTimeStep(timePoint);

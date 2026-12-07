@@ -129,7 +129,10 @@ private:
   /** Renames the figure of a row whose name was edited. */
   void OnMeasurementTreeItemChanged(QTreeWidgetItem* item, int column);
 
-  /** Moves the views to the figure, and turns the closest view into its plane if no view shows it. */
+  /**
+   * Moves the views to the center of the figure, and turns the closest view into its plane if no
+   * view shows it. Views of its plane that do not show all of it are centered on it, at their zoom.
+   */
   void ShowFigure(const mitk::DataNode* node);
 
   std::vector<mitk::DataNode*> GetMeasuredFigures() const;

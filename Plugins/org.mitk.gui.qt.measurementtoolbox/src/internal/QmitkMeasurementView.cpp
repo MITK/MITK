@@ -25,6 +25,7 @@ found in the LICENSE file.
 #include <QToolButton>
 #include <QTreeWidget>
 
+#include <mitkCameraController.h>
 #include <mitkException.h>
 #include <mitkExclusiveInteraction.h>
 #include <mitkIPreferences.h>
@@ -248,6 +249,87 @@ namespace
       hint += QStringLiteral(" Ctrl+click on the outline to add a point, or on a point to remove it.");
 
     return hint;
+  }
+
+  /** An axis-aligned rectangle in 2D plane coordinates (mm). */
+  struct PlaneBounds
+  {
+    mitk::Point2D Minimum;
+    mitk::Point2D Maximum;
+
+    void Extend(const mitk::Point2D& point)
+    {
+      for (int i = 0; i < 2; ++i)
+      {
+        this->Minimum[i] = std::min(this->Minimum[i], point[i]);
+        this->Maximum[i] = std::max(this->Maximum[i], point[i]);
+      }
+    }
+  };
+
+  /**
+   * The bounds of a figure as drawn, in its plane. Their center is the center of the figure;
+   * the control points of a circle, for example, are its center and a point on its rim.
+   */
+  std::optional<PlaneBounds> GetContourBounds(const mitk::PlanarFigure* figure)
+  {
+    std::optional<PlaneBounds> bounds;
+
+    for (const auto& contour : figure->GetContours())
+    {
+      for (const auto& point : contour.Points)
+      {
+        if (bounds.has_value())
+          bounds->Extend(point);
+        else
+          bounds = PlaneBounds{ point, point };
+      }
+    }
+
+    return bounds;
+  }
+
+  /** Centers a 2D renderer on a figure that it does not show completely. Keeps the zoom. */
+  void PanToFigure(mitk::BaseRenderer* renderer, const mitk::PlaneGeometry* figurePlane, const PlaneBounds& figureBounds)
+  {
+    const auto* rendererPlane = renderer->GetCurrentWorldPlaneGeometry();
+
+    if (nullptr == rendererPlane)
+      return;
+
+    std::optional<PlaneBounds> bounds; // of the figure in the plane of the renderer
+
+    for (const auto x : { figureBounds.Minimum[0], figureBounds.Maximum[0] })
+    {
+      for (const auto y : { figureBounds.Minimum[1], figureBounds.Maximum[1] })
+      {
+        mitk::Point2D corner;
+        corner[0] = x;
+        corner[1] = y;
+
+        mitk::Point3D worldCorner;
+        figurePlane->Map(corner, worldCorner);
+        rendererPlane->Map(worldCorner, corner);
+
+        if (bounds.has_value())
+          bounds->Extend(corner);
+        else
+          bounds = PlaneBounds{ corner, corner };
+      }
+    }
+
+    auto* cameraController = renderer->GetCameraController();
+    const auto viewCenter = cameraController->GetCameraPositionOnPlane();
+    const auto viewSize = renderer->GetViewportSizeInMM();
+
+    for (int i = 0; i < 2; ++i)
+    {
+      if (bounds->Minimum[i] < viewCenter[i] - 0.5 * viewSize[i] || bounds->Maximum[i] > viewCenter[i] + 0.5 * viewSize[i])
+      {
+        cameraController->MoveCameraToPoint(bounds->Minimum + (bounds->Maximum - bounds->Minimum) * 0.5);
+        return;
+      }
+    }
   }
 }
 
@@ -1451,20 +1533,13 @@ void QmitkMeasurementView::ShowFigure(const mitk::DataNode* node)
   if (nullptr == plane || !figure->IsComplete())
     return;
 
-  const auto points = figure->GetControlPoints();
+  const auto bounds = GetContourBounds(figure);
 
-  mitk::Vector2D sum;
-  sum.Fill(0.0);
-
-  for (const auto& point : points)
-    sum += point.GetVectorFromOrigin();
-
-  mitk::Point2D planeCenter;
-  planeCenter.Fill(0.0);
-  planeCenter += sum / static_cast<double>(points.size());
+  if (!bounds.has_value())
+    return;
 
   mitk::Point3D center;
-  plane->Map(planeCenter, center);
+  plane->Map(bounds->Minimum + (bounds->Maximum - bounds->Minimum) * 0.5, center);
 
   try
   {
@@ -1482,6 +1557,7 @@ void QmitkMeasurementView::ShowFigure(const mitk::DataNode* node)
 
   QmitkRenderWindow* closestRenderWindow = nullptr;
   double closestAlignment = -1.0;
+  bool isShown = false;
 
   for (auto* renderWindow : d->m_RenderWindowPart->GetQmitkRenderWindows())
   {
@@ -1495,14 +1571,18 @@ void QmitkMeasurementView::ShowFigure(const mitk::DataNode* node)
     if (nullptr == rendererPlane)
       continue;
 
+    // A parallel window may still show another slice, e.g. one that does not follow the active window.
+    if (figure->IsOnPlane(rendererPlane))
+    {
+      PanToFigure(renderer, plane, *bounds);
+      isShown = true;
+      continue;
+    }
+
     auto rendererNormal = rendererPlane->GetNormal();
     rendererNormal.Normalize();
 
     const auto alignment = std::abs(normal * rendererNormal);
-
-    // Planes of rotated views carry the rounding errors of the rotation.
-    if (alignment > 1.0 - 1e-6)
-      return; // shown already
 
     if (alignment > closestAlignment)
     {
@@ -1511,11 +1591,13 @@ void QmitkMeasurementView::ShowFigure(const mitk::DataNode* node)
     }
   }
 
-  if (nullptr != closestRenderWindow)
+  if (!isShown && nullptr != closestRenderWindow)
   {
     closestRenderWindow->GetSliceNavigationController()->ReorientSlices(center, plane->GetNormal());
-    this->RequestRenderWindowUpdate();
+    PanToFigure(closestRenderWindow->GetRenderer(), plane, *bounds);
   }
+
+  this->RequestRenderWindowUpdate();
 }
 
 void QmitkMeasurementView::AddAllInteractors()

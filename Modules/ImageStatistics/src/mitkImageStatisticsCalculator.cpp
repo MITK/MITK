@@ -295,8 +295,7 @@ namespace mitk
     auto numberOfPixels = image->GetLargestPossibleRegion().GetNumberOfPixels();
     auto volume = static_cast<double>(numberOfPixels) * voxelVolume;
     auto variance = statisticsFilter->GetSigma() * statisticsFilter->GetSigma();
-    auto rms =
-      std::sqrt(std::pow(statisticsFilter->GetMean(), 2.) + statisticsFilter->GetVariance()); // variance = sigma^2
+    auto rms = std::sqrt(statisticsFilter->GetSumOfSquares() / static_cast<double>(numberOfPixels));
 
     statObj.AddStatistic(ImageStatisticsConstants::NUMBEROFVOXELS(),
                          static_cast<ImageStatisticsContainer::VoxelCountType>(numberOfPixels));
@@ -472,8 +471,7 @@ namespace mitk
       auto numberOfVoxels =
         static_cast<unsigned long>(imageStatisticsFilter->GetCount(labelValue));
       auto volume = static_cast<double>(numberOfVoxels) * voxelVolume;
-      auto rms = std::sqrt(std::pow(imageStatisticsFilter->GetMean(labelValue), 2.) +
-                           imageStatisticsFilter->GetVariance(labelValue)); // variance = sigma^2
+      auto rms = std::sqrt(imageStatisticsFilter->GetSumOfSquares(labelValue) / static_cast<double>(imageStatisticsFilter->GetCount(labelValue)));
       auto variance = imageStatisticsFilter->GetSigma(labelValue) * imageStatisticsFilter->GetSigma(labelValue);
 
       statObj.AddStatistic(ImageStatisticsConstants::NUMBEROFVOXELS(), numberOfVoxels);

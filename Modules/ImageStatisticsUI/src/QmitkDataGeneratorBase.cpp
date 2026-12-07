@@ -45,6 +45,8 @@ QmitkDataGeneratorBase::~QmitkDataGeneratorBase()
     // remove "change node listener" from data storage
     dataStorage->ChangedNodeEvent.RemoveListener(
       mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeAddedOrModified));
+    dataStorage->RemoveNodeEvent.RemoveListener(
+      mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeRemoved));
   }
 }
 
@@ -75,6 +77,8 @@ void QmitkDataGeneratorBase::SetDataStorage(mitk::DataStorage* storage)
     // remove "change node listener" from old data storage
     oldStorage->ChangedNodeEvent.RemoveListener(
       mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeAddedOrModified));
+    oldStorage->RemoveNodeEvent.RemoveListener(
+      mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeRemoved));
   }
 
   m_Storage = storage;
@@ -86,6 +90,8 @@ void QmitkDataGeneratorBase::SetDataStorage(mitk::DataStorage* storage)
     // add change node listener for new data storage
     newStorage->ChangedNodeEvent.AddListener(
       mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeAddedOrModified));
+    newStorage->RemoveNodeEvent.AddListener(
+      mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeRemoved));
   }
 }
 
@@ -165,6 +171,22 @@ void QmitkDataGeneratorBase::NodeAddedOrModified(const mitk::DataNode* node)
       QMetaObject::invokeMethod(&m_RecheckTimer, [this]() { m_RecheckTimer.start(); });
     }
   }
+}
+
+void QmitkDataGeneratorBase::NodeRemoved(const mitk::DataNode* node)
+{
+  const mitk::BaseData::ConstPointer data = node->GetData();
+
+  if (data.IsNull())
+    return;
+
+  // Deferred, so that the storage is not modified from within its own remove event. The pointer
+  // keeps the data alive, whose identity selects the results to remove.
+  QMetaObject::invokeMethod(this, [this, data]() { this->RemoveResultsOfSource(data); }, Qt::QueuedConnection);
+}
+
+void QmitkDataGeneratorBase::RemoveResultsOfSource(const mitk::BaseData* /*source*/) const
+{
 }
 
 void QmitkDataGeneratorBase::EnsureRecheckingAndGeneration() const

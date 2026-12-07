@@ -49,9 +49,6 @@ public:
   void CreateQtPartControl(QWidget* parent) override;
   void SetFocus() override {}
 
-  /** Lets a press on a value row of the measurement tree act on its figure row. */
-  bool eventFilter(QObject* watched, QEvent* event) override;
-
 private:
   void OnSelectionChanged(berry::IWorkbenchPart::Pointer part, const QList<mitk::DataNode::Pointer>& nodes) override;
   void NodeAdded(const mitk::DataNode* node) override;

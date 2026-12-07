@@ -18,7 +18,6 @@ found in the LICENSE file.
 #include <QClipboard>
 #include <QColorDialog>
 #include <QHeaderView>
-#include <QMouseEvent>
 #include <QPainter>
 #include <QShortcut>
 #include <QStyledItemDelegate>
@@ -414,7 +413,6 @@ void QmitkMeasurementView::CreateQtPartControl(QWidget* parent)
   header->setStretchLastSection(false);
   header->setSectionResizeMode(0, QHeaderView::Stretch);
   header->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-  d->m_Controls->measurementsTree->viewport()->installEventFilter(this);
 
   // Figures are renamed in the first column, which holds the name of a figure row.
   d->m_Controls->measurementsTree->setItemDelegateForColumn(1, new QmitkReadOnlyColumnDelegate(d->m_Controls->measurementsTree));
@@ -1440,34 +1438,6 @@ void QmitkMeasurementView::OnMeasurementTreeItemChanged(QTreeWidgetItem* item, i
   SetText(item, 0, QString::fromStdString(node->GetName()));
 
   this->RequestRenderWindowUpdate();
-}
-
-bool QmitkMeasurementView::eventFilter(QObject* watched, QEvent* event)
-{
-  auto* tree = d->m_Controls->measurementsTree;
-
-  if (nullptr != tree && watched == tree->viewport() &&
-      (QEvent::MouseButtonPress == event->type() || QEvent::MouseButtonDblClick == event->type()))
-  {
-    const auto* mouseEvent = static_cast<const QMouseEvent*>(event);
-    const auto* item = tree->itemAt(mouseEvent->position().toPoint());
-    auto* figureItem = nullptr != item ? item->parent() : nullptr;
-
-    // Pressing a value row would clear the selection, since the row is not selectable.
-    // Shift is left to Qt: its range reaches the figure rows up to the value row anyway.
-    if (nullptr != figureItem && Qt::LeftButton == mouseEvent->button() && !mouseEvent->modifiers().testFlag(Qt::ShiftModifier))
-    {
-      const auto command = mouseEvent->modifiers().testFlag(Qt::ControlModifier)
-        ? QItemSelectionModel::Toggle
-        : QItemSelectionModel::ClearAndSelect;
-
-      tree->setCurrentItem(figureItem, 0, command | QItemSelectionModel::Rows);
-      this->OnMeasurementTreeItemActivated(figureItem);
-      return true;
-    }
-  }
-
-  return QmitkAbstractView::eventFilter(watched, event);
 }
 
 void QmitkMeasurementView::ShowFigure(const mitk::DataNode* node)

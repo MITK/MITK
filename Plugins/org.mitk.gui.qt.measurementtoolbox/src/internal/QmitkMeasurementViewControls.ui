@@ -379,7 +379,7 @@
     </widget>
    </item>
    <item>
-    <widget class="QTreeWidget" name="measurementsTree">
+    <widget class="QmitkMeasurementTreeWidget" name="measurementsTree">
      <property name="toolTip">
       <string>Measurements of all figures of the reference image</string>
      </property>
@@ -427,6 +427,11 @@
    <class>QmitkInfoCard</class>
    <extends>QFrame</extends>
    <header location="global">QmitkInfoCard.h</header>
+  </customwidget>
+  <customwidget>
+   <class>QmitkMeasurementTreeWidget</class>
+   <extends>QTreeWidget</extends>
+   <header>internal/QmitkMeasurementTreeWidget.h</header>
   </customwidget>
  </customwidgets>
  <resources/>

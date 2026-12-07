@@ -27,7 +27,17 @@ found in the LICENSE file.
 #include <itkCommand.h>
 
 // c++
+#include <cmath>
 #include <sstream>
+
+namespace
+{
+  QString FormatRounded(double value)
+  {
+    // Adding 0.0 turns the -0 of std::round(-0.4) into 0.
+    return QString::number(std::round(value) + 0.0, 'f', 0);
+  }
+}
 
 QmitkLineEditLevelWindowWidget::QmitkLineEditLevelWindowWidget(QWidget *parent, Qt::WindowFlags f) : QWidget(parent, f)
 {
@@ -108,11 +118,17 @@ void QmitkLineEditLevelWindowWidget::OnPropertyModified(const itk::EventObject &
     }
     else
     {
-      level.setNum((int)(m_LevelWindow.GetLevel()));
-      window.setNum((int)(m_LevelWindow.GetWindow()));
+      level = FormatRounded(m_LevelWindow.GetLevel());
+      window = FormatRounded(m_LevelWindow.GetWindow());
     }
     m_LevelInput->setText(level);
     m_WindowInput->setText(window);
+    // The fields are narrower than long values; show their leading digits,
+    // but leave the cursor of a field the user is typing in where it is.
+    if (!m_LevelInput->hasFocus())
+      m_LevelInput->setCursorPosition(0);
+    if (!m_WindowInput->hasFocus())
+      m_WindowInput->setCursorPosition(0);
     m_LevelInput->setEnabled(!m_LevelWindow.IsFixed());
     m_WindowInput->setEnabled(!m_LevelWindow.IsFixed());
     this->show();
@@ -148,6 +164,11 @@ void QmitkLineEditLevelWindowWidget::SetDataStorage(mitk::DataStorage *ds)
 
 void QmitkLineEditLevelWindowWidget::SetLevelValue()
 {
+  // setText() alone makes QLineEdit emit editingFinished on the next focus
+  // loss, and the text is rounded, so only typed input may be applied.
+  if (!m_LevelInput->isModified())
+    return;
+
   double level = m_LevelInput->text().toDouble();
   m_LevelWindow.SetLevelWindow(level, m_LevelWindow.GetWindow());
   m_Manager->SetLevelWindow(m_LevelWindow);
@@ -156,6 +177,9 @@ void QmitkLineEditLevelWindowWidget::SetLevelValue()
 
 void QmitkLineEditLevelWindowWidget::SetWindowValue()
 {
+  if (!m_WindowInput->isModified())
+    return;
+
   double window = m_WindowInput->text().toDouble();
   m_LevelWindow.SetLevelWindow(m_LevelWindow.GetLevel(), window);
   m_Manager->SetLevelWindow(m_LevelWindow);

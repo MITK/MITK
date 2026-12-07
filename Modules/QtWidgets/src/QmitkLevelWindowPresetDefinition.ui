@@ -36,6 +36,9 @@
   <layout class="QHBoxLayout" >
    <item>
     <widget class="QTableView" name="presetView" >
+     <property name="tabKeyNavigation" >
+      <bool>false</bool>
+     </property>
      <property name="selectionMode" >
       <enum>QAbstractItemView::SingleSelection</enum>
      </property>
@@ -186,10 +189,13 @@
  </widget>
  <layoutdefault spacing="6" margin="11" />
  <tabstops>
-  <tabstop>addButton</tabstop>
-  <tabstop>removeButton</tabstop>
-  <tabstop>changeButton</tabstop>
+  <tabstop>presetView</tabstop>
   <tabstop>presetnameLineEdit</tabstop>
+  <tabstop>levelSpinBox</tabstop>
+  <tabstop>windowSpinBox</tabstop>
+  <tabstop>addButton</tabstop>
+  <tabstop>changeButton</tabstop>
+  <tabstop>removeButton</tabstop>
   <tabstop>okButton</tabstop>
   <tabstop>cancelButton</tabstop>
  </tabstops>

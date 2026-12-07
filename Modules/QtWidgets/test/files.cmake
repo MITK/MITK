@@ -17,6 +17,7 @@ set(MODULE_CUSTOM_TESTS
   QmitkIconThemeTest.cpp
   QmitkLineCompletionTextEditTest.cpp
   QmitkLinkHandlerTest.cpp
+  QmitkLineEditLevelWindowWidgetTest.cpp
   QmitkMxN3DCellTest.cpp
   QmitkMxNExplicitNameTest.cpp
   QmitkMxNFirstInitializationTest.cpp

@@ -519,6 +519,7 @@ void QmitkMeasurementView::CreateQtPartControl(QWidget* parent)
   d->m_Controls->measurementsTree->setItemDelegateForColumn(1, new QmitkReadOnlyColumnDelegate(d->m_Controls->measurementsTree));
 
   d->m_Controls->tools->setEnabled(false);
+  this->UpdateCopyButton();
   d->m_Controls->thicknessSpinBox->setMaximum(d->m_Controls->radiusSpinBox->value());
   d->m_Controls->hintCard->hide();
   this->UpdateToolOptions();
@@ -1502,7 +1503,10 @@ void QmitkMeasurementView::UpdateMeasurementTreeSelection()
 
 void QmitkMeasurementView::UpdateCopyButton()
 {
-  d->m_Controls->copyButton->setText(d->m_Controls->measurementsTree->selectedItems().empty()
+  const auto* tree = d->m_Controls->measurementsTree;
+
+  d->m_Controls->copyButton->setEnabled(tree->topLevelItemCount() > 0);
+  d->m_Controls->copyButton->setText(tree->selectedItems().empty()
     ? QStringLiteral("Copy all as CSV")
     : QStringLiteral("Copy selection as CSV"));
 }

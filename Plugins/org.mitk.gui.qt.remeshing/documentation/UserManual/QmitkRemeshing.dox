@@ -17,7 +17,7 @@ See S. Valette and J.-M. Chassery, "Approximated Centroidal Voronoi Diagrams for
 \section org_mitk_views_remeshingUsage Remeshing a surface
 
 <ol>
-  <li> Select the surface to remesh.
+  <li> Select the surface to remesh. When the view opens, it starts with the surface selected in the Data Manager.
   <li> Choose between \ref org_mitk_views_remeshingMode "Adaptive and Regular" remeshing.
   <li> Choose a \ref org_mitk_views_remeshingQuality "quality" and a \ref org_mitk_views_remeshingDensity "density", and check that the memory it needs is available.
   <li> Adjust the \ref org_mitk_views_remeshingOptions "options" if the defaults do not fit.

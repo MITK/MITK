@@ -235,11 +235,25 @@ void QmitkRemeshingView::CreateQtPartControl(QWidget* parent)
   m_Controls->selectionWidget->SetSelectionIsOptional(true);
   m_Controls->selectionWidget->SetEmptyInfo(QStringLiteral("Select a surface"));
   m_Controls->selectionWidget->SetAutoSelectNewNodes(true);
-  m_Controls->selectionWidget->SetNodePredicate(mitk::NodePredicateAnd::New(
+
+  auto predicate = mitk::NodePredicateAnd::New(
     mitk::TNodePredicateDataType<mitk::Surface>::New(),
     mitk::NodePredicateNot::New(mitk::NodePredicateOr::New(
       mitk::NodePredicateProperty::New("helper object"),
-      mitk::NodePredicateProperty::New("hidden object")))));
+      mitk::NodePredicateProperty::New("hidden object"))));
+
+  m_Controls->selectionWidget->SetNodePredicate(predicate);
+
+  // Auto selection takes the first surface in the data storage, which need
+  // not be the one selected in the Data Manager.
+  for (const auto& node : this->GetDataManagerSelection())
+  {
+    if (predicate->CheckNode(node))
+    {
+      m_Controls->selectionWidget->SetCurrentSelection({ node });
+      break;
+    }
+  }
 
   connect(&m_Watcher, &QFutureWatcher<RemeshingResult>::finished, this, &QmitkRemeshingView::OnRemeshingFinished);
   connect(m_Controls->selectionWidget, &QmitkSingleNodeSelectionWidget::CurrentSelectionChanged, this, &QmitkRemeshingView::OnSurfaceChanged);

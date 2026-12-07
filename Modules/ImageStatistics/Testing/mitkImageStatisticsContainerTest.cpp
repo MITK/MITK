@@ -84,7 +84,8 @@ private:
         "Uniformity",
         "Entropy",
         "MPP",
-        "UPP"
+        "UPP",
+        "Variance"
     };
 
 public:

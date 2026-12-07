@@ -42,7 +42,8 @@ namespace mitk
                                                                   ImageStatisticsConstants::UNIFORMITY(),
                                                                   ImageStatisticsConstants::ENTROPY(),
                                                                   ImageStatisticsConstants::MPP(),
-                                                                  ImageStatisticsConstants::UPP()};
+                                                                  ImageStatisticsConstants::UPP(),
+                                                                  ImageStatisticsConstants::VARIANCE()};
 
   ImageStatisticsContainer::ImageStatisticsObject::ImageStatisticsObject() { Reset(); }
 

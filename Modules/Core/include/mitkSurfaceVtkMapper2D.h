@@ -27,6 +27,7 @@ class vtkLookupTable;
 class vtkGlyph3D;
 class vtkArrowSource;
 class vtkReverseSense;
+class vtkTransformPolyDataFilter;
 
 namespace mitk
 {
@@ -35,10 +36,10 @@ namespace mitk
   /**
     * @brief Vtk-based mapper for cutting 2D slices out of Surfaces.
     *
-    * The mapper uses a vtkCutter filter to cut out slices (contours) of the 3D
-    * volume and render these slices as vtkPolyData. The data is transformed
-    * according to its geometry before cutting, to support the geometry concept
-    * of MITK.
+    * The mapper uses a vtkPolyDataPlaneCutter to cut out slices (contours) of
+    * the surface and renders them as vtkPolyData. To support the geometry
+    * concept of MITK, the cutting plane is moved into the frame of the data,
+    * and the cut is placed in the world when it is drawn.
     *
     * Properties:
     * \b Surface.2D.Line Width: Thickness of the rendered lines in 2D.
@@ -146,6 +147,14 @@ namespace mitk
       vtkSmartPointer<vtkPolyDataMapper> m_InverseNormalMapper;
 
       /**
+       * @brief m_WorldCutFilter Moves the cut from the frame of the data into the world.
+       *
+       * The normals are glyphs of this copy. Moving finished glyphs like the cut
+       * would be wrong, as normals do not transform like points.
+       */
+      vtkSmartPointer<vtkTransformPolyDataFilter> m_WorldCutFilter;
+
+      /**
        * @brief m_NormalGlyph Glyph for creating normals.
        */
       vtkSmartPointer<vtkGlyph3D> m_NormalGlyph;
@@ -175,16 +184,13 @@ namespace mitk
     mitk::LocalStorageHandler<LocalStorage> m_LSH;
 
     /**
-     * @brief UpdateVtkTransform Overwrite the method of the base class.
+     * \brief Places only the surface cut in the world.
      *
-     * The base class transforms the actor according to the respective
-     * geometry which is correct for most cases. This mapper, however,
-     * uses a vtkCutter to cut out a contour. To cut out the correct
-     * contour, the data has to be transformed beforehand. Else the
-     * current plane geometry will point the cutter to en empty location
-     * (if the surface does have a geometry, which is a rather rare case).
+     * The cut is made in the frame of the data. The actors of the normals
+     * already draw world coordinates and must not be transformed again.
      */
-    void UpdateVtkTransform(mitk::BaseRenderer * /*renderer*/) override {}
+    void UpdateVtkTransform(mitk::BaseRenderer *renderer) override;
+
   protected:
     /**
        * @brief SurfaceVtkMapper2D default constructor.

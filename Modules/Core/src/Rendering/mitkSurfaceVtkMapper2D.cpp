@@ -34,8 +34,35 @@ found in the LICENSE file.
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataPlaneCutter.h>
+#include <vtkLinearTransform.h>
 #include <vtkReverseSense.h>
-#include <vtkTransformFilter.h>
+#include <vtkTransformPolyDataFilter.h>
+
+namespace
+{
+  // Whether the plane passes through the box. Checked before cutting a surface, as a plane
+  // misses most of many small surfaces, and cutting one costs a pass over all of its cells.
+  bool PlaneIntersectsBounds(const double origin[3], const double normal[3], const double bounds[6])
+  {
+    bool isBelow = false;
+    bool isAbove = false;
+
+    for (int corner = 0; corner < 8; ++corner)
+    {
+      const double point[3] = {
+        bounds[corner & 1], bounds[2 + ((corner >> 1) & 1)], bounds[4 + ((corner >> 2) & 1)] };
+
+      double distance = 0.0;
+      for (int axis = 0; axis < 3; ++axis)
+        distance += normal[axis] * (point[axis] - origin[axis]);
+
+      isBelow = isBelow || distance <= 0.0;
+      isAbove = isAbove || distance >= 0.0;
+    }
+
+    return isBelow && isAbove;
+  }
+}
 
 // constructor LocalStorage
 mitk::SurfaceVtkMapper2D::LocalStorage::LocalStorage()
@@ -86,6 +113,9 @@ mitk::SurfaceVtkMapper2D::LocalStorage::LocalStorage()
   m_InverseNormalActor->SetMapper(m_InverseNormalMapper);
 
   m_ReverseSense = vtkSmartPointer<vtkReverseSense>::New();
+
+  m_WorldCutFilter = vtkSmartPointer<vtkTransformPolyDataFilter>::New();
+  m_WorldCutFilter->SetInputConnection(m_Cutter->GetOutputPort());
 }
 
 // destructor LocalStorage
@@ -118,6 +148,12 @@ vtkProp *mitk::SurfaceVtkMapper2D::GetVtkProp(mitk::BaseRenderer *renderer)
 {
   LocalStorage *ls = m_LSH.GetLocalStorage(renderer);
   return ls->m_PropAssembly;
+}
+
+void mitk::SurfaceVtkMapper2D::UpdateVtkTransform(mitk::BaseRenderer *renderer)
+{
+  auto *localStorage = m_LSH.GetLocalStorage(renderer);
+  localStorage->m_Actor->SetUserTransform(this->GetDataNode()->GetVtkTransform(this->GetTimestep()));
 }
 
 void mitk::SurfaceVtkMapper2D::Update(mitk::BaseRenderer *renderer)
@@ -216,13 +252,6 @@ void mitk::SurfaceVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer *rende
     return;
   }
 
-  // Only here, as renders that do not regenerate the cut keep it hidden or
-  // shown as it is.
-  localStorage->m_PropAssembly->VisibilityOn();
-
-  if (localStorage->m_Actor->GetMapper() == nullptr)
-    localStorage->m_Actor->SetMapper(localStorage->m_Mapper);
-
   double origin[3];
   origin[0] = planeGeometry->GetOrigin()[0];
   origin[1] = planeGeometry->GetOrigin()[1];
@@ -233,22 +262,43 @@ void mitk::SurfaceVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer *rende
   normal[1] = planeGeometry->GetNormal()[1];
   normal[2] = planeGeometry->GetNormal()[2];
 
-  localStorage->m_CuttingPlane->SetOrigin(origin);
-  localStorage->m_CuttingPlane->SetNormal(normal);
-  // Transform the data according to its geometry.
-  // See UpdateVtkTransform documentation for details.
-  vtkSmartPointer<vtkLinearTransform> vtktransform = GetDataNode()->GetVtkTransform(this->GetTimestep());
-  vtkSmartPointer<vtkTransformFilter> filter = vtkSmartPointer<vtkTransformFilter>::New();
-  filter->SetTransform(vtktransform);
-  filter->SetInputData(inputPolyData);
-  localStorage->m_Cutter->SetInputConnection(filter->GetOutputPort());
+  // The plane is moved into the frame of the data rather than the data into the world, which
+  // would cost a pass over the whole surface for every plane. UpdateVtkTransform() places
+  // the cut in the world.
+  auto *dataToWorld = node->GetVtkTransform(this->GetTimestep());
+  auto *worldToData = dataToWorld->GetLinearInverse();
+
+  double dataOrigin[3];
+  worldToData->TransformPoint(origin, dataOrigin);
+
+  double dataNormal[3];
+  worldToData->TransformNormal(normal, dataNormal);
+
+  if (!PlaneIntersectsBounds(dataOrigin, dataNormal, inputPolyData->GetBounds()))
+  {
+    this->ResetMapper(renderer);
+    return;
+  }
+
+  // Only here, as renders that do not regenerate the cut keep it hidden or
+  // shown as it is.
+  localStorage->m_PropAssembly->VisibilityOn();
+
+  if (localStorage->m_Actor->GetMapper() == nullptr)
+    localStorage->m_Actor->SetMapper(localStorage->m_Mapper);
+
+  localStorage->m_CuttingPlane->SetOrigin(dataOrigin);
+  localStorage->m_CuttingPlane->SetNormal(dataNormal);
+  localStorage->m_Cutter->SetInputData(inputPolyData);
   localStorage->m_Cutter->Update();
+
+  localStorage->m_WorldCutFilter->SetTransform(dataToWorld);
 
   bool generateNormals = false;
   node->GetBoolProperty("draw normals 2D", generateNormals);
   if (generateNormals)
   {
-    localStorage->m_NormalGlyph->SetInputConnection(localStorage->m_Cutter->GetOutputPort());
+    localStorage->m_NormalGlyph->SetInputConnection(localStorage->m_WorldCutFilter->GetOutputPort());
     localStorage->m_NormalGlyph->Update();
 
     localStorage->m_NormalMapper->SetInputConnection(localStorage->m_NormalGlyph->GetOutputPort());
@@ -265,7 +315,7 @@ void mitk::SurfaceVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer *rende
   node->GetBoolProperty("invert normals", generateInverseNormals);
   if (generateInverseNormals)
   {
-    localStorage->m_ReverseSense->SetInputConnection(localStorage->m_Cutter->GetOutputPort());
+    localStorage->m_ReverseSense->SetInputConnection(localStorage->m_WorldCutFilter->GetOutputPort());
     localStorage->m_ReverseSense->ReverseCellsOff();
     localStorage->m_ReverseSense->ReverseNormalsOn();
 

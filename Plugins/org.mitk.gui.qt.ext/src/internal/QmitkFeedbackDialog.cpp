@@ -1402,8 +1402,10 @@ mitk::FeedbackReport QmitkFeedbackDialog::AssembleReport() const
     report.images.push_back(image);
   }
 
-  report.sharingConfirmed = m_SharingConfirmation->isChecked();
-  report.publicSharingConfirmed = m_PublicConfirmation->isChecked();
+  // A check box keeps its state while its confirmation is hidden, but the
+  // report must not claim what the user was not asked.
+  report.sharingConfirmed = report.NeedsSharingConfirmation() && m_SharingConfirmation->isChecked();
+  report.publicSharingConfirmed = report.NeedsPublicSharingConfirmation() && m_PublicConfirmation->isChecked();
 
   return report;
 }
@@ -1638,12 +1640,7 @@ void QmitkFeedbackDialog::UpdateSummaries()
 void QmitkFeedbackDialog::UpdateConfirmations(const mitk::FeedbackReport& report)
 {
   m_SharingPanel->setVisible(report.NeedsSharingConfirmation());
-
-  const bool hasAttachment = std::any_of(report.attachments.begin(), report.attachments.end(),
-    [](const auto& attachment) { return attachment.included; });
-  const bool hasLog = std::any_of(report.logs.begin(), report.logs.end(), [](const auto& log) { return log.included; });
-
-  m_PublicPanel->setVisible(!hasAttachment && (hasLog || report.includeScreenshot || !report.images.empty()));
+  m_PublicPanel->setVisible(report.NeedsPublicSharingConfirmation());
 }
 
 void QmitkFeedbackDialog::UpdateHandoffEnabled(const mitk::FeedbackReport& report)

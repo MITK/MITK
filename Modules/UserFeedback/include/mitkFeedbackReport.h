@@ -120,6 +120,11 @@ namespace mitk
      *  required. */
     bool NeedsSharingConfirmation() const;
 
+    /** \brief True if a log, the screenshot, or an image is included, but no
+     *  attachment, which keeps the report off public trackers regardless;
+     *  then publicSharingConfirmed decides about public trackers. */
+    bool NeedsPublicSharingConfirmation() const;
+
     /** \brief Whether the report may go to a public tracker: no attachment is
      *  included (attachments such as crash dumps cannot be reviewed by the
      *  user), and if a log, the screenshot, or an image is included,

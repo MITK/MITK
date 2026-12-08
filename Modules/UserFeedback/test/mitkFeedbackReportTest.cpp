@@ -26,6 +26,7 @@ class mitkFeedbackReportTestSuite : public mitk::TestFixture
   MITK_TEST(DescriptionHtmlIsEscapedInTheReport);
   MITK_TEST(DescriptionEscapingKeepsCodeAndExistingEscapes);
   MITK_TEST(SharingConfirmationIsNeededForEveryPhiCapableItem);
+  MITK_TEST(PublicConfirmationIsNeededForReviewableItemsWithoutAttachments);
   MITK_TEST(PublicTrackerGate);
   MITK_TEST(UserImagesAreReviewableScreenshots);
   CPPUNIT_TEST_SUITE_END();
@@ -176,6 +177,18 @@ public:
     report.attachments = { Attachment(false) };
     report.includeScreenshot = true;
     CPPUNIT_ASSERT(report.NeedsSharingConfirmation());
+  }
+
+  void PublicConfirmationIsNeededForReviewableItemsWithoutAttachments()
+  {
+    auto report = TextOnlyReport();
+    CPPUNIT_ASSERT(!report.NeedsPublicSharingConfirmation());
+
+    report.logs = { Log(true) };
+    CPPUNIT_ASSERT(report.NeedsPublicSharingConfirmation());
+
+    report.attachments = { Attachment(true) };
+    CPPUNIT_ASSERT_MESSAGE("a report with an attachment never goes public", !report.NeedsPublicSharingConfirmation());
   }
 
   void PublicTrackerGate()

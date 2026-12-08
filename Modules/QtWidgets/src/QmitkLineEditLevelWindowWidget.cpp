@@ -28,14 +28,29 @@ found in the LICENSE file.
 
 // c++
 #include <cmath>
-#include <sstream>
 
 namespace
 {
+  const QString LevelToolTip = QStringLiteral("Edit this field to change the center of the levelwindow.");
+  const QString WindowToolTip = QStringLiteral(
+    "Edit this field to change the span of the levelwindow. This number describes the whole span around the center.");
+
   QString FormatRounded(double value)
   {
     // Adding 0.0 turns the -0 of std::round(-0.4) into 0.
     return QString::number(std::round(value) + 0.0, 'f', 0);
+  }
+
+  // More digits do not fit into the fields of the 50 pixel wide level window
+  // widget with the default font once a sign and a decimal point are added.
+  QString FormatSignificantDigits(double value)
+  {
+    return QString::number(value, 'g', 5);
+  }
+
+  QString WithExactValue(const QString& toolTip, double value)
+  {
+    return toolTip + QStringLiteral("\nExact value: ") + QString::number(value, 'g', QLocale::FloatingPointShortest);
   }
 }
 
@@ -57,14 +72,13 @@ QmitkLineEditLevelWindowWidget::QmitkLineEditLevelWindowWidget(QWidget *parent, 
 
   m_LevelInput = new QLineEdit(this);
   m_LevelInput->setSizePolicy(QSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred));
-  m_LevelInput->setToolTip("Edit this field to change the center of the levelwindow.");
+  m_LevelInput->setToolTip(LevelToolTip);
   m_LevelInput->setAccessibleName("Level window center");
 
   m_WindowInput = new QLineEdit(this);
   m_WindowInput->setSizePolicy(QSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred));
   m_WindowInput->setAccessibleName("Level window span");
-  m_WindowInput->setToolTip(
-    "Edit this field to change the span of the levelwindow. This number describes the whole span around the center.");
+  m_WindowInput->setToolTip(WindowToolTip);
 
   layout->addWidget(m_LevelInput);
   layout->addWidget(m_WindowInput);
@@ -105,24 +119,12 @@ void QmitkLineEditLevelWindowWidget::OnPropertyModified(const itk::EventObject &
   if (m_Manager->GetLevelWindowProperty().IsNotNull())
   {
     m_LevelWindow = m_Manager->GetLevelWindow();
-    QString level;
-    QString window;
-    if (m_LevelWindow.IsFloatingValues())
-    {
-      std::stringstream ssLevel;
-      std::stringstream ssWindow;
-      ssLevel << std::setprecision(3) << m_LevelWindow.GetLevel();
-      ssWindow << std::setprecision(3) << m_LevelWindow.GetWindow();
-      level = ssLevel.str().c_str();
-      window = ssWindow.str().c_str();
-    }
-    else
-    {
-      level = FormatRounded(m_LevelWindow.GetLevel());
-      window = FormatRounded(m_LevelWindow.GetWindow());
-    }
-    m_LevelInput->setText(level);
-    m_WindowInput->setText(window);
+    const auto format = m_LevelWindow.IsFloatingValues() ? &FormatSignificantDigits : &FormatRounded;
+    m_LevelInput->setText(format(m_LevelWindow.GetLevel()));
+    m_WindowInput->setText(format(m_LevelWindow.GetWindow()));
+    // The fields cannot show every value in full, the tool tips can.
+    m_LevelInput->setToolTip(WithExactValue(LevelToolTip, m_LevelWindow.GetLevel()));
+    m_WindowInput->setToolTip(WithExactValue(WindowToolTip, m_LevelWindow.GetWindow()));
     // The fields are narrower than long values; show their leading digits,
     // but leave the cursor of a field the user is typing in where it is.
     if (!m_LevelInput->hasFocus())

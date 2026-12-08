@@ -23,6 +23,7 @@ found in the LICENSE file.
 #include <mitkArbitraryTimeGeometry.h>
 #include <mitkStorageThreadDispatcherBase.h>
 
+#include <charconv>
 #include <regex>
 #include <set>
 
@@ -168,7 +169,13 @@ std::string mitk::DataStorage::GetUniqueName(const std::string& baseName, const 
 
       if (std::regex_match(remainingName, match, numberPattern))
       {
-        takenNumbers.insert(std::stoi(match[1].str()));
+        const auto digits = match[1].str();
+        int number = 0;
+
+        // A number beyond the int range cannot collide with the numbers handed out.
+        if (std::from_chars(digits.data(), digits.data() + digits.size(), number).ec == std::errc())
+          takenNumbers.insert(number);
+
         return true;
       }
     }

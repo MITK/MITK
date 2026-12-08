@@ -48,7 +48,6 @@ found in the LICENSE file.
 
 #include <mutex>
 #include <new>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -127,29 +126,6 @@ namespace
 
     // The first frame of the pulse, or the surface without it.
     mitk::RenderingManager::GetInstance()->RequestUpdateAll(mitk::RenderingManager::REQUEST_UPDATE_3DWINDOWS);
-  }
-
-  /** \brief The base name, or the base name with the first number from 2 on that no child of the parent is called.
-   *
-   * Without a parent, no node of the storage may be called like that.
-   */
-  std::string GetUniqueChildName(const mitk::DataStorage* storage, const mitk::DataNode* parent, const std::string& baseName)
-  {
-    const auto nodes = nullptr != parent
-      ? storage->GetDerivations(parent)
-      : storage->GetAll();
-
-    std::set<std::string> takenNames;
-
-    for (const auto& node : *nodes)
-      takenNames.insert(node->GetName());
-
-    auto name = baseName;
-
-    for (int number = 2; takenNames.count(name) != 0; ++number)
-      name = baseName + "-" + std::to_string(number);
-
-    return name;
   }
 
   void ReportRemeshingError(const std::exception_ptr& error)
@@ -751,7 +727,7 @@ void QmitkRemeshingView::OnRemeshingFinished()
   else
   {
     auto newNode = mitk::DataNode::New();
-    newNode->SetName(GetUniqueChildName(dataStorage, original, m_OriginalName + "-remeshed"));
+    newNode->SetName(dataStorage->GetUniqueName(m_OriginalName + "-remeshed", original));
     newNode->SetColor(m_OriginalColor.data());
     newNode->SetData(result.Surface);
 

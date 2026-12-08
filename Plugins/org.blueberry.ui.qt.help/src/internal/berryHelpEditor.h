@@ -48,7 +48,8 @@ public:
   bool IsSaveAsAllowed() const override { return false; }
 
   IPartListener::Events::Types GetPartEventTypes() const override;
-  void PartDeactivated(const IWorkbenchPartReference::Pointer& /*partRef*/) override;
+  void PartActivated(const IWorkbenchPartReference::Pointer& partRef) override;
+  void PartDeactivated(const IWorkbenchPartReference::Pointer& partRef) override;
 
 protected:
 

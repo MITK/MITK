@@ -169,13 +169,17 @@ QString HelpEditor::GetTitleToolTip() const
 void HelpEditor::SetFocus()
 {
   m_WebView->setFocus();
-
-  enableShortcuts();
 }
 
 IPartListener::Events::Types HelpEditor::GetPartEventTypes() const
 {
-  return IPartListener::Events::DEACTIVATED;
+  return IPartListener::Events::ACTIVATED | IPartListener::Events::DEACTIVATED;
+}
+
+void HelpEditor::PartActivated(const IWorkbenchPartReference::Pointer& partRef)
+{
+  if (partRef == this->GetSite()->GetPage()->GetReference(IWorkbenchPart::Pointer(this)))
+    this->enableShortcuts();
 }
 
 void HelpEditor::PartDeactivated(const IWorkbenchPartReference::Pointer& partRef)

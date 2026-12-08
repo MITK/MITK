@@ -23,6 +23,8 @@ found in the LICENSE file.
 #include "berryPartStack.h"
 #include "berryDragUtil.h"
 
+#include <QApplication>
+
 namespace berry
 {
 
@@ -314,12 +316,15 @@ void PartPane::SetFocus()
   IWorkbenchPart::Pointer part = partReference.Lock()->GetPart(true);
   if (part.IsNotNull())
   {
-//    Control control = getControl();
-//    if (!SwtUtil.isFocusAncestor(control))
-//    {
-      // First try to call part.setFocus
+    // A mouse press focuses the pressed widget before it activates the part.
+    // The part's SetFocus() would move the focus to its default widget and
+    // take it from the widget that the user is interacting with.
+    const auto* focusWidget = QApplication::focusWidget();
+    const bool focusIsInPart = nullptr != control && nullptr != focusWidget
+      && (focusWidget == control || control->isAncestorOf(focusWidget));
+
+    if (!focusIsInPart)
       part->SetFocus();
-    //}
   }
 }
 

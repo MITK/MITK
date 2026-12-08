@@ -38,6 +38,12 @@ found in the LICENSE file.
  * shown to the user with the option to exit the application or ignore
  * the error.
  *
+ * This is a safety net only where the unwinder can pass the Qt frames between
+ * the throwing code and this function. On macOS arm64 it cannot: Qt builds
+ * QtGui and QtWidgets without exceptions, and for such code clang emits no
+ * unwind tables on that platform, so the process terminates instead. Slots and
+ * event handlers have to handle their own errors.
+ *
  * \tparam A A QApplication-derived type whose notify() method is to be called.
  * \param app Pointer to the application instance.
  * \param receiver The QObject that should receive the event.

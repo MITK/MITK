@@ -424,7 +424,7 @@ namespace
     painter.setPen(Qt::gray);
     painter.drawRect(0, 0, swatch.width() - 1, swatch.height() - 1);
 
-    return QIcon(swatch);
+    return UntintedIcon(swatch);
   }
 
   /** \brief The preset an entry stands for. */

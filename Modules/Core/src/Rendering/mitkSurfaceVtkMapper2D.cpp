@@ -36,7 +36,7 @@ found in the LICENSE file.
 #include <vtkPolyDataPlaneCutter.h>
 #include <vtkLinearTransform.h>
 #include <vtkReverseSense.h>
-#include <vtkTransformPolyDataFilter.h>
+#include <vtkTransformFilter.h>
 
 namespace
 {
@@ -125,7 +125,7 @@ void mitk::SurfaceVtkMapper2D::LocalStorage::EnsureNormalsPipeline()
 
   m_ReverseSense = vtkSmartPointer<vtkReverseSense>::New();
 
-  m_WorldCutFilter = vtkSmartPointer<vtkTransformPolyDataFilter>::New();
+  m_WorldCutFilter = vtkSmartPointer<vtkTransformFilter>::New();
   m_WorldCutFilter->SetInputConnection(m_Cutter->GetOutputPort());
 }
 

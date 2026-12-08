@@ -27,7 +27,7 @@ class vtkLookupTable;
 class vtkGlyph3D;
 class vtkArrowSource;
 class vtkReverseSense;
-class vtkTransformPolyDataFilter;
+class vtkTransformFilter;
 
 namespace mitk
 {
@@ -157,7 +157,7 @@ namespace mitk
        * The normals are glyphs of this copy. Moving finished glyphs like the cut
        * would be wrong, as normals do not transform like points.
        */
-      vtkSmartPointer<vtkTransformPolyDataFilter> m_WorldCutFilter;
+      vtkSmartPointer<vtkTransformFilter> m_WorldCutFilter;
 
       /**
        * @brief m_NormalGlyph Glyph for creating normals.

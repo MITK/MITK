@@ -36,8 +36,8 @@ found in the LICENSE file.
 namespace
 {
   /* The color scheme is what Qt applies to title bars and native dialogs.
-   * Only a theme that declares its palette implies one; Unknown lets both
-   * follow the operating system. */
+   * Only a theme that declares the Window color of its palette implies one;
+   * Unknown lets both follow the operating system. */
   Qt::ColorScheme GetColorScheme(const QPalette &palette)
   {
     if (!palette.isBrushSet(QPalette::Active, QPalette::Window))

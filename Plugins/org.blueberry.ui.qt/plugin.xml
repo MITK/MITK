@@ -440,7 +440,7 @@
    </extension>
 
    <extension point="org.blueberry.ui.keywords">
-     <keyword id="org.blueberry.ui.style" label="themes skins styles appearance icons search path "/>
+     <keyword id="org.blueberry.ui.style" label="themes skins styles appearance icons search path title bars dark mode "/>
      <keyword id="org.blueberry.ui.perspectives" label="open view switch perspectives same window new help"/>
    </extension>
 </plugin>

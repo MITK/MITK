@@ -17,6 +17,8 @@ found in the LICENSE file.
 #include "berryQtPreferences.h"
 #include "berryQtStyleManager.h"
 
+#include <berryLog.h>
+
 #include <QFileDialog>
 #include <QDirIterator>
 #include <QFontDatabase>
@@ -58,6 +60,13 @@ void QtStylePreferencePage::CreateQtControl(QWidget* parent)
   if (styleManagerRef)
   {
     styleManager = context->getService<berry::IQtStyleManager>(styleManagerRef);
+  }
+
+  if (styleManager == nullptr)
+  {
+    BERRY_WARN << "The theme preferences are not available: no Qt style manager service is registered.";
+    mainWidget->setEnabled(false);
+    return;
   }
 
   Update();
@@ -221,6 +230,9 @@ QWidget* QtStylePreferencePage::GetQtControl() const
 
 bool QtStylePreferencePage::PerformOk()
 {
+  if (styleManager == nullptr)
+    return true;
+
   auto* prefs = GetPreferences();
 
   prefs->Put(berry::QtPreferences::QT_STYLE_NAME, controls->m_StylesCombo->itemData(controls->m_StylesCombo->currentIndex()).toString().toStdString());
@@ -247,6 +259,9 @@ void QtStylePreferencePage::PerformCancel()
 
 void QtStylePreferencePage::Update()
 {
+  if (styleManager == nullptr)
+    return;
+
   styleManager->RemoveStyles();
 
   auto* prefs = GetPreferences();

@@ -152,7 +152,7 @@ Theme Search Paths</string>
    <item row="1" column="1" colspan="2">
     <widget class="QCheckBox" name="m_ThemedTitleBarsCheckBox">
      <property name="toolTip">
-      <string>If unchecked, window title bars and native dialogs follow the light or dark mode of the operating system. Themes that do not declare a palette always follow it.</string>
+      <string>If unchecked, the light or dark mode of the operating system decides window title bars, native dialogs, and the colors the theme leaves to the system. Themes that do not declare palette.Window always follow the operating system.</string>
      </property>
      <property name="text">
       <string>Apply theme to window title bars</string>

@@ -311,6 +311,7 @@ void QmitkSliderLevelWindowWidget::mouseMoveEvent(QMouseEvent *mouseEvent)
       m_UpperBound.setRect(m_Rect.topLeft().x(), m_Rect.topLeft().y() - 3, 17, 7);
       this->setToolTip("Ctrl + left click to change only upper bound");
       m_Resize = true;
+      m_Bottom = false;
     }
     else if (mouseEvent->pos().y() >= (m_Rect.bottomLeft().y() - 3))
     {

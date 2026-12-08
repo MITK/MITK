@@ -62,18 +62,36 @@ void QmitkMultiLabelSegWithPreviewToolGUIBase::InitializeUI(QBoxLayout* mainLayo
   Superclass::InitializeUI(mainLayout);
 }
 
+namespace
+{
+  mitk::SegWithPreviewTool::SelectedLabelVectorType ToLabelValues(const QmitkSimpleLabelSetListWidget::LabelVectorType& labels)
+  {
+    mitk::SegWithPreviewTool::SelectedLabelVectorType labelValues;
+
+    for (const auto& label : labels)
+      labelValues.push_back(label->GetValue());
+
+    return labelValues;
+  }
+}
+
+void QmitkMultiLabelSegWithPreviewToolGUIBase::ConnectNewTool(mitk::SegWithPreviewTool* newTool)
+{
+  // The tool outlives this GUI and would otherwise keep the labels selected in an earlier one.
+  // Before the superclass, whose EnableWidgets() decides about the Confirm button.
+  newTool->SetSelectedLabels(nullptr != m_LabelSelectionList
+    ? ToLabelValues(m_LabelSelectionList->SelectedLabels())
+    : mitk::SegWithPreviewTool::SelectedLabelVectorType());
+
+  Superclass::ConnectNewTool(newTool);
+}
+
 void QmitkMultiLabelSegWithPreviewToolGUIBase::OnLabelSelectionChanged(const QmitkSimpleLabelSetListWidget::LabelVectorType& selectedLabels)
 {
   auto tool = this->GetConnectedToolAs<mitk::SegWithPreviewTool>();
   if (nullptr != tool)
   {
-    mitk::SegWithPreviewTool::SelectedLabelVectorType labelIDs;
-    for (const auto& label : selectedLabels)
-    {
-      labelIDs.push_back(label->GetValue());
-    }
-
-    tool->SetSelectedLabels(labelIDs);
+    tool->SetSelectedLabels(ToLabelValues(selectedLabels));
     this->ActualizePreviewLabelVisibility();
 
     // Re-evaluates the Confirm button through its delegate. The selection also

@@ -88,6 +88,16 @@ std::string mitk::SegGroupModifyOperation::GetModifiedName(MultiLabelSegmentatio
   return m_ModifiedNames.at(groupID);
 }
 
+const mitk::SegGroupModifyOperation::LabelValueSetType& mitk::SegGroupModifyOperation::GetLabelsWithChangedLockOrVisibility() const
+{
+  return m_LabelsWithChangedLockOrVisibility;
+}
+
+void mitk::SegGroupModifyOperation::SetLabelsWithChangedLockOrVisibility(const LabelValueSetType& labels)
+{
+  m_LabelsWithChangedLockOrVisibility = labels;
+}
+
 mitk::SegGroupModifyOperation* mitk::SegGroupModifyOperation::CreatFromSegmentation(
   MultiLabelSegmentation* segmentation,
   const std::set<MultiLabelSegmentation::GroupIndexType>& relevantGroupIDs,

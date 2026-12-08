@@ -39,6 +39,7 @@ namespace mitk
     using GroupIndexVectorType = std::vector<MultiLabelSegmentation::GroupIndexType>;
     using TimeStepVectorType = std::vector<TimeStepType>;
     using ModifyGroupNameMapType = std::map<MultiLabelSegmentation::GroupIndexType, std::string >;
+    using LabelValueSetType = std::set<MultiLabelSegmentation::LabelValueType>;
 
     /** \brief Construct a group modify operation with the given modified data.
       \param segmentation The target segmentation.
@@ -80,6 +81,14 @@ namespace mitk
     /** \brief Get the modified name for a certain group. */
     std::string GetModifiedName(MultiLabelSegmentation::GroupIndexType groupID) const;
 
+    /** \brief Labels whose lock or visibility the modification itself changed.
+
+      Lock and visibility are view state. Applying the operation restores the stored lock and
+      visibility only for these labels and keeps the current state of all other labels.
+    */
+    const LabelValueSetType& GetLabelsWithChangedLockOrVisibility() const;
+    void SetLabelsWithChangedLockOrVisibility(const LabelValueSetType& labels);
+
     // Explicitly delete copy operations because internally std::unique_ptr are used.
     SegGroupModifyOperation(const SegGroupModifyOperation&) = delete;
     SegGroupModifyOperation& operator=(const SegGroupModifyOperation&) = delete;
@@ -102,6 +111,7 @@ namespace mitk
     ModifyCompressedImageMapType m_ModifiedImages;
     ModifyLabelsMapType m_ModifiedLabels;
     ModifyGroupNameMapType m_ModifiedNames;
+    LabelValueSetType m_LabelsWithChangedLockOrVisibility;
   };
 
 }

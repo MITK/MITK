@@ -55,7 +55,38 @@ found in the LICENSE file.
 #include <vtkAbstractArray.h>
 #include <vtkFieldData.h>
 
+#include <mitkImageReadAccessor.h>
+
+#include <cstring>
+
 #define ROUND(a) ((a) > 0 ? (int)((a) + 0.5) : -(int)(0.5 - (a)))
+
+namespace
+{
+  bool HaveEqualPixels(const mitk::Image* lhs, const mitk::Image* rhs)
+  {
+    if (nullptr == lhs || nullptr == rhs)
+      return false;
+
+    if (lhs->GetPixelType() != rhs->GetPixelType() || lhs->GetDimension() != rhs->GetDimension())
+      return false;
+
+    std::size_t numberOfBytes = lhs->GetPixelType().GetSize();
+
+    for (unsigned int i = 0; i < lhs->GetDimension(); ++i)
+    {
+      if (lhs->GetDimension(i) != rhs->GetDimension(i))
+        return false;
+
+      numberOfBytes *= lhs->GetDimension(i);
+    }
+
+    mitk::ImageReadAccessor lhsAccessor(lhs);
+    mitk::ImageReadAccessor rhsAccessor(rhs);
+
+    return 0 == std::memcmp(lhsAccessor.GetData(), rhsAccessor.GetData(), numberOfBytes);
+  }
+}
 
 bool mitk::SegTool2D::m_SurfaceInterpolationEnabled = true;
 
@@ -549,13 +580,13 @@ void mitk::SegTool2D::WriteBackSegmentationResult(const InteractionPositionEvent
   }
 }
 
-void mitk::SegTool2D::WriteBackSegmentationResult(const DataNode* workingNode, const PlaneGeometry* planeGeometry, const Image* segmentationResult, TimeStepType timeStep, const std::string& toolName)
+bool mitk::SegTool2D::WriteBackSegmentationResult(const DataNode* workingNode, const PlaneGeometry* planeGeometry, const Image* segmentationResult, TimeStepType timeStep, const std::string& toolName)
 {
   if (!planeGeometry || !segmentationResult)
-    return;
+    return false;
 
   SliceInformation sliceInfo(segmentationResult, const_cast<mitk::PlaneGeometry*>(planeGeometry), timeStep);
-  Self::WriteBackSegmentationResults(workingNode, { sliceInfo }, true, true, toolName);
+  return Self::WriteBackSegmentationResults(workingNode, { sliceInfo }, true, true, toolName);
 }
 
 void mitk::SegTool2D::WriteBackSegmentationResult(const PlaneGeometry *planeGeometry,
@@ -598,7 +629,8 @@ void mitk::SegTool2D::WriteBackSegmentationResults(const std::vector<SegTool2D::
       ->GetPlaneGeometry(0));
   const unsigned int slicePosition = m_LastEventSender->GetSliceNavigationController()->GetStepper()->GetPos();
 
-  mitk::SegTool2D::WriteBackSegmentationResults(workingNode, sliceList, writeSliceToVolume, m_UndoEnabled, this->GetName());
+  if (!mitk::SegTool2D::WriteBackSegmentationResults(workingNode, sliceList, writeSliceToVolume, m_UndoEnabled, this->GetName()))
+    return;
 
   if (writeSliceToVolume)
   {
@@ -631,11 +663,11 @@ mitk::MultiLabelSegmentation::LabelValueVectorType mitk::SegTool2D::GetAffectedL
   return {};
 }
 
-void mitk::SegTool2D::WriteBackSegmentationResults(const DataNode* workingNode, const std::vector<SliceInformation>& sliceList, bool writeSliceToVolume, bool allowUndo, const std::string& toolName)
+bool mitk::SegTool2D::WriteBackSegmentationResults(const DataNode* workingNode, const std::vector<SliceInformation>& sliceList, bool writeSliceToVolume, bool allowUndo, const std::string& toolName)
 {
   if (sliceList.empty())
   {
-    return;
+    return false;
   }
 
   if (nullptr == workingNode)
@@ -662,25 +694,34 @@ void mitk::SegTool2D::WriteBackSegmentationResults(const DataNode* workingNode, 
     mitkThrow() << "Cannot write slice to working node. Segmentation/tool are in an invalid/inconsistent state.";
   }
 
+  // Slices equal to what they would overwrite are left out: they would add an undo step
+  // without effect and feed an unchanged slice to the surface interpolation.
+  std::vector<SliceInformation> writtenSlices;
+
   if (writeSliceToVolume)
   {
-    if (allowUndo)
-    {
-      //ensure that all undo/redo items come in a new dedicated group
-      UndoStackItem::IncCurrGroupEventId();
-    }
-
     for (const auto& sliceInfo : sliceList)
     {
       if (nullptr != sliceInfo.plane && sliceInfo.slice.IsNotNull())
       {
+        const auto originalSlice = GetAffectedImageSliceAs2DImage(sliceInfo.plane, groupImage, sliceInfo.timestep);
+
+        if (HaveEqualPixels(originalSlice, sliceInfo.slice))
+          continue;
+
+        writtenSlices.push_back(sliceInfo);
         SegSliceOperation* undoOperation = nullptr;
 
         if (allowUndo)
         {
+          if (1 == writtenSlices.size())
+          {
+            //ensure that all undo/redo items come in a new dedicated group
+            UndoStackItem::IncCurrGroupEventId();
+          }
+
           /*============= BEGIN undo/redo feature block ========================*/
           // Create undo operation by caching the not yet modified slices
-          mitk::Image::Pointer originalSlice = GetAffectedImageSliceAs2DImage(sliceInfo.plane, groupImage, sliceInfo.timestep);
           undoOperation =
             new SegSliceOperation(segmentation, groupIndex, originalSlice, sliceInfo.timestep, sliceInfo.plane);
           /*============= END undo/redo feature block ========================*/
@@ -706,15 +747,20 @@ void mitk::SegTool2D::WriteBackSegmentationResults(const DataNode* workingNode, 
         }
       }
     }
+
+    if (writtenSlices.empty())
+      return false;
   }
 
-  SegTool2D::UpdateSurfaceInterpolation(sliceList, groupImage, false, activeLabelValue);
+  SegTool2D::UpdateSurfaceInterpolation(writeSliceToVolume ? writtenSlices : sliceList, groupImage, false, activeLabelValue);
 
   // also mark its node as modified (T27308). Can be removed if T27307
   // is properly solved
   if (workingNode != nullptr) workingNode->Modified();
 
   mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+
+  return true;
 }
 
 void mitk::SegTool2D::WriteSliceToVolume(Image* workingImage, const PlaneGeometry* planeGeometry, const Image* slice, TimeStepType timeStep)

@@ -42,8 +42,10 @@ namespace mitk
     itkGetMacro(AutoConfirm, bool);
 
     itkBooleanMacro(AddMode);
-    itkSetMacro(AddMode, bool);
     itkGetMacro(AddMode, bool);
+
+    /** \brief Adds (true) or subtracts (false) the contour on confirmation. An open contour shows the new mode at once. */
+    void SetAddMode(bool addMode);
 
     /* Indicated if a contour is drawn, but not confirmed yet. This tool is in interactor mode
      to allow users to edit the contour. This state can be reached if AutoConfirm is false, after the finalizing double
@@ -104,6 +106,9 @@ namespace mitk
     ContourModel::Pointer CreateNewContour() const;
 
     virtual void UpdateClosureContour(mitk::Point3D endpoint);
+
+    /** \brief Colors the preview and closure contours after the edit mode. */
+    void UpdateModeColors();
 
     mitk::ContourModel* GetContour();
     const mitk::ContourModel* GetContour() const;

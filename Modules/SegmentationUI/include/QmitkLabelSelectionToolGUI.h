@@ -50,11 +50,14 @@ protected slots:
 
 protected:
   void OnIndicatedLabelsChanged();
+  void UpdateOnlyActiveGroupCheck();
 
   QmitkLabelSelectionToolGUI();
   ~QmitkLabelSelectionToolGUI() override;
 
   bool eventFilter(QObject* object, QEvent* event) override;
+  void showEvent(QShowEvent* event) override;
+  void hideEvent(QHideEvent* event) override;
 
   std::unique_ptr<Ui::QmitkLabelSelectionToolGUIControls> m_Controls;
   itk::SmartPointer<mitk::LabelSelectionTool> m_LabelSelectionTool;

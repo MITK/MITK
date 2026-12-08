@@ -657,6 +657,17 @@ void mitk::SegWithPreviewTool::TransferSegmentationsAtTimeStep(const MultiLabelS
       //split all label mappings by source group id
       auto groupLabelValueMappingSplits = LabelSetImageHelper::SplitLabelValueMappingBySourceAndTargetGroup(sourceSeg, destinationSeg, labelMapping);
 
+      // WriteBackSegmentationResult writes into the group of the active label. Checked before
+      // any slice is written, so that no group gets the slice of another.
+      for (const auto& [sourceGroupID, destGroupLabelMapping] : groupLabelValueMappingSplits)
+      {
+        for (const auto& [destGroupID, relevantLabelMapping] : destGroupLabelMapping)
+        {
+          if (destGroupID != destinationSeg->GetActiveLayer())
+            mitkThrow() << "Cannot transfer the preview of a 2D tool into a group other than the one of the active label.";
+        }
+      }
+
       for (const auto& [sourceGroupID, destGroupLabelMapping] : groupLabelValueMappingSplits)
       {
         auto sourceSlice = SegTool2D::GetAffectedImageSliceAs2DImage(this->GetWorkingPlaneGeometry(), sourceSeg->GetGroupImage(sourceGroupID), timeStep);

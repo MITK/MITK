@@ -15,3 +15,7 @@ mitkAddCustomModuleTest(QmitkMultiLabelInspectorTest QmitkMultiLabelInspectorTes
 mitkAddCustomModuleTest(QmitkSlicesInterpolatorTest QmitkSlicesInterpolatorTest
   -platform minimal
 )
+
+mitkAddCustomModuleTest(QmitkMultiLabelSegWithPreviewToolGUIBaseTest QmitkMultiLabelSegWithPreviewToolGUIBaseTest
+  -platform minimal
+)

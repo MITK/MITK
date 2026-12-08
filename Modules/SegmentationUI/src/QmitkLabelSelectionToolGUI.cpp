@@ -20,6 +20,24 @@ found in the LICENSE file.
 
 #include <ui_QmitkLabelSelectionToolGUIControls.h>
 
+#include <QTabWidget>
+
+namespace
+{
+  /** Whether the widget is in the current page of the nearest tab widget around it. Without a tab
+   * widget around it, it counts as current. */
+  bool IsInCurrentTab(const QWidget* widget)
+  {
+    for (auto* ancestor = widget->parentWidget(); nullptr != ancestor; ancestor = ancestor->parentWidget())
+    {
+      if (const auto* tabWidget = qobject_cast<const QTabWidget*>(ancestor); nullptr != tabWidget)
+        return nullptr != tabWidget->currentWidget() && tabWidget->currentWidget()->isAncestorOf(widget);
+    }
+
+    return true;
+  }
+}
+
 MITK_TOOL_GUI_MACRO(MITKSEGMENTATIONUI_EXPORT, QmitkLabelSelectionToolGUI, "")
 
 QmitkLabelSelectionToolGUI::QmitkLabelSelectionToolGUI() : QmitkToolGUI(),
@@ -83,10 +101,33 @@ void QmitkLabelSelectionToolGUI::OnNewToolAssociated(mitk::Tool *tool)
     m_LabelSelectionTool->IndicatedLabelsChanged +=
       mitk::MessageDelegate<QmitkLabelSelectionToolGUI>(this, &QmitkLabelSelectionToolGUI::OnIndicatedLabelsChanged);
 
-    m_InternalEventCall = true;
-    m_Controls->m_OnlyActiveGroupCheck->setChecked(m_LabelSelectionTool->GetCheckOnlyActiveGroup());
-    m_InternalEventCall = false;
+    this->UpdateOnlyActiveGroupCheck();
   }
+}
+
+void QmitkLabelSelectionToolGUI::UpdateOnlyActiveGroupCheck()
+{
+  if (m_LabelSelectionTool.IsNull())
+    return;
+
+  m_InternalEventCall = true;
+  m_Controls->m_OnlyActiveGroupCheck->setChecked(m_LabelSelectionTool->GetCheckOnlyActiveGroup());
+  m_InternalEventCall = false;
+}
+
+void QmitkLabelSelectionToolGUI::showEvent(QShowEvent* event)
+{
+  QmitkToolGUI::showEvent(event);
+
+  // The tool is offered in more than one tool box, each with a GUI of its own. The other GUI may
+  // have changed the setting while this one was hidden.
+  this->UpdateOnlyActiveGroupCheck();
+}
+
+void QmitkLabelSelectionToolGUI::hideEvent(QHideEvent* event)
+{
+  m_FloatingPopup->SetEnabled(false);
+  QmitkToolGUI::hideEvent(event);
 }
 
 void QmitkLabelSelectionToolGUI::OnIndicatedLabelsChanged()
@@ -110,7 +151,10 @@ void QmitkLabelSelectionToolGUI::OnIndicatedLabelsChanged()
 
       m_FloatingPopup->SetHtmlContent(content);
     }
-    m_FloatingPopup->SetEnabled(!labels.empty());
+
+    // The tool is offered in more than one tool box, each in a tab with a GUI of its own. Only the GUI
+    // in the current tab shows the popup, also while the whole view is hidden and the tool still runs.
+    m_FloatingPopup->SetEnabled(!labels.empty() && IsInCurrentTab(this));
   }
   else
   {

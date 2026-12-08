@@ -156,7 +156,6 @@ void mitk::EditableContourTool::OnInitContour(StateMachineAction *, InteractionE
   m_PreviewContourNode->SetProperty("layer", IntProperty::New(101));
   m_PreviewContourNode->AddProperty("fixedLayer", BoolProperty::New(true));
   m_PreviewContourNode->SetProperty("helper object", mitk::BoolProperty::New(true));
-  m_PreviewContourNode->AddProperty("color", ColorProperty::New(0.1f, 1.0f, 0.1f), nullptr, true);
   m_PreviewContourNode->AddProperty("contour.width", mitk::FloatProperty::New(4.0f), nullptr, true);
 
 
@@ -167,8 +166,9 @@ void mitk::EditableContourTool::OnInitContour(StateMachineAction *, InteractionE
   m_ClosureContourNode->SetProperty("layer", IntProperty::New(101));
   m_ClosureContourNode->AddProperty("fixedLayer", BoolProperty::New(true));
   m_ClosureContourNode->SetProperty("helper object", mitk::BoolProperty::New(true));
-  m_ClosureContourNode->AddProperty("color", ColorProperty::New(0.0f, 1.0f, 0.1f), nullptr, true);
   m_ClosureContourNode->AddProperty("contour.width", mitk::FloatProperty::New(2.0f), nullptr, true);
+
+  this->UpdateModeColors();
 
   m_CurrentRestrictedArea = this->CreateNewContour();
 
@@ -473,6 +473,41 @@ void mitk::EditableContourTool::UpdateClosureContour(mitk::Point3D endpoint)
   }
 
   m_ClosureContour->AddVertexAtFront(endpoint);
+}
+
+void mitk::EditableContourTool::SetAddMode(bool addMode)
+{
+  if (addMode == m_AddMode)
+    return;
+
+  m_AddMode = addMode;
+  this->Modified();
+
+  if (m_PreviewContourNode.IsNotNull() || m_ClosureContourNode.IsNotNull())
+  {
+    this->UpdateModeColors();
+    mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+  }
+}
+
+void mitk::EditableContourTool::UpdateModeColors()
+{
+  // Red in Subtract mode, as the feedback contour of the Subtract tool.
+  if (m_PreviewContourNode.IsNotNull())
+  {
+    if (m_AddMode)
+      m_PreviewContourNode->SetColor(0.1f, 1.0f, 0.1f);
+    else
+      m_PreviewContourNode->SetColor(1.0f, 0.0f, 0.0f);
+  }
+
+  if (m_ClosureContourNode.IsNotNull())
+  {
+    if (m_AddMode)
+      m_ClosureContourNode->SetColor(0.0f, 1.0f, 0.1f);
+    else
+      m_ClosureContourNode->SetColor(1.0f, 0.0f, 0.0f);
+  }
 }
 
 void mitk::EditableContourTool::EnableContourInteraction(bool on)

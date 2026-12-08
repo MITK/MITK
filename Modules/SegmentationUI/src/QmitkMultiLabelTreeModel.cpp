@@ -782,6 +782,9 @@ void QmitkMultiLabelTreeModel::SetSegmentation(mitk::MultiLabelSegmentation* seg
     this->m_Segmentation = segmentation;
     this->AddObserver();
 
+    // A value of the previous segmentation names an unrelated label, if any, in this one.
+    m_NearestLabelValueToLastChange = mitk::MultiLabelSegmentation::UNLABELED_VALUE;
+
     this->UpdateInternalTree();
   }
 }

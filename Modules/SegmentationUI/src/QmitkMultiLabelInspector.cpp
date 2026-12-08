@@ -134,19 +134,31 @@ void QmitkMultiLabelInspector::Initialize()
 {
   m_LastValidSelectedLabels = {};
   m_ModelManipulationOngoing = false;
+
+  // Single selection mode preselects the active label, so that consumers that write the selection
+  // back as active label keep it. It is read before the model reset, as consumers may react to the
+  // selection signals of the reset already.
+  const auto* activeLabel = m_Segmentation.IsNotNull() ? m_Segmentation->GetActiveLabel() : nullptr;
+  const auto activeLabelValue = nullptr != activeLabel
+    ? activeLabel->GetValue()
+    : mitk::MultiLabelSegmentation::UNLABELED_VALUE;
+
   m_Model->SetSegmentation(m_Segmentation);
   m_Controls->view->expandAll();
 
-  //in single selection mode, if at least one label exist select the first label of the mode.
   if (m_Segmentation.IsNotNull() && !this->GetMultiSelectionMode() && m_Segmentation->GetTotalNumberOfLabels() > 0)
   {
-    auto firstIndex = m_Model->FirstLabelInstanceIndex(QModelIndex());
-    auto labelVariant = firstIndex.data(QmitkMultiLabelTreeModel::ItemModelRole::LabelInstanceValueRole);
+    auto labelIndex = m_Model->indexOfLabel(activeLabelValue);
+
+    if (!labelIndex.isValid())
+      labelIndex = m_Model->FirstLabelInstanceIndex(QModelIndex());
+
+    const auto labelVariant = labelIndex.data(QmitkMultiLabelTreeModel::ItemModelRole::LabelInstanceValueRole);
 
     if (labelVariant.isValid())
     {
       this->SetSelectedLabel(labelVariant.value<LabelValueType>());
-      m_Controls->view->selectionModel()->setCurrentIndex(firstIndex, QItemSelectionModel::NoUpdate);
+      m_Controls->view->selectionModel()->setCurrentIndex(labelIndex, QItemSelectionModel::NoUpdate);
     }
   }
   else if (m_Segmentation.IsNotNull() && m_Segmentation->GetTotalNumberOfLabels() == 0)

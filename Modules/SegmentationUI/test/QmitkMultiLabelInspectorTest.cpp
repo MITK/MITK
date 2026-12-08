@@ -26,6 +26,8 @@ class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(GetGroupIDForRemoval_OnlyEmptyGroups_IsFocusedGroup);
   MITK_TEST(GetGroupIDForRemoval_WithLabels_IsGroupOfSelectedLabel);
   MITK_TEST(MinimumHeight_MoreThanThreeRows_Grows);
+  MITK_TEST(SetMultiLabelSegmentation_ActiveLabelNotFirst_SelectsActiveLabel);
+  MITK_TEST(SetMultiLabelSegmentation_SwitchAfterLabelChange_SelectsOnlyActiveLabel);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -137,6 +139,68 @@ public:
     // 6.5 instead of 3.5 rows, apart from the frame.
     CPPUNIT_ASSERT_MESSAGE("The minimum height did not grow with more than three rows.",
       manyRowsHeight > fewRowsHeight * 3 / 2);
+  }
+
+  /** In single selection mode the active label is preselected, so that consumers that write the
+   * selection back as active label keep it. */
+  void SetMultiLabelSegmentation_ActiveLabelNotFirst_SelectsActiveLabel()
+  {
+    auto seg = GenerateSegmentation();
+    seg->AddLabel("A", mitk::Color(1.0f), 0);
+    const auto secondValue = seg->AddLabel("B", mitk::Color(1.0f), 0)->GetValue();
+    seg->AddLabel("C", mitk::Color(1.0f), 0);
+    seg->SetActiveLabel(secondValue);
+
+    QmitkMultiLabelInspector inspector;
+    inspector.SetMultiLabelSegmentation(seg);
+
+    const auto selectedLabels = inspector.GetSelectedLabels();
+    CPPUNIT_ASSERT_EQUAL(std::size_t(1), selectedLabels.size());
+    CPPUNIT_ASSERT_EQUAL(secondValue, selectedLabels.front());
+  }
+
+  /** A change of a label of the previous segmentation must not leak into the selection of the
+   * next one. The selection is written back as active label, as the Segmentation view does, so a
+   * leaked label would replace the active label of the next segmentation. */
+  void SetMultiLabelSegmentation_SwitchAfterLabelChange_SelectsOnlyActiveLabel()
+  {
+    auto previous = GenerateSegmentation();
+    previous->AddLabel("A", mitk::Color(1.0f), 0);
+
+    auto next = GenerateSegmentation();
+    for (const auto* name : { "A", "B" })
+      next->AddLabel(name, mitk::Color(1.0f), 0);
+    const auto activeValue = next->AddLabel("C", mitk::Color(1.0f), 0)->GetValue();
+    next->SetActiveLabel(activeValue);
+
+    QmitkMultiLabelInspector inspector;
+    mitk::MultiLabelSegmentation* writeBackTarget = previous;
+    QmitkMultiLabelInspector::LabelValueVectorType selectionsOfNext;
+
+    QObject::connect(&inspector, &QmitkMultiLabelInspector::CurrentSelectionChanged,
+      [&](const QmitkMultiLabelInspector::LabelValueVectorType& labels)
+      {
+        if (1 != labels.size())
+          return;
+
+        writeBackTarget->SetActiveLabel(labels.front());
+
+        if (writeBackTarget == next)
+          selectionsOfNext.push_back(labels.front());
+      });
+
+    inspector.SetMultiLabelSegmentation(previous);
+
+    // The model takes the added label as the one nearest to the last change. Its value exists in
+    // the next segmentation, too, but is not the active label there.
+    const auto addedValue = previous->AddLabel("B", mitk::Color(1.0f), 0)->GetValue();
+    CPPUNIT_ASSERT(addedValue != activeValue && next->ExistLabel(addedValue));
+
+    writeBackTarget = next;
+    inspector.SetMultiLabelSegmentation(next);
+
+    CPPUNIT_ASSERT_EQUAL(activeValue, next->GetActiveLabel()->GetValue());
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ activeValue }) == selectionsOfNext);
   }
 };
 

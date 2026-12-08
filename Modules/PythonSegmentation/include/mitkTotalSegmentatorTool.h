@@ -260,6 +260,13 @@ namespace mitk
     TotalSegmentatorTool();
     ~TotalSegmentatorTool() override;
 
+    /** \brief Removes the labels and the content that the preview inherits from the segmentation.
+     *
+     * TotalSegmentator segments from scratch. Until its first run, the preview
+     * shows nothing, and there is nothing to confirm.
+     */
+    void InitiateToolByInput() override;
+
     /**
      * \brief Runs TotalSegmentator on the input and puts its result into the preview.
      *

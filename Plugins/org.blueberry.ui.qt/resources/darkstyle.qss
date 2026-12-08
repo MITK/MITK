@@ -25,7 +25,7 @@ found in the LICENSE file.
   palette.WindowText      = #f1f1f1
   palette.Base            = #252526
   palette.AlternateBase   = #1b1b1c
-  palette.ToolTipBase     = #1b1b1c
+  palette.ToolTipBase     = #3f3f46
   palette.ToolTipText     = #f1f1f1
   palette.PlaceholderText = #8c8c8c
   palette.Text            = #f1f1f1
@@ -441,10 +441,11 @@ QLabel, QLabel:disabled {
 }
 
 /* Tooltips match no QWidget or QLabel rule. Without a rule of their own, the
-   native styles draw their light background under the palette's light text. */
+   native styles draw their light background under the palette's light text.
+   Lighter than the window, so they stand out above it. */
 QToolTip {
-  background-color: #1b1b1c;
-  border: 1px solid #434346;
+  background-color: #3f3f46;
+  border: 1px solid #686868;
   color: #f1f1f1;
   padding: 2px;
 }

@@ -258,10 +258,10 @@ void QmitkMatchPointFrameCorrection::CheckInputs()
   m_spSelectedTargetNode = nullptr;
   m_spSelectedTargetData = nullptr;
 
-  m_spSelectedTargetMaskNode = nullptr;
-
   if (m_LoadedAlgorithm.IsNull())
   {
+    m_spSelectedTargetMaskNode = nullptr;
+
     m_Controls->m_lbLoadedAlgorithmName->setText(
       QStringLiteral("<font color='red'>No algorithm selected!</font>"));
   }
@@ -541,10 +541,13 @@ void QmitkMatchPointFrameCorrection::OnStartRegBtnPushed()
   mitk::EnsureUID(this->m_spSelectedTargetNode->GetData());
   pJob->m_IgnoreList = this->GenerateIgnoreList();
 
-  auto targetMask = m_Controls->maskLabelSelector->CreateSelectedLabelMask();
-  if (targetMask.IsNotNull())
+  if (m_spSelectedTargetMaskNode.IsNotNull())
   {
-    pJob->m_spTargetMask = mitk::SelectImageByTimeStep(targetMask, 0);
+    auto targetMask = m_Controls->maskLabelSelector->CreateSelectedLabelMask();
+    if (targetMask.IsNotNull())
+    {
+      pJob->m_spTargetMask = mitk::SelectImageByTimeStep(targetMask, 0);
+    }
   }
 
   pJob->m_MappedName = m_Controls->m_leRegJobName->text().toStdString();

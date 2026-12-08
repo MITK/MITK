@@ -168,8 +168,6 @@ void QmitkMatchPoint::OnLoadAlgorithmButtonPushed()
 
   if (!pMaskReg)
   {
-    m_spSelectedTargetMaskNode = nullptr;
-    m_spSelectedMovingMaskNode = nullptr;
     m_Controls->targetMaskNodeSelector->SetCurrentSelection(QmitkAbstractNodeSelectionWidget::NodeList());
     m_Controls->movingMaskNodeSelector->SetCurrentSelection(QmitkAbstractNodeSelectionWidget::NodeList());
   }
@@ -597,10 +595,13 @@ void QmitkMatchPoint::OnStartRegBtnPushed()
   mitk::EnsureUID(this->m_spSelectedTargetNode->GetData());
   mitk::EnsureUID(this->m_spSelectedMovingNode->GetData());
 
-  auto targetMask = m_Controls->targetMaskLabelSelector->CreateSelectedLabelMask();
-  if (targetMask.IsNotNull())
+  if (m_spSelectedTargetMaskNode.IsNotNull())
   {
-    pJob->m_spTargetMask = mitk::SelectImageByTimeStep(targetMask,0);
+    auto targetMask = m_Controls->targetMaskLabelSelector->CreateSelectedLabelMask();
+    if (targetMask.IsNotNull())
+    {
+      pJob->m_spTargetMask = mitk::SelectImageByTimeStep(targetMask, 0);
+    }
   }
 
   auto movingMask = m_Controls->movingMaskLabelSelector->CreateSelectedLabelMask();

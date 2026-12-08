@@ -137,11 +137,10 @@ mitk::TimeFramesRegistrationHelper::DoFrameRegistration(const mitk::Image* movin
   algHelper.SetAllowImageCasting(true);
   algHelper.SetData(movingFrame, targetFrame);
 
-  if (targetMask)
-  {
-    mitk::MaskedAlgorithmHelper maskHelper(m_Algorithm);
-    maskHelper.SetMasks(nullptr, targetMask);
-  }
+  // Also without a mask: the algorithm instance keeps the mask of an earlier run until it is
+  // cleared. For an algorithm without mask support, SetMasks() does nothing.
+  mitk::MaskedAlgorithmHelper maskHelper(m_Algorithm);
+  maskHelper.SetMasks(nullptr, targetMask);
 
   return algHelper.GetRegistration();
 };

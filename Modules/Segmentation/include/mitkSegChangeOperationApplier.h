@@ -54,6 +54,7 @@ namespace mitk
 
 
   class SegChangeOperationBase;
+  class SegGroupModifyOperation;
 
   /** \brief RAII helper that captures the state of segmentation groups for undo/redo support.
 
@@ -101,7 +102,7 @@ namespace mitk
     bool m_NoGroupImages;
     bool m_NoNames;
 
-    SegChangeOperationBase* m_UndoOperation;
+    SegGroupModifyOperation* m_UndoOperation;
   };
 
   /** \brief RAII helper that captures state for undoing a group insert operation.

@@ -254,9 +254,13 @@ void QmitkPreferencesDialog::OnDialogAccepted()
 
 void QmitkPreferencesDialog::OnDialogRejected()
 {
-  berry::IQtPreferencePage* prefPage = d->m_PrefPages[d->m_CurrentPage].prefPage;
-  if(prefPage)
-    prefPage->PerformCancel();
+  // Pages may apply changes before OK (e.g. themes), so every page opened in
+  // this dialog must revert them, not only the one currently shown.
+  for (const auto& page : d->m_PrefPages)
+  {
+    if (page.prefPage != nullptr)
+      page.prefPage->PerformCancel();
+  }
 
   this->SaveDialogState();
 }

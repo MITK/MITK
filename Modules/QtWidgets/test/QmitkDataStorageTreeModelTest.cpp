@@ -797,21 +797,25 @@ public:
     QCoreApplication::processEvents();
     m_Model->SetPlaceNewNodesOnTop(false);
 
-    // imageA is the top row, so a new node with its layer goes above it once the
-    // removal of imageB below it has lowered that layer.
-    const int topLayer = GetLayer(m_ImageA);
-    CPPUNIT_ASSERT_EQUAL(0, m_Model->GetIndex(m_ImageA).row());
+    // The order of the rows of the storage nodes is not fixed, so take the
+    // children of imageA as they are shown. A new child with the layer of the
+    // upper one goes above it once the removal of the lower one has lowered
+    // that layer.
+    const QModelIndex imageAIndex = m_Model->GetIndex(m_ImageA);
+    const mitk::DataNode::Pointer upperChild = m_Model->GetNode(m_Model->index(0, 0, imageAIndex));
+    const mitk::DataNode::Pointer lowerChild = m_Model->GetNode(m_Model->index(1, 0, imageAIndex));
+    const int upperLayer = GetLayer(upperChild);
 
-    m_DataStorage->Remove(m_ImageB);
+    m_DataStorage->Remove(lowerChild);
 
     const mitk::DataNode::Pointer result = MakeImageNode("result");
-    result->SetIntProperty("layer", topLayer);
-    m_DataStorage->Add(result);
+    result->SetIntProperty("layer", upperLayer);
+    m_DataStorage->Add(result, m_ImageA);
 
     QCoreApplication::processEvents();
 
     CPPUNIT_ASSERT_EQUAL(0, m_Model->GetIndex(result).row());
-    CPPUNIT_ASSERT_EQUAL(topLayer, GetLayer(result));
+    CPPUNIT_ASSERT_EQUAL(upperLayer, GetLayer(result));
   }
 
 private:

@@ -109,10 +109,16 @@ the exact binaries.
 
 The facility keeps the newest <tt>maxDumpsPerKind</tt> dumps per area (crash
 reports, on-demand snapshots, hard-killed freezes; at most 10, see
-\ref CrashDumpFacilityPage_Settings); older ones are pruned at start-up, and
-Crashpad prunes its own report area on its age/size schedule as well. The
+\ref CrashDumpFacilityPage_Settings); older ones are pruned at start-up. The
 primary cleanup, however, is the next-start dialog: dumps the user does not
 explicitly keep are deleted immediately.
+
+sentry would also prune Crashpad's report area at every start, to the reports
+of the last two days and 8 MB in total, so that a dump kept for later would be
+gone after a weekend. The superbuild patches that pruning out
+(<tt>CMakeExternals/PatchSentryPruning.cmake</tt>). The handler's own
+periodic pruning remains: it removes reports beyond 128 MB in total or older
+than a year.
 
 \section CrashDumpFacilityPage_Settings Settings
 

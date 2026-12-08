@@ -87,7 +87,9 @@ namespace mitk
      * \param[in] movingNode The node of the moving image.
      * \param[in] targetNode The node of the target image.
      * \return Pointer to a data node holding a mitk::RegEvaluationObject.
-     * \throw mitk::Exception if movingNode or targetNode is nullptr or holds no image.
+     * \throw mitk::Exception if movingNode or targetNode is nullptr or holds no image, or if the
+     *        registration cannot map the moving image because their dimensions differ or the
+     *        image has several components per pixel and is not 3D.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT mitk::DataNode::Pointer generateRegEvaluationNode(const std::string& nodeName,
       mitk::MAPRegistrationWrapper* registration, const mitk::DataNode* movingNode, const mitk::DataNode* targetNode);

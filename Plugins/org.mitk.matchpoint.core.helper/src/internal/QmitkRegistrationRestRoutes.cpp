@@ -2533,7 +2533,17 @@ namespace
       name = "Evaluation of " + movingNode->GetName() + " on " + targetNode->GetName();
 
     // Without registration, the data is compared as the MatchPoint Registration Evaluator view does.
-    auto node = mitk::generateRegEvaluationNode(name, registration, movingNode, targetNode);
+    mitk::DataNode::Pointer node;
+
+    try
+    {
+      node = mitk::generateRegEvaluationNode(name, registration, movingNode, targetNode);
+    }
+    catch (const mitk::Exception& e)
+    {
+      // RequireImage() has ruled out the other reasons, so the registration cannot map the moving image.
+      ThrowUnsupportedData(e.GetDescription(), "wrong_dimension", path);
+    }
     auto* evaluation = static_cast<mitk::RegEvaluationObject*>(node->GetData());
 
     if (request.m_Helper)
@@ -3747,7 +3757,8 @@ std::vector<RestRoute> CreateRegistrationRoutes(mitk::IRestServerService* server
     "message}] for invalid settings); 404 NODE_NOT_FOUND, NO_DATA; 409 KERNEL_NOT_AVAILABLE, RELATION_UNRESOLVED (the "
     "registration's moving or target data is not loaded, ambiguous or not recorded: name it; details is its NodeRef); "
     "422 NOT_A_REGISTRATION, UNSUPPORTED_DATA (details.reason unsupported_type for data that is no image, "
-    "wrong_dimension for a registration that is not 3D); 503 DATASTORAGE_NOT_AVAILABLE.";
+    "wrong_dimension for a registration that is not 3D or a moving image it cannot map, like a 2D image); 503 "
+    "DATASTORAGE_NOT_AVAILABLE.";
   createEvaluation.Handler = [server, evaluationCleanup](const RestRequest& request) {
     const auto& path = request.Path;
     const auto storage = GetDataStorage(*server, path);

@@ -594,8 +594,9 @@ void QmitkMatchPointFrameCorrection::OnSaveLogBtnPushed()
 
     if (!file.is_open())
     {
-      mitkThrow() << "Cannot open or create specified file to save. File path: "
-                  << fileName.toStdString();
+      QMessageBox::critical(nullptr, tr("Cannot save registration log"),
+                            tr("The log file cannot be created or opened:\n%1").arg(fileName));
+      return;
     }
 
     file << this->m_Controls->m_teLog->toPlainText().toStdString() << std::endl;

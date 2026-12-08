@@ -57,6 +57,8 @@ found in the LICENSE file.
 #include <QTemporaryDir>
 #include <QTime>
 
+#include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <sstream>
 
@@ -238,6 +240,40 @@ namespace
       mitkThrow() << "Could not create a temporary storage directory for the new application instance.";
 
     return storageDir.path();
+  }
+
+  std::terminate_handler previousTerminateHandler = nullptr;
+
+  // An exception that leaves a slot passes Qt frames, which on some platforms (macOS arm64) carry
+  // no unwind information, so it terminates the process instead of reaching QmitkSafeNotify. The
+  // log is then the only place besides a crash dump that tells what happened.
+  [[noreturn]] void logUncaughtException()
+  {
+    if (const auto exception = std::current_exception(); nullptr != exception)
+    {
+      try
+      {
+        std::rethrow_exception(exception);
+      }
+      catch (const std::exception& e)
+      {
+        MITK_ERROR << "Terminating due to an uncaught exception: " << e.what();
+      }
+      catch (...)
+      {
+        MITK_ERROR << "Terminating due to an uncaught exception of unknown type.";
+      }
+    }
+    else
+    {
+      // Also when a foreign exception, like an Objective-C NSException, escapes.
+      MITK_ERROR << "Terminating without an active C++ exception.";
+    }
+
+    if (nullptr != previousTerminateHandler)
+      previousTerminateHandler();
+
+    std::abort();
   }
 }
 
@@ -1253,6 +1289,8 @@ namespace mitk
 
   int BaseApplication::run()
   {
+    previousTerminateHandler = std::set_terminate(logUncaughtException);
+
 #ifdef MITK_HAS_CRASHHANDLING
     d->m_CrashDumpOverrides.NoCrashDumpsFlag = hasNoCrashDumpsFlag(d->m_Argc, d->m_Argv);
     d->m_CrashDumpOverrides.NoCrashDumpsEnvironment = qEnvironmentVariableIsSet("MITK_NO_CRASH_DUMPS");

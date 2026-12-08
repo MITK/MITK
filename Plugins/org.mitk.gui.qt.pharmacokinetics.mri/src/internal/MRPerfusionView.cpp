@@ -15,6 +15,7 @@ found in the LICENSE file.
 
 #include <numbers>
 #include <iostream>
+#include <optional>
 
 #include <mitkWorkbenchUtil.h>
 #include <mitkStringUtil.h>
@@ -72,15 +73,15 @@ found in the LICENSE file.
 
 const std::string MRPerfusionView::VIEW_ID = "org.mitk.views.pharmacokinetics.mri";
 
-inline double convertToDouble(const std::string& data)
+inline std::optional<double> convertToDouble(const std::string& data)
 {
   std::istringstream stepStream(data);
   stepStream.imbue(std::locale("C"));
   double value = 0.0;
 
-  if (!(stepStream >> value) || !(stepStream.eof()))
+  if (!(stepStream >> value) || !(stepStream >> std::ws).eof())
   {
-    mitkThrow() << "Cannot convert string to double. String: " << data;
+    return std::nullopt;
   }
   return value;
 }
@@ -1227,6 +1228,8 @@ void MRPerfusionView::LoadAIFfromFile()
   }
 
   m_Controls->aifFilePath->setText(fileName);
+  this->AIFinputGrid.clear();
+  this->AIFinputFunction.clear();
 
   std::string m_aifFilePath = fileName.toStdString();
   //Read Input
@@ -1238,6 +1241,7 @@ void MRPerfusionView::LoadAIFfromFile()
   if (!in1.is_open())
   {
     this->m_Controls->infoBox->append(QString("Could not open AIF File!"));
+    this->UpdateGUIControls();
     return;
   }
 
@@ -1248,19 +1252,24 @@ void MRPerfusionView::LoadAIFfromFile()
   {
     vec1 = mitk::Split(line1, ',');
 
-    if (vec1.size() < 2)
+    const auto gridValue = vec1.size() < 2 ? std::nullopt : convertToDouble(vec1[0]);
+    const auto functionValue = vec1.size() < 2 ? std::nullopt : convertToDouble(vec1[1]);
+
+    if (!gridValue.has_value() || !functionValue.has_value())
     {
       this->m_Controls->infoBox->append(QString("Invalid content in AIF File: %1").arg(QString::fromStdString(line1)));
       this->AIFinputGrid.clear();
       this->AIFinputFunction.clear();
+      this->UpdateGUIControls();
       return;
     }
 
-    this->AIFinputGrid.push_back(convertToDouble(vec1[0]));
-    this->AIFinputFunction.push_back(convertToDouble(vec1[1]));
+    this->AIFinputGrid.push_back(*gridValue);
+    this->AIFinputFunction.push_back(*functionValue);
   }
   in1.close();
   this->m_Controls->infoBox->append(QString("AIF File successfully loaded!"));
+  this->UpdateGUIControls();
 }
 
 void MRPerfusionView::PrepareConcentrationImage()

@@ -228,22 +228,33 @@ void QmitkMatchPointRegistrationEvaluator::OnSettingsChanged(mitk::DataNode*)
 
 void QmitkMatchPointRegistrationEvaluator::OnEvalBtnPushed()
 {
-  //reinit view
-  mitk::RenderingManager::GetInstance()->InitializeViews(m_spSelectedTargetNode->GetData()->GetTimeGeometry());
-
   // Without a selected registration, the data is compared without registration. The selection
   // predicate admits only registration nodes, so the cast does not turn a selection into that.
   auto* reg = m_spSelectedRegNode.IsNotNull()
     ? dynamic_cast<mitk::MAPRegistrationWrapper*>(this->m_spSelectedRegNode->GetData())
     : nullptr;
 
+  mitk::DataNode::Pointer evalNode;
+
+  try
+  {
+    evalNode = mitk::generateRegEvaluationNode(HelperNodeName, reg, this->m_spSelectedMovingNode, this->m_spSelectedTargetNode);
+  }
+  catch (const mitk::Exception& e)
+  {
+    QMessageBox::warning(m_Parent, "Cannot start evaluation", QString::fromStdString(e.GetDescription()));
+    return;
+  }
+
+  //reinit view
+  mitk::RenderingManager::GetInstance()->InitializeViews(m_spSelectedTargetNode->GetData()->GetTimeGeometry());
+
   if (this->m_selectedEvalNode.IsNotNull())
   {
     this->GetDataStorage()->Remove(this->m_selectedEvalNode);
   }
 
-  this->m_selectedEvalNode =
-    mitk::generateRegEvaluationNode(HelperNodeName, reg, this->m_spSelectedMovingNode, this->m_spSelectedTargetNode);
+  this->m_selectedEvalNode = evalNode;
   this->m_selectedEvalNode->SetBoolProperty("helper object", true);
   this->GetDataStorage()->Add(this->m_selectedEvalNode);
 

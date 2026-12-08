@@ -300,6 +300,11 @@ void QmitkMatchPointRegistrationManipulator::InitSession()
   this->m_CurrentRegistration = m_Controls->manipulationWidget->GetInterimRegistration();
   this->m_CurrentRegistrationWrapper = mitk::MAPRegistrationWrapper::New(m_CurrentRegistration);
 
+  // Throws if the registration cannot map the moving image, before the session changes anything.
+  this->m_EvalNode = mitk::generateRegEvaluationNode(HelperNodeName, this->m_CurrentRegistrationWrapper,
+    this->m_SelectedMovingNode, this->m_SelectedTargetNode);
+  this->m_EvalNode->SetBoolProperty("helper object", true);
+
   // Mark session active before setting up the center indicator so
   // UpdateCenterOfRotationIndicator() can run when OnCenterTypeChanged fires.
   this->m_activeManipulation = true;
@@ -309,11 +314,6 @@ void QmitkMatchPointRegistrationManipulator::InitSession()
 
   mitk::RenderingManager::GetInstance()->InitializeViews(m_SelectedTargetNode->GetData()->GetTimeGeometry());
 
-  //generate evaluation node
-
-  this->m_EvalNode = mitk::generateRegEvaluationNode(HelperNodeName, this->m_CurrentRegistrationWrapper,
-    this->m_SelectedMovingNode, this->m_SelectedTargetNode);
-  this->m_EvalNode->SetBoolProperty("helper object", true);
   this->GetDataStorage()->Add(this->m_EvalNode);
 
   m_Controls->evalSettings->SetNode(this->m_EvalNode);
@@ -422,7 +422,17 @@ void QmitkMatchPointRegistrationManipulator::OnSettingsChanged(mitk::DataNode*)
 
 void QmitkMatchPointRegistrationManipulator::OnStartBtnPushed()
 {
-  this->InitSession();
+  try
+  {
+    this->InitSession();
+  }
+  catch (const mitk::Exception& e)
+  {
+    this->StopSession();
+    QMessageBox::warning(m_Parent, "Cannot start manipulation", QString::fromStdString(e.GetDescription()));
+    return;
+  }
+
   this->OnSliceChanged();
 
   auto* renderWindowPart = this->GetRenderWindowPart();

@@ -19,6 +19,7 @@ found in the LICENSE file.
 #include <mitkImage.h>
 #include <mitkRegEvaluationMapper2D.h>
 #include <mitkRegEvaluationObject.h>
+#include <mitkRegistrationHelper.h>
 #include <mitkPropertyNameHelper.h>
 #include <mitkRegistrationRelationRules.h>
 #include <mitkUIDHelper.h>
@@ -168,23 +169,32 @@ mitk::DataNode::Pointer mitk::generateRegEvaluationNode(const std::string& nodeN
   if (evaluatedRegistration.IsNull())
     evaluatedRegistration = mitk::GenerateIdentityRegistration3D();
 
-  // The mapper maps the moving image only while rendering, where an exception cannot be handled
-  // by the caller, so the limits of ImageMappingHelper::map() are checked here: it maps an image
-  // with several time steps one 3D time step at a time, any other image as a whole, and images
-  // with several components per pixel only in 3D.
-  const auto* movingImage = static_cast<const mitk::Image*>(movingNode->GetData());
-  const auto movingDimension = movingImage->GetTimeSteps() > 1 ? 3u : movingImage->GetDimension();
-
-  if (movingDimension != evaluatedRegistration->GetMovingDimensions()
-    || movingDimension != evaluatedRegistration->GetTargetDimensions())
+  // The mapper maps the moving image only while rendering, where the caller cannot handle an
+  // exception, so what it cannot show is refused here.
+  if (!mitk::MITKRegistrationHelper::is3D(evaluatedRegistration))
   {
-    mitkThrow() << "A " << movingDimension << "D moving image cannot be mapped by a "
-                << evaluatedRegistration->GetMovingDimensions() << "D to "
-                << evaluatedRegistration->GetTargetDimensions() << "D registration.";
+    mitkThrowException(mitk::RegEvaluationDimensionException) << "Cannot generate the evaluation node. The registration maps "
+      << evaluatedRegistration->GetMovingDimensions() << "D onto " << evaluatedRegistration->GetTargetDimensions()
+      << "D data; evaluations show 3D registrations only.";
   }
 
-  if (3 != movingDimension && movingImage->GetPixelType().GetNumberOfComponents() > 1)
-    mitkThrow() << "A moving image with several components per pixel can only be mapped in 3D.";
+  const auto movingDimension = mitk::MITKRegistrationHelper::GetTimeStepDimension(*movingNode->GetData());
+
+  if (movingDimension != evaluatedRegistration->GetMovingDimensions())
+  {
+    mitkThrowException(mitk::RegEvaluationDimensionException) << "Cannot generate the evaluation node. The moving node \""
+      << movingNode->GetName() << "\" holds " << movingDimension << "D data; the registration maps "
+      << evaluatedRegistration->GetMovingDimensions() << "D data.";
+  }
+
+  const auto targetDimension = mitk::MITKRegistrationHelper::GetTimeStepDimension(*targetNode->GetData());
+
+  if (targetDimension != evaluatedRegistration->GetTargetDimensions())
+  {
+    mitkThrowException(mitk::RegEvaluationDimensionException) << "Cannot generate the evaluation node. The target node \""
+      << targetNode->GetName() << "\" holds " << targetDimension << "D data; the registration maps onto "
+      << evaluatedRegistration->GetTargetDimensions() << "D data.";
+  }
 
   auto evaluation = mitk::RegEvaluationObject::New();
   evaluation->SetRegistration(evaluatedRegistration);

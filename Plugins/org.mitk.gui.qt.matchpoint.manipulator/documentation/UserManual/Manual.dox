@@ -27,7 +27,8 @@ for the manipulation, which will be "on top" of the existing registration.
 
 (4) <b>Moving image slot</b>: To allow for visual inspection of the manipulation a moving image must be specified. This image is mapped by the manipulated registration to illustrate the effects of the manipulation. Click to change the image.\n\n
 
-(5) <b>Target image slot</b>: To allow for visual inspection of the manipulation a target image must be specified. This image is used to compare against the mapped moving image to illustrate the effects of the manipulation. Click to change the image.\n\n
+(5) <b>Target image slot</b>: To allow for visual inspection of the manipulation a target image must be specified. This image is used to compare against the mapped moving image to illustrate the effects of the manipulation. Click to change the image.
+As in the Registration Evaluator, the moving and the target slot offer 3D images, with or without time steps, also with a single slice; plain 2D images are not offered.\n\n
 
 (6) <b>Start manual registration</b>: If all settings are valid, you can start the manipulation. The render windows will automatically
 switch to the visual inspection mode and will be fitted once to the field of view of the target image.\n\n\n

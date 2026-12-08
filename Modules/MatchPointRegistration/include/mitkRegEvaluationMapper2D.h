@@ -136,6 +136,10 @@ public:
      *         not regenerate. */
     TimeStepType m_LastUpdateMovingTimeStep = TIMESTEP_INVALID;
 
+    /** \brief Whether the last mapping of the moving image failed, so that the failure is warned
+     *         once per render window until a mapping succeeds again. */
+    bool m_MovingNotMapped = false;
+
     /** \brief mmPerPixel relation between pixel and mm. (World spacing).*/
     mitk::ScalarType* m_mmPerPixel;
 

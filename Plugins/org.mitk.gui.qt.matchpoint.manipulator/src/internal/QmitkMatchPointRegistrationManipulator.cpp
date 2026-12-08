@@ -18,6 +18,7 @@ found in the LICENSE file.
 #include <mitkStatusBar.h>
 #include <mitkRelationDestinationResolver.h>
 #include <mitkMAPRegistrationWrapper.h>
+#include <mitkNodePredicateAnd.h>
 #include <mitkRegVisPropertyTags.h>
 #include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationHelper.h>
@@ -159,8 +160,11 @@ void QmitkMatchPointRegistrationManipulator::ConfigureNodePredicates()
 {
   m_Controls->registrationNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::RegNodePredicate());
 
-  m_Controls->movingNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::ImageNodePredicate());
-  m_Controls->targetNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::ImageNodePredicate());
+  // Manipulations are 3D registrations, so both slots take images with 3D time steps.
+  const auto imagePredicate = mitk::NodePredicateAnd::New(mitk::MITKRegistrationHelper::ImageNodePredicate(),
+    mitk::MITKRegistrationHelper::TimeStepDimensionNodePredicate(3));
+  m_Controls->movingNodeSelector->SetNodePredicate(imagePredicate);
+  m_Controls->targetNodeSelector->SetNodePredicate(imagePredicate);
 }
 
 void QmitkMatchPointRegistrationManipulator::CheckInputs()
@@ -300,7 +304,7 @@ void QmitkMatchPointRegistrationManipulator::InitSession()
   this->m_CurrentRegistration = m_Controls->manipulationWidget->GetInterimRegistration();
   this->m_CurrentRegistrationWrapper = mitk::MAPRegistrationWrapper::New(m_CurrentRegistration);
 
-  // Throws if the registration cannot map the moving image, before the session changes anything.
+  // Throws for inputs the evaluation refuses, before the session changes anything.
   this->m_EvalNode = mitk::generateRegEvaluationNode(HelperNodeName, this->m_CurrentRegistrationWrapper,
     this->m_SelectedMovingNode, this->m_SelectedTargetNode);
   this->m_EvalNode->SetBoolProperty("helper object", true);

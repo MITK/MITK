@@ -15,6 +15,7 @@ found in the LICENSE file.
 #define mitkResultNodeGenerationHelper_h
 
 #include <mitkDataNode.h>
+#include <mitkExceptionMacro.h>
 #include <mitkImageMappingHelper.h>
 #include <mitkMAPRegistrationWrapper.h>
 
@@ -22,6 +23,17 @@ found in the LICENSE file.
 
 namespace mitk
 {
+    /**
+     * \brief Thrown by generateRegEvaluationNode() for a registration that is not 3D, or for a
+     *        moving or target image whose time steps do not have the dimension of the
+     *        registration's moving or target space (see MITKRegistrationHelper::GetTimeStepDimension()).
+     */
+    class MITKMATCHPOINTREGISTRATION_EXPORT RegEvaluationDimensionException : public Exception
+    {
+    public:
+      mitkExceptionClassMacro(RegEvaluationDimensionException, Exception);
+    };
+
     /**
      * \brief Generate a result data node for a registration wrapper and connect it to its
      *        moving and target data by the registration relation rules.
@@ -87,9 +99,12 @@ namespace mitk
      * \param[in] movingNode The node of the moving image.
      * \param[in] targetNode The node of the target image.
      * \return Pointer to a data node holding a mitk::RegEvaluationObject.
-     * \throw mitk::Exception if movingNode or targetNode is nullptr or holds no image, or if the
-     *        registration cannot map the moving image because their dimensions differ or the
-     *        image has several components per pixel and is not 3D.
+     * \throw mitk::Exception if movingNode or targetNode is nullptr or holds no image.
+     * \throw RegEvaluationDimensionException if the registration is not 3D, or if the time steps of
+     *        the moving or the target image do not have the dimension of the registration's moving
+     *        or target space (see MITKRegistrationHelper::GetTimeStepDimension()), e.g. a plain
+     *        2D image. Images with time steps, also a single one, and 3D images with a single slice
+     *        are accepted.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT mitk::DataNode::Pointer generateRegEvaluationNode(const std::string& nodeName,
       mitk::MAPRegistrationWrapper* registration, const mitk::DataNode* movingNode, const mitk::DataNode* targetNode);

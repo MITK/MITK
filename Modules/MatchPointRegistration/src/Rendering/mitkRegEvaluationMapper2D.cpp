@@ -301,9 +301,26 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
     localStorage->m_LastUpdateMovingTimeStep != movingTimeStep)
   {
     //Map moving image
-    const auto movingVolume = mitk::SelectImageByTimeStep(movingInput, movingTimeStep);
-    localStorage->m_slicedMappedImage = mitk::ImageMappingHelper::map(movingVolume,reg,false,0,localStorage->m_slicedTargetImage->GetGeometry(),false,0);
+    // A throw would unwind through the render of VTK, which can leave the render window frozen.
+    try
+    {
+      const auto movingVolume = mitk::SelectImageByTimeStep(movingInput, movingTimeStep);
+      localStorage->m_slicedMappedImage = mitk::ImageMappingHelper::map(movingVolume,reg,false,0,localStorage->m_slicedTargetImage->GetGeometry(),false,0);
+    }
+    catch (const std::exception& e)
+    {
+      if (!localStorage->m_MovingNotMapped)
+      {
+        MITK_WARN << "The registration evaluation \"" << datanode->GetName() << "\" is not drawn in "
+          << renderer->GetName() << ": its moving image cannot be mapped. " << e.what();
+        localStorage->m_MovingNotMapped = true;
+      }
 
+      this->SetToInvalidState(localStorage);
+      return;
+    }
+
+    localStorage->m_MovingNotMapped = false;
     updated = true;
   }
 

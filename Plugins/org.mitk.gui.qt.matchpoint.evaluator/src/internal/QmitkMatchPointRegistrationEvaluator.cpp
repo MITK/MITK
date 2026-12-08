@@ -19,6 +19,7 @@ found in the LICENSE file.
 #include <mitkStatusBar.h>
 #include <mitkRelationDestinationResolver.h>
 #include <mitkMAPRegistrationWrapper.h>
+#include <mitkNodePredicateAnd.h>
 #include <mitkRegVisPropertyTags.h>
 #include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationHelper.h>
@@ -119,8 +120,11 @@ void QmitkMatchPointRegistrationEvaluator::ConfigureNodePredicates()
 {
   this->m_Controls->registrationNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::RegNodePredicate());
 
-  this->m_Controls->movingNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::ImageNodePredicate());
-  this->m_Controls->targetNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::ImageNodePredicate());
+  // Evaluations show 3D registrations only, so both slots take images with 3D time steps.
+  const auto imagePredicate = mitk::NodePredicateAnd::New(mitk::MITKRegistrationHelper::ImageNodePredicate(),
+    mitk::MITKRegistrationHelper::TimeStepDimensionNodePredicate(3));
+  this->m_Controls->movingNodeSelector->SetNodePredicate(imagePredicate);
+  this->m_Controls->targetNodeSelector->SetNodePredicate(imagePredicate);
 }
 
 void QmitkMatchPointRegistrationEvaluator::CheckInputs()

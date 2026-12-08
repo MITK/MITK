@@ -25,8 +25,6 @@ found in the LICENSE file.
 
 #include <mapRegistrationManipulator.h>
 
-#include <algorithm>
-
 namespace
 {
   const char* const NoInterpolatorName = "none";
@@ -171,9 +169,11 @@ mitk::DataNode::Pointer mitk::generateRegEvaluationNode(const std::string& nodeN
     evaluatedRegistration = mitk::GenerateIdentityRegistration3D();
 
   // The mapper maps the moving image only while rendering, where an exception cannot be handled
-  // by the caller. Dynamic images are mapped time step by time step, so only their spatial
-  // dimension counts.
-  const auto movingDimension = std::min(static_cast<const mitk::Image*>(movingNode->GetData())->GetDimension(), 3u);
+  // by the caller, so the limits of ImageMappingHelper::map() are checked here: it maps an image
+  // with several time steps one 3D time step at a time, any other image as a whole, and images
+  // with several components per pixel only in 3D.
+  const auto* movingImage = static_cast<const mitk::Image*>(movingNode->GetData());
+  const auto movingDimension = movingImage->GetTimeSteps() > 1 ? 3u : movingImage->GetDimension();
 
   if (movingDimension != evaluatedRegistration->GetMovingDimensions()
     || movingDimension != evaluatedRegistration->GetTargetDimensions())
@@ -182,6 +182,9 @@ mitk::DataNode::Pointer mitk::generateRegEvaluationNode(const std::string& nodeN
                 << evaluatedRegistration->GetMovingDimensions() << "D to "
                 << evaluatedRegistration->GetTargetDimensions() << "D registration.";
   }
+
+  if (3 != movingDimension && movingImage->GetPixelType().GetNumberOfComponents() > 1)
+    mitkThrow() << "A moving image with several components per pixel can only be mapped in 3D.";
 
   auto evaluation = mitk::RegEvaluationObject::New();
   evaluation->SetRegistration(evaluatedRegistration);

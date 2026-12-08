@@ -79,7 +79,7 @@ inline std::optional<double> convertToDouble(const std::string& data)
   stepStream.imbue(std::locale("C"));
   double value = 0.0;
 
-  if (!(stepStream >> value) || !(stepStream.eof()))
+  if (!(stepStream >> value) || !(stepStream >> std::ws).eof())
   {
     return std::nullopt;
   }
@@ -1228,6 +1228,8 @@ void MRPerfusionView::LoadAIFfromFile()
   }
 
   m_Controls->aifFilePath->setText(fileName);
+  this->AIFinputGrid.clear();
+  this->AIFinputFunction.clear();
 
   std::string m_aifFilePath = fileName.toStdString();
   //Read Input
@@ -1239,6 +1241,7 @@ void MRPerfusionView::LoadAIFfromFile()
   if (!in1.is_open())
   {
     this->m_Controls->infoBox->append(QString("Could not open AIF File!"));
+    this->UpdateGUIControls();
     return;
   }
 
@@ -1257,6 +1260,7 @@ void MRPerfusionView::LoadAIFfromFile()
       this->m_Controls->infoBox->append(QString("Invalid content in AIF File: %1").arg(QString::fromStdString(line1)));
       this->AIFinputGrid.clear();
       this->AIFinputFunction.clear();
+      this->UpdateGUIControls();
       return;
     }
 
@@ -1265,6 +1269,7 @@ void MRPerfusionView::LoadAIFfromFile()
   }
   in1.close();
   this->m_Controls->infoBox->append(QString("AIF File successfully loaded!"));
+  this->UpdateGUIControls();
 }
 
 void MRPerfusionView::PrepareConcentrationImage()

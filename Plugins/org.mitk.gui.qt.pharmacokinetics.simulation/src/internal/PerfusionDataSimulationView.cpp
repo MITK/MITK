@@ -43,19 +43,20 @@ found in the LICENSE file.
 #include <mitkSimpleFunctorBase.h>
 #include <mitkArbitraryTimeGeometry.h>
 #include <iostream>
+#include <optional>
  #include <QFileDialog>
 
 const std::string PerfusionDataSimulationView::VIEW_ID = "org.mitk.views.pharmacokinetics.simulation";
 
-inline double convertToDouble(const std::string& data)
+inline std::optional<double> convertToDouble(const std::string& data)
 {
   std::istringstream stepStream(data);
   stepStream.imbue(std::locale("C"));
   double value = 0.0;
 
-  if (!(stepStream >> value) || !(stepStream.eof()))
+  if (!(stepStream >> value) || !(stepStream >> std::ws).eof())
   {
-    mitkThrow() << "Cannot convert string to double. String: " << data;
+    return std::nullopt;
   }
   return value;
 }
@@ -309,7 +310,15 @@ void PerfusionDataSimulationView::LoadAIFFile()
 
   QString fileName = dialog.getOpenFileName();
 
+  if (fileName.isEmpty())
+  {
+    return;
+  }
+
   m_Controls->AifFilePath->setText( fileName );
+  m_Controls->errorMessageLabel->clear();
+  this->m_AterialInputFunction.SetSize(0);
+  this->m_TimeGrid.SetSize(0);
 
   std::string aifFilePath = fileName.toStdString();
 
@@ -324,22 +333,37 @@ void PerfusionDataSimulationView::LoadAIFFile()
 
   if(!in1.is_open())
   {
-      m_Controls->errorMessageLabel->setText("Could not open AIF File!");
+    m_Controls->errorMessageLabel->setText("Could not open AIF File!");
+    m_Controls->GenerateBtn->setEnabled(this->CheckModelSettings());
+    return;
   }
-
 
   std::vector< std::string > vec1;
   std::string line1;
 
   while (getline(in1,line1))
   {
-      vec1 = mitk::Split(line1, ',');
+    vec1 = mitk::Split(line1, ',');
 
-//        if (vec1.size() < 3) continue;
+    const auto gridValue = vec1.size() < 2 ? std::nullopt : convertToDouble(vec1[0]);
+    const auto functionValue = vec1.size() < 2 ? std::nullopt : convertToDouble(vec1[1]);
 
-      inputGrid.push_back(convertToDouble(vec1[0]));
-      inputFunction.push_back(convertToDouble(vec1[1]));
+    if (!gridValue.has_value() || !functionValue.has_value())
+    {
+      m_Controls->errorMessageLabel->setText(QString("Invalid content in AIF File: %1").arg(QString::fromStdString(line1)));
+      m_Controls->GenerateBtn->setEnabled(this->CheckModelSettings());
+      return;
+    }
 
+    inputGrid.push_back(*gridValue);
+    inputFunction.push_back(*functionValue);
+  }
+
+  if (inputFunction.empty())
+  {
+    m_Controls->errorMessageLabel->setText("AIF File is empty!");
+    m_Controls->GenerateBtn->setEnabled(this->CheckModelSettings());
+    return;
   }
 
   this->m_MaxConcentration = FindeMaxConcentration(inputFunction);

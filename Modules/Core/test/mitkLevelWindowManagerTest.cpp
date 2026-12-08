@@ -371,6 +371,13 @@ public:
     m_LevelWindowManager->SetLevelWindow(singleLevelWindow);
     CPPUNIT_ASSERT_MESSAGE("Level window not applied to the current node", GetLevelWindowProperty(m_DataNode2)->GetLevelWindow() == singleLevelWindow);
     CPPUNIT_ASSERT_MESSAGE("Level window applied to the other selected node", GetLevelWindowProperty(m_DataNode1)->GetLevelWindow() == otherLevelWindow);
+
+    auto fixedLevelWindow = otherLevelWindow;
+    fixedLevelWindow.SetFixed(true);
+    GetLevelWindowProperty(m_DataNode1)->SetLevelWindow(fixedLevelWindow);
+    m_LevelWindowManager->SetApplyToAllSelectedImages(true);
+    m_LevelWindowManager->SetLevelWindow(mitk::LevelWindow(300.0, 20.0));
+    CPPUNIT_ASSERT_MESSAGE("Level window applied to a selected node with a fixed level window", GetLevelWindowProperty(m_DataNode1)->GetLevelWindow() == fixedLevelWindow);
   }
 
   void TestExplicitImageSticks()

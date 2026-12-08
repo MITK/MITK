@@ -38,7 +38,7 @@ namespace mitk
     - Mode::SelectedImage: the candidate with the highest "layer" property among the nodes whose
       "selected" property is true. Without a selected candidate there is no current node. If
       GetApplyToAllSelectedImages() is true, SetLevelWindow() additionally writes the window
-      bounds to all other selected candidates.
+      bounds to all other selected candidates whose level window is not fixed.
     - Mode::ExplicitImage: the node pinned by SetLevelWindowProperty(). While the pinned node is
       not a candidate (e.g. invisible), the top-most candidate is shown instead. If the pinned
       node is removed from the DataStorage, the mode that was active before the pick is restored.
@@ -96,8 +96,8 @@ namespace mitk
      * \brief In Mode::SelectedImage, write level window changes to all visible selected images
      *        instead of only the displayed one.
      *
-     * The other images get only the level and window. Their ranges, defaults and fixed states stay
-     * as they are; a range grows if the window exceeds it.
+     * The other images get only the level and window; images with a fixed level window keep theirs.
+     * Ranges and defaults stay as they are; a range grows if the window exceeds it.
      */
     void SetApplyToAllSelectedImages(bool apply);
     bool GetApplyToAllSelectedImages() const;

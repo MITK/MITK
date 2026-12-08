@@ -784,12 +784,17 @@ void QmitknnInteractiveToolGUI::WarnAboutCpuBackend()
 void QmitknnInteractiveToolGUI::OnSettingsButtonClicked()
 {
   QmitkLinkHandler::Open(QUrl("mitk:preferences/org.mitk.gui.qt.application.nnInteractionPreferencePage"));
+}
 
-  // The preferences dialog is modal; on return the user may have uninstalled
-  // nnInteractive there. That fires no preference event when the recorded
-  // install mode does not change (a full install was uninstalled), so
-  // re-evaluate the label here.
-  this->UpdateInitializeButtonText();
+bool QmitknnInteractiveToolGUI::event(QEvent* event)
+{
+  // Closing the preferences, where nnInteractive can be installed or
+  // uninstalled, activates the window again. An uninstallation fires no
+  // preference event if the recorded install mode does not change.
+  if (event->type() == QEvent::WindowActivate)
+    this->UpdateInitializeButtonText();
+
+  return Superclass::event(event);
 }
 
 void QmitknnInteractiveToolGUI::OnResetInteractionsButtonClicked()

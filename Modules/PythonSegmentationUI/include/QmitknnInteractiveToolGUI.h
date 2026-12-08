@@ -98,6 +98,10 @@ protected:
    */
   void BusyStateChanged(bool isBusy) override;
 
+  /** \brief Shows an installation or uninstallation made elsewhere, like in
+   *         the preferences, once the window is active again. */
+  bool event(QEvent* event) override;
+
   /** \brief Initializes the prompt type button group and shortcut.
    */
   void InitializePromptType();

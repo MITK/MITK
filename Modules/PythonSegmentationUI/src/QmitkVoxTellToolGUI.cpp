@@ -725,10 +725,16 @@ void QmitkVoxTellToolGUI::OnModelUnloaded()
 void QmitkVoxTellToolGUI::OnSettingsButtonClicked()
 {
   QmitkLinkHandler::Open(QUrl("mitk:preferences/" + PREFERENCE_PAGE_ID));
+}
 
-  // The preferences dialog is modal; on return the user may have uninstalled
-  // VoxTell there, which fires no preference event.
-  this->UpdateInitializeButtonText();
+bool QmitkVoxTellToolGUI::event(QEvent* event)
+{
+  // Closing the preferences, where VoxTell can be installed or uninstalled,
+  // activates the window again. Neither fires a preference event.
+  if (event->type() == QEvent::WindowActivate)
+    this->UpdateInitializeButtonText();
+
+  return Superclass::event(event);
 }
 
 std::vector<std::string> QmitkVoxTellToolGUI::ReadPrompts() const

@@ -84,6 +84,10 @@ protected:
   void ConnectNewTool(mitk::SegWithPreviewTool* newTool) override;
   void DisconnectOldTool(mitk::SegWithPreviewTool* oldTool) override;
 
+  /** \brief Shows an installation or uninstallation made elsewhere, like in
+   *         the preferences, once the window is active again. */
+  bool event(QEvent* event) override;
+
 private:
   mitk::VoxTellTool* GetTool();
 

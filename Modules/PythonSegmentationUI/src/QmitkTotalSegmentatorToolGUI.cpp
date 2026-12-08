@@ -439,6 +439,15 @@ bool QmitkTotalSegmentatorToolGUI::eventFilter(QObject* watched, QEvent* event)
   return Superclass::eventFilter(watched, event);
 }
 
+bool QmitkTotalSegmentatorToolGUI::event(QEvent* event)
+{
+  // The install button is shown exactly while TotalSegmentator is not installed.
+  if (event->type() == QEvent::WindowActivate && mitk::TotalSegmentatorTool::IsInstalled() != m_Ui->installButton->isHidden())
+    this->RefreshInstallState();
+
+  return Superclass::event(event);
+}
+
 void QmitkTotalSegmentatorToolGUI::SetStructuresVisible(bool visible)
 {
   m_Ui->structuresLabel->setVisible(visible);

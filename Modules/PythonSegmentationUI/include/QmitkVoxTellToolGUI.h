@@ -104,8 +104,20 @@ private:
    *
    * The download shows a progress notification, and so does loading, which
    * ends after this function has returned.
+   *
+   * \param byUser Whether the user started it, see OnModelLoaded().
    */
-  void LoadModel();
+  void LoadModel(bool byUser);
+
+  /** \brief Loads the model again after a cancellation ended its worker.
+   *
+   * A step of VoxTell does not stop in between, and one on the CPU easily takes
+   * longer than the tool waits for a cancellation. The user wanted the run to
+   * stop, not VoxTell.
+   *
+   * \param status What was cancelled, for the status card.
+   */
+  void ReloadModel(const QString& status);
 
   /** \brief Tells why the initialization failed, unless the user cancelled it, and restores the controls. */
   void OnInitializationFailed(std::exception_ptr error, bool cancelled);
@@ -149,10 +161,10 @@ private:
 
   /** \brief Brings the controls into the state of a model that is loaded.
    *
-   * \param loadedHere Whether this GUI loaded the model, which then also
-   *        hands the focus to the prompts and warns about a slow device.
+   * \param byUser Whether the user loaded the model with this GUI, which then
+   *        also hands the focus to the prompts and warns about a slow device.
    */
-  void OnModelLoaded(bool loadedHere);
+  void OnModelLoaded(bool byUser);
 
   /** \brief Follows a model that another caller than this GUI loaded, like the REST API. */
   void OnToolModelLoaded();

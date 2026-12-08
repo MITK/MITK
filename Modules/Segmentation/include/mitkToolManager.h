@@ -282,6 +282,15 @@ namespace mitk
     /** \brief Initialize all classes derived from mitk::Tool by itkObjectFactoy */
     void InitializeTools();
 
+    /**
+      \brief Deactivate the active tool and release all tools.
+
+      GetTools() is empty afterwards until InitializeTools() is called again. Whoever initialized the tools
+      should release them once they are no longer needed: the ToolManagerProvider keeps its tool managers
+      until static destruction, when the services the tools depend on are gone already.
+     */
+    void ReleaseTools();
+
     void OnOneOfTheReferenceDataDeletedConst(const itk::Object *caller, const itk::EventObject &e);
     void OnOneOfTheReferenceDataDeleted(itk::Object *caller, const itk::EventObject &e);
 

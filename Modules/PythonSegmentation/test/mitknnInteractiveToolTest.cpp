@@ -69,6 +69,7 @@ public:
     m_ToolManager->UnregisterClient();
     m_ToolManager->SetWorkingData(mitk::ToolManager::DataVectorType());
     m_ToolManager->SetReferenceData(mitk::ToolManager::DataVectorType());
+    m_ToolManager->ReleaseTools();
     m_ToolManager = nullptr;
     m_DataStorage = nullptr;
     m_WorkingNode = nullptr;

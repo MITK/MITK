@@ -354,7 +354,7 @@ std::vector<mitk::RestRoute> mitk::CreateSegmentationRoutes(IRestServerService* 
     "time_steps are the time points that each time step of the data covers, [{min_timepoint_ms, "
     "max_timepoint_ms}], the maximum excluded; data of a single time step has null bounds, as it shows at any "
     "time point. The "
-    "tools are known once the Segmentation view has been open. installed is there for tools that need an "
+    "tools are known while the Segmentation view is open. installed is there for tools that need an "
     "installation of their own, like nnInteractive, VoxTell and TotalSegmentator; the user installs them "
     "through the tool's panel in the Segmentation view. Tools download the models they need on their own, "
     "which GET /api/v1/workbench/tasks shows. restrictions are what the user's preferences demand of "

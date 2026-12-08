@@ -84,19 +84,10 @@ mitk::ToolManager::~ToolManager()
     this->GetDataStorage()->RemoveNodeEvent.RemoveListener(
       mitk::MessageDelegate1<ToolManager, const mitk::DataNode *>(this, &ToolManager::OnNodeRemoved));
 
-  if (m_ActiveTool)
-  {
-    m_ActiveTool->Deactivated();
-    m_ActiveToolRegistration.Unregister();
+  // Not left to the destruction of m_Tools: the destructors of tools call back
+  // into their tool manager, whose later declared members are gone by then.
+  this->ReleaseTools();
 
-    if (m_ActiveTool->GetClaimsExclusiveInteraction())
-      ExclusiveInteractionClaim.Reset();
-
-    m_ActiveTool = nullptr;
-    m_ActiveToolID = -1; // no tool active
-
-    ActiveToolChanged.Send();
-  }
   for (auto observerTagMapIter = m_ReferenceDataObserverTags.begin();
        observerTagMapIter != m_ReferenceDataObserverTags.end();
        ++observerTagMapIter)
@@ -106,9 +97,8 @@ mitk::ToolManager::~ToolManager()
   this->StopTimeObservation();
 }
 
-void mitk::ToolManager::InitializeTools()
+void mitk::ToolManager::ReleaseTools()
 {
-  // clear all previous tool pointers (tools may be still activated from another recently used plugin)
   if (m_ActiveTool)
   {
     m_ActiveTool->Deactivated();
@@ -122,7 +112,15 @@ void mitk::ToolManager::InitializeTools()
 
     ActiveToolChanged.Send();
   }
+
   m_Tools.clear();
+}
+
+void mitk::ToolManager::InitializeTools()
+{
+  // clear all previous tool pointers (tools may be still activated from another recently used plugin)
+  this->ReleaseTools();
+
   // get a list of all known mitk::Tools
   std::list<itk::LightObject::Pointer> thingsThatClaimToBeATool = itk::ObjectFactoryBase::CreateAllInstance("mitkTool");
 

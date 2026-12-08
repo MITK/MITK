@@ -17,16 +17,13 @@ found in the LICENSE file.
 #include <mitkLabelSetImage.h>
 
 #include <vtkSmartPointer.h>
-#include <vtkType.h>
 
 #include <map>
-#include <optional>
 #include <vector>
 
 class vtkImageData;
 class vtkMatrix4x4;
 class vtkPolyData;
-class vtkPolyDataNormals;
 class vtkSurfaceNets3D;
 
 namespace mitk
@@ -54,16 +51,6 @@ namespace mitk
   public:
     using LabelValueType = MultiLabelSegmentation::LabelValueType;
 
-    /** \brief What Extract() produced. */
-    struct Extraction
-    {
-      /** \brief The surface, or nullptr if it has more triangles than allowed. */
-      vtkSmartPointer<vtkPolyData> m_Surface;
-
-      /** \brief The number of triangles of the surface, also of one that was not finished. */
-      vtkIdType m_NumberOfTriangles = 0;
-    };
-
     MultiLabelSurfaceNetsExtractor();
     ~MultiLabelSurfaceNetsExtractor();
 
@@ -89,15 +76,11 @@ namespace mitk
      * \param groupImage  vtkImageData of one group of a MultiLabelSegmentation
      *                    (typically obtained via Image::GetVtkImageData(timeStep)).
      * \param labelValues The labels to include. An empty list returns an empty mesh.
-     * \param maxNumberOfTriangles The most triangles the surface may have, or std::nullopt
-     *                    for no limit. Checking it costs only the surface net itself, a
-     *                    small part of the extraction.
-     * \return            The surface, a fresh polydata that is safe to retain, and its size.
+     * \return            A fresh polydata; safe to retain.
      */
-    Extraction Extract(
+    vtkSmartPointer<vtkPolyData> Extract(
       vtkImageData* groupImage,
-      const std::vector<LabelValueType>& labelValues,
-      std::optional<vtkIdType> maxNumberOfTriangles);
+      const std::vector<LabelValueType>& labelValues);
 
     /**
      * \brief Per-label variant. Returns one polydata per label, restricted to the
@@ -129,7 +112,6 @@ namespace mitk
     void UpdateSurfaceNets(vtkImageData* groupImage, const std::vector<LabelValueType>& labelValues);
 
     vtkSmartPointer<vtkSurfaceNets3D> m_SurfaceNets;
-    vtkSmartPointer<vtkPolyDataNormals> m_NormalsFilter;
     bool m_Smoothing;
   };
 

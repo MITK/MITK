@@ -195,7 +195,17 @@ void QmitkDataManagerView::NodeChanged(const mitk::DataNode* /*node*/)
 {
   // m_FilterModel->invalidate();
   // fix as proposed by R. Khlebnikov in the mitk-users mail from 02.09.2014
-  QMetaObject::invokeMethod(m_FilterModel, "invalidate", Qt::QueuedConnection);
+  // Once per event loop turn, as a batch of nodes changes them one at a time and
+  // each invalidation filters all nodes again.
+  if (m_FilterInvalidationPending)
+    return;
+
+  m_FilterInvalidationPending = true;
+
+  QMetaObject::invokeMethod(this, [this]() {
+    m_FilterInvalidationPending = false;
+    m_FilterModel->invalidate();
+  }, Qt::QueuedConnection);
 }
 
 void QmitkDataManagerView::OnPreferencesChanged(const mitk::IPreferences* prefs)

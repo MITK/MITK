@@ -19,7 +19,6 @@ found in the LICENSE file.
 #include <mitkMultiLabelSurfaceNetsExtractor.h>
 #include <mitkProperties.h>
 #include <mitkRenderingManager.h>
-#include <mitkStatusBar.h>
 #include <mitkVectorProperty.h>
 
 #include <mitkCoreServices.h>
@@ -58,19 +57,6 @@ namespace
   {
     return prefs != nullptr ? prefs->GetFloat("opacity factor", 1.0f) : 1.0f;
   }
-
-  std::optional<vtkIdType> ResolveMaxNumberOfTriangles(const mitk::DataNode* node, mitk::BaseRenderer* renderer)
-  {
-    using Mapper = mitk::MultiLabelSegmentationVtkMapper3D;
-
-    bool ignoreSizeLimit = false;
-    node->GetBoolProperty(Mapper::PROPERTY_NAME_3D_IGNORE_SIZE_LIMIT(), ignoreSizeLimit, renderer);
-
-    if (ignoreSizeLimit)
-      return std::nullopt;
-
-    return Mapper::MAX_NUMBER_OF_TRIANGLES;
-  }
 }
 
 bool mitk::MultiLabelSegmentationVtkMapper3D::ResolveSmoothed(const mitk::DataNode* node, mitk::BaseRenderer* renderer)
@@ -105,9 +91,6 @@ namespace mitk
     // What the surface on display was extracted from. Empty until the first extraction.
     std::optional<MultiLabelSurfaceExtractionScheduler::Stamp> m_Shown;
 
-    // Whether the surface on display was left empty for being too large.
-    bool m_TooLarge = false;
-
     MultiLabelSegmentationGroupMapping()
       : m_PolyMapper(vtkSmartPointer<vtkPolyDataMapper>::New()),
         m_Actor(vtkSmartPointer<vtkActor>::New())
@@ -120,9 +103,9 @@ namespace
 {
   using Scheduler = mitk::MultiLabelSurfaceExtractionScheduler;
 
-  // Newer data wins even with another smoothing or size limit, so that painting shows
-  // progress; at equal data, the wanted ones win. A surface of another time step is never
-  // shown, but any surface of the current one replaces it.
+  // Newer data wins even with the other smoothing, so that painting shows progress; at equal
+  // data, the wanted smoothing wins. A surface of another time step is never shown, but any
+  // surface of the current one replaces it.
   bool IsBetter(const Scheduler::Stamp& result, const std::optional<Scheduler::Stamp>& shown, const Scheduler::Stamp& wanted)
   {
     if (result.m_TimeStep != wanted.m_TimeStep)
@@ -134,47 +117,17 @@ namespace
     if (result.m_DataMTime != shown->m_DataMTime)
       return result.m_DataMTime > shown->m_DataMTime;
 
-    const auto isAsWanted = [&wanted](const Scheduler::Stamp& stamp)
-    {
-      return stamp.m_Smoothed == wanted.m_Smoothed && stamp.m_MaxNumberOfTriangles == wanted.m_MaxNumberOfTriangles;
-    };
-
-    return isAsWanted(result) && !isAsWanted(*shown);
-  }
-
-  // One decimal at most, e.g. "126.7 million" or "10 million".
-  std::string InMillions(vtkIdType number)
-  {
-    const auto tenths = (number + 50'000) / 100'000;
-    const auto fraction = tenths % 10;
-
-    return std::to_string(tenths / 10) + (0 != fraction ? "." + std::to_string(fraction) : "") + " million";
-  }
-
-  void WarnTooLarge(const std::string& segmentationName, const Scheduler::Result& result)
-  {
-    const auto message = "The 3D surface of \"" + segmentationName + "\" is not shown: it has " +
-      InMillions(result.m_NumberOfTriangles) + " triangles, the limit is " +
-      InMillions(result.m_Stamp.m_MaxNumberOfTriangles.value()) +
-      ". To show it anyway, choose \"3D visualization > Ignore size limit\" from its context menu in the Data Manager.";
-
-    MITK_WARN << message;
-    mitk::StatusBar::GetInstance()->DisplayWarningText(message.c_str(), 15000);
+    return result.m_Smoothed == wanted.m_Smoothed && shown->m_Smoothed != wanted.m_Smoothed;
   }
 
   void ShowIfBetter(mitk::MultiLabelSegmentationGroupMapping& pipeline,
-    const std::optional<Scheduler::Result>& result, const Scheduler::Stamp& wanted, const std::string& segmentationName)
+    const std::optional<Scheduler::Result>& result, const Scheduler::Stamp& wanted)
   {
     if (!result.has_value() || !IsBetter(result->m_Stamp, pipeline.m_Shown, wanted))
       return;
 
-    // Once when a surface becomes too large, not on every stroke that keeps it so.
-    if (result->m_TooLarge && !pipeline.m_TooLarge)
-      WarnTooLarge(segmentationName, *result);
-
     pipeline.m_PolyMapper->SetInputData(result->m_Surface);
     pipeline.m_Shown = result->m_Stamp;
-    pipeline.m_TooLarge = result->m_TooLarge;
   }
 }
 
@@ -317,8 +270,7 @@ void mitk::MultiLabelSegmentationVtkMapper3D::UpdateLookupTable(LocalStorage* lo
 
 mitk::MultiLabelSegmentationVtkMapper3D::OutdatedGroupVectorType
 mitk::MultiLabelSegmentationVtkMapper3D::CheckForOutdatedGroups(mitk::MultiLabelSegmentationVtkMapper3D::LocalStorage* ls,
-  mitk::MultiLabelSegmentation* seg, bool fadedPipelineChanged, TimeStepType timeStep, bool smoothed,
-  std::optional<vtkIdType> maxNumberOfTriangles)
+  mitk::MultiLabelSegmentation* seg, bool fadedPipelineChanged, TimeStepType timeStep, bool smoothed)
 {
   assert(seg && seg->IsInitialized());
 
@@ -336,8 +288,7 @@ mitk::MultiLabelSegmentationVtkMapper3D::CheckForOutdatedGroups(mitk::MultiLabel
 
     if (finding != ls->m_GroupPipelines.end())
     {
-      const bool surfaceIsOutdated =
-        finding->second->m_Shown != Scheduler::Stamp::Of(groupImage, timeStep, smoothed, maxNumberOfTriangles);
+      const bool surfaceIsOutdated = finding->second->m_Shown != Scheduler::Stamp::Of(groupImage, timeStep, smoothed);
       const bool groupPositionHasChanged = groupID != finding->second->m_ActorOrder;
       if (surfaceIsOutdated || groupPositionHasChanged)
       {
@@ -427,8 +378,7 @@ mitk::MultiLabelSegmentationVtkMapper3D::CheckForOutdatedGroups(mitk::MultiLabel
 }
 
 bool mitk::MultiLabelSegmentationVtkMapper3D::UpdateSurfaceMapping(LocalStorage* localStorage,
-  const OutdatedGroupVectorType& outdatedGroups, TimeStepType timeStep, bool smoothed,
-  std::optional<vtkIdType> maxNumberOfTriangles)
+  const OutdatedGroupVectorType& outdatedGroups, TimeStepType timeStep, bool smoothed)
 {
   mitk::DataNode* node = this->GetDataNode();
   auto* segmentation = dynamic_cast<mitk::MultiLabelSegmentation*>(node->GetData());
@@ -436,7 +386,6 @@ bool mitk::MultiLabelSegmentationVtkMapper3D::UpdateSurfaceMapping(LocalStorage*
 
   segmentation->Update();
 
-  const auto segmentationName = node->GetName();
   bool hasPendingExtractions = false;
 
   for (auto& [groupID, groupImage] : outdatedGroups)
@@ -449,17 +398,16 @@ bool mitk::MultiLabelSegmentationVtkMapper3D::UpdateSurfaceMapping(LocalStorage*
     }
     auto& pipeline = *finding->second;
 
-    const auto wanted = Scheduler::Stamp::Of(groupImage, timeStep, smoothed, maxNumberOfTriangles);
+    const auto wanted = Scheduler::Stamp::Of(groupImage, timeStep, smoothed);
 
-    ShowIfBetter(pipeline, m_Scheduler->GetResult(groupImage, timeStep, smoothed), wanted, segmentationName);
+    ShowIfBetter(pipeline, m_Scheduler->GetResult(groupImage, timeStep, smoothed), wanted);
 
     if (pipeline.m_Shown != wanted)
     {
-      m_Scheduler->Request(groupImage, timeStep, smoothed, maxNumberOfTriangles,
-        segmentation->GetLabelValuesByGroup(groupID));
+      m_Scheduler->Request(groupImage, timeStep, smoothed, segmentation->GetLabelValuesByGroup(groupID));
 
       // Without a thread that owns the data storage, the extraction has already happened.
-      ShowIfBetter(pipeline, m_Scheduler->GetResult(groupImage, timeStep, smoothed), wanted, segmentationName);
+      ShowIfBetter(pipeline, m_Scheduler->GetResult(groupImage, timeStep, smoothed), wanted);
     }
 
     hasPendingExtractions = hasPendingExtractions || pipeline.m_Shown != wanted;
@@ -499,13 +447,11 @@ void mitk::MultiLabelSegmentationVtkMapper3D::GenerateDataForRenderer(mitk::Base
   // visibility changes need none.
   const auto timeStep = this->GetTimestep();
   const bool smoothed = ResolveSmoothed(node, renderer);
-  const auto maxNumberOfTriangles = ResolveMaxNumberOfTriangles(node, renderer);
 
-  const auto outdatedGroups = this->CheckForOutdatedGroups(localStorage, image, fadedPipelineChanged, timeStep, smoothed,
-    maxNumberOfTriangles);
+  const auto outdatedGroups = this->CheckForOutdatedGroups(localStorage, image, fadedPipelineChanged, timeStep, smoothed);
 
   localStorage->m_HasPendingExtractions = !outdatedGroups.empty()
-    && this->UpdateSurfaceMapping(localStorage, outdatedGroups, timeStep, smoothed, maxNumberOfTriangles);
+    && this->UpdateSurfaceMapping(localStorage, outdatedGroups, timeStep, smoothed);
 
   localStorage->m_LastUpdateTimeStep = timeStep;
   localStorage->m_LastSmoothed = smoothed;

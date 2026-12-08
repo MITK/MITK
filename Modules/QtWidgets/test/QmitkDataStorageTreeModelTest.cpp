@@ -23,6 +23,7 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <QCoreApplication>
 #include <QMimeData>
 #include <QTreeView>
 
@@ -101,6 +102,9 @@ class QmitkDataStorageTreeModelTestSuite : public mitk::TestFixture
   MITK_TEST(Reorder_NodeWithSeveralSources_KeepsSources);
   MITK_TEST(RemoveFirstSourceWithoutSources_ChildMovesBelowOtherSource);
   MITK_TEST(SetSourcesInStorage_PlacesItemLikeNewNode);
+  MITK_TEST(AddNodesOnTop_LayersFollowRows);
+  MITK_TEST(RemoveNode_LayersFollowRows);
+  MITK_TEST(AddNodeByLayerAfterRemove_KeepsLayer);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::StandaloneDataStorage::Pointer m_DataStorage;
@@ -751,6 +755,94 @@ public:
 
     CPPUNIT_ASSERT(m_Model->GetIndex(m_ChildA).parent() == m_Model->GetIndex(m_ImageB));
     CPPUNIT_ASSERT_EQUAL(0, m_Model->GetIndex(m_ChildA).row());
+  }
+
+  /**
+   * The layers follow the rows once the event loop has run: a row above another
+   * and a child above its parent have the higher layer.
+   */
+  void AddNodesOnTop_LayersFollowRows()
+  {
+    const mitk::DataNode::Pointer first = MakeImageNode("first");
+    const mitk::DataNode::Pointer second = MakeImageNode("second");
+    const mitk::DataNode::Pointer derived = MakeImageNode("derived");
+    m_DataStorage->Add(first);
+    m_DataStorage->Add(second);
+    m_DataStorage->Add(derived, m_ImageB);
+
+    QCoreApplication::processEvents();
+
+    this->AssertLayersFollowRows();
+    CPPUNIT_ASSERT(GetLayer(second) > GetLayer(first));
+    CPPUNIT_ASSERT(GetLayer(derived) > GetLayer(m_ImageB));
+  }
+
+  void RemoveNode_LayersFollowRows()
+  {
+    m_DataStorage->Add(MakeImageNode("new"));
+    QCoreApplication::processEvents();
+
+    m_DataStorage->Remove(m_ChildA);
+    QCoreApplication::processEvents();
+
+    this->AssertLayersFollowRows();
+  }
+
+  /**
+   * Without "Place new nodes on top", a node added right after a remove is placed
+   * by the layers of its siblings after the remove, and keeps its own layer.
+   */
+  void AddNodeByLayerAfterRemove_KeepsLayer()
+  {
+    QCoreApplication::processEvents();
+    m_Model->SetPlaceNewNodesOnTop(false);
+
+    // The order of the rows of the storage nodes is not fixed, so take the
+    // children of imageA as they are shown. A new child with the layer of the
+    // upper one goes above it once the removal of the lower one has lowered
+    // that layer.
+    const QModelIndex imageAIndex = m_Model->GetIndex(m_ImageA);
+    const mitk::DataNode::Pointer upperChild = m_Model->GetNode(m_Model->index(0, 0, imageAIndex));
+    const mitk::DataNode::Pointer lowerChild = m_Model->GetNode(m_Model->index(1, 0, imageAIndex));
+    const int upperLayer = GetLayer(upperChild);
+
+    m_DataStorage->Remove(lowerChild);
+
+    const mitk::DataNode::Pointer result = MakeImageNode("result");
+    result->SetIntProperty("layer", upperLayer);
+    m_DataStorage->Add(result, m_ImageA);
+
+    QCoreApplication::processEvents();
+
+    CPPUNIT_ASSERT_EQUAL(0, m_Model->GetIndex(result).row());
+    CPPUNIT_ASSERT_EQUAL(upperLayer, GetLayer(result));
+  }
+
+private:
+  static int GetLayer(const mitk::DataNode *node)
+  {
+    int layer = -1;
+    CPPUNIT_ASSERT(node->GetIntProperty("layer", layer));
+    return layer;
+  }
+
+  /** Asserts that the layers count down from the top row, with each child above its parent. */
+  void AssertLayersFollowRows() const
+  {
+    int expectedLayer = m_DataStorage->GetAll()->Size() - 1;
+    this->AssertLayersFollowRows(QModelIndex(), expectedLayer);
+    CPPUNIT_ASSERT_EQUAL(-1, expectedLayer);
+  }
+
+  void AssertLayersFollowRows(const QModelIndex &parent, int &expectedLayer) const
+  {
+    for (int row = 0; row < m_Model->rowCount(parent); ++row)
+    {
+      const QModelIndex index = m_Model->index(row, 0, parent);
+      this->AssertLayersFollowRows(index, expectedLayer);
+      CPPUNIT_ASSERT_EQUAL(expectedLayer, GetLayer(m_Model->GetNode(index)));
+      --expectedLayer;
+    }
   }
 };
 

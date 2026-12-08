@@ -110,8 +110,6 @@ class mitkMultiLabelSurfaceExtractionSchedulerTestSuite : public mitk::TestFixtu
   MITK_TEST(LatestTimeStep_Wins_Success);
   MITK_TEST(RequestsOfBothSmoothings_BothGetAResult_Success);
   MITK_TEST(ResultOfTheOtherSmoothing_IsOfferedUntilTheWantedOneArrives_Success);
-  MITK_TEST(MoreTrianglesThanAllowed_LeavesTheSurfaceEmpty_Success);
-  MITK_TEST(RequestWithoutTheLimit_ReplacesATooLargeResult_Success);
   MITK_TEST(Forget_DiscardsARunningExtraction_Success);
   MITK_TEST(DestructionDuringAnExtraction_WaitsForIt_Success);
   MITK_TEST(InvalidRequest_Throws_Success);
@@ -145,14 +143,14 @@ public:
     auto image = MakeSmallGroupImage();
     Scheduler scheduler;
 
-    scheduler.Request(image, 0, true, std::nullopt, { 1 });
+    scheduler.Request(image, 0, true, { 1 });
 
     // Headless rendering and tests rely on the surface being there after the request.
     const auto result = scheduler.GetResult(image, 0, true);
     CPPUNIT_ASSERT_MESSAGE("Without an owning thread the result has to be there at once", result.has_value());
     CPPUNIT_ASSERT_MESSAGE("No surface was extracted", result->m_Surface->GetNumberOfCells() > 0);
     CPPUNIT_ASSERT_MESSAGE("The result has to carry the stamp of the request",
-                           result->m_Stamp == Scheduler::Stamp::Of(image, 0, true, std::nullopt));
+                           result->m_Stamp == Scheduler::Stamp::Of(image, 0, true));
     CPPUNIT_ASSERT_MESSAGE("Nothing may be left pending", !scheduler.IsPending(image));
   }
 
@@ -162,7 +160,7 @@ public:
     const auto references = image->GetReferenceCount();
     Scheduler scheduler;
 
-    scheduler.Request(image, 0, false, std::nullopt, { 1 });
+    scheduler.Request(image, 0, false, { 1 });
 
     CPPUNIT_ASSERT_MESSAGE("The extraction did not finish",
                            this->WaitUntil([&]() { return IsReleased(image, references); }));
@@ -171,7 +169,7 @@ public:
     CPPUNIT_ASSERT_MESSAGE("A finished extraction has to leave a result", result.has_value());
     CPPUNIT_ASSERT_MESSAGE("No surface was extracted", result->m_Surface->GetNumberOfCells() > 0);
     CPPUNIT_ASSERT_MESSAGE("The result has to carry the stamp of the request",
-                           result->m_Stamp == Scheduler::Stamp::Of(image, 0, false, std::nullopt));
+                           result->m_Stamp == Scheduler::Stamp::Of(image, 0, false));
     CPPUNIT_ASSERT_MESSAGE("Nothing may be left pending", !scheduler.IsPending(image));
 
     // Extracting inline would have posted nothing.
@@ -197,7 +195,7 @@ public:
       });
 
     Scheduler scheduler;
-    scheduler.Request(image, 0, true, std::nullopt, { 1 });
+    scheduler.Request(image, 0, true, { 1 });
 
     // From here on, the request holds the last reference.
     image = nullptr;
@@ -214,7 +212,7 @@ public:
     const auto references = image->GetReferenceCount();
     Scheduler scheduler;
 
-    scheduler.Request(image, 0, true, std::nullopt, { 1 });
+    scheduler.Request(image, 0, true, { 1 });
 
     CPPUNIT_ASSERT_MESSAGE("The extraction did not finish",
                            this->WaitUntil([&]() { return IsReleased(image, references); }));
@@ -222,7 +220,7 @@ public:
     const auto surface = scheduler.GetResult(image, 0, true)->m_Surface;
 
     // The mapper requests on every render while it waits, and every renderer does.
-    scheduler.Request(image, 0, true, std::nullopt, { 1 });
+    scheduler.Request(image, 0, true, { 1 });
 
     CPPUNIT_ASSERT_MESSAGE("A request like the result must not queue anything", !scheduler.IsPending(image));
     CPPUNIT_ASSERT_MESSAGE("The result must stay the same", scheduler.GetResult(image, 0, true)->m_Surface == surface);
@@ -237,12 +235,12 @@ public:
     const auto references = image->GetReferenceCount();
     Scheduler scheduler;
 
-    scheduler.Request(busy, 0, true, std::nullopt, { 1 });
-    scheduler.Request(image, 0, true, std::nullopt, { 1 });
+    scheduler.Request(busy, 0, true, { 1 });
+    scheduler.Request(image, 0, true, { 1 });
     image->Modified();
-    scheduler.Request(image, 0, true, std::nullopt, { 1 });
+    scheduler.Request(image, 0, true, { 1 });
 
-    const auto latest = Scheduler::Stamp::Of(image, 0, true, std::nullopt);
+    const auto latest = Scheduler::Stamp::Of(image, 0, true);
 
     CPPUNIT_ASSERT_MESSAGE("The extractions did not finish", this->WaitUntil([&]()
       {
@@ -264,10 +262,10 @@ public:
     const auto references = image->GetReferenceCount();
     Scheduler scheduler;
 
-    scheduler.Request(busy, 0, true, std::nullopt, { 1 });
+    scheduler.Request(busy, 0, true, { 1 });
 
     for (mitk::TimeStepType timeStep = 0; timeStep < 3; ++timeStep)
-      scheduler.Request(image, timeStep, true, std::nullopt, { 1 });
+      scheduler.Request(image, timeStep, true, { 1 });
 
     CPPUNIT_ASSERT_MESSAGE("The extractions did not finish", this->WaitUntil([&]()
       {
@@ -279,7 +277,7 @@ public:
 
     const auto result = scheduler.GetResult(image, 2, true);
     CPPUNIT_ASSERT_MESSAGE("The time step arrived at has to get its result",
-                           result.has_value() && result->m_Stamp == Scheduler::Stamp::Of(image, 2, true, std::nullopt));
+                           result.has_value() && result->m_Stamp == Scheduler::Stamp::Of(image, 2, true));
   }
 
   void RequestsOfBothSmoothings_BothGetAResult_Success()
@@ -290,8 +288,8 @@ public:
     const auto references = image->GetReferenceCount();
     Scheduler scheduler;
 
-    scheduler.Request(image, 0, true, std::nullopt, { 1 });
-    scheduler.Request(image, 0, false, std::nullopt, { 1 });
+    scheduler.Request(image, 0, true, { 1 });
+    scheduler.Request(image, 0, false, { 1 });
 
     CPPUNIT_ASSERT_MESSAGE("The extractions did not finish",
                            this->WaitUntil([&]() { return IsReleased(image, references) && !scheduler.IsPending(image); }));
@@ -300,12 +298,12 @@ public:
     const auto unsmoothed = scheduler.GetResult(image, 0, false);
 
     CPPUNIT_ASSERT_MESSAGE("The smoothed request has to get its result",
-                           smoothed.has_value() && smoothed->m_Stamp == Scheduler::Stamp::Of(image, 0, true, std::nullopt));
+                           smoothed.has_value() && smoothed->m_Stamp == Scheduler::Stamp::Of(image, 0, true));
     CPPUNIT_ASSERT_MESSAGE("The unsmoothed request has to get its result",
-                           unsmoothed.has_value() && unsmoothed->m_Stamp == Scheduler::Stamp::Of(image, 0, false, std::nullopt));
+                           unsmoothed.has_value() && unsmoothed->m_Stamp == Scheduler::Stamp::Of(image, 0, false));
 
-    scheduler.Request(image, 0, true, std::nullopt, { 1 });
-    scheduler.Request(image, 0, false, std::nullopt, { 1 });
+    scheduler.Request(image, 0, true, { 1 });
+    scheduler.Request(image, 0, false, { 1 });
 
     CPPUNIT_ASSERT_MESSAGE("Both requests have to be covered by their results", !scheduler.IsPending(image));
   }
@@ -318,74 +316,28 @@ public:
     const auto references = image->GetReferenceCount();
     Scheduler scheduler;
 
-    scheduler.Request(image, 0, true, std::nullopt, { 1 });
+    scheduler.Request(image, 0, true, { 1 });
 
     CPPUNIT_ASSERT_MESSAGE("The extraction did not finish",
                            this->WaitUntil([&]() { return IsReleased(image, references); }));
 
     const auto offered = scheduler.GetResult(image, 0, false);
     CPPUNIT_ASSERT_MESSAGE("The result of the other smoothing has to be offered",
-                           offered.has_value() && offered->m_Stamp == Scheduler::Stamp::Of(image, 0, true, std::nullopt));
+                           offered.has_value() && offered->m_Stamp == Scheduler::Stamp::Of(image, 0, true));
 
     image->Modified();
-    scheduler.Request(image, 0, false, std::nullopt, { 1 });
+    scheduler.Request(image, 0, false, { 1 });
 
     CPPUNIT_ASSERT_MESSAGE("The extraction did not finish",
                            this->WaitUntil([&]() { return IsReleased(image, references); }));
 
     const auto wanted = scheduler.GetResult(image, 0, false);
     CPPUNIT_ASSERT_MESSAGE("The wanted result has to replace the offered one",
-                           wanted.has_value() && wanted->m_Stamp == Scheduler::Stamp::Of(image, 0, false, std::nullopt));
+                           wanted.has_value() && wanted->m_Stamp == Scheduler::Stamp::Of(image, 0, false));
 
     const auto outdated = scheduler.GetResult(image, 0, true);
     CPPUNIT_ASSERT_MESSAGE("A result from older data must not be kept",
                            outdated.has_value() && outdated->m_Stamp == wanted->m_Stamp);
-  }
-
-  void MoreTrianglesThanAllowed_LeavesTheSurfaceEmpty_Success()
-  {
-    auto image = MakeSmallGroupImage();
-    const auto references = image->GetReferenceCount();
-    Scheduler scheduler;
-
-    scheduler.Request(image, 0, true, 1, { 1 });
-
-    CPPUNIT_ASSERT_MESSAGE("The extraction did not finish",
-                           this->WaitUntil([&]() { return IsReleased(image, references); }));
-
-    // The mapper tells the user how large the surface is, and keeps showing nothing.
-    const auto result = scheduler.GetResult(image, 0, true);
-    CPPUNIT_ASSERT_MESSAGE("A too large surface has to leave a result", result.has_value());
-    CPPUNIT_ASSERT_MESSAGE("The result has to say that the surface is too large", result->m_TooLarge);
-    CPPUNIT_ASSERT_MESSAGE("A too large surface has to be left empty", 0 == result->m_Surface->GetNumberOfCells());
-    CPPUNIT_ASSERT_MESSAGE("The result has to tell how large the surface is", result->m_NumberOfTriangles > 1);
-    CPPUNIT_ASSERT_MESSAGE("The result has to carry the stamp of the request",
-                           result->m_Stamp == Scheduler::Stamp::Of(image, 0, true, 1));
-  }
-
-  void RequestWithoutTheLimit_ReplacesATooLargeResult_Success()
-  {
-    // Lifting the limit of a segmentation changes nothing about its data, and still has to
-    // bring its surface.
-    auto image = MakeSmallGroupImage();
-    const auto references = image->GetReferenceCount();
-    Scheduler scheduler;
-
-    scheduler.Request(image, 0, true, 1, { 1 });
-
-    CPPUNIT_ASSERT_MESSAGE("The extraction did not finish",
-                           this->WaitUntil([&]() { return IsReleased(image, references); }));
-
-    scheduler.Request(image, 0, true, std::nullopt, { 1 });
-
-    CPPUNIT_ASSERT_MESSAGE("The extraction did not finish",
-                           this->WaitUntil([&]() { return IsReleased(image, references) && !scheduler.IsPending(image); }));
-
-    const auto result = scheduler.GetResult(image, 0, true);
-    CPPUNIT_ASSERT_MESSAGE("The request without the limit has to get its result",
-                           result.has_value() && result->m_Stamp == Scheduler::Stamp::Of(image, 0, true, std::nullopt));
-    CPPUNIT_ASSERT_MESSAGE("Without the limit the surface has to be extracted",
-                           !result->m_TooLarge && result->m_Surface->GetNumberOfCells() > 0);
   }
 
   void Forget_DiscardsARunningExtraction_Success()
@@ -394,7 +346,7 @@ public:
     const auto references = image->GetReferenceCount();
     Scheduler scheduler;
 
-    scheduler.Request(image, 0, true, std::nullopt, { 1 });
+    scheduler.Request(image, 0, true, { 1 });
     LetTheWorkerStart();
     scheduler.Forget(image);
 
@@ -415,7 +367,7 @@ public:
 
     {
       Scheduler scheduler;
-      scheduler.Request(image, 0, true, std::nullopt, { 1 });
+      scheduler.Request(image, 0, true, { 1 });
       LetTheWorkerStart();
     }
 
@@ -433,8 +385,8 @@ public:
     auto image = MakeSmallGroupImage();
     Scheduler scheduler;
 
-    CPPUNIT_ASSERT_THROW(scheduler.Request(nullptr, 0, true, std::nullopt, { 1 }), mitk::Exception);
-    CPPUNIT_ASSERT_THROW(scheduler.Request(image, 1, true, std::nullopt, { 1 }), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(scheduler.Request(nullptr, 0, true, { 1 }), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(scheduler.Request(image, 1, true, { 1 }), mitk::Exception);
     CPPUNIT_ASSERT_MESSAGE("An invalid request must not queue anything", !scheduler.IsPending(image));
   }
 

@@ -15,14 +15,19 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <vtkCellArray.h>
 #include <vtkCellData.h>
 #include <vtkDataArray.h>
 #include <vtkImageData.h>
 #include <vtkMatrix4x4.h>
 #include <vtkNew.h>
+#include <vtkPointData.h>
 #include <vtkPolyData.h>
 
+#include <algorithm>
 #include <cmath>
+#include <map>
+#include <string>
 
 class mitkMultiLabelSurfaceNetsExtractorTestSuite : public mitk::TestFixture
 {
@@ -31,11 +36,12 @@ class mitkMultiLabelSurfaceNetsExtractorTestSuite : public mitk::TestFixture
   MITK_TEST(Extract_EmptyLabels_ReturnsEmpty);
   MITK_TEST(Extract_SingleLabel_ProducesBoundaryCells);
   MITK_TEST(Extract_TwoLabels_BoundaryLabelsCarryForegroundValue);
-  MITK_TEST(Extract_MoreTrianglesThanAllowed_ReturnsOnlyTheSize);
-  MITK_TEST(Extract_AsManyTrianglesAsAllowed_ReturnsTheSurface);
+  MITK_TEST(Extract_ResultIsUnchangedByLaterExtractions);
+  MITK_TEST(ExtractPerLabel_ResultIsUnchangedByLaterExtractions);
   MITK_TEST(ExtractPerLabel_ReturnsOnePolyDataPerPresentLabel);
   MITK_TEST(ExtractPerLabel_OmitsLabelsWithNoBoundary);
   MITK_TEST(ExtractPerLabel_NoCellData);
+  MITK_TEST(ExtractPerLabel_AdjacentLabels_NormalsPointOutOfEachLabel);
   MITK_TEST(Extract_SingleSliceImage_ProducesClosedSlab);
   MITK_TEST(ExtractPerLabel_SingleSliceImage_ReturnsLabel);
   MITK_TEST(SmoothingToggle_ChangesPointPositions);
@@ -83,6 +89,26 @@ private:
     return image;
   }
 
+  /** Build a 16x16x16 uint16 image with two 4x4x4 cubes of labels 1 and 2 that share a face. */
+  static vtkSmartPointer<vtkImageData> MakeAdjacentLabelsImage()
+  {
+    auto image = vtkSmartPointer<vtkImageData>::New();
+    image->SetDimensions(16, 16, 16);
+    image->SetSpacing(1.0, 1.0, 1.0);
+    image->SetOrigin(0.0, 0.0, 0.0);
+    image->AllocateScalars(VTK_UNSIGNED_SHORT, 1);
+
+    auto* scalars = static_cast<unsigned short*>(image->GetScalarPointer());
+    std::fill(scalars, scalars + 16 * 16 * 16, static_cast<unsigned short>(0));
+
+    for (int z = 4; z < 8; ++z)
+      for (int y = 4; y < 8; ++y)
+        for (int x = 4; x < 12; ++x)
+          scalars[z * 16 * 16 + y * 16 + x] = x < 8 ? 1 : 2;
+
+    return image;
+  }
+
   /** Build a 16x16x1 uint16 image with one 4x4 square of label 1, as a segmentation
    *  of a 2D reference image yields. */
   static vtkSmartPointer<vtkImageData> MakeSingleSliceImage()
@@ -103,11 +129,47 @@ private:
     return image;
   }
 
+  static void AssertEqualArrays(const std::string& name, vtkDataArray* expected, vtkDataArray* actual)
+  {
+    CPPUNIT_ASSERT_MESSAGE(name + " is missing", expected != nullptr && actual != nullptr);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE(name, expected->GetNumberOfTuples(), actual->GetNumberOfTuples());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE(name, expected->GetNumberOfComponents(), actual->GetNumberOfComponents());
+
+    for (vtkIdType tuple = 0; tuple < expected->GetNumberOfTuples(); ++tuple)
+    {
+      for (int component = 0; component < expected->GetNumberOfComponents(); ++component)
+      {
+        CPPUNIT_ASSERT_EQUAL_MESSAGE(name + ", tuple " + std::to_string(tuple),
+          expected->GetComponent(tuple, component), actual->GetComponent(tuple, component));
+      }
+    }
+  }
+
+  static void AssertEqualAttributes(const std::string& name, vtkDataSetAttributes* expected, vtkDataSetAttributes* actual)
+  {
+    CPPUNIT_ASSERT_EQUAL_MESSAGE(name, expected->GetNumberOfArrays(), actual->GetNumberOfArrays());
+
+    for (int i = 0; i < expected->GetNumberOfArrays(); ++i)
+    {
+      const std::string arrayName = expected->GetArrayName(i);
+      AssertEqualArrays(name + " \"" + arrayName + "\"", expected->GetArray(i), actual->GetArray(arrayName.c_str()));
+    }
+  }
+
+  static void AssertEqualPolyData(vtkPolyData* expected, vtkPolyData* actual)
+  {
+    AssertEqualArrays("Points", expected->GetPoints()->GetData(), actual->GetPoints()->GetData());
+    AssertEqualArrays("Connectivity", expected->GetPolys()->GetConnectivityArray(), actual->GetPolys()->GetConnectivityArray());
+    AssertEqualArrays("Offsets", expected->GetPolys()->GetOffsetsArray(), actual->GetPolys()->GetOffsetsArray());
+    AssertEqualAttributes("Point data", expected->GetPointData(), actual->GetPointData());
+    AssertEqualAttributes("Cell data", expected->GetCellData(), actual->GetCellData());
+  }
+
 public:
   void Extract_NullInput_ReturnsEmpty()
   {
     mitk::MultiLabelSurfaceNetsExtractor extractor;
-    auto result = extractor.Extract(nullptr, {1}, std::nullopt).m_Surface;
+    auto result = extractor.Extract(nullptr, {1});
     CPPUNIT_ASSERT(result != nullptr);
     CPPUNIT_ASSERT_EQUAL(vtkIdType(0), result->GetNumberOfCells());
   }
@@ -116,7 +178,7 @@ public:
   {
     auto image = MakeLabeledImage(false);
     mitk::MultiLabelSurfaceNetsExtractor extractor;
-    auto result = extractor.Extract(image, {}, std::nullopt).m_Surface;
+    auto result = extractor.Extract(image, {});
     CPPUNIT_ASSERT(result != nullptr);
     CPPUNIT_ASSERT_EQUAL(vtkIdType(0), result->GetNumberOfCells());
   }
@@ -125,7 +187,7 @@ public:
   {
     auto image = MakeLabeledImage(false);
     mitk::MultiLabelSurfaceNetsExtractor extractor;
-    auto result = extractor.Extract(image, {1}, std::nullopt).m_Surface;
+    auto result = extractor.Extract(image, {1});
 
     CPPUNIT_ASSERT(result != nullptr);
     CPPUNIT_ASSERT_MESSAGE("Single-label cube should yield boundary cells", result->GetNumberOfCells() > 0);
@@ -139,7 +201,7 @@ public:
   {
     auto image = MakeLabeledImage(true);
     mitk::MultiLabelSurfaceNetsExtractor extractor;
-    auto result = extractor.Extract(image, {1, 2}, std::nullopt).m_Surface;
+    auto result = extractor.Extract(image, {1, 2});
 
     auto* boundaryLabels = result->GetCellData()->GetArray("BoundaryLabels");
     CPPUNIT_ASSERT(boundaryLabels != nullptr);
@@ -155,33 +217,53 @@ public:
     CPPUNIT_ASSERT_MESSAGE("Component 0 should hold each label's foreground value", sawLabel1 && sawLabel2);
   }
 
-  void Extract_MoreTrianglesThanAllowed_ReturnsOnlyTheSize()
+  void Extract_ResultIsUnchangedByLaterExtractions()
   {
-    auto image = MakeLabeledImage(false);
-    mitk::MultiLabelSurfaceNetsExtractor extractor;
-    const auto unlimited = extractor.Extract(image, {1}, std::nullopt);
+    // An extractor is reused while the surfaces it returned earlier are still rendered.
+    // The smoothed single slice has no sharp edges, so computing its normals splits no
+    // points and the result shares all of its arrays with the surface net.
+    for (const auto& image : { MakeLabeledImage(true), MakeSingleSliceImage() })
+    {
+      for (const bool smoothing : { false, true })
+      {
+        mitk::MultiLabelSurfaceNetsExtractor extractor;
+        extractor.SetSmoothing(smoothing);
 
-    const auto limited = extractor.Extract(image, {1}, unlimited.m_NumberOfTriangles - 1);
+        const auto result = extractor.Extract(image, {1, 2});
+        CPPUNIT_ASSERT(result->GetNumberOfCells() > 0);
 
-    CPPUNIT_ASSERT_MESSAGE("A surface with more triangles than allowed must not be returned",
-                           limited.m_Surface == nullptr);
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The size of a surface that is not returned must still be reported",
-                                 unlimited.m_NumberOfTriangles, limited.m_NumberOfTriangles);
+        vtkNew<vtkPolyData> snapshot;
+        snapshot->DeepCopy(result);
+
+        extractor.Extract(MakeAdjacentLabelsImage(), {1, 2});
+        extractor.ExtractPerLabel(MakeLabeledImage(false), {1});
+        extractor.SetSmoothing(!smoothing);
+        extractor.Extract(image, {1});
+
+        AssertEqualPolyData(snapshot, result);
+      }
+    }
   }
 
-  void Extract_AsManyTrianglesAsAllowed_ReturnsTheSurface()
+  void ExtractPerLabel_ResultIsUnchangedByLaterExtractions()
   {
-    auto image = MakeLabeledImage(false);
     mitk::MultiLabelSurfaceNetsExtractor extractor;
-    const auto unlimited = extractor.Extract(image, {1}, std::nullopt);
 
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("The reported size has to be that of the surface",
-                                 unlimited.m_Surface->GetNumberOfCells(), unlimited.m_NumberOfTriangles);
+    const auto results = extractor.ExtractPerLabel(MakeAdjacentLabelsImage(), {1, 2});
+    CPPUNIT_ASSERT_EQUAL(static_cast<size_t>(2), results.size());
 
-    const auto limited = extractor.Extract(image, {1}, unlimited.m_NumberOfTriangles);
+    std::map<LabelValueType, vtkSmartPointer<vtkPolyData>> snapshots;
+    for (const auto& [label, polyData] : results)
+    {
+      snapshots[label] = vtkSmartPointer<vtkPolyData>::New();
+      snapshots[label]->DeepCopy(polyData);
+    }
 
-    CPPUNIT_ASSERT_MESSAGE("A surface at the limit has to be returned", limited.m_Surface != nullptr);
-    CPPUNIT_ASSERT_EQUAL(unlimited.m_NumberOfTriangles, limited.m_Surface->GetNumberOfCells());
+    extractor.ExtractPerLabel(MakeLabeledImage(true), {1, 2});
+    extractor.Extract(MakeLabeledImage(false), {1});
+
+    for (const auto& [label, polyData] : results)
+      AssertEqualPolyData(snapshots.at(label), polyData);
   }
 
   void ExtractPerLabel_ReturnsOnePolyDataPerPresentLabel()
@@ -208,6 +290,47 @@ public:
       CPPUNIT_ASSERT_EQUAL_MESSAGE("Label " + std::to_string(label), 0, polyData->GetCellData()->GetNumberOfArrays());
   }
 
+  void ExtractPerLabel_AdjacentLabels_NormalsPointOutOfEachLabel()
+  {
+    // The shared face is wound for one of the two labels only, so the other one needs
+    // it reversed.
+    auto image = MakeAdjacentLabelsImage();
+
+    for (const bool smoothing : { false, true })
+    {
+      mitk::MultiLabelSurfaceNetsExtractor extractor;
+      extractor.SetSmoothing(smoothing);
+      const auto results = extractor.ExtractPerLabel(image, {1, 2});
+
+      CPPUNIT_ASSERT_EQUAL(static_cast<size_t>(2), results.size());
+
+      for (const auto& [label, polyData] : results)
+      {
+        const std::string context = "Label " + std::to_string(label) + (smoothing ? ", smoothed" : ", exact");
+
+        auto* normals = polyData->GetPointData()->GetNormals();
+        CPPUNIT_ASSERT_MESSAGE(context + ": point normals are missing", normals != nullptr);
+
+        // Each label is a convex box, so out of it means away from its center.
+        double center[3];
+        polyData->GetCenter(center);
+
+        for (vtkIdType i = 0; i < polyData->GetNumberOfPoints(); ++i)
+        {
+          double point[3];
+          polyData->GetPoint(i, point);
+          const auto* normal = normals->GetTuple3(i);
+
+          double dot = 0.0;
+          for (int axis = 0; axis < 3; ++axis)
+            dot += normal[axis] * (point[axis] - center[axis]);
+
+          CPPUNIT_ASSERT_MESSAGE(context + ": a normal points into the label", dot > 0.0);
+        }
+      }
+    }
+  }
+
   void ExtractPerLabel_OmitsLabelsWithNoBoundary()
   {
     auto image = MakeLabeledImage(false); // only label 1
@@ -225,7 +348,7 @@ public:
 
     mitk::MultiLabelSurfaceNetsExtractor extractor;
     extractor.SetSmoothing(false);
-    auto result = extractor.Extract(image, {1}, std::nullopt).m_Surface;
+    auto result = extractor.Extract(image, {1});
 
     CPPUNIT_ASSERT(result != nullptr);
     CPPUNIT_ASSERT_MESSAGE("A single-slice image must still yield boundary cells", result->GetNumberOfCells() > 0);
@@ -243,7 +366,7 @@ public:
 
     mitk::MultiLabelSurfaceNetsExtractor smoothExtractor;
     smoothExtractor.SetSmoothing(true);
-    auto smoothResult = smoothExtractor.Extract(image, {1}, std::nullopt).m_Surface;
+    auto smoothResult = smoothExtractor.Extract(image, {1});
     CPPUNIT_ASSERT_MESSAGE("Smoothing must also work on a single-slice image", smoothResult->GetNumberOfCells() > 0);
   }
 
@@ -263,11 +386,11 @@ public:
 
     mitk::MultiLabelSurfaceNetsExtractor smoothExtractor;
     smoothExtractor.SetSmoothing(true);
-    auto smoothPoly = smoothExtractor.Extract(image, {1}, std::nullopt).m_Surface;
+    auto smoothPoly = smoothExtractor.Extract(image, {1});
 
     mitk::MultiLabelSurfaceNetsExtractor exactExtractor;
     exactExtractor.SetSmoothing(false);
-    auto exactPoly = exactExtractor.Extract(image, {1}, std::nullopt).m_Surface;
+    auto exactPoly = exactExtractor.Extract(image, {1});
 
     CPPUNIT_ASSERT(exactPoly->GetNumberOfPoints() > 0);
     CPPUNIT_ASSERT(smoothPoly->GetNumberOfPoints() > 0);

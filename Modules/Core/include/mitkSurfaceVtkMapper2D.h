@@ -27,6 +27,7 @@ class vtkLookupTable;
 class vtkGlyph3D;
 class vtkArrowSource;
 class vtkReverseSense;
+class vtkTransformFilter;
 
 namespace mitk
 {
@@ -35,10 +36,10 @@ namespace mitk
   /**
     * @brief Vtk-based mapper for cutting 2D slices out of Surfaces.
     *
-    * The mapper uses a vtkCutter filter to cut out slices (contours) of the 3D
-    * volume and render these slices as vtkPolyData. The data is transformed
-    * according to its geometry before cutting, to support the geometry concept
-    * of MITK.
+    * The mapper uses a vtkPolyDataPlaneCutter to cut out slices (contours) of
+    * the surface and renders them as vtkPolyData. To support the geometry
+    * concept of MITK, the cutting plane is moved into the frame of the data,
+    * and the cut is placed in the world when it is drawn.
     *
     * Properties:
     * \b Surface.2D.Line Width: Thickness of the rendered lines in 2D.
@@ -135,6 +136,11 @@ namespace mitk
          */
       vtkSmartPointer<vtkPlane> m_CuttingPlane;
 
+      /*
+       * m_NormalActor, m_InverseNormalActor and the members below are null until
+       * EnsureNormalsPipeline() creates them, as most surfaces never show their normals.
+       */
+
       /**
        * @brief m_NormalMapper Mapper for the normals.
        */
@@ -144,6 +150,14 @@ namespace mitk
        * @brief m_InverseNormalMapper Mapper for the inverse normals.
        */
       vtkSmartPointer<vtkPolyDataMapper> m_InverseNormalMapper;
+
+      /**
+       * @brief m_WorldCutFilter Moves the cut from the frame of the data into the world.
+       *
+       * The normals are glyphs of this copy. Moving finished glyphs like the cut
+       * would be wrong, as normals do not transform like points.
+       */
+      vtkSmartPointer<vtkTransformFilter> m_WorldCutFilter;
 
       /**
        * @brief m_NormalGlyph Glyph for creating normals.
@@ -169,22 +183,22 @@ namespace mitk
       LocalStorage();
       /** \brief Default deconstructor of the local storage. */
       ~LocalStorage() override;
+
+      /** \brief Creates the members that draw the normals, unless they exist. */
+      void EnsureNormalsPipeline();
     };
 
     /** \brief The LocalStorageHandler holds all (three) LocalStorages for the three 2D render windows. */
     mitk::LocalStorageHandler<LocalStorage> m_LSH;
 
     /**
-     * @brief UpdateVtkTransform Overwrite the method of the base class.
+     * \brief Places only the surface cut in the world.
      *
-     * The base class transforms the actor according to the respective
-     * geometry which is correct for most cases. This mapper, however,
-     * uses a vtkCutter to cut out a contour. To cut out the correct
-     * contour, the data has to be transformed beforehand. Else the
-     * current plane geometry will point the cutter to en empty location
-     * (if the surface does have a geometry, which is a rather rare case).
+     * The cut is made in the frame of the data. The actors of the normals
+     * already draw world coordinates and must not be transformed again.
      */
-    void UpdateVtkTransform(mitk::BaseRenderer * /*renderer*/) override {}
+    void UpdateVtkTransform(mitk::BaseRenderer *renderer) override;
+
   protected:
     /**
        * @brief SurfaceVtkMapper2D default constructor.

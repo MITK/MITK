@@ -259,8 +259,6 @@ The Segmentation Plugin offers a number of preferences which can be set via the 
 
 <b>Note:</b> To control 3D rendering for individual segmentations, right-click the segmentation in the Data Manager and toggle the <b>3D visualization</b> entry in the context menu.
 
-A segmentation whose 3D surface would have more than 10 million triangles is not shown in 3D, as it would make every interaction with the views slow; the status bar says so when it happens. This typically affects large images in which almost every voxel belongs to one of many labels, like cell segmentations. To show such a surface anyway, check <b>Ignore size limit</b> in its <b>3D visualization</b> context menu.
-
 \subsection org_mitk_views_segmentationpreferences_labels Label management
 
 - <b>Default label set preset:</b> Specify a label set preset file to use for all new segmentations instead of creating a default label

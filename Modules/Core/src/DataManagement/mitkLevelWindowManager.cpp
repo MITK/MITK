@@ -43,6 +43,23 @@ namespace
     return node->IsVisible(nullptr) && HasLevelWindowRenderingMode(node);
   }
 
+  mitk::NodePredicateAnd::Pointer CreateRelevantNodePredicate()
+  {
+    auto predicateTypes = mitk::NodePredicateOr::New();
+    predicateTypes->AddPredicate(mitk::NodePredicateDataType::New("Image"));
+    predicateTypes->AddPredicate(mitk::NodePredicateDataType::New("DiffusionImage"));
+    predicateTypes->AddPredicate(mitk::NodePredicateDataType::New("TensorImage"));
+    predicateTypes->AddPredicate(mitk::NodePredicateDataType::New("OdfImage"));
+    predicateTypes->AddPredicate(mitk::NodePredicateDataType::New("ShImage"));
+
+    auto predicate = mitk::NodePredicateAnd::New();
+    predicate->AddPredicate(mitk::NodePredicateProperty::New("binary", mitk::BoolProperty::New(false)));
+    predicate->AddPredicate(mitk::NodePredicateProperty::New("levelwindow", nullptr));
+    predicate->AddPredicate(predicateTypes);
+
+    return predicate;
+  }
+
   mitk::LevelWindowProperty *GetNodeLevelWindowProperty(const mitk::DataNode *node)
   {
     return dynamic_cast<mitk::LevelWindowProperty *>(node->GetProperty("levelwindow"));
@@ -359,8 +376,13 @@ const mitk::LevelWindow &mitk::LevelWindowManager::GetLevelWindow() const
   return m_LevelWindowProperty->GetLevelWindow();
 }
 
-void mitk::LevelWindowManager::DataStorageAddedNode(const DataNode *)
+void mitk::LevelWindowManager::DataStorageAddedNode(const DataNode *addedNode)
 {
+  // A node without a level window, like a surface, changes neither the observed nodes nor the
+  // current one. Many such nodes are added at once, and each refresh scans the whole storage.
+  if (nullptr != addedNode && !CreateRelevantNodePredicate()->CheckNode(addedNode))
+    return;
+
   this->UpdateObservers();
   this->Recompute();
 
@@ -373,21 +395,14 @@ void mitk::LevelWindowManager::DataStorageAddedNode(const DataNode *)
 
 void mitk::LevelWindowManager::DataStorageRemovedNode(const DataNode *removedNode)
 {
-  // The node is still part of the data storage while this listener runs.
-  auto relevantNodes = this->GetRelevantNodes();
-
-  bool removedNodeIsRelevant = false;
-  for (auto it = relevantNodes->Begin(); it != relevantNodes->End(); ++it)
+  if (nullptr == removedNode || m_DataStorage.IsNull() ||
+      !CreateRelevantNodePredicate()->CheckNode(removedNode) || !m_DataStorage->Exists(removedNode))
   {
-    if (it->Value().GetPointer() == removedNode)
-    {
-      removedNodeIsRelevant = true;
-      break;
-    }
+    return;
   }
 
-  if (!removedNodeIsRelevant)
-    return;
+  // The node is still part of the data storage while this listener runs.
+  const auto relevantNodes = this->GetRelevantNodes();
 
   this->UpdateObservers(removedNode);
   this->Recompute(removedNode);
@@ -435,27 +450,7 @@ mitk::DataStorage::SetOfObjects::ConstPointer mitk::LevelWindowManager::GetRelev
   if (m_DataStorage.IsNull())
     return DataStorage::SetOfObjects::ConstPointer(DataStorage::SetOfObjects::New());
 
-  auto notBinary = NodePredicateProperty::New("binary", BoolProperty::New(false));
-  auto hasLevelWindow = NodePredicateProperty::New("levelwindow", nullptr);
-
-  auto isImage = NodePredicateDataType::New("Image");
-  auto isDImage = NodePredicateDataType::New("DiffusionImage");
-  auto isTImage = NodePredicateDataType::New("TensorImage");
-  auto isOdfImage = NodePredicateDataType::New("OdfImage");
-  auto isShImage = NodePredicateDataType::New("ShImage");
-  auto predicateTypes = NodePredicateOr::New();
-  predicateTypes->AddPredicate(isImage);
-  predicateTypes->AddPredicate(isDImage);
-  predicateTypes->AddPredicate(isTImage);
-  predicateTypes->AddPredicate(isOdfImage);
-  predicateTypes->AddPredicate(isShImage);
-
-  NodePredicateAnd::Pointer predicate = NodePredicateAnd::New();
-  predicate->AddPredicate(notBinary);
-  predicate->AddPredicate(hasLevelWindow);
-  predicate->AddPredicate(predicateTypes);
-
-  return m_DataStorage->GetSubset(predicate);
+  return m_DataStorage->GetSubset(CreateRelevantNodePredicate());
 }
 
 void mitk::LevelWindowManager::UpdateObservers(const DataNode *excludedNode)

@@ -115,6 +115,8 @@ private:
 
   QItemSelectionModel* GetDataNodeSelectionModel() const override;
 
+  bool m_FilterInvalidationPending = false;
+
 };
 
 #endif

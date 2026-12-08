@@ -516,7 +516,7 @@ void QmitkSliderLevelWindowWidget::Update()
                    rectWidth,
                    static_cast<int>(rectHeight));
 
-  QWidget::repaint();
+  this->update();
 }
 
 void QmitkSliderLevelWindowWidget::contextMenuEvent(QContextMenuEvent *)

@@ -172,10 +172,10 @@ public:
     levelWindow.SetLevelWindow(1.61e5, 1.72e6);
     m_Node->SetLevelWindow(levelWindow);
 
-    CPPUNIT_ASSERT_EQUAL(std::string("1.61e+05"), this->LevelField()->text().toStdString());
-    CPPUNIT_ASSERT_EQUAL(std::string("1.72e+06"), this->WindowField()->text().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("161000"), this->LevelField()->text().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("1720000"), this->WindowField()->text().toStdString());
     CPPUNIT_ASSERT_EQUAL(0, this->LevelField()->cursorPosition());
-    CPPUNIT_ASSERT_EQUAL(8, this->WindowField()->cursorPosition());
+    CPPUNIT_ASSERT_EQUAL(7, this->WindowField()->cursorPosition());
   }
 
   void Update_RoundsIntegerValues()
@@ -188,6 +188,7 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(std::string("0"), this->LevelField()->text().toStdString());
     CPPUNIT_ASSERT_EQUAL(std::string("3000000000"), this->WindowField()->text().toStdString());
+    CPPUNIT_ASSERT(this->WindowField()->toolTip().endsWith("\nExact value: 3000000000"));
   }
 
   void Update_ShowsFiveSignificantDigitsOfFloatingValues()
@@ -200,6 +201,13 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(std::string("-1234.6"), this->LevelField()->text().toStdString());
     CPPUNIT_ASSERT_EQUAL(std::string("1000"), this->WindowField()->text().toStdString());
+
+    levelWindow.SetRangeMinMax(-1, 1);
+    levelWindow.SetLevelWindow(1.2345e-5, 2e-5);
+    m_Node->SetLevelWindow(levelWindow);
+
+    CPPUNIT_ASSERT_EQUAL(std::string("0.000012345"), this->LevelField()->text().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("0.00002"), this->WindowField()->text().toStdString());
   }
 
   void Update_ShowsExactValuesInToolTips()

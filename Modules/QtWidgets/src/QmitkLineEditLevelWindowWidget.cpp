@@ -27,6 +27,7 @@ found in the LICENSE file.
 #include <itkCommand.h>
 
 // c++
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -41,16 +42,33 @@ namespace
     return QString::number(std::round(value) + 0.0, 'f', 0);
   }
 
-  // More digits do not fit into the fields of the 50 pixel wide level window
-  // widget with the default font once a sign and a decimal point are added.
+  // Five significant digits fit into the 50 pixel wide fields with the default
+  // font, sign and decimal point included. There is no exponent notation: the
+  // fields show only the leading characters of longer values, and those must
+  // not read as a different magnitude.
   QString FormatSignificantDigits(double value)
   {
-    return QString::number(value, 'g', 5);
+    if (0.0 == value || !std::isfinite(value))
+      return QString::number(value + 0.0);
+
+    const int decimals = std::max(0, 4 - static_cast<int>(std::floor(std::log10(std::abs(value)))));
+    auto text = QString::number(value, 'f', decimals);
+
+    if (decimals > 0)
+    {
+      while (text.endsWith('0'))
+        text.chop(1);
+
+      if (text.endsWith('.'))
+        text.chop(1);
+    }
+
+    return text;
   }
 
   QString WithExactValue(const QString& toolTip, double value)
   {
-    return toolTip + QStringLiteral("\nExact value: ") + QString::number(value, 'g', QLocale::FloatingPointShortest);
+    return toolTip + QStringLiteral("\nExact value: ") + QString::number(value, 'f', QLocale::FloatingPointShortest);
   }
 }
 

@@ -162,7 +162,8 @@ private:
   /** \brief Brings the controls into the state of a model that is loaded.
    *
    * \param byUser Whether the user loaded the model with this GUI, which then
-   *        also hands the focus to the prompts and warns about a slow device.
+   *        also hands the focus to the prompts and warns about a slow device,
+   *        once per run of the application.
    */
   void OnModelLoaded(bool byUser);
 

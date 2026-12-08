@@ -745,6 +745,19 @@ void QmitknnInteractiveToolGUI::WarnAboutCpuBackend()
   if (m_Preferences->Get("nnInteractive/backend", "auto") == "cpu")
     return;
 
+  // Shown again, it would tell nothing new.
+  static bool warned = false;
+
+  if (warned)
+    return;
+
+  warned = true;
+
+  const QString chooseCpuHint = QString(
+    "<p %1>To not see this message again, select <em>CPU</em> under <em>Computation backend</em> "
+    "in the nnInteractive preferences.</p>")
+    .arg(LINE_HEIGHT_STYLE);
+
 #if defined(__APPLE__)
   // On macOS nnInteractive has no GPU acceleration and always runs on the CPU,
   // so the NVIDIA-specific guidance in the non-Apple branch does not apply.
@@ -758,7 +771,7 @@ void QmitknnInteractiveToolGUI::WarnAboutCpuBackend()
     "by selecting <em>Remote server</em>.</p>")
     .arg(LINE_HEIGHT_STYLE);
 
-  QMessageBox::warning(this->window(), "nnInteractive", macCpuBackendMessage);
+  QMessageBox::warning(this->window(), "nnInteractive", macCpuBackendMessage + chooseCpuHint);
 #else
   // The minimum follows mitk::Torch::MinimumComputeCapability().
   const QString cpuBackendMessage = QString(
@@ -777,7 +790,7 @@ void QmitknnInteractiveToolGUI::WarnAboutCpuBackend()
     "<em>Remote server</em>.</p>")
     .arg(LINE_HEIGHT_STYLE);
 
-  QMessageBox::warning(this->window(), "nnInteractive", cpuBackendMessage);
+  QMessageBox::warning(this->window(), "nnInteractive", cpuBackendMessage + chooseCpuHint);
 #endif
 }
 

@@ -703,6 +703,18 @@ void QmitkVoxTellToolGUI::OnModelLoaded(bool byUser)
   if (backend != mitk::Torch::Backend::CPU || m_Preferences->Get("VoxTell/backend", "auto") == "cpu")
     return;
 
+  // Shown again, it would tell nothing new.
+  static bool warned = false;
+
+  if (warned)
+    return;
+
+  warned = true;
+
+  const QString chooseCpuHint = QString(
+    "<p %1>To not see this message again, select <em>CPU</em> as the device in the VoxTell settings.</p>")
+    .arg(LINE_HEIGHT_STYLE);
+
 #if defined(__APPLE__)
   const QString message = QString(
     "<h3 %1>Running on CPU</h3>"
@@ -719,7 +731,7 @@ void QmitkVoxTellToolGUI::OnModelLoaded(bool byUser)
     .arg(LINE_HEIGHT_STYLE).arg(minimum.Major).arg(minimum.Minor);
 #endif
 
-  QMessageBox::warning(this->window(), "VoxTell", message);
+  QMessageBox::warning(this->window(), "VoxTell", message + chooseCpuHint);
 }
 
 void QmitkVoxTellToolGUI::OnModelUnloaded()

@@ -34,7 +34,8 @@ void mitk::LogBackend::EnableAdditionalConsoleWindow(bool enable)
 
 void mitk::LogBackend::ProcessMessage(const LogMessage& message)
 {
-  logMutex.lock();
+  std::lock_guard<std::mutex> lock(logMutex);
+
 #ifdef _WIN32
   FormatSmart(message, (int)GetCurrentThreadId());
 #else
@@ -64,7 +65,6 @@ void mitk::LogBackend::ProcessMessage(const LogMessage& message)
 #endif
     itk::OutputWindow::GetInstance()->DisplayText(outputWindow->str().c_str());
   }
-  logMutex.unlock();
 }
 
 void mitk::LogBackend::Register()
@@ -93,17 +93,20 @@ void mitk::LogBackend::SetLogFile(const std::string& file)
     bool closed = false;
     std::string closedFileName;
 
-    logMutex.lock();
-    if (logFile)
     {
-      closed = true;
-      closedFileName = logFileName;
-      logFile->close();
-      delete logFile;
-      logFile = nullptr;
-      logFileName = "";
+      std::lock_guard<std::mutex> lock(logMutex);
+
+      if (logFile)
+      {
+        closed = true;
+        closedFileName = logFileName;
+        logFile->close();
+        delete logFile;
+        logFile = nullptr;
+        logFileName = "";
+      }
     }
-    logMutex.unlock();
+
     if (closed)
     {
       MITK_INFO << "closing logfile (" << closedFileName << ")";
@@ -113,27 +116,33 @@ void mitk::LogBackend::SetLogFile(const std::string& file)
   // opening new logfile
   if (!file.empty())
   {
-    logMutex.lock();
+    bool opened = false;
 
-    logFileName = file;
-    logFile = new std::ofstream();
-
-    logFile->open(file, std::ios_base::out | std::ios_base::app);
-
-    if (logFile->good())
     {
-      logMutex.unlock();
-      MITK_INFO << "Logfile: " << logFileName;
+      std::lock_guard<std::mutex> lock(logMutex);
+
+      logFileName = file;
+      logFile = new std::ofstream();
+
+      logFile->open(file, std::ios_base::out | std::ios_base::app);
+      opened = logFile->good();
+
+      if (!opened)
+      {
+        delete logFile;
+        logFile = nullptr;
+      }
+    }
+
+    // Logging takes the mutex itself.
+    if (opened)
+    {
+      MITK_INFO << "Logfile: " << file;
     }
     else
     {
-      delete logFile;
-      logFile = nullptr;
-      logMutex.unlock();
       MITK_WARN << "opening logfile '" << file << "' for writing failed";
     }
-
-    // mutex is now unlocked
   }
 }
 

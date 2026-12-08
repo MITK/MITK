@@ -264,6 +264,11 @@ namespace
         MITK_ERROR << "Terminating due to an uncaught exception of unknown type.";
       }
     }
+    else
+    {
+      // Also when a foreign exception, like an Objective-C NSException, escapes.
+      MITK_ERROR << "Terminating without an active C++ exception.";
+    }
 
     if (nullptr != previousTerminateHandler)
       previousTerminateHandler();

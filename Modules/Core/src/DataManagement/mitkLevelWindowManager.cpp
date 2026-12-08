@@ -356,8 +356,13 @@ void mitk::LevelWindowManager::SetLevelWindow(const LevelWindow &levelWindow)
   {
     auto *property = GetNodeLevelWindowProperty(node);
 
-    if (nullptr != property)
-      property->SetLevelWindow(levelWindow);
+    if (nullptr == property)
+      continue;
+
+    // Range, defaults and the fixed state belong to each image, only the window is shared.
+    auto otherLevelWindow = property->GetLevelWindow();
+    otherLevelWindow.SetWindowBounds(levelWindow.GetLowerWindowBound(), levelWindow.GetUpperWindowBound());
+    property->SetLevelWindow(otherLevelWindow);
   }
 
   this->Modified();

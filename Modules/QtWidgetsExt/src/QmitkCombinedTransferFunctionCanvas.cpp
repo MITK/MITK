@@ -147,6 +147,20 @@ bool QmitkCombinedTransferFunctionCanvas::PressGrabsColorStop(const QPoint &pos)
   return !onOpacityHandle;
 }
 
+void QmitkCombinedTransferFunctionCanvas::ActivateFunctionAt(const QPoint &pos)
+{
+  const auto active = this->PressGrabsColorStop(pos)
+    ? ActiveFunction::Color
+    : ActiveFunction::Opacity;
+
+  // A handle index counts only within its own function: an opacity point's
+  // left standing would pass for a selected color stop.
+  if (active != m_ActiveFunction)
+    m_GrabbedHandle = -1;
+
+  m_ActiveFunction = active;
+}
+
 bool QmitkCombinedTransferFunctionCanvas::IsColorStopOffAxis(int index) const
 {
   const double value = this->GetColorStopValue(index);
@@ -503,9 +517,7 @@ void QmitkCombinedTransferFunctionCanvas::mousePressEvent(QMouseEvent *mouseEven
   const int previous = this->GetSelectedColorStop();
   const QPoint pos = mouseEvent->position().toPoint();
 
-  m_ActiveFunction = this->PressGrabsColorStop(pos)
-    ? ActiveFunction::Color
-    : ActiveFunction::Opacity;
+  this->ActivateFunctionAt(pos);
 
   // A press on nothing only lets go of the selection. Left to the base class it
   // would add a point, which a click meant to deselect did far too easily;
@@ -554,35 +566,39 @@ void QmitkCombinedTransferFunctionCanvas::mouseDoubleClickEvent(QMouseEvent *mou
   if (!m_Editable)
     return;
 
+  const int previous = this->GetSelectedColorStop();
+  const int previousCount = this->GetColorStopCount();
   const QPoint pos = mouseEvent->position().toPoint();
 
-  m_ActiveFunction = this->PressGrabsColorStop(pos)
-    ? ActiveFunction::Color
-    : ActiveFunction::Opacity;
+  this->ActivateFunctionAt(pos);
 
   const int handle = this->GetNearHandle(pos.x(), pos.y());
+  const QRect contents = this->contentsRect();
 
   if (handle != -1)
   {
     this->DoubleClickOnHandle(handle);
-    return;
   }
-
   // The margins beside the plot are the markers' room rather than part of the
   // axis, so a double click there names no value to add a point at.
-  const QRect contents = this->contentsRect();
+  else if (mouseEvent->button() == Qt::LeftButton && pos.x() >= contents.left() && pos.x() <= contents.right())
+  {
+    const auto [x, value] = this->CanvasToFunction(std::make_pair(pos.x(), pos.y()));
 
-  if (mouseEvent->button() != Qt::LeftButton || pos.x() < contents.left() || pos.x() > contents.right())
-    return;
+    // Grabbed as a press on a handle would be, so that holding the second click
+    // drags the new point into place.
+    m_GrabbedHandle = this->AddFunctionPoint(x, std::clamp(value, 0.0, 1.0));
 
-  const auto [x, value] = this->CanvasToFunction(std::make_pair(pos.x(), pos.y()));
+    this->update();
+    mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+  }
 
-  // Grabbed as a press on a handle would be, so that holding the second click
-  // drags the new point into place.
-  m_GrabbedHandle = this->AddFunctionPoint(x, std::clamp(value, 0.0, 1.0));
-
-  this->update();
-  mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+  // As with a press: the second click can land in the other function, which
+  // lets go of the stop the first one selected. Adding a stop announces itself,
+  // the selection it makes included, and is the only thing here that changes
+  // how many there are.
+  if (this->GetColorStopCount() == previousCount && this->GetSelectedColorStop() != previous)
+    emit ColorStopsChanged();
 }
 
 void QmitkCombinedTransferFunctionCanvas::keyPressEvent(QKeyEvent *keyEvent)

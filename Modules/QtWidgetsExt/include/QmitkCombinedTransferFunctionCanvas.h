@@ -243,6 +243,15 @@ class MITKQTWIDGETSEXT_EXPORT QmitkCombinedTransferFunctionCanvas : public Qmitk
     bool PressGrabsColorStop(const QPoint &pos);
 
     /**
+     * \brief Make the function a press at this position is meant for the
+     *        active one.
+     *
+     * Lets go of the grabbed handle when that changes the function: an index
+     * into one function names nothing in the other.
+     */
+    void ActivateFunctionAt(const QPoint &pos);
+
+    /**
      * \brief The stop standing for everything beyond one end of the axis.
      *
      * The nearest one out there rather than the outermost: it is the stop the

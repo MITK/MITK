@@ -326,7 +326,6 @@ public:
     QApplication::sendEvent(tree, &down);
     CPPUNIT_ASSERT_MESSAGE("the arrow keys move the current row", tree->currentItem() == tree->topLevelItem(1));
 
-    // The item delegate toggles the check box on the key press of Space.
     QKeyEvent space(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
     QApplication::sendEvent(tree, &space);
 
@@ -334,6 +333,12 @@ public:
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Space unchecks the current row only", std::size_t(2), checked.size());
     CPPUNIT_ASSERT(m_FreezeDump == checked[0].Path);
     CPPUNIT_ASSERT(m_CrashDump == checked[1].Path);
+
+    // As after a click on the Time column.
+    tree->setCurrentItem(tree->topLevelItem(2), 1);
+    QApplication::sendEvent(tree, &space);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Space toggles the row in any column", std::size_t(1), widget.GetCheckedDumps().size());
+
     CPPUNIT_ASSERT_MESSAGE("operating the check boxes selects nothing", tree->selectedItems().isEmpty());
   }
 

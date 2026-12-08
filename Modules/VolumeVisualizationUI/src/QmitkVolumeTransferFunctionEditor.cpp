@@ -1797,17 +1797,21 @@ void QmitkVolumeTransferFunctionEditor::ResetAdjustSliders()
   const double dataWidth = std::max(1.0, m_DataRange[1] - m_DataRange[0]);
   const double colorSpan = this->NeutralColorWidth();
 
+  // Each value goes in before its step: ctkDoubleSlider lays its step grid
+  // through the value it holds, and a value left over from the last image
+  // that is off the new grid leaves the slider with a dead extra position.
+
   // Slide the curve along the intensity range, reaches half the data span either side
   m_Controls->opacityShiftSlider->setMinimum(-0.5 * dataWidth);
   m_Controls->opacityShiftSlider->setMaximum(0.5 * dataWidth);
-  m_Controls->opacityShiftSlider->setSingleStep(dataWidth / 1000.0);
   m_Controls->opacityShiftSlider->setValue(0.0);
+  m_Controls->opacityShiftSlider->setSingleStep(dataWidth / 1000.0);
 
   // Signed offset in [-1, 1]; small range needs a fine step (default is 1.0).
   m_Controls->opacityHeightSlider->setMinimum(-1.0);
   m_Controls->opacityHeightSlider->setMaximum(1.0);
-  m_Controls->opacityHeightSlider->setSingleStep(0.01);
   m_Controls->opacityHeightSlider->setValue(0.0);
+  m_Controls->opacityHeightSlider->setSingleStep(0.01);
 
   // Shift moves the window center (level); 0 keeps the preset's own center.
   //
@@ -1820,8 +1824,8 @@ void QmitkVolumeTransferFunctionEditor::ResetAdjustSliders()
 
   m_Controls->colorShiftSlider->setMinimum(-0.5 * colorShiftReach);
   m_Controls->colorShiftSlider->setMaximum(0.5 * colorShiftReach);
-  m_Controls->colorShiftSlider->setSingleStep(colorShiftReach / 1000.0);
   m_Controls->colorShiftSlider->setValue(0.0);
+  m_Controls->colorShiftSlider->setSingleStep(colorShiftReach / 1000.0);
 
   // Width is the window size in intensity units; default to the preset's color
   // span so a fresh preset maps 1:1, and allow narrowing/widening around it.
@@ -1842,8 +1846,8 @@ void QmitkVolumeTransferFunctionEditor::ResetAdjustSliders()
   // never above the preset's own span, which the slider has to be able to show.
   m_Controls->colorWidthSlider->setMinimum(std::min(colorWidthStep, colorSpan));
   m_Controls->colorWidthSlider->setMaximum(colorWidthReach);
-  m_Controls->colorWidthSlider->setSingleStep(colorWidthStep);
   m_Controls->colorWidthSlider->setValue(colorSpan);
+  m_Controls->colorWidthSlider->setSingleStep(colorWidthStep);
 }
 
 void QmitkVolumeTransferFunctionEditor::OnColorWindowChanged()

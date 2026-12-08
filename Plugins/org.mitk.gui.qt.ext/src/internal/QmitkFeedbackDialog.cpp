@@ -82,6 +82,10 @@ namespace
   // Below this dialog width, form and preview side by side are both cramped.
   constexpr int MinimumWidthWithPreview = 1100;
 
+  // A narrower preview breaks its lines every few characters. Showing it
+  // widens the dialog as needed.
+  constexpr int MinimumPreviewCharacters = 40;
+
   // Check boxes are indented by this much in rows, so that summaries line
   // up with the check box text.
   constexpr int SummaryIndent = 24;
@@ -752,6 +756,7 @@ QWidget* QmitkFeedbackDialog::CreatePreview()
   auto* note = CreateMutedLabel("Attached files are listed, not shown. Their contents are what you included on the left.");
 
   m_PreviewPane = new QWidget;
+  m_PreviewPane->setMinimumWidth(m_Preview->fontMetrics().averageCharWidth() * MinimumPreviewCharacters);
   auto* layout = new QVBoxLayout(m_PreviewPane);
   layout->setContentsMargins(12, 14, 16, 14);
   layout->setSpacing(8);

@@ -34,7 +34,8 @@ found in the LICENSE file.
  * modified directly through the model, and changes are propagated back into the algorithm.
  *
  * Supported meta-property types for display and editing: bool, int, unsigned int, long,
- * unsigned long, float, double, and map::core::String. Unsupported types are shown with
+ * unsigned long, float, double, and map::core::String. Arrays of double (e.g. Scales) are
+ * shown read-only, as their values separated by spaces. Unsupported types are shown with
  * an error message. long and unsigned long hold only the range of int and unsigned int, as
  * mitk::MAPAlgorithmParameterHelper maps them onto 32 bit properties: a value outside that
  * range is shown as an error and cannot be edited, and entering one is refused.

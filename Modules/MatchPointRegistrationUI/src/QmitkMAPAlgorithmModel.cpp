@@ -16,6 +16,10 @@ found in the LICENSE file.
 #include <mitkMAPAlgorithmParameterHelper.h>
 #include <mitkProperties.h>
 #include <mitkStringProperty.h>
+#include <mitkVectorProperty.h>
+
+#include <QLocale>
+#include <QStringList>
 
 #include <type_traits>
 #include <utility>
@@ -24,7 +28,7 @@ namespace
 {
   using ParameterType = mitk::MAPAlgorithmParameterHelper::ParameterType;
 
-  /** The model has no editor for array parameters, so it offers only the scalar ones. */
+  /** The model has no editor for array parameters, so it edits only the scalar ones. */
   std::optional<ParameterType> GetEditableParameterType(const map::algorithm::MetaPropertyInfo &info)
   {
     const auto type = mitk::MAPAlgorithmParameterHelper::GetParameterType(info);
@@ -35,6 +39,22 @@ namespace
     }
 
     return type;
+  }
+
+  /** The values separated by spaces, each in its shortest form, without group separators. */
+  QString ToText(const std::vector<double> &values)
+  {
+    QLocale locale;
+    locale.setNumberOptions(locale.numberOptions() | QLocale::OmitGroupSeparator);
+
+    QStringList texts;
+
+    for (const auto value : values)
+    {
+      texts.append(locale.toString(value, 'g', QLocale::FloatingPointShortest));
+    }
+
+    return texts.join(' ');
   }
 
   template <typename TProperty>
@@ -231,7 +251,7 @@ QVariant QmitkMAPAlgorithmModel::GetPropertyValue(const map::algorithm::MetaProp
     return QVariant();
   }
 
-  const auto type = GetEditableParameterType(*pInfo);
+  const auto type = mitk::MAPAlgorithmParameterHelper::GetParameterType(*pInfo);
 
   if (!type.has_value())
   {
@@ -242,6 +262,12 @@ QVariant QmitkMAPAlgorithmModel::GetPropertyValue(const map::algorithm::MetaProp
                       QString(pInfo->getTypeName()));
     }
 
+    return QVariant();
+  }
+
+  // Arrays are shown but not edited: without an EditRole value, flags() keeps the cell read-only.
+  if (ParameterType::DoubleArray == *type && Qt::DisplayRole != role)
+  {
     return QVariant();
   }
 
@@ -281,6 +307,8 @@ QVariant QmitkMAPAlgorithmModel::GetPropertyValue(const map::algorithm::MetaProp
       return QVariant(GetPropertyValueAs<mitk::DoubleProperty>(*value));
     case ParameterType::String:
       return QVariant(QString::fromStdString(value->GetValueAsString()));
+    case ParameterType::DoubleArray:
+      return QVariant(ToText(GetPropertyValueAs<mitk::DoubleVectorProperty>(*value)));
     default:
       return QVariant();
   }

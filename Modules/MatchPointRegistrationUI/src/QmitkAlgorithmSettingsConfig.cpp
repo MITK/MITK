@@ -11,6 +11,9 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <QmitkAlgorithmSettingsConfig.h>
+#include <QmitkMapPropertyDelegate.h>
+
+#include <QHeaderView>
 
 #include <mapConvert.h>
 #include <mapMetaPropertyAccessor.h>
@@ -36,6 +39,8 @@ QmitkAlgorithmSettingsConfig::QmitkAlgorithmSettingsConfig(QWidget *parent)
   m_Controls->m_AlgoPropertiesView->setAlternatingRowColors(true);
   m_Controls->m_AlgoPropertiesView->setSelectionMode(QAbstractItemView::SingleSelection);
   m_Controls->m_AlgoPropertiesView->setSelectionBehavior(QAbstractItemView::SelectItems);
+  m_Controls->m_AlgoPropertiesView->setItemDelegateForColumn(1, new QmitkMapPropertyDelegate(this));
+  m_Controls->m_AlgoPropertiesView->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
 }
 
 QmitkAlgorithmSettingsConfig::~QmitkAlgorithmSettingsConfig()

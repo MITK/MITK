@@ -52,7 +52,7 @@ namespace mitk
     DumpKind Kind = DumpKind::Crash;
     /** Empty when the dump carries no run info (older dumps, unsupported platform). */
     std::optional<CrashRunInfo> RunInfo;
-    /** Copy of the session's log kept next to the dump, deleted with it;
+    /** Copy of the session's log kept with the dump, deleted with it;
      *  empty when there is none. */
     std::filesystem::path SessionLog;
     /** Newer than the last acknowledgment (see ClearCrashedLastRun()) and of a

@@ -17,6 +17,7 @@ found in the LICENSE file.
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <fstream>
 #include <string>
@@ -38,12 +39,54 @@ namespace
   const std::filesystem::path kMetadataExtension = ".meta";
   const std::filesystem::path kAttachmentsSubdir = "attachments";
 
+  // Where Crashpad keeps finished reports: "reports" on Windows, "pending"
+  // and "completed" elsewhere.
+  const std::array<std::filesystem::path, 3> kCrashpadReportFolders = { "reports", "pending", "completed" };
+  const std::filesystem::path kCrashSidecarsSubdir = "mitk-crash-sidecars";
+
+  const std::filesystem::path kRunInfoSidecarExtension = ".json";
+  const std::filesystem::path kSessionLogCopyExtension = ".log";
+
   bool HasDumpExtension(const std::filesystem::path& path)
   {
     auto extension = path.extension().string();
     std::transform(extension.begin(), extension.end(), extension.begin(),
       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return extension == ".dmp";
+  }
+
+  bool IsCrashpadReportFolder(const std::filesystem::path& folder)
+  {
+    return std::find(kCrashpadReportFolders.begin(), kCrashpadReportFolders.end(), folder.filename()) !=
+      kCrashpadReportFolders.end();
+  }
+
+  /** \p dumpPath, or its counterpart in the sidecar folder; a sidecar's
+   *  extension is appended to it (see mitk::GetRunInfoSidecarPath()). */
+  std::filesystem::path GetSidecarStem(const std::filesystem::path& dumpPath)
+  {
+    const auto folder = dumpPath.parent_path();
+
+    if (!IsCrashpadReportFolder(folder))
+      return dumpPath;
+
+    return folder.parent_path() / kCrashSidecarsSubdir / dumpPath.filename();
+  }
+
+  bool IsSidecar(const std::filesystem::path& path)
+  {
+    const auto extension = path.extension();
+
+    return (extension == kRunInfoSidecarExtension || extension == kSessionLogCopyExtension) &&
+      HasDumpExtension(path.stem());
+  }
+
+  bool HasCrashpadReport(const std::filesystem::path& databaseDirectory, const std::filesystem::path& dumpName)
+  {
+    return std::any_of(kCrashpadReportFolders.begin(), kCrashpadReportFolders.end(), [&](const auto& folder) {
+      std::error_code error;
+      return std::filesystem::is_regular_file(databaseDirectory / folder / dumpName, error);
+    });
   }
 
   /** Excluded names are matched against \p path below \p databaseDirectory
@@ -248,6 +291,69 @@ std::size_t mitk::PruneCrashDumps(const std::filesystem::path& databaseDirectory
   return deleted;
 }
 
+void mitk::TidyCrashDumpSidecars(const std::filesystem::path& databaseDirectory)
+{
+  // Collected first, since moving and removing files would disturb the
+  // iteration.
+  std::vector<std::filesystem::path> sidecars;
+
+  std::error_code error;
+  std::filesystem::recursive_directory_iterator it(databaseDirectory,
+    std::filesystem::directory_options::skip_permission_denied, error);
+
+  if (error)
+    return;
+
+  // As in ScanCrashDumps(): a mid-iteration error ends the scan.
+  try
+  {
+    for (const auto& entry : it)
+    {
+      if (entry.is_regular_file(error) && IsSidecar(entry.path()))
+        sidecars.push_back(entry.path());
+    }
+  }
+  catch (const std::filesystem::filesystem_error&)
+  {
+  }
+
+  for (const auto& sidecar : sidecars)
+  {
+    const auto folder = sidecar.parent_path();
+    const auto dumpName = sidecar.stem();
+
+    if (folder.filename() == kCrashSidecarsSubdir)
+    {
+      if (!HasCrashpadReport(folder.parent_path(), dumpName))
+        std::filesystem::remove(sidecar, error);
+
+      continue;
+    }
+
+    const auto dumpPath = folder / dumpName;
+
+    if (!std::filesystem::is_regular_file(dumpPath, error))
+    {
+      std::filesystem::remove(sidecar, error);
+      continue;
+    }
+
+    // A sidecar in one of Crashpad's folders was written by an earlier build.
+    auto target = GetSidecarStem(dumpPath);
+    target += sidecar.extension();
+
+    if (target == sidecar)
+      continue;
+
+    std::filesystem::create_directories(target.parent_path(), error);
+
+    if (std::filesystem::exists(target, error))
+      std::filesystem::remove(sidecar, error);
+    else
+      std::filesystem::rename(sidecar, target, error);
+  }
+}
+
 void mitk::RemoveCrashReportResidue(const std::filesystem::path& databaseDirectory,
   const std::filesystem::path& dumpPath)
 {
@@ -384,7 +490,7 @@ bool mitk::WriteCrashDumpSettings(const std::filesystem::path& databaseDirectory
 
 std::filesystem::path mitk::GetRunInfoSidecarPath(const std::filesystem::path& dumpPath)
 {
-  return std::filesystem::path(dumpPath) += ".json";
+  return GetSidecarStem(dumpPath) += kRunInfoSidecarExtension;
 }
 
 std::optional<mitk::CrashRunInfo> mitk::ReadRunInfo(const std::filesystem::path& file)
@@ -448,6 +554,7 @@ bool mitk::AdoptRunInfoAttachment(const std::filesystem::path& databaseDirectory
   if (!std::filesystem::exists(attachment, error))
     return false;
 
+  std::filesystem::create_directories(sidecar.parent_path(), error);
   return std::filesystem::copy_file(attachment, sidecar, error) && !error;
 }
 
@@ -462,7 +569,7 @@ void mitk::LoadRunInfo(CrashDumpInfo& dump)
 
 std::filesystem::path mitk::GetSessionLogCopyPath(const std::filesystem::path& dumpPath)
 {
-  return std::filesystem::path(dumpPath) += ".log";
+  return GetSidecarStem(dumpPath) += kSessionLogCopyExtension;
 }
 
 bool mitk::KeepSessionLog(const std::filesystem::path& dumpPath, const std::filesystem::path& logFile,
@@ -484,5 +591,6 @@ bool mitk::KeepSessionLog(const std::filesystem::path& dumpPath, const std::file
       return false;
   }
 
+  std::filesystem::create_directories(copy.parent_path(), error);
   return std::filesystem::copy_file(logFile, copy, error) && !error;
 }

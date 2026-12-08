@@ -352,6 +352,7 @@ bool mitk::CrashDumpFacility::Initialize(const Config& config) noexcept
       PruneCrashDumps(s_State.DatabaseDirectory / kPendingFreezeSubdir, maxDumps);
 
       RemoveStaleRunInfo(s_State.DatabaseDirectory);
+      TidyCrashDumpSidecars(s_State.DatabaseDirectory);
 
       WithRunInfo(ScanCrashDumps(s_State.DatabaseDirectory,
         { kSnapshotsSubdir, kPendingFreezeSubdir, kCrashpadStagingSubdir }));

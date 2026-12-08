@@ -144,12 +144,12 @@ class QmitkCrashDumpUiTestSuite : public mitk::TestFixture
     return path;
   }
 
-  /** The run-info sidecar the facility keeps next to a dump. Temporary
+  /** A run-info file as the facility keeps it with a dump. Temporary
    *  directory paths are plain ASCII, so no JSON escaping is needed. */
-  static void WriteSidecar(const std::filesystem::path& dump, const std::string& release,
+  static void WriteRunInfo(const std::filesystem::path& file, const std::string& release,
     const std::filesystem::path& logFile)
   {
-    std::ofstream(std::filesystem::path(dump) += ".json")
+    std::ofstream(file)
       << "{ \"release\": \"" << release << "\", \"installDirectory\": \"\", \"logFile\": \""
       << logFile.generic_string() << "\" }";
   }
@@ -174,9 +174,13 @@ public:
     m_OnDemandDump = this->CreateDump("mitk-snapshots/ondemand.dmp", 20);
     m_FreezeDump = this->CreateDump("mitk-pending-freeze/freeze.dmp", 10);
 
-    WriteSidecar(m_CrashDump, "MITK Test 1.0", log);
-    std::ofstream(std::filesystem::path(m_CrashDump) += ".log") << "kept log";
-    WriteSidecar(m_OnDemandDump, "", m_DatabaseDirectory / "rotated-away.log");
+    // The files of a crash dump are kept out of Crashpad's folders, those of
+    // a snapshot next to it.
+    const auto crashSidecars = m_DatabaseDirectory / "mitk-crash-sidecars";
+    std::filesystem::create_directories(crashSidecars);
+    WriteRunInfo(crashSidecars / "crash.dmp.json", "MITK Test 1.0", log);
+    std::ofstream(crashSidecars / "crash.dmp.log") << "kept log";
+    WriteRunInfo(std::filesystem::path(m_OnDemandDump) += ".json", "", m_DatabaseDirectory / "rotated-away.log");
 
     mitk::CrashDumpFacility::Config config;
     config.DatabaseDirectory = m_DatabaseDirectory;

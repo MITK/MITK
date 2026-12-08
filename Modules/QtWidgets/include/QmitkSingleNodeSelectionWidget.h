@@ -62,6 +62,7 @@ public Q_SLOTS:
   *  - a data storage is set
   *  - data storage contains at least one node that matches the given predicate
   *  - no selection is set
+  * A selection emptied with the clear button stays empty until a matching node is added.
   *
   * \remark Enabling the auto selection mode by calling 'SetAutoSelectNewNodes(true)'
   *         will directly emit a 'QmitkSingleNodeSelectionWidget::CurrentSelectionChanged' Q_SIGNAL
@@ -97,6 +98,10 @@ protected:
   bool m_AutoSelectNodes;
 
   std::unique_ptr<Ui::QmitkSingleNodeSelectionWidget> m_Controls;
+
+private:
+  /** True while the clear button empties the selection, which auto selection must not refill. */
+  bool m_ClearingByUser = false;
 };
 
 #endif

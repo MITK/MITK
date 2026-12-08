@@ -22,6 +22,7 @@ found in the LICENSE file.
 #include <QmitkIconTheme.h>
 
 #include <QMouseEvent>
+#include <QScopedValueRollback>
 
 QmitkSingleNodeSelectionWidget::QmitkSingleNodeSelectionWidget(QWidget* parent)
   : QmitkAbstractNodeSelectionWidget(parent)
@@ -53,7 +54,7 @@ void QmitkSingleNodeSelectionWidget::ReviseSelectionChanged(const NodeList& oldI
 {
   if (newInternalSelection.empty())
   {
-    if (m_AutoSelectNodes)
+    if (m_AutoSelectNodes && !m_ClearingByUser)
     {
       auto autoSelectedNode = this->DetermineAutoSelectNode(oldInternalSelection);
 
@@ -74,6 +75,7 @@ void QmitkSingleNodeSelectionWidget::OnClearSelection()
 {
   if (m_IsOptional)
   {
+    const QScopedValueRollback<bool> clearingByUser(m_ClearingByUser, true);
     this->SetCurrentSelection({});
   }
 

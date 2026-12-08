@@ -81,6 +81,7 @@ class QmitkSingleNodeSelectionWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(RemoveSelectedNode_SelectsOtherMatch);
   MITK_TEST(RemoveOnlyMatch_SelectsNothing);
   MITK_TEST(OptionalClear_WithOneMatch_StaysEmpty);
+  MITK_TEST(OptionalClear_WithTwoMatches_StaysEmpty);
   MITK_TEST(SwitchDataStorage_WithOldNodeAsOnlyMatch_SelectsItAgain);
   CPPUNIT_TEST_SUITE_END();
 
@@ -212,6 +213,22 @@ public:
     TestWidget widget;
     widget.SetSelectionIsOptional(true);
     this->SetUpAutoSelectLast(widget);
+    widget.m_Emissions.clear();
+
+    widget.ClickClearButton();
+
+    CPPUNIT_ASSERT_EQUAL(std::string("[{}]"), Describe(widget.m_Emissions));
+    CPPUNIT_ASSERT(widget.GetSelectedNode().IsNull());
+  }
+
+  void OptionalClear_WithTwoMatches_StaysEmpty()
+  {
+    m_DataStorage->Add(m_Image2);
+
+    TestWidget widget;
+    widget.SetSelectionIsOptional(true);
+    this->SetUpAutoSelectLast(widget);
+    CPPUNIT_ASSERT(widget.GetSelectedNode().IsNotNull());
     widget.m_Emissions.clear();
 
     widget.ClickClearButton();

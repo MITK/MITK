@@ -65,14 +65,14 @@ protected slots:
 
 private:
 
-  berry::IQtStyleManager* styleManager;
+  berry::IQtStyleManager* styleManager = nullptr;
 
   std::unique_ptr<Ui::QtStylePreferencePageUI> controls;
   berry::IQtStyleManager::Style oldStyle;
 
   berry::IQtStyleManager::StyleList styles;
 
-  QWidget* mainWidget;
+  QWidget* mainWidget = nullptr;
 };
 
 }

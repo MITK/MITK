@@ -64,6 +64,23 @@ struct BERRY_UI_QT IQtStyleManager
   virtual void SetFontSize(int fontSize) = 0;
   virtual void UpdateWorkbenchFont() = 0;
 
+  /**
+   * Sets whether the application's color scheme (light or dark) follows the
+   * theme. It follows the operating system instead if \p themed is false or
+   * if the current theme cannot decide it (see CanThemeTitleBars()).
+   *
+   * The color scheme decides window title bars and native dialogs. It also
+   * decides the system colors that the native style draws with and that
+   * palette roles not declared by the theme fall back to.
+   */
+  virtual void SetThemedTitleBars(bool themed) = 0;
+
+  /**
+   * Returns whether the current theme can decide the color scheme, which
+   * requires it to declare \c palette.Window or \c palette.Active.Window.
+   */
+  virtual bool CanThemeTitleBars() const = 0;
+
   virtual Style GetDefaultStyle() const = 0;
   virtual void SetDefaultStyle() = 0;
 

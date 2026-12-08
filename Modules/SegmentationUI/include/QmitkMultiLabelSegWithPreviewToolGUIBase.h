@@ -41,6 +41,7 @@ protected:
   ~QmitkMultiLabelSegWithPreviewToolGUIBase() = default;
 
   void InitializeUI(QBoxLayout* mainLayout) override;
+  void ConnectNewTool(mitk::SegWithPreviewTool* newTool) override;
 
   void EnableWidgets(bool enabled) override;
   void SetLabelSetPreview(const mitk::MultiLabelSegmentation* preview);

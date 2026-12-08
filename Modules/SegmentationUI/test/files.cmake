@@ -7,4 +7,5 @@ set(MODULE_CUSTOM_TESTS
   QmitkMultiLabelSelectionLabelTest.cpp
   QmitkMultiLabelInspectorTest.cpp
   QmitkSlicesInterpolatorTest.cpp
+  QmitkMultiLabelSegWithPreviewToolGUIBaseTest.cpp
 )

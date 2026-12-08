@@ -82,6 +82,7 @@ class QmitkSingleNodeSelectionWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(RemoveOnlyMatch_SelectsNothing);
   MITK_TEST(OptionalClear_WithOneMatch_StaysEmpty);
   MITK_TEST(OptionalClear_WithTwoMatches_StaysEmpty);
+  MITK_TEST(OptionalClear_ThenAddedNodes_SelectsOnlyAddedMatch);
   MITK_TEST(SwitchDataStorage_WithOldNodeAsOnlyMatch_SelectsItAgain);
   CPPUNIT_TEST_SUITE_END();
 
@@ -235,6 +236,26 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(std::string("[{}]"), Describe(widget.m_Emissions));
     CPPUNIT_ASSERT(widget.GetSelectedNode().IsNull());
+  }
+
+  void OptionalClear_ThenAddedNodes_SelectsOnlyAddedMatch()
+  {
+    TestWidget widget;
+    widget.SetSelectionIsOptional(true);
+    this->SetUpAutoSelectLast(widget);
+    CPPUNIT_ASSERT(m_Image1 == widget.GetSelectedNode());
+    widget.ClickClearButton();
+    widget.m_Emissions.clear();
+
+    m_DataStorage->Add(CreateNode("other2"));
+
+    CPPUNIT_ASSERT_EQUAL(std::string("[]"), Describe(widget.m_Emissions));
+    CPPUNIT_ASSERT(widget.GetSelectedNode().IsNull());
+
+    m_DataStorage->Add(m_Image2);
+
+    CPPUNIT_ASSERT_EQUAL(std::string("[{image2}]"), Describe(widget.m_Emissions));
+    CPPUNIT_ASSERT(m_Image2 == widget.GetSelectedNode());
   }
 
   void SwitchDataStorage_WithOldNodeAsOnlyMatch_SelectsItAgain()

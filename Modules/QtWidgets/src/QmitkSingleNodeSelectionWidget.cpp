@@ -22,7 +22,6 @@ found in the LICENSE file.
 #include <QmitkIconTheme.h>
 
 #include <QMouseEvent>
-#include <QScopedValueRollback>
 
 QmitkSingleNodeSelectionWidget::QmitkSingleNodeSelectionWidget(QWidget* parent)
   : QmitkAbstractNodeSelectionWidget(parent)
@@ -54,7 +53,7 @@ void QmitkSingleNodeSelectionWidget::ReviseSelectionChanged(const NodeList& oldI
 {
   if (newInternalSelection.empty())
   {
-    if (m_AutoSelectNodes && !m_ClearingByUser)
+    if (m_AutoSelectNodes && !m_ClearedByUser)
     {
       auto autoSelectedNode = this->DetermineAutoSelectNode(oldInternalSelection);
 
@@ -64,10 +63,15 @@ void QmitkSingleNodeSelectionWidget::ReviseSelectionChanged(const NodeList& oldI
       }
     }
   }
-  else if (newInternalSelection.size()>1)
+  else
   {
-    //this widget only allows one internal selected node.
-    newInternalSelection = { newInternalSelection.front() };
+    m_ClearedByUser = false;
+
+    if (newInternalSelection.size() > 1)
+    {
+      //this widget only allows one internal selected node.
+      newInternalSelection = { newInternalSelection.front() };
+    }
   }
 }
 
@@ -75,7 +79,7 @@ void QmitkSingleNodeSelectionWidget::OnClearSelection()
 {
   if (m_IsOptional)
   {
-    const QScopedValueRollback<bool> clearingByUser(m_ClearingByUser, true);
+    m_ClearedByUser = true;
     this->SetCurrentSelection({});
   }
 
@@ -179,16 +183,38 @@ void QmitkSingleNodeSelectionWidget::SetCurrentSelectedNode(mitk::DataNode* sele
 
 void QmitkSingleNodeSelectionWidget::OnDataStorageChanged()
 {
+  m_ClearedByUser = false;
   this->AutoSelectNodes();
 }
 
-void QmitkSingleNodeSelectionWidget::OnNodeAddedToStorage(const mitk::DataNode* /*node*/)
+void QmitkSingleNodeSelectionWidget::OnNodeAddedToStorage(const mitk::DataNode* node)
 {
+  if (m_ClearedByUser)
+  {
+    if (!m_AutoSelectNodes || (m_NodePredicate.IsNotNull() && !m_NodePredicate->CheckNode(node)))
+      return;
+
+    // The cleared node may still be the first match in the storage; the new one is meant.
+    auto storage = m_DataStorage.Lock();
+
+    if (storage.IsNull())
+      return;
+
+    auto isAddedNode = mitk::NodePredicateFunction::New([node](const mitk::DataNode* candidate) { return candidate == node; });
+    mitk::DataNode::Pointer addedNode = storage->GetNode(isAddedNode);
+
+    if (addedNode.IsNotNull())
+      this->HandleChangeOfInternalSelection({ addedNode });
+
+    return;
+  }
+
   this->AutoSelectNodes();
 }
 
 void QmitkSingleNodeSelectionWidget::OnNodePredicateChanged()
 {
+  m_ClearedByUser = false;
   this->AutoSelectNodes();
 }
 
@@ -205,7 +231,7 @@ void QmitkSingleNodeSelectionWidget::SetAutoSelectNewNodes(bool autoSelect)
 
 void QmitkSingleNodeSelectionWidget::AutoSelectNodes()
 {
-  if (this->GetSelectedNode().IsNull() && m_AutoSelectNodes)
+  if (this->GetSelectedNode().IsNull() && m_AutoSelectNodes && !m_ClearedByUser)
   {
     auto autoNode = this->DetermineAutoSelectNode();
 

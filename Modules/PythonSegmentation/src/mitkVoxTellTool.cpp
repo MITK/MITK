@@ -238,7 +238,6 @@ mitk::VoxTellTool::VoxTellTool()
   // The prompts do not depend on the time point, and a run is too costly to be
   // repeated just because the user moved through time.
   this->IsTimePointChangeAwareOff();
-  this->ResetsToEmptyPreviewOn();
   this->RequestDeactivationConfirmationOn();
 
   // Stay active after a segmentation is confirmed, so the user can run more

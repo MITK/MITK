@@ -983,7 +983,7 @@ QmitkVolumeTransferFunctionEditor::QmitkVolumeTransferFunctionEditor(QWidget *pa
     this, &QmitkVolumeTransferFunctionEditor::ApplyAxisRange);
 
   m_Controls->combinedTfCanvas->SetOffAxisColorStopToolTip(
-    "This color stop lies off the axis. Tick Show whole curve to drag it.");
+    "This color stop lies off the axis. Tick Show whole curve to move it.");
 
   // Identified by their stable ids rather than by row, so that reordering the
   // modes cannot silently change what a row selects.

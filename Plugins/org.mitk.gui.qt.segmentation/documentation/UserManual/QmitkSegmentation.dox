@@ -253,7 +253,7 @@ The Segmentation Plugin offers a number of preferences which can be set via the 
 
 - <b>Compact view:</b> Hide tool button texts and increase icon size to save screen space
 - <b>2D display:</b> Choose between drawing segmentations as outlines or transparent overlays
-- <b>Opacity factor:</b> Adjust the transparency of segmentation overlays (slider from 0-100%)
+- <b>Opacity factor:</b> Adjust the transparency of segmentation overlays (slider from 0-100%). The outline of the active label stays opaque at any opacity factor.
 - <b>3D display:</b> Activate 3D rendering of segmentations (requires GPU)
 - <b>Data node selection mode:</b> Show only selected nodes - ensures only the selected segmentation and its reference image are visible
 

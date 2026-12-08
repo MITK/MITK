@@ -34,9 +34,14 @@ if(MITK_USE_${proj})
       # WinHTTP and needs nothing. Local-only dumps never upload, so switch
       # Linux to crashpad's curl-free socket transport instead of dragging in
       # libcurl. Harmless on other platforms (the edit is Linux-gated).
+      # sentry's own pruning of the report database is removed on all
+      # platforms, since the crash-dump facility bounds the dumps itself.
       PATCH_COMMAND ${CMAKE_COMMAND}
         -DCRASHPAD_UTIL_CMAKE=<SOURCE_DIR>/external/crashpad/util/CMakeLists.txt
         -P ${CMAKE_CURRENT_LIST_DIR}/PatchSentryCrashpad.cmake
+      COMMAND ${CMAKE_COMMAND}
+        -DSENTRY_CRASHPAD_BACKEND=<SOURCE_DIR>/src/backends/sentry_backend_crashpad.cpp
+        -P ${CMAKE_CURRENT_LIST_DIR}/PatchSentryPruning.cmake
       CMAKE_ARGS ${ep_common_args}
       CMAKE_CACHE_ARGS ${cmake_cache_args}
       CMAKE_CACHE_DEFAULT_ARGS ${ep_common_cache_default_args}

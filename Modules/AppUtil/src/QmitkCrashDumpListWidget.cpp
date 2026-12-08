@@ -308,6 +308,16 @@ bool QmitkCrashDumpListWidget::eventFilter(QObject* watched, QEvent* event)
 
   switch (keyEvent->key())
   {
+    // Qt toggles the check box of the current cell only, which is another
+    // column's after a click there.
+    case Qt::Key_Space:
+    case Qt::Key_Select:
+      if (current == nullptr || !current->flags().testFlag(Qt::ItemIsUserCheckable))
+        return QWidget::eventFilter(watched, event);
+
+      current->setCheckState(KindColumn, current->checkState(KindColumn) == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+      return true;
+
     case Qt::Key_Up:
       target = current != nullptr ? m_Tree->itemAbove(current) : last;
       break;

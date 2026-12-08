@@ -109,10 +109,16 @@ the exact binaries.
 
 The facility keeps the newest <tt>maxDumpsPerKind</tt> dumps per area (crash
 reports, on-demand snapshots, hard-killed freezes; at most 10, see
-\ref CrashDumpFacilityPage_Settings); older ones are pruned at start-up, and
-Crashpad prunes its own report area on its age/size schedule as well. The
+\ref CrashDumpFacilityPage_Settings); older ones are pruned at start-up. The
 primary cleanup, however, is the next-start dialog: dumps the user does not
 explicitly keep are deleted immediately.
+
+sentry would also prune Crashpad's report area at every start, to the reports
+of the last two days and 8 MB in total, so that a dump kept for later would be
+gone after a weekend. The superbuild patches that pruning out
+(<tt>CMakeExternals/PatchSentryPruning.cmake</tt>). The handler's own
+periodic pruning remains: it removes reports beyond 128 MB in total or older
+than a year.
 
 \section CrashDumpFacilityPage_Settings Settings
 
@@ -271,18 +277,21 @@ A dump taken before that point carries an empty log path.
 The recorded path alone would not do: mitk::LogBackend rotates
 <tt>mitk-0.log</tt> .. <tt>mitk-9.log</tt> on every start, so on the next
 start of the same install the name already belongs to the new session. The
-facility therefore keeps a copy of the log next to the dump
+facility therefore keeps a copy of the log with the dump
 (mitk::CrashDumpInfo::SessionLog). A snapshot copies the log as written so far
 at capture time. A crash dump gets its copy when it is first seen, normally in
 the next Initialize() of the crashed install, which runs before the logs are
 rotated; a log written after the dump is taken to be a later session's and is
 not copied, so such a dump simply has no log.
 
-The facility then keeps the run info next to the dump as
-<tt>&lt;dump file name&gt;.json</tt> and the log copy as
-<tt>&lt;dump file name&gt;.log</tt>: snapshots take both at capture, before
-their report is released, crash dumps when they are first seen. Deleting or
-pruning a dump removes both. Snapshots do not depend on the attachment: the
+The facility then keeps the run info as <tt>&lt;dump file name&gt;.json</tt>
+and the log copy as <tt>&lt;dump file name&gt;.log</tt>: snapshots take both
+at capture, before their report is released, crash dumps when they are first
+seen. A snapshot's files lie next to it. Those of a crash dump lie in
+<tt>mitk-crash-sidecars</tt>, because Crashpad's macOS database takes every
+file in its report folders for a report and warns about each one it cannot
+read whenever it lists them. Deleting or pruning a dump removes both, and
+Initialize() removes those whose dump is gone. Snapshots do not depend on the attachment: the
 live session writes the snapshot's run info itself at capture. Only crash
 dumps do. The sidecar layout is internal; the contract is
 mitk::CrashDumpInfo::RunInfo, which stays empty for dumps from before this

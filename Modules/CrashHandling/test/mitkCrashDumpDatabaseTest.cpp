@@ -39,6 +39,9 @@ class mitkCrashDumpDatabaseTestSuite : public mitk::TestFixture
   MITK_TEST(RemoveCrashReportResidueIgnoresDotNamedReports);
   MITK_TEST(ScanClassifiesDumpsByArea);
   MITK_TEST(PruneRemovesSidecars);
+  MITK_TEST(SidecarsOfCrashpadReportsLieOutsideItsFolders);
+  MITK_TEST(TidyMovesSidecarsOutOfCrashpadFolders);
+  MITK_TEST(TidyRemovesSidecarsOfMissingDumps);
   MITK_TEST(SettingsMissingFileYieldsDefaults);
   MITK_TEST(SettingsRoundTrip);
   MITK_TEST(SettingsMalformedFileYieldsDefaults);
@@ -274,14 +277,21 @@ public:
     CPPUNIT_ASSERT(mitk::DumpKind::OnDemand == snapshots[0].Kind);
   }
 
+  /** Writes the run info and the log copy of \p dumpPath where the facility
+   *  keeps them. */
+  static void WriteSidecars(const std::filesystem::path& dumpPath)
+  {
+    std::filesystem::create_directories(mitk::GetRunInfoSidecarPath(dumpPath).parent_path());
+    std::ofstream(mitk::GetRunInfoSidecarPath(dumpPath)) << "{}";
+    std::ofstream(mitk::GetSessionLogCopyPath(dumpPath)) << "log";
+  }
+
   void PruneRemovesSidecars()
   {
-    const auto kept = this->CreateDump("kept.dmp", 10);
-    const auto pruned = this->CreateDump("pruned.dmp", 20);
-    std::ofstream(mitk::GetRunInfoSidecarPath(kept)) << "{}";
-    std::ofstream(mitk::GetRunInfoSidecarPath(pruned)) << "{}";
-    std::ofstream(mitk::GetSessionLogCopyPath(kept)) << "log";
-    std::ofstream(mitk::GetSessionLogCopyPath(pruned)) << "log";
+    const auto kept = this->CreateDump("reports/kept.dmp", 10);
+    const auto pruned = this->CreateDump("reports/pruned.dmp", 20);
+    WriteSidecars(kept);
+    WriteSidecars(pruned);
 
     CPPUNIT_ASSERT_EQUAL(std::size_t(1), mitk::PruneCrashDumps(m_DatabaseDirectory, 1));
 
@@ -289,6 +299,87 @@ public:
     CPPUNIT_ASSERT(!std::filesystem::exists(mitk::GetRunInfoSidecarPath(pruned)));
     CPPUNIT_ASSERT(std::filesystem::exists(mitk::GetSessionLogCopyPath(kept)));
     CPPUNIT_ASSERT(!std::filesystem::exists(mitk::GetSessionLogCopyPath(pruned)));
+  }
+
+  void SidecarsOfCrashpadReportsLieOutsideItsFolders()
+  {
+    const auto sidecarFolder = m_DatabaseDirectory / "mitk-crash-sidecars";
+
+    for (const std::string folder : { "reports", "pending", "completed" })
+    {
+      const auto dump = m_DatabaseDirectory / folder / "report.dmp";
+      CPPUNIT_ASSERT_MESSAGE(folder, sidecarFolder / "report.dmp.json" == mitk::GetRunInfoSidecarPath(dump));
+      CPPUNIT_ASSERT_MESSAGE(folder, sidecarFolder / "report.dmp.log" == mitk::GetSessionLogCopyPath(dump));
+    }
+
+    const auto snapshot = m_DatabaseDirectory / "mitk-snapshots" / "ondemand.dmp";
+    CPPUNIT_ASSERT(m_DatabaseDirectory / "mitk-snapshots" / "ondemand.dmp.json" == mitk::GetRunInfoSidecarPath(snapshot));
+    CPPUNIT_ASSERT(m_DatabaseDirectory / "mitk-snapshots" / "ondemand.dmp.log" == mitk::GetSessionLogCopyPath(snapshot));
+  }
+
+  void TidyMovesSidecarsOutOfCrashpadFolders()
+  {
+    const auto dump = this->CreateDump("pending/report.dmp", 10);
+    const auto runInfoNextToDump = std::filesystem::path(dump) += ".json";
+    const auto logNextToDump = std::filesystem::path(dump) += ".log";
+    std::ofstream(runInfoNextToDump) << "run info";
+    std::ofstream(logNextToDump) << "log";
+
+    // Of two copies, the one where the facility keeps it wins.
+    const auto both = this->CreateDump("pending/both.dmp", 20);
+    WriteSidecars(both);
+    std::ofstream(std::filesystem::path(both) += ".json") << "next to the dump";
+
+    mitk::TidyCrashDumpSidecars(m_DatabaseDirectory);
+
+    CPPUNIT_ASSERT(!std::filesystem::exists(runInfoNextToDump));
+    CPPUNIT_ASSERT(!std::filesystem::exists(logNextToDump));
+    CPPUNIT_ASSERT_EQUAL(std::string("run info"), ReadFile(mitk::GetRunInfoSidecarPath(dump)));
+    CPPUNIT_ASSERT_EQUAL(std::string("log"), ReadFile(mitk::GetSessionLogCopyPath(dump)));
+    CPPUNIT_ASSERT(std::filesystem::exists(dump));
+
+    CPPUNIT_ASSERT(!std::filesystem::exists(std::filesystem::path(both) += ".json"));
+    CPPUNIT_ASSERT_EQUAL(std::string("{}"), ReadFile(mitk::GetRunInfoSidecarPath(both)));
+  }
+
+  void TidyRemovesSidecarsOfMissingDumps()
+  {
+    const auto crash = this->CreateDump("reports/alive.dmp", 10);
+    const auto snapshot = this->CreateDump("mitk-snapshots/alive.dmp", 20);
+    WriteSidecars(crash);
+    WriteSidecars(snapshot);
+
+    const auto goneCrash = m_DatabaseDirectory / "reports" / "gone.dmp";
+    const auto goneSnapshot = m_DatabaseDirectory / "mitk-snapshots" / "gone.dmp";
+    const auto goneNextToCrash = std::filesystem::path(goneCrash) += ".log";
+    WriteSidecars(goneCrash);
+    WriteSidecars(goneSnapshot);
+    std::ofstream(goneNextToCrash) << "log";
+
+    // Files of other names are none of its business.
+    const auto attachment = m_DatabaseDirectory / "attachments" / "gone" / mitk::RunInfoAttachmentFileName;
+    std::filesystem::create_directories(attachment.parent_path());
+    std::ofstream(attachment) << "{}";
+    const auto log = m_DatabaseDirectory / "mitk-0.log";
+    std::ofstream(log) << "log";
+
+    mitk::TidyCrashDumpSidecars(m_DatabaseDirectory);
+
+    for (const auto& dump : { crash, snapshot })
+    {
+      CPPUNIT_ASSERT(std::filesystem::exists(mitk::GetRunInfoSidecarPath(dump)));
+      CPPUNIT_ASSERT(std::filesystem::exists(mitk::GetSessionLogCopyPath(dump)));
+    }
+
+    for (const auto& dump : { goneCrash, goneSnapshot })
+    {
+      CPPUNIT_ASSERT(!std::filesystem::exists(mitk::GetRunInfoSidecarPath(dump)));
+      CPPUNIT_ASSERT(!std::filesystem::exists(mitk::GetSessionLogCopyPath(dump)));
+    }
+
+    CPPUNIT_ASSERT(!std::filesystem::exists(goneNextToCrash));
+    CPPUNIT_ASSERT(std::filesystem::exists(attachment));
+    CPPUNIT_ASSERT(std::filesystem::exists(log));
   }
 
   static std::string ReadFile(const std::filesystem::path& file)

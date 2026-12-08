@@ -82,6 +82,10 @@ namespace
   // Below this dialog width, form and preview side by side are both cramped.
   constexpr int MinimumWidthWithPreview = 1100;
 
+  // A narrower preview breaks its lines every few characters. Showing it
+  // widens the dialog as needed.
+  constexpr int MinimumPreviewCharacters = 40;
+
   // Check boxes are indented by this much in rows, so that summaries line
   // up with the check box text.
   constexpr int SummaryIndent = 24;
@@ -382,6 +386,27 @@ void QmitkFeedbackDialog::done(int result)
   }
 
   QDialog::done(result);
+}
+
+void QmitkFeedbackDialog::reject()
+{
+  // done() keeps the dialog open while a bundle is written anyway.
+  const auto description = m_Description->toPlainText().trimmed().toStdString();
+
+  if (!m_BundleWatcher.isRunning() && !description.empty() && description != m_PassedOnDescription)
+  {
+    // Not QMessageBox::Discard, which macOS labels "Don't Save".
+    QMessageBox box(QMessageBox::Question, this->windowTitle(),
+      "Discard this report? Your description has not been sent.", QMessageBox::Cancel, this);
+    auto* discardButton = box.addButton("Discard", QMessageBox::DestructiveRole);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+
+    if (box.clickedButton() != discardButton)
+      return;
+  }
+
+  QDialog::reject();
 }
 
 std::vector<std::filesystem::path> QmitkFeedbackDialog::GetDumpsToDelete() const
@@ -731,6 +756,7 @@ QWidget* QmitkFeedbackDialog::CreatePreview()
   auto* note = CreateMutedLabel("Attached files are listed, not shown. Their contents are what you included on the left.");
 
   m_PreviewPane = new QWidget;
+  m_PreviewPane->setMinimumWidth(m_Preview->fontMetrics().averageCharWidth() * MinimumPreviewCharacters);
   auto* layout = new QVBoxLayout(m_PreviewPane);
   layout->setContentsMargins(12, 14, 16, 14);
   layout->setSpacing(8);
@@ -1211,9 +1237,12 @@ void QmitkFeedbackDialog::UpdateImageList()
     delete item;
   }
 
-  m_ImagesSummary->setText(m_Images.empty()
-    ? QString("Add images of your own, for example a screenshot of something you saw earlier.")
-    : QString(m_Images.size() == 1 ? "1 image" : "%1 images").arg(m_Images.size()));
+  if (m_Images.empty())
+    m_ImagesSummary->setText("Add images of your own, for example a screenshot of something you saw earlier.");
+  else if (m_Images.size() == 1)
+    m_ImagesSummary->setText("1 image");
+  else
+    m_ImagesSummary->setText(QString("%1 images").arg(m_Images.size()));
 
   for (const auto& image : m_Images)
   {
@@ -1287,7 +1316,21 @@ bool QmitkFeedbackDialog::ReloadChangedImages()
   m_SharingConfirmation->setChecked(false);
   this->OnPublicItemChanged();
   this->SetStep(Step::Include);
-  m_Status->setText("<b>An image changed on disk. Review the images and confirm again before you send.</b>");
+
+  QString status;
+
+  if (removed.isEmpty())
+    status = "An image changed on disk.";
+  else if (removed.size() == 1)
+    status = "An image was removed from the report, because its file is gone or unreadable.";
+  else
+    status = "Images were removed from the report, because their files are gone or unreadable.";
+
+  // Removing the last image may leave nothing that needs a confirmation.
+  if (this->AssembleReport().NeedsSharingConfirmation())
+    status += " Review the images and confirm again before you send.";
+
+  m_Status->setText("<b>" + status + "</b>");
 
   if (!removed.isEmpty())
   {
@@ -1402,8 +1445,10 @@ mitk::FeedbackReport QmitkFeedbackDialog::AssembleReport() const
     report.images.push_back(image);
   }
 
-  report.sharingConfirmed = m_SharingConfirmation->isChecked();
-  report.publicSharingConfirmed = m_PublicConfirmation->isChecked();
+  // A check box keeps its state while its confirmation is hidden, but the
+  // report must not claim what the user was not asked.
+  report.sharingConfirmed = report.NeedsSharingConfirmation() && m_SharingConfirmation->isChecked();
+  report.publicSharingConfirmed = report.NeedsPublicSharingConfirmation() && m_PublicConfirmation->isChecked();
 
   return report;
 }
@@ -1638,12 +1683,7 @@ void QmitkFeedbackDialog::UpdateSummaries()
 void QmitkFeedbackDialog::UpdateConfirmations(const mitk::FeedbackReport& report)
 {
   m_SharingPanel->setVisible(report.NeedsSharingConfirmation());
-
-  const bool hasAttachment = std::any_of(report.attachments.begin(), report.attachments.end(),
-    [](const auto& attachment) { return attachment.included; });
-  const bool hasLog = std::any_of(report.logs.begin(), report.logs.end(), [](const auto& log) { return log.included; });
-
-  m_PublicPanel->setVisible(!hasAttachment && (hasLog || report.includeScreenshot || !report.images.empty()));
+  m_PublicPanel->setVisible(report.NeedsPublicSharingConfirmation());
 }
 
 void QmitkFeedbackDialog::UpdateHandoffEnabled(const mitk::FeedbackReport& report)
@@ -1695,7 +1735,9 @@ void QmitkFeedbackDialog::WriteBundleThen(Handoff handoff)
 
   if (!m_BundlePath.isEmpty() && m_BundleGeneration == m_Generation && QFileInfo::exists(m_BundlePath))
   {
-    handoff(m_BundlePath, this->AssembleReport());
+    const auto report = this->AssembleReport();
+    m_PassedOnDescription = report.description;
+    handoff(m_BundlePath, report);
     return;
   }
 
@@ -1790,6 +1832,7 @@ void QmitkFeedbackDialog::OnBundleWritten()
     return;
   }
 
+  m_PassedOnDescription = m_PendingReport.description;
   handoff(m_BundlePath, m_PendingReport);
 }
 

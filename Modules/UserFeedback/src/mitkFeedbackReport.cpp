@@ -39,6 +39,11 @@ bool mitk::FeedbackReport::NeedsSharingConfirmation() const
   return IsAnyReviewableItemIncluded(*this) || IsAnyIncluded(this->attachments);
 }
 
+bool mitk::FeedbackReport::NeedsPublicSharingConfirmation() const
+{
+  return !IsAnyIncluded(this->attachments) && IsAnyReviewableItemIncluded(*this);
+}
+
 bool mitk::FeedbackReport::CanUsePublicTracker() const
 {
   if (IsAnyIncluded(this->attachments))
@@ -84,7 +89,7 @@ std::string mitk::ToString(ScreenshotTarget target)
       return "Application window";
 
     case ScreenshotTarget::EditorArea:
-      return "Editor area";
+      return "Display area";
   }
 
   return {};

@@ -72,6 +72,11 @@ namespace mitk
     const std::filesystem::path& databaseDirectory, std::size_t maxCount,
     const std::vector<std::filesystem::path>& excludedSubdirs = {});
 
+  /** \brief Delete the run info and log copies under \p databaseDirectory
+   *  whose dump is gone, and move those still in one of Crashpad's report
+   *  folders to where GetRunInfoSidecarPath() keeps them. */
+  MITKCRASHHANDLING_EXPORT void TidyCrashDumpSidecars(const std::filesystem::path& databaseDirectory);
+
   /** \brief The acknowledgment watermark: dumps at or before this time have
    *  already been shown to the user. Empty if never acknowledged (or the
    *  marker file is unreadable, in which case every dump counts as new -
@@ -134,8 +139,12 @@ namespace mitk
   MITKCRASHHANDLING_EXPORT bool WriteCrashDumpSettings(
     const std::filesystem::path& databaseDirectory, const CrashDumpSettings& settings);
 
-  /** \brief Where the run info of \p dumpPath is kept: next to it, as
-   *  "<dump file name>.json". */
+  /** \brief Where the run info of \p dumpPath is kept, as
+   *  "<dump file name>.json": next to the dump, unless the dump is in one of
+   *  Crashpad's report folders. Crashpad's macOS database takes every file
+   *  in those for a report and warns about each one it cannot read, so such
+   *  a dump's files are kept in the folder "mitk-crash-sidecars" next to
+   *  Crashpad's. */
   MITKCRASHHANDLING_EXPORT std::filesystem::path GetRunInfoSidecarPath(
     const std::filesystem::path& dumpPath);
 
@@ -153,8 +162,9 @@ namespace mitk
   MITKCRASHHANDLING_EXPORT bool AdoptRunInfoAttachment(const std::filesystem::path& databaseDirectory,
     const std::filesystem::path& reportId, const std::filesystem::path& dumpPath);
 
-  /** \brief Where the copy of a dump's session log is kept: next to it, as
-   *  "<dump file name>.log". */
+  /** \brief Where the copy of a dump's session log is kept, as
+   *  "<dump file name>.log" in the folder of its run info (see
+   *  GetRunInfoSidecarPath()). */
   MITKCRASHHANDLING_EXPORT std::filesystem::path GetSessionLogCopyPath(
     const std::filesystem::path& dumpPath);
 
@@ -169,8 +179,8 @@ namespace mitk
   MITKCRASHHANDLING_EXPORT bool KeepSessionLog(const std::filesystem::path& dumpPath,
     const std::filesystem::path& logFile, std::optional<std::filesystem::file_time_type> notAfter);
 
-  /** \brief Fill \p dump's RunInfo and SessionLog from the files kept next
-   *  to it, if there are any. */
+  /** \brief Fill \p dump's RunInfo and SessionLog from the files kept with
+   *  it, if there are any. */
   MITKCRASHHANDLING_EXPORT void LoadRunInfo(CrashDumpInfo& dump);
 }
 

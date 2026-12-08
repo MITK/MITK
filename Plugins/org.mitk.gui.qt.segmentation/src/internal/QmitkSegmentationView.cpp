@@ -297,12 +297,18 @@ void QmitkSegmentationView::OnAnySelectionChanged()
     }
   }
 
-  // Reset camera if any selection changed but only if both reference node and working node are set
+  // Initialize the views if any selection changed but only if both reference node and working node are set
   if ((referenceNodeChanged || workingNodeChanged) && (m_ReferenceNode.IsNotNull() && m_WorkingNode.IsNotNull()))
   {
     if (nullptr != m_RenderWindowPart)
     {
-      m_RenderWindowPart->InitializeViews(m_ReferenceNode->GetData()->GetTimeGeometry(), false);
+      const auto* geometry = m_ReferenceNode->GetData()->GetTimeGeometry();
+
+      // Zoom and pan stay as long as the reference image lies inside what the views show.
+      // Kept for an image that does not, they would show it cropped or off center.
+      const bool resetCamera = !mitk::RenderWindowPartHelper::IsGeometryInsideRenderWindowPart(m_RenderWindowPart, geometry);
+
+      m_RenderWindowPart->InitializeViews(geometry, resetCamera);
     }
   }
 

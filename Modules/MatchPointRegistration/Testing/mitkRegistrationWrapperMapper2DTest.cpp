@@ -25,11 +25,13 @@ found in the LICENSE file.
 
 #include <vtkPolyData.h>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 namespace
 {
-  /** Counts the warnings that name a node while registered. */
+  /** Counts the warnings that name a node while registered, and keeps their texts. */
   class NodeWarningCounter : public mitk::LogBackendBase
   {
   public:
@@ -38,16 +40,42 @@ namespace
     void ProcessMessage(const mitk::LogMessage& message) override
     {
       if (mitk::LogLevel::Warn == message.Level && std::string::npos != message.Message.find(m_NodeName))
+      {
         ++m_Count;
+        m_Texts.push_back(message.Message);
+      }
     }
 
     OutputType GetOutputType() const override { return OutputType::Other; }
 
     unsigned int GetCount() const { return m_Count; }
 
+    /** Whether one of the warnings contains all the given parts. */
+    bool OneTextContains(const std::vector<std::string>& parts) const
+    {
+      return std::any_of(m_Texts.begin(), m_Texts.end(), [&parts](const std::string& text)
+        {
+          return std::all_of(parts.begin(), parts.end(), [&text](const std::string& part)
+            {
+              return std::string::npos != text.find(part);
+            });
+        });
+    }
+
+    bool TextsContain(const std::string& part) const { return this->OneTextContains({ part }); }
+
+    std::string GetTexts() const
+    {
+      std::string texts;
+      for (const auto& text : m_Texts)
+        texts += "\n" + text;
+      return texts;
+    }
+
   private:
     std::string m_NodeName;
     unsigned int m_Count = 0;
+    std::vector<std::string> m_Texts;
   };
 }
 
@@ -60,6 +88,7 @@ class mitkRegistrationWrapperMapper2DTestSuite : public mitk::TestFixture
   MITK_TEST(GlyphsWithGridFrequencyZero_AreDrawn);
   MITK_TEST(GridFrequencyBelowOne_IsNotDrawn);
   MITK_TEST(GridFrequencyZero_IsNotDrawnAndWarnsOncePerWindow);
+  MITK_TEST(OverBoundGridWithFrequencyZero_OneWarningNamesBothCauses);
   CPPUNIT_TEST_SUITE_END();
 
   /** A registration node with a field of view of 1 mm at the given spacing. */
@@ -144,6 +173,8 @@ public:
     renderingHelper.Render();
     mitk::UnregisterBackend(&firstRender);
     CPPUNIT_ASSERT_MESSAGE("Fixture: the grid is over the bound and not drawn", firstRender.GetCount() >= 1u);
+    CPPUNIT_ASSERT_MESSAGE("The warning advises a coarser spacing: " + firstRender.GetTexts(),
+      firstRender.TextsContain("coarser field of view spacing"));
 
     auto* renderer = mitk::BaseRenderer::GetInstance(renderingHelper.GetVtkRenderWindow());
     const auto planeUpdateTime = renderer->GetCurrentWorldPlaneGeometryUpdateTime();
@@ -219,6 +250,10 @@ public:
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("No grid is drawn", vtkIdType(0), storage->m_DeformedGridData->GetNumberOfPoints());
     CPPUNIT_ASSERT_MESSAGE("The mapper warns that it does not draw the grid", firstRender.GetCount() >= 1u);
+    CPPUNIT_ASSERT_MESSAGE("The warning names the grid frequency: " + firstRender.GetTexts(),
+      firstRender.TextsContain("grid frequency"));
+    CPPUNIT_ASSERT_MESSAGE("The warning does not mention the spacing: " + firstRender.GetTexts(),
+      !firstRender.TextsContain("spacing"));
 
     const auto planeUpdateTime = renderer->GetCurrentWorldPlaneGeometryUpdateTime();
     renderer->GetSliceNavigationController()->GetStepper()->Next();
@@ -234,6 +269,25 @@ public:
     node->SetIntProperty(mitk::nodeProp_RegVisGridFrequence, 3);
     renderingHelper.Render();
     CPPUNIT_ASSERT_MESSAGE("A valid frequency draws the grid again", storage->m_DeformedGridData->GetNumberOfPoints() > 0);
+  }
+
+  void OverBoundGridWithFrequencyZero_OneWarningNamesBothCauses()
+  {
+    auto node = CreateRegistrationNode(0.2);
+    node->SetName("over-bound frequency 0 registration");
+    node->SetIntProperty(mitk::nodeProp_RegVisGridFrequence, 0);
+
+    mitk::RenderingTestHelper renderingHelper(300, 300);
+    renderingHelper.AddNodeToStorage(CreateSceneNode());
+    renderingHelper.AddNodeToStorage(node);
+
+    NodeWarningCounter warnings(node->GetName());
+    mitk::RegisterBackend(&warnings);
+    renderingHelper.Render();
+    mitk::UnregisterBackend(&warnings);
+
+    CPPUNIT_ASSERT_MESSAGE("One warning names the grid frequency and advises a coarser spacing: " + warnings.GetTexts(),
+      warnings.OneTextContains({ "grid frequency", "coarser field of view spacing" }));
   }
 };
 

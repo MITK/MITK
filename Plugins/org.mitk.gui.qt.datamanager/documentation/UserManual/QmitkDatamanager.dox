@@ -87,7 +87,7 @@ that a selected data node will not be represented in such a selection widget or 
 There are two ways of changing the name of a data node inside the Datamanager:
 
 <ul>
-  <li> use the <em>F2</em> key on a single data node
+  <li> use the <em>F2</em> key (<em>Return</em> on macOS) on a single data node
   <li> double-click on a single data node
 </ul>
 

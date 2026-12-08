@@ -349,6 +349,8 @@ void QmitkImageCropperView::ProcessImage(bool mask)
       imageName = imageName + "_T" + QString::number(timeStep);
     }
 
+    imageName = QString::fromStdString(this->GetDataStorage()->GetUniqueName(imageName.toStdString(), imageNode));
+
     // image and bounding shape ok, set as input
     auto croppedImageNode = mitk::DataNode::New();
     auto cutter = mitk::BoundingShapeCropper::New();

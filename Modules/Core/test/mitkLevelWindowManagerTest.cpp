@@ -344,20 +344,40 @@ public:
     m_DataNode2->SetSelected(true);
     CPPUNIT_ASSERT_MESSAGE("Topmost selected node is not the current node", AssertCurrentNode(m_DataNode2));
 
+    mitk::LevelWindow ownLevelWindow;
+    ownLevelWindow.SetRangeMinMax(-1000.0, 1000.0);
+    ownLevelWindow.SetDefaultLevelWindow(0.0, 400.0);
+    ownLevelWindow.SetLevelWindow(0.0, 400.0);
+    GetLevelWindowProperty(m_DataNode1)->SetLevelWindow(ownLevelWindow);
+
     const mitk::LevelWindow unchangedLevelWindow = GetLevelWindowProperty(m_DataNode3)->GetLevelWindow();
 
     m_LevelWindowManager->SetApplyToAllSelectedImages(true);
     const mitk::LevelWindow sharedLevelWindow(100.0, 50.0);
     m_LevelWindowManager->SetLevelWindow(sharedLevelWindow);
     CPPUNIT_ASSERT_MESSAGE("Level window not applied to the current node", GetLevelWindowProperty(m_DataNode2)->GetLevelWindow() == sharedLevelWindow);
-    CPPUNIT_ASSERT_MESSAGE("Level window not applied to the other selected node", GetLevelWindowProperty(m_DataNode1)->GetLevelWindow() == sharedLevelWindow);
+
+    const auto otherLevelWindow = GetLevelWindowProperty(m_DataNode1)->GetLevelWindow();
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Level not applied to the other selected node", 100.0, otherLevelWindow.GetLevel(), mitk::eps);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Window not applied to the other selected node", 50.0, otherLevelWindow.GetWindow(), mitk::eps);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Range of the other selected node changed", -1000.0, otherLevelWindow.GetRangeMin(), mitk::eps);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Range of the other selected node changed", 1000.0, otherLevelWindow.GetRangeMax(), mitk::eps);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Default of the other selected node changed", 0.0, otherLevelWindow.GetDefaultLevel(), mitk::eps);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Default of the other selected node changed", 400.0, otherLevelWindow.GetDefaultWindow(), mitk::eps);
     CPPUNIT_ASSERT_MESSAGE("Level window applied to an unselected node", GetLevelWindowProperty(m_DataNode3)->GetLevelWindow() == unchangedLevelWindow);
 
     m_LevelWindowManager->SetApplyToAllSelectedImages(false);
     const mitk::LevelWindow singleLevelWindow(200.0, 80.0);
     m_LevelWindowManager->SetLevelWindow(singleLevelWindow);
     CPPUNIT_ASSERT_MESSAGE("Level window not applied to the current node", GetLevelWindowProperty(m_DataNode2)->GetLevelWindow() == singleLevelWindow);
-    CPPUNIT_ASSERT_MESSAGE("Level window applied to the other selected node", GetLevelWindowProperty(m_DataNode1)->GetLevelWindow() == sharedLevelWindow);
+    CPPUNIT_ASSERT_MESSAGE("Level window applied to the other selected node", GetLevelWindowProperty(m_DataNode1)->GetLevelWindow() == otherLevelWindow);
+
+    auto fixedLevelWindow = otherLevelWindow;
+    fixedLevelWindow.SetFixed(true);
+    GetLevelWindowProperty(m_DataNode1)->SetLevelWindow(fixedLevelWindow);
+    m_LevelWindowManager->SetApplyToAllSelectedImages(true);
+    m_LevelWindowManager->SetLevelWindow(mitk::LevelWindow(300.0, 20.0));
+    CPPUNIT_ASSERT_MESSAGE("Level window applied to a selected node with a fixed level window", GetLevelWindowProperty(m_DataNode1)->GetLevelWindow() == fixedLevelWindow);
   }
 
   void TestExplicitImageSticks()

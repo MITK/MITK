@@ -29,8 +29,9 @@ found in the LICENSE file.
 
 /**
  * The fields show the level window rounded (integers for integer images,
- * three significant digits otherwise). Leaving a field must not write that
- * rounded text back unless the user typed it.
+ * five significant digits otherwise), the tool tips the exact values.
+ * Leaving a field must not write that rounded text back unless the user
+ * typed it.
  */
 class QmitkLineEditLevelWindowWidgetTestSuite : public mitk::TestFixture
 {
@@ -41,6 +42,8 @@ class QmitkLineEditLevelWindowWidgetTestSuite : public mitk::TestFixture
   MITK_TEST(FocusOut_AfterTyping_AppliesLevel);
   MITK_TEST(Update_ShowsLeadingDigitsOfUnfocusedFields);
   MITK_TEST(Update_RoundsIntegerValues);
+  MITK_TEST(Update_ShowsFiveSignificantDigitsOfFloatingValues);
+  MITK_TEST(Update_ShowsExactValuesInToolTips);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -169,10 +172,10 @@ public:
     levelWindow.SetLevelWindow(1.61e5, 1.72e6);
     m_Node->SetLevelWindow(levelWindow);
 
-    CPPUNIT_ASSERT_EQUAL(std::string("1.61e+05"), this->LevelField()->text().toStdString());
-    CPPUNIT_ASSERT_EQUAL(std::string("1.72e+06"), this->WindowField()->text().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("161000"), this->LevelField()->text().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("1720000"), this->WindowField()->text().toStdString());
     CPPUNIT_ASSERT_EQUAL(0, this->LevelField()->cursorPosition());
-    CPPUNIT_ASSERT_EQUAL(8, this->WindowField()->cursorPosition());
+    CPPUNIT_ASSERT_EQUAL(7, this->WindowField()->cursorPosition());
   }
 
   void Update_RoundsIntegerValues()
@@ -185,6 +188,41 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(std::string("0"), this->LevelField()->text().toStdString());
     CPPUNIT_ASSERT_EQUAL(std::string("3000000000"), this->WindowField()->text().toStdString());
+    CPPUNIT_ASSERT(this->WindowField()->toolTip().endsWith("\nExact value: 3000000000"));
+  }
+
+  void Update_ShowsFiveSignificantDigitsOfFloatingValues()
+  {
+    mitk::LevelWindow levelWindow;
+    levelWindow.SetFloatingValues(true);
+    levelWindow.SetRangeMinMax(-5000, 5000);
+    levelWindow.SetLevelWindow(-1234.5625, 1000);
+    m_Node->SetLevelWindow(levelWindow);
+
+    CPPUNIT_ASSERT_EQUAL(std::string("-1234.6"), this->LevelField()->text().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("1000"), this->WindowField()->text().toStdString());
+
+    levelWindow.SetRangeMinMax(-1, 1);
+    levelWindow.SetLevelWindow(1.2345e-5, 2e-5);
+    m_Node->SetLevelWindow(levelWindow);
+
+    CPPUNIT_ASSERT_EQUAL(std::string("0.000012345"), this->LevelField()->text().toStdString());
+    CPPUNIT_ASSERT_EQUAL(std::string("0.00002"), this->WindowField()->text().toStdString());
+  }
+
+  void Update_ShowsExactValuesInToolTips()
+  {
+    CPPUNIT_ASSERT(this->LevelField()->toolTip().endsWith("\nExact value: 1000.25"));
+    CPPUNIT_ASSERT(this->WindowField()->toolTip().endsWith("\nExact value: 3265.5"));
+
+    mitk::LevelWindow levelWindow;
+    levelWindow.SetFloatingValues(true);
+    levelWindow.SetRangeMinMax(-5000, 5000);
+    levelWindow.SetLevelWindow(-1234.5625, 1000);
+    m_Node->SetLevelWindow(levelWindow);
+
+    CPPUNIT_ASSERT(this->LevelField()->toolTip().endsWith("\nExact value: -1234.5625"));
+    CPPUNIT_ASSERT(this->WindowField()->toolTip().endsWith("\nExact value: 1000"));
   }
 };
 

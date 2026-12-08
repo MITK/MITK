@@ -178,6 +178,10 @@ void TestGetUniqueName()
   MITK_TEST_CONDITION(ds->GetUniqueName("Line", parent) == "Line 2", "GetUniqueName() fills a gap among the derivations of a node");
   MITK_TEST_CONDITION(ds->GetUniqueName("Circle", parent) == "Circle", "GetUniqueName() keeps a name free among the derivations of a node");
   MITK_TEST_CONDITION(ds->GetUniqueName("Line 2", otherParent) == "Line 2 2", "GetUniqueName() numbers a name taken among the derivations of a node");
+
+  addNode("Line 99999999999", parent);
+
+  MITK_TEST_CONDITION(ds->GetUniqueName("Line", parent) == "Line 2", "GetUniqueName() skips a number beyond the int range");
 }
 
 //##Documentation

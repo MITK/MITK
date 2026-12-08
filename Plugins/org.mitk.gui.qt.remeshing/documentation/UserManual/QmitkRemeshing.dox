@@ -106,7 +106,7 @@ The settings of the view are locked until it is done.
 </ul>
 
 Unless the original is replaced, the result is added as a child of the original surface, in the color of the original.
-It is named after the original with "-remeshed" appended, followed by "-2", "-3" and so on if the original already has a child of that name.
+It is named after the original with "-remeshed" appended, followed by " 2", " 3" and so on if the original already has a child of that name.
 If the original was removed while remeshing ran, the result is added at the top level of the Data Manager.
 
 \section org_mitk_views_remeshingNotes Notes

@@ -25,6 +25,8 @@ found in the LICENSE file.
 
 #include <mapRegistrationManipulator.h>
 
+#include <algorithm>
+
 namespace
 {
   const char* const NoInterpolatorName = "none";
@@ -163,8 +165,26 @@ mitk::DataNode::Pointer mitk::generateRegEvaluationNode(const std::string& nodeN
   if (nullptr == targetNode || nullptr == dynamic_cast<const mitk::Image*>(targetNode->GetData()))
     mitkThrow() << "Cannot generate the evaluation node. The target node holds no image.";
 
+  mitk::MAPRegistrationWrapper::Pointer evaluatedRegistration = registration;
+
+  if (evaluatedRegistration.IsNull())
+    evaluatedRegistration = mitk::GenerateIdentityRegistration3D();
+
+  // The mapper maps the moving image only while rendering, where an exception cannot be handled
+  // by the caller. Dynamic images are mapped time step by time step, so only their spatial
+  // dimension counts.
+  const auto movingDimension = std::min(static_cast<const mitk::Image*>(movingNode->GetData())->GetDimension(), 3u);
+
+  if (movingDimension != evaluatedRegistration->GetMovingDimensions()
+    || movingDimension != evaluatedRegistration->GetTargetDimensions())
+  {
+    mitkThrow() << "A " << movingDimension << "D moving image cannot be mapped by a "
+                << evaluatedRegistration->GetMovingDimensions() << "D to "
+                << evaluatedRegistration->GetTargetDimensions() << "D registration.";
+  }
+
   auto evaluation = mitk::RegEvaluationObject::New();
-  evaluation->SetRegistration(nullptr != registration ? registration : mitk::GenerateIdentityRegistration3D().GetPointer());
+  evaluation->SetRegistration(evaluatedRegistration);
   evaluation->SetTargetNode(targetNode);
   evaluation->SetMovingNode(movingNode);
 

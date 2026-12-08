@@ -384,6 +384,27 @@ void QmitkFeedbackDialog::done(int result)
   QDialog::done(result);
 }
 
+void QmitkFeedbackDialog::reject()
+{
+  // done() keeps the dialog open while a bundle is written anyway.
+  const auto description = m_Description->toPlainText().trimmed().toStdString();
+
+  if (!m_BundleWatcher.isRunning() && !description.empty() && description != m_PassedOnDescription)
+  {
+    // Not QMessageBox::Discard, which macOS labels "Don't Save".
+    QMessageBox box(QMessageBox::Question, this->windowTitle(),
+      "Discard this report? Your description has not been sent.", QMessageBox::Cancel, this);
+    auto* discardButton = box.addButton("Discard", QMessageBox::DestructiveRole);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+
+    if (box.clickedButton() != discardButton)
+      return;
+  }
+
+  QDialog::reject();
+}
+
 std::vector<std::filesystem::path> QmitkFeedbackDialog::GetDumpsToDelete() const
 {
   if (m_DeleteDumps == nullptr || !m_DeleteDumps->isChecked())
@@ -1692,7 +1713,9 @@ void QmitkFeedbackDialog::WriteBundleThen(Handoff handoff)
 
   if (!m_BundlePath.isEmpty() && m_BundleGeneration == m_Generation && QFileInfo::exists(m_BundlePath))
   {
-    handoff(m_BundlePath, this->AssembleReport());
+    const auto report = this->AssembleReport();
+    m_PassedOnDescription = report.description;
+    handoff(m_BundlePath, report);
     return;
   }
 
@@ -1787,6 +1810,7 @@ void QmitkFeedbackDialog::OnBundleWritten()
     return;
   }
 
+  m_PassedOnDescription = m_PendingReport.description;
   handoff(m_BundlePath, m_PendingReport);
 }
 

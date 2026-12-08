@@ -99,6 +99,10 @@ public:
 
   void done(int result) override;
 
+  /** \brief Asks before a typed description that was never passed on in a
+   *  report file is lost (Escape, Close, or closing the window). */
+  void reject() override;
+
   /** \brief The crash dumps in the last successfully written bundle that are
    *  still included, if the user asked to delete them and that bundle file
    *  still exists, else none. Deleting is left to the caller after the dialog
@@ -316,6 +320,10 @@ private:
   unsigned int m_PendingGeneration = 0;
   mitk::FeedbackReport m_PendingReport;
   Handoff m_PendingHandoff;
+
+  /** The description of the last report file passed on, even if the
+   *  program it went to did not start: the file was offered instead. */
+  std::string m_PassedOnDescription;
 };
 
 #endif

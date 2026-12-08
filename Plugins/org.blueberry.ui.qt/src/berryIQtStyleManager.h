@@ -64,6 +64,19 @@ struct BERRY_UI_QT IQtStyleManager
   virtual void SetFontSize(int fontSize) = 0;
   virtual void UpdateWorkbenchFont() = 0;
 
+  /**
+   * Sets whether window title bars and native dialogs follow the theme. They
+   * follow the operating system instead if \p themed is false or if the
+   * current theme cannot decide them (see CanThemeTitleBars()).
+   */
+  virtual void SetThemedTitleBars(bool themed) = 0;
+
+  /**
+   * Returns whether the current theme can decide the title bars, which
+   * requires it to declare a palette.
+   */
+  virtual bool CanThemeTitleBars() const = 0;
+
   virtual Style GetDefaultStyle() const = 0;
   virtual void SetDefaultStyle() = 0;
 

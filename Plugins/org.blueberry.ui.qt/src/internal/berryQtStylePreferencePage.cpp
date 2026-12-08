@@ -69,6 +69,10 @@ void QtStylePreferencePage::CreateQtControl(QWidget* parent)
   connect(controls->m_AddButton, SIGNAL(clicked(bool)), this, SLOT(AddPathClicked(bool)));
   connect(controls->m_EditButton, SIGNAL(clicked(bool)), this, SLOT(EditPathClicked(bool)));
   connect(controls->m_RemoveButton, SIGNAL(clicked(bool)), this, SLOT(RemovePathClicked(bool)));
+
+  connect(controls->m_ThemedTitleBarsCheckBox, &QCheckBox::toggled, this, [this](bool checked) {
+    styleManager->SetThemedTitleBars(checked);
+  });
 }
 
 void QtStylePreferencePage::FillStyleCombo(const berry::IQtStyleManager::Style& currentStyle)
@@ -122,6 +126,7 @@ void QtStylePreferencePage::StyleChanged(int /*index*/)
 {
   QString fileName = controls->m_StylesCombo->itemData(controls->m_StylesCombo->currentIndex()).toString();
   styleManager->SetStyle(fileName);
+  controls->m_ThemedTitleBarsCheckBox->setEnabled(styleManager->CanThemeTitleBars());
 }
 
 void QtStylePreferencePage::FontChanged(int /*index*/)
@@ -219,6 +224,7 @@ bool QtStylePreferencePage::PerformOk()
   auto* prefs = GetPreferences();
 
   prefs->Put(berry::QtPreferences::QT_STYLE_NAME, controls->m_StylesCombo->itemData(controls->m_StylesCombo->currentIndex()).toString().toStdString());
+  prefs->PutBool(berry::QtPreferences::QT_THEMED_TITLE_BARS, controls->m_ThemedTitleBarsCheckBox->isChecked());
 
   QString paths;
   for (int i = 0; i < controls->m_PathList->count(); ++i)
@@ -253,10 +259,16 @@ void QtStylePreferencePage::Update()
     AddPath(it.next(), false);
   }
 
+  const auto themedTitleBars = prefs->GetBool(berry::QtPreferences::QT_THEMED_TITLE_BARS, true);
+  styleManager->SetThemedTitleBars(themedTitleBars);
+
   auto styleName = QString::fromStdString(prefs->Get(berry::QtPreferences::QT_STYLE_NAME, ""));
   styleManager->SetStyle(styleName);
   oldStyle = styleManager->GetStyle();
   FillStyleCombo(oldStyle);
+
+  controls->m_ThemedTitleBarsCheckBox->setChecked(themedTitleBars);
+  controls->m_ThemedTitleBarsCheckBox->setEnabled(styleManager->CanThemeTitleBars());
 
   auto fontName = QString::fromStdString(prefs->Get(QtPreferences::QT_FONT_NAME, QtStyleManager::DEFAULT_FONT.toStdString()));
   styleManager->SetFont(fontName);

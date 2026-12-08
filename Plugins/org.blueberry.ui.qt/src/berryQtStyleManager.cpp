@@ -35,23 +35,17 @@ found in the LICENSE file.
 
 namespace
 {
-  /* A theme that declares its palette also decides the color scheme, which
-   * Qt applies to title bars and native dialogs. Without a declared palette,
-   * both follow the operating system. */
-  void ApplyPalette(const QPalette &palette)
+  /* The color scheme is what Qt applies to title bars and native dialogs.
+   * Only a theme that declares its palette implies one; Unknown lets both
+   * follow the operating system. */
+  Qt::ColorScheme GetColorScheme(const QPalette &palette)
   {
-    QApplication::setPalette(palette);
+    if (!palette.isBrushSet(QPalette::Active, QPalette::Window))
+      return Qt::ColorScheme::Unknown;
 
-    auto colorScheme = Qt::ColorScheme::Unknown;
-
-    if (palette.isBrushSet(QPalette::Active, QPalette::Window))
-    {
-      colorScheme = palette.color(QPalette::Active, QPalette::Window).lightness() < 128
-        ? Qt::ColorScheme::Dark
-        : Qt::ColorScheme::Light;
-    }
-
-    QGuiApplication::styleHints()->setColorScheme(colorScheme);
+    return palette.color(QPalette::Active, QPalette::Window).lightness() < 128
+      ? Qt::ColorScheme::Dark
+      : Qt::ColorScheme::Light;
   }
 }
 
@@ -62,7 +56,9 @@ const int QtStyleManager::DEFAULT_FONT_SIZE = 10;
 
 QtStyleManager::QtStyleManager()
   : m_currentFont(DEFAULT_FONT),
-    m_currentFontSize(DEFAULT_FONT_SIZE)
+    m_currentFontSize(DEFAULT_FONT_SIZE),
+    m_themedTitleBars(true),
+    m_themeColorScheme(Qt::ColorScheme::Unknown)
 {
   AddDefaultStyle();
   AddDefaultFonts();
@@ -80,6 +76,8 @@ void QtStyleManager::ReadPreferences()
   {
     AddStyles(it.next());
   }
+
+  m_themedTitleBars = stylePref->GetBool(QtPreferences::QT_THEMED_TITLE_BARS, true);
 
   QString styleName = QString::fromStdString(stylePref->Get(QtPreferences::QT_STYLE_NAME, ""));
   // if a style is contributed via the Qt resource mechanism, it may not be
@@ -351,7 +349,25 @@ void QtStyleManager::UpdateWorkbenchFont()
   PlatformUI::GetWorkbench()->UpdateTheme();
 }
 
-void QtStyleManager::UpdateWorkbenchStyleSheet() const
+void QtStyleManager::SetThemedTitleBars(bool themed)
+{
+  m_themedTitleBars = themed;
+  this->UpdateColorScheme();
+}
+
+bool QtStyleManager::CanThemeTitleBars() const
+{
+  return m_themeColorScheme != Qt::ColorScheme::Unknown;
+}
+
+void QtStyleManager::UpdateColorScheme() const
+{
+  QGuiApplication::styleHints()->setColorScheme(m_themedTitleBars
+    ? m_themeColorScheme
+    : Qt::ColorScheme::Unknown);
+}
+
+void QtStyleManager::UpdateWorkbenchStyleSheet()
 {
   auto fontFamily = m_currentFont;
   auto fontSize = m_currentFontSize;
@@ -370,7 +386,10 @@ void QtStyleManager::UpdateWorkbenchStyleSheet() const
 
   // The palette goes first, so that whatever reacts to the refresh below
   // already sees the palette of the new theme.
-  ApplyPalette(QmitkIconTheme::ParsePalette(sheet));
+  const auto palette = QmitkIconTheme::ParsePalette(sheet);
+  QApplication::setPalette(palette);
+  m_themeColorScheme = GetColorScheme(palette);
+  this->UpdateColorScheme();
 
   // The style sheet does not change the application font, which is the base of
   // every QFont created without a widget (item models, off-screen painting, text

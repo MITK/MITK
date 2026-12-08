@@ -38,6 +38,7 @@ found in the LICENSE file.
 
 #include <algorithm>
 #include <optional>
+#include <string>
 
 namespace
 {

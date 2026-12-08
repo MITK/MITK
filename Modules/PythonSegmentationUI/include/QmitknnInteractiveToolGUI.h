@@ -389,6 +389,29 @@ private:
    */
   void MaybeInitializeWithLabelMask(mitk::MultiLabelSegmentation::LabelValueType labelValue);
 
+  /** \brief Notices changes of the segmentation that the session works on,
+   *         like an Undo, while the session runs. */
+  void ObserveTargetSegmentation();
+
+  void StopObservingTargetSegmentation();
+
+  /** \brief Checks the session label, once the event loop has handled the
+   *         change, see RebaseIfSessionLabelChanged(). */
+  void OnTargetSegmentationModified();
+
+  /** \brief Rebases the session on the content of its label if that changed
+   *         since the session took it, like by an Undo.
+   *
+   * The session took the content when it started to work on the label, or
+   * wrote it with a confirmation. Otherwise its preview could bring back what
+   * the user undid. Waits for a prompt that computes, see BusyStateChanged().
+   */
+  void RebaseIfSessionLabelChanged();
+
+  /** \brief Records the content of the session label as the one the session
+   *         has, see RebaseIfSessionLabelChanged(). */
+  void RecordSessionLabelContentTime();
+
   /** \brief Refreshes the Confirm button to reflect the active target label.
    *
    * While a session runs, shows the label the next Confirm writes into as
@@ -462,6 +485,14 @@ private:
   // selection again after changes of its labels, like a rename through the
   // REST API, which must not discard the prompts for that label.
   std::optional<mitk::MultiLabelSegmentation::LabelValueType> m_SessionLabelValue;
+
+  // The modification time of the group image of m_SessionLabelValue when the
+  // session last took or wrote its content. The time covers the whole group.
+  itk::ModifiedTimeType m_SessionLabelContentTime = 0;
+
+  mitk::WeakPointer<mitk::MultiLabelSegmentation> m_ObservedSegmentation;
+  unsigned long m_SegmentationModifiedTag = 0;
+  bool m_SessionLabelCheckPending = false;
 
   // Set while the Confirm button of this GUI confirms, as opposed to other
   // callers like the REST API.

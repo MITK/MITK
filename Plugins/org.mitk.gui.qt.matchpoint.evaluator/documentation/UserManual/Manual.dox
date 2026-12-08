@@ -28,6 +28,9 @@ To stop the evaluation mode, you may use the "Stop evaluation" button or just cl
 \remark The evaluation view will use the level window settings of the used images. So to change the level windowing of the evaluation view, you must change the
 level windowing of the respective input images (moving image and target image).
 
+\remark Moving and target image are each shown with their time step at the current time point. After the time range of a moving image with time steps,
+the evaluation shows nothing.
+
 \section MAP_REGEVAL_Accuracy Evaluating accuracy
 <b>Important note:</b> Please be aware, that a visual inspection of registration quality is only a weak surrogate for a thorough accuracy analysis based on representative and suitable ground truth data. From a visually good mapping you can not deduce a correct registration. This is especially true if the degrees of freedom of the registration increases. For a rigid registration it might by feasible to discern correct and incorrect registration. But for none rigid registrations you definitely you should use this view only for first visual inspection (to check if it SEEMS to do the right thing and is worth further exploration) or illustrating the registration effect for registration you have assessed in a sound way.
 

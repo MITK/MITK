@@ -14,6 +14,7 @@ found in the LICENSE file.
 #include <mitkAbstractTransformGeometry.h>
 #include <mitkDataNode.h>
 #include <mitkImageSliceSelector.h>
+#include <mitkImageTimeSelector.h>
 #include <mitkLevelWindowProperty.h>
 #include <mitkLookupTableProperty.h>
 #include <mitkPlaneGeometry.h>
@@ -197,6 +198,15 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
     return;
   }
 
+  // The moving image has a time geometry of its own, so the time step of the target does not apply to it.
+  const auto movingTimeStep = renderer->GetTimeStep(movingInput);
+
+  if (!movingInput->GetTimeGeometry()->IsValidTimeStep(movingTimeStep))
+  {
+    this->SetToInvalidState(localStorage);
+    return;
+  }
+
   mitk::MAPRegistrationWrapper::ConstPointer reg = this->GetRegistration();
 
   //check if there is a valid worldGeometry
@@ -287,10 +297,12 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
 
   if(updated ||
     movingInput->GetMTime() > localStorage->m_LastUpdateTime ||
-    reg->GetMTime() > localStorage->m_LastUpdateTime)
+    reg->GetMTime() > localStorage->m_LastUpdateTime ||
+    localStorage->m_LastUpdateMovingTimeStep != movingTimeStep)
   {
     //Map moving image
-    localStorage->m_slicedMappedImage = mitk::ImageMappingHelper::map(movingInput,reg,false,0,localStorage->m_slicedTargetImage->GetGeometry(),false,0);
+    const auto movingVolume = mitk::SelectImageByTimeStep(movingInput, movingTimeStep);
+    localStorage->m_slicedMappedImage = mitk::ImageMappingHelper::map(movingVolume,reg,false,0,localStorage->m_slicedTargetImage->GetGeometry(),false,0);
 
     updated = true;
   }
@@ -768,6 +780,7 @@ void mitk::RegEvaluationMapper2D::Update(mitk::BaseRenderer* renderer)
 
   const DataNode *node = this->GetDataNode();
   const auto* registration = this->GetRegistration();
+  const auto movingTimeStep = renderer->GetTimeStep(this->GetMovingImage());
   data->UpdateOutputInformation();
 
   //check if something important has changed and we need to rerender
@@ -784,7 +797,8 @@ void mitk::RegEvaluationMapper2D::Update(mitk::BaseRenderer* renderer)
     || (localStorage->m_LastUpdateTime < this->GetMovingNode()->GetPropertyList()->GetMTime()) //was a moving node property modified?
     || (localStorage->m_LastUpdateTime < this->GetMovingNode()->GetPropertyList(renderer)->GetMTime())
     || (nullptr != registration && localStorage->m_LastUpdateTime < registration->GetMTime()) //was the registration changed in place? The node does not see it.
-    || (localStorage->m_LastUpdateTimeStep != this->GetTimestep()))
+    || (localStorage->m_LastUpdateTimeStep != this->GetTimestep())
+    || (localStorage->m_LastUpdateMovingTimeStep != movingTimeStep))
   {
     this->GenerateDataForRenderer( renderer );
   }
@@ -793,6 +807,7 @@ void mitk::RegEvaluationMapper2D::Update(mitk::BaseRenderer* renderer)
   // m_LastUpdateTime to the current time
   localStorage->m_LastUpdateTime.Modified();
   localStorage->m_LastUpdateTimeStep = this->GetTimestep();
+  localStorage->m_LastUpdateMovingTimeStep = movingTimeStep;
 }
 
 void mitk::RegEvaluationMapper2D::CalculateTimeStep(mitk::BaseRenderer* renderer)

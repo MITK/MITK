@@ -131,6 +131,11 @@ public:
      *         regenerates. */
     TimeStepType m_LastUpdateTimeStep = TIMESTEP_INVALID;
 
+    /** \brief Time step of the moving image at the last update. Also stored when it lies after
+     *         the time range of the moving image, so that a render at the same time point does
+     *         not regenerate. */
+    TimeStepType m_LastUpdateMovingTimeStep = TIMESTEP_INVALID;
+
     /** \brief mmPerPixel relation between pixel and mm. (World spacing).*/
     mitk::ScalarType* m_mmPerPixel;
 
@@ -217,7 +222,8 @@ protected:
     */
   void GenerateDataForRenderer(mitk::BaseRenderer *renderer) override;
 
-  /** \brief Calculates the time step of the target image, which defines the time steps shown. */
+  /** \brief Calculates the target image's time step at the renderer's time point, which selects the target
+   *  slice. The moving image's time step is resolved separately for the same time point. */
   void CalculateTimeStep(mitk::BaseRenderer* renderer) override;
 
   void PrepareContour( mitk::DataNode* datanode, LocalStorage * localStorage );

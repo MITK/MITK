@@ -16,8 +16,8 @@ found in the LICENSE file.
 #include <mitkExceptionMacro.h>
 #include <mitkIPreferences.h>
 #include <mitkIPreferencesService.h>
+#include <mitkLabelSetImageHelper.h>
 #include <mitkLog.h>
-#include <mitkLookupTable.h>
 #include <mitkProgressTask.h>
 #include <mitkPythonHelper.h>
 #include <mitkPythonWorker.h>
@@ -33,7 +33,6 @@ found in the LICENSE file.
 #include <usModuleResource.h>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 
 namespace mitk
@@ -590,8 +589,19 @@ void mitk::TotalSegmentatorTool::DoUpdatePreview(const Image *inputAtTimeStep,
         // failure, which removes the labels added so far.
         try
         {
-          auto lookupTable = LookupTable::New();
-          lookupTable->SetType(LookupTable::LookupTableType::MULTILABEL);
+          // Confirming copies the labels with their colors into the
+          // segmentation, so the colors are chosen to be distinct from its
+          // labels as well as from each other.
+          std::vector<Color> usedColors;
+
+          if (const auto* segmentation = this->GetTargetSegmentation(); segmentation != nullptr)
+          {
+            for (const auto& label : segmentation->GetLabels())
+              usedColors.push_back(label->GetColor());
+          }
+
+          for (const auto& label : preview->GetLabels())
+            usedColors.push_back(label->GetColor());
 
           for (const auto& [index, name] : classes->items())
           {
@@ -603,13 +613,8 @@ void mitk::TotalSegmentatorTool::DoUpdatePreview(const Image *inputAtTimeStep,
 
             auto label = Label::New(value, name.get<std::string>());
 
-            std::array<double, 3> lookupTableColor;
-            lookupTable->GetColor(value, lookupTableColor.data());
-
-            Color color;
-            color.SetRed(lookupTableColor[0]);
-            color.SetGreen(lookupTableColor[1]);
-            color.SetBlue(lookupTableColor[2]);
+            const auto color = LabelSetImageHelper::SuggestNewLabelColor(usedColors);
+            usedColors.push_back(color);
             label->SetColor(color);
 
             preview->AddLabel(label, preview->GetActiveLayer(), false);

@@ -324,7 +324,7 @@ void QmitkVoxTellToolGUI::OnInitializeButtonToggled(bool checked)
     return;
   }
 
-  this->LoadModel();
+  this->LoadModel(true);
 }
 
 bool QmitkVoxTellToolGUI::Install()
@@ -382,7 +382,7 @@ bool QmitkVoxTellToolGUI::Install()
   return dialog.exec() == QDialog::Accepted;
 }
 
-void QmitkVoxTellToolGUI::LoadModel()
+void QmitkVoxTellToolGUI::LoadModel(bool byUser)
 {
   const auto initMessage = QString(
     "<h3 %1>Initializing VoxTell</h3>"
@@ -424,7 +424,7 @@ void QmitkVoxTellToolGUI::LoadModel()
 
       mitkThrow() << "VoxTell: the download did not succeed.";
     },
-    [self, notice, downloadFailed](std::exception_ptr error, bool cancelled)
+    [self, notice, downloadFailed, byUser](std::exception_ptr error, bool cancelled)
     {
       notice->Close();
 
@@ -432,12 +432,24 @@ void QmitkVoxTellToolGUI::LoadModel()
         return;
 
       if (error == nullptr)
-        self->OnModelLoaded(true);
+        self->OnModelLoaded(byUser);
       else if (*downloadFailed)
         self->OnInitializationAborted();
       else
         self->OnInitializationFailed(error, cancelled);
     });
+}
+
+void QmitkVoxTellToolGUI::ReloadModel(const QString& status)
+{
+  // Releases the worker that was ended.
+  this->GetTool()->UnloadModel();
+
+  m_IsBusy = true;
+  this->EnableWidgets(false);
+  this->SetStatus(status + " VoxTell is being loaded again...");
+
+  this->LoadModel(false);
 }
 
 void QmitkVoxTellToolGUI::OnInitializationFailed(std::exception_ptr error, bool cancelled)
@@ -574,9 +586,7 @@ void QmitkVoxTellToolGUI::EmbedUnknownPrompts(const std::vector<std::string>& pr
     .arg(LINE_HEIGHT_STYLE));
 
   auto task = std::make_shared<mitk::ProgressTask>("Processing prompts with the VoxTell text model", mitk::ProgressTask::Indeterminate, true);
-  mitk::VoxTellTool::Pointer tool = this->GetTool();
-
-  tool->EmbedPrompts(prompts, task, [self, notice, task, tool, finish, fail](std::exception_ptr error)
+  this->GetTool()->EmbedPrompts(prompts, task, [self, notice, task, finish, fail](std::exception_ptr error)
   {
     notice->Close();
 
@@ -593,10 +603,7 @@ void QmitkVoxTellToolGUI::EmbedUnknownPrompts(const std::vector<std::string>& pr
     if (task->IsCancelRequested())
     {
       // The cancellation ended the worker, and the model with it.
-      self->m_IsBusy = false;
-      tool->UnloadModel();
-      self->OnModelUnloaded();
-      self->SetStatus("Processing the prompts was cancelled, which unloaded VoxTell. Initialize it again.");
+      self->ReloadModel("Processing the prompts was cancelled.");
       return;
     }
 
@@ -670,7 +677,7 @@ void QmitkVoxTellToolGUI::OnToolPromptsChanged()
   }
 }
 
-void QmitkVoxTellToolGUI::OnModelLoaded(bool loadedHere)
+void QmitkVoxTellToolGUI::OnModelLoaded(bool byUser)
 {
   m_IsBusy = false;
   m_SettingsChanged = false;
@@ -681,9 +688,9 @@ void QmitkVoxTellToolGUI::OnModelLoaded(bool loadedHere)
   this->EnableWidgets(true);
   this->SetStatus("Ready. Enter one prompt per line and click Segment.");
 
-  // Who loaded it elsewhere, like the agent, does not need the focus here nor
-  // a dialog that waits for the user.
-  if (!loadedHere)
+  // Who loaded it elsewhere, like the agent, or without being asked, does not
+  // need the focus here nor a dialog that waits for the user.
+  if (!byUser)
     return;
 
   // Typing the prompts is all there is to do next. A warning shown below hands
@@ -695,6 +702,18 @@ void QmitkVoxTellToolGUI::OnModelLoaded(bool loadedHere)
   // Somebody who chose the CPU knows what to expect.
   if (backend != mitk::Torch::Backend::CPU || m_Preferences->Get("VoxTell/backend", "auto") == "cpu")
     return;
+
+  // Shown again, it would tell nothing new.
+  static bool warned = false;
+
+  if (warned)
+    return;
+
+  warned = true;
+
+  const QString chooseCpuHint = QString(
+    "<p %1>To not see this message again, select <em>CPU</em> as the device in the VoxTell settings.</p>")
+    .arg(LINE_HEIGHT_STYLE);
 
 #if defined(__APPLE__)
   const QString message = QString(
@@ -712,7 +731,7 @@ void QmitkVoxTellToolGUI::OnModelLoaded(bool loadedHere)
     .arg(LINE_HEIGHT_STYLE).arg(minimum.Major).arg(minimum.Minor);
 #endif
 
-  QMessageBox::warning(this->window(), "VoxTell", message);
+  QMessageBox::warning(this->window(), "VoxTell", message + chooseCpuHint);
 }
 
 void QmitkVoxTellToolGUI::OnModelUnloaded()
@@ -725,10 +744,16 @@ void QmitkVoxTellToolGUI::OnModelUnloaded()
 void QmitkVoxTellToolGUI::OnSettingsButtonClicked()
 {
   QmitkLinkHandler::Open(QUrl("mitk:preferences/" + PREFERENCE_PAGE_ID));
+}
 
-  // The preferences dialog is modal; on return the user may have uninstalled
-  // VoxTell there, which fires no preference event.
-  this->UpdateInitializeButtonText();
+bool QmitkVoxTellToolGUI::event(QEvent* event)
+{
+  // Closing the preferences, where VoxTell can be installed or uninstalled,
+  // activates the window again. Neither fires a preference event.
+  if (event->type() == QEvent::WindowActivate)
+    this->UpdateInitializeButtonText();
+
+  return Superclass::event(event);
 }
 
 std::vector<std::string> QmitkVoxTellToolGUI::ReadPrompts() const
@@ -951,7 +976,16 @@ void QmitkVoxTellToolGUI::BusyStateChanged(bool isBusy)
         if (const auto& error = tool->GetLastErrorMessage(); !error.empty())
           status = { QString("The result could not be confirmed: %1").arg(QString::fromStdString(error)), QmitkInfoCard::Severity::Error };
         else if (tool->WasLastUpdateCancelled())
+        {
+          // A recompute that did not stop in time was ended with its worker.
+          if (!tool->IsModelLoaded())
+          {
+            this->ReloadModel("Segmentation finished. Confirming it was cancelled.");
+            return;
+          }
+
           status = { QString("Segmentation finished. Confirming it was cancelled."), QmitkInfoCard::Severity::Info };
+        }
       }
 
       this->SetStatus(status.first, status.second);
@@ -1063,9 +1097,7 @@ void QmitkVoxTellToolGUI::ShowRunResult(bool confirmAutomatically)
     // A run that did not stop in time was ended with its worker.
     if (!tool->IsModelLoaded())
     {
-      tool->UnloadModel();
-      this->OnModelUnloaded();
-      this->SetStatus("Segmentation was cancelled. VoxTell did not stop in time and was unloaded. Initialize it again.");
+      this->ReloadModel("Segmentation was cancelled.");
       return;
     }
 

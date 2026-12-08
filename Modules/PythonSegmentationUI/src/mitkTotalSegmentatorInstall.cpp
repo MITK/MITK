@@ -36,18 +36,19 @@ namespace
   }
 
   // TotalSegmentator sends anonymous usage statistics to its own server by
-  // default. Opt out on behalf of the user by clearing the config flag right
-  // after install. Non-fatal: a failure here just leaves the default behaviour.
+  // default. Opt out on behalf of the user right after install. set_config_key()
+  // changes an existing config file only, which TotalSegmentator would create
+  // at its first run, with the statistics enabled. Its notice that it sends them
+  // would then be wrong. Optional: a failure leaves the default behavior.
   mitk::PostInstallStep DisableUsageStatsStep()
   {
     mitk::PostInstallStep step;
     step.displayName = "Disable usage statistics";
     step.pythonCode =
-      "try:\n"
-      "    from totalsegmentator.config import set_config_key\n"
-      "    set_config_key('send_usage_stats', False)\n"
-      "except Exception:\n"
-      "    pass\n";
+      "from totalsegmentator.config import setup_totalseg, set_config_key\n"
+      "setup_totalseg()\n"
+      "set_config_key('send_usage_stats', False)\n"
+      "set_config_key('statistics_disclaimer_shown', True)\n";
     step.optional = true;
     return step;
   }

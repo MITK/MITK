@@ -145,6 +145,17 @@ namespace
 
     return geometry->TimePointToTimeStep(timePoint);
   }
+
+  // The modification time of the group image of the label, which changes with
+  // the content of every label of the group.
+  itk::ModifiedTimeType GetLabelContentTime(const mitk::MultiLabelSegmentation* segmentation,
+    mitk::MultiLabelSegmentation::LabelValueType labelValue)
+  {
+    if (segmentation == nullptr || !segmentation->ExistLabel(labelValue))
+      return 0;
+
+    return segmentation->GetGroupImage(segmentation->GetGroupIndexOfLabel(labelValue))->GetMTime();
+  }
 }
 
 QmitknnInteractiveToolGUI::QmitknnInteractiveToolGUI()
@@ -172,6 +183,7 @@ QmitknnInteractiveToolGUI::~QmitknnInteractiveToolGUI()
   // in a partially-destructed state during application shutdown, which
   // causes crashes when segmentation events fan out to dead observers.
 
+  this->StopObservingTargetSegmentation();
   this->UnsubscribeFromTool(this->GetTool());
 
   if (m_Preferences != nullptr)
@@ -700,6 +712,8 @@ void QmitknnInteractiveToolGUI::OnSessionStarted()
             this, &Self::OnActiveLabelChanged, Qt::UniqueConnection);
   }
 
+  this->ObserveTargetSegmentation();
+
   // Seed from the already-selected label at init time. Route it through the
   // same handler as a running-session selection change so both entry points
   // resolve and apply the label identically (set active label, seed the mask,
@@ -731,6 +745,19 @@ void QmitknnInteractiveToolGUI::WarnAboutCpuBackend()
   if (m_Preferences->Get("nnInteractive/backend", "auto") == "cpu")
     return;
 
+  // Shown again, it would tell nothing new.
+  static bool warned = false;
+
+  if (warned)
+    return;
+
+  warned = true;
+
+  const QString chooseCpuHint = QString(
+    "<p %1>To not see this message again, select <em>CPU</em> under <em>Computation backend</em> "
+    "in the nnInteractive preferences.</p>")
+    .arg(LINE_HEIGHT_STYLE);
+
 #if defined(__APPLE__)
   // On macOS nnInteractive has no GPU acceleration and always runs on the CPU,
   // so the NVIDIA-specific guidance in the non-Apple branch does not apply.
@@ -744,7 +771,7 @@ void QmitknnInteractiveToolGUI::WarnAboutCpuBackend()
     "by selecting <em>Remote server</em>.</p>")
     .arg(LINE_HEIGHT_STYLE);
 
-  QMessageBox::warning(this->window(), "nnInteractive", macCpuBackendMessage);
+  QMessageBox::warning(this->window(), "nnInteractive", macCpuBackendMessage + chooseCpuHint);
 #else
   // The minimum follows mitk::Torch::MinimumComputeCapability().
   const QString cpuBackendMessage = QString(
@@ -763,19 +790,24 @@ void QmitknnInteractiveToolGUI::WarnAboutCpuBackend()
     "<em>Remote server</em>.</p>")
     .arg(LINE_HEIGHT_STYLE);
 
-  QMessageBox::warning(this->window(), "nnInteractive", cpuBackendMessage);
+  QMessageBox::warning(this->window(), "nnInteractive", cpuBackendMessage + chooseCpuHint);
 #endif
 }
 
 void QmitknnInteractiveToolGUI::OnSettingsButtonClicked()
 {
   QmitkLinkHandler::Open(QUrl("mitk:preferences/org.mitk.gui.qt.application.nnInteractionPreferencePage"));
+}
 
-  // The preferences dialog is modal; on return the user may have uninstalled
-  // nnInteractive there. That fires no preference event when the recorded
-  // install mode does not change (a full install was uninstalled), so
-  // re-evaluate the label here.
-  this->UpdateInitializeButtonText();
+bool QmitknnInteractiveToolGUI::event(QEvent* event)
+{
+  // Closing the preferences, where nnInteractive can be installed or
+  // uninstalled, activates the window again. An uninstallation fires no
+  // preference event if the recorded install mode does not change.
+  if (event->type() == QEvent::WindowActivate)
+    this->UpdateInitializeButtonText();
+
+  return Superclass::event(event);
 }
 
 void QmitknnInteractiveToolGUI::OnResetInteractionsButtonClicked()
@@ -1057,6 +1089,7 @@ void QmitknnInteractiveToolGUI::MaybeInitializeWithLabelMask(mitk::MultiLabelSeg
     return;
 
   m_SessionLabelValue = labelValue;
+  this->RecordSessionLabelContentTime();
 
   // Switching the target label discards the previous label's interactions and
   // preview, so the new label starts from a clean slate; in particular a stale
@@ -1076,10 +1109,86 @@ void QmitknnInteractiveToolGUI::MaybeInitializeWithLabelMask(mitk::MultiLabelSeg
     tool->InitializeSessionWithMask(mitk::CreateLabelMask(segmentation, labelValue));
 }
 
+void QmitknnInteractiveToolGUI::ObserveTargetSegmentation()
+{
+  this->StopObservingTargetSegmentation();
+
+  auto* tool = this->GetTool();
+  auto* segmentation = tool != nullptr ? tool->GetTargetSegmentation() : nullptr;
+
+  if (segmentation == nullptr)
+    return;
+
+  // The label and group events are modified events as well.
+  m_SegmentationModifiedTag = segmentation->AddObserver(itk::ModifiedEvent(),
+    [this](const itk::EventObject&) { this->OnTargetSegmentationModified(); });
+
+  m_ObservedSegmentation = segmentation;
+}
+
+void QmitknnInteractiveToolGUI::StopObservingTargetSegmentation()
+{
+  if (auto segmentation = m_ObservedSegmentation.Lock(); segmentation.IsNotNull())
+    segmentation->RemoveObserver(m_SegmentationModifiedTag);
+
+  m_ObservedSegmentation = nullptr;
+}
+
+void QmitknnInteractiveToolGUI::OnTargetSegmentationModified()
+{
+  // A change sends several events.
+  if (m_SessionLabelCheckPending)
+    return;
+
+  m_SessionLabelCheckPending = true;
+
+  // An Undo that removes the selected label changes the selection as well,
+  // which rebases the session on its own.
+  QTimer::singleShot(0, this, [this]() {
+    m_SessionLabelCheckPending = false;
+    this->RebaseIfSessionLabelChanged();
+  });
+}
+
+void QmitknnInteractiveToolGUI::RebaseIfSessionLabelChanged()
+{
+  auto* tool = this->GetTool();
+
+  if (tool == nullptr || !tool->IsSessionRunning() || tool->IsUpdating() || m_SuppressActiveLabelChanged ||
+      !m_SessionLabelValue.has_value())
+    return;
+
+  const auto* segmentation = tool->GetTargetSegmentation();
+  const auto labelValue = *m_SessionLabelValue;
+
+  // A removed label is no longer selected, which rebases the session.
+  if (segmentation == nullptr || !segmentation->ExistLabel(labelValue))
+    return;
+
+  if (GetLabelContentTime(segmentation, labelValue) == m_SessionLabelContentTime)
+    return;
+
+  m_SessionLabelValue.reset();
+  this->MaybeInitializeWithLabelMask(labelValue);
+}
+
+void QmitknnInteractiveToolGUI::RecordSessionLabelContentTime()
+{
+  auto* tool = this->GetTool();
+
+  m_SessionLabelContentTime = tool != nullptr && m_SessionLabelValue.has_value()
+    ? GetLabelContentTime(tool->GetTargetSegmentation(), *m_SessionLabelValue)
+    : 0;
+}
+
 void QmitknnInteractiveToolGUI::OnConfirmCleanUp(bool isConfirmed)
 {
   if (!isConfirmed)
     return;
+
+  // What the confirmation wrote is no change to rebase on. Recorded first, as
+  // the naming dialog of a new label runs an event loop.
+  this->RecordSessionLabelContentTime();
 
   // Read flags fresh so a mid-session preference change takes effect
   // on the next Confirm without requiring tool reactivation.
@@ -1091,6 +1200,10 @@ void QmitknnInteractiveToolGUI::OnConfirmCleanUp(bool isConfirmed)
   bool createdNewLabel = false;
   if (autoCreate)
     createdNewLabel = this->AutoCreateAndSelectNewLabel();
+
+  // The session works on the new label then, which may be in a new group.
+  if (createdNewLabel)
+    this->RecordSessionLabelContentTime();
 
   // Re-enable the last interactor so either automation can continue without
   // the user having to re-select Point/Box/Scribble/Lasso after every Confirm.
@@ -1192,6 +1305,7 @@ void QmitknnInteractiveToolGUI::OnSessionEnded()
   // Teardown is complete; re-arm the loss handler for a future session.
   m_SessionLossHandled = false;
   m_SessionLabelValue.reset();
+  this->StopObservingTargetSegmentation();
 
   // Clear the model license now that no session is bound.
   this->UpdateModelLicenseDisplay(std::nullopt);
@@ -1361,7 +1475,11 @@ void QmitknnInteractiveToolGUI::BusyStateChanged(bool isBusy)
   this->UpdateUndoButtonState();
 
   if (!m_PendingActiveLabel.has_value())
+  {
+    // The label may have changed while the prompt computed, like by an Undo.
+    this->OnTargetSegmentationModified();
     return;
+  }
 
   const auto label = *m_PendingActiveLabel;
   m_PendingActiveLabel.reset();
@@ -1419,6 +1537,12 @@ void QmitknnInteractiveToolGUI::OnPreviewUpdated()
 
   auto tool = this->GetTool();
   if (tool == nullptr || !tool->HasInteractions() || tool->GetLastProgramPrompt().has_value())
+    return;
+
+  // The label changed while the prompt computed, like by an Undo, so the
+  // session is about to be rebased on it instead, see BusyStateChanged().
+  if (m_SessionLabelValue.has_value() &&
+      GetLabelContentTime(tool->GetTargetSegmentation(), *m_SessionLabelValue) != m_SessionLabelContentTime)
     return;
 
   auto confirmButton = this->GetConfirmSegmentationButton();

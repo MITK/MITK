@@ -76,6 +76,10 @@ protected:
   /** \brief Shortens the structure summary again when its label is resized. */
   bool eventFilter(QObject* watched, QEvent* event) override;
 
+  /** \brief Shows an installation or uninstallation made elsewhere, like in
+   *         the preferences, once the window is active again. */
+  bool event(QEvent* event) override;
+
 private:
   mitk::TotalSegmentatorTool* GetTool();
 

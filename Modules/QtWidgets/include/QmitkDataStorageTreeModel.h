@@ -213,6 +213,14 @@ private:
   void RequestLayerAdjustment();
 
   /**
+   * \brief Adjusts the layers right away if an adjustment is pending.
+   *
+   * Placing a node by its layer compares it with the layers of its siblings,
+   * which are out of date until a pending adjustment has run.
+   */
+  void FlushLayerAdjustment();
+
+  /**
    * \brief Moves an item, with the items below it, before another child of a new parent item, or to its end.
    *
    * Announced as a move, so that views keep the expanded state and the selection of the items.

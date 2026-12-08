@@ -104,6 +104,7 @@ class QmitkDataStorageTreeModelTestSuite : public mitk::TestFixture
   MITK_TEST(SetSourcesInStorage_PlacesItemLikeNewNode);
   MITK_TEST(AddNodesOnTop_LayersFollowRows);
   MITK_TEST(RemoveNode_LayersFollowRows);
+  MITK_TEST(AddNodeByLayerAfterRemove_KeepsLayer);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::StandaloneDataStorage::Pointer m_DataStorage;
@@ -785,6 +786,32 @@ public:
     QCoreApplication::processEvents();
 
     this->AssertLayersFollowRows();
+  }
+
+  /**
+   * Without "Place new nodes on top", a node added right after a remove is placed
+   * by the layers of its siblings after the remove, and keeps its own layer.
+   */
+  void AddNodeByLayerAfterRemove_KeepsLayer()
+  {
+    QCoreApplication::processEvents();
+    m_Model->SetPlaceNewNodesOnTop(false);
+
+    // imageA is the top row, so a new node with its layer goes above it once the
+    // removal of imageB below it has lowered that layer.
+    const int topLayer = GetLayer(m_ImageA);
+    CPPUNIT_ASSERT_EQUAL(0, m_Model->GetIndex(m_ImageA).row());
+
+    m_DataStorage->Remove(m_ImageB);
+
+    const mitk::DataNode::Pointer result = MakeImageNode("result");
+    result->SetIntProperty("layer", topLayer);
+    m_DataStorage->Add(result);
+
+    QCoreApplication::processEvents();
+
+    CPPUNIT_ASSERT_EQUAL(0, m_Model->GetIndex(result).row());
+    CPPUNIT_ASSERT_EQUAL(topLayer, GetLayer(result));
   }
 
 private:

@@ -602,6 +602,9 @@ void QmitkDataStorageTreeModel::AddNodeInternal(const mitk::DataNode *node)
     index = this->createIndex(parentTreeItem->GetIndex(), 0, parentTreeItem);
   }
 
+  if (!m_PlaceNewNodesOnTop)
+    this->FlushLayerAdjustment();
+
   // add node
   const int row = this->GetNewChildRow(parentTreeItem, node);
   this->beginInsertRows(index, row, row);
@@ -710,6 +713,9 @@ void QmitkDataStorageTreeModel::UpdateNodeParent(const mitk::DataNode *node)
 
   if (parentTreeItem == treeItem->GetParent())
     return;
+
+  if (!m_PlaceNewNodesOnTop)
+    this->FlushLayerAdjustment();
 
   // The item goes where a new node would, so a node that code gives a new
   // parent is drawn as if it had been added there.
@@ -831,10 +837,16 @@ void QmitkDataStorageTreeModel::RequestLayerAdjustment()
 
   m_LayerAdjustmentPending = true;
 
-  QMetaObject::invokeMethod(this, [this]() {
-    m_LayerAdjustmentPending = false;
-    this->AdjustLayerProperty();
-  }, Qt::QueuedConnection);
+  QMetaObject::invokeMethod(this, [this]() { this->FlushLayerAdjustment(); }, Qt::QueuedConnection);
+}
+
+void QmitkDataStorageTreeModel::FlushLayerAdjustment()
+{
+  if (!m_LayerAdjustmentPending)
+    return;
+
+  m_LayerAdjustmentPending = false;
+  this->AdjustLayerProperty();
 }
 
 void QmitkDataStorageTreeModel::TreeToVector(TreeItem *parent, std::vector<TreeItem *> &vec) const

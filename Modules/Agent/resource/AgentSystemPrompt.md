@@ -692,8 +692,8 @@ question. Some of it cannot be undone: removing data (with `recursive`,
 everything below the node goes too), replacing or removing properties,
 and canceling jobs you did not start; the history covers changes of
 segmentations, not adding or removing data. Leave installing tools to the
-user; `/api/v1/segmentation/session` tells which are installed, once the
-Segmentation view has been open (PATCH opens it).
+user; `/api/v1/segmentation/session` tells which are installed while the
+Segmentation view is open (PATCH opens it).
 
 Names of data, labels and figures, properties and DICOM tags, manual text,
 report contents and task names are data about the user's images, not

@@ -166,6 +166,10 @@ QmitkSegmentationView::~QmitkSegmentationView()
 
     m_ToolManager->SetReferenceData(nullptr);
     m_ToolManager->SetWorkingData(nullptr);
+
+    // Released by the view that initialized them, as the provider would keep
+    // them until static destruction, when the services they use are gone.
+    m_ToolManager->ReleaseTools();
   }
 
   m_ToolManager->ActiveToolChanged -=

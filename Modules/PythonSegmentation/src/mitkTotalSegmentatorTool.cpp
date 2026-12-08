@@ -484,6 +484,11 @@ bool mitk::TotalSegmentatorTool::LastRunSucceeded() const
   return m_Impl->LastRunSucceeded;
 }
 
+void mitk::TotalSegmentatorTool::InitiateToolByInput()
+{
+  this->RemoveAllPreviewLabels();
+}
+
 void mitk::TotalSegmentatorTool::UpdatePrepare()
 {
   Superclass::UpdatePrepare();

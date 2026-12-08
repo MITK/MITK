@@ -131,7 +131,9 @@ namespace mitk
       Registers a listener for NodeRemoved event at DataStorage (see mitk::ToolManager::OnNodeRemoved).
       \return True if a tool is active afterwards. A tool that claims the exclusive
       interaction (see Tool::GetClaimsExclusiveInteraction()) is not activated if
-      the armed tool of another view refuses to be disarmed.
+      the armed tool of another view refuses to be disarmed. An id that names no
+      tool, such as one held across ReleaseTools(), activates nothing and returns
+      false.
     */
     bool ActivateTool(int id);
 
@@ -281,6 +283,15 @@ namespace mitk
 
     /** \brief Initialize all classes derived from mitk::Tool by itkObjectFactoy */
     void InitializeTools();
+
+    /**
+      \brief Deactivate the active tool and release all tools.
+
+      GetTools() is empty afterwards until InitializeTools() is called again. Whoever initialized the tools
+      should release them once they are no longer needed: the ToolManagerProvider keeps its tool managers
+      until static destruction, when the services the tools depend on are gone already.
+     */
+    void ReleaseTools();
 
     void OnOneOfTheReferenceDataDeletedConst(const itk::Object *caller, const itk::EventObject &e);
     void OnOneOfTheReferenceDataDeleted(itk::Object *caller, const itk::EventObject &e);

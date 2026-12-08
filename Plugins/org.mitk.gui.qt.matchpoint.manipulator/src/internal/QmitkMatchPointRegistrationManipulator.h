@@ -102,7 +102,7 @@ public:
   void OnCenterTypeChanged(int);
 
   /** Re-reads the application's selected position (the global cursor) and time point from the
-   *  listener; runs on their change signals and when a session starts. Relevant for the
+   *  listener; runs on their change signals. Relevant for the
    *  "navigator position" center mode and for the evaluation node position. */
   void OnSliceChanged();
 
@@ -196,9 +196,6 @@ private:
   mitk::DataNode::Pointer m_EvalNode;
 
   QmitkSliceNavigationListener m_SliceChangeListener;
-
-  itk::TimeStamp m_selectedNodeTime;
-  itk::TimeStamp m_currentPositionTime;
 
   bool m_activeManipulation;
 

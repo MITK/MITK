@@ -25,6 +25,9 @@ found in the LICENSE file.
 #include <mitkRegistrationHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
 #include <mitkProperties.h>
+#include <mitkGlobalPosition.h>
+#include <mitkRenderingManager.h>
+#include <mitkTimeNavigationController.h>
 
 // Qmitk
 #include <QmitkRenderWindow.h>
@@ -207,13 +210,10 @@ void QmitkMatchPointRegistrationEvaluator::OnSliceChanged()
   const auto currentTimePoint = m_SliceChangeListener.GetCurrentSelectedTimePoint();
 
   if (m_currentSelectedPosition != currentSelectedPosition
-    || m_currentSelectedTimePoint != currentTimePoint
-    || m_selectedNodeTime > m_currentPositionTime)
+    || m_currentSelectedTimePoint != currentTimePoint)
   {
-    //the current position has been changed or the selected node has been changed since the last position validation -> check position
     m_currentSelectedPosition = currentSelectedPosition;
     m_currentSelectedTimePoint = currentTimePoint;
-    m_currentPositionTime.Modified();
 
     if (this->m_selectedEvalNode.IsNotNull())
     {
@@ -263,7 +263,14 @@ void QmitkMatchPointRegistrationEvaluator::OnEvalBtnPushed()
   this->GetDataStorage()->Add(this->m_selectedEvalNode);
 
   this->m_Controls->evalSettings->SetNode(this->m_selectedEvalNode);
-  this->OnSliceChanged();
+
+  // Written unconditionally, as the new node starts at the origin. Not read from
+  // m_SliceChangeListener: it takes over a change one event-loop turn later, so right after
+  // InitializeViews() it can still hold the cursor from before.
+  const auto* renderingManager = mitk::RenderingManager::GetInstance();
+  m_currentSelectedPosition = renderingManager->GetGlobalPosition()->GetCursor();
+  m_currentSelectedTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
+  this->m_selectedEvalNode->SetProperty(mitk::nodeProp_RegEvalCurrentPosition, mitk::Point3dProperty::New(m_currentSelectedPosition));
 
   auto* renderWindowPart = this->GetRenderWindowPart();
 

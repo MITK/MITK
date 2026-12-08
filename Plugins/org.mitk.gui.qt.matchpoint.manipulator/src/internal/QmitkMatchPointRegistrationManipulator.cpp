@@ -26,6 +26,9 @@ found in the LICENSE file.
 #include <mitkResultNodeGenerationHelper.h>
 #include <mitkUIDHelper.h>
 #include <mitkProperties.h>
+#include <mitkGlobalPosition.h>
+#include <mitkRenderingManager.h>
+#include <mitkTimeNavigationController.h>
 #include <mitkRegistrationManipulationInteractor.h>
 #include <mitkPointSet.h>
 #include <mitkPointSetShapeProperty.h>
@@ -391,13 +394,10 @@ void QmitkMatchPointRegistrationManipulator::OnSliceChanged()
   const auto currentTimePoint = m_SliceChangeListener.GetCurrentSelectedTimePoint();
 
   if (m_currentSelectedPosition != currentSelectedPosition
-    || m_currentSelectedTimePoint != currentTimePoint
-    || m_selectedNodeTime > m_currentPositionTime)
+    || m_currentSelectedTimePoint != currentTimePoint)
   {
-    //the current position has been changed or the selected node has been changed since the last position validation -> check position
     m_currentSelectedPosition = currentSelectedPosition;
     m_currentSelectedTimePoint = currentTimePoint;
-    m_currentPositionTime.Modified();
 
     if (this->m_EvalNode.IsNotNull())
     {
@@ -437,7 +437,13 @@ void QmitkMatchPointRegistrationManipulator::OnStartBtnPushed()
     return;
   }
 
-  this->OnSliceChanged();
+  // Written unconditionally, as the new preview node starts at the origin. Not read from
+  // m_SliceChangeListener: it takes over a change one event-loop turn later, so right after
+  // InitializeViews() it can still hold the cursor from before.
+  const auto* renderingManager = mitk::RenderingManager::GetInstance();
+  m_currentSelectedPosition = renderingManager->GetGlobalPosition()->GetCursor();
+  m_currentSelectedTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
+  this->m_EvalNode->SetProperty(mitk::nodeProp_RegEvalCurrentPosition, mitk::Point3dProperty::New(m_currentSelectedPosition));
 
   auto* renderWindowPart = this->GetRenderWindowPart();
 

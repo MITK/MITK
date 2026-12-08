@@ -147,5 +147,6 @@ consider activating the preview only when needed.
 \section MAP_REGMANIP_EvalSettings Evaluation settings
 The settings you can choose are equal to the settings of the evaluation view (MatchPoint Registration Evaluator).
 Please see the documentation of the MatchPoint Registration Evaluator view for more details.
+As there, the split of the "Wipe" style follows the cursor, the point you last clicked; right after the start of a session it lies at that point.
 
 */

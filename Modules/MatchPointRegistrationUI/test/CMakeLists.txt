@@ -3,3 +3,7 @@ MITK_CREATE_MODULE_TESTS()
 mitkAddCustomModuleTest(QmitkAlgorithmSettingsConfigTest QmitkAlgorithmSettingsConfigTest
   -platform minimal
 )
+
+mitkAddCustomModuleTest(QmitkRegEvalSettingsWidgetTest QmitkRegEvalSettingsWidgetTest
+  -platform minimal
+)

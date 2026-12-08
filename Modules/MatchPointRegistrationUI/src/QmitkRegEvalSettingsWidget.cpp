@@ -89,6 +89,26 @@ void QmitkRegEvalSettingsWidget::ConfigureControls()
     m_selectedEvalNode->GetIntProperty(mitk::nodeProp_RegEvalCheckerCount, count);
     m_Controls->sbChecker->setValue(count);
 
+    mitk::RegEvalWipeStyleProperty* wipeProp = nullptr;
+    unsigned int wipeStyle = 0;
+    if (m_selectedEvalNode->GetProperty(wipeProp, mitk::nodeProp_RegEvalWipeStyle))
+    {
+      wipeStyle = wipeProp->GetValueAsId();
+    }
+
+    if (0 == wipeStyle)
+    {
+      m_Controls->radioWipeCross->setChecked(true);
+    }
+    else if (1 == wipeStyle)
+    {
+      m_Controls->radioWipeH->setChecked(true);
+    }
+    else
+    {
+      m_Controls->radioWipeV->setChecked(true);
+    }
+
     bool targetContour = true;
     m_selectedEvalNode->GetBoolProperty(mitk::nodeProp_RegEvalTargetContour, targetContour);
     m_Controls->radioTargetContour->setChecked(targetContour);

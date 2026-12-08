@@ -54,7 +54,9 @@ You can choose from the following visualization styles to evaluate the registrat
 \li "Contour": Blend mode that displays one image as blue "background" and the other image in yellow contours. You can choose the role of the images.
 \imageMacro{map_style_contour.png, "Example for mode: Contour", 5}
 \li "Difference": Displays the absolute difference of both images.
-\li "Wipe": Blend mode that makes a rectilinear combination of the images. You can choose the mode how the images are split. The split follows the application's selected position - the crosshair of the Standard Display and of the MxN windows whose crosshair is in Global - so you can move the split border by moving that crosshair.
+\li "Wipe": Blend mode that makes a rectilinear combination of the images. You can choose the mode how the images are split. The split follows the cursor, the point you last clicked, which the MxN windows whose crosshair is in Global draw as their crosshair.
+The Standard Display does not mark the cursor: its crosshair lines show the slice position, which Start moves to the middle of the target. So after Start the split lies at the point you last clicked;
+if that point lies outside the target, only one image shows until you click into the target.
 \imageMacro{map_style_wipe_cross.png, "Example for mode: Wipe cross", 5}
 \imageMacro{map_style_wipe_horizontal.png, "Example for mode: Wipe horizontal", 5}
 

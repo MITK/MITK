@@ -324,6 +324,18 @@ namespace
     return QSize(width, static_cast<int>(std::lround(width * PREVIEW_ASPECT)));
   }
 
+  /** \brief An icon that shows the pixmap unchanged when its entry is selected.
+   *
+   * Without a pixmap of its own for the selected state, the style derives one
+   * by tinting with the highlight color, which falsifies a preview's colors.
+   */
+  QIcon UntintedIcon(const QPixmap &pixmap)
+  {
+    QIcon icon(pixmap);
+    icon.addPixmap(pixmap, QIcon::Selected);
+    return icon;
+  }
+
   /** \brief A stand-in for a preview not drawn yet.
    *
    * Entries are sized to what they hold, so one that has only its name is
@@ -357,7 +369,7 @@ namespace
     painter.drawRoundedRect(frame, 3.0, 3.0);
     painter.drawLine(frame.topRight(), frame.bottomLeft());
 
-    return QIcon(placeholder);
+    return UntintedIcon(placeholder);
   }
 
   /** \brief What the entry that loads a preset shows in place of a preview.
@@ -2864,7 +2876,7 @@ void QmitkVolumeTransferFunctionEditor::GenerateNextThumbnail(int run)
       const auto thumbnail = m_ThumbnailRenderer->Render(transferFunction.GetPointer(), blendMode);
 
       if (!thumbnail.isNull())
-        presetItem->setIcon(QIcon(thumbnail));
+        presetItem->setIcon(UntintedIcon(thumbnail));
     }
 
     ++m_NextThumbnailIndex;

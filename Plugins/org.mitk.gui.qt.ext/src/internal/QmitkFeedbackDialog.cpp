@@ -1232,9 +1232,12 @@ void QmitkFeedbackDialog::UpdateImageList()
     delete item;
   }
 
-  m_ImagesSummary->setText(m_Images.empty()
-    ? QString("Add images of your own, for example a screenshot of something you saw earlier.")
-    : QString(m_Images.size() == 1 ? "1 image" : "%1 images").arg(m_Images.size()));
+  if (m_Images.empty())
+    m_ImagesSummary->setText("Add images of your own, for example a screenshot of something you saw earlier.");
+  else if (m_Images.size() == 1)
+    m_ImagesSummary->setText("1 image");
+  else
+    m_ImagesSummary->setText(QString("%1 images").arg(m_Images.size()));
 
   for (const auto& image : m_Images)
   {
@@ -1308,7 +1311,21 @@ bool QmitkFeedbackDialog::ReloadChangedImages()
   m_SharingConfirmation->setChecked(false);
   this->OnPublicItemChanged();
   this->SetStep(Step::Include);
-  m_Status->setText("<b>An image changed on disk. Review the images and confirm again before you send.</b>");
+
+  QString status;
+
+  if (removed.isEmpty())
+    status = "An image changed on disk.";
+  else if (removed.size() == 1)
+    status = "An image was removed from the report, because its file is gone or unreadable.";
+  else
+    status = "Images were removed from the report, because their files are gone or unreadable.";
+
+  // Removing the last image may leave nothing that needs a confirmation.
+  if (this->AssembleReport().NeedsSharingConfirmation())
+    status += " Review the images and confirm again before you send.";
+
+  m_Status->setText("<b>" + status + "</b>");
 
   if (!removed.isEmpty())
   {

@@ -89,7 +89,7 @@ std::string mitk::ToString(ScreenshotTarget target)
       return "Application window";
 
     case ScreenshotTarget::EditorArea:
-      return "Editor area";
+      return "Display area";
   }
 
   return {};

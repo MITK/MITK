@@ -178,6 +178,7 @@ void QmitkMatchPointRegistrationManipulator::CheckInputs()
     this->m_SelectedPreRegNode = m_Controls->registrationNodeSelector->GetSelectedNode();
     this->m_SelectedMovingNode = m_Controls->movingNodeSelector->GetSelectedNode();
     this->m_SelectedTargetNode = m_Controls->targetNodeSelector->GetSelectedNode();
+    this->m_SelectedPreReg = nullptr;
 
     if (this->m_SelectedPreRegNode.IsNotNull())
     {

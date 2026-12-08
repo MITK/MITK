@@ -13,6 +13,7 @@ found in the LICENSE file.
 //Qmitk
 #include <QmitkRegistrationManipulationWidget.h>
 
+#include <mitkExceptionMacro.h>
 #include <mitkRigidRegistrationHelper.h>
 
 //MatchPoint
@@ -60,6 +61,9 @@ void QmitkRegistrationManipulationWidget::Initialize()
 
 void QmitkRegistrationManipulationWidget::Initialize(MAPRegistrationType* precedingRegistration)
 {
+  if (nullptr == precedingRegistration)
+    mitkThrow() << "Cannot initialize the registration manipulation. The preceding registration is missing.";
+
   this->ResetTransforms();
   this->m_PreRegistration = precedingRegistration;
 

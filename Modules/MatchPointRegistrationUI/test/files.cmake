@@ -5,4 +5,5 @@ set(MODULE_TESTS
 set(MODULE_CUSTOM_TESTS
   QmitkAlgorithmSettingsConfigTest.cpp
   QmitkRegEvalSettingsWidgetTest.cpp
+  QmitkRegistrationManipulationWidgetTest.cpp
 )

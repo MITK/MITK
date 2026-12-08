@@ -7,3 +7,7 @@ mitkAddCustomModuleTest(QmitkAlgorithmSettingsConfigTest QmitkAlgorithmSettingsC
 mitkAddCustomModuleTest(QmitkRegEvalSettingsWidgetTest QmitkRegEvalSettingsWidgetTest
   -platform minimal
 )
+
+mitkAddCustomModuleTest(QmitkRegistrationManipulationWidgetTest QmitkRegistrationManipulationWidgetTest
+  -platform minimal
+)

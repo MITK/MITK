@@ -312,8 +312,8 @@ void QmitkMatchPointRegistrationManipulator::InitSession()
     this->m_SelectedMovingNode, this->m_SelectedTargetNode);
   this->m_EvalNode->SetBoolProperty("helper object", true);
 
-  // Mark session active before setting up the center indicator so
-  // UpdateCenterOfRotationIndicator() can run when OnCenterTypeChanged fires.
+  // Mark session active before setting up the center of rotation so
+  // UpdateCenterOfRotation() can run when OnCenterTypeChanged fires.
   this->m_activeManipulation = true;
 
   m_Controls->comboCenter->setCurrentIndex(0);
@@ -379,8 +379,8 @@ void QmitkMatchPointRegistrationManipulator::OnRegistrationChanged()
     this->Update3DPreviewGeometry();
   }
 
-  // Update indicator position: for "Moving image center" mode the center moves with the image
-  this->UpdateCenterOfRotationIndicator();
+  // In "Moving image center" mode the center moves with the image.
+  this->UpdateCenterOfRotation();
 
   auto* renderWindowPart = this->GetRenderWindowPart();
 
@@ -407,11 +407,7 @@ void QmitkMatchPointRegistrationManipulator::OnSliceChanged()
     if (m_activeManipulation && m_Controls->comboCenter->currentIndex() == 2)
     { //update transform with the current position.
       m_Controls->manipulationWidget->SetCenterOfRotation(m_currentSelectedPosition);
-      if (m_Interactor.IsNotNull())
-      {
-        m_Interactor->SetCenterOfRotation(m_currentSelectedPosition);
-      }
-      this->UpdateCenterOfRotationIndicator();
+      this->UpdateCenterOfRotation();
     }
   }
 }
@@ -612,11 +608,7 @@ void QmitkMatchPointRegistrationManipulator::ConfigureTransformCenter(int center
     m_Controls->manipulationWidget->SetCenterOfRotation(center);
   }
 
-  if (m_Interactor.IsNotNull())
-  {
-    m_Interactor->SetCenterOfRotation(center);
-  }
-  this->UpdateCenterOfRotationIndicator();
+  this->UpdateCenterOfRotation();
 }
 
 void QmitkMatchPointRegistrationManipulator::OnInteractionToolToggled(bool checked)
@@ -682,7 +674,7 @@ void QmitkMatchPointRegistrationManipulator::ActivateInteractionTool()
   m_Interactor->PushManipulationCursor();
 
   // Setup center of rotation indicator
-  this->UpdateCenterOfRotationIndicator();
+  this->UpdateCenterOfRotation();
 }
 
 void QmitkMatchPointRegistrationManipulator::DeactivateInteractionTool()
@@ -712,7 +704,7 @@ void QmitkMatchPointRegistrationManipulator::DeactivateInteractionTool()
   m_ExclusiveInteractionClaim.Reset();
 }
 
-void QmitkMatchPointRegistrationManipulator::UpdateCenterOfRotationIndicator()
+void QmitkMatchPointRegistrationManipulator::UpdateCenterOfRotation()
 {
   if (!m_activeManipulation)
     return;
@@ -750,6 +742,12 @@ void QmitkMatchPointRegistrationManipulator::UpdateCenterOfRotationIndicator()
   else if (centerMode == 2)
   {
     center = m_currentSelectedPosition;
+  }
+
+  // Ctrl+drag measures its angle about the interactor's center, which follows the indicator.
+  if (m_Interactor.IsNotNull())
+  {
+    m_Interactor->SetCenterOfRotation(center);
   }
 
   // Scale indicator size relative to the moving image extent so it remains

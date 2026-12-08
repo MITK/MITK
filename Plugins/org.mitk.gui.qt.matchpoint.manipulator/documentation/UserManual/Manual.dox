@@ -62,7 +62,7 @@ You can alter the translation and the rotation of the transform. In addition you
 You have the following options:\n
 - <b>Moving image center</b>: Rotate around the center of the moving image. With a selected registration, the rotation turns around the point with the moving image center's coordinates, not around the position to which the selected registration moves the image; if that registration moves the image far, prefer <em>Current navigator position</em>.
 - <b>World origin</b>: Rotate around (0.0,0.0,0.0), the world origin.
-- <b>Current navigator position</b>: Rotate around the current navigator position: the application's position, which the Image Navigator shows and which the Standard Display and the MxN windows whose crosshair is in the group Global share.
+- <b>Current navigator position</b>: Rotate around the current navigator position: the application's position, which the Image Navigator shows and which the Standard Display and the MxN windows whose crosshair is in the group Global share. After a translation with Shift + drag, Ctrl + drag turns around the navigator position moved by that translation, until the navigator position changes or a rotation value is entered.
 
 \remark <em>FAQ: Why are the translation values "jumping" when I change the center mode or when I am rotating?</em>\n
 The reason is the relation between center, rotation, and translation.\n
@@ -122,8 +122,8 @@ in the Standard Display, or in an MxN window whose crosshair is in Global, click
 in a single step, without having to leave the interaction tool. In an MxN window in another crosshair group, or in none,
 the click moves only the crosshair of that group, or of that window alone; the pivot stays at the navigator position.
 
-\remark The center of rotation used for Ctrl + Drag is exactly the one selected in the <em>Center of rotation</em>
-combo box. The yellow diamond-shaped indicator (\ref MAP_REGMANIP_CoRIndicator) shows the current pivot
+\remark The center of rotation used for Ctrl + Drag is the one selected in the <em>Center of rotation</em>
+combo box; for <em>Current navigator position</em> after a translation, see there. The yellow diamond-shaped indicator (\ref MAP_REGMANIP_CoRIndicator) shows the current pivot
 point in the render windows; see there for the mode <em>World origin</em>.
 
 \section MAP_REGMANIP_3DPreview 3D preview

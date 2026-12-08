@@ -169,11 +169,12 @@ private:
    *  observers, and releases the interactor. */
   void DeactivateInteractionTool();
 
-  /** Creates or updates the on-screen center-of-rotation indicator (a yellow
-   *  diamond-shaped point glyph). The indicator position depends on the active
-   *  center-of-rotation mode and, in "moving image center" mode, follows the
-   *  current registration transform. */
-  void UpdateCenterOfRotationIndicator();
+  /** Sets the center of rotation of the active center-of-rotation mode on the
+   *  interactor, if there is one, and creates or updates the on-screen indicator
+   *  (a yellow diamond-shaped point glyph) at it. In "moving image center" mode the
+   *  center follows the current registration transform. Does nothing without an
+   *  active session. */
+  void UpdateCenterOfRotation();
 
   /** Called by ITK observer when the interactor emits a translation delta. */
   void OnInteractorTranslation();

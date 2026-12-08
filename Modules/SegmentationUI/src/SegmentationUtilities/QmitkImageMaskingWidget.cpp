@@ -128,14 +128,6 @@ void QmitkImageMaskingWidget::OnSegSelectionChanged(QmitkAbstractNodeSelectionWi
 {
   auto node = m_Controls->segNodeSelector->GetSelectedNode();
   m_Controls->labelInspector->SetMultiLabelNode(node);
-  if (node.IsNotNull())
-  {
-    auto labelValues = m_Controls->labelInspector->GetMultiLabelSegmentation()->GetAllLabelValues();
-    if (!labelValues.empty())
-    {
-      m_Controls->labelInspector->SetSelectedLabel(labelValues.front());
-    }
-  }
   this->ConfigureWidgets();
 }
 

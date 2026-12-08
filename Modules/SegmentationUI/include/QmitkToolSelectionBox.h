@@ -173,10 +173,14 @@ private:
   /** Tracks whether a tool of the manager is computing, to keep it from being switched away. */
   void OnToolBusyStateChanged(bool isBusy);
 
-  /** Starts or stops listening to the busy state of all tools of the manager. */
+  /** Stops listening to the busy state of the tools observed so far and, if observe is true, starts listening to
+      all current tools of the manager. */
   void ObserveToolBusyState(bool observe);
 
   bool m_IsToolBusy = false;
+
+  /** Kept, not looked up at the manager, to stop observing tools the manager has released since. */
+  mitk::ToolManager::ToolVectorTypeConst m_BusyObservedTools;
 };
 
 #endif

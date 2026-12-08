@@ -719,13 +719,18 @@ void QmitkToolSelectionBox::ObserveToolBusyState(bool observe)
   const auto delegate =
     mitk::MessageDelegate1<QmitkToolSelectionBox, bool>(this, &QmitkToolSelectionBox::OnToolBusyStateChanged);
 
-  for (const auto& tool : m_ToolManager->GetTools())
-  {
-    if (observe)
-      tool->CurrentlyBusy += delegate;
-    else
-      tool->CurrentlyBusy -= delegate;
-  }
+  for (const auto& tool : m_BusyObservedTools)
+    tool->CurrentlyBusy -= delegate;
+
+  m_BusyObservedTools.clear();
+
+  if (!observe)
+    return;
+
+  m_BusyObservedTools = m_ToolManager->GetTools();
+
+  for (const auto& tool : m_BusyObservedTools)
+    tool->CurrentlyBusy += delegate;
 }
 
 void QmitkToolSelectionBox::OnToolErrorMessage(std::string s)

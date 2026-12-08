@@ -190,8 +190,13 @@ bool mitk::ToolManager::ActivateTool(int id)
     referenceData = referenceDataNode->GetData();
   }
 
-  if (id != -1 && !this->GetToolById(id)->CanHandle(referenceData, workingData))
-    return false;
+  if (id != -1)
+  {
+    const auto tool = this->GetToolById(id);
+
+    if (nullptr == tool || !tool->CanHandle(referenceData, workingData))
+      return false;
+  }
 
   if (this->GetDataStorage())
   {

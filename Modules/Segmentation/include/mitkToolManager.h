@@ -131,7 +131,9 @@ namespace mitk
       Registers a listener for NodeRemoved event at DataStorage (see mitk::ToolManager::OnNodeRemoved).
       \return True if a tool is active afterwards. A tool that claims the exclusive
       interaction (see Tool::GetClaimsExclusiveInteraction()) is not activated if
-      the armed tool of another view refuses to be disarmed.
+      the armed tool of another view refuses to be disarmed. An id that names no
+      tool, such as one held across ReleaseTools(), activates nothing and returns
+      false.
     */
     bool ActivateTool(int id);
 

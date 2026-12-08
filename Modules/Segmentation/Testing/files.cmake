@@ -14,6 +14,7 @@ set(MODULE_TESTS
   mitkToolCanHandleTest.cpp
   mitkToolManagerExclusiveInteractionTest.cpp
   mitkSegWithPreviewToolAsyncTest.cpp
+  mitkSegTool2DWriteBackTest.cpp
 )
 
 set(MODULE_CUSTOM_TESTS

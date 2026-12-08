@@ -145,11 +145,12 @@ namespace mitk
      * \param[in] segmentationResult Pointer to the slice image that should be written.
      * \param[in] timeStep Time step of the working node data that should be modified.
      * \param[in] toolName Name of the tool used as description in the undo operation.
+     * \return False if nothing was written, e.g. because the slice equals the content it would overwrite.
      * \pre workingNode must point to a valid instance and contain an image instance as data.
      * \pre planeGeometry must point to a valid instance.
      * \pre segmentationResult must point to a valid instance.
      */
-    static void WriteBackSegmentationResult(const DataNode* workingNode, const PlaneGeometry* planeGeometry, const Image* segmentationResult, TimeStepType timeStep, const std::string& toolName);
+    static bool WriteBackSegmentationResult(const DataNode* workingNode, const PlaneGeometry* planeGeometry, const Image* segmentationResult, TimeStepType timeStep, const std::string& toolName);
 
     /**
      * \brief Writes a provided slice into the passed working image.
@@ -302,8 +303,12 @@ namespace mitk
      * and only the surface interpolation will be updated.
      * @param allowUndo Indicates if undo/redo operations should be registered for the write operation
      * @param toolName Name of the tool that should be used as description in the undo operation.
+     * @return True if slices were written or, with writeSliceToVolume set to false, the surface
+     * interpolation was updated. False if the list is empty or no slice was written: slices without
+     * plane or image are ignored, and slices that equal the content they would overwrite are skipped
+     * with their undo step and surface interpolation update.
      * @pre workingNode must point to a valid instance and contain an image instance as data.*/
-    static void WriteBackSegmentationResults(const DataNode* workingNode, const std::vector<SliceInformation>& sliceList, bool writeSliceToVolume = true, bool allowUndo = true, const std::string& toolName = "");
+    static bool WriteBackSegmentationResults(const DataNode* workingNode, const std::vector<SliceInformation>& sliceList, bool writeSliceToVolume = true, bool allowUndo = true, const std::string& toolName = "");
 
     /** \brief Returns the label value(s) whose pixels this tool's writeback actually modifies, so the
      * provenance stamp at the writeback choke point lands on the right label. The default is the active

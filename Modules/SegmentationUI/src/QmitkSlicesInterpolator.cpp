@@ -995,10 +995,10 @@ void QmitkSlicesInterpolator::OnAcceptInterpolationClicked()
     mitk::MultiLabelSegmentation::OverwriteStyle::RegardLocks
   );
 
-  mitk::SegTool2D::WriteBackSegmentationResult(workingNode, planeGeometry, interpolatedSlice, timeStep, "2D Interpolation");
   // The 2D accept writes back via the pixel-only SegSliceOperation, which does not capture label
-  // properties, so this stamp is not reverted on undo; order relative to the writeback is irrelevant.
-  activeLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, INTERPOLATION_PROVENANCE_NAME);
+  // properties, so this stamp is not reverted on undo.
+  if (mitk::SegTool2D::WriteBackSegmentationResult(workingNode, planeGeometry, interpolatedSlice, timeStep, "2D Interpolation"))
+    activeLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, INTERPOLATION_PROVENANCE_NAME);
   m_FeedbackNode->SetData(nullptr);
 }
 

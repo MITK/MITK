@@ -181,6 +181,11 @@ QmitkRenderWindow::QmitkRenderWindow(QWidget *parent, const QString &name, mitk:
 
   setFocusPolicy(Qt::StrongFocus);
   setMouseTracking(true);
+
+  // VTK grabs it for a long tap event that nothing handles. Qt recognizes it when the mouse button
+  // is held still and then logs that it could not find a target for the gesture.
+  ungrabGesture(Qt::TapAndHoldGesture);
+
   QSizePolicy sizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   setSizePolicy(sizePolicy);
 

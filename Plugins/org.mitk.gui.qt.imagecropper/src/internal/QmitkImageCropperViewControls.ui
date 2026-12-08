@@ -246,8 +246,11 @@
           <verstretch>0</verstretch>
          </sizepolicy>
         </property>
+        <property name="toolTip">
+         <string>Replace the image with the result. Cannot be undone.</string>
+        </property>
         <property name="text">
-         <string>Override original image</string>
+         <string>Overwrite original image</string>
         </property>
         <property name="checked">
          <bool>false</bool>
@@ -261,6 +264,9 @@
           <horstretch>0</horstretch>
           <verstretch>0</verstretch>
          </sizepolicy>
+        </property>
+        <property name="toolTip">
+         <string>Keep only the current time step in the result.</string>
         </property>
         <property name="text">
          <string>Only crop current timestep

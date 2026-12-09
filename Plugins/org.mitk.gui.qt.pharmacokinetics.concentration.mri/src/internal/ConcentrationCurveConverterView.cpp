@@ -167,6 +167,7 @@ void ConcentrationCurveConverterView::OnSettingChanged()
 
       if(m_Controls->radioButton4D->isChecked())
       {
+          m_Controls->radioButtonUsingT1viaVFA->setVisible(true);
           m_Controls->groupConcentration->setVisible(true);
           if (m_Controls->radioButton_absoluteEnhancement->isChecked() || m_Controls->radioButton_relativeEnchancement->isChecked() || m_Controls->radioButtonUsingT1viaVFA->isChecked())
           m_Controls->groupBox_baselineRangeSelection->setVisible(true);
@@ -174,6 +175,17 @@ void ConcentrationCurveConverterView::OnSettingChanged()
       }
       else if(m_Controls->radioButton3D->isChecked())
       {
+          // The variable flip angle method takes its baseline from a time series, so it is
+          // offered for 4D images only. A choice made in 4D mode must not survive the switch.
+          if (m_Controls->radioButtonUsingT1viaVFA->isChecked())
+          {
+            // The checked button of an exclusive group refuses to be unchecked.
+            m_Controls->radioButtonUsingT1viaVFA->setAutoExclusive(false);
+            m_Controls->radioButtonUsingT1viaVFA->setChecked(false);
+            m_Controls->radioButtonUsingT1viaVFA->setAutoExclusive(true);
+          }
+
+          m_Controls->radioButtonUsingT1viaVFA->setVisible(false);
           m_Controls->groupConcentration->setVisible(true);
           m_Controls->groupBox_baselineRangeSelection->hide();
           ok = m_selectedImage.IsNotNull() && m_selectedBaselineImage.IsNotNull() && CheckSettings();
@@ -206,6 +218,7 @@ bool ConcentrationCurveConverterView::CheckSettings() const
     }
     else if (this->m_Controls->radioButtonUsingT1viaVFA->isChecked())
     {
+      ok = ok && m_Controls->radioButton4D->isChecked();
       ok = ok && (m_Controls->FlipangleSpinBox->value() > 0);
       ok = ok && (m_Controls->TRSpinBox->value() > 0);
       ok = ok && (m_Controls->RelaxivitySpinBox->value() > 0);
@@ -246,11 +259,22 @@ bool ConcentrationCurveConverterView::CheckBaselineSelectionSettings() const
   }
 }
 
+namespace
+{
+  void ReportConversionError(const std::string& reason)
+  {
+    MITK_ERROR << "Conversion to concentration failed: " << reason;
+    QMessageBox::critical(nullptr, ConcentrationCurveConverterView::tr("Conversion to concentration failed"),
+      ConcentrationCurveConverterView::tr("The image cannot be converted:\n%1").arg(QString::fromStdString(reason)));
+  }
+}
+
 void ConcentrationCurveConverterView::OnConvertToConcentrationButtonClicked()
 {
-
+  // No exception may leave this slot: on macOS arm64 that terminates the application.
+  try
+  {
     mitk::Image::Pointer concentrationImage;
-    mitk::DataNode::Pointer concentrationNode;
 
     if(m_Controls->radioButton_T1->isChecked())
     {
@@ -260,7 +284,7 @@ void ConcentrationCurveConverterView::OnConvertToConcentrationButtonClicked()
         }
         else if(m_Controls->radioButton3D->isChecked())
         {
-            concentrationImage = Convert3DConcentrationImage(this->m_selectedImage, this->m_selectedBaselineImage);
+            concentrationImage = this->Convert3DConcentrationImage(this->m_selectedImage, this->m_selectedBaselineImage);
         }
     }
     else if(m_Controls->radioButton_T2->isChecked())
@@ -270,8 +294,16 @@ void ConcentrationCurveConverterView::OnConvertToConcentrationButtonClicked()
     std::string nameOfResultImage = m_selectedNode->GetName();
     nameOfResultImage.append("_Concentration");
 
-    concentrationNode = AddConcentrationImage(concentrationImage,nameOfResultImage);
-
+    this->AddConcentrationImage(concentrationImage,nameOfResultImage);
+  }
+  catch (const itk::ExceptionObject& e)
+  {
+    ReportConversionError(e.GetDescription());
+  }
+  catch (const std::exception& e)
+  {
+    ReportConversionError(e.what());
+  }
 }
 
 

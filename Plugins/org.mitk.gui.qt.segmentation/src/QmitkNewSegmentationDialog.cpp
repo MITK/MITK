@@ -362,6 +362,7 @@ void QmitkNewSegmentationDialog::SelectSuggestionByName(const QString& name)
   // No match found - clear selection
   m_Ui->suggestionList->clearSelection();
   m_Suggestion = nullptr;
+  this->UpdateColor();
 }
 
 QString QmitkNewSegmentationDialog::GetName() const
@@ -471,6 +472,7 @@ void QmitkNewSegmentationDialog::OnNameEdited(const QString& text)
     this->SelectSuggestionByName(text);
   }
 
+  this->UpdateColor();
   this->UpdateOKButton();
   this->UpdateControlStates();
 }
@@ -499,6 +501,7 @@ void QmitkNewSegmentationDialog::OnSuggestionSelected()
 
   if (nullptr == selectedItem)
   {
+    this->UpdateColor();
     UpdateOKButton();
     UpdateControlStates();
     return;
@@ -511,6 +514,7 @@ void QmitkNewSegmentationDialog::OnSuggestionSelected()
   if (!ok || suggestionIndex < 0 ||
     suggestionIndex >= static_cast<int>(m_Suggestions.size()))
   {
+    this->UpdateColor();
     UpdateOKButton();
     UpdateControlStates();
     return;

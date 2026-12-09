@@ -353,12 +353,13 @@ private Q_SLOTS:
 
   void OnEntered(const QModelIndex& index);
   void OnMouseLeave();
+  void OnContextMenuHidden();
 
   void OnSearchLabel();
   void OnCompleterActivated(const QModelIndex& index);
   void RefreshCompleter();
 
-  QWidgetAction* CreateOpacityAction();
+  QWidgetAction* CreateOpacityAction(QObject* parent);
 
 private:
   /** \brief Returns the group of the item that currently has the focus in the tree view
@@ -394,7 +395,8 @@ private:
 
   bool m_ModelManipulationOngoing = false;
 
-  bool m_AboutToShowContextMenu = false;
+  /** \brief While the context menu is open, the labels it acts on stay highlighted, although the mouse leaves the tree. */
+  bool m_ContextMenuOpen = false;
 
   bool m_CheckSelectionDueToExternalModelChange = true;
 

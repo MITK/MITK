@@ -19,13 +19,17 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 
 #include <mitkImagePixelWriteAccessor.h>
+#include <mitkLabelHighlightGuard.h>
 #include <mitkUndoController.h>
+#include <mitkVectorProperty.h>
 #include <mitkVerboseLimitedLinearUndo.h>
 
 #include <QAbstractItemView>
+#include <QAction>
 #include <QCompleter>
 #include <QCoreApplication>
 #include <QLineEdit>
+#include <QMenu>
 #include <QTest>
 #include <QTreeView>
 
@@ -44,6 +48,8 @@ class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(SetMultiLabelSegmentation_SwitchAfterLabelChange_SelectsOnlyActiveLabel);
   MITK_TEST(AddNewGroup_GroupWithLabel_IsOneUndoStep);
   MITK_TEST(AddNewLabel_NameOfClass_TakesClassColor);
+  MITK_TEST(ContextMenu_Closed_EndsHighlightAndGoes);
+  MITK_TEST(RemoveLabel_Highlighted_EndsItsHighlight);
   MITK_TEST(RemoveInstance_DownToOneInstance_CurrentIndexOnRemainingLabel);
   MITK_TEST(SearchLabel_HighlightedEntry_GoesToHighlightedLabel);
   MITK_TEST(SearchLabel_SelectedLabel_GoesToLabelAgain);
@@ -242,6 +248,79 @@ public:
       QVariant(value), 1, Qt::MatchRecursive);
     CPPUNIT_ASSERT_MESSAGE("The label has no row.", !matches.empty());
     return matches.front();
+  }
+
+  static QmitkMultiLabelInspector::LabelValueVectorType GetHighlightedLabels(const mitk::DataNode* node)
+  {
+    const auto* property = dynamic_cast<const mitk::IntVectorProperty*>(
+      node->GetProperty(mitk::LabelHighlightGuard::PROPERTY_NAME_LABELS_HIGHLIGHTED()));
+
+    if (nullptr == property)
+      return {};
+
+    const auto& values = property->GetValue();
+    return QmitkMultiLabelInspector::LabelValueVectorType(values.begin(), values.end());
+  }
+
+  /** The labels the context menu acts on stay highlighted while it is open. Closing it ends the
+   * highlight, also when the mouse never left the tree, e.g. for a pick by keyboard. The menu and
+   * its actions go with it. */
+  void ContextMenu_Closed_EndsHighlightAndGoes()
+  {
+    auto seg = GenerateSegmentation();
+    const auto value = seg->AddLabel("A", mitk::Color(1.0f), 0)->GetValue();
+    seg->AddLabel("B", mitk::Color(1.0f), 0);
+    auto node = mitk::DataNode::New();
+    node->SetData(seg);
+
+    QmitkMultiLabelInspector inspector;
+    inspector.SetMultiLabelNode(node);
+    inspector.SetSelectedLabel(value);
+
+    auto* view = inspector.findChild<QTreeView*>();
+    CPPUNIT_ASSERT_MESSAGE("Inspector has no tree view.", nullptr != view);
+
+    const auto labelRow = FindLabelRow(view, value);
+    view->selectionModel()->setCurrentIndex(labelRow, QItemSelectionModel::NoUpdate);
+    emit view->entered(labelRow);
+
+    const auto menuCount = inspector.findChildren<QMenu*>().size();
+    const auto actionCount = inspector.findChildren<QAction*>().size();
+
+    emit view->customContextMenuRequested(QPoint());
+
+    const auto menus = inspector.findChildren<QMenu*>();
+    CPPUNIT_ASSERT_MESSAGE("No context menu was opened.", menus.size() == menuCount + 1 && menus.back()->isVisible());
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ value }) == GetHighlightedLabels(node));
+
+    menus.back()->hide();
+    CPPUNIT_ASSERT_MESSAGE("A label is still highlighted after the context menu was closed.", GetHighlightedLabels(node).empty());
+
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The context menu was not deleted.", menuCount, inspector.findChildren<QMenu*>().size());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Actions of the context menu were left behind.", actionCount, inspector.findChildren<QAction*>().size());
+  }
+
+  /** A highlighted label that is removed, e.g. by undo, must not leave the other labels dimmed. */
+  void RemoveLabel_Highlighted_EndsItsHighlight()
+  {
+    auto seg = GenerateSegmentation();
+    const auto value = seg->AddLabel("A", mitk::Color(1.0f), 0)->GetValue();
+    seg->AddLabel("B", mitk::Color(1.0f), 0);
+    auto node = mitk::DataNode::New();
+    node->SetData(seg);
+
+    QmitkMultiLabelInspector inspector;
+    inspector.SetMultiLabelNode(node);
+
+    auto* view = inspector.findChild<QTreeView*>();
+    CPPUNIT_ASSERT_MESSAGE("Inspector has no tree view.", nullptr != view);
+
+    emit view->entered(FindLabelRow(view, value));
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ value }) == GetHighlightedLabels(node));
+
+    seg->RemoveLabel(value);
+    CPPUNIT_ASSERT_MESSAGE("The removed label is still highlighted.", GetHighlightedLabels(node).empty());
   }
 
   /** A group comes with its first label, and one undo step takes back both. Redo restores both. */

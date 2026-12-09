@@ -293,6 +293,16 @@ QmitkMultiLabelInspector::LabelValueVectorType FilterValidLabels(QmitkMultiLabel
 
 void QmitkMultiLabelInspector::OnModelChanged()
 {
+  // A highlighted label that is gone, e.g. by undo, would leave all other labels dimmed.
+  if (m_Segmentation.IsNotNull())
+  {
+    const auto highlightedLabels = m_LabelHighlightGuard.GetHighlightedLabels();
+    const auto existingLabels = FilterValidLabels(highlightedLabels, m_Segmentation);
+
+    if (existingLabels.size() != highlightedLabels.size())
+      m_LabelHighlightGuard.SetHighlightedLabels(existingLabels);
+  }
+
   if (!m_ModelManipulationOngoing)
   { //the model was changed externally and not by this instance
     //ensure that selection state is still valid
@@ -1005,29 +1015,23 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
 
   const auto indexLevel = this->GetCurrentLevelType();
 
-  auto currentIndex = this->m_Controls->view->currentIndex();
-  //this ensures correct highlighting is the context menu is triggered while
-  //another context menu is already open.
-  if (currentIndex.isValid() && this->m_AboutToShowContextMenu) this->OnEntered(this->m_Controls->view->currentIndex());
-
-
   QMenu* menu = new QMenu(this);
 
   if (IndexLevelType::Group == indexLevel)
   {
     if (m_AllowLabelModification)
     {
-      QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add.svg")), "&Add label", this);
+      QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add.svg")), "&Add label", menu);
       QObject::connect(addInstanceAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnAddLabel);
       menu->addAction(addInstanceAction);
 
-      QAction* renameAction = new QAction("Rename group", this);
+      QAction* renameAction = new QAction("Rename group", menu);
       QObject::connect(renameAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnRenameGroup);
       menu->addAction(renameAction);
 
       if (m_Segmentation->GetNumberOfGroups() > 1)
       {
-        QAction* removeAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_group_delete.svg")), "Delete group", this);
+        QAction* removeAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_group_delete.svg")), "Delete group", menu);
         QObject::connect(removeAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnDeleteGroup);
         menu->addAction(removeAction);
       }
@@ -1036,11 +1040,11 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
     if (m_AllowLockModification)
     {
       menu->addSeparator();
-      QAction* lockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/lock.svg")), "Lock group", this);
+      QAction* lockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/lock.svg")), "Lock group", menu);
       QObject::connect(lockAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnLockAffectedLabels);
       menu->addAction(lockAllAction);
 
-      QAction* unlockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/unlock.svg")), "Unlock group", this);
+      QAction* unlockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/unlock.svg")), "Unlock group", menu);
       QObject::connect(unlockAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnUnlockAffectedLabels);
       menu->addAction(unlockAllAction);
     }
@@ -1049,17 +1053,17 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
     {
       menu->addSeparator();
 
-      QAction* viewAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Show group", this);
+      QAction* viewAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Show group", menu);
       QObject::connect(viewAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnSetAffectedLabelsVisible);
       menu->addAction(viewAllAction);
 
-      QAction* hideAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/invisible.svg")), "Hide group", this);
+      QAction* hideAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/invisible.svg")), "Hide group", menu);
       QObject::connect(hideAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnSetAffectedLabelsInvisible);
       menu->addAction(hideAllAction);
 
       menu->addSeparator();
 
-      auto opacityAction = this->CreateOpacityAction();
+      auto opacityAction = this->CreateOpacityAction(menu);
       if (nullptr != opacityAction)
         menu->addAction(opacityAction);
     }
@@ -1076,16 +1080,16 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
         instanceIsAllowed = !suggestionPrefs.enforceSuggestions || m_SuggestionHelper->IsNewInstanceAllowed(m_Segmentation, label->GetName());
       }
 
-      QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add_instance.svg")), "Add label instance", this);
+      QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add_instance.svg")), "Add label instance", menu);
       addInstanceAction->setEnabled(instanceIsAllowed);
       QObject::connect(addInstanceAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnAddLabelInstance);
       menu->addAction(addInstanceAction);
 
-      QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label", this);
+      QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label", menu);
       QObject::connect(renameAction, SIGNAL(triggered(bool)), this, SLOT(OnRenameLabel(bool)));
       menu->addAction(renameAction);
 
-      QAction* removeAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete.svg")), "&Delete label", this);
+      QAction* removeAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete.svg")), "&Delete label", menu);
       QObject::connect(removeAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnDeleteAffectedLabel);
       menu->addAction(removeAction);
     }
@@ -1093,11 +1097,11 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
     if (m_AllowLockModification)
     {
       menu->addSeparator();
-      QAction* lockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/lock.svg")), "Lock label instances", this);
+      QAction* lockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/lock.svg")), "Lock label instances", menu);
       QObject::connect(lockAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnLockAffectedLabels);
       menu->addAction(lockAllAction);
 
-      QAction* unlockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/unlock.svg")), "Unlock label instances", this);
+      QAction* unlockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/unlock.svg")), "Unlock label instances", menu);
       QObject::connect(unlockAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnUnlockAffectedLabels);
       menu->addAction(unlockAllAction);
     }
@@ -1106,17 +1110,17 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
     {
       menu->addSeparator();
 
-      QAction* viewAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Show label instances", this);
+      QAction* viewAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Show label instances", menu);
       QObject::connect(viewAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnSetAffectedLabelsVisible);
       menu->addAction(viewAllAction);
 
-      QAction* hideAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/invisible.svg")), "Hide label instances", this);
+      QAction* hideAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/invisible.svg")), "Hide label instances", menu);
       QObject::connect(hideAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnSetAffectedLabelsInvisible);
       menu->addAction(hideAllAction);
 
       menu->addSeparator();
 
-      auto opacityAction = this->CreateOpacityAction();
+      auto opacityAction = this->CreateOpacityAction(menu);
       if (nullptr!=opacityAction)
         menu->addAction(opacityAction);
     }
@@ -1125,21 +1129,24 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
   {
     auto selectedLabelValues = this->GetSelectedLabels();
     if (selectedLabelValues.empty())
+    {
+      delete menu;
       return;
+    }
 
     if (this->GetMultiSelectionMode() && selectedLabelValues.size() > 1)
     {
       if (m_AllowLabelModification)
       {
-        QAction* mergeAction = new QAction(QIcon(":/Qmitk/MergeLabels.png"), "Merge selection on current label", this);
+        QAction* mergeAction = new QAction(QIcon(":/Qmitk/MergeLabels.png"), "Merge selection on current label", menu);
         QObject::connect(mergeAction, SIGNAL(triggered(bool)), this, SLOT(OnMergeLabels(bool)));
         menu->addAction(mergeAction);
 
-        QAction* removeLabelsAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete_instance.svg")), "&Delete selected labels", this);
+        QAction* removeLabelsAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete_instance.svg")), "&Delete selected labels", menu);
         QObject::connect(removeLabelsAction, SIGNAL(triggered(bool)), this, SLOT(OnDeleteLabels(bool)));
         menu->addAction(removeLabelsAction);
 
-        QAction* clearLabelsAction = new QAction(QIcon(":/Qmitk/EraseLabel.png"), "&Clear selected labels", this);
+        QAction* clearLabelsAction = new QAction(QIcon(":/Qmitk/EraseLabel.png"), "&Clear selected labels", menu);
         QObject::connect(clearLabelsAction, SIGNAL(triggered(bool)), this, SLOT(OnClearLabels(bool)));
         menu->addAction(clearLabelsAction);
       }
@@ -1148,13 +1155,13 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
       {
         if (m_AllowLabelModification) menu->addSeparator();
 
-        QAction* viewOnlyAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Hide everything but this", this);
+        QAction* viewOnlyAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Hide everything but this", menu);
         QObject::connect(viewOnlyAction, SIGNAL(triggered(bool)), this, SLOT(OnSetOnlyActiveLabelVisible(bool)));
         menu->addAction(viewOnlyAction);
 
         menu->addSeparator();
 
-        auto opacityAction = this->CreateOpacityAction();
+        auto opacityAction = this->CreateOpacityAction(menu);
         if (nullptr != opacityAction)
           menu->addAction(opacityAction);
       }
@@ -1171,12 +1178,12 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
           instanceIsAllowed = !suggestionPrefs.enforceSuggestions || m_SuggestionHelper->IsNewInstanceAllowed(m_Segmentation, label->GetName());
         }
 
-        QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add_instance.svg")), "&Add label instance", this);
+        QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add_instance.svg")), "&Add label instance", menu);
         addInstanceAction->setEnabled(instanceIsAllowed);
         QObject::connect(addInstanceAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnAddLabelInstance);
         menu->addAction(addInstanceAction);
 
-        QAction* splitAction = new QAction("&Split into instances", this);
+        QAction* splitAction = new QAction("&Split into instances", menu);
         splitAction->setEnabled(instanceIsAllowed);
         QObject::connect(splitAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnSplitLabel);
         menu->addAction(splitAction);
@@ -1185,31 +1192,31 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
 
         if (m_Model->GetLabelInstancesOfSameLabelClass(selectedLabelIndex).size() > 1) // Only labels that actually appear as instance (having additional instances)
         {
-          QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label instance", this);
+          QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label instance", menu);
           QObject::connect(renameAction, SIGNAL(triggered(bool)), this, SLOT(OnRenameLabel(bool)));
           menu->addAction(renameAction);
 
-          QAction* removeInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete_instance.svg")), "&Delete label instance", this);
+          QAction* removeInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete_instance.svg")), "&Delete label instance", menu);
           QObject::connect(removeInstanceAction, &QAction::triggered, this, &QmitkMultiLabelInspector::DeleteLabelInstance);
           menu->addAction(removeInstanceAction);
         }
         else
         {
-          QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label", this);
+          QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label", menu);
           QObject::connect(renameAction, SIGNAL(triggered(bool)), this, SLOT(OnRenameLabel(bool)));
           menu->addAction(renameAction);
         }
 
-        QAction* removeLabelAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete.svg")), "Delete &label", this);
+        QAction* removeLabelAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete.svg")), "Delete &label", menu);
         QObject::connect(removeLabelAction, &QAction::triggered, this, &QmitkMultiLabelInspector::DeleteLabel);
         menu->addAction(removeLabelAction);
 
-        QAction* clearAction = new QAction(QIcon(":/Qmitk/EraseLabel.png"), "&Clear content", this);
+        QAction* clearAction = new QAction(QIcon(":/Qmitk/EraseLabel.png"), "&Clear content", menu);
         QObject::connect(clearAction, SIGNAL(triggered(bool)), this, SLOT(OnClearLabel(bool)));
         menu->addAction(clearAction);
       }
 
-      auto copyLabelToGroupAction = new QAction("&Copy to group...", this);
+      auto copyLabelToGroupAction = new QAction("&Copy to group...", menu);
       QObject::connect(copyLabelToGroupAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnCopyToGroup);
       menu->addAction(copyLabelToGroupAction);
 
@@ -1217,21 +1224,29 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
       {
         if (m_AllowLabelModification) menu->addSeparator();
 
-        QAction* viewOnlyAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Hide everything but this", this);
+        QAction* viewOnlyAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Hide everything but this", menu);
         QObject::connect(viewOnlyAction, SIGNAL(triggered(bool)), this, SLOT(OnSetOnlyActiveLabelVisible(bool)));
         menu->addAction(viewOnlyAction);
 
         menu->addSeparator();
 
-        auto opacityAction = this->CreateOpacityAction();
+        auto opacityAction = this->CreateOpacityAction(menu);
         if (nullptr != opacityAction)
           menu->addAction(opacityAction);
       }
     }
   }
 
-  QObject::connect(menu, &QMenu::aboutToHide, this, &QmitkMultiLabelInspector::OnMouseLeave);
-  m_AboutToShowContextMenu = true;
+  // The labels the menu acts on stay highlighted while it is open, also when it was opened by keyboard
+  // or while another menu was open.
+  const auto currentIndex = m_Controls->view->currentIndex();
+  if (currentIndex.isValid())
+    this->OnEntered(currentIndex);
+
+  m_ContextMenuOpen = true;
+
+  QObject::connect(menu, &QMenu::aboutToHide, this, &QmitkMultiLabelInspector::OnContextMenuHidden);
+  QObject::connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
   menu->popup(QCursor::pos());
 }
 
@@ -1248,7 +1263,7 @@ void QmitkMultiLabelInspector::OnCopyToGroup()
     this->SetSelectedLabel(dialog.GetDestinationLabel()->GetValue());
 }
 
-QWidgetAction* QmitkMultiLabelInspector::CreateOpacityAction()
+QWidgetAction* QmitkMultiLabelInspector::CreateOpacityAction(QObject* parent)
 {
   auto selectedLabelValues = this->GetSelectedLabels();
 
@@ -1310,7 +1325,7 @@ QWidgetAction* QmitkMultiLabelInspector::CreateOpacityAction()
     opacityWidgetLayout->addWidget(opacitySlider);
     QWidget* opacityWidget = new QWidget;
     opacityWidget->setLayout(opacityWidgetLayout);
-    QWidgetAction* opacityAction = new QWidgetAction(this);
+    QWidgetAction* opacityAction = new QWidgetAction(parent);
     opacityAction->setDefaultWidget(opacityWidget);
 
     return opacityAction;
@@ -1856,19 +1871,21 @@ void QmitkMultiLabelInspector::OnEntered(const QModelIndex& index)
 
     m_LabelHighlightGuard.SetHighlightedLabels(highlightedValues);
   }
-  m_AboutToShowContextMenu = false;
 }
 
 void QmitkMultiLabelInspector::OnMouseLeave()
 {
-  if (m_SegmentationNode.IsNotNull() && !m_AboutToShowContextMenu)
+  if (m_SegmentationNode.IsNotNull() && !m_ContextMenuOpen)
   {
     m_LabelHighlightGuard.SetHighlightedLabels({});
   }
-  else
-  {
-    m_AboutToShowContextMenu = false;
-  }
+}
+
+void QmitkMultiLabelInspector::OnContextMenuHidden()
+{
+  // Also when the mouse never left the tree, e.g. for a pick by keyboard.
+  m_ContextMenuOpen = false;
+  m_LabelHighlightGuard.SetHighlightedLabels({});
 }
 
 void QmitkMultiLabelInspector::keyPressEvent(QKeyEvent* event)

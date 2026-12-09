@@ -13,8 +13,8 @@
 """Smoke tests for the MITK wheel.
 
 Scope: wheel-specific concerns only — that the wheel installs, imports,
-exposes its version, and bundles the CppMicroServices auto-load modules
-correctly. A single minimal functional check is kept as a belt-and-suspenders
+exposes its version, bundles the CppMicroServices auto-load modules
+correctly, and leaves the environment as it found it. A single minimal functional check is kept as a belt-and-suspenders
 sanity test; comprehensive binding coverage lives in the pytest suite under
 ``Modules/Python/test/pytest/`` and runs as ``mitkPythonBindingsTest``.
 
@@ -33,6 +33,7 @@ tag of the interpreter under test; pass --wheel to override that choice.
 
 import argparse
 import glob
+import json
 import os
 import subprocess
 import sys
@@ -75,6 +76,39 @@ def test_autoload_modules():
     print(f"  Auto-load OK ({len(modules)} modules loaded: {', '.join(sorted(modules))})")
 
 
+def test_environment_restored():
+    """Importing the wheel leaves its own configuration out of the environment.
+
+    ``mitk/__init__.py`` sets ``US_AUTOLOAD_PATHS`` and ``PYMITK`` for the
+    libraries that the import loads. Every process started afterwards inherits
+    the environment, and an MITK executable that finds these variables loads
+    the auto-load modules of the wheel on top of its own. Both variables must
+    therefore be back in their previous state once the import returns, and a
+    process started from here must still be able to import the wheel."""
+    import mitk  # noqa: F401 -- the children start from a process that imported the wheel
+
+    names = ("PYMITK", "US_AUTOLOAD_PATHS")
+    code = (
+        "import json, os, mitk; "
+        f"print(json.dumps({{'env': {{n: os.environ.get(n) for n in {names!r}}}, "
+        "'modules': mitk.get_loaded_modules()}))"
+    )
+
+    for previous in ({}, {name: "value-from-before-the-import" for name in names}):
+        env = {key: value for key, value in os.environ.items() if key not in names}
+        env.update(previous)
+
+        child = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+        assert child.returncode == 0, f"Import in a child process failed: {child.stderr}"
+
+        state = json.loads(child.stdout.strip().splitlines()[-1])
+        expected = {name: previous.get(name) for name in names}
+        assert state["env"] == expected, f"Environment after import: {state['env']}, expected: {expected}"
+        assert "MitkIOExt" in state["modules"], f"Auto-load modules not loaded. Loaded: {state['modules']}"
+
+    print("  Environment restored after import, child processes import OK")
+
+
 def test_sanity_create_image():
     """Minimal functional check: construct an image and read back its shape.
 
@@ -112,6 +146,7 @@ def run_tests():
     tests = [
         test_import,
         test_autoload_modules,
+        test_environment_restored,
         test_sanity_create_image,
         test_property_view_packaged,
     ]

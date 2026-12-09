@@ -250,6 +250,7 @@ The wheel bundles:
 - All native library dependencies (ITK, VTK, CppMicroServices, MITK modules, etc.), vendored via a platform-specific delocator
 
 On import, `mitk/__init__.py` sets up the environment so that CppMicroServices auto-loading works transparently — the same IO file formats are available as in a full MITK application.
+It takes that setup back once the libraries are loaded (see \ref PythonInMITKImportEnvironmentSection).
 
 ### Building the wheel
 
@@ -286,7 +287,7 @@ python Wrapping/Python/wheel/test_wheel.py --build-dir ../MITK-superbuild/MITK-b
 
 This automatically creates a temporary virtual environment, installs the wheel, runs the tests, and cleans up.
 When the build produced wheels for several CPython series, pass `--python ../MITK-superbuild/MITK-build/python-3.14/python.exe` (or the POSIX equivalent) to test one of the others; the wheel is selected by the ABI tag of the interpreter under test.
-The test scope is deliberately narrow: it covers wheel-specific concerns (import, `__version__`, CppMicroServices auto-load bundling) plus a single functional sanity check.
+The test scope is deliberately narrow: it covers wheel-specific concerns (import, `__version__`, CppMicroServices auto-load bundling, the environment after the import) plus a single functional sanity check.
 Comprehensive binding coverage lives in the `mitkPythonBindingsTest` pytest suite described above — running those against the wheel would be redundant.
 
 ### Standalone usage
@@ -406,3 +407,18 @@ The wheel solves the same problem with its own repair tools and keeps its own RP
 The Python library ships only inside the Python installation, and an MITK process loads a single copy of it. In MITK's executables, `MitkPreloadPython` loads it before `MitkPython` is loaded. A process that links `MitkPython` itself loads it at startup through the install RPATH of `MitkPython`, which reaches the library directory of the Python installation on Linux and macOS. On Windows, such a process has to load `MitkCore` first and delay-load `MitkPython`.
 
 \ref PackagingPage describes how to verify these scenarios on a package.
+
+### What importing mitk leaves in the environment {#PythonInMITKImportEnvironmentSection}
+
+`import mitk` configures native libraries through environment variables, and every process started afterwards inherits the environment.
+A variable that is right for the importing process can be wrong for an MITK executable started from it, e.g. a Workbench launched by a script that has imported `mitk` before.
+A change to `mitk/__init__.py` or to the variables below has to consider both the process itself and the processes it starts.
+
+- **`US_AUTOLOAD_PATHS`** (wheel only): the package directory, below which the wheel keeps its auto-load modules. CppMicroServices reads the variable once, when its library is loaded, so it is only needed during the import. `mitk/__init__.py` restores its previous state afterwards. An MITK executable that inherits it loads the auto-load modules of the wheel in addition to its own, and with them a second set of MITK's libraries: on macOS it aborts before `main()`, on Windows it ends up with the IO modules loaded twice.
+- **`PYMITK`**: tells `MitkPreloadPython` to do nothing, as the process is hosted by Python. Its only reader is the activator of that module, which runs once, when the module is loaded together with **MitkCore**. An MITK executable that inherits the variable skips the preload as well.
+  - The wheel sets it in `mitk/__init__.py` and restores its previous state after the import. It contains no `MitkPreloadPython`, so nothing reads the variable there.
+  - The extension module sets it in all layouts (`Module.cpp`), but only when it is initialized. Its dependencies are loaded by then, **MitkCore** and `MitkPreloadPython` included. In the interpreter shipped with MITK, `MitkPreloadPython` therefore runs as in an MITK executable, and the variable only reaches the processes started afterwards.
+- **`PATH`** (Windows only): the wheel prepends its library directory, an installed MITK its `bin/` directory (see above). Both entries stay. They do not affect an MITK executable that finds its libraries before `PATH` is searched: an installation has them next to the executable, and the scripts of a build tree prepend its own directories.
+
+Code that starts an MITK executable from Python should not pass `US_AUTOLOAD_PATHS` and `PYMITK` on to it: wheels built before the variables were restored, and the interpreter shipped with MITK, leave them set.
+`Wrapping/Python/wheel/test_wheel.py` checks that the wheel restores both variables and that a process started after the import can still import it.

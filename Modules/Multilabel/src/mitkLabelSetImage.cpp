@@ -374,7 +374,7 @@ void mitk::MultiLabelSegmentation::RemoveGroup(GroupIndexType indexToDelete)
 {
   if (!this->ExistGroup(indexToDelete)) mitkThrow() << "Cannot remove group. Group does not exist. Invalid group index: "<<indexToDelete;
 
-  auto relevantLabels = m_GroupToLabelMap[indexToDelete];
+  const auto relevantLabels = m_GroupToLabelMap[indexToDelete];
 
   {
     std::lock_guard<std::shared_mutex> guard(m_LabelNGroupMapsMutex);
@@ -385,7 +385,6 @@ void mitk::MultiLabelSegmentation::RemoveGroup(GroupIndexType indexToDelete)
       this->ReleaseLabel(label);
       m_LabelToGroupMap.erase(labelValue);
       m_LabelMap.erase(labelValue);
-      this->InvokeEvent(LabelRemovedEvent(labelValue));
     }
 
     // remove the group entries in the maps and the image.
@@ -412,6 +411,13 @@ void mitk::MultiLabelSegmentation::RemoveGroup(GroupIndexType indexToDelete)
     {
       m_ActiveLabelValue = MultiLabelSegmentation::UNLABELED_VALUE;
     }
+  }
+
+  // Observers query the segmentation while they handle an event, and an exception out of
+  // an observer ends this function. So all events are sent after the group is gone completely.
+  for (auto labelValue : relevantLabels)
+  {
+    this->InvokeEvent(LabelRemovedEvent(labelValue));
   }
 
   this->InvokeEvent(LabelsChangedEvent(relevantLabels));

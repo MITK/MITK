@@ -382,6 +382,13 @@ mitk::ImageMappingHelper::ResultImageType::Pointer
 mitk::ImageMappingHelper::ResultImageGeometryType::Pointer
 mitk::ImageMappingHelper::GenerateSuperSampledGeometry(const ResultImageGeometryType* inputGeometry, double xScaling, double yScaling, double zScaling)
 {
+  // Written as a negation, so that NaN is refused as well.
+  if (!(xScaling > 0.0 && yScaling > 0.0 && zScaling > 0.0))
+  {
+    mitkThrow() << "Cannot generate super sampled geometry. All scaling factors must be greater than 0, but are "
+                << xScaling << ", " << yScaling << " and " << zScaling << ".";
+  }
+
   auto resultGeometry = inputGeometry->Clone();
 
   //change the pixel count and  spacing of the geometry

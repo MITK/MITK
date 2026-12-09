@@ -128,6 +128,7 @@ namespace mitk
      * \param[in] yScaling Scaling factor for the Y-axis spacing.
      * \param[in] zScaling Scaling factor for the Z-axis spacing.
      * \return Smart pointer to the new geometry with adjusted spacing and size.
+     * \throws mitk::Exception if a scaling factor is not greater than 0.
      */
     MITKMATCHPOINTREGISTRATION_EXPORT ResultImageGeometryType::Pointer GenerateSuperSampledGeometry(const ResultImageGeometryType* inputGeometry,
       double xScaling, double yScaling, double zScaling);

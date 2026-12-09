@@ -611,9 +611,16 @@ bool ModelFitInspectorView::RefreshPlotData()
         m_PlotCurves.positionalPlots.clear();
         if (!bookmarks->IsEmpty())
         {
+          // Bookmarks are world positions. One that was set for another input image, or typed in,
+          // may lie outside of this one and gets no curves then, like the current position.
+          const mitk::BaseGeometry* inputGeometry = nullptr != input ? input->GetGeometry() : nullptr;
+
           auto endIter = bookmarks->End();
           for (auto iter = bookmarks->Begin(); iter != endIter; iter++)
           {
+            if (nullptr != inputGeometry && !inputGeometry->IsInside(iter.Value()))
+              continue;
+
             auto collection = RefreshPlotDataCurveCollection(iter.Value(), input, m_currentFit, timeGrid, m_currentModelParameterizer);
             m_PlotCurves.positionalPlots.emplace(iter.Index(), std::make_pair(iter.Value(), collection));
           }

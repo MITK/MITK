@@ -89,6 +89,14 @@ const ::itk::Index<3> &index, mitk::TimeStepType timestep, bool noThrow)
 
   try
   {
+    // Checked per axis: an index outside can still have its offset inside the
+    // image buffer, where it addresses another voxel.
+    for (unsigned int axis = 0; axis < 3; ++axis)
+    {
+      if (index[axis] < 0 || static_cast<unsigned int>(index[axis]) >= image->GetDimension(axis))
+        mitkThrow() << "Cannot read voxel. Index is outside of the image.";
+    }
+
     mitkPixelTypeMultiplex4(ReadVoxelInternal, image->GetPixelType(), image, index, timestep, result);
   }
   catch (const std::exception& e)

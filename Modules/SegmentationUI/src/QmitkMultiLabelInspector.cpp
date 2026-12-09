@@ -334,6 +334,17 @@ void QmitkMultiLabelInspector::OnModelChanged()
     if (!validLabels.empty())
     {
       UpdateSelectionModel(validLabels);
+
+      // The selection model reports no change if the view already shows exactly these labels,
+      // e.g. after an undo removed one of several selected labels. The nearest label may be gone
+      // from the segmentation already, while its own removal is still to be signaled.
+      const auto existingLabels = FilterValidLabels(validLabels, this->GetMultiLabelSegmentation());
+
+      if (!existingLabels.empty() && existingLabels != m_LastValidSelectedLabels)
+      {
+        m_LastValidSelectedLabels = existingLabels;
+        emit CurrentSelectionChanged(GetSelectedLabels());
+      }
     }
     else
     {

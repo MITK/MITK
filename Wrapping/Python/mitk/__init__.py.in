@@ -19,6 +19,12 @@ if not _os.path.isdir(_libs_dir):
 _is_wheel = _os.path.isdir(_libs_dir)
 
 if _is_wheel:
+    # The two variables below only configure the libraries that the import of
+    # the extension module loads. They are taken back afterwards, as every
+    # process started from this one would inherit them: an MITK executable
+    # would load the auto-load modules of this package on top of its own.
+    _env_backup = {_name: _os.environ.get(_name) for _name in ("PYMITK", "US_AUTOLOAD_PATHS")}
+
     # Tell PreloadPython activator to skip (Python is already loaded).
     _os.environ["PYMITK"] = "1"
 
@@ -44,7 +50,15 @@ elif _sys.platform == "win32":
         _os.add_dll_directory(_bin_dir)
         _os.environ["PATH"] = _bin_dir + _os.pathsep + _os.environ.get("PATH", "")
 
-from .mitk import *
+try:
+    from .mitk import *
+finally:
+    if _is_wheel:
+        for _name, _value in _env_backup.items():
+            if _value is None:
+                _os.environ.pop(_name, None)
+            else:
+                _os.environ[_name] = _value
 
 
 def _rebind_module_names():

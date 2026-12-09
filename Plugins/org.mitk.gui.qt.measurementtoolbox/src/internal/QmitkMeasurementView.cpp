@@ -1367,7 +1367,7 @@ void QmitkMeasurementView::ScheduleMeasurementTreeUpdate()
     return;
 
   d->m_IsMeasurementTreeUpdateScheduled = true;
-  QTimer::singleShot(0, d->m_Controls->measurementsTree, [this]() { this->UpdateMeasurementTree(); });
+  QTimer::singleShot(0, this, [this]() { this->UpdateMeasurementTree(); });
 }
 
 std::vector<mitk::DataNode*> QmitkMeasurementView::GetMeasuredFigures() const

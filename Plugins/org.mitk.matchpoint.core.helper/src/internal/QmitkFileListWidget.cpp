@@ -22,7 +22,7 @@ QmitkFileListWidget::QmitkFileListWidget(QWidget*)
 {
   m_Controls->setupUi(this);
   m_Controls->m_PathListWidget->setMode(ctkPathListWidget::FilesOnly);
-  m_Controls->m_PathListWidget->setFileOptions(ctkPathListWidget::Exists | ctkPathListWidget::Readable | ctkPathListWidget::Executable);
+  m_Controls->m_PathListWidget->setFileOptions(ctkPathListWidget::Exists | ctkPathListWidget::Readable);
   m_Controls->m_PathListButtonsWidget->init(m_Controls->m_PathListWidget);
   m_Controls->m_PathListButtonsWidget->setOrientation(Qt::Vertical);
   connect(m_Controls->m_PathListWidget, SIGNAL(pathsChanged(QStringList,QStringList)), this, SLOT(OnPathsChanged(QStringList, QStringList)));

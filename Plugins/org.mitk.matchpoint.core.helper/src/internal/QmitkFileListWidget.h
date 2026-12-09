@@ -24,7 +24,8 @@ namespace Ui
 /**
  * \class QmitkFileListWidget
  * \brief Widget to contain a ctkPathListWidget and a ctkPathListButtonsWidget
- * and provide simple file access for readable, executable files.
+ * and provide simple file access for existing, readable files (e.g. algorithm
+ * libraries).
  * \author Matt Clarkson (m.clarkson@ucl.ac.uk)
  */
 class QmitkFileListWidget : public QWidget

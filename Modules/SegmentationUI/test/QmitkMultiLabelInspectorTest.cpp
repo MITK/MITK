@@ -15,6 +15,7 @@ found in the LICENSE file.
 
 #include "QmitkTestQApplication.h"
 
+#include <mitkLabelSetImageHelper.h>
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
@@ -58,6 +59,8 @@ class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(SearchLabel_TypedName_PrefersExactName);
   MITK_TEST(SearchLabel_MultiSelectionMode_AddsLabelToSelection);
   MITK_TEST(SearchLabel_LabelOfCollapsedGroup_ExpandsGroup);
+  MITK_TEST(RemoveLabel_OneOfTwoSelectedLabels_SelectionDropsIt);
+  MITK_TEST(RemoveGroup_FirstLabelOfGroupSelected_SelectionStaysQueryable);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -628,6 +631,78 @@ public:
     const auto selected = view->selectionModel()->selectedRows();
     CPPUNIT_ASSERT_EQUAL(qsizetype(1), selected.size());
     CPPUNIT_ASSERT_MESSAGE("The group of the found label is still collapsed.", view->isExpanded(selected.front().parent()));
+  }
+
+  /** A label removed from outside, e.g. by an undo, leaves the view with exactly the remaining
+   * selection, so the selection model reports no change for it. Consumers like the Boolean
+   * operations take their operands from the selection of the inspector. */
+  void RemoveLabel_OneOfTwoSelectedLabels_SelectionDropsIt()
+  {
+    auto seg = GenerateSegmentation();
+    const auto firstValue = seg->AddLabel("A", mitk::Color(1.0f), 0)->GetValue();
+    const auto secondValue = seg->AddLabel("B", mitk::Color(1.0f), 0)->GetValue();
+
+    QmitkMultiLabelInspector inspector;
+    inspector.SetMultiSelectionMode(true);
+    inspector.SetMultiLabelSegmentation(seg);
+    inspector.SetSelectedLabels({ firstValue, secondValue });
+
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), inspector.GetSelectedLabels().size());
+
+    QmitkMultiLabelInspector::LabelValueVectorType lastSignaledLabels;
+
+    QObject::connect(&inspector, &QmitkMultiLabelInspector::CurrentSelectionChanged,
+      [&lastSignaledLabels](const QmitkMultiLabelInspector::LabelValueVectorType& labels) { lastSignaledLabels = labels; });
+
+    seg->RemoveLabel(secondValue);
+
+    const QmitkMultiLabelInspector::LabelValueVectorType expectedLabels = { firstValue };
+    CPPUNIT_ASSERT_MESSAGE("The removed label is still selected.", expectedLabels == inspector.GetSelectedLabels());
+    CPPUNIT_ASSERT_MESSAGE("The changed selection was not signaled.", expectedLabels == lastSignaledLabels);
+  }
+
+  /** The selection moves on while a group is removed label by label. Consumers render every
+   * signaled selection right away, as the operand fields of the Boolean operations do, and query
+   * the segmentation for it. */
+  void RemoveGroup_FirstLabelOfGroupSelected_SelectionStaysQueryable()
+  {
+    auto seg = GenerateSegmentation();
+    const auto remainingValue = seg->AddLabel("A", mitk::Color(1.0f), 0)->GetValue();
+    seg->AddGroup();
+    const auto selectedValue = seg->AddLabel("B", mitk::Color(1.0f), 1)->GetValue();
+    seg->AddLabel("C", mitk::Color(1.0f), 1);
+
+    QmitkMultiLabelInspector inspector;
+    inspector.SetMultiLabelSegmentation(seg);
+    inspector.SetSelectedLabel(selectedValue);
+
+    std::string error;
+
+    QObject::connect(&inspector, &QmitkMultiLabelInspector::CurrentSelectionChanged,
+      [&seg, &error](const QmitkMultiLabelInspector::LabelValueVectorType& labels)
+      {
+        try
+        {
+          for (const auto value : labels)
+          {
+            const auto label = seg->GetLabel(value);
+
+            if (label.IsNull())
+              mitkThrow() << "Selected label " << value << " does not exist.";
+
+            mitk::LabelSetImageHelper::CreateDisplayLabelName(seg, label);
+          }
+        }
+        catch (const mitk::Exception& e)
+        {
+          error = e.GetDescription();
+        }
+      });
+
+    seg->RemoveGroup(1);
+
+    CPPUNIT_ASSERT_MESSAGE("Selection could not be queried: " + error, error.empty());
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ remainingValue }) == inspector.GetSelectedLabels());
   }
 };
 

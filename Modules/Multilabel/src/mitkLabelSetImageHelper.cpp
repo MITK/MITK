@@ -35,6 +35,29 @@ found in the LICENSE file.
 
 namespace
 {
+  // Label names, codes and descriptions are user text: they must not be read as markup, but keep their line breaks.
+  std::string EscapeHTML(const std::string& text)
+  {
+    std::string result;
+    result.reserve(text.size());
+
+    for (const auto c : text)
+    {
+      switch (c)
+      {
+        case '&': result += "&amp;"; break;
+        case '<': result += "&lt;"; break;
+        case '>': result += "&gt;"; break;
+        case '"': result += "&quot;"; break;
+        case '\'': result += "&#39;"; break;
+        case '\n': result += "<br/>"; break;
+        default: result += c;
+      }
+    }
+
+    return result;
+  }
+
   // Convert an RGB triple in [0,1] to CIE Lab via VTK. L is in [0, 100];
   // a and b are roughly in [-110, 110].
   std::array<double, 3> RGBToLab(const double* rgb)
@@ -433,7 +456,7 @@ std::string mitk::LabelSetImageHelper::CreateHTMLLabelName(const mitk::Label* la
     << std::setw(2) << static_cast<int>(color.GetBlue() * 255)
     << "; font-size: 20px '>&#x25A0;</span>" << std::dec;
 
-  stream << "<font class=\"normal\"> " << CreateDisplayLabelName(segmentation, label);
+  stream << "<font class=\"normal\"> " << EscapeHTML(CreateDisplayLabelName(segmentation, label));
   stream << "</font>";
   return stream.str();
 }
@@ -446,41 +469,41 @@ std::string mitk::LabelSetImageHelper::CreateHTMLLabelDetails(const mitk::Label*
   stream << "<b>Pixel value:</b> " << label->GetValue();
   if (nullptr != segmentation && segmentation->GetNumberOfGroups() > 1 && segmentation->ExistLabel(label->GetValue()))
   {
-    stream << "<br/><b>Group:</b> " << CreateDisplayGroupName(segmentation, segmentation->GetGroupIndexOfLabel(label->GetValue()));
+    stream << "<br/><b>Group:</b> " << EscapeHTML(CreateDisplayGroupName(segmentation, segmentation->GetGroupIndexOfLabel(label->GetValue())));
   }
   if (!label->GetTrackingID().empty())
   {
-    stream <<"<br/><b>Tracking ID:</b> "<< label->GetTrackingID();
+    stream <<"<br/><b>Tracking ID:</b> "<< EscapeHTML(label->GetTrackingID());
   }
   if (label->GetAnatomicRegionCount() > 0)
   {
     auto code = label->GetAnatomicRegion(0);
-    stream <<"<br/><b>Anatomic region:</b> " << code.GetMeaning();
+    stream <<"<br/><b>Anatomic region:</b> " << EscapeHTML(code.GetMeaning());
   }
   if (label->GetPrimaryAnatomicStructureCount() > 0)
   {
     auto code = label->GetPrimaryAnatomicStructure(0);
-    stream << "<br/><b>Primary anatomic structure:</b> " << code.GetMeaning();
+    stream << "<br/><b>Primary anatomic structure:</b> " << EscapeHTML(code.GetMeaning());
     if (code.GetModifierCount() > 0)
     {
-      stream << " (" <<code.GetModifier(0).GetMeaning()<<")";
+      stream << " (" << EscapeHTML(code.GetModifier(0).GetMeaning()) << ")";
     }
   }
   if (auto code = label->GetSegmentedPropertyCategory(); code.has_value())
   {
-    stream <<"<br/><b>Type category:</b> " << code->GetMeaning();
+    stream <<"<br/><b>Type category:</b> " << EscapeHTML(code->GetMeaning());
   }
   if (auto code = label->GetSegmentedPropertyType(); code.has_value())
   {
-    stream << "<br/><b>Type:</b> " << code->GetMeaning();
+    stream << "<br/><b>Type:</b> " << EscapeHTML(code->GetMeaning());
     if (code->GetModifierCount() > 0)
     {
-      stream << " (" << code->GetModifier(0).GetMeaning() << ")";
+      stream << " (" << EscapeHTML(code->GetModifier(0).GetMeaning()) << ")";
     }
   }
   if (!label->GetDescription().empty())
   {
-    stream <<"<br/><b>Description:</b> " << label->GetDescription();
+    stream <<"<br/><b>Description:</b> " << EscapeHTML(label->GetDescription());
   }
 
   stream << "</font>";

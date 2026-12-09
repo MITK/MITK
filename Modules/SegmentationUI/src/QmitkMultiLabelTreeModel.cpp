@@ -411,54 +411,16 @@ QVariant QmitkMultiLabelTreeModel::data(const QModelIndex &index, int role) cons
       if (nullptr == label)
         mitkThrow() << "Invalid internal state. QmitkMultiLabelTreeModel currentItem is referring to a label that does not exist.";
 
-      QString name = QString::fromStdString("<b>"+label->GetName()+"</b>");
+      // Explicit rich text: the label name is user text and must not decide by its content how Qt renders the tool tip.
+      const auto name = QString::fromStdString(label->GetName()).toHtmlEscaped();
 
       if (!item->HandleAsInstance())
       {
-        name = QString("Label class: %1\nContaining %2 instances").arg(name).arg(item->m_childItems.size());
+        return QVariant(QString("<qt>Label class: <b>%1</b><br/>Containing %2 instances</qt>").arg(name, QString::number(item->m_childItems.size())));
       }
-      else
-      {
-        name = QString::fromStdString(label->GetName());
-        name += QString("\nPixel value: %1").arg(item->GetLabelValue());
-        if (!label->GetTrackingID().empty())
-        {
-          name += QString("\nTracking ID: %1").arg(QString::fromStdString(label->GetTrackingID()));
-        }
-        if (label->GetAnatomicRegionCount()>0)
-        {
-          auto code = label->GetAnatomicRegion(0);
-          name += QString("\nAnatomic region: %1").arg(QString::fromStdString(code.GetMeaning()));
-        }
-        if (label->GetPrimaryAnatomicStructureCount() > 0)
-        {
-          auto code = label->GetPrimaryAnatomicStructure(0);
-          QString modifier = "";
-          if (code.GetModifierCount() > 0)
-          {
-            modifier = " (" + QString::fromStdString(code.GetModifier(0).GetMeaning()) + ")";
-          }
-          name += QString("\nPrimary anatomic structure: %1 %2").arg(QString::fromStdString(code.GetMeaning())).arg(modifier);
-        }
-        if (auto code = label->GetSegmentedPropertyCategory(); code.has_value())
-        {
-          name += QString("\nType category: %1").arg(QString::fromStdString(code->GetMeaning()));
-        }
-        if (auto code = label->GetSegmentedPropertyType(); code.has_value())
-        {
-          QString modifier = "";
-          if (code->GetModifierCount() > 0)
-          {
-            modifier = " (" + QString::fromStdString(code->GetModifier(0).GetMeaning()) + ")";
-          }
-          name += QString("\nType: %1 %2").arg(QString::fromStdString(code->GetMeaning())).arg(modifier);
-        }
-        if (!label->GetDescription().empty())
-        {
-          name += QString("\nDescription:\n%1").arg(QString::fromStdString(label->GetDescription()));
-        }
-      }
-      return QVariant(name);
+
+      const auto details = QString::fromStdString(mitk::LabelSetImageHelper::CreateHTMLLabelDetails(label, m_Segmentation));
+      return QVariant(QString("<qt><b>%1</b><br/>%2</qt>").arg(name, details));
     }
   }
   else if (role == ItemModelRole::LabelDataRole)

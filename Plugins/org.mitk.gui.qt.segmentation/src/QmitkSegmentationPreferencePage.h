@@ -61,6 +61,9 @@ protected:
   QWidget* m_Control;
 
   bool m_Initializing;
+
+private:
+  void UpdateReplaceStandardSuggestionsCheckBox();
 };
 
 #endif

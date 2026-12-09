@@ -171,9 +171,11 @@ private:
 
   /** Sets the center of rotation of the active center-of-rotation mode on the
    *  interactor, if there is one, and creates or updates the on-screen indicator
-   *  (a yellow diamond-shaped point glyph) at it. In "moving image center" mode the
-   *  center follows the current registration transform. Does nothing without an
-   *  active session. */
+   *  (a yellow diamond-shaped point glyph) at it. In "moving image center" mode with
+   *  a new registration the center follows the current registration transform; with
+   *  a selected registration it stays at the moving image center, as the interim
+   *  registration then holds a composite transform without an affine decomposition.
+   *  Does nothing without an active session. */
   void UpdateCenterOfRotation();
 
   /** Called by ITK observer when the interactor emits a translation delta. */

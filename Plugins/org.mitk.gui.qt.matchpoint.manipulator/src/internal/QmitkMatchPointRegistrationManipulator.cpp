@@ -380,7 +380,7 @@ void QmitkMatchPointRegistrationManipulator::OnRegistrationChanged()
     this->Update3DPreviewGeometry();
   }
 
-  // In "Moving image center" mode the center moves with the image.
+  // In "Moving image center" mode with a new registration the center moves with the image.
   this->UpdateCenterOfRotation();
 
   auto* renderWindowPart = this->GetRenderWindowPart();

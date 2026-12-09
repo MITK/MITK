@@ -13,6 +13,7 @@ set(MODULE_CUSTOM_TESTS
   QmitkDataStorageTreeModelTest.cpp
   QmitkAbstractNodeSelectionWidgetTest.cpp
   QmitkSingleNodeSelectionWidgetTest.cpp
+  QmitkNodeSelectionDialogTest.cpp
   QmitkButtonOverlayWidgetTest.cpp
   QmitkIconThemeTest.cpp
   QmitkLineCompletionTextEditTest.cpp

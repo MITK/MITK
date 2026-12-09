@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include <mitkArbitraryTimeGeometry.h>
 #include <mitkImageGenerator.h>
 #include <mitkMAPAlgorithmHelper.h>
 #include <mitkProportionalTimeGeometry.h>
@@ -45,6 +46,7 @@ class mitkRegEvaluationMapper2DTimeStepTestSuite : public mitk::TestFixture
   MITK_TEST(DynamicMoving_TimePointAfterItsRange_ShowsNoSlice);
   MITK_TEST(StaticMoving_DynamicTarget_ShowsMovingAtEveryStep);
   MITK_TEST(SingleTimeStep4DMoving_ShowsMovingVolume);
+  MITK_TEST(SingleTimeStepMovingWithTimeBounds_AfterItsRange_ShowsNoSlice);
   CPPUNIT_TEST_SUITE_END();
 
   vtkSmartPointer<vtkRenderWindow> m_RenderWindow;
@@ -130,6 +132,25 @@ class mitkRegEvaluationMapper2DTimeStepTestSuite : public mitk::TestFixture
       image->SetVolume(volume.data(), static_cast<int>(t));
     }
 
+    return image;
+  }
+
+  /** A static image of the 16 x 16 x 8 grid of the tests, filled with the value, whose single time step covers
+   *  [0, 1) ms only, as the NRRD reader makes it from MITK's time metadata. Image::Initialize() replaces a time
+   *  geometry of one step by one without bounds, so the geometry is set afterwards. */
+  static mitk::Image::Pointer CreateConstantImageEndingAt1ms(unsigned char value)
+  {
+    auto image = CreateConstantImage({ value });
+
+    auto timeGeometry = mitk::ArbitraryTimeGeometry::New();
+    timeGeometry->ClearAllGeometries();
+    timeGeometry->AppendNewTimeStepClone(image->GetGeometry(), 0.0, 1.0);
+    timeGeometry->Update();
+    image->SetTimeGeometry(timeGeometry);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: one time step", mitk::TimeStepType(1),
+                                 image->GetTimeGeometry()->CountTimeSteps());
+    CPPUNIT_ASSERT_MESSAGE("Fixture: no data at 1 ms", !image->GetTimeGeometry()->IsValidTimePoint(1.0));
     return image;
   }
 
@@ -344,6 +365,19 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE("An evaluation slice", this->ShowsEvaluationSlice());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The moving volume", 10.0, this->GetMappedSliceMaximum());
+  }
+
+  void SingleTimeStepMovingWithTimeBounds_AfterItsRange_ShowsNoSlice()
+  {
+    this->SetUpTime(1.0);
+    this->CreateUpdatedMapper(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 8, 4),
+                              CreateConstantImageEndingAt1ms(10));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: an evaluation slice at time step 0", this->ShowsEvaluationSlice());
+
+    this->SelectGlobalTimeStep(1);
+    m_Mapper->Update(m_Renderer);
+
+    CPPUNIT_ASSERT_MESSAGE("No evaluation slice after the time range of the moving image", !this->ShowsEvaluationSlice());
   }
 };
 

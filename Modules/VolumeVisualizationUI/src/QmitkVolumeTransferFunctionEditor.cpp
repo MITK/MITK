@@ -324,6 +324,18 @@ namespace
     return QSize(width, static_cast<int>(std::lround(width * PREVIEW_ASPECT)));
   }
 
+  /** \brief An icon that shows the pixmap unchanged when its entry is selected.
+   *
+   * Without a pixmap of its own for the selected state, the style derives one
+   * by tinting with the highlight color, which falsifies a preview's colors.
+   */
+  QIcon UntintedIcon(const QPixmap &pixmap)
+  {
+    QIcon icon(pixmap);
+    icon.addPixmap(pixmap, QIcon::Selected);
+    return icon;
+  }
+
   /** \brief A stand-in for a preview not drawn yet.
    *
    * Entries are sized to what they hold, so one that has only its name is
@@ -357,7 +369,7 @@ namespace
     painter.drawRoundedRect(frame, 3.0, 3.0);
     painter.drawLine(frame.topRight(), frame.bottomLeft());
 
-    return QIcon(placeholder);
+    return UntintedIcon(placeholder);
   }
 
   /** \brief What the entry that loads a preset shows in place of a preview.
@@ -412,7 +424,7 @@ namespace
     painter.setPen(Qt::gray);
     painter.drawRect(0, 0, swatch.width() - 1, swatch.height() - 1);
 
-    return QIcon(swatch);
+    return UntintedIcon(swatch);
   }
 
   /** \brief The preset an entry stands for. */
@@ -983,7 +995,7 @@ QmitkVolumeTransferFunctionEditor::QmitkVolumeTransferFunctionEditor(QWidget *pa
     this, &QmitkVolumeTransferFunctionEditor::ApplyAxisRange);
 
   m_Controls->combinedTfCanvas->SetOffAxisColorStopToolTip(
-    "This color stop lies off the axis. Tick Show whole curve to drag it.");
+    "This color stop lies off the axis. Tick Show whole curve to move it.");
 
   // Identified by their stable ids rather than by row, so that reordering the
   // modes cannot silently change what a row selects.
@@ -1785,17 +1797,21 @@ void QmitkVolumeTransferFunctionEditor::ResetAdjustSliders()
   const double dataWidth = std::max(1.0, m_DataRange[1] - m_DataRange[0]);
   const double colorSpan = this->NeutralColorWidth();
 
+  // Each value goes in before its step: ctkDoubleSlider lays its step grid
+  // through the value it holds, and a value left over from the last image
+  // that is off the new grid leaves the slider with a dead extra position.
+
   // Slide the curve along the intensity range, reaches half the data span either side
   m_Controls->opacityShiftSlider->setMinimum(-0.5 * dataWidth);
   m_Controls->opacityShiftSlider->setMaximum(0.5 * dataWidth);
-  m_Controls->opacityShiftSlider->setSingleStep(dataWidth / 1000.0);
   m_Controls->opacityShiftSlider->setValue(0.0);
+  m_Controls->opacityShiftSlider->setSingleStep(dataWidth / 1000.0);
 
   // Signed offset in [-1, 1]; small range needs a fine step (default is 1.0).
   m_Controls->opacityHeightSlider->setMinimum(-1.0);
   m_Controls->opacityHeightSlider->setMaximum(1.0);
-  m_Controls->opacityHeightSlider->setSingleStep(0.01);
   m_Controls->opacityHeightSlider->setValue(0.0);
+  m_Controls->opacityHeightSlider->setSingleStep(0.01);
 
   // Shift moves the window center (level); 0 keeps the preset's own center.
   //
@@ -1808,8 +1824,8 @@ void QmitkVolumeTransferFunctionEditor::ResetAdjustSliders()
 
   m_Controls->colorShiftSlider->setMinimum(-0.5 * colorShiftReach);
   m_Controls->colorShiftSlider->setMaximum(0.5 * colorShiftReach);
-  m_Controls->colorShiftSlider->setSingleStep(colorShiftReach / 1000.0);
   m_Controls->colorShiftSlider->setValue(0.0);
+  m_Controls->colorShiftSlider->setSingleStep(colorShiftReach / 1000.0);
 
   // Width is the window size in intensity units; default to the preset's color
   // span so a fresh preset maps 1:1, and allow narrowing/widening around it.
@@ -1830,8 +1846,8 @@ void QmitkVolumeTransferFunctionEditor::ResetAdjustSliders()
   // never above the preset's own span, which the slider has to be able to show.
   m_Controls->colorWidthSlider->setMinimum(std::min(colorWidthStep, colorSpan));
   m_Controls->colorWidthSlider->setMaximum(colorWidthReach);
-  m_Controls->colorWidthSlider->setSingleStep(colorWidthStep);
   m_Controls->colorWidthSlider->setValue(colorSpan);
+  m_Controls->colorWidthSlider->setSingleStep(colorWidthStep);
 }
 
 void QmitkVolumeTransferFunctionEditor::OnColorWindowChanged()
@@ -2864,7 +2880,7 @@ void QmitkVolumeTransferFunctionEditor::GenerateNextThumbnail(int run)
       const auto thumbnail = m_ThumbnailRenderer->Render(transferFunction.GetPointer(), blendMode);
 
       if (!thumbnail.isNull())
-        presetItem->setIcon(QIcon(thumbnail));
+        presetItem->setIcon(UntintedIcon(thumbnail));
     }
 
     ++m_NextThumbnailIndex;

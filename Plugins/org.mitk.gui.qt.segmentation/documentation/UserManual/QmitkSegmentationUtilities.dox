@@ -84,7 +84,7 @@ The conversion can have the following outputs:
 
 For the output the following grouping modes can be selected (if the output is not new separate segmentation):
 <ul>
-	<li> <b>Merge all inputs ...:</b> All inputs will be merged into a new group. Remark: If inputs overlap the inputs might overwrite each other.
+	<li> <b>Merge all inputs ...:</b> All inputs will be merged into a new group. Remark: Where inputs overlap, the input that comes first in the list of inputs keeps the pixels. Images are always handled before surfaces and contour models. The list shows the inputs in the order in which they were selected.
 	<li> <b>New group per input:</b> Each input will be added as a new group to the multi-label segmentation.
 </ul>
 

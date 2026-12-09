@@ -13,8 +13,10 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <mitkImageMappingHelper.h>
 #include <mitkLabelSetImage.h>
 #include <mitkMAPAlgorithmHelper.h>
+#include <mitkMultiLabelSegmentationMappingHelper.h>
 #include <mitkPointSet.h>
 #include <mitkRegistrationHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
@@ -28,12 +30,13 @@ found in the LICENSE file.
 #include <functional>
 #include <vector>
 
-/** Pins which data the registration views and the evaluation accept, one row per kind of data,
+/** Pins which data the registration views, the evaluation and the mapping accept, one row per kind of data,
  *  each built as the image readers build it. With a 3D registration, every check must agree with the row's
- *  single "accepted" column: what the selectors offer is what Start accepts. */
+ *  single "accepted" column: what the selectors offer is what Start accepts and what map() maps. */
 class mitkRegistrationInputDimensionTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkRegistrationInputDimensionTestSuite);
+  MITK_TEST(Map_PerRow);
   MITK_TEST(EvaluationNode_MovingSlot_PerRow);
   MITK_TEST(EvaluationNode_TargetSlot_PerRow);
   MITK_TEST(EvaluationNode_RegistrationNot3DThrows);
@@ -235,6 +238,50 @@ class mitkRegistrationInputDimensionTestSuite : public mitk::TestFixture
   }
 
 public:
+  void Map_PerRow()
+  {
+    const auto registration = mitk::GenerateIdentityRegistration3D();
+    std::vector<std::string> mismatches;
+
+    for (const auto& dataCase : GetCases())
+    {
+      const auto image = dataCase.create();
+      bool mapped = false;
+
+      try
+      {
+        const auto result = mitk::ImageMappingHelper::map(image, registration.GetPointer());
+        mapped = result.IsNotNull() && result->GetTimeSteps() == image->GetTimeSteps();
+      }
+      catch (const std::exception&)
+      {
+      }
+
+      if (mapped != dataCase.accepted)
+        mismatches.push_back(dataCase.row + (mapped ? ": mapped" : ": not mapped"));
+    }
+
+    for (const auto& segmentationCase : GetSegmentationCases())
+    {
+      const auto segmentation = segmentationCase.create();
+      bool mapped = false;
+
+      try
+      {
+        const auto result = mitk::MultiLabelSegmentationMappingHelper::map(segmentation, registration.GetPointer());
+        mapped = result.IsNotNull() && result->GetTimeSteps() == segmentation->GetTimeSteps();
+      }
+      catch (const std::exception&)
+      {
+      }
+
+      if (!mapped)
+        mismatches.push_back(segmentationCase.row + ": not mapped");
+    }
+
+    CPPUNIT_ASSERT_MESSAGE(ListMismatches(mismatches), mismatches.empty());
+  }
+
   void EvaluationNode_MovingSlot_PerRow()
   {
     const auto mismatches = CheckEvaluationSlot(true);

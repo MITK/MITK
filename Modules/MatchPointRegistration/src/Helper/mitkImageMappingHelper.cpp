@@ -328,11 +328,13 @@ mitk::ImageMappingHelper::ResultImageType::Pointer
 
   ResultImageType::Pointer result;
 
-  if (input->GetTimeSteps() > 1)
+  // An image of dimension 4 goes per time step even with a single one, because AccessByItk
+  // takes only dimensions 2 and 3.
+  if (input->GetTimeSteps() > 1 || 4 == input->GetDimension())
   {
-    // Multiple time steps: pre-allocate the result image and map each time step
-    // individually. doMapTimesteps internally dispatches between scalar and
-    // composite pixel types per time step.
+    // Pre-allocate the result image and map each time step individually.
+    // doMapTimesteps internally dispatches between scalar and composite pixel
+    // types per time step.
     auto mappedTimeGeometry = CreateResultTimeGeometry(input, resultGeometry);
     result = mitk::Image::New();
     result->Initialize(input->GetPixelType(), *mappedTimeGeometry, 1, input->GetTimeSteps());

@@ -23,6 +23,7 @@ found in the LICENSE file.
 #include <mitkIProgressListener.h>
 #include <mitkIProgressService.h>
 #include <mitkImagePixelWriteAccessor.h>
+#include <mitkImageReadAccessor.h>
 #include <mitkMAPAlgorithmHelper.h>
 #include <mitkMAPAlgorithmParameterHelper.h>
 #include <mitkPointSet.h>
@@ -127,6 +128,24 @@ namespace
     return image;
   }
 
+  /** A 3D+t image whose time steps are blob images with the given centers along x. */
+  mitk::Image::Pointer CreateBlobTimeSeries(const std::vector<double>& centersX)
+  {
+    const auto firstFrame = CreateBlobImage(centersX.front());
+
+    auto image = mitk::Image::New();
+    image->Initialize(firstFrame->GetPixelType(), *firstFrame->GetGeometry(), 1, centersX.size());
+
+    for (mitk::TimeStepType t = 0; t < centersX.size(); ++t)
+    {
+      const auto frame = CreateBlobImage(centersX[t]);
+      mitk::ImageReadAccessor accessor(frame);
+      image->SetVolume(accessor.GetData(), t);
+    }
+
+    return image;
+  }
+
   /** Requests the cancel of a task on the first iteration of the algorithm it observes. */
   class CancelOnFirstIteration
   {
@@ -165,6 +184,7 @@ class QmitkRegistrationJobTestSuite : public mitk::TestFixture
   MITK_TEST(RegistrationJob_RegistersPointSetsInWorldCoordinates);
   MITK_TEST(RegistrationJob_RegistersPointSetsWithIdGap);
   MITK_TEST(FramesRegistrationJob_CountsAsRunAndShowsTask);
+  MITK_TEST(FramesRegistrationJob_StepsFollowTheCorrectedFrames);
   MITK_TEST(MappingJob_TaskIsIndeterminateAndNotCancelable);
   MITK_TEST(MappingJob_ReleasesItsUseWhenDone);
   CPPUNIT_TEST_SUITE_END();
@@ -185,13 +205,20 @@ class QmitkRegistrationJobTestSuite : public mitk::TestFixture
     return !snapshots.empty() && snapshots.back().Finished;
   }
 
+  /** Limits an image registration algorithm to a few iterations per level, so that a run stays short. */
+  template <typename TAlgorithm>
+  static void LimitIterations(TAlgorithm& algorithm)
+  {
+    namespace ParameterHelper = mitk::MAPAlgorithmParameterHelper;
+    ParameterHelper::SetParameterValue(algorithm, *ParameterHelper::GetParameterInfo(algorithm, "NumberOfIterations"),
+                                       *mitk::UIntProperty::New(7));
+  }
+
   /** A registration of two blob images, limited to a few iterations per level. */
   template <typename TAlgorithm>
   static QmitkRegistrationJob* CreateShortImageJob(TAlgorithm* algorithm)
   {
-    namespace ParameterHelper = mitk::MAPAlgorithmParameterHelper;
-    ParameterHelper::SetParameterValue(*algorithm, *ParameterHelper::GetParameterInfo(*algorithm, "NumberOfIterations"),
-                                       *mitk::UIntProperty::New(7));
+    LimitIterations(*algorithm);
 
     auto* job = new QmitkRegistrationJob(algorithm, "short");
     job->m_spMovingData = CreateBlobImage(13.0);
@@ -620,6 +647,50 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(before, QmitkRegistrationJob::GetLiveRunCount());
     CPPUNIT_ASSERT(this->IsFinished(id));
+  }
+
+  void FramesRegistrationJob_StepsFollowTheCorrectedFrames()
+  {
+    auto algorithm = ImageAlgorithmType::New();
+    LimitIterations(*algorithm);
+
+    auto* job = new QmitkFramesRegistrationJob(algorithm, "frames");
+    job->m_spTargetData = CreateBlobTimeSeries({ 16.0, 13.0, 19.0 });
+    const auto id = job->GetTaskId();
+
+    bool delivered = false;
+    QString error;
+    QObject::connect(job, &QmitkFramesRegistrationJob::ResultIsAvailable,
+                     [&delivered](mitk::Image::Pointer, const QmitkFramesRegistrationJob*) { delivered = true; });
+    QObject::connect(job, &QmitkFramesRegistrationJob::Error, [&error](QString err) { error = err; });
+
+    job->run();
+
+    // Taken before the job is deleted: deleting it finishes the task, and a finished task
+    // always shows all its steps as done.
+    const auto snapshots = m_Listener->GetSnapshots(id);
+    delete job;
+
+    CPPUNIT_ASSERT_MESSAGE("The run failed: " + error.toStdString(), error.isEmpty());
+    CPPUNIT_ASSERT(delivered);
+
+    CPPUNIT_ASSERT_MESSAGE("The task has steps", std::any_of(snapshots.begin(), snapshots.end(),
+      [](const mitk::ProgressTaskInfo& info) { return 0 != info.StepsToDo; }));
+
+    for (const auto& info : snapshots)
+    {
+      if (0 != info.StepsToDo)
+        CPPUNIT_ASSERT_EQUAL_MESSAGE("One step per frame registered onto frame 0", 2u, info.StepsToDo);
+    }
+
+    const auto reached = [&snapshots](unsigned int progress)
+    {
+      return std::any_of(snapshots.begin(), snapshots.end(),
+        [progress](const mitk::ProgressTaskInfo& info) { return !info.Finished && progress == info.Progress; });
+    };
+
+    CPPUNIT_ASSERT_MESSAGE("The first corrected frame is one step", reached(1));
+    CPPUNIT_ASSERT_MESSAGE("The last corrected frame completes the task", reached(2));
   }
 
   void MappingJob_TaskIsIndeterminateAndNotCancelable()

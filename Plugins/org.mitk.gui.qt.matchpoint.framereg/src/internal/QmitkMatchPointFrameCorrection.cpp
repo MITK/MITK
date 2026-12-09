@@ -688,19 +688,19 @@ void QmitkMatchPointFrameCorrection::OnAlgorithmInfo(QString info)
 void QmitkMatchPointFrameCorrection::OnFrameProcessed(double progress)
 {
   m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Frame processed...</font></b>"));
-  m_Controls->m_progBarFrame->setValue(100 * progress);
+  m_Controls->m_progBarFrame->setValue(qRound(100 * progress));
 };
 
 void QmitkMatchPointFrameCorrection::OnFrameRegistered(double progress)
 {
   m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Frame registered...</font></b>"));
-  m_Controls->m_progBarFrame->setValue(100 * progress);
+  m_Controls->m_progBarFrame->setValue(qRound(100 * progress));
 };
 
 void QmitkMatchPointFrameCorrection::OnFrameMapped(double progress)
 {
   m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Frame mapped...</font></b>"));
-  m_Controls->m_progBarFrame->setValue(100 * progress);
+  m_Controls->m_progBarFrame->setValue(qRound(100 * progress));
 };
 
 void QmitkMatchPointFrameCorrection::OnAlgorithmSelectionChanged(const

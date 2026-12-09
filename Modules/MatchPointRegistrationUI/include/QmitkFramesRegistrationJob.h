@@ -52,9 +52,10 @@ found in the LICENSE file.
  * error handling) and observes algorithm events to relay progress and status information
  * via Qt signals.
  *
- * The job shows itself as a mitk::ProgressTask with one step per frame, from construction
- * to destruction; the task is not cancelable, because the frames cannot be stopped. Every
- * live instance counts as a registration run (QmitkRegistrationJob::GetLiveRunCount()).
+ * The job shows itself as a mitk::ProgressTask with one step per frame that is registered onto
+ * frame 0, frames on the ignore list included, from construction to destruction; the task is not
+ * cancelable, because the frames cannot be stopped. Every live instance counts as a registration
+ * run (QmitkRegistrationJob::GetLiveRunCount()).
  *
  * \sa QmitkRegistrationJob, QmitkMappingJob, QmitkMappingJobSettings
  */

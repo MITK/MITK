@@ -14,6 +14,9 @@ found in the LICENSE file.
 #define mitkLongiTrackErrorMessage_h
 
 #include <mitkException.h>
+#include <mitkLog.h>
+#include <mitkLongiTrackExceptions.h>
+#include <mitkPythonWorker.h>
 
 #include <itkMacro.h>
 
@@ -30,6 +33,23 @@ namespace mitk::LongiTrack
       return itkException->GetDescription();
 
     return e.what();
+  }
+
+  /** \brief The message of a Python exception meant for the user: its description without the Python type in
+   *  front. */
+  inline std::string GetUserMessage(const PythonWorkerError& e)
+  {
+    const std::string description = e.GetDescription();
+    const auto prefix = e.GetPythonType() + ": ";
+    return 0 == description.rfind(prefix, 0) ? description.substr(prefix.size()) : description;
+  }
+
+  /** \brief The fallback for a Python exception the caller does not map: logs the traceback as a warning and
+   *  throws Exception with the description, Python type included. */
+  [[noreturn]] inline void ThrowClientFailure(const PythonWorkerError& e)
+  {
+    MITK_WARN << "The LongiTrack client failed:\n" << e.GetTraceback();
+    mitkThrowException(Exception) << "The LongiTrack client failed: " << e.GetDescription();
   }
 }
 

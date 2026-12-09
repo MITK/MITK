@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include "QmitkLongiTrackPreferences.h"
 
 #include <mitkLongiTrackClient.h>
+#include <mitkLongiTrackExceptions.h>
 #include <mitkLongiTrackWorkerBackend.h>
 #include <mitkPythonHelper.h>
 
@@ -23,10 +24,15 @@ found in the LICENSE file.
 #include <QmitkRun.h>
 
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QGuiApplication>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -34,10 +40,29 @@ found in the LICENSE file.
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QSysInfo>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <cmath>
 #include <memory>
+#include <optional>
+#include <system_error>
+
+namespace
+{
+  /** Never throws: the key field may hold a half-typed path. */
+  bool HasPublicKey(const fs::path& keyFile)
+  {
+    if (keyFile.empty())
+      return false;
+
+    auto publicKeyFile = keyFile;
+    publicKeyFile += ".pub";
+    std::error_code error;
+    return fs::exists(publicKeyFile, error);
+  }
+}
 
 QmitkLongiTrackPreferencePage::QmitkLongiTrackPreferencePage() = default;
 
@@ -70,9 +95,23 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
   m_KeyFile->setToolTip(tr("The Ed25519 private key file the backend knows this workstation by"));
   auto* browse = new QPushButton(tr("Browse..."), backend);
   connect(browse, &QPushButton::clicked, this, &QmitkLongiTrackPreferencePage::OnBrowseKeyFile);
+  m_CreateKeyButton = new QPushButton(tr("Create..."), backend);
+  connect(m_CreateKeyButton, &QPushButton::clicked, this, &QmitkLongiTrackPreferencePage::OnCreateKey);
   keyRow->addWidget(m_KeyFile);
   keyRow->addWidget(browse);
+  keyRow->addWidget(m_CreateKeyButton);
   form->addRow(tr("Private key file"), keyRow);
+
+  auto* handOverRow = new QHBoxLayout;
+  m_CopyPublicKeyButton = new QPushButton(tr("Copy public key"), backend);
+  connect(m_CopyPublicKeyButton, &QPushButton::clicked, this, &QmitkLongiTrackPreferencePage::OnCopyPublicKey);
+  m_ShowKeyFolderButton = new QPushButton(tr("Show in folder"), backend);
+  connect(m_ShowKeyFolderButton, &QPushButton::clicked, this, &QmitkLongiTrackPreferencePage::OnShowKeyFolder);
+  handOverRow->addWidget(m_CopyPublicKeyButton);
+  handOverRow->addWidget(m_ShowKeyFolderButton);
+  handOverRow->addStretch();
+  form->addRow(QString(), handOverRow);
+  connect(m_KeyFile, &QLineEdit::textChanged, this, &QmitkLongiTrackPreferencePage::RefreshKeyButtons);
 
   m_ModelLocation = new QLineEdit(backend);
   m_ModelLocation->setPlaceholderText(tr("newest LongiTrack model"));
@@ -214,6 +253,9 @@ void QmitkLongiTrackPreferencePage::Update()
   m_InitialWindow->setCurrentIndex(m_InitialWindow->findData(static_cast<int>(QmitkLongiTrackPreferences::GetInitialWindow())));
   this->OnInitialWindowSelected();
   this->RefreshState();
+
+  // The text may not have changed while the files did.
+  this->RefreshKeyButtons();
 }
 
 void QmitkLongiTrackPreferencePage::RefreshState()
@@ -224,6 +266,11 @@ void QmitkLongiTrackPreferencePage::RefreshState()
   m_TestButton->setToolTip(installed
     ? tr("Connects with the settings above, without saving them: checks that the backend is a LongiTrack backend and "
          "accepts the key. Does not load the model.")
+    : tr("Needs the LongiTrack client"));
+  m_CreateKeyButton->setEnabled(installed);
+  m_CreateKeyButton->setToolTip(installed
+    ? tr("Creates a key for this workstation with the LongiTrack client and puts its private key file into the field. "
+         "Send its public key to the backend's administrator.")
     : tr("Needs the LongiTrack client"));
   m_CheckForUpdatesButton->setEnabled(installed);
   m_UninstallButton->setEnabled(installed);
@@ -274,7 +321,12 @@ void QmitkLongiTrackPreferencePage::OnTestConnection()
       [backend]() { backend->Cancel(); });
   }
 
-  m_TestResult->setText(result);
+  this->ShowResult(result);
+}
+
+void QmitkLongiTrackPreferencePage::ShowResult(const QString& text)
+{
+  m_TestResult->setText(text);
   m_TestResult->setVisible(true);
 }
 
@@ -328,4 +380,180 @@ void QmitkLongiTrackPreferencePage::OnBrowseKeyFile()
   const auto file = QFileDialog::getOpenFileName(m_Control, tr("Private key file"), m_KeyFile->text());
   if (!file.isEmpty())
     m_KeyFile->setText(file);
+}
+
+QString QmitkLongiTrackPreferencePage::AskKeyName() const
+{
+  QDialog dialog(m_Control);
+  dialog.setWindowTitle(tr("Create key"));
+  auto* layout = new QVBoxLayout(&dialog);
+
+  auto* label = new QLabel(tr("Name of the new key: letters, digits, dots, underscores and hyphens, starting and "
+    "ending with a letter or digit, not ending in .pub, and no device name such as CON or NUL."), &dialog);
+  label->setWordWrap(true);
+  layout->addWidget(label);
+
+  auto* name = new QLineEdit(QStringLiteral("mitk-") + QSysInfo::machineHostName(), &dialog);
+  layout->addWidget(name);
+
+  auto* problemCard = new QmitkInfoCard(&dialog);
+  layout->addWidget(problemCard);
+
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+  connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  layout->addWidget(buttons);
+
+  auto* ok = buttons->button(QDialogButtonBox::Ok);
+  const auto checkName = [&dialog, name, problemCard, ok]()
+  {
+    const auto problem = mitk::LongiTrack::GetRemoteIdentityNameProblem(name->text().toStdString());
+
+    if (problem.has_value())
+      problemCard->SetMessage(QString::fromStdString(*problem).toHtmlEscaped(), QmitkInfoCard::Severity::Warning);
+
+    problemCard->setVisible(problem.has_value());
+    ok->setEnabled(!problem.has_value());
+
+    // A shown dialog keeps its size when the card appears, which would clip the card and the label.
+    dialog.adjustSize();
+  };
+  connect(name, &QLineEdit::textChanged, &dialog, checkName);
+  checkName();
+
+  return QDialog::Accepted == dialog.exec() ? name->text() : QString();
+}
+
+void QmitkLongiTrackPreferencePage::OnCreateKey()
+{
+  const auto name = this->AskKeyName();
+  if (name.isEmpty())
+    return;
+
+  const auto create = [this, name](bool replace)
+  {
+    const auto text = name.toStdString();
+    return QmitkRunAsyncBlocking<mitk::LongiTrack::RemoteIdentity>(m_Control, tr("Create key"), tr("Creating the key..."),
+      [text, replace]() { return mitk::LongiTrack::CreateRemoteIdentity(text, replace); });
+  };
+
+  QString result;
+
+  try
+  {
+    std::optional<mitk::LongiTrack::RemoteIdentity> identity;
+    bool replaced = false;
+
+    try
+    {
+      identity = create(false);
+    }
+    catch (const mitk::LongiTrack::RemoteIdentityExistsException&)
+    {
+      // Looked up only here: a worker takes about a second to start, too long for every opening of the page.
+      const auto folder = QmitkRunAsyncBlocking<fs::path>(m_Control, tr("Create key"), tr("Looking for the key..."),
+        []() { return mitk::LongiTrack::GetRemoteIdentityFolder(); });
+
+      // The tooling also counts a key as existing when only its public key is there.
+      const auto existing = folder / fs::path(name.toStdU16String());
+      std::error_code error;
+      const bool usable = fs::is_regular_file(existing, error);
+
+      QMessageBox question(QMessageBox::Question, tr("Create key"), usable
+          ? tr("A key named %1 already exists.").arg(name)
+          : tr("A key named %1 already exists, but its private key file is missing, so it cannot be used.").arg(name),
+        QMessageBox::NoButton, m_Control);
+      auto* use = usable ? question.addButton(tr("Use the existing key"), QMessageBox::AcceptRole) : nullptr;
+      auto* replace = question.addButton(tr("Replace it"), QMessageBox::DestructiveRole);
+      question.addButton(QMessageBox::Cancel);
+      question.exec();
+
+      if (nullptr != use && use == question.clickedButton())
+      {
+        m_KeyFile->setText(QString::fromStdU16String(existing.u16string()));
+        this->RefreshKeyButtons();
+        this->ShowResult(HasPublicKey(existing)
+          ? tr("The field names the existing key. If the backend does not know it yet, send its public key to the "
+               "backend's administrator (Copy public key). Never send the private key file.")
+          : tr("The field names the existing key, but its public key file is missing, so it cannot be copied. A "
+               "backend that already knows this key still accepts it. Otherwise press Create... again with the same "
+               "name, choose Replace it, and send the new public key to the backend's administrator. Never send the "
+               "private key file."));
+        return;
+      }
+
+      if (replace != question.clickedButton())
+        return;
+
+      identity = create(true);
+      replaced = true;
+    }
+
+    m_KeyFile->setText(QString::fromStdU16String(identity->PrivateKeyFile.u16string()));
+    this->RefreshKeyButtons();
+
+    result = tr("Created the key %1.\nFingerprint: sha256:%2\nSend the public key to the backend's administrator "
+      "(Copy public key). Never send the private key file.")
+      .arg(m_KeyFile->text(), QString::fromStdString(identity->Fingerprint));
+
+    if (replaced)
+    {
+      result += tr("\nThe new public key has to be sent to the administrator again. The old key stays authorized on "
+        "servers until an administrator removes it.");
+    }
+  }
+  catch (const mitk::Exception& e)
+  {
+    result = QString::fromStdString(e.GetDescription());
+  }
+  catch (const std::exception& e)
+  {
+    result = QString::fromStdString(e.what());
+  }
+
+  this->ShowResult(result);
+}
+
+void QmitkLongiTrackPreferencePage::OnCopyPublicKey()
+{
+  auto publicKeyFile = fs::path(m_KeyFile->text().trimmed().toStdU16String());
+  publicKeyFile += ".pub";
+
+  try
+  {
+    QGuiApplication::clipboard()->setText(QString::fromStdString(mitk::LongiTrack::ReadPublicKey(publicKeyFile)));
+    this->ShowResult(tr("The public key is on the clipboard. Send it to the backend's administrator."));
+  }
+  catch (const mitk::Exception& e)
+  {
+    this->ShowResult(QString::fromStdString(e.GetDescription()));
+  }
+}
+
+void QmitkLongiTrackPreferencePage::OnShowKeyFolder() const
+{
+  const auto folder = fs::path(m_KeyFile->text().trimmed().toStdU16String()).parent_path();
+  QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdU16String(folder.u16string())));
+}
+
+void QmitkLongiTrackPreferencePage::RefreshKeyButtons()
+{
+  // A half-typed path is normal here, so no check may throw.
+  const auto keyFile = fs::path(m_KeyFile->text().trimmed().toStdU16String());
+  const auto folder = keyFile.parent_path();
+
+  std::error_code error;
+  const bool hasPublicKey = HasPublicKey(keyFile);
+  const bool hasFolder = !folder.empty() && fs::is_directory(folder, error);
+
+  m_CopyPublicKeyButton->setEnabled(hasPublicKey);
+  m_CopyPublicKeyButton->setToolTip(hasPublicKey
+    ? tr("Copies the public key, the .pub file next to the key file, to the clipboard, to send it to the backend's "
+         "administrator.")
+    : tr("No .pub file lies next to the key file."));
+
+  m_ShowKeyFolderButton->setEnabled(hasFolder);
+  m_ShowKeyFolderButton->setToolTip(hasFolder
+    ? tr("Opens the key file's folder in the file manager.")
+    : tr("The key file's folder does not exist."));
 }

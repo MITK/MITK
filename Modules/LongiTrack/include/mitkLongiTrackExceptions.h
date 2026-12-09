@@ -61,6 +61,13 @@ namespace mitk::LongiTrack
   public:
     mitkExceptionClassMacro(CaseBusyException, Exception);
   };
+
+  /** \brief A key of the requested name already exists in the client tooling's identity folder. */
+  class MITKLONGITRACK_EXPORT RemoteIdentityExistsException : public Exception
+  {
+  public:
+    mitkExceptionClassMacro(RemoteIdentityExistsException, Exception);
+  };
 }
 
 #endif

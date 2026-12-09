@@ -110,6 +110,29 @@ def check_install(distributions, cache):
     return {'packages': packages, 'import_error': import_error}
 
 
+# The key functions do without _public: it would turn FileExistsError and
+# PermissionError, which are OSErrors, into a failed backend connection. MITK
+# tells their errors apart by the Python type. Both set the cache folder
+# before the import, since importing longitrack_backend creates its cache
+# folders.
+
+def create_identity(name, force, cache):
+    """Creates a backend key with the client's remote_identity tooling."""
+    _use_cache(cache)
+    from longitrack_backend import remote_identity
+
+    private_path, public_path, fingerprint = remote_identity.create_identity(name, force=force)
+    return {'private': str(private_path), 'public': str(public_path), 'fingerprint': fingerprint}
+
+
+def identity_folder(cache):
+    """The folder in which the client's tooling keeps keys by name."""
+    _use_cache(cache)
+    from longitrack_backend import remote_identity
+
+    return str(remote_identity.IDENTITY_DIR)
+
+
 def _public(function):
     """Turns what a call raises into the exceptions MITK distinguishes."""
     @functools.wraps(function)

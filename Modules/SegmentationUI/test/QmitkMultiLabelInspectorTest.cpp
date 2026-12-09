@@ -19,6 +19,8 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 
 #include <mitkImagePixelWriteAccessor.h>
+#include <mitkUndoController.h>
+#include <mitkVerboseLimitedLinearUndo.h>
 
 #include <QAbstractItemView>
 #include <QCompleter>
@@ -40,6 +42,7 @@ class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(MinimumHeight_GrowsInStepsUpToACap);
   MITK_TEST(SetMultiLabelSegmentation_ActiveLabelNotFirst_SelectsActiveLabel);
   MITK_TEST(SetMultiLabelSegmentation_SwitchAfterLabelChange_SelectsOnlyActiveLabel);
+  MITK_TEST(AddNewGroup_GroupWithLabel_IsOneUndoStep);
   MITK_TEST(RemoveInstance_DownToOneInstance_CurrentIndexOnRemainingLabel);
   MITK_TEST(SearchLabel_HighlightedEntry_GoesToHighlightedLabel);
   MITK_TEST(SearchLabel_SelectedLabel_GoesToLabelAgain);
@@ -238,6 +241,38 @@ public:
       QVariant(value), 1, Qt::MatchRecursive);
     CPPUNIT_ASSERT_MESSAGE("The label has no row.", !matches.empty());
     return matches.front();
+  }
+
+  /** A group comes with its first label, and one undo step takes back both. Redo restores both. */
+  void AddNewGroup_GroupWithLabel_IsOneUndoStep()
+  {
+    auto seg = GenerateSegmentation();
+    seg->AddLabel("A", mitk::Color(1.0f), 0);
+
+    [[maybe_unused]] const mitk::UndoController undoController(mitk::UndoController::VERBOSE_LIMITEDLINEARUNDO);
+    auto* undo = dynamic_cast<mitk::VerboseLimitedLinearUndo*>(mitk::UndoController::GetCurrentUndoModel());
+    CPPUNIT_ASSERT(nullptr != undo);
+    undo->Clear();
+
+    QmitkMultiLabelInspector inspector;
+    inspector.SetAllowLabelModification(true);
+    inspector.SetMultiLabelSegmentation(seg);
+
+    const auto* newLabel = inspector.AddNewGroup();
+    CPPUNIT_ASSERT_MESSAGE("The group got no label.", nullptr != newLabel);
+    const auto newValue = newLabel->GetValue();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Adding a group is not one undo step.", std::size_t(1), undo->GetUndoDescriptions().size());
+
+    undo->Undo();
+    CPPUNIT_ASSERT_MESSAGE("Undo did not remove the group.", 1 == seg->GetNumberOfGroups());
+    CPPUNIT_ASSERT(!seg->ExistLabel(newValue));
+
+    undo->Redo();
+    CPPUNIT_ASSERT_MESSAGE("Redo did not restore the group.", 2 == seg->GetNumberOfGroups());
+    CPPUNIT_ASSERT_MESSAGE("Redo did not restore the label of the group.", seg->ExistLabel(newValue));
+
+    undo->Clear();
   }
 
   /** A label that is down to one instance loses its instance rows, and the current index with them.

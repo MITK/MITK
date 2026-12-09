@@ -617,7 +617,7 @@ mitk::Label* QmitkMultiLabelInspector::AddNewLabelInstance()
 }
 
 mitk::Label* QmitkMultiLabelInspector::AddNewLabelInternal(const mitk::MultiLabelSegmentation::GroupIndexType& containingGroup,
-  bool skipNamingPrompt)
+  bool skipNamingPrompt, bool registerUndoStep)
 {
   auto newLabel = mitk::LabelSetImageHelper::CreateNewLabel(m_Segmentation);
 
@@ -631,15 +631,20 @@ mitk::Label* QmitkMultiLabelInspector::AddNewLabelInternal(const mitk::MultiLabe
 
   if (canceled) return nullptr;
 
-  mitk::SegGroupModifyUndoRedoHelper undoRedoGenerator(m_Segmentation, { containingGroup },
-    false, 0, false, true, true);
+  std::optional<mitk::SegGroupModifyUndoRedoHelper> undoRedoGenerator;
+  if (registerUndoStep)
+  {
+    undoRedoGenerator.emplace(m_Segmentation, mitk::SegGroupModifyUndoRedoHelper::GroupIndexSetType{ containingGroup },
+      false, 0, false, true, true);
+  }
 
   m_ModelManipulationOngoing = true;
   m_Segmentation->AddLabel(newLabel, containingGroup, false);
   m_Segmentation->SetActiveLabel(newLabel->GetValue());
   m_ModelManipulationOngoing = false;
 
-  undoRedoGenerator.RegisterUndoRedoOperationEvent("Add label \""+ mitk::LabelSetImageHelper::CreateDisplayLabelName(m_Segmentation, newLabel)+"\"");
+  if (undoRedoGenerator.has_value())
+    undoRedoGenerator->RegisterUndoRedoOperationEvent("Add label \""+ mitk::LabelSetImageHelper::CreateDisplayLabelName(m_Segmentation, newLabel)+"\"");
 
   this->SetSelectedLabel(newLabel->GetValue());
 
@@ -837,12 +842,15 @@ mitk::Label* QmitkMultiLabelInspector::AddNewGroup()
 
     groupID = m_Segmentation->AddGroup();
 
+    // The group and its first label are one undo step, so the step is registered once the label is
+    // there and redo restores both. If naming the label is canceled, the step is the group alone.
     mitk::SegGroupInsertUndoRedoHelper undoRedoGenerator(m_Segmentation, { groupID }, false, true);
-    undoRedoGenerator.RegisterUndoRedoOperationEvent("Insert new group \"" + mitk::LabelSetImageHelper::CreateDisplayGroupName(m_Segmentation, groupID) + "\"");
 
     this->WaitCursorOff();
 
-    newLabel =  this->AddNewLabelInternal(groupID);
+    newLabel = this->AddNewLabelInternal(groupID, false, false);
+
+    undoRedoGenerator.RegisterUndoRedoOperationEvent("Insert new group \"" + mitk::LabelSetImageHelper::CreateDisplayGroupName(m_Segmentation, groupID) + "\"");
   }
   catch (mitk::Exception& e)
   {

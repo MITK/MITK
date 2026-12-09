@@ -295,8 +295,9 @@ protected:
   */
   mitk::Label* GetFirstSelectedLabelObject() const;
 
+  /** \param registerUndoStep False if the caller registers an undo step that covers the new label. */
   mitk::Label* AddNewLabelInternal(const mitk::MultiLabelSegmentation::GroupIndexType& containingGroup,
-    bool skipNamingPrompt = false);
+    bool skipNamingPrompt = false, bool registerUndoStep = true);
 
   /**\brief Adds an instance of the same label/class like the passed label value
   */

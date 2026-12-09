@@ -26,6 +26,7 @@ namespace mitk
 
     /** Helper function that gets the voxel value (as double) of an image (given an 3D position and a time step).
      Function is used in different contexts of model fit view.
+     A position outside of the image is an error.
      \param image The image to read the voxel value from.
      \param position The 3D world coordinate position.
      \param timestep The time step to read from.
@@ -35,6 +36,7 @@ namespace mitk
 
     /** Helper function that gets the voxel value (as double) of an image (given an image index and a time step).
     Function is used in different contexts of model fit view.
+    An index outside of the image is an error.
     \param image The image to read the voxel value from.
     \param index The 3D image index.
     \param timestep The time step to read from.

@@ -266,8 +266,15 @@ data(const QModelIndex& index, int role) const
             {
               if (index.row() < paramSize)
               {
-                auto value = mitk::ReadVoxel(currentFit->GetParameters()[index.row()]->image, pos);
-                result = QVariant(QString::number(value));
+                const auto& image = currentFit->GetParameters()[index.row()]->image;
+
+                // The cell stays empty for a position outside of the image, e.g. a bookmark that
+                // was set for another input image.
+                if (image->GetGeometry()->IsInside(pos))
+                {
+                  auto value = mitk::ReadVoxel(image, pos);
+                  result = QVariant(QString::number(value));
+                }
               }
               else
               {

@@ -7,6 +7,7 @@ SET(MODULE_TESTS
   mitkROIBasedParameterFitImageGeneratorTest.cpp
   mitkMaskedDynamicImageStatisticsGeneratorTest.cpp
   mitkModelFitInfoTest.cpp
+  mitkModelFitParameterValueExtractionTest.cpp
   mitkModelFitStaticParameterMapTest.cpp
   mitkSimpleBarrierConstraintCheckerTest.cpp
   mitkMVConstrainedCostFunctionDecoratorTest.cpp

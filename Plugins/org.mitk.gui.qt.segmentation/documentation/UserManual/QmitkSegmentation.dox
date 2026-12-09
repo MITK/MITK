@@ -93,17 +93,17 @@ If multiple segmentations exist for the reference image, verify the correct one 
 
 \section org_mitk_views_segmentationgroups Groups
 
-Segmentation images consist of at least a single group called "Group 0" in which the first default label is created.
+Segmentation images consist of at least a single group called "Group 1" in which the first default label is created.
 More groups can be added and removed but there will always be at least a single group.
 Labels of the same group cannot overlap each other.
 Labels of different groups may overlap each other.
 
-For example, you could segment the whole heart as "Heart" label in "Group 0", add "Group 1" and create multiple labels of the anatomical details of the heart in that group.
-Naturally, all these labels lie within the extents of the "Heart" label of "Group 0" but in principle they are completely independent of "Group 0".
+For example, you could segment the whole heart as "Heart" label in "Group 1", add "Group 2" and create multiple labels of the anatomical details of the heart in that group.
+Naturally, all these labels lie within the extents of the "Heart" label of "Group 1" but in principle they are completely independent of "Group 1".
 Some pixels are now labelled twice, e.g., as "Heart" and "Left ventricle".
-Since the labels of "Group 1" cannot overlap each other, it is impossible to accidentally label a pixel as both "Left ventricle" and "Right ventricle".
+Since the labels of "Group 2" cannot overlap each other, it is impossible to accidentally label a pixel as both "Left ventricle" and "Right ventricle".
 
-If you would like to segment even more details you could create "Group 2" to have up to three labels per pixel.
+If you would like to segment even more details you could create "Group 3" to have up to three labels per pixel.
 Nevertheless, groups are technically a flat data structure and cannot contain nested groups.
 It is all about possibly overlapping labels from distinct groups and spatially exclusive, non-overlapping labels within the same group.
 

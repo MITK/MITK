@@ -6,6 +6,7 @@ SET(MODULE_TESTS
   mitkRegEvaluationMapper2DTimeStepTest.cpp
   mitkRegEvaluationMapper2DOutsideTargetTest.cpp
   mitkMAPAlgorithmHelperTest.cpp
+  mitkMAPAlgorithmLoaderTest.cpp
   mitkMAPAlgorithmParameterHelperTest.cpp
   mitkMAPAlgorithmProfileTest.cpp
   mitkDataMappingHelperTest.cpp

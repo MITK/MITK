@@ -26,6 +26,7 @@ found in the LICENSE file.
 #include <mitkMAPAlgorithmInfoSelection.h>
 #include <mitkRegistrationHelper.h>
 #include <mitkMAPAlgorithmHelper.h>
+#include <mitkMAPAlgorithmLoader.h>
 #include <mitkDataMappingHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
 #include <mitkUIDHelper.h>
@@ -58,7 +59,6 @@ found in the LICENSE file.
 #include <mapAlgorithmEvents.h>
 #include <mapAlgorithmWrapperEvent.h>
 #include <mapExceptionObjectMacros.h>
-#include <mapDeploymentDLLAccess.h>
 
 const std::string QmitkMatchPoint::VIEW_ID = "org.mitk.views.matchpoint.algorithm.control";
 
@@ -146,19 +146,21 @@ void QmitkMatchPoint::OnLoadAlgorithmButtonPushed()
     return;
   }
 
-  ::map::deployment::DLLHandle::Pointer tempDLLHandle = ::map::deployment::openDeploymentDLL(
-        dllInfo->getLibraryFilePath());
-  ::map::algorithm::RegistrationAlgorithmBase::Pointer tempAlgorithm
-    = ::map::deployment::getRegistrationAlgorithm(tempDLLHandle);
+  mitk::LoadedMAPAlgorithm loaded;
 
-  if (tempAlgorithm.IsNull())
+  // The library may be gone since the last scan. No exception may leave this slot.
+  try
   {
-    Error(QStringLiteral("Error. Cannot load selected algorithm."));
+    loaded = mitk::LoadMAPAlgorithm(dllInfo->getLibraryFilePath());
+  }
+  catch (const mitk::Exception& e)
+  {
+    Error(QString::fromStdString(e.GetDescription()));
     return;
   }
 
-  this->m_LoadedAlgorithm = tempAlgorithm;
-  this->m_LoadedDLLHandle = tempDLLHandle;
+  this->m_LoadedAlgorithm = loaded.m_Algorithm;
+  this->m_LoadedDLLHandle = loaded.m_Library;
 
   this->m_Controls->m_AlgoConfigurator->setAlgorithm(m_LoadedAlgorithm);
 

@@ -11,6 +11,7 @@ set(CPP_FILES
   mitkRegistrationManipulationInteractor.cpp
   Helper/mitkUIDHelper.cpp
   Helper/mitkMAPAlgorithmHelper.cpp
+  Helper/mitkMAPAlgorithmLoader.cpp
   Helper/mitkMAPAlgorithmParameterHelper.cpp
   Helper/mitkMAPAlgorithmProfile.cpp
   Helper/mitkDataMappingHelper.cpp

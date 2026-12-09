@@ -20,9 +20,9 @@ found in the LICENSE file.
 #include <mitkIPreferences.h>
 #include <mitkIPreferencesService.h>
 #include <mitkLog.h>
+#include <mitkMAPAlgorithmLoader.h>
 #include <mitkMAPAlgorithmProfile.h>
 
-#include <mapDeploymentDLLAccess.h>
 #include <mapDeploymentEvents.h>
 
 #include <itkCommand.h>
@@ -252,28 +252,13 @@ mitk::MAPAlgorithmCatalog::AlgorithmType::Pointer mitk::MAPAlgorithmCatalog::Cre
       handle = pos->second;
   }
 
-  AlgorithmType::Pointer algorithm;
-
-  try
-  {
-    // Outside the lock: opening a DLL runs its static initializers.
-    if (handle.IsNull())
-      handle = ::map::deployment::openDeploymentDLL(path);
-
-    algorithm = ::map::deployment::getRegistrationAlgorithm(handle);
-  }
-  catch (const std::exception& e)
-  {
-    mitkThrow() << "Cannot load algorithm " << entry.m_Id << " from " << path << ". Details: " << e.what();
-  }
-
-  if (algorithm.IsNull())
-    mitkThrow() << "Cannot load algorithm " << entry.m_Id << " from " << path << ". The DLL gives no algorithm.";
+  // Outside the lock: opening a DLL runs its static initializers.
+  const auto loaded = mitk::LoadMAPAlgorithm(path, handle);
 
   std::lock_guard<std::mutex> lock(m_Mutex);
-  m_LoadedDLLs.try_emplace(path, handle);
+  m_LoadedDLLs.try_emplace(path, loaded.m_Library);
 
-  return algorithm;
+  return loaded.m_Algorithm;
 }
 
 std::vector<std::string> mitk::MAPAlgorithmCatalog::GetScanErrors() const

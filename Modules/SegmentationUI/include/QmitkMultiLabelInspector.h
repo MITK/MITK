@@ -354,6 +354,7 @@ private Q_SLOTS:
   void OnMouseLeave();
 
   void OnSearchLabel();
+  void OnCompleterActivated(const QModelIndex& index);
   void RefreshCompleter();
 
   QWidgetAction* CreateOpacityAction();
@@ -366,6 +367,9 @@ private:
 
   /** \brief Asks the user for confirmation and removes the passed group on approval.*/
   void RemoveGroupWithConfirmation(mitk::MultiLabelSegmentation::GroupIndexType groupID);
+
+  /** \brief Selects the label found by the label search, goes to it and clears the search box.*/
+  void SelectSearchedLabel(LabelValueType labelValue);
 
   bool m_ShowVisibility = true;
   bool m_ShowLock = true;

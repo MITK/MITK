@@ -17,7 +17,17 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <mitkImagePixelWriteAccessor.h>
+
+#include <QAbstractItemView>
+#include <QCompleter>
+#include <QCoreApplication>
+#include <QLineEdit>
+#include <QTest>
 #include <QTreeView>
+
+#include <string>
+#include <vector>
 
 class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
 {
@@ -28,6 +38,9 @@ class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(MinimumHeight_MoreThanThreeRows_Grows);
   MITK_TEST(SetMultiLabelSegmentation_ActiveLabelNotFirst_SelectsActiveLabel);
   MITK_TEST(SetMultiLabelSegmentation_SwitchAfterLabelChange_SelectsOnlyActiveLabel);
+  MITK_TEST(SearchLabel_HighlightedEntry_GoesToHighlightedLabel);
+  MITK_TEST(SearchLabel_SelectedLabel_GoesToLabelAgain);
+  MITK_TEST(SearchLabel_TypedName_PrefersExactName);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -201,6 +214,121 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(activeValue, next->GetActiveLabel()->GetValue());
     CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ activeValue }) == selectionsOfNext);
+  }
+
+  /** A label per name, each painted into a voxel apart from the origin, so that going to a label
+   * computes its center of mass and the inspector reports it. */
+  static mitk::MultiLabelSegmentation::Pointer GenerateSegmentationWithPaintedLabels(const std::vector<std::string>& names,
+    QmitkMultiLabelInspector::LabelValueVectorType& values)
+  {
+    auto seg = GenerateSegmentation();
+
+    for (const auto& name : names)
+      values.push_back(seg->AddLabel(name, mitk::Color(1.0f), 0)->GetValue());
+
+    auto* groupImage = seg->GetGroupImage(0);
+
+    {
+      mitk::ImagePixelWriteAccessor<mitk::MultiLabelSegmentation::LabelValueType, 3> accessor(groupImage);
+
+      for (std::size_t i = 0; i < values.size(); ++i)
+      {
+        itk::Index<3> index;
+        index.Fill(static_cast<itk::IndexValueType>(i + 1));
+        accessor.SetPixelByIndexSafe(index, values[i]);
+      }
+    }
+
+    groupImage->Modified();
+    return seg;
+  }
+
+  struct SearchFixture
+  {
+    QmitkMultiLabelInspector inspector;
+    QLineEdit* searchBox = nullptr;
+    QAbstractItemView* popup = nullptr;
+    QmitkMultiLabelInspector::LabelValueVectorType wentTo;
+
+    explicit SearchFixture(mitk::MultiLabelSegmentation* seg)
+    {
+      inspector.SetMultiLabelSegmentation(seg);
+      inspector.show();
+
+      QObject::connect(&inspector, &QmitkMultiLabelInspector::GoToLabel,
+        [this](QmitkMultiLabelInspector::LabelValueType label, const mitk::Point3D&) { wentTo.push_back(label); });
+
+      searchBox = inspector.findChild<QLineEdit*>("labelSearchBox");
+      CPPUNIT_ASSERT_MESSAGE("Inspector has no search box.", nullptr != searchBox && nullptr != searchBox->completer());
+      popup = searchBox->completer()->popup();
+    }
+
+    void Type(const char* text)
+    {
+      QTest::keyClicks(searchBox, text);
+      CPPUNIT_ASSERT_MESSAGE("The search box shows no completions.", popup->isVisible());
+    }
+
+    /** While the popup is open, the keyboard goes to it, and the completer forwards keys to the search box. */
+    void Press(Qt::Key key)
+    {
+      QTest::keyClick(popup, key);
+      QCoreApplication::processEvents();
+    }
+  };
+
+  /** Return on an entry highlighted in the popup goes to that entry. Going to it changes the label
+   * (its center of mass is computed), which must not let the completer fall back to the typed text
+   * and its first match. */
+  void SearchLabel_HighlightedEntry_GoesToHighlightedLabel()
+  {
+    QmitkMultiLabelInspector::LabelValueVectorType values;
+    auto seg = GenerateSegmentationWithPaintedLabels({ "Aorta", "Heart", "Lesion", "Liver" }, values);
+    const auto aorta = values[0];
+    const auto liver = values[3];
+
+    // None of the entries is selected, so that a search for the first entry changes the selection.
+    SearchFixture fixture(seg);
+    fixture.inspector.SetSelectedLabel(aorta);
+    fixture.Type("e");
+    fixture.Press(Qt::Key_Up); // Highlights the last entry.
+    fixture.Press(Qt::Key_Return);
+
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ liver }) == fixture.inspector.GetSelectedLabels());
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ liver }) == fixture.wentTo);
+    CPPUNIT_ASSERT_MESSAGE("The search box was not cleared.", fixture.searchBox->text().isEmpty());
+  }
+
+  /** The location of a selected label may be out of view, so searching for it goes to it again. */
+  void SearchLabel_SelectedLabel_GoesToLabelAgain()
+  {
+    QmitkMultiLabelInspector::LabelValueVectorType values;
+    auto seg = GenerateSegmentationWithPaintedLabels({ "Heart", "Liver" }, values);
+    const auto liver = values[1];
+
+    SearchFixture fixture(seg);
+    fixture.inspector.SetSelectedLabel(liver);
+    fixture.Type("liver");
+    fixture.Press(Qt::Key_Return);
+
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ liver }) == fixture.inspector.GetSelectedLabels());
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ liver }) == fixture.wentTo);
+  }
+
+  /** Typed text without a highlighted entry goes to the label of that name, even if the name of an
+   * earlier label contains the text. */
+  void SearchLabel_TypedName_PrefersExactName()
+  {
+    QmitkMultiLabelInspector::LabelValueVectorType values;
+    auto seg = GenerateSegmentationWithPaintedLabels({ "Bile duct", "Duct" }, values);
+    const auto duct = values[1];
+
+    SearchFixture fixture(seg);
+    fixture.Type("duct");
+    fixture.Press(Qt::Key_Return);
+
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ duct }) == fixture.inspector.GetSelectedLabels());
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ duct }) == fixture.wentTo);
   }
 };
 

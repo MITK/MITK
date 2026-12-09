@@ -89,27 +89,7 @@ QmitkMultiLabelInspector::QmitkMultiLabelInspector(QWidget* parent/* = nullptr*/
   connect(view, &QmitkMultiLabelTreeView::MouseLeave, this, &QmitkMultiLabelInspector::OnMouseLeave);
 
   connect(labelSearchBox, &QLineEdit::returnPressed, this, &QmitkMultiLabelInspector::OnSearchLabel);
-
-  // Pressing return on the completer also triggers the line edit signal, resulting in a redundant
-  // call of OnLabelSearch(). At this time (same for a click on a completer entry), the text of the
-  // line edit is not yet set. Hence, it cannot be cleared by OnSearchLabel().
-  //
-  // The trick is to use a zero-delay single-shot timer to immediately clear the text after it
-  // was set by the completer. Since we cannot prevent the redundant call when pressing enter,
-  // We can early-out in OnSearchLabel() when the currently selected label already is the label
-  // that is requested to be selected.
-
-  connect(m_Completer, qOverload<const QString&>(&QCompleter::activated), labelSearchBox,
-    [labelSearchBox](const QString&)
-    {
-      QTimer::singleShot(0, [labelSearchBox]() { labelSearchBox->clear(); });
-    });
-
-  connect(m_Completer, qOverload<const QString&>(&QCompleter::activated),
-    [this, labelSearchBox](const QString& text)
-    {
-      labelSearchBox->setText(text); this->OnSearchLabel();
-    });
+  connect(m_Completer, qOverload<const QModelIndex&>(&QCompleter::activated), this, &QmitkMultiLabelInspector::OnCompleterActivated);
 }
 
 void QmitkMultiLabelInspector::RefreshCompleter()
@@ -1894,6 +1874,12 @@ void QmitkMultiLabelInspector::OnSearchLabel()
   if (!m_Completer || !m_Model)
     return;
 
+  // The completer forwards Return to the line edit before it activates the highlighted entry of its
+  // popup. That entry is the one to go to, see OnCompleterActivated().
+  const auto* popup = m_Completer->popup();
+  if (popup->isVisible() && popup->currentIndex().isValid())
+    return;
+
   const QString text = m_Controls->labelSearchBox->text().trimmed();
   if (text.isEmpty())
     return;
@@ -1902,33 +1888,52 @@ void QmitkMultiLabelInspector::OnSearchLabel()
   if (!flatProxy)
     return;
 
-  // Find matching entries (case-insensitive, substring)
-  // we need to use here the flat model and not just completionModel, as we need to get the real index
-  // to fetch the label instance value later on.
-  QList<QModelIndex> matches =
-    flatProxy->match(flatProxy->index(0, 0), Qt::DisplayRole, text, 1, Qt::MatchContains | Qt::MatchWrap);
+  // A label named exactly like the text wins over the first label whose name merely contains it.
+  // Both searches ignore case.
+  auto matches = flatProxy->match(flatProxy->index(0, 0), Qt::DisplayRole, text, 1, Qt::MatchFixedString | Qt::MatchWrap);
+
+  if (matches.isEmpty())
+    matches = flatProxy->match(flatProxy->index(0, 0), Qt::DisplayRole, text, 1, Qt::MatchContains | Qt::MatchWrap);
 
   if (matches.isEmpty())
     return; // nothing matched -> do nothing
 
-  QModelIndex proxyMatch = matches.first();
-  QModelIndex srcMatch = flatProxy->mapToSource(proxyMatch);
-  QVariant labelVariant = m_Model->data(srcMatch, QmitkMultiLabelTreeModel::ItemModelRole::LabelInstanceValueRole);
+  const auto labelVariant = matches.first().data(QmitkMultiLabelTreeModel::ItemModelRole::LabelInstanceValueRole);
 
   if (!labelVariant.isValid() ||
     !labelVariant.canConvert<mitk::MultiLabelSegmentation::LabelValueType>())
     return;
 
-  const mitk::MultiLabelSegmentation::LabelValueType labelID =
-    labelVariant.value<mitk::MultiLabelSegmentation::LabelValueType>();
+  this->SelectSearchedLabel(labelVariant.value<mitk::MultiLabelSegmentation::LabelValueType>());
+}
 
-  auto selectedLabels = this->GetSelectedLabels();
+void QmitkMultiLabelInspector::OnCompleterActivated(const QModelIndex& index)
+{
+  // The label is read right away. Going to it can change the models of the completer, which the
+  // completer is not prepared for while it activates an entry, so that is done afterwards. By then the
+  // line edit has also got the text of the entry, which the search box is cleared of.
+  const auto labelVariant = index.data(QmitkMultiLabelTreeModel::ItemModelRole::LabelInstanceValueRole);
 
-  if (selectedLabels.empty() || selectedLabels.front() != labelID)
-  {
-    this->SetSelectedLabel(labelID);
-    this->PrepareGoToLabel(labelID);
-  }
+  QTimer::singleShot(0, this, [this, labelVariant]()
+    {
+      if (labelVariant.isValid() && labelVariant.canConvert<mitk::MultiLabelSegmentation::LabelValueType>())
+      {
+        this->SelectSearchedLabel(labelVariant.value<mitk::MultiLabelSegmentation::LabelValueType>());
+      }
+      else
+      {
+        // Without an entry the completer activated the typed text.
+        this->OnSearchLabel();
+      }
+    });
+}
+
+void QmitkMultiLabelInspector::SelectSearchedLabel(LabelValueType labelValue)
+{
+  this->SetSelectedLabel(labelValue);
+
+  // Also for a label that is selected already, as its location may be out of view.
+  this->PrepareGoToLabel(labelValue);
 
   m_Controls->labelSearchBox->clear();
 }

@@ -64,6 +64,8 @@ QmitkExtractFromMultiLabelSegmentationWidget::QmitkExtractFromMultiLabelSegmenta
     this, [widget](bool) {widget->ConfigureWidgets(); });
   connect(m_Controls->checkExtractSelected, &QCheckBox::toggled,
     this, [widget](bool) {widget->ConfigureWidgets(); });
+  connect(m_Controls->labelInspector, &QmitkMultiLabelInspector::CurrentSelectionChanged,
+    this, [widget](mitk::MultiLabelSegmentation::LabelValueVectorType) {widget->ConfigureWidgets(); });
 
   m_Controls->segNodeSelector->SetAutoSelectNewNodes(true);
 }
@@ -78,8 +80,10 @@ void QmitkExtractFromMultiLabelSegmentationWidget::ConfigureWidgets()
   m_InternalEvent = true;
   m_Controls->labelInspector->setVisible(m_Controls->checkExtractSelected->isChecked());
 
-  bool isOK = (m_Controls->checkInstanceMap->isChecked() || m_Controls->checkInstanceMask->isChecked() || m_Controls->checkClassMap->isChecked());
-  m_Controls->btnExtract->setEnabled(isOK);
+  const bool hasOutput = m_Controls->checkInstanceMap->isChecked() || m_Controls->checkInstanceMask->isChecked() || m_Controls->checkClassMap->isChecked();
+  const bool hasSource = m_Controls->segNodeSelector->GetSelectedNode().IsNotNull()
+    && (!m_Controls->checkExtractSelected->isChecked() || !m_Controls->labelInspector->GetSelectedLabels().empty());
+  m_Controls->btnExtract->setEnabled(hasOutput && hasSource);
 
   this->UpdateRemoveResultButton();
   m_InternalEvent = false;
@@ -150,14 +154,14 @@ void QmitkExtractFromMultiLabelSegmentationWidget::OnExtractPressed()
         image = mitk::CreateFilteredGroupImage(seg, groupID, labelValues);
       }
 
-      std::string name = "InstanceMap group "+std::to_string(groupID);
+      std::string name = "InstanceMap " + mitk::LabelSetImageHelper::CreateDisplayGroupName(seg, groupID);
       m_LastResultNodes.emplace_back(this->StoreToDataStorage(image, name, node).GetPointer());
       task.Progress();
     }
     if (m_Controls->checkClassMap->isChecked())
     {
       auto [image,lookup] = mitk::CreateLabelClassMap(seg, groupID, labelValues);
-      std::string name = "ClassMap group " + std::to_string(groupID);
+      std::string name = "ClassMap " + mitk::LabelSetImageHelper::CreateDisplayGroupName(seg, groupID);
       m_LastResultNodes.emplace_back(this->StoreToDataStorage(image, name, node).GetPointer());
       task.Progress();
     }

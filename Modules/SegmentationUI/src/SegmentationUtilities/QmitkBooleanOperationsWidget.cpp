@@ -17,6 +17,7 @@ found in the LICENSE file.
 
 #include <mitkDataStorage.h>
 #include <mitkException.h>
+#include <mitkImageReadAccessor.h>
 #include <mitkRenderingManager.h>
 #include <mitkMultiLabelPredicateHelper.h>
 #include <mitkBooleanOperation.h>
@@ -24,7 +25,11 @@ found in the LICENSE file.
 #include <mitkLabelSetImageHelper.h>
 #include <mitkSegChangeOperationApplier.h>
 
+#include <QMessageBox>
 #include <QSignalBlocker>
+#include <QTimer>
+
+#include <algorithm>
 
 namespace
 {
@@ -35,6 +40,25 @@ namespace
       {
         task.SetProgress(static_cast<unsigned int>(progress * task.GetStepsToDo()));
       };
+  }
+
+  bool HasLabeledVoxels(const mitk::Image* mask)
+  {
+    const std::size_t voxelCount = static_cast<std::size_t>(mask->GetDimension(0)) * mask->GetDimension(1) * mask->GetDimension(2);
+
+    for (mitk::TimeStepType t = 0; t < mask->GetTimeSteps(); ++t)
+    {
+      mitk::ImageReadAccessor accessor(mask, mask->GetVolumeData(t));
+      const auto* voxels = static_cast<const mitk::MultiLabelSegmentation::LabelValueType*>(accessor.GetData());
+
+      const bool hasLabeledVoxel = std::any_of(voxels, voxels + voxelCount,
+        [](mitk::MultiLabelSegmentation::LabelValueType value) { return mitk::MultiLabelSegmentation::UNLABELED_VALUE != value; });
+
+      if (hasLabeledVoxel)
+        return true;
+    }
+
+    return false;
   }
 }
 
@@ -236,6 +260,17 @@ void QmitkBooleanOperationsWidget::SaveResultLabelMask(
   auto labels = m_Controls->labelInspector->GetSelectedLabels();
   if (labels.empty()) mitkThrow() << "Widget is in invalid state. Processing was triggered with no label selected.";
 
+  if (!HasLabeledVoxels(resultMask))
+  {
+    // Shown once the operation has returned, as it still holds the busy cursor and its progress task.
+    QTimer::singleShot(0, this, [this]()
+      {
+        QMessageBox::information(this->window(), QStringLiteral("Boolean Operations"),
+          QStringLiteral("The result is empty. No label was added."));
+      });
+    return;
+  }
+
   auto groupID = seg->AddGroup();
 
   mitk::SegGroupInsertUndoRedoHelper undoRedoGenerator(seg, { groupID });
@@ -246,7 +281,8 @@ void QmitkBooleanOperationsWidget::SaveResultLabelMask(
   newLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, provenanceOpName);
   seg->AddLabelWithContent(newLabel, resultMask, groupID, 1);
 
-  undoRedoGenerator.RegisterUndoRedoOperationEvent("Add boolean operation result as new group \"" + std::to_string(groupID) + "\".");
+  undoRedoGenerator.RegisterUndoRedoOperationEvent("Add boolean operation result as new group \""
+    + mitk::LabelSetImageHelper::CreateDisplayGroupName(seg, groupID) + "\".");
 
   m_Controls->labelInspector->GetMultiLabelSegmentation()->Modified();
   m_Controls->labelInspector->GetMultiLabelNode()->Modified();

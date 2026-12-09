@@ -51,7 +51,7 @@ void QmitkSegmentationUtilitiesView::CreateQtPartControl(QWidget* parent)
   connect(m_ExtractFromSegWidget, &QmitkExtractFromMultiLabelSegmentationWidget::NewResultsReady,
     this, &QmitkSegmentationUtilitiesView::OnNewResultsReady);
 
-  this->AddUtilityWidget(m_BooleanOperationsWidget, QIcon(":/SegmentationUtilities/BooleanOperations_48x48.png"), "Boolean Operations");
+  this->AddUtilityWidget(m_BooleanOperationsWidget, QIcon(":/Qmitk/BooleanIntersection_48x48.png"), "Boolean Operations");
   this->AddUtilityWidget(m_ImageMaskingWidget, QIcon(":/SegmentationUtilities/ImageMasking_48x48.png"), "Image Masking");
   this->AddUtilityWidget(m_MorphologicalOperationsWidget, QIcon(":/SegmentationUtilities/MorphologicalOperations_48x48.png"), "Morphological Operations");
   this->AddUtilityWidget(m_ConvertToSegWidget, QIcon(":/SegmentationUtilities/SurfaceToImage_48x48.png"), "Convert to Segmentation");

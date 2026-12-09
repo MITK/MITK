@@ -22,6 +22,10 @@ mitkAddCustomModuleTest(QmitkSingleNodeSelectionWidgetTest QmitkSingleNodeSelect
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkNodeSelectionDialogTest QmitkNodeSelectionDialogTest
+  -platform minimal
+)
+
 mitkAddCustomModuleTest(QmitkIconThemeTest QmitkIconThemeTest
   -platform minimal
 )

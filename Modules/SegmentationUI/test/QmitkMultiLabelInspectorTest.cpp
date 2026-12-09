@@ -33,6 +33,7 @@ found in the LICENSE file.
 #include <QTest>
 #include <QTreeView>
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -55,6 +56,8 @@ class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(SearchLabel_HighlightedEntry_GoesToHighlightedLabel);
   MITK_TEST(SearchLabel_SelectedLabel_GoesToLabelAgain);
   MITK_TEST(SearchLabel_TypedName_PrefersExactName);
+  MITK_TEST(SearchLabel_MultiSelectionMode_AddsLabelToSelection);
+  MITK_TEST(SearchLabel_LabelOfCollapsedGroup_ExpandsGroup);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -581,6 +584,50 @@ public:
 
     CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ duct }) == fixture.inspector.GetSelectedLabels());
     CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ duct }) == fixture.wentTo);
+  }
+
+  /** With multi selection a click adds a label to the selection, and so does the search. */
+  void SearchLabel_MultiSelectionMode_AddsLabelToSelection()
+  {
+    QmitkMultiLabelInspector::LabelValueVectorType values;
+    auto seg = GenerateSegmentationWithPaintedLabels({ "Heart", "Liver", "Spleen" }, values);
+    const auto heart = values[0];
+    const auto spleen = values[2];
+
+    SearchFixture fixture(seg);
+    fixture.inspector.SetMultiSelectionMode(true);
+    fixture.inspector.SetSelectedLabels({ spleen });
+
+    QmitkMultiLabelInspector::LabelValueVectorType emitted;
+    QObject::connect(&fixture.inspector, &QmitkMultiLabelInspector::CurrentSelectionChanged,
+      [&emitted](QmitkMultiLabelInspector::LabelValueVectorType labels) { emitted = labels; });
+
+    fixture.Type("heart");
+    fixture.Press(Qt::Key_Return);
+
+    auto selected = fixture.inspector.GetSelectedLabels();
+    CPPUNIT_ASSERT_MESSAGE("The selection differs from the one that was signaled.", emitted == selected);
+
+    std::sort(selected.begin(), selected.end());
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ heart, spleen }) == selected);
+  }
+
+  /** A found label is shown as selected, also when its group was collapsed. */
+  void SearchLabel_LabelOfCollapsedGroup_ExpandsGroup()
+  {
+    QmitkMultiLabelInspector::LabelValueVectorType values;
+    auto seg = GenerateSegmentationWithPaintedLabels({ "Heart", "Liver" }, values);
+
+    SearchFixture fixture(seg);
+    auto* view = fixture.inspector.findChild<QTreeView*>();
+    view->collapseAll();
+
+    fixture.Type("liver");
+    fixture.Press(Qt::Key_Return);
+
+    const auto selected = view->selectionModel()->selectedRows();
+    CPPUNIT_ASSERT_EQUAL(qsizetype(1), selected.size());
+    CPPUNIT_ASSERT_MESSAGE("The group of the found label is still collapsed.", view->isExpanded(selected.front().parent()));
   }
 };
 

@@ -22,6 +22,7 @@ found in the LICENSE file.
 
 #include <QWidget>
 #include <memory>
+#include <optional>
 
 namespace Ui
 {
@@ -78,7 +79,14 @@ protected:
 
   using MorphFunctionType = void(mitk::Image::Pointer& image, int factor,
     mitk::MorphologicalOperations::StructuralElementType structuralElement);
-  void Processing(std::function<MorphFunctionType> morphFunction, const std::string& opsName) const;
+  /**
+   * \param[in] morphFunction The operation to apply to the mask of the selected label.
+   * \param[in] opsName Name of the operation, used for the result label and the provenance.
+   * \param[in] usesStructuringElement False for an operation that ignores the structuring element,
+   *            whose radius is then left out of the name of the result.
+   */
+  void Processing(std::function<MorphFunctionType> morphFunction, const std::string& opsName,
+    bool usesStructuringElement = true) const;
 
 private:
   mitk::Image::Pointer GetSelectedLabelMask() const;
@@ -95,6 +103,9 @@ private:
   mitk::MorphologicalOperations::StructuralElementType CreateStructerElement_UI() const;
 
   std::unique_ptr<Ui::QmitkMorphologicalOperationsWidgetControls> m_Controls;
+
+  /** Radius of the ball while the cross is selected, to restore it with the ball. */
+  std::optional<int> m_BallRadius;
 };
 
 #endif

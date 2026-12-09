@@ -122,6 +122,14 @@ void QmitkMultiLabelManager::OnRenameLabelShortcutActivated()
 
     if (!canceled)
     {
+      // Renamed like another class of the group, the label becomes an instance of that class.
+      auto* segmentation = this->GetMultiLabelSegmentation();
+      if (mitk::LabelSetImageHelper::ApplyLabelClassProperties(currentLabel, segmentation, segmentation->GetGroupIndexOfLabel(labelValue)))
+      {
+        segmentation->UpdateLookupTable(labelValue);
+        segmentation->GetLookupTable()->Modified();
+      }
+
       undoRedoHelper.RegisterUndoRedoOperationEvent("Change label name/color of \""+mitk::LabelSetImageHelper::CreateDisplayLabelName(this->GetMultiLabelSegmentation(), currentLabel)+"\"");
     }
   }

@@ -113,6 +113,27 @@ namespace mitk
      */
     MITKMULTILABEL_EXPORT mitk::Color SuggestNewLabelColor(const std::vector<mitk::Color>& usedColors);
 
+    /**
+     * \brief Gives a label the color and the coding of the label class it joins.
+     *
+     *        A label class consists of the labels with the same name in a group. The label takes the
+     *        color and the DICOM codes (anatomic region, primary anatomic structure, segmented property
+     *        category and type) of the class's label with the lowest value, so that all instances of a
+     *        class look and are coded alike. Everything else stays the label's own, e.g. visibility,
+     *        lock, opacity, description and tracking ID. The label itself does not have to be part of
+     *        the segmentation yet.
+     *
+     * \param label         The label that has got the name of the class.
+     * \param segmentation  The segmentation that contains the class.
+     * \param groupID       The group of the class.
+     * \param ignoredLabels Labels that do not count as members of the class, e.g. the ones renamed
+     *                      together with the label.
+     *
+     * \return True if the group has a class of that name and the label took over its properties.
+     */
+    MITKMULTILABEL_EXPORT bool ApplyLabelClassProperties(Label* label, const MultiLabelSegmentation* segmentation,
+      MultiLabelSegmentation::GroupIndexType groupID, const MultiLabelSegmentation::LabelValueVectorType& ignoredLabels = {});
+
     using GroupIDToLabelValueMapType = std::map<mitk::MultiLabelSegmentation::GroupIndexType, MultiLabelSegmentation::LabelValueVectorType>;
     MITKMULTILABEL_EXPORT GroupIDToLabelValueMapType SplitLabelValuesByGroup(const MultiLabelSegmentation* labelSetImage, const MultiLabelSegmentation::LabelValueVectorType& labelValues);
 

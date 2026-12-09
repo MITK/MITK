@@ -631,6 +631,9 @@ mitk::Label* QmitkMultiLabelInspector::AddNewLabelInternal(const mitk::MultiLabe
 
   if (canceled) return nullptr;
 
+  // A label named like a class of its group is another instance of that class.
+  mitk::LabelSetImageHelper::ApplyLabelClassProperties(newLabel, m_Segmentation, containingGroup);
+
   std::optional<mitk::SegGroupModifyUndoRedoHelper> undoRedoGenerator;
   if (registerUndoStep)
   {
@@ -1684,6 +1687,11 @@ void QmitkMultiLabelInspector::OnRenameLabel(bool /*value*/)
 
   if (canceled) return;
 
+  // Renamed like another class of the group, the labels become instances of that class.
+  const auto groupID = m_Segmentation->GetGroupIndexOfLabel(currentLabel->GetValue());
+
+  if (mitk::LabelSetImageHelper::ApplyLabelClassProperties(currentLabel, m_Segmentation, groupID, relevantLabelValues))
+    m_Segmentation->UpdateLookupTable(currentLabel->GetValue());
 
   for (auto value : relevantLabelValues)
   {
@@ -1695,6 +1703,7 @@ void QmitkMultiLabelInspector::OnRenameLabel(bool /*value*/)
 
       label->SetName(currentLabel->GetName());
       label->SetColor(currentLabel->GetColor());
+      mitk::LabelSetImageHelper::ApplyLabelClassProperties(label, m_Segmentation, groupID, relevantLabelValues);
       m_Segmentation->UpdateLookupTable(label->GetValue());
 
       // this is needed as workaround for (T27307). It circumvents the fact that modifications

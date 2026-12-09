@@ -203,6 +203,8 @@ The dialog displays the current color and name of the label. Its behavior depend
 - Optionally enable <b>Auto-filter suggestions</b> to filter the suggestion list based on the current name input
 - If auto-filter is disabled, use the filter field in the Label suggestion box to search suggestions
 
+A label named like another label of the same group becomes an instance of that label class and takes over its color and coding, whatever color the dialog shows.
+
 <b>Hint:</b> Double-click any suggestion to select it and automatically close the dialog.
 
 \subsection org_mitk_views_segmentationlabelsuggestions_format Label suggestion file format

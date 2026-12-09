@@ -43,6 +43,7 @@ class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(SetMultiLabelSegmentation_ActiveLabelNotFirst_SelectsActiveLabel);
   MITK_TEST(SetMultiLabelSegmentation_SwitchAfterLabelChange_SelectsOnlyActiveLabel);
   MITK_TEST(AddNewGroup_GroupWithLabel_IsOneUndoStep);
+  MITK_TEST(AddNewLabel_NameOfClass_TakesClassColor);
   MITK_TEST(RemoveInstance_DownToOneInstance_CurrentIndexOnRemainingLabel);
   MITK_TEST(SearchLabel_HighlightedEntry_GoesToHighlightedLabel);
   MITK_TEST(SearchLabel_SelectedLabel_GoesToLabelAgain);
@@ -273,6 +274,34 @@ public:
     CPPUNIT_ASSERT_MESSAGE("Redo did not restore the label of the group.", seg->ExistLabel(newValue));
 
     undo->Clear();
+  }
+
+  /** A new label named like a class of its group is another instance of that class and looks like it. */
+  void AddNewLabel_NameOfClass_TakesClassColor()
+  {
+    auto seg = GenerateSegmentation();
+    const auto classValue = seg->AddLabel("Liver", mitk::MakeColor(1.0f, 0.0f, 0.0f), 0)->GetValue();
+
+    // Adding a label registers an undo step.
+    [[maybe_unused]] const mitk::UndoController undoController(mitk::UndoController::VERBOSE_LIMITEDLINEARUNDO);
+
+    QmitkMultiLabelInspector inspector;
+    inspector.SetAllowLabelModification(true);
+    inspector.SetDefaultLabelNaming(false);
+    inspector.SetMultiLabelSegmentation(seg);
+    inspector.SetSelectedLabel(classValue);
+
+    // Stands in for the naming dialog, in which the name of the class was typed.
+    QObject::connect(&inspector, &QmitkMultiLabelInspector::LabelRenameRequested,
+      [](mitk::Label* label, bool, bool&) { label->SetName("Liver"); label->SetColor(mitk::MakeColor(0.0f, 0.0f, 1.0f)); });
+
+    const auto* newLabel = inspector.AddNewLabel();
+    CPPUNIT_ASSERT(nullptr != newLabel);
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), seg->GetLabelValuesByName(0, "Liver").size());
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The new instance does not have the color of its class.", 1.0, newLabel->GetColor().GetRed(), 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.0, newLabel->GetColor().GetBlue(), 1e-6);
+
+    mitk::UndoController::GetCurrentUndoModel()->Clear();
   }
 
   /** A label that is down to one instance loses its instance rows, and the current index with them.

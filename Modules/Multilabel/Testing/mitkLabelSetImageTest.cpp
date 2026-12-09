@@ -107,6 +107,8 @@ class mitkLabelSetImageTestSuite : public mitk::TestFixture
   MITK_TEST(TestGetVoxelVolume);
   MITK_TEST(TestSuggestNewLabelColor_FirstColorIsFirstPaletteColor);
   MITK_TEST(TestSuggestNewLabelColor_KeepsAwayFromPreviewColor);
+  MITK_TEST(TestApplyLabelClassProperties_JoinsClassLikeItsLowestValue);
+  MITK_TEST(TestApplyLabelClassProperties_NoOtherMemberInGroup_KeepsLabel);
   CPPUNIT_TEST_SUITE_END();
 
 private:
@@ -1191,6 +1193,73 @@ public:
       CPPUNIT_ASSERT_MESSAGE("Color " + std::to_string(i) + " looks like the preview color", distance > 20.0);
       usedColors.push_back(color);
     }
+  }
+
+  /** Group 0 holds the class "Liver" with the values 5 (red, coded) and 3 (green, coded differently),
+   * group 1 a "Liver" of its own. */
+  static mitk::MultiLabelSegmentation::Pointer CreateLabelClassTestSegmentation()
+  {
+    auto referenceImage = mitk::Image::New();
+    unsigned int dimensions[3] = { 4, 4, 4 };
+    referenceImage->Initialize(mitk::MakeScalarPixelType<char>(), 3, dimensions);
+
+    auto segmentation = mitk::MultiLabelSegmentation::New();
+    segmentation->Initialize(referenceImage);
+    segmentation->AddGroup();
+
+    auto red = mitk::Label::New(5, "Liver");
+    red->SetColor(mitk::MakeColor(1.0f, 0.0f, 0.0f));
+    red->SetSegmentedPropertyType(mitk::DICOMCodeSequenceWithModifiers("10200004", "SCT", "Liver"));
+    segmentation->AddLabel(red, 0);
+
+    auto green = mitk::Label::New(3, "Liver");
+    green->SetColor(mitk::MakeColor(0.0f, 1.0f, 0.0f));
+    green->SetSegmentedPropertyType(mitk::DICOMCodeSequenceWithModifiers("1", "TEST", "Other"));
+    segmentation->AddLabel(green, 0);
+
+    auto otherGroup = mitk::Label::New(9, "Liver");
+    otherGroup->SetColor(mitk::MakeColor(0.0f, 0.0f, 1.0f));
+    segmentation->AddLabel(otherGroup, 1);
+
+    return segmentation;
+  }
+
+  void TestApplyLabelClassProperties_JoinsClassLikeItsLowestValue()
+  {
+    auto segmentation = CreateLabelClassTestSegmentation();
+
+    auto label = mitk::Label::New(7, "Liver");
+    label->SetColor(mitk::MakeColor(1.0f, 1.0f, 0.0f));
+    label->SetVisible(false);
+    label->SetDescription("Own description");
+    label->SetSegmentedPropertyCategory(mitk::DICOMCodeSequence("2", "TEST", "Stale category"));
+
+    CPPUNIT_ASSERT_MESSAGE("The label did not join the class.",
+      mitk::LabelSetImageHelper::ApplyLabelClassProperties(label, segmentation, 0));
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The color is not the one of the lowest value.", 1.0, label->GetColor().GetGreen(), 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.0, label->GetColor().GetRed(), 1e-6);
+    CPPUNIT_ASSERT_MESSAGE("The type code is not the one of the lowest value.",
+      label->GetSegmentedPropertyType().has_value() && "1" == label->GetSegmentedPropertyType()->GetValue());
+    CPPUNIT_ASSERT_MESSAGE("A code the class does not have survived.", !label->GetSegmentedPropertyCategory().has_value());
+    CPPUNIT_ASSERT_MESSAGE("The visibility was taken from the class.", !label->GetVisible());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The description was taken from the class.", std::string("Own description"), label->GetDescription());
+  }
+
+  void TestApplyLabelClassProperties_NoOtherMemberInGroup_KeepsLabel()
+  {
+    auto segmentation = CreateLabelClassTestSegmentation();
+
+    auto unknownClass = mitk::Label::New(7, "Spleen");
+    unknownClass->SetColor(mitk::MakeColor(1.0f, 1.0f, 0.0f));
+    CPPUNIT_ASSERT(!mitk::LabelSetImageHelper::ApplyLabelClassProperties(unknownClass, segmentation, 0));
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(1.0, unknownClass->GetColor().GetRed(), 1e-6);
+
+    // Renamed together, the members of group 0 do not count. Group 1 has a class of that name, but
+    // classes do not reach beyond their group.
+    auto renamed = segmentation->GetLabel(3);
+    CPPUNIT_ASSERT(!mitk::LabelSetImageHelper::ApplyLabelClassProperties(renamed, segmentation, 0, { 3, 5 }));
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(1.0, renamed->GetColor().GetGreen(), 1e-6);
   }
 };
 

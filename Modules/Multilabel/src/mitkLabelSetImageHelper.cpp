@@ -58,6 +58,21 @@ namespace
     return result;
   }
 
+  // The DICOM codes of a label are stored as properties below these base names.
+  bool IsCodingPropertyKey(const std::string& key)
+  {
+    for (const auto* baseName : { &mitk::LabelPropertyConstants::GetAnatomicRegionPropertyBaseName(),
+      &mitk::LabelPropertyConstants::GetPrimaryAnatomicStructurePropertyBaseName(),
+      &mitk::LabelPropertyConstants::GetSegmentedPropertyCategoryPropertyBaseName(),
+      &mitk::LabelPropertyConstants::GetSegmentedPropertyTypePropertyBaseName() })
+    {
+      if (key.starts_with(*baseName + '.'))
+        return true;
+    }
+
+    return false;
+  }
+
   // Convert an RGB triple in [0,1] to CIE Lab via VTK. L is in [0, 100];
   // a and b are roughly in [-110, 110].
   std::array<double, 3> RGBToLab(const double* rgb)
@@ -299,6 +314,42 @@ mitk::Color mitk::LabelSetImageHelper::SuggestNewLabelColor(const std::vector<mi
     static_cast<float>(bestRGB[0]),
     static_cast<float>(bestRGB[1]),
     static_cast<float>(bestRGB[2]));
+}
+
+bool mitk::LabelSetImageHelper::ApplyLabelClassProperties(Label* label, const MultiLabelSegmentation* segmentation,
+  MultiLabelSegmentation::GroupIndexType groupID, const MultiLabelSegmentation::LabelValueVectorType& ignoredLabels)
+{
+  if (nullptr == label || nullptr == segmentation)
+    mitkThrow() << "Cannot apply the properties of a label class. Label or segmentation is null.";
+
+  auto classLabels = segmentation->GetLabelValuesByName(groupID, label->GetName());
+
+  std::erase_if(classLabels, [label, &ignoredLabels](MultiLabelSegmentation::LabelValueType value)
+    {
+      return value == label->GetValue() || ignoredLabels.end() != std::find(ignoredLabels.begin(), ignoredLabels.end(), value);
+    });
+
+  if (classLabels.empty())
+    return false;
+
+  const auto templateLabel = segmentation->GetLabel(*std::min_element(classLabels.begin(), classLabels.end()));
+
+  label->SetColor(templateLabel->GetColor());
+
+  // Codes the class does not have must not survive from what the label was before.
+  for (const auto& key : label->GetPropertyKeys())
+  {
+    if (IsCodingPropertyKey(key))
+      label->RemoveProperty(key);
+  }
+
+  for (const auto& key : templateLabel->GetPropertyKeys())
+  {
+    if (IsCodingPropertyKey(key))
+      label->SetProperty(key, templateLabel->GetConstProperty(key)->Clone());
+  }
+
+  return true;
 }
 
 mitk::Label::Pointer mitk::LabelSetImageHelper::CreateNewLabel(const MultiLabelSegmentation* labelSetImage, const std::string& namePrefix, bool hideIDIfUnique)

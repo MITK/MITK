@@ -115,6 +115,8 @@ void QmitkRegistrationManipulationWidget::ResetTransforms()
 
 void QmitkRegistrationManipulationWidget::SetCenterOfRotation(const mitk::Point3D& center)
 {
+  // A typed translation refers to the current center, and the refresh below would discard it.
+  this->ApplyPendingInput();
   this->m_CenterOfRotation = center;
   this->ConfigureTransformCenter();
   this->UpdateTransformWidgets();
@@ -122,6 +124,7 @@ void QmitkRegistrationManipulationWidget::SetCenterOfRotation(const mitk::Point3
 
 void QmitkRegistrationManipulationWidget::SetCenterOfRotationIsRelativeToTarget(bool targetRelative)
 {
+  this->ApplyPendingInput();
   this->m_CenterOfRotationIsRelativeToTarget = targetRelative;
   this->ConfigureTransformCenter();
   this->UpdateTransformWidgets();
@@ -218,16 +221,16 @@ void QmitkRegistrationManipulationWidget::UpdateTransformWidgets()
   m_Controls->sbTransX->setValue(this->m_DirectCurrentTransform->GetTranslation()[0]);
   m_Controls->sbTransY->setValue(this->m_DirectCurrentTransform->GetTranslation()[1]);
   m_Controls->sbTransZ->setValue(this->m_DirectCurrentTransform->GetTranslation()[2]);
-  m_Controls->slideTransX->setValue(this->m_DirectCurrentTransform->GetTranslation()[0]);
-  m_Controls->slideTransY->setValue(this->m_DirectCurrentTransform->GetTranslation()[1]);
-  m_Controls->slideTransZ->setValue(this->m_DirectCurrentTransform->GetTranslation()[2]);
+  m_Controls->slideTransX->setValue(qRound(this->m_DirectCurrentTransform->GetTranslation()[0]));
+  m_Controls->slideTransY->setValue(qRound(this->m_DirectCurrentTransform->GetTranslation()[1]));
+  m_Controls->slideTransZ->setValue(qRound(this->m_DirectCurrentTransform->GetTranslation()[2]));
 
   m_Controls->sbRotX->setValue(this->m_DirectCurrentTransform->GetAngleX()*(180 / std::numbers::pi));
   m_Controls->sbRotY->setValue(this->m_DirectCurrentTransform->GetAngleY()*(180 / std::numbers::pi));
   m_Controls->sbRotZ->setValue(this->m_DirectCurrentTransform->GetAngleZ()*(180 / std::numbers::pi));
-  m_Controls->slideRotX->setValue(this->m_DirectCurrentTransform->GetAngleX()*(180 / std::numbers::pi));
-  m_Controls->slideRotY->setValue(this->m_DirectCurrentTransform->GetAngleY()*(180 / std::numbers::pi));
-  m_Controls->slideRotZ->setValue(this->m_DirectCurrentTransform->GetAngleZ()*(180 / std::numbers::pi));
+  m_Controls->slideRotX->setValue(qRound(this->m_DirectCurrentTransform->GetAngleX()*(180 / std::numbers::pi)));
+  m_Controls->slideRotY->setValue(qRound(this->m_DirectCurrentTransform->GetAngleY()*(180 / std::numbers::pi)));
+  m_Controls->slideRotZ->setValue(qRound(this->m_DirectCurrentTransform->GetAngleZ()*(180 / std::numbers::pi)));
   this->m_internalUpdate = false;
 };
 
@@ -293,7 +296,7 @@ void QmitkRegistrationManipulationWidget::OnRotXChanged(double x)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideRotX->setValue(x);
+    m_Controls->slideRotX->setValue(qRound(x));
     m_internalUpdate = false;
     this->UpdateTransform(true);
   }
@@ -312,7 +315,7 @@ void QmitkRegistrationManipulationWidget::OnRotYChanged(double y)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideRotY->setValue(y);
+    m_Controls->slideRotY->setValue(qRound(y));
     m_internalUpdate = false;
     this->UpdateTransform(true);
   }
@@ -331,7 +334,7 @@ void QmitkRegistrationManipulationWidget::OnRotZChanged(double z)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideRotZ->setValue(z);
+    m_Controls->slideRotZ->setValue(qRound(z));
     m_internalUpdate = false;
     this->UpdateTransform(true);
   }
@@ -350,7 +353,7 @@ void QmitkRegistrationManipulationWidget::OnTransXChanged(double x)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideTransX->setValue(x);
+    m_Controls->slideTransX->setValue(qRound(x));
     m_internalUpdate = false;
     this->UpdateTransform();
   }
@@ -369,7 +372,7 @@ void QmitkRegistrationManipulationWidget::OnTransYChanged(double y)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideTransY->setValue(y);
+    m_Controls->slideTransY->setValue(qRound(y));
     m_internalUpdate = false;
     this->UpdateTransform();
   }
@@ -388,7 +391,7 @@ void QmitkRegistrationManipulationWidget::OnTransZChanged(double z)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideTransZ->setValue(z);
+    m_Controls->slideTransZ->setValue(qRound(z));
     m_internalUpdate = false;
     this->UpdateTransform();
   }
@@ -419,4 +422,13 @@ void QmitkRegistrationManipulationWidget::ConfigureTransformCenter()
 
   m_DirectCurrentTransform->SetOffset(offset);
   m_DirectCurrentTransform->GetInverse(m_InverseCurrentTransform);
+};
+
+void QmitkRegistrationManipulationWidget::ApplyPendingInput()
+{
+  for (auto* spinBox : { m_Controls->sbTransX, m_Controls->sbTransY, m_Controls->sbTransZ,
+                         m_Controls->sbRotX, m_Controls->sbRotY, m_Controls->sbRotZ })
+  {
+    spinBox->interpretText();
+  }
 };

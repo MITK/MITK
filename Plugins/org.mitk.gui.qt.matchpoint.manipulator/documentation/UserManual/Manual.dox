@@ -58,7 +58,7 @@ switch to the visual inspection mode and will be fitted once to the field of vie
 (16) <b>Cancel manipulation</b>: You may cancel the session any time. No changes will be stored and the manipulation session will be automatically closed.\n
 
 \section MAP_REGMANIP_TransSettings Transformation settings
-You can alter the translation and the rotation of the transform. In addition you may choose the center of rotation type.
+You can alter the translation and the rotation of the transform. A value typed into a spin box takes effect when you press Enter or leave the field. In addition you may choose the center of rotation type.
 You have the following options:\n
 - <b>Moving image center</b>: Rotate around the center of the moving image. With a selected registration, the rotation turns around the point with the moving image center's coordinates moved by the current translation, not around the position to which the selected registration moves the image; if that registration moves the image far, prefer <em>Current navigator position</em>.
 - <b>World origin</b>: Rotate around the world origin (0.0,0.0,0.0) moved by the current translation.

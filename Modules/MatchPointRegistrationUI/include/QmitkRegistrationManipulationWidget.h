@@ -216,6 +216,9 @@ private:
 
   void ConfigureTransformCenter();
 
+  /** Applies a value typed into a spin box that Enter or leaving the field has not applied yet. */
+  void ApplyPendingInput();
+
   std::unique_ptr<Ui::QmitkRegistrationManipulationWidget> m_Controls;
 
   MAPRegistrationType::Pointer m_PreRegistration;

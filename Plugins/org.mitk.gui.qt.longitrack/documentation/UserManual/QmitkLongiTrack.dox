@@ -109,10 +109,13 @@ change it there.
   other 2D windows of its column and those of the other timepoint. They then
   show the same height in millimetres, so the smaller lower windows show a
   lesion smaller than the primary ones. The 3D windows share their zoom, too.
-- Window and level are linked across the 2D windows of both timepoints:
-  changing them in one 2D window by dragging changes all 2D windows of both
-  columns by the same amount. A window that had another window and level
-  keeps that difference.
+- Window and level are set per column. The colorbar at the right edge of a
+  2D window, the W/L readout at its bottom right and, in the PACS mouse mode,
+  a drag with the right mouse button change all 2D windows of that column;
+  the other column keeps its window. For the same window on both timepoints,
+  click the W/L readout in each column and enter the same values. The PACS
+  mouse mode is switched on under <i>LongiTrack > Tracking Display</i>,
+  <i>Use PACS like mouse interaction</i>.
 - Panning is each window's own.
 - The layout is locked, so it cannot be changed by accident. Its preferences
   are on the <i>LongiTrack > Tracking Display</i> page.
@@ -506,8 +509,8 @@ The connection to the backend is authenticated but not encrypted. Use an SSH
 tunnel or a trusted network. One backend per user is recommended: a backend
 serves all its users from one state.
 
-Under <i>New timepoints</i>, the page sets the window an image gets when it
-becomes a timepoint of a new case, or is appended:
+Under <i>New timepoints</i>, <i>Initial window</i> sets the window an image
+gets when it becomes a timepoint of a new case, or is appended:
 - <i>CT soft-tissue lesion (W 200, L 50)</i>, the default: -50 to 150 HU,
   high contrast in soft tissue, where liver, lymph node and soft-tissue
   lesions lie. It does not suit lung or bone lesions.
@@ -515,7 +518,8 @@ becomes a timepoint of a new case, or is appended:
 - <i>Custom</i>: a width and level of your own.
 
 Opening a saved case does not apply this window: its images show the window
-they load with.
+they load with. It does not change the images of an open case either; how to
+change their window is described in \ref org_mitk_views_longitrack_Display.
 
 Under <i>Decision plate</i>, <i>Ghost opacity (Shift held, point dragged)</i>
 sets how far the plate in the display fades while Shift is held or the point

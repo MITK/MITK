@@ -159,7 +159,7 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
   m_InitialWindow->setToolTip(tr("The window an image gets when it becomes a timepoint of a new case or is appended. "
     "Opening a saved case does not apply it."));
   connect(m_InitialWindow, qOverload<int>(&QComboBox::currentIndexChanged), this, &QmitkLongiTrackPreferencePage::OnInitialWindowSelected);
-  m_WindowForm->addRow(tr("Window"), m_InitialWindow);
+  m_WindowForm->addRow(tr("Initial window"), m_InitialWindow);
 
   m_WindowWidth = new QDoubleSpinBox(timepoints);
   m_WindowWidth->setRange(1.0, 10000.0);
@@ -170,6 +170,11 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
   m_WindowLevel->setRange(-10000.0, 10000.0);
   m_WindowLevel->setDecimals(0);
   m_WindowForm->addRow(tr("Level"), m_WindowLevel);
+  auto* windowHelp = new QLabel(tr("Applies when an image becomes a timepoint, not to the images of an open case."),
+    timepoints);
+  windowHelp->setWordWrap(true);
+  // A form row without a label item gets more height than its wrapped text needs; an empty label avoids the gap.
+  m_WindowForm->addRow(new QLabel(timepoints), windowHelp);
 
   layout->addWidget(timepoints);
 

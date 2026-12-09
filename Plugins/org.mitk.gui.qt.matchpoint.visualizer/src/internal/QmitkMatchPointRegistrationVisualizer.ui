@@ -170,6 +170,9 @@
        </widget>
       </item>
       <item>
+       <widget class="QmitkInfoCard" name="m_cardUpdateError"/>
+      </item>
+      <item>
        <widget class="QLabel" name="label_13">
         <property name="text">
          <string>Show mapping direction:</string>
@@ -1536,6 +1539,11 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>QmitkInfoCard</class>
+   <extends>QFrame</extends>
+   <header location="global">QmitkInfoCard.h</header>
+  </customwidget>
   <customwidget>
    <class>QmitkSingleNodeSelectionWidget</class>
    <extends>QWidget</extends>

@@ -51,7 +51,7 @@
       <item>
        <widget class="QRadioButton" name="radioSelectedReg">
         <property name="toolTip">
-         <string>Use the selected registration as bsaeline. The manipulation will be &quot;on top&quot; of the given registration.</string>
+         <string>Use the selected registration as baseline. The manipulation will be &quot;on top&quot; of the given registration.</string>
         </property>
         <property name="text">
          <string>Selected registration</string>

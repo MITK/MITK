@@ -95,9 +95,6 @@ private:
 
   QmitkSliceNavigationListener m_SliceChangeListener;
 
-  itk::TimeStamp m_selectedNodeTime;
-  itk::TimeStamp m_currentPositionTime;
-
   bool m_activeEvaluation;
 
   /** @brief currently valid selected position in the inspector*/

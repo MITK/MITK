@@ -10,6 +10,7 @@ found in the LICENSE file.
 
 ============================================================================*/
 
+#include <mitkArbitraryTimeGeometry.h>
 #include <mitkImageGenerator.h>
 #include <mitkMAPAlgorithmHelper.h>
 #include <mitkProportionalTimeGeometry.h>
@@ -30,6 +31,9 @@ found in the LICENSE file.
 #include <vtkRenderWindow.h>
 #include <vtkSmartPointer.h>
 
+#include <string>
+#include <vector>
+
 class mitkRegEvaluationMapper2DTimeStepTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkRegEvaluationMapper2DTimeStepTestSuite);
@@ -38,6 +42,11 @@ class mitkRegEvaluationMapper2DTimeStepTestSuite : public mitk::TestFixture
   MITK_TEST(RegistrationChangedInPlace_MapsNewTransform);
   MITK_TEST(ScrolledOutOfTarget_RegistrationChange_ShowsNoSlice);
   MITK_TEST(ScrolledOutOfTarget_PropertyChange_ShowsNoSlice);
+  MITK_TEST(DynamicMoving_StaticTarget_ShowsMovingTimeStep);
+  MITK_TEST(DynamicMoving_TimePointAfterItsRange_ShowsNoSlice);
+  MITK_TEST(StaticMoving_DynamicTarget_ShowsMovingAtEveryStep);
+  MITK_TEST(SingleTimeStep4DMoving_ShowsMovingVolume);
+  MITK_TEST(SingleTimeStepMovingWithTimeBounds_AfterItsRange_ShowsNoSlice);
   CPPUNIT_TEST_SUITE_END();
 
   vtkSmartPointer<vtkRenderWindow> m_RenderWindow;
@@ -109,15 +118,55 @@ class mitkRegEvaluationMapper2DTimeStepTestSuite : public mitk::TestFixture
     timeNavigationController->Update();
   }
 
-  /** A mapper evaluating an identity registration of a static moving image onto the given
-   *  target. The first updates move time stamps of property lists lazily, which alone would let
-   *  the next update regenerate, so it is updated twice. */
-  void CreateUpdatedMapper(mitk::Image* target)
+  /** An image of the 16 x 16 x 8 grid of the tests, with one time step of duration 1 per value,
+   *  filled with that value. A single value gives a static 3D image. */
+  static mitk::Image::Pointer CreateConstantImage(const std::vector<unsigned char>& values)
+  {
+    auto image = mitk::Image::New();
+    unsigned int dimensions[4] = { 16, 16, 8, static_cast<unsigned int>(values.size()) };
+    image->Initialize(mitk::MakeScalarPixelType<unsigned char>(), values.size() > 1 ? 4 : 3, dimensions);
+
+    for (std::size_t t = 0; t < values.size(); ++t)
+    {
+      std::vector<unsigned char> volume(16 * 16 * 8, values[t]);
+      image->SetVolume(volume.data(), static_cast<int>(t));
+    }
+
+    return image;
+  }
+
+  /** A static image of the 16 x 16 x 8 grid of the tests, filled with the value, whose single time step covers
+   *  [0, 1) ms only, as the NRRD reader makes it from MITK's time metadata. Image::Initialize() replaces a time
+   *  geometry of one step by one without bounds, so the geometry is set afterwards. */
+  static mitk::Image::Pointer CreateConstantImageEndingAt1ms(unsigned char value)
+  {
+    auto image = CreateConstantImage({ value });
+
+    auto timeGeometry = mitk::ArbitraryTimeGeometry::New();
+    timeGeometry->ClearAllGeometries();
+    timeGeometry->AppendNewTimeStepClone(image->GetGeometry(), 0.0, 1.0);
+    timeGeometry->Update();
+    image->SetTimeGeometry(timeGeometry);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: one time step", mitk::TimeStepType(1),
+                                 image->GetTimeGeometry()->CountTimeSteps());
+    CPPUNIT_ASSERT_MESSAGE("Fixture: no data at 1 ms", !image->GetTimeGeometry()->IsValidTimePoint(1.0));
+    return image;
+  }
+
+  /** A mapper evaluating an identity registration of the moving image, a static random one by
+   *  default, onto the given target. The first updates move time stamps of property lists
+   *  lazily, which alone would let the next update regenerate, so it is updated twice. */
+  void CreateUpdatedMapper(mitk::Image* target, mitk::Image* moving = nullptr)
   {
     m_TargetNode = mitk::DataNode::New();
     m_TargetNode->SetData(target);
     m_MovingNode = mitk::DataNode::New();
-    m_MovingNode->SetData(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 8));
+
+    if (nullptr != moving)
+      m_MovingNode->SetData(moving);
+    else
+      m_MovingNode->SetData(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 8));
 
     m_Registration = mitk::GenerateIdentityRegistration3D();
 
@@ -248,6 +297,87 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE("No evaluation slice outside the target after a property changed",
                            !this->ShowsEvaluationSlice());
+  }
+
+  void DynamicMoving_StaticTarget_ShowsMovingTimeStep()
+  {
+    this->SetUpTime(1.0);
+    this->CreateUpdatedMapper(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 8),
+                              CreateConstantImage({ 10, 20, 30 }));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: step 0 of the moving image at time point 0", 10.0,
+                                 this->GetMappedSliceMaximum());
+
+    this->SelectGlobalTimeStep(1);
+    m_Mapper->Update(m_Renderer);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Step 1 of the moving image at time point 1", 20.0, this->GetMappedSliceMaximum());
+
+    this->SelectGlobalTimeStep(2);
+    m_Mapper->Update(m_Renderer);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Step 2 of the moving image at time point 2", 30.0, this->GetMappedSliceMaximum());
+  }
+
+  void DynamicMoving_TimePointAfterItsRange_ShowsNoSlice()
+  {
+    this->SetUpTime(1.0);
+    this->CreateUpdatedMapper(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 8),
+                              CreateConstantImage({ 10, 20, 30 }));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: an evaluation slice at time step 0", this->ShowsEvaluationSlice());
+
+    this->SelectGlobalTimeStep(3);
+    m_Mapper->Update(m_Renderer);
+
+    CPPUNIT_ASSERT_MESSAGE("No evaluation slice after the time range of the moving image", !this->ShowsEvaluationSlice());
+  }
+
+  void StaticMoving_DynamicTarget_ShowsMovingAtEveryStep()
+  {
+    this->SetUpTime(1.0);
+    this->CreateUpdatedMapper(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 8, 4),
+                              CreateConstantImage({ 10 }));
+
+    for (unsigned int step = 0; step < 4; ++step)
+    {
+      this->SelectGlobalTimeStep(step);
+      m_Mapper->Update(m_Renderer);
+
+      const auto stepText = std::to_string(step);
+      CPPUNIT_ASSERT_MESSAGE("An evaluation slice at time step " + stepText, this->ShowsEvaluationSlice());
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("The static moving image at time step " + stepText, 10.0,
+                                   this->GetMappedSliceMaximum());
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("The target's time step resliced", mitk::TimeStepType(step),
+                                   m_Mapper->GetLocalStorage(m_Renderer)->m_Reslicer->GetTimeStep());
+    }
+  }
+
+  void SingleTimeStep4DMoving_ShowsMovingVolume()
+  {
+    this->SetUpTime(1.0);
+
+    // As an NRRD file with a time axis of size 1 is read.
+    auto moving = mitk::Image::New();
+    const unsigned int dimensions[4] = { 16, 16, 8, 1 };
+    moving->Initialize(mitk::MakeScalarPixelType<unsigned char>(), 4, dimensions);
+    std::vector<unsigned char> volume(16 * 16 * 8, 10);
+    moving->SetVolume(volume.data(), 0);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Fixture: image dimension 4 with one time step", 4u, moving->GetDimension());
+
+    this->CreateUpdatedMapper(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 8), moving);
+
+    CPPUNIT_ASSERT_MESSAGE("An evaluation slice", this->ShowsEvaluationSlice());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The moving volume", 10.0, this->GetMappedSliceMaximum());
+  }
+
+  void SingleTimeStepMovingWithTimeBounds_AfterItsRange_ShowsNoSlice()
+  {
+    this->SetUpTime(1.0);
+    this->CreateUpdatedMapper(mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 8, 4),
+                              CreateConstantImageEndingAt1ms(10));
+    CPPUNIT_ASSERT_MESSAGE("Fixture: an evaluation slice at time step 0", this->ShowsEvaluationSlice());
+
+    this->SelectGlobalTimeStep(1);
+    m_Mapper->Update(m_Renderer);
+
+    CPPUNIT_ASSERT_MESSAGE("No evaluation slice after the time range of the moving image", !this->ShowsEvaluationSlice());
   }
 };
 

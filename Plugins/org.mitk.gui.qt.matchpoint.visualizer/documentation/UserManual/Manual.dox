@@ -17,8 +17,10 @@ The view has following steps/sections:\n\n
 
 (2) <b>Registration information</b>: General information on the selected registration.\n\n
 
-(3) <b>Update visual settings</b>: By clicking the button the current settings will be accepted and the visualization of the registration will be updated accordingly.
-The settings are stored with the registration. Settings that cannot be drawn are refused with a message in the status bar, and the visualization stays as it was: a grid frequency below 1, magnitudes of the color classes that do not ascend, or a field of view with more than 1000000 grid points.
+(3) <b>Update visualization</b>: By clicking the button the current settings will be accepted and the visualization of the registration will be updated accordingly.
+The settings are stored with the registration. Settings that cannot be drawn are refused, and the visualization stays as it was: a grid frequency below 1, magnitudes of the color classes that do not ascend, or a field of view with more than 1000000 grid points.
+The refusal is shown on a card under the button until the next successful update or until the registration or the field of view reference is selected anew;
+the controls then show the settings stored with the registration.
 A registration loaded from a project or a file is drawn only after this button was pressed once.\n\n
 
 (4) <b>Mapping direction</b>: Allows to select the mapping direction that should be visualized (more details see below \ref MAP_VIS_Direction).\n\n

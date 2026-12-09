@@ -31,6 +31,7 @@ found in the LICENSE file.
 #include <mitkRegVisPropertyTags.h>
 
 #include <iomanip>
+#include <sstream>
 
 mitk::MITKRegistrationWrapperMapperBase::MITKRegistrationWrapperMapperBase()
 {
@@ -123,14 +124,28 @@ void mitk::MITKRegistrationWrapperMapperBase::GenerateDataForRenderer( mitk::Bas
             int storedFrequency = 0;
             node->GetIntProperty(mitk::nodeProp_RegVisGridFrequence, storedFrequency);
 
-            if (!(gridPoints <= mitk::RegVisMaxGridPoints) || (isGridActive && storedFrequency < 1))
+            const bool tooManyGridPoints = !(gridPoints <= mitk::RegVisMaxGridPoints);
+            const bool gridFrequencyBelowOne = isGridActive && storedFrequency < 1;
+
+            if (tooManyGridPoints || gridFrequencyBelowOne)
             {
               if (!localStorage->m_GridNotDrawn)
               {
+                std::ostringstream causes;
+
+                if (gridFrequencyBelowOne)
+                {
+                  causes << " Its grid frequency is " << storedFrequency << "; it must be at least 1.";
+                }
+
+                if (tooManyGridPoints)
+                {
+                  causes << " Its grid would have " << std::setprecision(15) << gridPoints << " points; at most "
+                    << mitk::RegVisMaxGridPoints << " are drawn. A coarser field of view spacing gives fewer points.";
+                }
+
                 MITK_WARN << "The registration \"" << node->GetName() << "\" is not drawn in " << renderer->GetName()
-                  << ". A grid is drawn with at most " << mitk::RegVisMaxGridPoints << " points and a grid frequency of "
-                  << "at least 1; this one would have " << std::setprecision(15) << gridPoints << " points at grid frequency "
-                  << storedFrequency << ". A coarser field of view spacing gives fewer points.";
+                  << "." << causes.str();
                 localStorage->m_GridNotDrawn = true;
               }
               localStorage->m_DeformedGridData = vtkSmartPointer<vtkPolyData>::New();

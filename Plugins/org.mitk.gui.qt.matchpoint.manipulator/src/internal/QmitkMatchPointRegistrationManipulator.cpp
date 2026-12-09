@@ -18,6 +18,7 @@ found in the LICENSE file.
 #include <mitkStatusBar.h>
 #include <mitkRelationDestinationResolver.h>
 #include <mitkMAPRegistrationWrapper.h>
+#include <mitkNodePredicateAnd.h>
 #include <mitkRegVisPropertyTags.h>
 #include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationHelper.h>
@@ -25,6 +26,9 @@ found in the LICENSE file.
 #include <mitkResultNodeGenerationHelper.h>
 #include <mitkUIDHelper.h>
 #include <mitkProperties.h>
+#include <mitkGlobalPosition.h>
+#include <mitkRenderingManager.h>
+#include <mitkTimeNavigationController.h>
 #include <mitkRegistrationManipulationInteractor.h>
 #include <mitkPointSet.h>
 #include <mitkPointSetShapeProperty.h>
@@ -159,8 +163,11 @@ void QmitkMatchPointRegistrationManipulator::ConfigureNodePredicates()
 {
   m_Controls->registrationNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::RegNodePredicate());
 
-  m_Controls->movingNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::ImageNodePredicate());
-  m_Controls->targetNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::ImageNodePredicate());
+  // Manipulations are 3D registrations, so both slots take images with 3D time steps.
+  const auto imagePredicate = mitk::NodePredicateAnd::New(mitk::MITKRegistrationHelper::ImageNodePredicate(),
+    mitk::MITKRegistrationHelper::TimeStepDimensionNodePredicate(3));
+  m_Controls->movingNodeSelector->SetNodePredicate(imagePredicate);
+  m_Controls->targetNodeSelector->SetNodePredicate(imagePredicate);
 }
 
 void QmitkMatchPointRegistrationManipulator::CheckInputs()
@@ -171,6 +178,7 @@ void QmitkMatchPointRegistrationManipulator::CheckInputs()
     this->m_SelectedPreRegNode = m_Controls->registrationNodeSelector->GetSelectedNode();
     this->m_SelectedMovingNode = m_Controls->movingNodeSelector->GetSelectedNode();
     this->m_SelectedTargetNode = m_Controls->targetNodeSelector->GetSelectedNode();
+    this->m_SelectedPreReg = nullptr;
 
     if (this->m_SelectedPreRegNode.IsNotNull())
     {
@@ -300,13 +308,13 @@ void QmitkMatchPointRegistrationManipulator::InitSession()
   this->m_CurrentRegistration = m_Controls->manipulationWidget->GetInterimRegistration();
   this->m_CurrentRegistrationWrapper = mitk::MAPRegistrationWrapper::New(m_CurrentRegistration);
 
-  // Throws if the registration cannot map the moving image, before the session changes anything.
+  // Throws for inputs the evaluation refuses, before the session changes anything.
   this->m_EvalNode = mitk::generateRegEvaluationNode(HelperNodeName, this->m_CurrentRegistrationWrapper,
     this->m_SelectedMovingNode, this->m_SelectedTargetNode);
   this->m_EvalNode->SetBoolProperty("helper object", true);
 
-  // Mark session active before setting up the center indicator so
-  // UpdateCenterOfRotationIndicator() can run when OnCenterTypeChanged fires.
+  // Mark session active before setting up the center of rotation so
+  // UpdateCenterOfRotation() can run when OnCenterTypeChanged fires.
   this->m_activeManipulation = true;
 
   m_Controls->comboCenter->setCurrentIndex(0);
@@ -372,8 +380,8 @@ void QmitkMatchPointRegistrationManipulator::OnRegistrationChanged()
     this->Update3DPreviewGeometry();
   }
 
-  // Update indicator position: for "Moving image center" mode the center moves with the image
-  this->UpdateCenterOfRotationIndicator();
+  // In "Moving image center" mode with a new registration the center moves with the image.
+  this->UpdateCenterOfRotation();
 
   auto* renderWindowPart = this->GetRenderWindowPart();
 
@@ -387,13 +395,10 @@ void QmitkMatchPointRegistrationManipulator::OnSliceChanged()
   const auto currentTimePoint = m_SliceChangeListener.GetCurrentSelectedTimePoint();
 
   if (m_currentSelectedPosition != currentSelectedPosition
-    || m_currentSelectedTimePoint != currentTimePoint
-    || m_selectedNodeTime > m_currentPositionTime)
+    || m_currentSelectedTimePoint != currentTimePoint)
   {
-    //the current position has been changed or the selected node has been changed since the last position validation -> check position
     m_currentSelectedPosition = currentSelectedPosition;
     m_currentSelectedTimePoint = currentTimePoint;
-    m_currentPositionTime.Modified();
 
     if (this->m_EvalNode.IsNotNull())
     {
@@ -403,11 +408,7 @@ void QmitkMatchPointRegistrationManipulator::OnSliceChanged()
     if (m_activeManipulation && m_Controls->comboCenter->currentIndex() == 2)
     { //update transform with the current position.
       m_Controls->manipulationWidget->SetCenterOfRotation(m_currentSelectedPosition);
-      if (m_Interactor.IsNotNull())
-      {
-        m_Interactor->SetCenterOfRotation(m_currentSelectedPosition);
-      }
-      this->UpdateCenterOfRotationIndicator();
+      this->UpdateCenterOfRotation();
     }
   }
 }
@@ -433,7 +434,13 @@ void QmitkMatchPointRegistrationManipulator::OnStartBtnPushed()
     return;
   }
 
-  this->OnSliceChanged();
+  // Written unconditionally, as the new preview node starts at the origin. Not read from
+  // m_SliceChangeListener: it takes over a change one event-loop turn later, so right after
+  // InitializeViews() it can still hold the cursor from before.
+  const auto* renderingManager = mitk::RenderingManager::GetInstance();
+  m_currentSelectedPosition = renderingManager->GetGlobalPosition()->GetCursor();
+  m_currentSelectedTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
+  this->m_EvalNode->SetProperty(mitk::nodeProp_RegEvalCurrentPosition, mitk::Point3dProperty::New(m_currentSelectedPosition));
 
   auto* renderWindowPart = this->GetRenderWindowPart();
 
@@ -602,11 +609,7 @@ void QmitkMatchPointRegistrationManipulator::ConfigureTransformCenter(int center
     m_Controls->manipulationWidget->SetCenterOfRotation(center);
   }
 
-  if (m_Interactor.IsNotNull())
-  {
-    m_Interactor->SetCenterOfRotation(center);
-  }
-  this->UpdateCenterOfRotationIndicator();
+  this->UpdateCenterOfRotation();
 }
 
 void QmitkMatchPointRegistrationManipulator::OnInteractionToolToggled(bool checked)
@@ -672,7 +675,7 @@ void QmitkMatchPointRegistrationManipulator::ActivateInteractionTool()
   m_Interactor->PushManipulationCursor();
 
   // Setup center of rotation indicator
-  this->UpdateCenterOfRotationIndicator();
+  this->UpdateCenterOfRotation();
 }
 
 void QmitkMatchPointRegistrationManipulator::DeactivateInteractionTool()
@@ -702,7 +705,7 @@ void QmitkMatchPointRegistrationManipulator::DeactivateInteractionTool()
   m_ExclusiveInteractionClaim.Reset();
 }
 
-void QmitkMatchPointRegistrationManipulator::UpdateCenterOfRotationIndicator()
+void QmitkMatchPointRegistrationManipulator::UpdateCenterOfRotation()
 {
   if (!m_activeManipulation)
     return;
@@ -740,6 +743,12 @@ void QmitkMatchPointRegistrationManipulator::UpdateCenterOfRotationIndicator()
   else if (centerMode == 2)
   {
     center = m_currentSelectedPosition;
+  }
+
+  // Ctrl+drag measures its angle about the interactor's center, which follows the indicator.
+  if (m_Interactor.IsNotNull())
+  {
+    m_Interactor->SetCenterOfRotation(center);
   }
 
   // Scale indicator size relative to the moving image extent so it remains

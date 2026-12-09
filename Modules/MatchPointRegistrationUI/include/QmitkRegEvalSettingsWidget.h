@@ -59,7 +59,7 @@ public:
   /**
    * \brief Configures the UI controls according to the properties of the currently selected node.
    *
-   * Reads the evaluation style, blend factor, checker count, and contour style from the
+   * Reads the evaluation style, blend factor, checker count, wipe style, and contour style from the
    * node's properties and updates all controls accordingly. If no node is set, the
    * style-specific control groups are hidden.
    */

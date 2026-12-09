@@ -27,7 +27,8 @@ for the manipulation, which will be "on top" of the existing registration.
 
 (4) <b>Moving image slot</b>: To allow for visual inspection of the manipulation a moving image must be specified. This image is mapped by the manipulated registration to illustrate the effects of the manipulation. Click to change the image.\n\n
 
-(5) <b>Target image slot</b>: To allow for visual inspection of the manipulation a target image must be specified. This image is used to compare against the mapped moving image to illustrate the effects of the manipulation. Click to change the image.\n\n
+(5) <b>Target image slot</b>: To allow for visual inspection of the manipulation a target image must be specified. This image is used to compare against the mapped moving image to illustrate the effects of the manipulation. Click to change the image.
+As in the Registration Evaluator, the moving and the target slot offer 3D images, with or without time steps, also with a single slice; plain 2D images are not offered.\n\n
 
 (6) <b>Start manual registration</b>: If all settings are valid, you can start the manipulation. The render windows will automatically
 switch to the visual inspection mode and will be fitted once to the field of view of the target image.\n\n\n
@@ -59,9 +60,9 @@ switch to the visual inspection mode and will be fitted once to the field of vie
 \section MAP_REGMANIP_TransSettings Transformation settings
 You can alter the translation and the rotation of the transform. In addition you may choose the center of rotation type.
 You have the following options:\n
-- <b>Moving image center</b>: Rotate around the center of the moving image. With a selected registration, the rotation turns around the point with the moving image center's coordinates, not around the position to which the selected registration moves the image; if that registration moves the image far, prefer <em>Current navigator position</em>.
-- <b>World origin</b>: Rotate around (0.0,0.0,0.0), the world origin.
-- <b>Current navigator position</b>: Rotate around the current navigator position: the application's position, which the Image Navigator shows and which the Standard Display and the MxN windows whose crosshair is in the group Global share.
+- <b>Moving image center</b>: Rotate around the center of the moving image. With a selected registration, the rotation turns around the point with the moving image center's coordinates moved by the current translation, not around the position to which the selected registration moves the image; if that registration moves the image far, prefer <em>Current navigator position</em>.
+- <b>World origin</b>: Rotate around the world origin (0.0,0.0,0.0) moved by the current translation.
+- <b>Current navigator position</b>: Rotate around the current navigator position: the application's position, which the Image Navigator shows and which the Standard Display and the MxN windows whose crosshair is in the group Global share. After a translation, Ctrl + drag turns around the navigator position moved by that translation, until the navigator position changes or a rotation value is entered.
 
 \remark <em>FAQ: Why are the translation values "jumping" when I change the center mode or when I am rotating?</em>\n
 The reason is the relation between center, rotation, and translation.\n
@@ -76,12 +77,15 @@ For translation, the image moves along the normal of the indicated plane, i.e. t
 For rotation, the rotation axis will be perpendicular to the indicated plane.
 
 \subsection MAP_REGMANIP_CoRIndicator Center of rotation indicator
-A yellow diamond-shaped indicator is displayed in the 2D render windows to mark the exact center of rotation.
+A yellow diamond-shaped indicator is displayed in the 2D render windows to mark the center of rotation.
 This helps you keep track of the pivot point while manipulating the registration, especially after the image has been
 translated or rotated away from its original position.
-In the mode <em>World origin</em> the indicator marks the world origin itself, while the rotation turns around the
-world origin moved by the current translation. Turning the mouse interaction off hides the indicator until the
-transform or the center mode changes again.
+Known issue: in three cases the indicator does not follow a translation of the image, while the point the image turns
+around does (see \ref MAP_REGMANIP_TransSettings): in the mode <em>World origin</em>, in the mode
+<em>Moving image center</em> with a selected registration, and in the mode <em>Current navigator position</em>.
+Ctrl + Drag then turns the image by the angle the mouse sweeps around the indicator, but around that other point, so
+the part of the image under the indicator moves away from it while you drag. Turning the mouse interaction off hides
+the indicator until the transform or the center mode changes again.
 The indicator size scales automatically with the moving image extent so it remains visible without dominating small
 fields of view.
 
@@ -121,9 +125,10 @@ in the Standard Display, or in an MxN window whose crosshair is in Global, click
 in a single step, without having to leave the interaction tool. In an MxN window in another crosshair group, or in none,
 the click moves only the crosshair of that group, or of that window alone; the pivot stays at the navigator position.
 
-\remark The center of rotation used for Ctrl + Drag is exactly the one selected in the <em>Center of rotation</em>
-combo box. The yellow diamond-shaped indicator (\ref MAP_REGMANIP_CoRIndicator) shows the current pivot
-point in the render windows; see there for the mode <em>World origin</em>.
+\remark The center of rotation used for Ctrl + Drag is the one selected in the <em>Center of rotation</em>
+combo box. Ctrl + Drag measures its angle around the yellow diamond-shaped indicator (\ref MAP_REGMANIP_CoRIndicator),
+which shows the current pivot point in the render windows; for the cases in which the image turns around another
+point, see there.
 
 \section MAP_REGMANIP_3DPreview 3D preview
 \imageMacroEx{map_view_manipulator_3d_preview.png, "3D render window showing the wireframe preview of the moving image.", 10, 640px}
@@ -146,5 +151,6 @@ consider activating the preview only when needed.
 \section MAP_REGMANIP_EvalSettings Evaluation settings
 The settings you can choose are equal to the settings of the evaluation view (MatchPoint Registration Evaluator).
 Please see the documentation of the MatchPoint Registration Evaluator view for more details.
+As there, the split of the "Wipe" style follows the cursor, the point you last clicked; right after the start of a session it lies at that point.
 
 */

@@ -114,6 +114,30 @@ public:
   static NodePredicateBase::ConstPointer ImageNodePredicate();
 
   /**
+   * \brief The dimension of one time step of an image or a segmentation, the dimension in which
+   *        ImageMappingHelper::map() maps it: 3 for data of dimension 4, whatever its number of
+   *        time steps, otherwise its dimension. 0 for other data.
+   *
+   * A registration maps the data if this dimension equals its moving dimensions, and the data can
+   * be its reference if it equals its target dimensions. A 2D+t image and a 3D image with a single
+   * slice have time steps of dimension 3; a plain 2D image has dimension 2.
+   *
+   * \param[in] data The data to check.
+   */
+  static unsigned int GetTimeStepDimension(const BaseData& data);
+
+  /**
+   * \brief Returns a node predicate that identifies nodes whose image or segmentation has time
+   *        steps of the given dimension (see GetTimeStepDimension()), of any pixel type.
+   *
+   * Combine it with a data type predicate to restrict the data types.
+   *
+   * \param[in] dimension The dimension of a time step, e.g. a registration's moving dimensions.
+   * \return A constant pointer to a NodePredicateBase matching such data.
+   */
+  static NodePredicateBase::ConstPointer TimeStepDimensionNodePredicate(unsigned int dimension);
+
+  /**
    * \brief Returns a node predicate that identifies nodes containing point sets.
    *
    * \return A constant pointer to a NodePredicateBase matching mitk::PointSet data.

@@ -102,7 +102,7 @@ public:
   void OnCenterTypeChanged(int);
 
   /** Re-reads the application's selected position (the global cursor) and time point from the
-   *  listener; runs on their change signals and when a session starts. Relevant for the
+   *  listener; runs on their change signals. Relevant for the
    *  "navigator position" center mode and for the evaluation node position. */
   void OnSliceChanged();
 
@@ -169,11 +169,14 @@ private:
    *  observers, and releases the interactor. */
   void DeactivateInteractionTool();
 
-  /** Creates or updates the on-screen center-of-rotation indicator (a yellow
-   *  diamond-shaped point glyph). The indicator position depends on the active
-   *  center-of-rotation mode and, in "moving image center" mode, follows the
-   *  current registration transform. */
-  void UpdateCenterOfRotationIndicator();
+  /** Sets the center of rotation of the active center-of-rotation mode on the
+   *  interactor, if there is one, and creates or updates the on-screen indicator
+   *  (a yellow diamond-shaped point glyph) at it. In "moving image center" mode with
+   *  a new registration the center follows the current registration transform; with
+   *  a selected registration it stays at the moving image center, as the interim
+   *  registration then holds a composite transform without an affine decomposition.
+   *  Does nothing without an active session. */
+  void UpdateCenterOfRotation();
 
   /** Called by ITK observer when the interactor emits a translation delta. */
   void OnInteractorTranslation();
@@ -196,9 +199,6 @@ private:
   mitk::DataNode::Pointer m_EvalNode;
 
   QmitkSliceNavigationListener m_SliceChangeListener;
-
-  itk::TimeStamp m_selectedNodeTime;
-  itk::TimeStamp m_currentPositionTime;
 
   bool m_activeManipulation;
 

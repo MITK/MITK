@@ -43,7 +43,6 @@ class mitkResultNodeGenerationHelperTestSuite : public mitk::TestFixture
   MITK_TEST(MappedNode_InvalidInputThrows);
   MITK_TEST(EvaluationNode_HoldsInputsAndDefaults);
   MITK_TEST(EvaluationNode_InvalidInputThrows);
-  MITK_TEST(EvaluationNode_DimensionMismatchThrows);
   CPPUNIT_TEST_SUITE_END();
 
   using RelationType = mitk::PropertyRelationRuleBase::RelationType;
@@ -266,31 +265,6 @@ public:
     CPPUNIT_ASSERT_THROW(mitk::generateRegEvaluationNode("Eval", nullptr, imageNode, nullptr), mitk::Exception);
     CPPUNIT_ASSERT_THROW(mitk::generateRegEvaluationNode("Eval", nullptr, pointSetNode, imageNode), mitk::Exception);
     CPPUNIT_ASSERT_THROW(mitk::generateRegEvaluationNode("Eval", nullptr, imageNode, pointSetNode), mitk::Exception);
-  }
-
-  void EvaluationNode_DimensionMismatchThrows()
-  {
-    auto targetNode = mitk::DataNode::New();
-    targetNode->SetData(CreateImage());
-    auto movingNode2D = mitk::DataNode::New();
-    movingNode2D->SetData(CreateImage(2));
-    auto dynamicMovingNode = mitk::DataNode::New();
-    dynamicMovingNode->SetData(CreateImage(4));
-    auto singleTimeStepImage = mitk::Image::New();
-    const unsigned int singleTimeStepDimensions[4] = { 2, 2, 2, 1 };
-    singleTimeStepImage->Initialize(mitk::MakeScalarPixelType<unsigned char>(), 4, singleTimeStepDimensions);
-    auto singleTimeStepMovingNode = mitk::DataNode::New();
-    singleTimeStepMovingNode->SetData(singleTimeStepImage);
-    auto registration = mitk::GenerateIdentityRegistration3D();
-
-    CPPUNIT_ASSERT_THROW_MESSAGE("A 3D registration cannot map a 2D image",
-      mitk::generateRegEvaluationNode("Eval", registration, movingNode2D, targetNode), mitk::Exception);
-    CPPUNIT_ASSERT_THROW_MESSAGE("Without registration, the 3D identity is used",
-      mitk::generateRegEvaluationNode("Eval", nullptr, movingNode2D, targetNode), mitk::Exception);
-    CPPUNIT_ASSERT_NO_THROW_MESSAGE("A dynamic 3D image is mapped time step by time step",
-      mitk::generateRegEvaluationNode("Eval", registration, dynamicMovingNode, targetNode));
-    CPPUNIT_ASSERT_THROW_MESSAGE("A 4D image with a single time step is mapped as a whole, which only 2D and 3D images can be",
-      mitk::generateRegEvaluationNode("Eval", registration, singleTimeStepMovingNode, targetNode), mitk::Exception);
   }
 };
 

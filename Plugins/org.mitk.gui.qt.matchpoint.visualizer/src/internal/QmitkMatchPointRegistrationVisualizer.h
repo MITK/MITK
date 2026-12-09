@@ -91,6 +91,7 @@ protected:
 private:
     QWidget* m_Parent;
 
+    /** Shows a refused update on the card under the update button and logs it. */
     void Error(QString msg);
 
     void CheckInputs();

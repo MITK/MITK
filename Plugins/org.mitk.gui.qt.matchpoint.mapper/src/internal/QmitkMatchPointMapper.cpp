@@ -33,7 +33,6 @@ found in the LICENSE file.
 #include <mitkNodePredicateAnd.h>
 #include <mitkRelationDestinationResolver.h>
 #include <mitkMultiLabelPredicateHelper.h>
-#include <mitkLabelSetImage.h>
 
 // Qmitk
 #include "QmitkMatchPointMapper.h"
@@ -208,42 +207,20 @@ mitk::DataNode::Pointer QmitkMatchPointMapper::GetAutoRefNodeByReg()
     return spResult;
 }
 
-namespace
-{
-  /** The dimension of an image or a segmentation, counted as Image::GetDimension() does; 0 for other data. */
-  unsigned int GetImageBasedDimension(const mitk::BaseData* data)
-  {
-    if (const auto* image = dynamic_cast<const mitk::Image*>(data); nullptr != image)
-      return image->GetDimension();
-
-    if (const auto* segmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(data); nullptr != segmentation)
-      return segmentation->GetDimension();
-
-    return 0;
-  }
-}
-
 void QmitkMatchPointMapper::ConfigureRegNodePredicate(const mitk::DataNode* input)
 {
   mitk::NodePredicateBase::ConstPointer nodePredicate = mitk::MITKRegistrationHelper::RegNodePredicate();
 
   if (input != nullptr)
   {
-    unsigned int dimension = GetImageBasedDimension(input->GetData());
+    const auto* data = input->GetData();
+    unsigned int dimension = 0;
 
-    auto pointset = dynamic_cast<const mitk::PointSet*>(input->GetData());
-    if (0 != dimension)
-    {
-      if (input->GetData()->GetTimeSteps() > 1)
-      {
-        //images has multiple time steps -> remove one dimension.
-        dimension -= 1;
-      }
-    }
-    else if (pointset)
-    {
+    //Remark: Point sets are always 3D
+    if (nullptr != dynamic_cast<const mitk::PointSet*>(data))
       dimension = 3;
-    }
+    else if (nullptr != data)
+      dimension = mitk::MITKRegistrationHelper::GetTimeStepDimension(*data);
 
     auto dimCheck = [dimension](const mitk::DataNode * node)
     {
@@ -257,21 +234,6 @@ void QmitkMatchPointMapper::ConfigureRegNodePredicate(const mitk::DataNode* inpu
   }
 
   this->m_Controls->registrationNodeSelector->SetNodePredicate(nodePredicate);
-}
-
-std::function<bool(const mitk::DataNode *)> GenerateDimCheckLambda(unsigned int dim)
-{
-  auto dimCheck = [dim](const mitk::DataNode * node)
-  {
-    const auto* data = node->GetData();
-    const auto dimension = GetImageBasedDimension(data);
-
-    return 0 != dimension &&
-      (dimension == dim ||
-      (dimension == dim + 1 && data->GetTimeSteps()>1));
-  };
-
-  return dimCheck;
 }
 
 void QmitkMatchPointMapper::ConfigureNodePredicates(const mitk::DataNode* reg)
@@ -292,29 +254,21 @@ void QmitkMatchPointMapper::ConfigureNodePredicates(const mitk::DataNode* reg)
     {
       auto movingDim = wrapper->GetMovingDimensions();
 
-      auto dimCheck = GenerateDimCheckLambda(movingDim);
-      auto hasCorrectDim = mitk::NodePredicateFunction::New(dimCheck);
+      auto isInputImage = mitk::NodePredicateAnd::New(isImageBasedData,
+        mitk::MITKRegistrationHelper::TimeStepDimensionNodePredicate(movingDim));
 
       if (movingDim == 3)
       {
         //Remark: Point sets are always 3D
-        auto is3DInput = mitk::NodePredicateOr::New(isPointSet, mitk::NodePredicateAnd::New(isImageBasedData, hasCorrectDim));
-        inputPredicate = is3DInput.GetPointer();
+        inputPredicate = mitk::NodePredicateOr::New(isPointSet, isInputImage).GetPointer();
       }
       else
       {
-        auto is2DInput = mitk::NodePredicateAnd::New(isImageBasedData, hasCorrectDim);
-        inputPredicate = is2DInput.GetPointer();
+        inputPredicate = isInputImage.GetPointer();
       }
 
-      auto targetDim = wrapper->GetTargetDimensions();
-
-      auto targetDimCheck = GenerateDimCheckLambda(targetDim);
-      auto hasCorrectTargetDim = mitk::NodePredicateFunction::New(targetDimCheck);
-
-      auto isRef = mitk::NodePredicateAnd::New(isImageBasedData, hasCorrectTargetDim);
-      refPredicate = isRef;
-
+      refPredicate = mitk::NodePredicateAnd::New(isImageBasedData,
+        mitk::MITKRegistrationHelper::TimeStepDimensionNodePredicate(wrapper->GetTargetDimensions())).GetPointer();
     }
   }
   this->m_Controls->inputNodeSelector->SetNodePredicate(inputPredicate);

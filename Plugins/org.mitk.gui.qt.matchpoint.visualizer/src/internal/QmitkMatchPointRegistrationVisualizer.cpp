@@ -17,7 +17,6 @@ found in the LICENSE file.
 #include <berryIWorkbenchWindow.h>
 
 // Mitk
-#include <mitkStatusBar.h>
 #include <mitkNodePredicateDataType.h>
 #include <mitkNodePredicateAnd.h>
 #include <mitkRelationDestinationResolver.h>
@@ -29,6 +28,7 @@ found in the LICENSE file.
 
 // Qmitk
 #include "QmitkMatchPointRegistrationVisualizer.h"
+#include <QmitkInfoCard.h>
 
 // Qt
 #include <QMessageBox>
@@ -88,7 +88,8 @@ void QmitkMatchPointRegistrationVisualizer::CreateConnections()
 
 void QmitkMatchPointRegistrationVisualizer::Error(QString msg)
 {
-    mitk::StatusBar::GetInstance()->DisplayErrorText(msg.toLatin1());
+    m_Controls->m_cardUpdateError->SetMessage(msg.toHtmlEscaped(), QmitkInfoCard::Severity::Error);
+    m_Controls->m_cardUpdateError->show();
     MITK_ERROR << msg.toStdString().c_str();
 }
 
@@ -98,6 +99,7 @@ void QmitkMatchPointRegistrationVisualizer::CreateQtPartControl(QWidget* parent)
 
     // create GUI widgets from the Qt Designer's .ui file
     m_Controls->setupUi(parent);
+    m_Controls->m_cardUpdateError->hide();
 
     m_Parent = parent;
 
@@ -299,6 +301,9 @@ bool QmitkMatchPointRegistrationVisualizer::StoreStateInNode()
 
 void QmitkMatchPointRegistrationVisualizer::LoadStateFromNode()
 {
+    // The controls get the settings of the node, so a refusal of other settings no longer applies.
+    m_Controls->m_cardUpdateError->hide();
+
     if (this->m_spSelectedRegNode.IsNull())
     {
         return;
@@ -443,6 +448,7 @@ void QmitkMatchPointRegistrationVisualizer::OnUpdateBtnPushed()
         return;
     }
 
+    m_Controls->m_cardUpdateError->hide();
     mitk::RenderingManager::GetInstance()->ForceImmediateUpdateAll();
 }
 

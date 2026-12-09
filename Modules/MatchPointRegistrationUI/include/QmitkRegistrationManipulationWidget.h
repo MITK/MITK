@@ -87,6 +87,7 @@ public:
    *
    * \param[in] precedingRegistration Pointer to the baseline registration to build upon.
    * \pre \p precedingRegistration must not be \c nullptr.
+   * \throw mitk::Exception if \p precedingRegistration is \c nullptr. The widget then keeps its state.
    */
   void Initialize(MAPRegistrationType* precedingRegistration);
 

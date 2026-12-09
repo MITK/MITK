@@ -91,6 +91,9 @@ private:
   */
   void ConfigureNodePredicates();
 
+  /** Releases the helper node of the evaluation and removes it from the data storage. */
+  void RemoveEvalNode();
+
   mitk::DataNode::Pointer m_selectedEvalNode;
 
   QmitkSliceNavigationListener m_SliceChangeListener;

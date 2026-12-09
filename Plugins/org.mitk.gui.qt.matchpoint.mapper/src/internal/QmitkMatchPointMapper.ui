@@ -77,7 +77,7 @@
    <item>
     <widget class="QCheckBox" name="m_cbManualRef">
      <property name="toolTip">
-      <string>Select reference manually instat of determined by registration...</string>
+      <string>Select reference manually instead of determined by registration...</string>
      </property>
      <property name="text">
       <string>Select reference image manually:</string>

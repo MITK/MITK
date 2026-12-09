@@ -18,12 +18,15 @@ found in the LICENSE file.
 #include <mitkGeometry3D.h>
 #include <mitkVector.h>
 
+#include <limits>
+
 class mitkImageMappingHelperTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(mitkImageMappingHelperTestSuite);
   MITK_TEST(GenerateSuperSampledGeometry_NoScaling_KeepsGeometry);
   MITK_TEST(GenerateSuperSampledGeometry_Scaled_CoversSameSpace);
   MITK_TEST(GenerateSuperSampledGeometry_Rotated_CoversSameSpace);
+  MITK_TEST(GenerateSuperSampledGeometry_FactorNotPositive_Throws);
   CPPUNIT_TEST_SUITE_END();
 
 private:
@@ -126,6 +129,17 @@ public:
 
     CPPUNIT_ASSERT_MESSAGE("The corner of the voxel matrix must not move for a rotated geometry either.",
       mitk::Equal(GetMatrixCorner(result), GetMatrixCorner(rotated), mitk::eps));
+  }
+
+  void GenerateSuperSampledGeometry_FactorNotPositive_Throws()
+  {
+    using mitk::ImageMappingHelper::GenerateSuperSampledGeometry;
+
+    CPPUNIT_ASSERT_THROW(GenerateSuperSampledGeometry(m_Geometry, 0.0, 1.0, 1.0), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(GenerateSuperSampledGeometry(m_Geometry, 1.0, 0.0, 1.0), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(GenerateSuperSampledGeometry(m_Geometry, 1.0, 1.0, 0.0), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(GenerateSuperSampledGeometry(m_Geometry, -2.0, 1.0, 1.0), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(GenerateSuperSampledGeometry(m_Geometry, 1.0, std::numeric_limits<double>::quiet_NaN(), 1.0), mitk::Exception);
   }
 };
 

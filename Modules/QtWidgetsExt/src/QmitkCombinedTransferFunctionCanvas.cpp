@@ -566,6 +566,16 @@ void QmitkCombinedTransferFunctionCanvas::mouseDoubleClickEvent(QMouseEvent *mou
   if (!m_Editable)
     return;
 
+  // Qt delivers the second click of any button here instead of as a press. Only
+  // the left one has a double click of its own; for the others it is the second
+  // press it is, as QWidget treats it, so two quick right clicks remove two
+  // stops rather than the second opening a color dialog.
+  if (mouseEvent->button() != Qt::LeftButton)
+  {
+    this->mousePressEvent(mouseEvent);
+    return;
+  }
+
   const int previous = this->GetSelectedColorStop();
   const int previousCount = this->GetColorStopCount();
   const QPoint pos = mouseEvent->position().toPoint();
@@ -581,7 +591,7 @@ void QmitkCombinedTransferFunctionCanvas::mouseDoubleClickEvent(QMouseEvent *mou
   }
   // The margins beside the plot are the markers' room rather than part of the
   // axis, so a double click there names no value to add a point at.
-  else if (mouseEvent->button() == Qt::LeftButton && pos.x() >= contents.left() && pos.x() <= contents.right())
+  else if (pos.x() >= contents.left() && pos.x() <= contents.right())
   {
     const auto [x, value] = this->CanvasToFunction(std::make_pair(pos.x(), pos.y()));
 

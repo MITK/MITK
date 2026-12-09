@@ -136,7 +136,6 @@ set(CPP_FILES
 
   DataManagement/mitkAbstractTransformGeometry.cpp
   DataManagement/mitkAffineTransform3D.cpp
-  DataManagement/mitkAnatomicalStructureColorPresets.cpp
   DataManagement/mitkAnnotationProperty.cpp
   DataManagement/mitkApplicationCursor.cpp
   DataManagement/mitkApplyTransformMatrixOperation.cpp
@@ -421,5 +420,4 @@ set(RESOURCE_FILES
   LabelSuggestions/EUCAIM.json
 
   mitkLevelWindowPresets.xml
-  mitkAnatomicalStructureColorPresets.xml
 )

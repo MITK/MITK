@@ -82,6 +82,7 @@ found in the LICENSE file.
 #include <limits>
 #include <numeric>
 #include <fstream>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -3620,40 +3621,12 @@ void QmitkMxNMultiWidget::FitNewCellsToTheirSize(const std::vector<QString>& win
   // A repair of the cells' cameras; the time it found stays.
   const mitk::TimeGeometry::ConstPointer timeGeometry = timeNavigation->GetInputWorldTimeGeometry();
   const auto timePoint = timeNavigation->GetSelectedTimePoint();
-  for (const auto& windowId : windowIds)
-  {
-    const auto cell = this->GetRenderWindowWidget(windowId);
-    auto* renderer = RendererOf(cell.get());
-    if (nullptr == renderer)
-    {
-      continue;
-    }
-    if (IsThreeD(renderer))
-    {
-      // A cell turned 3D while it was built still has the camera of its 2D
-      // construction. It gets the view initialization a cell switched to 3D
-      // later gets; the editor applies its direction afterwards.
-      const auto* geometry = cell->GetSliceNavigationController()->GetInputWorldTimeGeometry();
-      if (nullptr != geometry)
-      {
-        renderingManager->InitializeView(cell->GetRenderWindow()->GetVtkRenderWindow(), geometry, true);
-      }
-    }
-    else if (nullptr != renderer->GetCurrentWorldPlaneGeometry())
-    {
-      // The camera only: slice and time step stay as the construction set them.
-      renderer->GetCameraController()->Fit();
-      renderingManager->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
-      // The construction camera the cell's own groups took their values from meant nothing.
-      m_CellHalfHeights.erase(windowId);
-      m_CellCameraPositions.erase(windowId);
-    }
-  }
-  RestoreGlobalTime(timeNavigation, timeGeometry, timePoint);
 
   // A group whose members were all just fitted took its value from cameras that meant
   // nothing (cells built while the editor was hidden): it takes the fitted one. A group with
-  // other members keeps its value, and the fitted cells show it.
+  // other members keeps its value, and the fitted cells show it. Dropped before any cell is
+  // touched: the view initialization of a 3D cell below projects the group values, and an
+  // old value would replace the fit of a 2D cell.
   const std::set<QString> fitted(windowIds.begin(), windowIds.end());
   for (const auto dimension : { QmitkMxNSyncDimension::Zoom, QmitkMxNSyncDimension::Pan })
   {
@@ -3674,6 +3647,51 @@ void QmitkMxNMultiWidget::FitNewCellsToTheirSize(const std::vector<QString>& win
       }
     }
   }
+
+  // The 2D cells first, then the 3D cells in one view geometry change: the projection that
+  // follows it seeds a group without a value from its first member in layout order, 2D or 3D,
+  // so every camera must be fitted by then.
+  std::vector<QString> threeDCells;
+  for (const auto& windowId : windowIds)
+  {
+    const auto cell = this->GetRenderWindowWidget(windowId);
+    auto* renderer = RendererOf(cell.get());
+    if (nullptr == renderer)
+    {
+      continue;
+    }
+    if (IsThreeD(renderer))
+    {
+      threeDCells.push_back(windowId);
+    }
+    else if (nullptr != renderer->GetCurrentWorldPlaneGeometry())
+    {
+      // The camera only: slice and time step stay as the construction set them.
+      renderer->GetCameraController()->Fit();
+      renderingManager->RequestUpdate(cell->GetRenderWindow()->GetVtkRenderWindow());
+      // The construction camera the cell's own groups took their values from meant nothing.
+      m_CellHalfHeights.erase(windowId);
+      m_CellCameraPositions.erase(windowId);
+    }
+  }
+  if (!threeDCells.empty())
+  {
+    // Not opened without a 3D cell: closing a change notifies also when it changed no view.
+    mitk::ViewGeometryChangeScope scope(*renderingManager);
+    for (const auto& windowId : threeDCells)
+    {
+      // A cell turned 3D while it was built still has the camera of its 2D
+      // construction. It gets the view initialization a cell switched to 3D
+      // later gets; the editor applies its direction afterwards.
+      const auto cell = this->GetRenderWindowWidget(windowId);
+      const auto* geometry = nullptr != cell ? cell->GetSliceNavigationController()->GetInputWorldTimeGeometry() : nullptr;
+      if (nullptr != geometry)
+      {
+        renderingManager->InitializeView(cell->GetRenderWindow()->GetVtkRenderWindow(), geometry, true);
+      }
+    }
+  }
+  RestoreGlobalTime(timeNavigation, timeGeometry, timePoint);
   this->ProjectCameras();
 }
 
@@ -4980,7 +4998,6 @@ void QmitkMxNMultiWidget::SetRenderMode(const QString& windowId, RenderMode mode
   auto* sliceNavigation = widget->GetSliceNavigationController();
   auto* renderingManager = mitk::RenderingManager::GetInstance();
   const mitk::TimeGeometry::ConstPointer referenceGeometry = sliceNavigation->GetInputWorldTimeGeometry();
-  const auto timePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
 
   // The initialization fits the camera (a 3D cell needs its view set up), but a render-mode
   // switch changes no value: back in 2D, the cell shows its groups' values again.
@@ -5007,13 +5024,6 @@ void QmitkMxNMultiWidget::SetRenderMode(const QString& windowId, RenderMode mode
     if (referenceGeometry.IsNotNull())
     {
       renderingManager->InitializeView(widget->GetRenderWindow()->GetVtkRenderWindow(), referenceGeometry, true);
-      // Initializing a view resets the application-global time; switching how
-      // one cell renders must not move it.
-      if (referenceGeometry->IsValidTimePoint(timePoint))
-      {
-        renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(
-          static_cast<unsigned int>(referenceGeometry->TimePointToTimeStep(timePoint)));
-      }
     }
 
     if (RenderMode::ThreeD == mode)
@@ -5655,9 +5665,8 @@ void QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId,
 
   // Only the reference geometry changes; zoom, pan, the slice position and the time step stay
   // what the user set. Re-initializing resets the slice stepper, which the cells' slice groups
-  // restore, and the time navigation, which is restored here. A fitted first initialization
-  // has no value to keep either: the cell shows its groups' values.
-  const auto timePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
+  // restore. A fitted first initialization has no value to keep either: the cell shows its
+  // groups' values.
   this->RunOwnInitialization(reinitialized, InitEffect::KeepValues, [&]()
   {
     for (const auto& memberId : fitted)
@@ -5671,12 +5680,6 @@ void QmitkMxNMultiWidget::EnforceComponentGeometry(const QString& windowId,
         this->GetRenderWindowWidget(memberId)->GetRenderWindow()->GetVtkRenderWindow(), referenceGeometry, false);
     }
   });
-  // A time point outside the reference has no step to return to.
-  if (!reinitialized.empty() && referenceGeometry->IsValidTimePoint(timePoint))
-  {
-    renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(
-      static_cast<unsigned int>(referenceGeometry->TimePointToTimeStep(timePoint)));
-  }
 }
 
 void QmitkMxNMultiWidget::ReinitSyncGroupGeometry(const QString& windowId)
@@ -5723,12 +5726,18 @@ void QmitkMxNMultiWidget::RunOwnInitialization(const std::vector<QString>& windo
                                                const std::function<void()>& initialize)
 {
   auto* renderingManager = mitk::RenderingManager::GetInstance();
+  auto* timeNavigation = renderingManager->GetTimeNavigationController();
   const bool opens = !renderingManager->IsChangingViewGeometry();
   const bool own = opens || m_InOwnViewGeometryChange;
+  // Every view initialization resets the application-global time step. A run nested in an own
+  // change starts after an outer initialization did, so the whole change keeps the time point
+  // its first run found.
+  const auto timePoint = m_InOwnViewGeometryChange ? m_OwnChangeTimePoint : timeNavigation->GetSelectedTimePoint();
   NavigationWrite write(this);
   mitk::ViewGeometryChangeScope scope(*renderingManager);
   // Restored before the scope closes, so that the flag covers exactly this editor's own work.
   const QScopedValueRollback<bool> ownChange(m_InOwnViewGeometryChange, own);
+  const QScopedValueRollback<mitk::TimePointType> ownChangeTime(m_OwnChangeTimePoint, timePoint);
   if (own)
   {
     for (const auto& windowId : windowIds)
@@ -5742,7 +5751,13 @@ void QmitkMxNMultiWidget::RunOwnInitialization(const std::vector<QString>& windo
   try
   {
     initialize();
-    if (InitEffect::Fit == effect)
+    if (InitEffect::KeepValues == effect)
+    {
+      // Before the projections, so that they show the values at the user's time step. A time
+      // point the new time geometry does not cover keeps the step the initialization set.
+      RestoreGlobalTime(timeNavigation, nullptr, timePoint);
+    }
+    else
     {
       this->TakeFittedValues(windowIds);
       this->TakeFittedCameraValues(windowIds);
@@ -8170,7 +8185,7 @@ void QmitkMxNMultiWidget::EnsureCameraValues()
   // A group whose 2D members partly show other planes applies its value to them as is (see
   // SyncOffset); a group without a 2D member keeps its value for a member that returns to 2D. A
   // dropped value starts over from the fitted view (PanValueOf).
-  const auto showsPlane = [this](const std::vector<QString>& candidates, mitk::AnatomicalPlane plane)
+  const auto showsPlane = [this](std::span<const QString> candidates, mitk::AnatomicalPlane plane)
   {
     bool hasTwoDMember = false;
     for (const auto& candidate : candidates)
@@ -8187,7 +8202,7 @@ void QmitkMxNMultiWidget::EnsureCameraValues()
     return !hasTwoDMember;
   };
   std::erase_if(m_CellCameraPositions, [&showsPlane](const auto& entry)
-                { return !showsPlane({ entry.first }, entry.second.plane); });
+                { return !showsPlane(std::span(&entry.first, 1), entry.second.plane); });
   std::erase_if(m_GroupCameraPositions, [this, &showsPlane](const auto& entry)
   {
     std::vector<QString> members;

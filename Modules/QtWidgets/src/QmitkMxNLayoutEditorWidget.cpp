@@ -1232,18 +1232,12 @@ void QmitkMxNLayoutEditorWidget::ToggleGroupAxis(const std::string& groupId, Qmi
   }
 
   // Non-empty group: homogenize the axis over the members (link all / unlink all).
-  const auto axisSlots = this->BuildGroupBarcodeSlots(groupId);
-  if (slot >= axisSlots.size())
+  const auto effect = this->GroupAxisToggleEffect(groupId, axis);
+  if (AxisToggleEffect::None == effect)
   {
     return;
   }
-  // The links kept on an axis that does not apply are inactive and wait for the
-  // cells' return to 2D; the card must not edit them.
-  if (!axisSlots[slot].applicable)
-  {
-    return;
-  }
-  const bool enable = !(axisSlots[slot].color.isValid() && !axisSlots[slot].partial);
+  const bool enable = AxisToggleEffect::Link == effect;
   if (QmitkMxNSyncAxis::Selection == axis)
   {
     this->ApplySelectionToGroup(groupId, enable);
@@ -1251,6 +1245,97 @@ void QmitkMxNLayoutEditorWidget::ToggleGroupAxis(const std::string& groupId, Qmi
   else if (const auto dimension = QmitkMxNSyncAxisDimension(axis))
   {
     this->ApplyDimensionToGroup(groupId, *dimension, enable);
+  }
+}
+
+QmitkMxNLayoutEditorWidget::AxisToggleEffect QmitkMxNLayoutEditorWidget::GroupAxisToggleEffect(
+  const std::string& groupId, QmitkMxNSyncAxis axis) const
+{
+  if (m_MultiWidget.isNull() || QmitkMxNSyncAxis::Time == axis || QmitkMxNMultiWidget::NamesReservedGroup(groupId)
+      || this->GroupMembers(groupId).empty())
+  {
+    return AxisToggleEffect::None;
+  }
+  const int slot = QmitkMxNSyncAxisToSlot(axis);
+  const auto axisSlots = this->BuildGroupBarcodeSlots(groupId);
+  if (slot >= axisSlots.size())
+  {
+    return AxisToggleEffect::None;
+  }
+  // The links kept on an axis that does not apply are inactive and wait for the
+  // cells' return to 2D; the card must not edit them.
+  if (!axisSlots[slot].applicable)
+  {
+    return AxisToggleEffect::None;
+  }
+  // "some" or "none" links every member, "all" unlinks them.
+  const bool allLinked = axisSlots[slot].color.isValid() && !axisSlots[slot].partial;
+  return allLinked ? AxisToggleEffect::Unlink : AxisToggleEffect::Link;
+}
+
+bool QmitkMxNLayoutEditorWidget::GroupAxisToggleEmptiesGroup(const std::string& groupId,
+                                                            QmitkMxNSyncAxis axis) const
+{
+  if (AxisToggleEffect::Unlink != this->GroupAxisToggleEffect(groupId, axis))
+  {
+    return false;
+  }
+  const auto toggledDimension = QmitkMxNSyncAxisDimension(axis);
+  if (!toggledDimension.has_value())
+  {
+    // A window leaving a selection group returns to the default one, so the default group
+    // keeps its windows. Unresolvable mid-layout-change; the members then decide.
+    try
+    {
+      if (groupId == m_MultiWidget->GetDefaultSyncGroupName())
+      {
+        return false;
+      }
+    }
+    catch (const mitk::Exception&)
+    {
+    }
+  }
+  // The ties GroupMembers counts, the toggled one aside.
+  for (const auto& windowId : this->GroupMembers(groupId))
+  {
+    if (toggledDimension.has_value() && m_MultiWidget->GetCellSelectionGroup(windowId) == groupId)
+    {
+      return false;
+    }
+    for (const auto dimension : QmitkMxNAllSyncDimensions)
+    {
+      if (dimension != toggledDimension && IsLinkedTo(m_MultiWidget, windowId, dimension, groupId))
+      {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+void QmitkMxNLayoutEditorWidget::ConfirmGroupAxisToggleThatEmptiesGroup(const std::string& groupId,
+                                                                       QmitkMxNSyncAxis axis)
+{
+  // Delivered by a pass of a layout change, the dialog's event loop would run inside the
+  // half-built cell tree and hold the change open; the change also replaces the clicked card.
+  if (m_MultiWidget.isNull() || m_MultiWidget->IsBusy())
+  {
+    return;
+  }
+  const auto answer = QMessageBox::warning(
+    this, tr("Remove the group's last link?"),
+    tr("No other axis ties its windows to this group, so unlinking this one takes all of them out of it. "
+       "A group that only its links define is removed with them.\n\nContinue?"),
+    QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+  if (QMessageBox::Yes != answer)
+  {
+    return;
+  }
+  // The group may have changed while the dialog was open.
+  if (AxisToggleEffect::Unlink == this->GroupAxisToggleEffect(groupId, axis))
+  {
+    this->ToggleGroupAxis(groupId, axis);
   }
 }
 
@@ -2108,7 +2193,9 @@ QWidget* QmitkMxNLayoutEditorWidget::BuildGroupCard(const QmitkMxNMultiWidget::S
   // member, "all" unlinks them; the granular "some" state is reached from the
   // advanced matrix. A group's members are the windows it links on any axis, so
   // an empty group has nothing to homogenize: there, clicking an axis only
-  // records which axes the first windows assigned to it will get.
+  // records which axes the first windows assigned to it will get. For the same
+  // reason, unlinking the last axis that ties the members empties the group;
+  // that click asks first.
   auto* strip = new QmitkMxNSyncBarcodeWidget(card);
   strip->SetAxisInteraction(QmitkMxNSyncBarcodeWidget::AxisInteraction::Click);
   strip->setFixedHeight(24);
@@ -2117,10 +2204,21 @@ QWidget* QmitkMxNLayoutEditorWidget::BuildGroupCard(const QmitkMxNMultiWidget::S
   strip->SetSlots(this->BuildGroupBarcodeSlots(groupId));
   connect(strip, &QmitkMxNSyncBarcodeWidget::AxisClicked, this, [this, groupId](int index)
   {
-    if (const auto axis = QmitkMxNSyncAxisFromSlot(index))
+    const auto axis = QmitkMxNSyncAxisFromSlot(index);
+    if (!axis.has_value())
     {
-      this->ToggleGroupAxis(groupId, *axis);
+      return;
     }
+    if (this->GroupAxisToggleEmptiesGroup(groupId, *axis))
+    {
+      // Asked once this emission has returned: the dialog's event loop may run a pending
+      // rebuild, which deletes the card and this strip.
+      QMetaObject::invokeMethod(
+        this, [this, groupId, clicked = *axis]() { this->ConfirmGroupAxisToggleThatEmptiesGroup(groupId, clicked); },
+        Qt::QueuedConnection);
+      return;
+    }
+    this->ToggleGroupAxis(groupId, *axis);
   });
   connect(strip, &QmitkMxNSyncBarcodeWidget::AxisHovered, this, [this, groupId](int index)
   {

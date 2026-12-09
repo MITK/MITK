@@ -27,6 +27,7 @@ found in the LICENSE file.
 #include <mitkAnatomicalPlanes.h>
 #include <mitkDisplayActionEventFunctions.h>
 #include <mitkException.h>
+#include <mitkTimeGeometry.h>
 #include <mitkVector.h>
 
 #include <nlohmann/json.hpp>
@@ -2317,6 +2318,8 @@ private:
   std::set<const vtkRenderWindow*> m_OwnInitializedWindows;
   /** \brief An own initialization that opened the view geometry change is running. */
   bool m_InOwnViewGeometryChange = false;
+  /** \brief The time point selected when the running own view geometry change opened. */
+  mitk::TimePointType m_OwnChangeTimePoint = 0.0;
 
   std::map<QString, unsigned long> m_SliceObserverTags;
   unsigned long m_GlobalPositionObserverTag = 0;
@@ -2326,7 +2329,8 @@ private:
   enum class InitEffect
   {
     Fit,       /**< the cells' slice groups take the fitted center */
-    KeepValues /**< the cells get a new geometry; every value stays and is shown on it */
+    KeepValues /**< the cells get a new geometry; every value stays and is shown on it, the
+                    selected time point included where the new time geometry covers it */
   };
 
   /**

@@ -97,6 +97,9 @@ class QmitkMxN3DCellTestSuite : public mitk::TestFixture
   MITK_TEST(Switch_GeometryChangedInThreeD_ShowsTheGroupsCutPoint);
   MITK_TEST(Switch_FreeToTwoD_TakesNearestPlane);
   MITK_TEST(Switch_KeepsTimeStep);
+  MITK_TEST(ViewDirection_TwoD_KeepsTimeStep);
+  MITK_TEST(OrientationJoin_TurnsTwoD_KeepsTimeStep);
+  MITK_TEST(ViewDirection_ThreeDWithTwoDOrientationPeer_KeepsTimeStep);
   MITK_TEST(Switch_EmitsSyncLinksChanged);
   MITK_TEST(ExternalSwitch_FreeThreeDToAxial_LeavesFree);
   MITK_TEST(ExternalSwitch_TwoDToThreeD_InstallsMxNStyle);
@@ -737,6 +740,60 @@ public:
     CPPUNIT_ASSERT_EQUAL(2u, stepper->GetPos());
     m_Editor->SetRenderMode(CellId(1), RenderMode::TwoD);
     CPPUNIT_ASSERT_EQUAL(2u, stepper->GetPos());
+  }
+
+  /** Gives the editor's image node four time steps, initializes the cells to it and selects
+   *  step 2. A plane change initializes from the visible data's bounds, so the 4D image must be
+   *  the data the node shows; with empty bounds nothing would be initialized and no time reset. */
+  mitk::Stepper* SelectStepTwoOfFourDImage()
+  {
+    const auto image4D = mitk::ImageGenerator::GenerateRandomImage<short>(16, 12, 8, 4);
+    m_ImageNode->SetData(image4D);
+    this->InitializeCells(*m_Editor, image4D->GetTimeGeometry());
+    auto* stepper = mitk::RenderingManager::GetInstance()->GetTimeNavigationController()->GetStepper();
+    stepper->SetPos(2);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Precondition: step 2 is selected", 2u, stepper->GetPos());
+    return stepper;
+  }
+
+  void ViewDirection_TwoD_KeepsTimeStep()
+  {
+    auto* stepper = this->SelectStepTwoOfFourDImage();
+
+    m_Editor->SetViewDirection(CellId(0), ViewDirection::Coronal);
+
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the cell turned coronal",
+                           ViewDirection::Coronal == m_Editor->GetViewDirection(CellId(0)));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A plane change keeps the time step", 2u, stepper->GetPos());
+  }
+
+  void OrientationJoin_TurnsTwoD_KeepsTimeStep()
+  {
+    m_Editor->SetViewDirection(CellId(0), ViewDirection::Axial);
+    m_Editor->SetViewDirection(CellId(1), ViewDirection::Coronal);
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Orientation, "o");
+    auto* stepper = this->SelectStepTwoOfFourDImage();
+
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Orientation, "o");
+
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the joiner took the group's plane",
+                           ViewDirection::Axial == m_Editor->GetViewDirection(CellId(1)));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Joining an orientation group keeps the time step", 2u, stepper->GetPos());
+  }
+
+  void ViewDirection_ThreeDWithTwoDOrientationPeer_KeepsTimeStep()
+  {
+    m_Editor->SetRenderMode(CellId(0), RenderMode::ThreeD);
+    m_Editor->SetSyncLink(CellId(0), QmitkMxNSyncDimension::Orientation, "o");
+    m_Editor->SetSyncLink(CellId(1), QmitkMxNSyncDimension::Orientation, "o");
+    auto* stepper = this->SelectStepTwoOfFourDImage();
+
+    m_Editor->SetViewDirection(CellId(0), ViewDirection::Sagittal);
+
+    CPPUNIT_ASSERT_MESSAGE("Precondition: the 2D peer turned sagittal",
+                           ViewDirection::Sagittal == m_Editor->GetViewDirection(CellId(1)));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A 3D direction change relayed to a 2D peer keeps the time step", 2u,
+                                 stepper->GetPos());
   }
 
   void Switch_EmitsSyncLinksChanged()

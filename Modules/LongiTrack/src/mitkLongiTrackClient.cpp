@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include "mitkLongiTrackWorkerModule.h"
 
 #include <mitkExceptionMacro.h>
+#include <mitkLongiTrackExceptions.h>
 #include <mitkPythonHelper.h>
 
 #include <usGetModuleContext.h>
@@ -26,7 +27,60 @@ found in the LICENSE file.
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <sstream>
+#include <utility>
+
+namespace
+{
+  bool IsAsciiLetterOrDigit(char c)
+  {
+    return ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') || ('0' <= c && c <= '9');
+  }
+
+  /** The client's interpreter and cache folder; finding the environment can fail, e.g. on a folder the user may
+   *  not list. */
+  std::pair<fs::path, fs::path> FindClient()
+  {
+    try
+    {
+      return { mitk::LongiTrack::GetClientPython(), mitk::LongiTrack::GetClientCacheFolder() };
+    }
+    catch (const std::exception& e)
+    {
+      mitkThrowException(mitk::LongiTrack::Exception) << mitk::LongiTrack::ToMessage(e);
+    }
+  }
+
+  /** Runs one function of the worker module in a worker of its own and reads its result. What the function raised
+   *  comes through as PythonWorkerError, for the caller to map; anything else becomes Exception. */
+  template <typename Read>
+  auto CallKeyTooling(const fs::path& python, const std::vector<mitk::PythonWorker::Module>& extraModules,
+    const std::string& function, const nlohmann::json& params, Read read)
+  {
+    if (python.empty())
+      mitkThrowException(mitk::LongiTrack::Exception) << "The LongiTrack client is not installed.";
+
+    try
+    {
+      auto modules = extraModules;
+      modules.push_back(mitk::LongiTrack::ReadWorkerModule());
+
+      mitk::PythonWorker worker(python, modules, "LongiTrack key tooling");
+      return read(worker.Call("longitrack_worker." + function, params));
+    }
+    catch (const mitk::PythonWorkerError&)
+    {
+      throw;
+    }
+    catch (const std::exception& e)
+    {
+      mitkThrowException(mitk::LongiTrack::Exception) << mitk::LongiTrack::ToMessage(e);
+    }
+  }
+}
 
 mitk::PythonWorker::Module mitk::LongiTrack::ReadWorkerModule()
 {
@@ -48,6 +102,11 @@ std::string mitk::LongiTrack::ToUtf8(const fs::path& path)
 {
   const auto text = path.u8string();
   return std::string(text.begin(), text.end());
+}
+
+fs::path mitk::LongiTrack::FromUtf8(const std::string& text)
+{
+  return fs::path(std::u8string(text.begin(), text.end()));
 }
 
 std::vector<mitk::LongiTrack::ClientPackage> mitk::LongiTrack::GetClientPackages()
@@ -167,4 +226,107 @@ mitk::LongiTrack::ClientStatus mitk::LongiTrack::CheckClient(const fs::path& pyt
   {
     return { ClientState::Unusable, ToMessage(e) };
   }
+}
+
+std::optional<std::string> mitk::LongiTrack::GetRemoteIdentityNameProblem(const std::string& name)
+{
+  if (name.empty())
+    return "A key name cannot be empty.";
+
+  const auto allowed = [](char c) { return IsAsciiLetterOrDigit(c) || '.' == c || '_' == c || '-' == c; };
+  if (!std::all_of(name.begin(), name.end(), allowed))
+    return "A key name can contain only the letters A to Z, digits, dots, underscores and hyphens.";
+
+  if (!IsAsciiLetterOrDigit(name.front()) || !IsAsciiLetterOrDigit(name.back()))
+    return "A key name has to start and end with a letter or a digit.";
+
+  std::string upper = name;
+  std::transform(upper.begin(), upper.end(), upper.begin(),
+    [](char c) { return 'a' <= c && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; });
+
+  // The tooling names the public key "<name>.pub", so the private key would get a public key's name and take the
+  // public key file of the key named without it.
+  if (upper.ends_with(".PUB"))
+    return "A key name cannot end in .pub: that is the name of a public key file.";
+
+  const auto stem = upper.substr(0, upper.find('.'));
+  const bool numbered = 4 == stem.size() && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
+    '0' <= stem.back() && stem.back() <= '9';
+
+  if (numbered || "CON" == stem || "PRN" == stem || "AUX" == stem || "NUL" == stem)
+    return "Windows reserves the name " + name.substr(0, stem.size()) + " for a device, even with an extension.";
+
+  return std::nullopt;
+}
+
+mitk::LongiTrack::RemoteIdentity mitk::LongiTrack::CreateRemoteIdentity(const std::string& name, bool replace)
+{
+  const auto [python, cacheFolder] = FindClient();
+  return CreateRemoteIdentity(python, cacheFolder, name, replace);
+}
+
+mitk::LongiTrack::RemoteIdentity mitk::LongiTrack::CreateRemoteIdentity(const fs::path& python,
+  const fs::path& cacheFolder, const std::string& name, bool replace, const std::vector<PythonWorker::Module>& extraModules)
+{
+  if (const auto problem = GetRemoteIdentityNameProblem(name))
+    mitkThrowException(Exception) << *problem;
+
+  try
+  {
+    return CallKeyTooling(python, extraModules, "create_identity",
+      { { "name", name }, { "force", replace }, { "cache", ToUtf8(cacheFolder) } },
+      [](const nlohmann::json& result)
+      {
+        return RemoteIdentity{ FromUtf8(result.at("private").get<std::string>()),
+          FromUtf8(result.at("public").get<std::string>()), result.at("fingerprint").get<std::string>() };
+      });
+  }
+  catch (const PythonWorkerError& e)
+  {
+    if ("FileExistsError" == e.GetPythonType())
+      mitkThrowException(RemoteIdentityExistsException) << GetUserMessage(e);
+
+    if ("ValueError" == e.GetPythonType())
+      mitkThrowException(Exception) << GetUserMessage(e);
+
+    ThrowClientFailure(e);
+  }
+}
+
+fs::path mitk::LongiTrack::GetRemoteIdentityFolder()
+{
+  const auto [python, cacheFolder] = FindClient();
+  return GetRemoteIdentityFolder(python, cacheFolder);
+}
+
+fs::path mitk::LongiTrack::GetRemoteIdentityFolder(const fs::path& python, const fs::path& cacheFolder,
+  const std::vector<PythonWorker::Module>& extraModules)
+{
+  try
+  {
+    return CallKeyTooling(python, extraModules, "identity_folder", { { "cache", ToUtf8(cacheFolder) } },
+      [](const nlohmann::json& result) { return FromUtf8(result.get<std::string>()); });
+  }
+  catch (const PythonWorkerError& e)
+  {
+    ThrowClientFailure(e);
+  }
+}
+
+std::string mitk::LongiTrack::ReadPublicKey(const fs::path& publicKeyFile)
+{
+  std::ifstream file(publicKeyFile, std::ios::binary);
+  if (!file)
+    mitkThrowException(Exception) << "Cannot read " << ToUtf8(publicKeyFile) << ".";
+
+  std::string key{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+  key.erase(key.find_last_not_of(" \t\r\n\v\f") + 1);
+
+  if (!key.starts_with("ssh-ed25519 "))
+  {
+    mitkThrowException(Exception) << ToUtf8(publicKeyFile) << " is no Ed25519 public key. The backend accepts only "
+      "Ed25519 keys.";
+  }
+
+  return key;
 }

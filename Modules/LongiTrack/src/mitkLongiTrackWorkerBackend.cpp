@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include <mitkLongiTrackWorkerBackend.h>
 
+#include "mitkLongiTrackErrorMessage.h"
 #include "mitkLongiTrackWorkerModule.h"
 
 #include <mitkImageWriteAccessor.h>
@@ -31,14 +32,6 @@ namespace
   {
     return std::make_shared<mitk::SharedBuffer>(mitk::MakeScalarPixelType<mitk::Label::PixelType>(),
       std::vector<std::size_t>{ shape[0], shape[1], shape[2] });
-  }
-
-  /** The message of the worker module's exception, for the user: without the Python type in front. */
-  std::string GetUserMessage(const mitk::PythonWorkerError& e)
-  {
-    const std::string description = e.GetDescription();
-    const auto prefix = e.GetPythonType() + ": ";
-    return 0 == description.rfind(prefix, 0) ? description.substr(prefix.size()) : description;
   }
 
   /** The box of the bounds, (z,y,x) and half-open, out of the full-grid buffer. */
@@ -207,8 +200,7 @@ struct mitk::LongiTrack::WorkerBackend::Impl
       if ("RequestRejected" == type)
         mitkThrowException(BackendRequestException) << "The LongiTrack backend rejected the request: " << GetUserMessage(e);
 
-      MITK_WARN << "The LongiTrack client failed:\n" << e.GetTraceback();
-      mitkThrowException(Exception) << "The LongiTrack client failed: " << e.GetDescription();
+      ThrowClientFailure(e);
     }
     catch (const PythonWorkerExitedException& e)
     {

@@ -688,8 +688,13 @@ QWidget* QmitkLongiTrackView::CreateBackendGroup()
   m_BackendStatus = new QLabel(group);
   m_BackendStatus->setWordWrap(true);
   m_ConnectButton = new QPushButton(tr("Connect"), group);
-  m_ConnectButton->setToolTip(tr("Connects to the backend that the LongiTrack preferences name"));
-  connect(m_ConnectButton, &QPushButton::clicked, this, [this]() { this->Connect(false); });
+  connect(m_ConnectButton, &QPushButton::clicked, this, [this]()
+    {
+      if (nullptr != m_ActiveCase->GetBackend() && !this->Run([this]() { m_ActiveCase->Disconnect(); }))
+        return;
+
+      this->Connect(false);
+    });
   auto* settings = new QPushButton(tr("Settings..."), group);
   connect(settings, &QPushButton::clicked, this, &QmitkLongiTrackView::OnOpenSettings);
   statusRow->addWidget(m_BackendStatus, 1);
@@ -1152,7 +1157,12 @@ void QmitkLongiTrackView::RefreshBackend()
   else
     m_BackendStatus->setText(m_ConnectError.isEmpty() ? tr("not connected") : tr("not connected: %1").arg(m_ConnectError));
 
-  m_ConnectButton->setVisible(nullptr == backend && !connectingTo.has_value());
+  // Reconnecting starts a new backend session, which recovers from a backend that lost the session's state, e.g. its
+  // uploaded scans.
+  m_ConnectButton->setVisible(!connectingTo.has_value());
+  m_ConnectButton->setText(nullptr == backend ? tr("Connect") : tr("Reconnect"));
+  m_ConnectButton->setToolTip(nullptr == backend ? tr("Connects to the backend that the LongiTrack preferences name")
+                                                 : tr("Ends the connection and connects anew; the backend then gets the scans again"));
   m_ConnectButton->setEnabled(nullptr == session || !session->IsBusy());
   m_MockPlate->setVisible(nullptr != backend && nullptr == worker);
 

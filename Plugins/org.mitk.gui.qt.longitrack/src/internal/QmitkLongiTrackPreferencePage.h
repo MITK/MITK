@@ -44,6 +44,23 @@ public:
 
 private:
   void OnBrowseKeyFile();
+
+  /** \brief Creates a key with the client's tooling and puts its private key file into the key field. */
+  void OnCreateKey();
+
+  /** \brief Asks for the name of a new key; empty if the user cancels. */
+  QString AskKeyName() const;
+
+  /** \brief Puts the public key next to the key file on the clipboard, if it is an Ed25519 key. */
+  void OnCopyPublicKey();
+
+  void OnShowKeyFolder() const;
+
+  /** \brief Enables the hand-over buttons for the files the key field names. */
+  void RefreshKeyButtons();
+
+  void ShowResult(const QString& text);
+
   void OnInitialWindowSelected();
 
   /** \brief Connects with the settings on the page, without saving them, and ends the session again. */
@@ -61,6 +78,9 @@ private:
   QLineEdit* m_Host = nullptr;
   QSpinBox* m_Port = nullptr;
   QLineEdit* m_KeyFile = nullptr;
+  QPushButton* m_CreateKeyButton = nullptr;
+  QPushButton* m_CopyPublicKeyButton = nullptr;
+  QPushButton* m_ShowKeyFolderButton = nullptr;
   QLineEdit* m_ModelLocation = nullptr;
   QComboBox* m_Quality = nullptr;
   QCheckBox* m_AutoConnect = nullptr;

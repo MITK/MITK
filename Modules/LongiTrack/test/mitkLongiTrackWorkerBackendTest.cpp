@@ -11,6 +11,7 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <mitkLongiTrackClient.h>
+#include <mitkLongiTrackExceptions.h>
 #include <mitkLongiTrackWorkerBackend.h>
 
 #include <mitkImageReadAccessor.h>
@@ -119,6 +120,22 @@ class mitkLongiTrackWorkerBackendTestSuite : public mitk::TestFixture
   MITK_TEST(CheckClientTreatsAnUnreadableReportAsUnusable);
   MITK_TEST(CheckClientReportsAMissingClient);
   MITK_TEST(TheInstallSpecLeavesOutTheClientsDependencies);
+  MITK_TEST(CreateRemoteIdentityCreatesTheKey);
+  MITK_TEST(CreateRemoteIdentityReportsAnExistingKey);
+  MITK_TEST(CreateRemoteIdentityReplacesOnRequest);
+  MITK_TEST(CreateRemoteIdentityRefusesAnInvalidNameBeforeTheTooling);
+  MITK_TEST(CreateRemoteIdentityPassesOnTheToolingsNameError);
+  MITK_TEST(CreateRemoteIdentityReportsAClientFailure);
+  MITK_TEST(CreateRemoteIdentitySetsTheCacheFolder);
+  MITK_TEST(CreateRemoteIdentityKeepsANonAsciiPath);
+  MITK_TEST(GetRemoteIdentityFolderNamesTheToolingsFolder);
+  MITK_TEST(TheKeyToolingNeedsTheClient);
+  MITK_TEST(KeyNamesFollowTheFileNameRule);
+  MITK_TEST(AKeyNameCannotEndInPub);
+  MITK_TEST(AKeyNameCannotBeAWindowsDeviceName);
+  MITK_TEST(ReadPublicKeyReturnsTheEd25519Line);
+  MITK_TEST(ReadPublicKeyRefusesAnotherKeyType);
+  MITK_TEST(ReadPublicKeyReportsAnUnreadableFile);
   CPPUNIT_TEST_SUITE_END();
 
   fs::path m_Folder;
@@ -796,6 +813,236 @@ public:
     }
 
     CPPUNIT_ASSERT_MESSAGE("the client's package comes last", packages.back().WithoutDependencies);
+  }
+
+  std::vector<mitk::PythonWorker::Module> FakeModules() const
+  {
+    return { { "longitrack_fake_client", m_FakeSource } };
+  }
+
+  /** Where the fake tooling keeps its keys unless the option identity_dir says otherwise. */
+  fs::path IdentityFolder() const
+  {
+    return m_Folder / "identity";
+  }
+
+  mitk::LongiTrack::RemoteIdentity CreateIdentity(const std::string& name, bool replace) const
+  {
+    return mitk::LongiTrack::CreateRemoteIdentity(mitk::PythonHelper::GetExecutablePath(), m_Folder / "cache", name,
+      replace, this->FakeModules());
+  }
+
+  void CreateRemoteIdentityCreatesTheKey()
+  {
+    // A dot, as in a host name with its domain, is part of the name, not an extension to replace.
+    const auto identity = this->CreateIdentity("mitk-host.example", false);
+
+    CPPUNIT_ASSERT(fs::equivalent(this->IdentityFolder() / "mitk-host.example", identity.PrivateKeyFile));
+    CPPUNIT_ASSERT(fs::equivalent(this->IdentityFolder() / "mitk-host.example.pub", identity.PublicKeyFile));
+    CPPUNIT_ASSERT_EQUAL(std::string(64, 'f'), identity.Fingerprint);
+  }
+
+  void CreateRemoteIdentityReportsAnExistingKey()
+  {
+    this->CreateIdentity("mitk-host", false);
+    CPPUNIT_ASSERT_THROW(this->CreateIdentity("mitk-host", false), mitk::LongiTrack::RemoteIdentityExistsException);
+  }
+
+  void CreateRemoteIdentityReplacesOnRequest()
+  {
+    const auto first = ReadFile(this->CreateIdentity("mitk-host", false).PrivateKeyFile);
+
+    mitk::LongiTrack::RemoteIdentity replaced;
+    CPPUNIT_ASSERT_NO_THROW(replaced = this->CreateIdentity("mitk-host", true));
+    CPPUNIT_ASSERT(first != ReadFile(replaced.PrivateKeyFile));
+
+    const auto calls = this->GetCalls("create_identity");
+    CPPUNIT_ASSERT_EQUAL(std::size_t(2), calls.size());
+    CPPUNIT_ASSERT_EQUAL(true, calls.back().at("force").get<bool>());
+  }
+
+  void CreateRemoteIdentityRefusesAnInvalidNameBeforeTheTooling()
+  {
+    // k.pub first: the tooling itself accepts it, and what Windows makes of NUL depends on its version.
+    for (const std::string name : { "k.pub", "a/b", "NUL" })
+    {
+      try
+      {
+        this->CreateIdentity(name, false);
+        CPPUNIT_FAIL("The key name " + name + " is refused.");
+      }
+      catch (const mitk::LongiTrack::RemoteIdentityExistsException&)
+      {
+        CPPUNIT_FAIL("The key name " + name + " is no existing key.");
+      }
+      catch (const mitk::LongiTrack::Exception& e)
+      {
+        CPPUNIT_ASSERT_EQUAL(mitk::LongiTrack::GetRemoteIdentityNameProblem(name).value_or("none"),
+          std::string(e.GetDescription()));
+      }
+    }
+
+    CPPUNIT_ASSERT(this->GetCalls("create_identity").empty());
+    CPPUNIT_ASSERT(!fs::exists(this->IdentityFolder()));
+  }
+
+  void CreateRemoteIdentityPassesOnTheToolingsNameError()
+  {
+    this->SetOption("identity_name_error", true);
+
+    try
+    {
+      this->CreateIdentity("mitk-host", false);
+      CPPUNIT_FAIL("A name the tooling refuses is refused.");
+    }
+    catch (const mitk::LongiTrack::RemoteIdentityExistsException&)
+    {
+      CPPUNIT_FAIL("A name the tooling refuses is no existing key.");
+    }
+    catch (const mitk::LongiTrack::Exception& e)
+    {
+      const std::string description = e.GetDescription();
+      CPPUNIT_ASSERT_MESSAGE(description, std::string::npos == description.find("ValueError"));
+      CPPUNIT_ASSERT_MESSAGE(description, std::string::npos != description.find("simple file name"));
+    }
+  }
+
+  void CreateRemoteIdentityReportsAClientFailure()
+  {
+    this->SetOption("identity_error", true);
+
+    try
+    {
+      this->CreateIdentity("mitk-host", false);
+      CPPUNIT_FAIL("A failing tooling is reported.");
+    }
+    catch (const mitk::LongiTrack::RemoteIdentityExistsException&)
+    {
+      CPPUNIT_FAIL("A failing tooling reports no existing key.");
+    }
+    catch (const mitk::LongiTrack::Exception& e)
+    {
+      const std::string description = e.GetDescription();
+      CPPUNIT_ASSERT_MESSAGE(description, 0 == description.rfind("The LongiTrack client failed: ", 0));
+    }
+  }
+
+  void CreateRemoteIdentitySetsTheCacheFolder()
+  {
+    this->CreateIdentity("mitk-host", false);
+
+    // Logged when the worker takes remote_identity from the package, which is when the real one creates its folders.
+    const auto imports = this->GetCalls("import_backend");
+    CPPUNIT_ASSERT(!imports.empty());
+
+    for (const auto& logged : imports)
+      CPPUNIT_ASSERT_EQUAL(nlohmann::json(ToUtf8(m_Folder / "cache")), logged.at("cache"));
+  }
+
+  void CreateRemoteIdentityKeepsANonAsciiPath()
+  {
+    this->SetOption("identity_dir", ToUtf8(m_Folder / fs::path(u8"identität")));
+
+    const auto identity = this->CreateIdentity("mitk-host", false);
+    CPPUNIT_ASSERT(fs::exists(identity.PrivateKeyFile));
+  }
+
+  void GetRemoteIdentityFolderNamesTheToolingsFolder()
+  {
+    fs::create_directories(this->IdentityFolder());
+
+    const auto folder = mitk::LongiTrack::GetRemoteIdentityFolder(mitk::PythonHelper::GetExecutablePath(),
+      m_Folder / "cache", this->FakeModules());
+    CPPUNIT_ASSERT(fs::equivalent(this->IdentityFolder(), folder));
+  }
+
+  void TheKeyToolingNeedsTheClient()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::CreateRemoteIdentity({}, m_Folder / "cache", "mitk-host", false),
+      mitk::LongiTrack::Exception);
+    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::GetRemoteIdentityFolder({}, m_Folder / "cache"), mitk::LongiTrack::Exception);
+  }
+
+  /** The problem GetRemoteIdentityNameProblem() names, which has to contain the given part. */
+  static void AssertNameProblem(const std::string& name, const std::string& part)
+  {
+    const auto problem = mitk::LongiTrack::GetRemoteIdentityNameProblem(name);
+    CPPUNIT_ASSERT_MESSAGE("The key name " + name + " is refused.", problem.has_value());
+    CPPUNIT_ASSERT_MESSAGE(name + ": " + *problem, std::string::npos != problem->find(part));
+  }
+
+  void KeyNamesFollowTheFileNameRule()
+  {
+    for (const std::string name : { "mitk-host", "mitk-host.example", "a", "A1_b-c.d", "pub", "x.pub.bak", "CONSOLE",
+      "COM10", "nullable", "con-key" })
+    {
+      const auto problem = mitk::LongiTrack::GetRemoteIdentityNameProblem(name);
+      CPPUNIT_ASSERT_MESSAGE(name + ": " + problem.value_or(""), !problem.has_value());
+    }
+
+    AssertNameProblem("", "empty");
+
+    for (const std::string name : { "a b", "a/b", "a\\b", "a:b", "schl\xC3\xBCssel" })
+      AssertNameProblem(name, "only");
+
+    for (const std::string name : { ".", "..", ".a", "a.", "-a", "a_" })
+      AssertNameProblem(name, "start and end");
+  }
+
+  void AKeyNameCannotEndInPub()
+  {
+    for (const std::string name : { "k.pub", "K.PUB", "mitk-pc01.Pub" })
+      AssertNameProblem(name, ".pub");
+  }
+
+  void AKeyNameCannotBeAWindowsDeviceName()
+  {
+    for (const std::string name : { "CON", "con", "PRN", "Aux.tar.gz", "nul.txt", "COM1", "lpt9.key", "LPT0" })
+      AssertNameProblem(name, "device");
+  }
+
+  void ReadPublicKeyReturnsTheEd25519Line()
+  {
+    // The fake writes the key with a line break at the end.
+    const auto key = mitk::LongiTrack::ReadPublicKey(this->CreateIdentity("mitk-host", false).PublicKeyFile);
+    CPPUNIT_ASSERT_MESSAGE(key, 0 == key.rfind("ssh-ed25519 ", 0));
+    CPPUNIT_ASSERT_MESSAGE(key, std::string::npos == key.find('\n'));
+
+    const auto file = m_Folder / fs::path(u8"schlüssel.pub");
+    {
+      std::ofstream out(file, std::ios::binary);
+      out << "ssh-ed25519 AAAA x@y\r\n";
+    }
+    CPPUNIT_ASSERT_EQUAL(std::string("ssh-ed25519 AAAA x@y"), mitk::LongiTrack::ReadPublicKey(file));
+  }
+
+  void ReadPublicKeyRefusesAnotherKeyType()
+  {
+    const auto file = m_Folder / "other.pub";
+
+    for (const std::string text : { "ssh-rsa AAAA x@y\n", "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n", "", "ssh-ed25519\n" })
+    {
+      {
+        std::ofstream out(file, std::ios::binary);
+        out << text;
+      }
+
+      try
+      {
+        mitk::LongiTrack::ReadPublicKey(file);
+        CPPUNIT_FAIL("No Ed25519 public key is refused: " + text);
+      }
+      catch (const mitk::LongiTrack::Exception& e)
+      {
+        const std::string description = e.GetDescription();
+        CPPUNIT_ASSERT_MESSAGE(description, std::string::npos != description.find("Ed25519"));
+      }
+    }
+  }
+
+  void ReadPublicKeyReportsAnUnreadableFile()
+  {
+    CPPUNIT_ASSERT_THROW(mitk::LongiTrack::ReadPublicKey(m_Folder / "missing.pub"), mitk::LongiTrack::Exception);
   }
 };
 

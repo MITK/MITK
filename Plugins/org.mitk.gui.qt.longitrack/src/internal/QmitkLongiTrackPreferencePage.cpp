@@ -111,7 +111,7 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
   handOverRow->addWidget(m_ShowKeyFolderButton);
   handOverRow->addStretch();
   form->addRow(QString(), handOverRow);
-  connect(m_KeyFile, &QLineEdit::textChanged, this, &QmitkLongiTrackPreferencePage::RefreshKeyButtons);
+  connect(m_KeyFile, &QLineEdit::editingFinished, this, &QmitkLongiTrackPreferencePage::RefreshKeyButtons);
 
   m_ModelLocation = new QLineEdit(backend);
   m_ModelLocation->setPlaceholderText(tr("newest LongiTrack model"));
@@ -379,7 +379,10 @@ void QmitkLongiTrackPreferencePage::OnBrowseKeyFile()
 {
   const auto file = QFileDialog::getOpenFileName(m_Control, tr("Private key file"), m_KeyFile->text());
   if (!file.isEmpty())
+  {
     m_KeyFile->setText(file);
+    this->RefreshKeyButtons();
+  }
 }
 
 QString QmitkLongiTrackPreferencePage::AskKeyName() const

@@ -50,6 +50,7 @@ class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(AddNewLabel_NameOfClass_TakesClassColor);
   MITK_TEST(ContextMenu_Closed_EndsHighlightAndGoes);
   MITK_TEST(RemoveLabel_Highlighted_EndsItsHighlight);
+  MITK_TEST(RenameLabel_WholeClass_InstancesTakeColorAndCodes);
   MITK_TEST(RemoveInstance_DownToOneInstance_CurrentIndexOnRemainingLabel);
   MITK_TEST(SearchLabel_HighlightedEntry_GoesToHighlightedLabel);
   MITK_TEST(SearchLabel_SelectedLabel_GoesToLabelAgain);
@@ -381,6 +382,64 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(0.0, newLabel->GetColor().GetBlue(), 1e-6);
 
     mitk::UndoController::GetCurrentUndoModel()->Clear();
+  }
+
+  /** Renaming a whole class renames all its instances, and they keep looking and being coded alike. */
+  void RenameLabel_WholeClass_InstancesTakeColorAndCodes()
+  {
+    auto seg = GenerateSegmentation();
+    const auto firstValue = seg->AddLabel("Liver", mitk::MakeColor(1.0f, 0.0f, 0.0f), 0)->GetValue();
+    const auto secondValue = seg->AddLabel("Liver", mitk::MakeColor(1.0f, 0.0f, 0.0f), 0)->GetValue();
+    const auto thirdValue = seg->AddLabel("Liver", mitk::MakeColor(1.0f, 0.0f, 0.0f), 0)->GetValue();
+    seg->GetLabel(secondValue)->SetVisible(false);
+    seg->GetLabel(thirdValue)->SetSegmentedPropertyCategory(mitk::DICOMCodeSequence("2", "TEST", "Stale category"));
+
+    [[maybe_unused]] const mitk::UndoController undoController(mitk::UndoController::VERBOSE_LIMITEDLINEARUNDO);
+    auto* undo = dynamic_cast<mitk::VerboseLimitedLinearUndo*>(mitk::UndoController::GetCurrentUndoModel());
+    CPPUNIT_ASSERT(nullptr != undo);
+    undo->Clear();
+
+    QmitkMultiLabelInspector inspector;
+    inspector.SetAllowLabelModification(true);
+    inspector.SetMultiLabelSegmentation(seg);
+    inspector.SetSelectedLabel(firstValue);
+
+    auto* view = inspector.findChild<QTreeView*>();
+    CPPUNIT_ASSERT_MESSAGE("Inspector has no tree view.", nullptr != view);
+
+    const auto classRow = FindLabelRow(view, firstValue).parent();
+    CPPUNIT_ASSERT_MESSAGE("The instance has no class row.", classRow.isValid());
+    view->selectionModel()->setCurrentIndex(classRow, QItemSelectionModel::NoUpdate);
+
+    // Stands in for the naming dialog, in which a suggestion was picked.
+    QObject::connect(&inspector, &QmitkMultiLabelInspector::LabelRenameRequested, [](mitk::Label* label, bool, bool&) {
+      label->SetName("Spleen");
+      label->SetColor(mitk::MakeColor(0.0f, 0.0f, 1.0f));
+      label->SetSegmentedPropertyType(mitk::DICOMCodeSequenceWithModifiers("78961009", "SCT", "Spleen"));
+    });
+
+    CPPUNIT_ASSERT(QMetaObject::invokeMethod(&inspector, "OnRenameLabel", Qt::DirectConnection, Q_ARG(bool, false)));
+
+    for (const auto value : { firstValue, secondValue, thirdValue })
+    {
+      const auto label = seg->GetLabel(value);
+      CPPUNIT_ASSERT_EQUAL(std::string("Spleen"), label->GetName());
+      CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("An instance does not have the color of its class.", 1.0, label->GetColor().GetBlue(), 1e-6);
+      CPPUNIT_ASSERT_MESSAGE("An instance does not have the code of its class.",
+        label->GetSegmentedPropertyType().has_value() && "78961009" == label->GetSegmentedPropertyType()->GetValue());
+    }
+
+    CPPUNIT_ASSERT_MESSAGE("A code the class does not have survived.", !seg->GetLabel(thirdValue)->GetSegmentedPropertyCategory().has_value());
+    CPPUNIT_ASSERT_MESSAGE("The visibility was taken from the class.", !seg->GetLabel(secondValue)->GetVisible());
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Renaming a class is not one undo step.", std::size_t(1), undo->GetUndoDescriptions().size());
+    undo->Undo();
+
+    CPPUNIT_ASSERT_EQUAL(std::string("Liver"), seg->GetLabel(secondValue)->GetName());
+    CPPUNIT_ASSERT_MESSAGE("Undo did not take back the code.", !seg->GetLabel(secondValue)->GetSegmentedPropertyType().has_value());
+    CPPUNIT_ASSERT_MESSAGE("Undo did not restore the code.", seg->GetLabel(thirdValue)->GetSegmentedPropertyCategory().has_value());
+
+    undo->Clear();
   }
 
   /** A label that is down to one instance loses its instance rows, and the current index with them.

@@ -1708,27 +1708,28 @@ void QmitkMultiLabelInspector::OnRenameLabel(bool /*value*/)
   if (mitk::LabelSetImageHelper::ApplyLabelClassProperties(currentLabel, m_Segmentation, groupID, relevantLabelValues))
     m_Segmentation->UpdateLookupTable(currentLabel->GetValue());
 
-  for (auto value : relevantLabelValues)
+  // The other renamed labels follow currentLabel, which carries what the dialog set or what it took
+  // from the class it joined. So it counts as a member of their class, they themselves do not.
+  auto otherRenamedLabels = relevantLabelValues;
+  std::erase(otherRenamedLabels, currentLabel->GetValue());
+
+  for (auto value : otherRenamedLabels)
   {
-    if (value != currentLabel->GetValue())
+    auto label = this->m_Segmentation->GetLabel(value);
+    if (nullptr == label)
+      mitkThrow() << "Invalid state. Internal model returned a label value that does not exist in segmentation. Invalid value:" << value;
+
+    label->SetName(currentLabel->GetName());
+    mitk::LabelSetImageHelper::ApplyLabelClassProperties(label, m_Segmentation, groupID, otherRenamedLabels);
+    m_Segmentation->UpdateLookupTable(label->GetValue());
+
+    // this is needed as workaround for (T27307). It circumvents the fact that modifications
+    // of data (here the segmentation) does not directly trigger the modification of the
+    // owning node (see T27307). Therefore other code (like renderers or model views) that e.g.
+    // listens to the datastorage for modification would not get notified.
+    if (m_SegmentationNode.IsNotNull())
     {
-      auto label = this->m_Segmentation->GetLabel(value);
-      if (nullptr == label)
-        mitkThrow() << "Invalid state. Internal model returned a label value that does not exist in segmentation. Invalid value:" << value;
-
-      label->SetName(currentLabel->GetName());
-      label->SetColor(currentLabel->GetColor());
-      mitk::LabelSetImageHelper::ApplyLabelClassProperties(label, m_Segmentation, groupID, relevantLabelValues);
-      m_Segmentation->UpdateLookupTable(label->GetValue());
-
-      // this is needed as workaround for (T27307). It circumvents the fact that modifications
-      // of data (here the segmentation) does not directly trigger the modification of the
-      // owning node (see T27307). Therefore other code (like renderers or model views) that e.g.
-      // listens to the datastorage for modification would not get notified.
-      if (m_SegmentationNode.IsNotNull())
-      {
-        m_SegmentationNode->Modified();
-      }
+      m_SegmentationNode->Modified();
     }
   }
   m_Segmentation->GetLookupTable()->Modified();

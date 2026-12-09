@@ -195,13 +195,18 @@ When renaming a label (via CTRL+L CTRL+R, label context menu, or ALT+double left
 The dialog displays the current color and name of the label. Its behavior depends on whether name suggestions are enforced in the preferences:
 
 <b>Enforced suggestions mode:</b>
-- You must select a name from the suggestion list; direct name and color editing is disabled
+- You must select a name from the suggestion list; direct name editing is disabled
 - Use the filter field in the Label suggestion box to search for specific suggestions
 
 <b>Non-enforced mode:</b>
-- Type the label name directly and click on the color to change it
+- Type the label name directly
 - Optionally enable <b>Auto-filter suggestions</b> to filter the suggestion list based on the current name input
 - If auto-filter is disabled, use the filter field in the Label suggestion box to search suggestions
+
+In both modes, click on the color to change it.
+Selecting a suggestion takes over its name and coding, and its color only if <b>Use suggested color</b> is checked; otherwise the label keeps the color it has.
+The dialog remembers this setting.
+While a segmentation task list with its own label suggestions is active, suggested colors are always used.
 
 A label named like another label of the same group becomes an instance of that label class and takes over its color and coding, whatever color the dialog shows.
 

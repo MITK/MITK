@@ -19,6 +19,11 @@ found in the LICENSE file.
 #include <mitkLabelSetImageHelper.h>
 #include <mitkSegChangeOperationApplier.h>
 
+namespace
+{
+  constexpr int CROSS_RADIUS = 1;
+}
+
 QmitkMorphologicalOperationsWidget::QmitkMorphologicalOperationsWidget(mitk::DataStorage* dataStorage, QWidget* parent)
   : QWidget(parent)
 {
@@ -76,10 +81,26 @@ void QmitkMorphologicalOperationsWidget::ConfigureButtons()
 
 void QmitkMorphologicalOperationsWidget::OnRadioButtonsClicked()
 {
-  bool enable = m_Controls->radioButtonMorphoBall->isChecked();
+  const bool isBall = m_Controls->radioButtonMorphoBall->isChecked();
 
-  m_Controls->sliderMorphFactor->setEnabled(enable);
-  m_Controls->spinBoxMorphFactor->setEnabled(enable);
+  // A cross is always applied with radius 1. Its disabled controls show that radius instead of the
+  // one of the ball, which is kept for the way back.
+  if (isBall)
+  {
+    if (m_BallRadius.has_value())
+    {
+      m_Controls->spinBoxMorphFactor->setValue(m_BallRadius.value());
+      m_BallRadius.reset();
+    }
+  }
+  else if (!m_BallRadius.has_value())
+  {
+    m_BallRadius = m_Controls->spinBoxMorphFactor->value();
+    m_Controls->spinBoxMorphFactor->setValue(CROSS_RADIUS);
+  }
+
+  m_Controls->sliderMorphFactor->setEnabled(isBall);
+  m_Controls->spinBoxMorphFactor->setEnabled(isBall);
 }
 
 void QmitkMorphologicalOperationsWidget::OnClosingButtonClicked()
@@ -198,9 +219,9 @@ void QmitkMorphologicalOperationsWidget::Processing(std::function<MorphFunctionT
 
   mitk::MorphologicalOperations::StructuralElementType structuralElement = CreateStructerElement_UI();
 
-  int factor = m_Controls->spinBoxMorphFactor->isEnabled()
+  const int factor = m_Controls->radioButtonMorphoBall->isChecked()
     ? m_Controls->spinBoxMorphFactor->value()
-    : 1;
+    : CROSS_RADIUS;
 
   try
   {

@@ -22,6 +22,7 @@ found in the LICENSE file.
 
 #include <QWidget>
 #include <memory>
+#include <optional>
 
 namespace Ui
 {
@@ -102,6 +103,9 @@ private:
   mitk::MorphologicalOperations::StructuralElementType CreateStructerElement_UI() const;
 
   std::unique_ptr<Ui::QmitkMorphologicalOperationsWidgetControls> m_Controls;
+
+  /** Radius of the ball while the cross is selected, to restore it with the ball. */
+  std::optional<int> m_BallRadius;
 };
 
 #endif

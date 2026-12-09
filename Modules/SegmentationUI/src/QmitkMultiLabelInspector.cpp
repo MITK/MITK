@@ -1970,7 +1970,21 @@ void QmitkMultiLabelInspector::OnCompleterActivated(const QModelIndex& index)
 
 void QmitkMultiLabelInspector::SelectSearchedLabel(LabelValueType labelValue)
 {
-  this->SetSelectedLabel(labelValue);
+  const auto index = m_Model->indexOfLabel(labelValue);
+
+  if (this->GetMultiSelectionMode())
+  {
+    // A click adds a label to the selection in this mode, and so does the search. Replacing the
+    // selection would make it impossible to search for more than one label.
+    m_Controls->view->selectionModel()->select(index, QItemSelectionModel::Select);
+  }
+  else
+  {
+    this->SetSelectedLabel(labelValue);
+  }
+
+  // Expands the groups above the label as well, so a label of a collapsed group is shown as selected.
+  m_Controls->view->scrollTo(index);
 
   // Also for a label that is selected already, as its location may be out of view.
   this->PrepareGoToLabel(labelValue);

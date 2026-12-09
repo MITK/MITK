@@ -56,7 +56,7 @@ void QmitkSegmentationPreferencePage::CreateQtControl(QWidget* parent)
 
   connect(m_Ui->labelSetPresetToolButton, SIGNAL(clicked()), this, SLOT(OnLabelSetPresetButtonClicked()));
   connect(m_Ui->suggestionsToolButton, SIGNAL(clicked()), this, SLOT(OnSuggestionsButtonClicked()));
-  connect(m_Ui->comboBuiltInSuggestions, &QComboBox::currentIndexChanged, this, &QmitkSegmentationPreferencePage::OnBuilInSuggestionsChanged);
+  connect(m_Ui->comboBuiltInSuggestions, &QComboBox::currentIndexChanged, this, &QmitkSegmentationPreferencePage::OnBuiltInSuggestionsChanged);
   connect(m_Ui->check3DRendering, &QCheckBox::toggled, m_Ui->check3DSmoothed, &QCheckBox::setEnabled);
 
   this->Update();
@@ -216,7 +216,7 @@ void QmitkSegmentationPreferencePage::OnSuggestionsButtonClicked()
     m_Ui->suggestionsLineEdit->setText(filename);
 }
 
-void QmitkSegmentationPreferencePage::OnBuilInSuggestionsChanged(int index)
+void QmitkSegmentationPreferencePage::OnBuiltInSuggestionsChanged(int index)
 {
   auto builtInConfigs = mitk::LabelSuggestionHelper::GetAllAvailableBuiltInSuggestions();
   m_Ui->labelBuiltInSuggestionsInfo->clear();

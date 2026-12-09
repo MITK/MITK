@@ -52,7 +52,7 @@ protected Q_SLOTS:
 
   void OnLabelSetPresetButtonClicked();
   void OnSuggestionsButtonClicked();
-  void OnBuilInSuggestionsChanged(int);
+  void OnBuiltInSuggestionsChanged(int);
 
 protected:
   void FillBuiltInSuggestionComboBox(std::string& standardLabelSuggestions);

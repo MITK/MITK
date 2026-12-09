@@ -85,6 +85,7 @@ class mitkLabelSetImageTestSuite : public mitk::TestFixture
   MITK_TEST(TestRemoveGroup_StaleActiveLabelReselection_Ignored);
   MITK_TEST(TestSetActiveLabel_StaleValueIgnored_ActiveLayerStaysValid);
   MITK_TEST(TestGetActiveLayer_StaleActiveDuringLabelRemovedEvent_FallsBack);
+  MITK_TEST(TestRemoveGroup_GroupsQueriedDuringLabelRemovedEvent_AreConsistent);
   MITK_TEST(TestRemoveLabels);
   MITK_TEST(TestEraseLabels);
   MITK_TEST(TestEraseLabel_Dynamic);
@@ -601,9 +602,8 @@ public:
     m_LabelSetImage->AddGroup({ label2 });
     m_LabelSetImage->SetActiveLabel(2); // active label lives in the group to be removed
 
-    // During RemoveGroup, LabelRemovedEvent for value 2 fires after the value is
-    // erased from the maps but before m_ActiveLabelValue is reset: GetActiveLayer
-    // is queried on a transiently-stale active value and must not throw.
+    // Observers of LabelRemovedEvent query the active layer while the group of the
+    // active label is removed. GetActiveLayer must not throw for them.
     bool observerThrew = false;
     std::string description;
     auto tag = m_LabelSetImage->AddObserver(mitk::LabelRemovedEvent(),
@@ -615,8 +615,30 @@ public:
 
     CPPUNIT_ASSERT_NO_THROW(m_LabelSetImage->RemoveGroup(1));
     m_LabelSetImage->RemoveObserver(tag);
-    CPPUNIT_ASSERT_MESSAGE("GetActiveLayer must not throw on a transiently-stale active value: " + description,
+    CPPUNIT_ASSERT_MESSAGE("GetActiveLayer must not throw while the group of the active label is removed: " + description,
                            !observerThrew);
+  }
+
+  /** Observers query the segmentation while they handle an event, e.g. for the labels of a group.
+   * An exception out of an observer ends RemoveGroup() where it is, so a group that still lists
+   * an already removed label at that time would stay behind half removed. */
+  void TestRemoveGroup_GroupsQueriedDuringLabelRemovedEvent_AreConsistent()
+  {
+    m_LabelSetImage->AddLabel(mitk::Label::New(1, "Label1"), 0);
+    m_LabelSetImage->AddGroup({ mitk::Label::New(2, "Label2"), mitk::Label::New(3, "Label3") });
+
+    auto tag = m_LabelSetImage->AddObserver(mitk::LabelRemovedEvent(),
+      [this](const itk::EventObject&)
+      {
+        for (mitk::MultiLabelSegmentation::GroupIndexType group = 0; group < m_LabelSetImage->GetNumberOfGroups(); ++group)
+          m_LabelSetImage->GetConstLabelsByValue(m_LabelSetImage->GetLabelValuesByGroup(group));
+      });
+
+    CPPUNIT_ASSERT_NO_THROW(m_LabelSetImage->RemoveGroup(1));
+    m_LabelSetImage->RemoveObserver(tag);
+
+    CPPUNIT_ASSERT_EQUAL(1u, m_LabelSetImage->GetNumberOfGroups());
+    CPPUNIT_ASSERT(mitk::MultiLabelSegmentation::LabelValueVectorType({ 1 }) == m_LabelSetImage->GetAllLabelValues());
   }
 
   void TestRemoveLabels()

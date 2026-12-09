@@ -162,19 +162,23 @@ void QmitkImageMaskingWidget::OnCustomValueButtonToggled(bool checked)
 
 void QmitkImageMaskingWidget::OnMaskImagePressed()
 {
+  auto imageNode = m_Controls->imageNodeSelector->GetSelectedNode();
+  if (imageNode.IsNull())
+    mitkThrow() << "QmitkImageMaskingWidget is in an invalid state. OnMaskImagePressed was called without a selected image node.";
+  mitk::Image::Pointer referenceImage = static_cast<mitk::Image*>(imageNode->GetData());
+
+  const auto backgroundValue = this->DetermineBackgroundValue(referenceImage);
+  if (!backgroundValue.has_value())
+    return;
+
   this->EnableButtons(false);
 
   mitk::ProgressTask task("Masking image", 4);
   task.Progress();
 
-  //create result image, get mask node and reference image
+  //create result image and get mask node
   mitk::Image::Pointer resultImage(nullptr);
   mitk::MultiLabelSegmentation::Pointer segmentation = m_Controls->labelInspector->GetMultiLabelSegmentation();
-
-  auto imageNode = m_Controls->imageNodeSelector->GetSelectedNode();
-  if (imageNode.IsNull())
-    mitkThrow() << "QmitkImageMaskingWidget is in an invalid state. OnMaskImagePressed was called without a selected image node.";
-  mitk::Image::Pointer referenceImage = static_cast<mitk::Image*>(imageNode->GetData());
 
   task.Progress();
 
@@ -182,7 +186,7 @@ void QmitkImageMaskingWidget::OnMaskImagePressed()
   if (selectedLabels.empty())
     mitkThrow() << "QmitkImageMaskingWidget is in an invalid state. OnMaskImagePressed was called without a selected label.";
   auto labelImage = mitk::CreateLabelMask(segmentation, selectedLabels.front(), true);
-  resultImage = this->MaskImage(referenceImage, labelImage);
+  resultImage = this->MaskImage(referenceImage, labelImage, backgroundValue.value());
 
   task.Progress();
 
@@ -211,7 +215,7 @@ void QmitkImageMaskingWidget::OnMaskImagePressed()
   task.Progress();
 }
 
-mitk::Image::Pointer QmitkImageMaskingWidget::MaskImage(mitk::Image::Pointer referenceImage, mitk::Image::Pointer maskImage )
+std::optional<mitk::ScalarType> QmitkImageMaskingWidget::DetermineBackgroundValue(const mitk::Image* referenceImage)
 {
   mitk::ScalarType backgroundValue = 0.0;
 
@@ -230,7 +234,7 @@ mitk::Image::Pointer QmitkImageMaskingWidget::MaskImage(mitk::Image::Pointer ref
     {
       // Input is not even a number
       QMessageBox::warning(this->window(), warningTitle, "Please enter a valid number as custom pixel value.");
-      return nullptr;
+      return std::nullopt;
     }
     else
     {
@@ -267,12 +271,18 @@ mitk::Image::Pointer QmitkImageMaskingWidget::MaskImage(mitk::Image::Pointer ref
         QMessageBox::StandardButton::Apply);
 
       if (QMessageBox::StandardButton::Apply != ret)
-        return nullptr;
+        return std::nullopt;
 
       m_Controls->txtCustom->setText(QString("%1").arg(backgroundValue));
     }
   }
 
+  return backgroundValue;
+}
+
+mitk::Image::Pointer QmitkImageMaskingWidget::MaskImage(mitk::Image::Pointer referenceImage, mitk::Image::Pointer maskImage,
+  mitk::ScalarType backgroundValue)
+{
   auto maskFilter = mitk::MaskImageFilter::New();
   maskFilter->SetInput(referenceImage);
   maskFilter->SetMask(maskImage);

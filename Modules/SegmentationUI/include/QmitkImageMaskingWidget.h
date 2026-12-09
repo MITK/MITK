@@ -20,6 +20,7 @@ found in the LICENSE file.
 
 #include <QWidget>
 #include <memory>
+#include <optional>
 
 namespace Ui
 {
@@ -83,8 +84,18 @@ private:
   void ConfigureWidgets();
   void EnableButtons(bool enable);
 
+  /**
+   * \brief Determines the pixel value for the masked-out part of the passed image from the controls.
+   *
+   * A custom value that the pixel type of the image cannot hold is clamped after the user agreed.
+   *
+   * \return No value if the user was told that the custom value is not a number or refused the clamped value.
+   */
+  std::optional<mitk::ScalarType> DetermineBackgroundValue(const mitk::Image* referenceImage);
+
   /** \brief Masks an image with a given binary mask. The input image and the mask image must be of the same size. */
-  itk::SmartPointer<mitk::Image> MaskImage(itk::SmartPointer<mitk::Image> referenceImage, itk::SmartPointer<mitk::Image> maskImage );
+  itk::SmartPointer<mitk::Image> MaskImage(itk::SmartPointer<mitk::Image> referenceImage, itk::SmartPointer<mitk::Image> maskImage,
+    mitk::ScalarType backgroundValue);
 
   /** \brief Adds a new data object to the DataStorage and returns the created node. */
   mitk::DataNode::Pointer AddToDataStorage(mitk::DataStorage::Pointer dataStorage, itk::SmartPointer<mitk::Image> segmentation,

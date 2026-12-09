@@ -192,19 +192,25 @@ void mitk::LabelSetImageHelper::SetupDerivedSegmentation(MultiLabelSegmentation*
   }
 }
 
+mitk::Color mitk::LabelSetImageHelper::GetPreviewColor()
+{
+  return mitk::MakeColor(0.0f, 1.0f, 0.0f);
+}
+
 mitk::Color mitk::LabelSetImageHelper::SuggestNewLabelColor(const std::vector<mitk::Color>& usedColors)
 {
   // Every color already in use, expressed in CIE Lab. Black (the
-  // background) is always reserved.
+  // background) is always reserved, and so is the preview color, so that
+  // a confirmed label cannot be mistaken for a tool preview.
   const double blackRGB[3] = { 0.0, 0.0, 0.0 };
-  std::vector<std::array<double, 3>> usedLabColors = { RGBToLab(blackRGB) };
+  std::vector<std::array<double, 3>> usedLabColors = { RGBToLab(blackRGB), RGBToLab(GetPreviewColor()) };
 
   for (const auto& color : usedColors)
     usedLabColors.push_back(RGBToLab(color));
 
   // Preserve the historical convention: the first color in an otherwise
   // empty set is palette[0] (the deep red-pink).
-  if (1 == usedLabColors.size())
+  if (usedColors.empty())
   {
     std::array<double, 3> firstColor{};
     mitk::LookupTable::GetMultiLabelColor(0, firstColor.data());

@@ -92,17 +92,22 @@ namespace mitk
     MITKMULTILABEL_EXPORT Label::Pointer CreateNewLabel(const MultiLabelSegmentation* labelSetImage, const std::string& namePrefix = "Label", bool hideIDIfUnique = false);
 
     /**
+     * \brief The color in which segmentation tools draw their previews.
+     */
+    MITKMULTILABEL_EXPORT mitk::Color GetPreviewColor();
+
+    /**
      * \brief Suggests the next color from the MULTILABEL color scheme, given the colors already in use.
      *
      *        This is the color-selection used by CreateNewLabel, exposed so the same scheme can be
      *        applied outside of a MultiLabelSegmentation (e.g. to assign distinct colors to several
      *        binary mask nodes). The first color of an otherwise empty set is palette index 0; every
      *        subsequent color is the candidate (curated palette first, then generated colors) whose
-     *        nearest distance in CIE Lab space to the in-use colors and the reserved black background
-     *        is the largest.
+     *        nearest distance in CIE Lab space to the in-use colors, the reserved black background
+     *        and the reserved preview color (see GetPreviewColor()) is the largest.
      *
-     * \param usedColors The colors already in use. The black background is always reserved implicitly
-     *                    and must not be included.
+     * \param usedColors The colors already in use. The black background and the preview color are
+     *                    always reserved implicitly and must not be included.
      *
      * \return           The suggested color.
      */

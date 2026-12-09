@@ -210,7 +210,7 @@ void mitk::SegWithPreviewTool::Activated()
   if (m_PreviewSegmentationNode.IsNull())
   {
     m_PreviewSegmentationNode = DataNode::New();
-    m_PreviewSegmentationNode->SetProperty("color", ColorProperty::New(0.0, 1.0, 0.0));
+    m_PreviewSegmentationNode->SetProperty("color", ColorProperty::New(this->GetSpecialPreviewColor()));
     m_PreviewSegmentationNode->SetProperty("name", StringProperty::New(std::string(this->GetName())+" preview"));
     m_PreviewSegmentationNode->SetProperty("opacity", FloatProperty::New(m_PreviewOpacity));
     m_PreviewSegmentationNode->SetProperty("visible", BoolProperty::New(m_PreviewVisibility));
@@ -458,9 +458,7 @@ void mitk::SegWithPreviewTool::RemoveAllPreviewLabels()
 
 mitk::Color mitk::SegWithPreviewTool::GetSpecialPreviewColor() const
 {
-  Color color;
-  color.Set(0.0f, 1.0f, 0.0);
-  return color;
+  return LabelSetImageHelper::GetPreviewColor();
 }
 
 void mitk::SegWithPreviewTool::ResetPreviewNode()

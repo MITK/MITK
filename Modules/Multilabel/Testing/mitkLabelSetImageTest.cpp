@@ -21,9 +21,13 @@ found in the LICENSE file.
 #include <mitkTestingMacros.h>
 
 #include <mitkAutoCropImageFilter.h>
+#include <mitkLookupTable.h>
+
+#include <vtkMath.h>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace CppUnit
 {
@@ -101,6 +105,8 @@ class mitkLabelSetImageTestSuite : public mitk::TestFixture
   MITK_TEST(TestUpdateCenterOfMass_Dynamic);
   MITK_TEST(TestMeasureLabels);
   MITK_TEST(TestGetVoxelVolume);
+  MITK_TEST(TestSuggestNewLabelColor_FirstColorIsFirstPaletteColor);
+  MITK_TEST(TestSuggestNewLabelColor_KeepsAwayFromPreviewColor);
   CPPUNIT_TEST_SUITE_END();
 
 private:
@@ -1149,6 +1155,42 @@ public:
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("The lowest unused value was not found",
       mitk::MultiLabelSegmentation::LabelValueType(2), segmentation->GetUnusedLabelValue());
+  }
+
+  void TestSuggestNewLabelColor_FirstColorIsFirstPaletteColor()
+  {
+    double paletteColor[3];
+    mitk::LookupTable::GetMultiLabelColor(0, paletteColor);
+
+    const auto color = mitk::LabelSetImageHelper::SuggestNewLabelColor({});
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Red differs from the first palette color", paletteColor[0], color.GetRed(), 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Green differs from the first palette color", paletteColor[1], color.GetGreen(), 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Blue differs from the first palette color", paletteColor[2], color.GetBlue(), 1e-6);
+  }
+
+  void TestSuggestNewLabelColor_KeepsAwayFromPreviewColor()
+  {
+    const auto toLab = [](const mitk::Color& color) {
+      const double rgb[3] = { color.GetRed(), color.GetGreen(), color.GetBlue() };
+      std::array<double, 3> lab{};
+      vtkMath::RGBToLab(rgb, lab.data());
+      return lab;
+    };
+
+    const auto previewLab = toLab(mitk::LabelSetImageHelper::GetPreviewColor());
+    std::vector<mitk::Color> usedColors;
+
+    // As many colors as the palette holds, which once included a green next to the preview color.
+    for (int i = 0; i < mitk::LookupTable::GetMultiLabelColorCount(); ++i)
+    {
+      const auto color = mitk::LabelSetImageHelper::SuggestNewLabelColor(usedColors);
+      const auto lab = toLab(color);
+      const auto distance = std::sqrt(std::pow(lab[0] - previewLab[0], 2) + std::pow(lab[1] - previewLab[1], 2) + std::pow(lab[2] - previewLab[2], 2));
+
+      CPPUNIT_ASSERT_MESSAGE("Color " + std::to_string(i) + " looks like the preview color", distance > 20.0);
+      usedColors.push_back(color);
+    }
   }
 };
 

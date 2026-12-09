@@ -115,10 +115,12 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
 
   m_ModelLocation = new QLineEdit(backend);
   m_ModelLocation->setPlaceholderText(tr("newest LongiTrack model"));
-  m_ModelLocation->setToolTip(tr("Which model the backend loads. Empty: the newest LongiTrack model, or the one the server "
-    "is set up with. Otherwise a folder on the backend's machine or a Hugging Face Hub repository (owner/name); add "
-    "@version to pick a version, e.g. @1.1."));
   form->addRow(tr("Model location"), m_ModelLocation);
+  auto* modelHelp = new QLabel(tr("Empty: the newest model, or the one the server is set up with. Otherwise a folder "
+    "on the backend's computer or a Hugging Face repository owner/name, optionally @version."), backend);
+  modelHelp->setWordWrap(true);
+  // A form row without a label item gets more height than its wrapped text needs; an empty label avoids the gap.
+  form->addRow(new QLabel(backend), modelHelp);
 
   m_Quality = new QComboBox(backend);
   for (const auto quality : mitk::LongiTrack::GetQualities())

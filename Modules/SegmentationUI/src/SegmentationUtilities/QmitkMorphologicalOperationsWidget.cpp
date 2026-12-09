@@ -110,7 +110,7 @@ void QmitkMorphologicalOperationsWidget::OnFillHolesButtonClicked()
       mitk::MorphologicalOperations::FillHoles(image);
     };
 
-  this->Processing(wrapper, "FillHoles");
+  this->Processing(wrapper, "FillHoles", false);
 }
 
 mitk::MorphologicalOperations::StructuralElementType QmitkMorphologicalOperationsWidget::CreateStructerElement_UI() const
@@ -162,7 +162,7 @@ void QmitkMorphologicalOperationsWidget::SaveResultLabelMask(
     newLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, provenanceOpName);
     seg->AddLabelWithContent(newLabel, resultMask, groupID, 1);
 
-    undoRedoGenerator.RegisterUndoRedoOperationEvent("Add morphologic operation result \n" + labelName + "\" in new group");
+    undoRedoGenerator.RegisterUndoRedoOperationEvent("Add morphologic operation result \"" + labelName + "\" in new group");
   }
   else
   {
@@ -178,7 +178,7 @@ void QmitkMorphologicalOperationsWidget::SaveResultLabelMask(
     if (auto affectedLabel = seg->GetLabel(labels.front()))
       affectedLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, provenanceOpName);
 
-    undoRedoGenerator.RegisterUndoRedoOperationEvent("Update \n" + labelName + "\" by morphologic operation result");
+    undoRedoGenerator.RegisterUndoRedoOperationEvent("Update \"" + labelName + "\" by morphologic operation result");
   }
 
   m_Controls->labelInspector->GetMultiLabelSegmentation()->Modified();
@@ -186,7 +186,8 @@ void QmitkMorphologicalOperationsWidget::SaveResultLabelMask(
   mitk::RenderingManager::GetInstance()->RequestUpdateAll();
 }
 
-void QmitkMorphologicalOperationsWidget::Processing(std::function<MorphFunctionType> morphFunction, const std::string& opsName) const
+void QmitkMorphologicalOperationsWidget::Processing(std::function<MorphFunctionType> morphFunction, const std::string& opsName,
+  bool usesStructuringElement) const
 {
   QApplication::setOverrideCursor(QCursor(Qt::BusyCursor));
 
@@ -218,7 +219,10 @@ void QmitkMorphologicalOperationsWidget::Processing(std::function<MorphFunctionT
   auto labels = m_Controls->labelInspector->GetSelectedLabels();
 
   std::stringstream labelName;
-  labelName << opsName << " " << " (r=" << factor << ") " << seg->GetLabel(labels.front())->GetName();
+  labelName << opsName;
+  if (usesStructuringElement)
+    labelName << " (r=" << factor << ")";
+  labelName << " " << seg->GetLabel(labels.front())->GetName();
 
   this->SaveResultLabelMask(image, labelName.str(), "Morphological " + opsName);
   task.Progress();

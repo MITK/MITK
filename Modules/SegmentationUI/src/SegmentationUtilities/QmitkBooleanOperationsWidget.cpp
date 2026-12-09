@@ -246,7 +246,8 @@ void QmitkBooleanOperationsWidget::SaveResultLabelMask(
   newLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, provenanceOpName);
   seg->AddLabelWithContent(newLabel, resultMask, groupID, 1);
 
-  undoRedoGenerator.RegisterUndoRedoOperationEvent("Add boolean operation result as new group \"" + std::to_string(groupID) + "\".");
+  undoRedoGenerator.RegisterUndoRedoOperationEvent("Add boolean operation result as new group \""
+    + mitk::LabelSetImageHelper::CreateDisplayGroupName(seg, groupID) + "\".");
 
   m_Controls->labelInspector->GetMultiLabelSegmentation()->Modified();
   m_Controls->labelInspector->GetMultiLabelNode()->Modified();

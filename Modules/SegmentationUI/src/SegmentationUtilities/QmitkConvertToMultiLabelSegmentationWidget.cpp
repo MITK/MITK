@@ -161,9 +161,9 @@ QmitkNodeSelectionDialog::SelectionCheckFunctionType CheckForSameGeometry(const 
         if (!geoPredicate->CheckNode(node))
         {
           std::stringstream ss;
-          ss << "<font class=\"warning\"><p>Invalid selection: All selected images must have the same geometry or a sub geometry ";
-          if (usedExternalGeo) ss << "of the selected reference/output";
-          ss << ".< / p><p>Uses reference data: \"";
+          ss << "<font class=\"warning\"><p>Invalid selection: All selected images must have the same geometry or a sub geometry";
+          if (usedExternalGeo) ss << " of the selected reference/output";
+          ss << ".</p><p>Uses reference data: \"";
           ss << refNodeName << "\"</p>";
           ss << "<p>Differing data selections i.a.: \"";
           ss << node->GetName() << "\"</p></font>";
@@ -559,7 +559,7 @@ void QmitkConvertToMultiLabelSegmentationWidget::ConvertNodes(const QmitkNodeSel
     if (outputNode.IsNotNull())
     {
       mitk::SegGroupInsertUndoRedoHelper undoRedoGenerator(outputSeg, addedGroups);
-      undoRedoGenerator.RegisterUndoRedoOperationEvent("Insert conversion groups to segmentation node \n"+ outputNode->GetName()+"\"");
+      undoRedoGenerator.RegisterUndoRedoOperationEvent("Insert conversion groups to segmentation node \"" + outputNode->GetName() + "\"");
 
       outputNode->Modified();
     }

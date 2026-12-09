@@ -52,7 +52,7 @@ protected Q_SLOTS:
 
   void OnLabelSetPresetButtonClicked();
   void OnSuggestionsButtonClicked();
-  void OnBuilInSuggestionsChanged(int);
+  void OnBuiltInSuggestionsChanged(int);
 
 protected:
   void FillBuiltInSuggestionComboBox(std::string& standardLabelSuggestions);
@@ -61,6 +61,9 @@ protected:
   QWidget* m_Control;
 
   bool m_Initializing;
+
+private:
+  void UpdateReplaceStandardSuggestionsCheckBox();
 };
 
 #endif

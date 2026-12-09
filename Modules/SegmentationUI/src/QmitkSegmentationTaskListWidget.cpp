@@ -802,6 +802,7 @@ void QmitkSegmentationTaskListWidget::UnloadTasks(const mitk::DataNode* skip)
     prefs->RemoveOverride("external label suggestions");
     prefs->RemoveOverride("replace standard suggestions");
     prefs->RemoveOverride("suggest once");
+    prefs->RemoveOverride("use suggested color");
   }
 
   m_ImageNode = nullptr;
@@ -1116,6 +1117,7 @@ void QmitkSegmentationTaskListWidget::LoadTask(mitk::DataNode::Pointer imageNode
       prefs->Override("external label suggestions", path.string());
       prefs->OverrideBool("replace standard suggestions", true);
       prefs->OverrideBool("suggest once", true);
+      prefs->OverrideBool("use suggested color", true);
     }
     else
     {
@@ -1123,6 +1125,7 @@ void QmitkSegmentationTaskListWidget::LoadTask(mitk::DataNode::Pointer imageNode
       prefs->RemoveOverride("external label suggestions");
       prefs->RemoveOverride("replace standard suggestions");
       prefs->RemoveOverride("suggest once");
+      prefs->RemoveOverride("use suggested color");
     }
   }
 

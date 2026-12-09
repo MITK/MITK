@@ -74,6 +74,16 @@
     </widget>
    </item>
    <item>
+    <widget class="QCheckBox" name="useSuggestedColorCheckBox">
+     <property name="toolTip">
+      <string>Give the label the color of the selected suggestion.</string>
+     </property>
+     <property name="text">
+      <string>Use suggested color</string>
+     </property>
+    </widget>
+   </item>
+   <item>
     <widget class="QGroupBox" name="groupBox">
      <property name="title">
       <string>Label suggestions:</string>

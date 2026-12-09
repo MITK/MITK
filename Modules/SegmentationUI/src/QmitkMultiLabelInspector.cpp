@@ -89,27 +89,7 @@ QmitkMultiLabelInspector::QmitkMultiLabelInspector(QWidget* parent/* = nullptr*/
   connect(view, &QmitkMultiLabelTreeView::MouseLeave, this, &QmitkMultiLabelInspector::OnMouseLeave);
 
   connect(labelSearchBox, &QLineEdit::returnPressed, this, &QmitkMultiLabelInspector::OnSearchLabel);
-
-  // Pressing return on the completer also triggers the line edit signal, resulting in a redundant
-  // call of OnLabelSearch(). At this time (same for a click on a completer entry), the text of the
-  // line edit is not yet set. Hence, it cannot be cleared by OnSearchLabel().
-  //
-  // The trick is to use a zero-delay single-shot timer to immediately clear the text after it
-  // was set by the completer. Since we cannot prevent the redundant call when pressing enter,
-  // We can early-out in OnSearchLabel() when the currently selected label already is the label
-  // that is requested to be selected.
-
-  connect(m_Completer, qOverload<const QString&>(&QCompleter::activated), labelSearchBox,
-    [labelSearchBox](const QString&)
-    {
-      QTimer::singleShot(0, [labelSearchBox]() { labelSearchBox->clear(); });
-    });
-
-  connect(m_Completer, qOverload<const QString&>(&QCompleter::activated),
-    [this, labelSearchBox](const QString& text)
-    {
-      labelSearchBox->setText(text); this->OnSearchLabel();
-    });
+  connect(m_Completer, qOverload<const QModelIndex&>(&QCompleter::activated), this, &QmitkMultiLabelInspector::OnCompleterActivated);
 }
 
 void QmitkMultiLabelInspector::RefreshCompleter()
@@ -313,6 +293,16 @@ QmitkMultiLabelInspector::LabelValueVectorType FilterValidLabels(QmitkMultiLabel
 
 void QmitkMultiLabelInspector::OnModelChanged()
 {
+  // A highlighted label that is gone, e.g. by undo, would leave all other labels dimmed.
+  if (m_Segmentation.IsNotNull())
+  {
+    const auto highlightedLabels = m_LabelHighlightGuard.GetHighlightedLabels();
+    const auto existingLabels = FilterValidLabels(highlightedLabels, m_Segmentation);
+
+    if (existingLabels.size() != highlightedLabels.size())
+      m_LabelHighlightGuard.SetHighlightedLabels(existingLabels);
+  }
+
   if (!m_ModelManipulationOngoing)
   { //the model was changed externally and not by this instance
     //ensure that selection state is still valid
@@ -385,6 +375,11 @@ void QmitkMultiLabelInspector::UpdateSelectionModel(const LabelValueVectorType& 
   }
 
   m_Controls->view->selectionModel()->select(newCurrentSelection, QItemSelectionModel::ClearAndSelect|QItemSelectionModel::Current);
+
+  // Removed rows can take the current index with them, e.g. both instance rows when a label is down to
+  // one instance. Keyboard and context menu actions work on the current index.
+  if (!m_Controls->view->currentIndex().isValid() && !newCurrentSelection.isEmpty())
+    m_Controls->view->selectionModel()->setCurrentIndex(newCurrentSelection.indexes().front(), QItemSelectionModel::NoUpdate);
 }
 
 void QmitkMultiLabelInspector::SetSelectedLabel(mitk::MultiLabelSegmentation::LabelValueType selectedLabel)
@@ -632,7 +627,7 @@ mitk::Label* QmitkMultiLabelInspector::AddNewLabelInstance()
 }
 
 mitk::Label* QmitkMultiLabelInspector::AddNewLabelInternal(const mitk::MultiLabelSegmentation::GroupIndexType& containingGroup,
-  bool skipNamingPrompt)
+  bool skipNamingPrompt, bool registerUndoStep)
 {
   auto newLabel = mitk::LabelSetImageHelper::CreateNewLabel(m_Segmentation);
 
@@ -646,15 +641,23 @@ mitk::Label* QmitkMultiLabelInspector::AddNewLabelInternal(const mitk::MultiLabe
 
   if (canceled) return nullptr;
 
-  mitk::SegGroupModifyUndoRedoHelper undoRedoGenerator(m_Segmentation, { containingGroup },
-    false, 0, false, true, true);
+  // A label named like a class of its group is another instance of that class.
+  mitk::LabelSetImageHelper::ApplyLabelClassProperties(newLabel, m_Segmentation, containingGroup);
+
+  std::optional<mitk::SegGroupModifyUndoRedoHelper> undoRedoGenerator;
+  if (registerUndoStep)
+  {
+    undoRedoGenerator.emplace(m_Segmentation, mitk::SegGroupModifyUndoRedoHelper::GroupIndexSetType{ containingGroup },
+      false, 0, false, true, true);
+  }
 
   m_ModelManipulationOngoing = true;
   m_Segmentation->AddLabel(newLabel, containingGroup, false);
   m_Segmentation->SetActiveLabel(newLabel->GetValue());
   m_ModelManipulationOngoing = false;
 
-  undoRedoGenerator.RegisterUndoRedoOperationEvent("Add label \""+ mitk::LabelSetImageHelper::CreateDisplayLabelName(m_Segmentation, newLabel)+"\"");
+  if (undoRedoGenerator.has_value())
+    undoRedoGenerator->RegisterUndoRedoOperationEvent("Add label \""+ mitk::LabelSetImageHelper::CreateDisplayLabelName(m_Segmentation, newLabel)+"\"");
 
   this->SetSelectedLabel(newLabel->GetValue());
 
@@ -852,12 +855,15 @@ mitk::Label* QmitkMultiLabelInspector::AddNewGroup()
 
     groupID = m_Segmentation->AddGroup();
 
+    // The group and its first label are one undo step, so the step is registered once the label is
+    // there and redo restores both. If naming the label is canceled, the step is the group alone.
     mitk::SegGroupInsertUndoRedoHelper undoRedoGenerator(m_Segmentation, { groupID }, false, true);
-    undoRedoGenerator.RegisterUndoRedoOperationEvent("Insert new group \"" + mitk::LabelSetImageHelper::CreateDisplayGroupName(m_Segmentation, groupID) + "\"");
 
     this->WaitCursorOff();
 
-    newLabel =  this->AddNewLabelInternal(groupID);
+    newLabel = this->AddNewLabelInternal(groupID, false, false);
+
+    undoRedoGenerator.RegisterUndoRedoOperationEvent("Insert new group \"" + mitk::LabelSetImageHelper::CreateDisplayGroupName(m_Segmentation, groupID) + "\"");
   }
   catch (mitk::Exception& e)
   {
@@ -1009,29 +1015,23 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
 
   const auto indexLevel = this->GetCurrentLevelType();
 
-  auto currentIndex = this->m_Controls->view->currentIndex();
-  //this ensures correct highlighting is the context menu is triggered while
-  //another context menu is already open.
-  if (currentIndex.isValid() && this->m_AboutToShowContextMenu) this->OnEntered(this->m_Controls->view->currentIndex());
-
-
   QMenu* menu = new QMenu(this);
 
   if (IndexLevelType::Group == indexLevel)
   {
     if (m_AllowLabelModification)
     {
-      QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add.svg")), "&Add label", this);
+      QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add.svg")), "&Add label", menu);
       QObject::connect(addInstanceAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnAddLabel);
       menu->addAction(addInstanceAction);
 
-      QAction* renameAction = new QAction("Rename group", this);
+      QAction* renameAction = new QAction("Rename group", menu);
       QObject::connect(renameAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnRenameGroup);
       menu->addAction(renameAction);
 
       if (m_Segmentation->GetNumberOfGroups() > 1)
       {
-        QAction* removeAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_group_delete.svg")), "Delete group", this);
+        QAction* removeAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_group_delete.svg")), "Delete group", menu);
         QObject::connect(removeAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnDeleteGroup);
         menu->addAction(removeAction);
       }
@@ -1040,11 +1040,11 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
     if (m_AllowLockModification)
     {
       menu->addSeparator();
-      QAction* lockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/lock.svg")), "Lock group", this);
+      QAction* lockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/lock.svg")), "Lock group", menu);
       QObject::connect(lockAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnLockAffectedLabels);
       menu->addAction(lockAllAction);
 
-      QAction* unlockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/unlock.svg")), "Unlock group", this);
+      QAction* unlockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/unlock.svg")), "Unlock group", menu);
       QObject::connect(unlockAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnUnlockAffectedLabels);
       menu->addAction(unlockAllAction);
     }
@@ -1053,17 +1053,17 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
     {
       menu->addSeparator();
 
-      QAction* viewAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Show group", this);
+      QAction* viewAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Show group", menu);
       QObject::connect(viewAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnSetAffectedLabelsVisible);
       menu->addAction(viewAllAction);
 
-      QAction* hideAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/invisible.svg")), "Hide group", this);
+      QAction* hideAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/invisible.svg")), "Hide group", menu);
       QObject::connect(hideAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnSetAffectedLabelsInvisible);
       menu->addAction(hideAllAction);
 
       menu->addSeparator();
 
-      auto opacityAction = this->CreateOpacityAction();
+      auto opacityAction = this->CreateOpacityAction(menu);
       if (nullptr != opacityAction)
         menu->addAction(opacityAction);
     }
@@ -1080,16 +1080,16 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
         instanceIsAllowed = !suggestionPrefs.enforceSuggestions || m_SuggestionHelper->IsNewInstanceAllowed(m_Segmentation, label->GetName());
       }
 
-      QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add_instance.svg")), "Add label instance", this);
+      QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add_instance.svg")), "Add label instance", menu);
       addInstanceAction->setEnabled(instanceIsAllowed);
       QObject::connect(addInstanceAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnAddLabelInstance);
       menu->addAction(addInstanceAction);
 
-      QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label", this);
+      QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label", menu);
       QObject::connect(renameAction, SIGNAL(triggered(bool)), this, SLOT(OnRenameLabel(bool)));
       menu->addAction(renameAction);
 
-      QAction* removeAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete.svg")), "&Delete label", this);
+      QAction* removeAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete.svg")), "&Delete label", menu);
       QObject::connect(removeAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnDeleteAffectedLabel);
       menu->addAction(removeAction);
     }
@@ -1097,11 +1097,11 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
     if (m_AllowLockModification)
     {
       menu->addSeparator();
-      QAction* lockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/lock.svg")), "Lock label instances", this);
+      QAction* lockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/lock.svg")), "Lock label instances", menu);
       QObject::connect(lockAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnLockAffectedLabels);
       menu->addAction(lockAllAction);
 
-      QAction* unlockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/unlock.svg")), "Unlock label instances", this);
+      QAction* unlockAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/unlock.svg")), "Unlock label instances", menu);
       QObject::connect(unlockAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnUnlockAffectedLabels);
       menu->addAction(unlockAllAction);
     }
@@ -1110,17 +1110,17 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
     {
       menu->addSeparator();
 
-      QAction* viewAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Show label instances", this);
+      QAction* viewAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Show label instances", menu);
       QObject::connect(viewAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnSetAffectedLabelsVisible);
       menu->addAction(viewAllAction);
 
-      QAction* hideAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/invisible.svg")), "Hide label instances", this);
+      QAction* hideAllAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/invisible.svg")), "Hide label instances", menu);
       QObject::connect(hideAllAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnSetAffectedLabelsInvisible);
       menu->addAction(hideAllAction);
 
       menu->addSeparator();
 
-      auto opacityAction = this->CreateOpacityAction();
+      auto opacityAction = this->CreateOpacityAction(menu);
       if (nullptr!=opacityAction)
         menu->addAction(opacityAction);
     }
@@ -1129,21 +1129,24 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
   {
     auto selectedLabelValues = this->GetSelectedLabels();
     if (selectedLabelValues.empty())
+    {
+      delete menu;
       return;
+    }
 
     if (this->GetMultiSelectionMode() && selectedLabelValues.size() > 1)
     {
       if (m_AllowLabelModification)
       {
-        QAction* mergeAction = new QAction(QIcon(":/Qmitk/MergeLabels.png"), "Merge selection on current label", this);
+        QAction* mergeAction = new QAction(QIcon(":/Qmitk/MergeLabels.png"), "Merge selection on current label", menu);
         QObject::connect(mergeAction, SIGNAL(triggered(bool)), this, SLOT(OnMergeLabels(bool)));
         menu->addAction(mergeAction);
 
-        QAction* removeLabelsAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete_instance.svg")), "&Delete selected labels", this);
+        QAction* removeLabelsAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete_instance.svg")), "&Delete selected labels", menu);
         QObject::connect(removeLabelsAction, SIGNAL(triggered(bool)), this, SLOT(OnDeleteLabels(bool)));
         menu->addAction(removeLabelsAction);
 
-        QAction* clearLabelsAction = new QAction(QIcon(":/Qmitk/EraseLabel.png"), "&Clear selected labels", this);
+        QAction* clearLabelsAction = new QAction(QIcon(":/Qmitk/EraseLabel.png"), "&Clear selected labels", menu);
         QObject::connect(clearLabelsAction, SIGNAL(triggered(bool)), this, SLOT(OnClearLabels(bool)));
         menu->addAction(clearLabelsAction);
       }
@@ -1152,13 +1155,13 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
       {
         if (m_AllowLabelModification) menu->addSeparator();
 
-        QAction* viewOnlyAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Hide everything but this", this);
+        QAction* viewOnlyAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Hide everything but this", menu);
         QObject::connect(viewOnlyAction, SIGNAL(triggered(bool)), this, SLOT(OnSetOnlyActiveLabelVisible(bool)));
         menu->addAction(viewOnlyAction);
 
         menu->addSeparator();
 
-        auto opacityAction = this->CreateOpacityAction();
+        auto opacityAction = this->CreateOpacityAction(menu);
         if (nullptr != opacityAction)
           menu->addAction(opacityAction);
       }
@@ -1175,12 +1178,12 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
           instanceIsAllowed = !suggestionPrefs.enforceSuggestions || m_SuggestionHelper->IsNewInstanceAllowed(m_Segmentation, label->GetName());
         }
 
-        QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add_instance.svg")), "&Add label instance", this);
+        QAction* addInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add_instance.svg")), "&Add label instance", menu);
         addInstanceAction->setEnabled(instanceIsAllowed);
         QObject::connect(addInstanceAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnAddLabelInstance);
         menu->addAction(addInstanceAction);
 
-        QAction* splitAction = new QAction("&Split into instances", this);
+        QAction* splitAction = new QAction("&Split into instances", menu);
         splitAction->setEnabled(instanceIsAllowed);
         QObject::connect(splitAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnSplitLabel);
         menu->addAction(splitAction);
@@ -1189,31 +1192,31 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
 
         if (m_Model->GetLabelInstancesOfSameLabelClass(selectedLabelIndex).size() > 1) // Only labels that actually appear as instance (having additional instances)
         {
-          QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label instance", this);
+          QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label instance", menu);
           QObject::connect(renameAction, SIGNAL(triggered(bool)), this, SLOT(OnRenameLabel(bool)));
           menu->addAction(renameAction);
 
-          QAction* removeInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete_instance.svg")), "&Delete label instance", this);
+          QAction* removeInstanceAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete_instance.svg")), "&Delete label instance", menu);
           QObject::connect(removeInstanceAction, &QAction::triggered, this, &QmitkMultiLabelInspector::DeleteLabelInstance);
           menu->addAction(removeInstanceAction);
         }
         else
         {
-          QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label", this);
+          QAction* renameAction = new QAction(QIcon(":/Qmitk/RenameLabel.png"), "&Rename label", menu);
           QObject::connect(renameAction, SIGNAL(triggered(bool)), this, SLOT(OnRenameLabel(bool)));
           menu->addAction(renameAction);
         }
 
-        QAction* removeLabelAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete.svg")), "Delete &label", this);
+        QAction* removeLabelAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete.svg")), "Delete &label", menu);
         QObject::connect(removeLabelAction, &QAction::triggered, this, &QmitkMultiLabelInspector::DeleteLabel);
         menu->addAction(removeLabelAction);
 
-        QAction* clearAction = new QAction(QIcon(":/Qmitk/EraseLabel.png"), "&Clear content", this);
+        QAction* clearAction = new QAction(QIcon(":/Qmitk/EraseLabel.png"), "&Clear content", menu);
         QObject::connect(clearAction, SIGNAL(triggered(bool)), this, SLOT(OnClearLabel(bool)));
         menu->addAction(clearAction);
       }
 
-      auto copyLabelToGroupAction = new QAction("&Copy to group...", this);
+      auto copyLabelToGroupAction = new QAction("&Copy to group...", menu);
       QObject::connect(copyLabelToGroupAction, &QAction::triggered, this, &QmitkMultiLabelInspector::OnCopyToGroup);
       menu->addAction(copyLabelToGroupAction);
 
@@ -1221,21 +1224,29 @@ void QmitkMultiLabelInspector::OnContextMenuRequested(const QPoint& /*pos*/)
       {
         if (m_AllowLabelModification) menu->addSeparator();
 
-        QAction* viewOnlyAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Hide everything but this", this);
+        QAction* viewOnlyAction = new QAction(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")), "Hide everything but this", menu);
         QObject::connect(viewOnlyAction, SIGNAL(triggered(bool)), this, SLOT(OnSetOnlyActiveLabelVisible(bool)));
         menu->addAction(viewOnlyAction);
 
         menu->addSeparator();
 
-        auto opacityAction = this->CreateOpacityAction();
+        auto opacityAction = this->CreateOpacityAction(menu);
         if (nullptr != opacityAction)
           menu->addAction(opacityAction);
       }
     }
   }
 
-  QObject::connect(menu, &QMenu::aboutToHide, this, &QmitkMultiLabelInspector::OnMouseLeave);
-  m_AboutToShowContextMenu = true;
+  // The labels the menu acts on stay highlighted while it is open, also when it was opened by keyboard
+  // or while another menu was open.
+  const auto currentIndex = m_Controls->view->currentIndex();
+  if (currentIndex.isValid())
+    this->OnEntered(currentIndex);
+
+  m_ContextMenuOpen = true;
+
+  QObject::connect(menu, &QMenu::aboutToHide, this, &QmitkMultiLabelInspector::OnContextMenuHidden);
+  QObject::connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
   menu->popup(QCursor::pos());
 }
 
@@ -1252,7 +1263,7 @@ void QmitkMultiLabelInspector::OnCopyToGroup()
     this->SetSelectedLabel(dialog.GetDestinationLabel()->GetValue());
 }
 
-QWidgetAction* QmitkMultiLabelInspector::CreateOpacityAction()
+QWidgetAction* QmitkMultiLabelInspector::CreateOpacityAction(QObject* parent)
 {
   auto selectedLabelValues = this->GetSelectedLabels();
 
@@ -1314,7 +1325,7 @@ QWidgetAction* QmitkMultiLabelInspector::CreateOpacityAction()
     opacityWidgetLayout->addWidget(opacitySlider);
     QWidget* opacityWidget = new QWidget;
     opacityWidget->setLayout(opacityWidgetLayout);
-    QWidgetAction* opacityAction = new QWidgetAction(this);
+    QWidgetAction* opacityAction = new QWidgetAction(parent);
     opacityAction->setDefaultWidget(opacityWidget);
 
     return opacityAction;
@@ -1691,27 +1702,34 @@ void QmitkMultiLabelInspector::OnRenameLabel(bool /*value*/)
 
   if (canceled) return;
 
+  // Renamed like another class of the group, the labels become instances of that class.
+  const auto groupID = m_Segmentation->GetGroupIndexOfLabel(currentLabel->GetValue());
 
-  for (auto value : relevantLabelValues)
+  if (mitk::LabelSetImageHelper::ApplyLabelClassProperties(currentLabel, m_Segmentation, groupID, relevantLabelValues))
+    m_Segmentation->UpdateLookupTable(currentLabel->GetValue());
+
+  // The other renamed labels follow currentLabel, which carries what the dialog set or what it took
+  // from the class it joined. So it counts as a member of their class, they themselves do not.
+  auto otherRenamedLabels = relevantLabelValues;
+  std::erase(otherRenamedLabels, currentLabel->GetValue());
+
+  for (auto value : otherRenamedLabels)
   {
-    if (value != currentLabel->GetValue())
+    auto label = this->m_Segmentation->GetLabel(value);
+    if (nullptr == label)
+      mitkThrow() << "Invalid state. Internal model returned a label value that does not exist in segmentation. Invalid value:" << value;
+
+    label->SetName(currentLabel->GetName());
+    mitk::LabelSetImageHelper::ApplyLabelClassProperties(label, m_Segmentation, groupID, otherRenamedLabels);
+    m_Segmentation->UpdateLookupTable(label->GetValue());
+
+    // this is needed as workaround for (T27307). It circumvents the fact that modifications
+    // of data (here the segmentation) does not directly trigger the modification of the
+    // owning node (see T27307). Therefore other code (like renderers or model views) that e.g.
+    // listens to the datastorage for modification would not get notified.
+    if (m_SegmentationNode.IsNotNull())
     {
-      auto label = this->m_Segmentation->GetLabel(value);
-      if (nullptr == label)
-        mitkThrow() << "Invalid state. Internal model returned a label value that does not exist in segmentation. Invalid value:" << value;
-
-      label->SetName(currentLabel->GetName());
-      label->SetColor(currentLabel->GetColor());
-      m_Segmentation->UpdateLookupTable(label->GetValue());
-
-      // this is needed as workaround for (T27307). It circumvents the fact that modifications
-      // of data (here the segmentation) does not directly trigger the modification of the
-      // owning node (see T27307). Therefore other code (like renderers or model views) that e.g.
-      // listens to the datastorage for modification would not get notified.
-      if (m_SegmentationNode.IsNotNull())
-      {
-        m_SegmentationNode->Modified();
-      }
+      m_SegmentationNode->Modified();
     }
   }
   m_Segmentation->GetLookupTable()->Modified();
@@ -1854,19 +1872,21 @@ void QmitkMultiLabelInspector::OnEntered(const QModelIndex& index)
 
     m_LabelHighlightGuard.SetHighlightedLabels(highlightedValues);
   }
-  m_AboutToShowContextMenu = false;
 }
 
 void QmitkMultiLabelInspector::OnMouseLeave()
 {
-  if (m_SegmentationNode.IsNotNull() && !m_AboutToShowContextMenu)
+  if (m_SegmentationNode.IsNotNull() && !m_ContextMenuOpen)
   {
     m_LabelHighlightGuard.SetHighlightedLabels({});
   }
-  else
-  {
-    m_AboutToShowContextMenu = false;
-  }
+}
+
+void QmitkMultiLabelInspector::OnContextMenuHidden()
+{
+  // Also when the mouse never left the tree, e.g. for a pick by keyboard.
+  m_ContextMenuOpen = false;
+  m_LabelHighlightGuard.SetHighlightedLabels({});
 }
 
 void QmitkMultiLabelInspector::keyPressEvent(QKeyEvent* event)
@@ -1894,6 +1914,12 @@ void QmitkMultiLabelInspector::OnSearchLabel()
   if (!m_Completer || !m_Model)
     return;
 
+  // The completer forwards Return to the line edit before it activates the highlighted entry of its
+  // popup. That entry is the one to go to, see OnCompleterActivated().
+  const auto* popup = m_Completer->popup();
+  if (popup->isVisible() && popup->currentIndex().isValid())
+    return;
+
   const QString text = m_Controls->labelSearchBox->text().trimmed();
   if (text.isEmpty())
     return;
@@ -1902,33 +1928,52 @@ void QmitkMultiLabelInspector::OnSearchLabel()
   if (!flatProxy)
     return;
 
-  // Find matching entries (case-insensitive, substring)
-  // we need to use here the flat model and not just completionModel, as we need to get the real index
-  // to fetch the label instance value later on.
-  QList<QModelIndex> matches =
-    flatProxy->match(flatProxy->index(0, 0), Qt::DisplayRole, text, 1, Qt::MatchContains | Qt::MatchWrap);
+  // A label named exactly like the text wins over the first label whose name merely contains it.
+  // Both searches ignore case.
+  auto matches = flatProxy->match(flatProxy->index(0, 0), Qt::DisplayRole, text, 1, Qt::MatchFixedString | Qt::MatchWrap);
+
+  if (matches.isEmpty())
+    matches = flatProxy->match(flatProxy->index(0, 0), Qt::DisplayRole, text, 1, Qt::MatchContains | Qt::MatchWrap);
 
   if (matches.isEmpty())
     return; // nothing matched -> do nothing
 
-  QModelIndex proxyMatch = matches.first();
-  QModelIndex srcMatch = flatProxy->mapToSource(proxyMatch);
-  QVariant labelVariant = m_Model->data(srcMatch, QmitkMultiLabelTreeModel::ItemModelRole::LabelInstanceValueRole);
+  const auto labelVariant = matches.first().data(QmitkMultiLabelTreeModel::ItemModelRole::LabelInstanceValueRole);
 
   if (!labelVariant.isValid() ||
     !labelVariant.canConvert<mitk::MultiLabelSegmentation::LabelValueType>())
     return;
 
-  const mitk::MultiLabelSegmentation::LabelValueType labelID =
-    labelVariant.value<mitk::MultiLabelSegmentation::LabelValueType>();
+  this->SelectSearchedLabel(labelVariant.value<mitk::MultiLabelSegmentation::LabelValueType>());
+}
 
-  auto selectedLabels = this->GetSelectedLabels();
+void QmitkMultiLabelInspector::OnCompleterActivated(const QModelIndex& index)
+{
+  // The label is read right away. Going to it can change the models of the completer, which the
+  // completer is not prepared for while it activates an entry, so that is done afterwards. By then the
+  // line edit has also got the text of the entry, which the search box is cleared of.
+  const auto labelVariant = index.data(QmitkMultiLabelTreeModel::ItemModelRole::LabelInstanceValueRole);
 
-  if (selectedLabels.empty() || selectedLabels.front() != labelID)
-  {
-    this->SetSelectedLabel(labelID);
-    this->PrepareGoToLabel(labelID);
-  }
+  QTimer::singleShot(0, this, [this, labelVariant]()
+    {
+      if (labelVariant.isValid() && labelVariant.canConvert<mitk::MultiLabelSegmentation::LabelValueType>())
+      {
+        this->SelectSearchedLabel(labelVariant.value<mitk::MultiLabelSegmentation::LabelValueType>());
+      }
+      else
+      {
+        // Without an entry the completer activated the typed text.
+        this->OnSearchLabel();
+      }
+    });
+}
+
+void QmitkMultiLabelInspector::SelectSearchedLabel(LabelValueType labelValue)
+{
+  this->SetSelectedLabel(labelValue);
+
+  // Also for a label that is selected already, as its location may be out of view.
+  this->PrepareGoToLabel(labelValue);
 
   m_Controls->labelSearchBox->clear();
 }

@@ -295,8 +295,9 @@ protected:
   */
   mitk::Label* GetFirstSelectedLabelObject() const;
 
+  /** \param registerUndoStep False if the caller registers an undo step that covers the new label. */
   mitk::Label* AddNewLabelInternal(const mitk::MultiLabelSegmentation::GroupIndexType& containingGroup,
-    bool skipNamingPrompt = false);
+    bool skipNamingPrompt = false, bool registerUndoStep = true);
 
   /**\brief Adds an instance of the same label/class like the passed label value
   */
@@ -352,11 +353,13 @@ private Q_SLOTS:
 
   void OnEntered(const QModelIndex& index);
   void OnMouseLeave();
+  void OnContextMenuHidden();
 
   void OnSearchLabel();
+  void OnCompleterActivated(const QModelIndex& index);
   void RefreshCompleter();
 
-  QWidgetAction* CreateOpacityAction();
+  QWidgetAction* CreateOpacityAction(QObject* parent);
 
 private:
   /** \brief Returns the group of the item that currently has the focus in the tree view
@@ -366,6 +369,9 @@ private:
 
   /** \brief Asks the user for confirmation and removes the passed group on approval.*/
   void RemoveGroupWithConfirmation(mitk::MultiLabelSegmentation::GroupIndexType groupID);
+
+  /** \brief Selects the label found by the label search, goes to it and clears the search box.*/
+  void SelectSearchedLabel(LabelValueType labelValue);
 
   bool m_ShowVisibility = true;
   bool m_ShowLock = true;
@@ -389,7 +395,8 @@ private:
 
   bool m_ModelManipulationOngoing = false;
 
-  bool m_AboutToShowContextMenu = false;
+  /** \brief While the context menu is open, the labels it acts on stay highlighted, although the mouse leaves the tree. */
+  bool m_ContextMenuOpen = false;
 
   bool m_CheckSelectionDueToExternalModelChange = true;
 

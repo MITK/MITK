@@ -513,9 +513,9 @@ void QmitkSegmentationView::OnNewSegmentation()
     auto suggestionPref = mitk::LabelSuggestionHelper::GetSuggestionPreferences();
     if (!m_DefaultLabelNaming || suggestionPref.enforceSuggestions)
     {
-      auto success = QmitkNewSegmentationDialog::DoRenameLabel(newLabel, newLabelSetImage, m_Parent->window(), QmitkNewSegmentationDialog::Mode::NewLabel);
-      if (!success && suggestionPref.enforceSuggestions && !m_LabelSuggestionHelper->IsNewInstanceAllowed(newLabelSetImage, newLabel->GetName()))
-        return; //we have to enforce label suggestions but no valid label name is selected -> cancel segmentation creation.
+      // The new node is not in the data storage yet, so canceling leaves nothing behind.
+      if (!QmitkNewSegmentationDialog::DoRenameLabel(newLabel, newLabelSetImage, m_Parent->window(), QmitkNewSegmentationDialog::Mode::NewLabel))
+        return;
     }
 
     newLabelSetImage->AddLabel(newLabel, newLabelSetImage->GetActiveLayer());

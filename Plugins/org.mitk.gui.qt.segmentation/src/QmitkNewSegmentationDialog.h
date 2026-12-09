@@ -69,6 +69,7 @@ private slots:
   void OnFilterEdited(const QString& text);
   void OnFilterClearClicked();
   void OnAutoFilterToggled(bool checked);
+  void OnUseSuggestedColorToggled(bool checked);
 
 private:
   void InitializeDialog();
@@ -84,6 +85,10 @@ private:
   void SelectSuggestionByName(const QString& name);
   QString EffectiveNameFilter() const;
   bool GetAutoFilter() const;
+  bool GetUseSuggestedColor() const;
+
+  /** \brief Shows the color of the selected suggestion, if suggested colors are used, otherwise the label's own color. */
+  void UpdateColor();
 
   std::unique_ptr<Ui::QmitkNewSegmentationDialog> m_Ui;
 
@@ -93,6 +98,10 @@ private:
   mitk::MultiLabelSegmentation::ConstLabelVectorType m_Suggestions;
   mitk::Label::Pointer m_Suggestion;
   QColor m_Color;
+
+  /** \brief The color of the label itself, or the one picked with the color button. */
+  QColor m_OwnColor;
+
   QString m_Name;
   QString m_InitialName;
 

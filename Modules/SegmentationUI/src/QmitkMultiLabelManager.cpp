@@ -122,6 +122,14 @@ void QmitkMultiLabelManager::OnRenameLabelShortcutActivated()
 
     if (!canceled)
     {
+      // Renamed like another class of the group, the label becomes an instance of that class.
+      auto* segmentation = this->GetMultiLabelSegmentation();
+      if (mitk::LabelSetImageHelper::ApplyLabelClassProperties(currentLabel, segmentation, segmentation->GetGroupIndexOfLabel(labelValue)))
+      {
+        segmentation->UpdateLookupTable(labelValue);
+        segmentation->GetLookupTable()->Modified();
+      }
+
       undoRedoHelper.RegisterUndoRedoOperationEvent("Change label name/color of \""+mitk::LabelSetImageHelper::CreateDisplayLabelName(this->GetMultiLabelSegmentation(), currentLabel)+"\"");
     }
   }
@@ -227,10 +235,12 @@ void QmitkMultiLabelManager::UpdateControls()
   auto labels = this->m_Controls->labelInspector->GetSelectedLabels();
   bool hasMultipleInstances = this->m_Controls->labelInspector->GetLabelInstancesOfSelectedFirstLabel().size() > 1;
   bool instanceAllowed = true;
-  if (hasWorkingData && labels.size()==1 && m_SuggestionHelper.IsNotNull())
+  // While the tree model reacts to a removal, the selection can still hold the removed label.
+  const auto firstLabel = hasWorkingData && labels.size() == 1 ? segmentation->GetLabel(labels.front()) : nullptr;
+  if (firstLabel.IsNotNull() && m_SuggestionHelper.IsNotNull())
   {
     auto suggestionPrefs = mitk::LabelSuggestionHelper::GetSuggestionPreferences();
-    instanceAllowed = !suggestionPrefs.enforceSuggestions || m_SuggestionHelper->IsNewInstanceAllowed(segmentation, segmentation->GetLabel(labels.front())->GetName());
+    instanceAllowed = !suggestionPrefs.enforceSuggestions || m_SuggestionHelper->IsNewInstanceAllowed(segmentation, firstLabel->GetName());
   }
 
   m_Controls->btnAddGroup->setEnabled(hasWorkingData);

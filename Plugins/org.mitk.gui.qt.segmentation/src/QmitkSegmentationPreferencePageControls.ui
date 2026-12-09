@@ -190,7 +190,7 @@
      <item row="0" column="0">
       <widget class="QLabel" name="label_2">
        <property name="text">
-        <string>Build-in suggestions:</string>
+        <string>Built-in suggestions:</string>
        </property>
       </widget>
      </item>
@@ -322,7 +322,7 @@
    <item row="13" column="1">
     <widget class="QCheckBox" name="enforceSuggestionsCheckBox">
      <property name="toolTip">
-      <string>If activated label names must be a valid suggestion. No custom label names aer allowed.</string>
+      <string>If activated, label names must be a valid suggestion. No custom label names are allowed.</string>
      </property>
      <property name="text">
       <string>Enforce suggestions</string>

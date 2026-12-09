@@ -11,6 +11,7 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <QmitkMultiLabelInspector.h>
+#include <QmitkMultiLabelTreeModel.h>
 
 #include "QmitkTestQApplication.h"
 
@@ -38,6 +39,7 @@ class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(MinimumHeight_MoreThanThreeRows_Grows);
   MITK_TEST(SetMultiLabelSegmentation_ActiveLabelNotFirst_SelectsActiveLabel);
   MITK_TEST(SetMultiLabelSegmentation_SwitchAfterLabelChange_SelectsOnlyActiveLabel);
+  MITK_TEST(RemoveInstance_DownToOneInstance_CurrentIndexOnRemainingLabel);
   MITK_TEST(SearchLabel_HighlightedEntry_GoesToHighlightedLabel);
   MITK_TEST(SearchLabel_SelectedLabel_GoesToLabelAgain);
   MITK_TEST(SearchLabel_TypedName_PrefersExactName);
@@ -214,6 +216,40 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(activeValue, next->GetActiveLabel()->GetValue());
     CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ activeValue }) == selectionsOfNext);
+  }
+
+  static QModelIndex FindLabelRow(const QTreeView* view, QmitkMultiLabelInspector::LabelValueType value)
+  {
+    const auto matches = view->model()->match(view->model()->index(0, 0), QmitkMultiLabelTreeModel::ItemModelRole::LabelInstanceValueRole,
+      QVariant(value), 1, Qt::MatchRecursive);
+    CPPUNIT_ASSERT_MESSAGE("The label has no row.", !matches.empty());
+    return matches.front();
+  }
+
+  /** A label that is down to one instance loses its instance rows, and the current index with them.
+   * Keyboard and context menu actions work on the current index, so it must come back. In single
+   * selection mode the tree view takes care of that itself, in multi selection mode it does not. */
+  void RemoveInstance_DownToOneInstance_CurrentIndexOnRemainingLabel()
+  {
+    auto seg = GenerateSegmentation();
+    const auto firstValue = seg->AddLabel("A", mitk::Color(1.0f), 0)->GetValue();
+    const auto secondValue = seg->AddLabel("A", mitk::Color(1.0f), 0)->GetValue();
+
+    QmitkMultiLabelInspector inspector;
+    inspector.SetMultiSelectionMode(true);
+    inspector.SetMultiLabelSegmentation(seg);
+    inspector.SetSelectedLabel(secondValue);
+
+    auto* view = inspector.findChild<QTreeView*>();
+    CPPUNIT_ASSERT_MESSAGE("Inspector has no tree view.", nullptr != view);
+
+    view->selectionModel()->setCurrentIndex(FindLabelRow(view, secondValue), QItemSelectionModel::NoUpdate);
+
+    seg->RemoveLabel(secondValue);
+
+    CPPUNIT_ASSERT(QmitkMultiLabelInspector::LabelValueVectorType({ firstValue }) == inspector.GetSelectedLabels());
+    CPPUNIT_ASSERT_MESSAGE("The current index is not on the remaining label.",
+      QVariant(firstValue) == view->currentIndex().data(QmitkMultiLabelTreeModel::ItemModelRole::LabelInstanceValueRole));
   }
 
   /** A label per name, each painted into a voxel apart from the origin, so that going to a label

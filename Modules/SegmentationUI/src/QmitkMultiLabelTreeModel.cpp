@@ -790,42 +790,41 @@ void QmitkMultiLabelTreeModel::SetSegmentation(mitk::MultiLabelSegmentation* seg
 }
 
 
-/**Helper function that adds a labek into the item tree. Passes back the new created instance iten*/
-QmitkMultiLabelSegTreeItem* AddLabelToGroupTree(mitk::Label* label, QmitkMultiLabelSegTreeItem* groupItem, bool& newLabelItemCreated)
+/** The row of a new label item with the class name: the label items of a group are sorted by class name. */
+int GetLabelItemRow(const QmitkMultiLabelSegTreeItem* groupItem, const std::string& className)
+{
+  const auto finding = std::find_if(groupItem->m_childItems.begin(), groupItem->m_childItems.end(),
+    [&className](const QmitkMultiLabelSegTreeItem* item) { return item->m_ClassName > className; });
+
+  return static_cast<int>(std::distance(groupItem->m_childItems.begin(), finding));
+}
+
+/** The row of a new instance item with the label value: the instance items of a label item are sorted by value. */
+int GetInstanceItemRow(const QmitkMultiLabelSegTreeItem* labelItem, mitk::Label::PixelType labelValue)
+{
+  const auto finding = std::find_if(labelItem->m_childItems.begin(), labelItem->m_childItems.end(),
+    [labelValue](const QmitkMultiLabelSegTreeItem* item) { return item->GetLabelValue() > labelValue; });
+
+  return static_cast<int>(std::distance(labelItem->m_childItems.begin(), finding));
+}
+
+/** Adds the label as instance item to the label item of its class, which is created if the group has none yet.
+ * Returns the new instance item. */
+QmitkMultiLabelSegTreeItem* AddLabelToGroupTree(mitk::Label* label, QmitkMultiLabelSegTreeItem* groupItem)
 {
   if (nullptr == groupItem) return nullptr;
   if (nullptr == label) return nullptr;
 
-  newLabelItemCreated = false;
+  auto labelItem = GetLabelItemInGroup(label->GetName(), groupItem);
 
-  std::set<std::string> labelNames;
-  for (auto labelItem : groupItem->m_childItems)
+  if (nullptr == labelItem)
   {
-    labelNames.emplace(labelItem->GetLabel()->GetName());
-  }
-
-  QmitkMultiLabelSegTreeItem* labelItem = nullptr;
-  auto finding = labelNames.find(label->GetName());
-  if (finding != labelNames.end())
-  { //other label with same name exists
-    labelItem = groupItem->m_childItems[std::distance(labelNames.begin(), finding)];
-  }
-  else
-  {
-    newLabelItemCreated = true;
     labelItem = new QmitkMultiLabelSegTreeItem(QmitkMultiLabelSegTreeItem::ItemType::Label, groupItem, nullptr, label->GetName());
-
-    auto predicate = [label](const std::string& name) { return name > label->GetName(); };
-    auto insertFinding = std::find_if(labelNames.begin(), labelNames.end(), predicate);
-
-    groupItem->m_childItems.insert(groupItem->m_childItems.begin() + std::distance(labelNames.begin(), insertFinding), labelItem);
+    groupItem->InsertChild(GetLabelItemRow(groupItem, label->GetName()), labelItem);
   }
 
   auto instanceItem = new QmitkMultiLabelSegTreeItem(QmitkMultiLabelSegTreeItem::ItemType::Instance, labelItem, label);
-
-  auto predicate = [label](const QmitkMultiLabelSegTreeItem* item) { return item->GetLabelValue() > label->GetValue(); };
-  auto insertFinding = std::find_if(labelItem->m_childItems.begin(), labelItem->m_childItems.end(), predicate);
-  labelItem->m_childItems.insert(labelItem->m_childItems.begin() + std::distance(labelItem->m_childItems.begin(), insertFinding), instanceItem);
+  labelItem->InsertChild(GetInstanceItemRow(labelItem, label->GetValue()), instanceItem);
 
   return instanceItem;
 }
@@ -838,8 +837,7 @@ void QmitkMultiLabelTreeModel::GenerateInternalGroupTree(unsigned int groupID, Q
   {
     if (label->GetValue()== mitk::MultiLabelSegmentation::UNLABELED_VALUE) continue;
 
-    bool newItemCreated = false;
-    AddLabelToGroupTree(label, groupItem, newItemCreated);
+    AddLabelToGroupTree(label, groupItem);
   }
 }
 
@@ -937,44 +935,40 @@ void QmitkMultiLabelTreeModel::OnLabelAdded(LabelValueType labelValue)
   if (labelValue == mitk::MultiLabelSegmentation::UNLABELED_VALUE) return;
 
   auto groupItem = GetGroupItem(groupIndex, this->m_RootItem.get());
-
-  bool newLabelCreated = false;
-  auto instanceItem = AddLabelToGroupTree(label, groupItem, newLabelCreated);
+  auto labelItem = GetLabelItemInGroup(label->GetName(), groupItem);
   m_NearestLabelValueToLastChange = labelValue;
 
+  // Views and persistent indexes rely on the rows being announced before the item tree changes.
   m_ModelUpdateOngoing = true;
-  if (newLabelCreated)
-  {
+  if (nullptr == labelItem)
+  { //whole new label level added to group item
+    const auto groupModelIndex = GetIndexByItem(groupItem, this);
+    const auto row = GetLabelItemRow(groupItem, label->GetName());
+    this->beginInsertRows(groupModelIndex, row, row);
+    AddLabelToGroupTree(label, groupItem);
+    this->endInsertRows();
+
     if (groupItem->m_childItems.size() == 1)
     { //first label added
-      auto groupIndex = GetIndexByItem(groupItem, this);
-      emit dataChanged(groupIndex, groupIndex);
-      this->beginInsertRows(groupIndex, instanceItem->ParentItem()->Row(), instanceItem->ParentItem()->Row());
-      this->endInsertRows();
-    }
-    else
-    { //whole new label level added to group item
-      auto groupIndex = GetIndexByItem(groupItem, this);
-      this->beginInsertRows(groupIndex, instanceItem->ParentItem()->Row(), instanceItem->ParentItem()->Row());
-      this->endInsertRows();
+      emit dataChanged(groupModelIndex, groupModelIndex);
     }
   }
   else
   {
-    if (instanceItem->ParentItem()->m_childItems.size() < 3)
-    { //second instance item was added, so label item will now able to collapse
-      // -> the whole label node has to be updated.
-      auto labelIndex = GetIndexByItem(instanceItem->ParentItem(), this);
-      emit dataChanged(labelIndex, labelIndex);
-      this->beginInsertRows(labelIndex, 0, instanceItem->ParentItem()->m_childItems.size()-1);
+    const auto labelIndex = GetIndexByItem(labelItem, this);
+
+    if (labelItem->HandleAsInstance())
+    { //The label row stood for the only instance so far. Now it stands for the class and both instances get rows.
+      this->beginInsertRows(labelIndex, 0, 1);
+      AddLabelToGroupTree(label, groupItem);
       this->endInsertRows();
+      emit dataChanged(labelIndex, labelIndex.sibling(labelIndex.row(), this->columnCount() - 1));
     }
     else
-    {
-      // instance item was added to existing label item with multiple instances
-      //-> just notify the row insertion
-      auto labelIndex = GetIndexByItem(instanceItem->ParentItem(), this);
-      this->beginInsertRows(labelIndex, instanceItem->Row(), instanceItem->Row());
+    { //instance item was added to existing label item with multiple instances
+      const auto row = GetInstanceItemRow(labelItem, labelValue);
+      this->beginInsertRows(labelIndex, row, row);
+      AddLabelToGroupTree(label, groupItem);
       this->endInsertRows();
     }
   }
@@ -1098,12 +1092,12 @@ void QmitkMultiLabelTreeModel::OnLabelRemoved(LabelValueType labelValue)
     this->endRemoveRows();
   }
   else if (labelItem->m_childItems.size() == 2)
-  { //After removal only one label is left -> the whole label node is about to be changed (no instances are shown any more).
+  { //After removal only one instance is left. The label row stands for it again, so both instance rows go.
     auto labelIndex = GetIndexByItem(labelItem, this);
-    this->beginRemoveRows(labelIndex, instanceItem->Row(), instanceItem->Row());
+    this->beginRemoveRows(labelIndex, 0, 1);
     labelItem->RemoveChild(instanceItem->Row());
     this->endRemoveRows();
-    emit dataChanged(labelIndex, labelIndex);
+    emit dataChanged(labelIndex, labelIndex.sibling(labelIndex.row(), this->columnCount() - 1));
   }
   else
   { //was the only instance of the label, therefor also remove the label node from the tree.

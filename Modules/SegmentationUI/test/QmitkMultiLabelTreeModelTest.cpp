@@ -16,6 +16,55 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <QAbstractItemModelTester>
+#include <QPersistentModelIndex>
+
+#include <string>
+#include <vector>
+
+namespace
+{
+  /** Collects the Qt warnings issued while it lives, e.g. the ones of QAbstractItemModelTester and of
+   * the checks Qt itself runs on announced row changes. */
+  class QtWarningCollector
+  {
+  public:
+    QtWarningCollector()
+    {
+      s_Warnings.clear();
+      m_PreviousHandler = qInstallMessageHandler(&QtWarningCollector::Collect);
+    }
+
+    ~QtWarningCollector()
+    {
+      qInstallMessageHandler(m_PreviousHandler);
+    }
+
+    QtWarningCollector(const QtWarningCollector&) = delete;
+    QtWarningCollector& operator=(const QtWarningCollector&) = delete;
+
+    std::string GetWarnings() const
+    {
+      std::string result;
+
+      for (const auto& warning : s_Warnings)
+        result += warning + '\n';
+
+      return result;
+    }
+
+  private:
+    static void Collect(QtMsgType type, const QMessageLogContext&, const QString& message)
+    {
+      if (QtDebugMsg != type && QtInfoMsg != type)
+        s_Warnings.push_back(message.toStdString());
+    }
+
+    static inline std::vector<std::string> s_Warnings;
+    QtMessageHandler m_PreviousHandler = nullptr;
+  };
+}
+
 class QmitkMultiLabelTreeModelTestSuite : public mitk::TestFixture
 {
   CPPUNIT_TEST_SUITE(QmitkMultiLabelTreeModelTestSuite);
@@ -28,6 +77,7 @@ class QmitkMultiLabelTreeModelTestSuite : public mitk::TestFixture
   MITK_TEST(RemovingLayerTest);
   MITK_TEST(ModifyLabelNameTest);
   MITK_TEST(ModifyLabelTest);
+  MITK_TEST(InstanceCountChanges_FollowModelContract);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -564,6 +614,68 @@ public:
     CPPUNIT_ASSERT(CheckModelRow(model, { 2,0,1 }, { QString("B [33]"), QVariant(true), QVariant(QColor(33,33,33)), QVariant(true) }));
   }
 
+  /** A label with one instance is a plain row, a label with more instances has a row per instance.
+   * Views and persistent indexes rely on every change between the two being announced correctly. */
+  void InstanceCountChanges_FollowModelContract()
+  {
+    QmitkMultiLabelTreeModel model(nullptr);
+    model.SetSegmentation(m_Segmentation);
+
+    QtWarningCollector warnings;
+    QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::Warning);
+
+    const auto assertContractKept = [&warnings](const std::string& change) {
+      const auto violations = warnings.GetWarnings();
+      CPPUNIT_ASSERT_MESSAGE("The model broke the item model contract when " + change + ":\n" + violations, violations.empty());
+    };
+
+    const QPersistentModelIndex labelRowA(GetIndex(model, { 0,0 }));
+    const QPersistentModelIndex instanceRowA1(GetIndex(model, { 0,0,0 }));
+    const QPersistentModelIndex labelRowB(GetIndex(model, { 0,1 }));
+
+    m_Segmentation->RemoveLabel(5);
+    assertContractKept("removing one of three instances");
+    CPPUNIT_ASSERT_MESSAGE("The row of a remaining instance was lost.", instanceRowA1.isValid());
+    CPPUNIT_ASSERT_EQUAL(0, instanceRowA1.row());
+
+    m_Segmentation->RemoveLabel(10);
+    assertContractKept("removing one of two instances");
+    CPPUNIT_ASSERT_MESSAGE("The label row was lost.", labelRowA.isValid());
+    CPPUNIT_ASSERT_EQUAL(0, model.rowCount(labelRowA));
+    CPPUNIT_ASSERT_MESSAGE("The instance row of a label with one instance is still valid.", !instanceRowA1.isValid());
+
+    m_Segmentation->AddLabel(CreateLabel("B", 6), 0);
+    assertContractKept("adding a second instance");
+    CPPUNIT_ASSERT_MESSAGE("The label row was lost.", labelRowB.isValid());
+    CPPUNIT_ASSERT_EQUAL(2, model.rowCount(labelRowB));
+
+    m_Segmentation->AddLabel(CreateLabel("B", 3), 0);
+    assertContractKept("adding a third instance");
+
+    // D (one instance) joins B, then A (one instance) gets it.
+    m_Segmentation->GetLabel(2)->SetName("B");
+    m_Segmentation->GetLabel(2)->SetName("A");
+    assertContractKept("renaming a label into another class");
+
+    m_Segmentation->RemoveLabel(9);
+    m_Segmentation->AddLabel(CreateLabel("C", 7), 1);
+    assertContractKept("removing the last label of a group and adding the first label of a group");
+
+    CPPUNIT_ASSERT_EQUAL(3, model.rowCount(QModelIndex()));
+    CPPUNIT_ASSERT_EQUAL(2, model.rowCount(GetIndex(model, { 0 })));
+    CPPUNIT_ASSERT(CheckModelRow(model, { 0,0 }, { QString("A (2 instances)"), QVariant(), QVariant(), QVariant() }));
+    CPPUNIT_ASSERT_EQUAL(2, model.rowCount(GetIndex(model, { 0,0 })));
+    CPPUNIT_ASSERT(CheckModelRow(model, { 0,0,0 }, { QString("A [1]"), QVariant(true), QVariant(QColor(1,1,1)), QVariant(true) }));
+    CPPUNIT_ASSERT(CheckModelRow(model, { 0,0,1 }, { QString("A [2]"), QVariant(true), QVariant(QColor(2,2,2)), QVariant(true) }));
+    CPPUNIT_ASSERT(CheckModelRow(model, { 0,1 }, { QString("B (3 instances)"), QVariant(), QVariant(), QVariant() }));
+    CPPUNIT_ASSERT_EQUAL(3, model.rowCount(GetIndex(model, { 0,1 })));
+    CPPUNIT_ASSERT(CheckModelRow(model, { 0,1,0 }, { QString("B [3]"), QVariant(true), QVariant(QColor(3,3,3)), QVariant(true) }));
+    CPPUNIT_ASSERT(CheckModelRow(model, { 0,1,1 }, { QString("B [4]"), QVariant(true), QVariant(QColor(4,4,4)), QVariant(true) }));
+    CPPUNIT_ASSERT(CheckModelRow(model, { 0,1,2 }, { QString("B [6]"), QVariant(true), QVariant(QColor(6,6,6)), QVariant(true) }));
+    CPPUNIT_ASSERT_EQUAL(1, model.rowCount(GetIndex(model, { 1 })));
+    CPPUNIT_ASSERT(CheckModelRow(model, { 1,0 }, { QString("C"), QVariant(true), QVariant(QColor(7,7,7)), QVariant(true) }));
+    CPPUNIT_ASSERT_EQUAL(0, model.rowCount(GetIndex(model, { 2 })));
+  }
 };
 
 MITK_TEST_SUITE_REGISTRATION(QmitkMultiLabelTreeModel)

@@ -365,6 +365,11 @@ void QmitkMultiLabelInspector::UpdateSelectionModel(const LabelValueVectorType& 
   }
 
   m_Controls->view->selectionModel()->select(newCurrentSelection, QItemSelectionModel::ClearAndSelect|QItemSelectionModel::Current);
+
+  // Removed rows can take the current index with them, e.g. both instance rows when a label is down to
+  // one instance. Keyboard and context menu actions work on the current index.
+  if (!m_Controls->view->currentIndex().isValid() && !newCurrentSelection.isEmpty())
+    m_Controls->view->selectionModel()->setCurrentIndex(newCurrentSelection.indexes().front(), QItemSelectionModel::NoUpdate);
 }
 
 void QmitkMultiLabelInspector::SetSelectedLabel(mitk::MultiLabelSegmentation::LabelValueType selectedLabel)

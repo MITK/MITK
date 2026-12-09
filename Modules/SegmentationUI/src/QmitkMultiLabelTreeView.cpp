@@ -23,6 +23,7 @@ found in the LICENSE file.
 namespace
 {
   constexpr int FewRows = 3;
+  constexpr int SomeRows = 6;
 }
 
 QmitkMultiLabelTreeView::QmitkMultiLabelTreeView(QWidget* parent) : QTreeView(parent)
@@ -43,7 +44,8 @@ QSize QmitkMultiLabelTreeView::minimumSizeHint() const
   if (rowHeight <= 0)
     rowHeight = std::max(this->fontMetrics().height(), this->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, this)) + 4;
 
-  const auto rows = this->ShowsManyRows() ? 6.5 : 3.5;
+  const auto visibleRows = this->CountVisibleRows(SomeRows + 1);
+  const auto rows = visibleRows > SomeRows ? 10.5 : (visibleRows > FewRows ? 6.5 : 3.5);
   const auto headerHeight = this->isHeaderHidden() ? 0 : this->header()->sizeHint().height();
 
   return { QTreeView::minimumSizeHint().width(), 2 * this->frameWidth() + headerHeight + qRound(rows * rowHeight) };
@@ -68,17 +70,17 @@ void QmitkMultiLabelTreeView::updateGeometries()
   }
 }
 
-bool QmitkMultiLabelTreeView::ShowsManyRows() const
+int QmitkMultiLabelTreeView::CountVisibleRows(int limit) const
 {
   if (this->model() == nullptr)
-    return false;
+    return 0;
 
   int rows = 0;
 
-  for (auto index = this->model()->index(0, 0, this->rootIndex()); index.isValid() && rows <= FewRows; index = this->indexBelow(index))
+  for (auto index = this->model()->index(0, 0, this->rootIndex()); index.isValid() && rows < limit; index = this->indexBelow(index))
     ++rows;
 
-  return rows > FewRows;
+  return rows;
 }
 
 QItemSelectionModel::SelectionFlags QmitkMultiLabelTreeView::selectionCommand(const QModelIndex& index, const QEvent* event) const

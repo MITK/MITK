@@ -27,6 +27,7 @@ found in the LICENSE file.
 #include <QTest>
 #include <QTreeView>
 
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,7 @@ class QmitkMultiLabelInspectorTestSuite : public mitk::TestFixture
   MITK_TEST(GetGroupIDForRemoval_WithoutSegmentation_IsEmpty);
   MITK_TEST(GetGroupIDForRemoval_OnlyEmptyGroups_IsFocusedGroup);
   MITK_TEST(GetGroupIDForRemoval_WithLabels_IsGroupOfSelectedLabel);
-  MITK_TEST(MinimumHeight_MoreThanThreeRows_Grows);
+  MITK_TEST(MinimumHeight_GrowsInStepsUpToACap);
   MITK_TEST(SetMultiLabelSegmentation_ActiveLabelNotFirst_SelectsActiveLabel);
   MITK_TEST(SetMultiLabelSegmentation_SwitchAfterLabelChange_SelectsOnlyActiveLabel);
   MITK_TEST(RemoveInstance_DownToOneInstance_CurrentIndexOnRemainingLabel);
@@ -132,11 +133,11 @@ public:
     CPPUNIT_ASSERT_EQUAL(mitk::MultiLabelSegmentation::GroupIndexType(0), groupID.value());
   }
 
-  /** A short list leaves room for the tools below it, a longer one gets the room for more rows. */
-  void MinimumHeight_MoreThanThreeRows_Grows()
+  /** A short list leaves room for the tools below it, a longer one gets the room for more rows,
+   * in two steps up to a cap. */
+  void MinimumHeight_GrowsInStepsUpToACap()
   {
     auto seg = GenerateSegmentation();
-    seg->AddLabel("A", mitk::Color(1.0f), 0);
 
     QmitkMultiLabelInspector inspector;
     inspector.SetMultiLabelSegmentation(seg);
@@ -144,16 +145,29 @@ public:
     auto* view = inspector.findChild<QTreeView*>();
     CPPUNIT_ASSERT_MESSAGE("Inspector has no tree view.", nullptr != view);
 
-    const auto fewRowsHeight = view->minimumSizeHint().height();
+    // The tree shows the group row and one row per label.
+    const auto heightForRows = [&seg, view](unsigned int rows) {
+      while (seg->GetTotalNumberOfLabels() + 1 < rows)
+        seg->AddLabel(std::to_string(seg->GetTotalNumberOfLabels()), mitk::Color(1.0f), 0);
 
-    for (const auto* name : { "B", "C", "D" })
-      seg->AddLabel(name, mitk::Color(1.0f), 0);
+      return view->minimumSizeHint().height();
+    };
 
-    const auto manyRowsHeight = view->minimumSizeHint().height();
+    const auto threeRows = heightForRows(3);
+    const auto fourRows = heightForRows(4);
+    const auto sixRows = heightForRows(6);
+    const auto sevenRows = heightForRows(7);
+    const auto manyRows = heightForRows(21);
 
-    // 6.5 instead of 3.5 rows, apart from the frame.
-    CPPUNIT_ASSERT_MESSAGE("The minimum height did not grow with more than three rows.",
-      manyRowsHeight > fewRowsHeight * 3 / 2);
+    CPPUNIT_ASSERT_MESSAGE("The minimum height did not grow with more than three rows.", fourRows > threeRows);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The minimum height grew within a step.", fourRows, sixRows);
+    CPPUNIT_ASSERT_MESSAGE("The minimum height did not grow with more than six rows.", sevenRows > sixRows);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The minimum height grew beyond the cap.", sevenRows, manyRows);
+
+    // From 3.5 to 6.5 rows and from 6.5 to 10.5 rows, apart from rounding each height to a pixel.
+    const auto firstStep = sixRows - threeRows;
+    const auto secondStep = sevenRows - sixRows;
+    CPPUNIT_ASSERT_MESSAGE("The steps are not three and four rows high.", std::abs(3 * secondStep - 4 * firstStep) <= 7);
   }
 
   /** In single selection mode the active label is preselected, so that consumers that write the

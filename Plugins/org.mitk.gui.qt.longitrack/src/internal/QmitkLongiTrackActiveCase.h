@@ -162,9 +162,9 @@ public:
   void SetExplorationDisplay(QmitkMxNMultiWidget* display);
   QmitkMxNMultiWidget* GetExplorationDisplay() const;
 
-  /** \brief Shows the active pair in the tracking display again: gives it the cells the preferences ask for, binds it,
-   *  refits its cells, and jumps to the focused lesion. For after something else moved its cells, or the preferences
-   *  changed. */
+  /** \brief Shows the active pair in the tracking display again: gives it the cells the preferences ask for, gives the
+   *  point sets the point display the preferences ask for, binds it, refits its cells, and jumps to the focused
+   *  lesion. For after something else moved its cells, or the preferences changed. */
   void Rebind();
 
   /** \brief The lesion and timepoint of the decision plate the tracking display shows, or none. The tracking

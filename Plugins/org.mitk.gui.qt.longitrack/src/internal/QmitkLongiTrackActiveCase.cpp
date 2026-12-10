@@ -543,6 +543,11 @@ void QmitkLongiTrackActiveCase::Rebind()
 
   try
   {
+    // The point sets show only in the tracking display, which rebinds when it
+    // opens, so a change made while it was closed arrives then. Inside the try,
+    // so that a failing rebuild is logged like a failing bind.
+    m_PointSets->SetShowPointsUnderMasks(QmitkLongiTrackPreferences::ShowsPointsUnderMasks());
+
     // The arrangement follows the preferences and the case's first scan. The
     // new layout's LayoutChanged comes back here, with the cells to bind.
     const auto arrangement = QmitkLongiTrackPreferences::GetTrackingArrangement(m_Session->GetCase());

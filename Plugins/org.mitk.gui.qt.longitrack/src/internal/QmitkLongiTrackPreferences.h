@@ -176,6 +176,14 @@ namespace QmitkLongiTrackPreferences
   /** Off by default: a large image makes every crosshair move cost a full ray cast per 3D cell. */
   inline const std::string VolumeRenderingKey = "display.volumeRendering";
 
+  /** Off by default: a current mask shows the lesion, so a confirmed point under it is hidden. */
+  inline const std::string ShowPointsUnderMasksKey = "display.showPointsUnderMasks";
+
+  inline bool ShowsPointsUnderMasks()
+  {
+    return Get()->GetBool(ShowPointsUnderMasksKey, false);
+  }
+
   inline std::string ToString(PrimaryPlane plane)
   {
     switch (plane)

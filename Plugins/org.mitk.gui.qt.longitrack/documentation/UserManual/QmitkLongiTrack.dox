@@ -228,11 +228,12 @@ an accepted mask is; an accepted point is not, it is what Segment needs.
 
 Confirmed points are yellow, points you can still move are cyan, and the
 selected lesion's point is highlighted. Every point is labelled L<n>. Once a
-current mask covers a confirmed point, the point is hidden: the mask shows the
-lesion. It comes back when the mask goes stale, or when the mask does not
-cover it. While a Segmentation tool is switched on, clicks and drags go to the
-tool, also over a cyan point; switch the tool off to drag or Shift+click a
-point.
+current mask covers a confirmed point, the point is hidden, since the mask
+shows the lesion, unless <i>Show confirmed points under masks</i> is on (see
+\ref org_mitk_views_longitrack_Settings). It comes back when the mask goes
+stale, or when the mask does not cover it. While a Segmentation tool is
+switched on, clicks and drags go to the tool, also over a cyan point; switch
+the tool off to drag or Shift+click a point.
 
 The lesion table has a row per lesion: its colour and name, a glyph for its
 point on the baseline (BL) and on the follow-up (FU), and what is next.
@@ -556,6 +557,9 @@ the windows of each column show:
 - <i>Volume rendering in 3D cells</i>, off by default: whether 3D windows
   volume-render the image. For large images, this can slow the display down
   noticeably.
+- <i>Show confirmed points under masks</i>, off by default: whether confirmed
+  points show also where a current mask covers them, for example the points a
+  pair builds on, which the previous pair's masks cover.
 
 A change applies to the open case at once. Below <i>Cells</i>, the page holds
 the viewer settings of the tracking display, as the MxN editor's page has

@@ -317,6 +317,16 @@ void mitk::LongiTrack::PointSetInteraction::SetFocusedLesion(const std::optional
   this->Update();
 }
 
+void mitk::LongiTrack::PointSetInteraction::SetShowPointsUnderMasks(bool show)
+{
+  // Callers pass the preference on every rebind of the display, which must not rebuild the sets each time.
+  if (show == m_ShowPointsUnderMasks)
+    return;
+
+  m_ShowPointsUnderMasks = show;
+  this->Update();
+}
+
 mitk::LongiTrack::PointSetInteraction::Mode mitk::LongiTrack::PointSetInteraction::GetMode() const
 {
   return m_Mode;
@@ -387,7 +397,7 @@ void mitk::LongiTrack::PointSetInteraction::Update()
       PointMap* shownIn = &editable;
       if (entry->IsConfirmed() && !m_Case->IsUnderReview(lesion, timepoint))
       {
-        if (m_Case->IsPointCoveredByMask(lesion, timepoint))
+        if (!m_ShowPointsUnderMasks && m_Case->IsPointCoveredByMask(lesion, timepoint))
           continue;
 
         shownIn = &confirmed;

@@ -21,8 +21,8 @@ class QComboBox;
 class QFormLayout;
 class QLabel;
 
-/** \brief The tracking display settings: what the cells of each column show, above the viewer settings of the
- *  tracking editor.
+/** \brief The tracking display settings: what the cells of each column show and whether confirmed points show under
+ *  masks, above the viewer settings of the tracking editor.
  *
  * The viewer settings are a page of their own, declared as the "viewerPage"
  * child of this page's element in plugin.xml and embedded here, so that the
@@ -66,6 +66,7 @@ private:
   QLabel* m_AutomaticNote = nullptr;
   QFormLayout* m_CellsForm = nullptr;
   QCheckBox* m_VolumeRendering = nullptr;
+  QCheckBox* m_ShowPointsUnderMasks = nullptr;
 
   berry::IPreferencePage::Pointer m_ViewerPage;
   QString m_ViewerPageError;

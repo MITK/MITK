@@ -14,9 +14,10 @@ label per lesion.
 A lesion keeps its identity on every timepoint: its labels share the name and
 DICOM Tracking ID "Lesion <n>", one DICOM Tracking UID and one colour.
 
-The backend runs on a Linux server with a GPU. LongiTrack connects to it over
-the network through the LongiTrack client, which MITK installs for it; see
-\ref org_mitk_views_longitrack_Client and \ref org_mitk_views_longitrack_Settings.
+The backend runs on a Linux computer with a GPU, usually a server. LongiTrack
+connects to it over the network through the LongiTrack client, which MITK
+installs for it; see \ref org_mitk_views_longitrack_Client and
+\ref org_mitk_views_longitrack_Settings.
 
 <i>Exploration</i>, in the switch at the top right of the LongiTrack view,
 shows the whole case at once, every timepoint with its lesions' volumes;
@@ -477,7 +478,8 @@ Under <i>Backend</i>, the <i>LongiTrack</i> preference page holds the backend's
 host (its IP address or host name) and port (default 8765), the private key
 file the backend knows this workstation by (see
 \ref org_mitk_views_longitrack_Key), the model location and the quality. For
-a backend on this computer, see \ref org_mitk_views_longitrack_LocalBackend.
+a backend on this computer, see \ref org_mitk_views_longitrack_LinuxBackend
+or \ref org_mitk_views_longitrack_LocalBackend.
 
 The model location says which model the backend loads. Leave it empty for the
 newest LongiTrack model, or the model the server is set up with. Otherwise it
@@ -617,6 +619,43 @@ scp ~/.config/longitrack/remote/mitk-pc01.pub user@server:/srv/longitrack/author
 
 <tt>scp</tt> comes with the optional Windows feature "OpenSSH Client", and on
 Linux with the package <tt>openssh-client</tt>.
+
+\section org_mitk_views_longitrack_LinuxBackend A backend on your own Linux computer
+
+On a Linux computer with a suitable GPU, the backend can run on the computer
+MITK runs on:
+
+1. Install the backend on this computer following the instructions of its
+   repository, LongiTrack-backend
+   (https://github.com/MIC-DKFZ/LongiTrack-backend).
+2. Start it in a terminal, in the backend's folder:
+   \code
+   uv run longitrack-backend
+   \endcode
+   It runs in the foreground: keep the terminal open, and start it again
+   after a restart of the computer. The first start asks for your password:
+   it creates the group <tt>longitrack</tt> and the key folder
+   <tt>/srv/longitrack/authorized_keys</tt>, which belongs to you. Before it
+   listens, it asks whether to start; answer <tt>y</tt>. Later starts skip
+   that question with:
+   \code
+   uv run longitrack-backend --confirm-tcp-listener yes
+   \endcode
+3. Create a key in MITK, see \ref org_mitk_views_longitrack_Key. In a second
+   terminal, copy its public key into the key folder, for a key named
+   <tt>mitk-pc01</tt>:
+   \code
+   cp ~/.config/longitrack/remote/mitk-pc01.pub /srv/longitrack/authorized_keys/
+   \endcode
+   The backend reads the folder on each connection, so the key works at once.
+4. In the settings, enter <tt>127.0.0.1</tt> as host and 8765 as port, and
+   press <i>Test connection</i>. The backend's <tt>CONNECT</tt> lines name
+   this computer's network addresses; use <tt>127.0.0.1</tt> anyway.
+
+Warning: the backend listens on every network interface, not only on this
+computer, and the connection is not encrypted. Until the backend can be
+limited to this computer, block port 8765 for other computers with a
+firewall.
 
 \section org_mitk_views_longitrack_LocalBackend A backend on your own Windows computer
 

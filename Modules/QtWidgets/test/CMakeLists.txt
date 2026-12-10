@@ -34,6 +34,10 @@ mitkAddCustomModuleTest(QmitkButtonOverlayWidgetTest QmitkButtonOverlayWidgetTes
   -platform minimal
 )
 
+mitkAddCustomModuleTest(QmitkCitationCardTest QmitkCitationCardTest
+  -platform minimal
+)
+
 mitkAddCustomModuleTest(QmitkLineCompletionTextEditTest QmitkLineCompletionTextEditTest
   -platform minimal
 )

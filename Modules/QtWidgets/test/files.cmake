@@ -15,6 +15,7 @@ set(MODULE_CUSTOM_TESTS
   QmitkSingleNodeSelectionWidgetTest.cpp
   QmitkNodeSelectionDialogTest.cpp
   QmitkButtonOverlayWidgetTest.cpp
+  QmitkCitationCardTest.cpp
   QmitkIconThemeTest.cpp
   QmitkLineCompletionTextEditTest.cpp
   QmitkLinkHandlerTest.cpp

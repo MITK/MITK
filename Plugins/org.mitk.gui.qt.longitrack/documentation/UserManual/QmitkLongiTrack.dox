@@ -14,9 +14,10 @@ label per lesion.
 A lesion keeps its identity on every timepoint: its labels share the name and
 DICOM Tracking ID "Lesion <n>", one DICOM Tracking UID and one colour.
 
-The backend runs on a Linux server with a GPU. LongiTrack connects to it over
-the network through the LongiTrack client, which MITK installs for it; see
-\ref org_mitk_views_longitrack_Client and \ref org_mitk_views_longitrack_Settings.
+The backend runs on a Linux computer with a GPU, usually a server. LongiTrack
+connects to it over the network through the LongiTrack client, which MITK
+installs for it; see \ref org_mitk_views_longitrack_Client and
+\ref org_mitk_views_longitrack_Settings.
 
 <i>Exploration</i>, in the switch at the top right of the LongiTrack view,
 shows the whole case at once, every timepoint with its lesions' volumes;
@@ -109,10 +110,13 @@ change it there.
   other 2D windows of its column and those of the other timepoint. They then
   show the same height in millimetres, so the smaller lower windows show a
   lesion smaller than the primary ones. The 3D windows share their zoom, too.
-- Window and level are linked across the 2D windows of both timepoints:
-  changing them in one 2D window by dragging changes all 2D windows of both
-  columns by the same amount. A window that had another window and level
-  keeps that difference.
+- Window and level are set per column. The colorbar at the right edge of a
+  2D window, the W/L readout at its bottom right and, in the PACS mouse mode,
+  a drag with the right mouse button change all 2D windows of that column;
+  the other column keeps its window. For the same window on both timepoints,
+  click the W/L readout in each column and enter the same values. The PACS
+  mouse mode is switched on under <i>LongiTrack > Tracking Display</i>,
+  <i>Use PACS like mouse interaction</i>.
 - Panning is each window's own.
 - The layout is locked, so it cannot be changed by accident. Its preferences
   are on the <i>LongiTrack > Tracking Display</i> page.
@@ -156,9 +160,12 @@ where its pair stands:
 - no state: the pair has no lesions to track yet.
 
 The entry's tooltip counts the pair's verified, segmented, reviewed, stale and
-pending lesions; a stale point or mask counts in the pair that computes it. While other pairs have work left, a line below the pair box says in
-how many, and <i>Go to earliest</i> switches to the first of them: a later
-pair's start waits for the earlier pair's decision on its follow-up.
+pending lesions; a stale point or mask counts in the pair that computes it.
+While other pairs have work left, a line below the pair box says in how many,
+and its button, for example <i>Go to TP2 -> TP3</i>, switches to the earliest
+of them. When more pairs are open and that one lies before the active pair,
+its tooltip says why: a later pair's start waits for the earlier pair's
+decision on its follow-up.
 
 The pair's work runs in the steps below. The button of the pair's next step
 is bold: <i>Prompt mode</i>, <i>Propagate</i> or <i>Segment</i>. While
@@ -221,11 +228,12 @@ an accepted mask is; an accepted point is not, it is what Segment needs.
 
 Confirmed points are yellow, points you can still move are cyan, and the
 selected lesion's point is highlighted. Every point is labelled L<n>. Once a
-current mask covers a confirmed point, the point is hidden: the mask shows the
-lesion. It comes back when the mask goes stale, or when the mask does not
-cover it. While a Segmentation tool is switched on, clicks and drags go to the
-tool, also over a cyan point; switch the tool off to drag or Shift+click a
-point.
+current mask covers a confirmed point, the point is hidden, since the mask
+shows the lesion, unless <i>Show confirmed points under masks</i> is on (see
+\ref org_mitk_views_longitrack_Settings). It comes back when the mask goes
+stale, or when the mask does not cover it. While a Segmentation tool is
+switched on, clicks and drags go to the tool, also over a cyan point; switch
+the tool off to drag or Shift+click a point.
 
 The lesion table has a row per lesion: its colour and name, a glyph for its
 point on the baseline (BL) and on the follow-up (FU), and what is next.
@@ -468,13 +476,18 @@ until the backend has loaded the model again. Use it when backend calls keep
 failing although the backend runs, for example because the backend no longer
 has a scan it was sent. It is not available while a backend call runs.
 
+The quality box in the backend box sets the quality of later backend calls.
+It starts at the default quality of the settings and holds until the
+Workbench closes, also for cases opened later. It is not saved.
+
 \section org_mitk_views_longitrack_Settings Settings
 
 Under <i>Backend</i>, the <i>LongiTrack</i> preference page holds the backend's
 host (its IP address or host name) and port (default 8765), the private key
 file the backend knows this workstation by (see
-\ref org_mitk_views_longitrack_Key), the model location and the quality. For
-a backend on this computer, see \ref org_mitk_views_longitrack_LocalBackend.
+\ref org_mitk_views_longitrack_Key), the model location and the default quality. For
+a backend on this computer, see \ref org_mitk_views_longitrack_LinuxBackend
+or \ref org_mitk_views_longitrack_LocalBackend.
 
 The model location says which model the backend loads. Leave it empty for the
 newest LongiTrack model, or the model the server is set up with. Otherwise it
@@ -494,9 +507,10 @@ the key, and shows the outcome below the button. It does not load the model.
 If the test does not end, another program may be using the port without
 answering: <i>Cancel</i> ends the test.
 
-The quality trades speed for accuracy, with the levels of the LongiTrack
-napari plugin. The quality box in the view edits the same setting; a change
-applies to later backend calls.
+<i>Default quality</i> trades speed for accuracy, with the levels of the
+LongiTrack napari plugin. LongiTrack starts with it; a change applies from the
+next start of the Workbench. The quality of the running Workbench is set in
+the LongiTrack view, see \ref org_mitk_views_longitrack_Connecting.
 
 <i>Connect when LongiTrack opens</i>, on by default, connects when the
 LongiTrack view opens, if a host is set. A failure shows in the view's
@@ -506,8 +520,8 @@ The connection to the backend is authenticated but not encrypted. Use an SSH
 tunnel or a trusted network. One backend per user is recommended: a backend
 serves all its users from one state.
 
-Under <i>New timepoints</i>, the page sets the window an image gets when it
-becomes a timepoint of a new case, or is appended:
+Under <i>New timepoints</i>, <i>Initial window</i> sets the window an image
+gets when it becomes a timepoint of a new case, or is appended:
 - <i>CT soft-tissue lesion (W 200, L 50)</i>, the default: -50 to 150 HU,
   high contrast in soft tissue, where liver, lymph node and soft-tissue
   lesions lie. It does not suit lung or bone lesions.
@@ -515,7 +529,8 @@ becomes a timepoint of a new case, or is appended:
 - <i>Custom</i>: a width and level of your own.
 
 Opening a saved case does not apply this window: its images show the window
-they load with.
+they load with. It does not change the images of an open case either; how to
+change their window is described in \ref org_mitk_views_longitrack_Display.
 
 Under <i>Decision plate</i>, <i>Ghost opacity (Shift held, point dragged)</i>
 sets how far the plate in the display fades while Shift is held or the point
@@ -542,6 +557,9 @@ the windows of each column show:
 - <i>Volume rendering in 3D cells</i>, off by default: whether 3D windows
   volume-render the image. For large images, this can slow the display down
   noticeably.
+- <i>Show confirmed points under masks</i>, off by default: whether confirmed
+  points show also where a current mask covers them, for example the points a
+  pair builds on, which the previous pair's masks cover.
 
 A change applies to the open case at once. Below <i>Cells</i>, the page holds
 the viewer settings of the tracking display, as the MxN editor's page has
@@ -613,6 +631,43 @@ scp ~/.config/longitrack/remote/mitk-pc01.pub user@server:/srv/longitrack/author
 
 <tt>scp</tt> comes with the optional Windows feature "OpenSSH Client", and on
 Linux with the package <tt>openssh-client</tt>.
+
+\section org_mitk_views_longitrack_LinuxBackend A backend on your own Linux computer
+
+On a Linux computer with a suitable GPU, the backend can run on the computer
+MITK runs on:
+
+1. Install the backend on this computer following the instructions of its
+   repository, LongiTrack-backend
+   (https://github.com/MIC-DKFZ/LongiTrack-backend).
+2. Start it in a terminal, in the backend's folder:
+   \code
+   uv run longitrack-backend
+   \endcode
+   It runs in the foreground: keep the terminal open, and start it again
+   after a restart of the computer. The first start asks for your password:
+   it creates the group <tt>longitrack</tt> and the key folder
+   <tt>/srv/longitrack/authorized_keys</tt>, which belongs to you. Before it
+   listens, it asks whether to start; answer <tt>y</tt>. Later starts skip
+   that question with:
+   \code
+   uv run longitrack-backend --confirm-tcp-listener yes
+   \endcode
+3. Create a key in MITK, see \ref org_mitk_views_longitrack_Key. In a second
+   terminal, copy its public key into the key folder, for a key named
+   <tt>mitk-pc01</tt>:
+   \code
+   cp ~/.config/longitrack/remote/mitk-pc01.pub /srv/longitrack/authorized_keys/
+   \endcode
+   The backend reads the folder on each connection, so the key works at once.
+4. In the settings, enter <tt>127.0.0.1</tt> as host and 8765 as port, and
+   press <i>Test connection</i>. The backend's <tt>CONNECT</tt> lines name
+   this computer's network addresses; use <tt>127.0.0.1</tt> anyway.
+
+Warning: the backend listens on every network interface, not only on this
+computer, and the connection is not encrypted. Until the backend can be
+limited to this computer, block port 8765 for other computers with a
+firewall.
 
 \section org_mitk_views_longitrack_LocalBackend A backend on your own Windows computer
 

@@ -20,6 +20,9 @@ found in the LICENSE file.
 #include <mitkOperationActor.h>
 
 #include <array>
+#include <atomic>
+#include <thread>
+#include <vector>
 
 #include <itkBoundingBox.h>
 #include <itkIndex.h>
@@ -119,6 +122,7 @@ class mitkBaseGeometryTestSuite : public mitk::TestFixture
   MITK_TEST(TestComposeVtkMatrix);
   MITK_TEST(TestTranslate);
   MITK_TEST(TestIndexToWorld);
+  MITK_TEST(TestWorldToIndex_ConcurrentFirstUse);
   MITK_TEST(TestExecuteOperation);
   MITK_TEST(TestCalculateBoundingBoxRelToTransform);
   // MITK_TEST(TestSetTimeBounds);
@@ -955,6 +959,44 @@ public:
     testIndexAndWorldConsistency(dummy);
     testIndexAndWorldConsistencyForVectors(dummy);
     testIndexAndWorldConsistencyForIndex(dummy);
+  }
+
+  void TestWorldToIndex_ConcurrentFirstUse()
+  {
+    mitk::Point3D worldPoint;
+    mitk::FillVector3D(worldPoint, 12.5, -3.0, 40.0);
+
+    mitk::Point3D expectedIndex;
+    aDummyGeometryOblique->WorldToIndex(worldPoint, expectedIndex);
+
+    constexpr unsigned int numberOfThreads = 4;
+
+    for (unsigned int run = 0; run < 1000; ++run)
+    {
+      // A clone has not inverted its transform yet, so the threads meet in the first conversion.
+      const mitk::BaseGeometry::ConstPointer geometry = aDummyGeometryOblique->Clone().GetPointer();
+
+      std::atomic<bool> start = false;
+      std::array<mitk::Point3D, numberOfThreads> indices;
+      std::vector<std::thread> threads;
+
+      for (auto& index : indices)
+      {
+        threads.emplace_back([&geometry, &worldPoint, &start, &index]()
+        {
+          while (!start) {}
+          geometry->WorldToIndex(worldPoint, index);
+        });
+      }
+
+      start = true;
+
+      for (auto& thread : threads)
+        thread.join();
+
+      for (const auto& index : indices)
+        CPPUNIT_ASSERT_MESSAGE("Concurrent first conversions must all give the index of a single one.", mitk::Equal(index, expectedIndex));
+    }
   }
 
   void TestExecuteOperation()

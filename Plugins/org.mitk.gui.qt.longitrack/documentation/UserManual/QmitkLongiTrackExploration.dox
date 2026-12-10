@@ -12,10 +12,11 @@ display, the view covers its table and chart; the button on the cover opens
 the display or brings it to the front.
 
 - The <b>exploration display</b> shows each timepoint's image and
-  segmentation in an axial window of its own, at most four in a row. Zoom,
-  window and level are linked: a change in one window applies to all, and a
-  window that had another window and level keeps that difference. Slice and
-  orientation are each window's own.
+  segmentation in an axial window of its own, at most four in a row. Zoom is
+  linked: zooming one window zooms all. Window and level, slice and
+  orientation are each window's own: the colorbar at a window's right edge
+  and the W/L readout at its bottom right change only that window, as each
+  window shows another timepoint.
   Its preferences are on the <i>LongiTrack > Exploration Display</i> page.
 - The <b>table</b> has a row per lesion and a column per timepoint. A column's
   header names the timepoint and how many cells there still have work left.

@@ -36,7 +36,7 @@ namespace mitk::LongiTrack
    * Each column has two point sets and a focus marker:
    * - the confirmed set (yellow, no interaction): Prompted and Accepted points,
    *   except those a current mask covers, because the mask then shows the
-   *   lesion;
+   *   lesion, unless SetShowPointsUnderMasks() asks for them;
    * - the editable set (cyan): Proposed points, points the user set for a
    *   NoProposal entry, unlocked Prompted points, and Accepted points under
    *   review (see Case::IsUnderReview()), which can be dragged;
@@ -88,6 +88,10 @@ namespace mitk::LongiTrack
 
     void SetFocusedLesion(const std::optional<LesionUID>& lesion);
 
+    /** \brief Whether confirmed points show also while a current mask covers them; off by default. A change
+     *  rebuilds both columns. */
+    void SetShowPointsUnderMasks(bool show);
+
     Mode GetMode() const;
     void SetMode(Mode mode);
 
@@ -137,6 +141,7 @@ namespace mitk::LongiTrack
     Case* m_Case;
     std::size_t m_Pair = 0;
     std::optional<LesionUID> m_FocusedLesion;
+    bool m_ShowPointsUnderMasks = false;
     Mode m_Mode = Mode::None;
     ExclusiveInteraction::Claim m_Claim;
     DisplayActionEventBroadcast::LeftButtonBlock m_LeftButtonBlock;

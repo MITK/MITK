@@ -409,6 +409,22 @@ public:
         CPPUNIT_ASSERT_MESSAGE("a mask that misses its point leaves the point shown", PointsOf(Confirmed(column))->IndexExists(2));
       }
 
+      m_Points->SetShowPointsUnderMasks(true);
+      m_Points->SetFocusedLesion(covered);
+      for (const auto column : { Column::Baseline, Column::Followup })
+        CPPUNIT_ASSERT_MESSAGE("shown under its mask when asked for", PointsOf(Confirmed(column))->IndexExists(1));
+      CPPUNIT_ASSERT_MESSAGE("the focus marker shows under the mask, too", IsMarked(*m_Points, Column::Baseline, MakePoint(3, 4, 2)));
+      CPPUNIT_ASSERT_MESSAGE("the focus marker shows under the mask, too", IsMarked(*m_Points, Column::Followup, MakePoint(3, 4, 52)));
+
+      m_Points->SetPair(1);
+      CPPUNIT_ASSERT_MESSAGE("the next pair shows the point it builds on", PointsOf(Confirmed(Column::Baseline))->IndexExists(1));
+
+      m_Points->SetShowPointsUnderMasks(false);
+      CPPUNIT_ASSERT_MESSAGE("switched off, it is hidden again", !PointsOf(Confirmed(Column::Baseline))->IndexExists(1));
+
+      m_Points->SetPair(0);
+      m_Points->SetFocusedLesion(std::nullopt);
+
       m_Case->Unlock(covered, 1);
       CPPUNIT_ASSERT_MESSAGE("an editable point is always shown", PointsOf(Editable(Column::Followup))->IndexExists(1));
       CPPUNIT_ASSERT_MESSAGE("a stale mask shows its point again", PointsOf(Confirmed(Column::Baseline))->IndexExists(1));

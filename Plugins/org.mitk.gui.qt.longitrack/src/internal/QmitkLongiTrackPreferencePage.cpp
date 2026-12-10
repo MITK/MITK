@@ -115,15 +115,22 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
 
   m_ModelLocation = new QLineEdit(backend);
   m_ModelLocation->setPlaceholderText(tr("newest LongiTrack model"));
-  m_ModelLocation->setToolTip(tr("Which model the backend loads. Empty: the newest LongiTrack model, or the one the server "
-    "is set up with. Otherwise a folder on the backend's machine or a Hugging Face Hub repository (owner/name); add "
-    "@version to pick a version, e.g. @1.1."));
   form->addRow(tr("Model location"), m_ModelLocation);
+  auto* modelHelp = new QLabel(tr("Empty: the newest model, or the one the server is set up with. Otherwise a folder "
+    "on the backend's computer or a Hugging Face repository owner/name, optionally @version."), backend);
+  modelHelp->setWordWrap(true);
+  // A form row without a label item gets more height than its wrapped text needs; an empty label avoids the gap.
+  form->addRow(new QLabel(backend), modelHelp);
 
   m_Quality = new QComboBox(backend);
   for (const auto quality : mitk::LongiTrack::GetQualities())
     m_Quality->addItem(QString::fromStdString(mitk::LongiTrack::ToString(quality)));
-  form->addRow(tr("Quality"), m_Quality);
+  form->addRow(tr("Default quality"), m_Quality);
+  auto* qualityHelp = new QLabel(tr("Applies when the Workbench starts. The quality of the running session is set in "
+    "the LongiTrack view."), backend);
+  qualityHelp->setWordWrap(true);
+  // A form row without a label item gets more height than its wrapped text needs; an empty label avoids the gap.
+  form->addRow(new QLabel(backend), qualityHelp);
 
   m_AutoConnect = new QCheckBox(tr("Connect when LongiTrack opens"), backend);
   m_AutoConnect->setToolTip(tr("Connects when the LongiTrack view opens, if a host is set. A failure shows in the view's backend status only."));
@@ -157,7 +164,7 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
   m_InitialWindow->setToolTip(tr("The window an image gets when it becomes a timepoint of a new case or is appended. "
     "Opening a saved case does not apply it."));
   connect(m_InitialWindow, qOverload<int>(&QComboBox::currentIndexChanged), this, &QmitkLongiTrackPreferencePage::OnInitialWindowSelected);
-  m_WindowForm->addRow(tr("Window"), m_InitialWindow);
+  m_WindowForm->addRow(tr("Initial window"), m_InitialWindow);
 
   m_WindowWidth = new QDoubleSpinBox(timepoints);
   m_WindowWidth->setRange(1.0, 10000.0);
@@ -168,6 +175,11 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
   m_WindowLevel->setRange(-10000.0, 10000.0);
   m_WindowLevel->setDecimals(0);
   m_WindowForm->addRow(tr("Level"), m_WindowLevel);
+  auto* windowHelp = new QLabel(tr("Applies when an image becomes a timepoint, not to the images of an open case."),
+    timepoints);
+  windowHelp->setWordWrap(true);
+  // A form row without a label item gets more height than its wrapped text needs; an empty label avoids the gap.
+  m_WindowForm->addRow(new QLabel(timepoints), windowHelp);
 
   layout->addWidget(timepoints);
 
@@ -246,7 +258,7 @@ void QmitkLongiTrackPreferencePage::Update()
   m_Port->setValue(preferences->GetInt(QmitkLongiTrackPreferences::PortKey, QmitkLongiTrackPreferences::DefaultPort));
   m_KeyFile->setText(QString::fromStdString(preferences->Get(QmitkLongiTrackPreferences::PrivateKeyFileKey, "")));
   m_ModelLocation->setText(QString::fromStdString(preferences->Get(QmitkLongiTrackPreferences::ModelLocationKey, "")));
-  m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetQuality())));
+  m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetDefaultQuality())));
   m_AutoConnect->setChecked(preferences->GetBool(QmitkLongiTrackPreferences::AutoConnectKey, true));
   m_PlateGhostOpacity->setValue(static_cast<int>(std::lround(100.0 * QmitkLongiTrackPreferences::GetPlateGhostOpacity())));
 

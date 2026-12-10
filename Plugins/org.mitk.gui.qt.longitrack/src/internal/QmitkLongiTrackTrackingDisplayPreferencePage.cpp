@@ -132,6 +132,11 @@ void QmitkLongiTrackTrackingDisplayPreferencePage::CreateQtControl(QWidget* pare
   m_VolumeRendering->setToolTip(tr("Can slow the display down noticeably for large images."));
   m_CellsForm->addRow(m_VolumeRendering);
 
+  m_ShowPointsUnderMasks = new QCheckBox(tr("Show confirmed points under masks"), cells);
+  m_ShowPointsUnderMasks->setToolTip(tr("Off: a confirmed point is hidden while a current mask covers it, because the "
+    "mask shows the lesion. On: confirmed points are always shown."));
+  m_CellsForm->addRow(m_ShowPointsUnderMasks);
+
   layout->addWidget(cells);
 
   if (m_ViewerPage.IsNotNull())
@@ -165,6 +170,7 @@ bool QmitkLongiTrackTrackingDisplayPreferencePage::PerformOk()
   preferences->Put(QmitkLongiTrackPreferences::FirstSubCellKey, QmitkLongiTrackPreferences::ToString(SubCellOf(m_FirstSubCell)));
   preferences->Put(QmitkLongiTrackPreferences::SecondSubCellKey, QmitkLongiTrackPreferences::ToString(SubCellOf(m_SecondSubCell)));
   preferences->PutBool(QmitkLongiTrackPreferences::VolumeRenderingKey, m_VolumeRendering->isChecked());
+  preferences->PutBool(QmitkLongiTrackPreferences::ShowPointsUnderMasksKey, m_ShowPointsUnderMasks->isChecked());
   preferences->Flush();
 
   const bool viewerAccepted = m_ViewerPage.IsNull() || m_ViewerPage->PerformOk();
@@ -192,6 +198,7 @@ void QmitkLongiTrackTrackingDisplayPreferencePage::Update()
   this->UpdateAutomaticNote();
 
   m_VolumeRendering->setChecked(QmitkLongiTrackPreferences::Get()->GetBool(QmitkLongiTrackPreferences::VolumeRenderingKey, false));
+  m_ShowPointsUnderMasks->setChecked(QmitkLongiTrackPreferences::ShowsPointsUnderMasks());
 
   if (m_ViewerPage.IsNotNull())
     m_ViewerPage->Update();

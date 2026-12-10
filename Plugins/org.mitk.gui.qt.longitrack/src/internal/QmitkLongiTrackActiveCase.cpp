@@ -64,6 +64,7 @@ namespace
 }
 
 QmitkLongiTrackActiveCase::QmitkLongiTrackActiveCase()
+  : m_Quality(QmitkLongiTrackPreferences::GetDefaultQuality())
 {
   // A cancel from the task's card goes the way of the view's.
   m_ConnectCancelPoll.setInterval(100);
@@ -87,7 +88,7 @@ void QmitkLongiTrackActiveCase::Open(std::unique_ptr<mitk::LongiTrack::Case> aCa
   this->Close();
 
   m_Session = std::make_unique<mitk::LongiTrack::Session>(std::move(aCase));
-  m_Session->SetQuality(QmitkLongiTrackPreferences::GetQuality());
+  m_Session->SetQuality(m_Quality);
   if (nullptr != m_Backend)
     m_Session->SetBackend(m_Backend);
 
@@ -181,6 +182,19 @@ mitk::LongiTrack::PointSetInteraction* QmitkLongiTrackActiveCase::GetPointSets()
 mitk::LongiTrack::Volumes* QmitkLongiTrackActiveCase::GetVolumes() const
 {
   return m_Volumes.get();
+}
+
+mitk::LongiTrack::Quality QmitkLongiTrackActiveCase::GetQuality() const
+{
+  return m_Quality;
+}
+
+void QmitkLongiTrackActiveCase::SetQuality(mitk::LongiTrack::Quality quality)
+{
+  m_Quality = quality;
+
+  if (nullptr != m_Session)
+    m_Session->SetQuality(quality);
 }
 
 std::size_t QmitkLongiTrackActiveCase::GetPair() const
@@ -529,6 +543,11 @@ void QmitkLongiTrackActiveCase::Rebind()
 
   try
   {
+    // The point sets show only in the tracking display, which rebinds when it
+    // opens, so a change made while it was closed arrives then. Inside the try,
+    // so that a failing rebuild is logged like a failing bind.
+    m_PointSets->SetShowPointsUnderMasks(QmitkLongiTrackPreferences::ShowsPointsUnderMasks());
+
     // The arrangement follows the preferences and the case's first scan. The
     // new layout's LayoutChanged comes back here, with the cells to bind.
     const auto arrangement = QmitkLongiTrackPreferences::GetTrackingArrangement(m_Session->GetCase());

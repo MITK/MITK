@@ -570,10 +570,8 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
   this->OnCaseChanged();
   this->CheckClient();
 
-  // Preference changes reach the session and the backend only through this view's listener, so those made while the
-  // view was closed apply now.
-  if (auto* session = m_ActiveCase->GetSession(); nullptr != session)
-    session->SetQuality(QmitkLongiTrackPreferences::GetQuality());
+  // Preference changes reach the backend only through this view's listener, so those made while the view was closed
+  // apply now.
   m_ActiveCase->ApplyBackendPreferences();
 
   // The backend outlives this view, so a reopened view finds it connected.
@@ -597,10 +595,6 @@ void QmitkLongiTrackView::OnPreferencesChanged(const mitk::IPreferences*)
   QMetaObject::invokeMethod(this, [this]()
     {
       m_PreferencesQueued = false;
-
-      if (auto* session = m_ActiveCase->GetSession(); nullptr != session)
-        session->SetQuality(QmitkLongiTrackPreferences::GetQuality());
-
       m_ActiveCase->ApplyBackendPreferences();
       this->Refresh();
     }, Qt::QueuedConnection);
@@ -722,7 +716,7 @@ QWidget* QmitkLongiTrackView::CreateBackendGroup()
   m_Quality = new QComboBox(group);
   for (const auto quality : mitk::LongiTrack::GetQualities())
     m_Quality->addItem(QString::fromStdString(mitk::LongiTrack::ToString(quality)));
-  m_Quality->setToolTip(tr("Applies to later backend calls"));
+  m_Quality->setToolTip(tr("Applies to later backend calls until the Workbench closes; the preferences hold the default"));
   connect(m_Quality, qOverload<int>(&QComboBox::activated), this, &QmitkLongiTrackView::OnQualitySelected);
   qualityRow->addWidget(m_Quality, 1);
   layout->addLayout(qualityRow);
@@ -780,7 +774,6 @@ QWidget* QmitkLongiTrackView::CreatePairGroup()
   m_OtherPairsLabel = new QLabel(m_OtherPairsRow);
   m_OtherPairsLabel->setWordWrap(true);
   m_EarliestPairButton = new QPushButton(m_OtherPairsRow);
-  m_EarliestPairButton->setToolTip(tr("A later pair's start waits for the earlier pair's decision on its follow-up"));
   connect(m_EarliestPairButton, &QPushButton::clicked, this, [this]() { this->OnPairSelected(static_cast<int>(m_EarliestOpenPair)); });
   otherPairs->addWidget(m_OtherPairsLabel, 1);
   otherPairs->addWidget(m_EarliestPairButton);
@@ -1180,7 +1173,7 @@ void QmitkLongiTrackView::RefreshBackend()
     m_ClientButton->setEnabled(!m_ClientCheck.has_value());
   }
 
-  m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetQuality())));
+  m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(m_ActiveCase->GetQuality())));
 
   const bool busy = (nullptr != session && session->IsBusy()) || connectingTo.has_value();
   if (busy == m_ActivityRow->isHidden())
@@ -1234,7 +1227,10 @@ void QmitkLongiTrackView::RefreshPair()
   m_EarliestOpenPair = otherOpenPairs.front();
   m_OtherPairsLabel->setText(1 == otherOpenPairs.size() ? tr("Open in 1 other pair.")
     : tr("Open in %1 other pairs.").arg(otherOpenPairs.size()));
-  m_EarliestPairButton->setText(tr("Go to earliest: TP%1 -> TP%2").arg(m_EarliestOpenPair + 1).arg(m_EarliestOpenPair + 2));
+  m_EarliestPairButton->setText(tr("Go to TP%1 -> TP%2").arg(m_EarliestOpenPair + 1).arg(m_EarliestOpenPair + 2));
+  m_EarliestPairButton->setToolTip(otherOpenPairs.size() > 1 && m_EarliestOpenPair < active
+    ? tr("The earliest pair with open work: a later pair's start waits for the earlier pair's decision on its follow-up")
+    : QString());
   m_EarliestPairButton->setEnabled(idle);
   m_OtherPairsRow->setVisible(true);
 }
@@ -2189,11 +2185,7 @@ void QmitkLongiTrackView::OnClientButtonClicked()
 
 void QmitkLongiTrackView::OnQualitySelected(int index)
 {
-  const auto quality = mitk::LongiTrack::GetQualities().at(index);
-  QmitkLongiTrackPreferences::SetQuality(quality);
-
-  if (auto* session = m_ActiveCase->GetSession(); nullptr != session)
-    session->SetQuality(quality);
+  m_ActiveCase->SetQuality(mitk::LongiTrack::GetQualities().at(index));
 }
 
 void QmitkLongiTrackView::OnOpenSettings()

@@ -82,7 +82,7 @@ public:
   void ShowTrackingDisplay();
 
 private:
-  /** \brief Applies the quality and the backend settings, once for all keys a preference page writes. */
+  /** \brief Applies the backend settings, once for all keys a preference page writes. */
   void OnPreferencesChanged(const mitk::IPreferences* preferences) override;
 
   QWidget* CreateCaseGroup();

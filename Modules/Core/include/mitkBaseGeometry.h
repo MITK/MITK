@@ -27,6 +27,9 @@ found in the LICENSE file.
 #include <mitkGeometryTransformHolder.h>
 #include <vtkTransform.h>
 
+#include <atomic>
+#include <mutex>
+
 class vtkMatrix4x4;
 class vtkMatrixToLinearTransform;
 class vtkLinearTransform;
@@ -860,7 +863,10 @@ namespace mitk
 
     mutable TransformType::Pointer m_InvertedTransform;
 
-    mutable unsigned long m_IndexToWorldTransformLastModified;
+    // Const conversions refresh the inverted transform on demand, also from several threads
+    // at once: the mutex serializes the refresh, the time stamp publishes its completion.
+    mutable std::mutex m_InvertedTransformMutex;
+    mutable std::atomic<itk::ModifiedTimeType> m_IndexToWorldTransformLastModified;
 
     bool m_ImageGeometry;
 

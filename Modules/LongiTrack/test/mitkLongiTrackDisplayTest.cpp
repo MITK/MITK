@@ -41,6 +41,7 @@ found in the LICENSE file.
 #include <QElapsedTimer>
 #include <QFile>
 #include <QResizeEvent>
+#include <QScopeGuard>
 
 #include <cmath>
 #include <fstream>
@@ -158,6 +159,66 @@ namespace
     return mitk::BaseRenderer::GetByName(mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, role).toStdString());
   }
 
+  std::vector<QString> GetWindowIdsOf(Column column)
+  {
+    std::vector<QString> ids;
+    for (const auto role : { CellRole::Primary, CellRole::FirstSub, CellRole::SecondSub })
+      ids.push_back(mitk::LongiTrack::GetTrackingWindowId(WidgetName, column, role));
+    return ids;
+  }
+
+  constexpr const char* HIDDEN_BY_BINDING = "org.mitk.longitrack.binding.hidden";
+
+  /** A node as a tool adds it under a case node: a helper object with a global "visible" true, as a Segmentation
+   *  tool's preview. A bare node has no "visible" at all, which would read as hidden before any binding. */
+  mitk::DataNode::Pointer MakeToolNode(const std::string& name)
+  {
+    auto node = mitk::DataNode::New();
+    node->SetName(name);
+    node->SetBoolProperty("helper object", true);
+    node->SetVisibility(true);
+    return node;
+  }
+
+  /** Complete before the Add: the cells decide in their own AddNodeEvent listener whether they leave a node alone. */
+  mitk::DataNode::Pointer AddToolNode(mitk::DataStorage* storage, mitk::DataNode* parent, const std::string& name)
+  {
+    auto node = MakeToolNode(name);
+    storage->Add(node, parent);
+    return node;
+  }
+
+  /** The node owns a "visible" false and the binding's marker in the cell's own context, not just globally. */
+  bool IsHiddenByBinding(const mitk::DataNode* node, const QString& windowId)
+  {
+    const auto context = windowId.toStdString();
+    const auto* renderer = mitk::BaseRenderer::GetByName(context);
+    bool visible = true;
+    bool marked = false;
+
+    return node->PropertyIsOwned("visible", context, false) && node->GetBoolProperty("visible", visible, renderer) && !visible &&
+      node->PropertyIsOwned(HIDDEN_BY_BINDING, context, false) && node->GetBoolProperty(HIDDEN_BY_BINDING, marked, renderer) && marked;
+  }
+
+  /** The node owns neither a "visible" nor the binding's marker in the cell's own context. */
+  bool IsLeftAlone(const mitk::DataNode* node, const QString& windowId)
+  {
+    const auto context = windowId.toStdString();
+    return !node->PropertyIsOwned("visible", context, false) && !node->PropertyIsOwned(HIDDEN_BY_BINDING, context, false);
+  }
+
+  void CheckHiddenByBinding(const mitk::DataNode* node, const std::vector<QString>& windowIds)
+  {
+    for (const auto& id : windowIds)
+      CPPUNIT_ASSERT_MESSAGE(node->GetName() + " is hidden by the binding in " + id.toStdString(), IsHiddenByBinding(node, id));
+  }
+
+  void CheckLeftAlone(const mitk::DataNode* node, const std::vector<QString>& windowIds)
+  {
+    for (const auto& id : windowIds)
+      CPPUNIT_ASSERT_MESSAGE(node->GetName() + " is left alone in " + id.toStdString(), IsLeftAlone(node, id));
+  }
+
   mitk::Point2D CentreOf(const mitk::BaseRenderer* renderer)
   {
     mitk::Point2D centre;
@@ -237,6 +298,17 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
   MITK_TEST(AColumnWithoutTargetIsZoomedInPlace);
   MITK_TEST(SelectionGroupsCarryTheTimepointLabel);
   MITK_TEST(UnbindingHidesTheCase);
+  MITK_TEST(AToolNodeShowsOnlyInItsTimepointsColumn);
+  MITK_TEST(AToolNodeFollowsItsTimepointOnAPairSwitch);
+  MITK_TEST(ToolNodesOfAnUnshownTimepointAreHiddenEverywhere);
+  MITK_TEST(AnyHelperOrHiddenPropertyMakesAToolNode);
+  MITK_TEST(AGloballyHiddenToolNodeStaysOutOfTheOtherColumn);
+  MITK_TEST(BindingKeepsAToolsOwnHiding);
+  MITK_TEST(BindingLeavesOtherNodesUnderTheCaseToTheCells);
+  MITK_TEST(AToolNodeAddedAfterBindingIsBoundByBindToolNodes);
+  MITK_TEST(AToolNodeIsBoundFromWithinItsAdd);
+  MITK_TEST(UnbindingHidesTheToolNodes);
+  MITK_TEST(ExplorationShowsAToolNodeOnlyInItsTimepointsCell);
   MITK_TEST(ExplorationLayoutAppliesForTwoToSixTimepoints);
   MITK_TEST(DeclaredExplorationLayoutIsTheGeneratedOne);
   MITK_TEST(ExplorationJumpLeavesColumnsWithoutPointAlone);
@@ -340,6 +412,12 @@ class mitkLongiTrackDisplayTestSuite : public mitk::TestFixture
     columns[0].ExtraNodes = baselineExtras;
     columns[1].ExtraNodes = followupExtras;
     mitk::LongiTrack::BindColumns(m_Widget.get(), *m_Case, columns);
+  }
+
+  /** As the plugin's AddNodeEvent listener does, for pair 0. */
+  void BindToolNodesOfFirstPair(const mitk::DataNode*)
+  {
+    mitk::LongiTrack::BindToolNodes(*m_Case, mitk::LongiTrack::GetTrackingColumns(WidgetName, 0, WithThreeD));
   }
 
   /** As the tracking view binds a pair: with the point sets, each column fitted to its timepoint. */
@@ -615,6 +693,8 @@ public:
       } } } }
     });
 
+    const auto toolNode = AddToolNode(m_Storage, m_Case->GetImageNode(1), "preview");
+
     std::map<const mitk::DataNode*, bool> globalVisible;
     for (const auto* node : m_Case->GetNodes())
     {
@@ -622,6 +702,10 @@ public:
       node->GetBoolProperty("visible", visible);
       globalVisible[node] = visible;
     }
+
+    // The tool node is not among the case's nodes.
+    bool toolNodeVisible = false;
+    toolNode->GetBoolProperty("visible", toolNodeVisible);
     const auto stockBefore = VisibilityState(*stock, m_Storage);
 
     this->Bind(0);
@@ -633,21 +717,28 @@ public:
       node->GetBoolProperty("visible", visible);
       CPPUNIT_ASSERT_EQUAL_MESSAGE("global visibility of " + node->GetName(), globalVisible[node], visible);
     }
+    bool visible = false;
+    toolNode->GetBoolProperty("visible", visible);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("global visibility of the tool node", toolNodeVisible, visible);
+    CPPUNIT_ASSERT_MESSAGE("no global marker on the tool node", !toolNode->PropertyIsOwned(HIDDEN_BY_BINDING));
     CPPUNIT_ASSERT_MESSAGE("the stock editor's cells are untouched", stockBefore == VisibilityState(*stock, m_Storage));
   }
 
   void BindingMustBeRepeatedAfterApplyLayout()
   {
+    const auto toolNode = AddToolNode(m_Storage, m_Case->GetImageNode(1), "preview");
     this->Bind(0);
     m_Widget->ApplyLayout(mitk::LongiTrack::CreateTrackingLayout(WidgetName.toStdString(), WithThreeD));
     Pump();
 
     const auto blAxial = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Baseline, CellRole::Primary);
     CPPUNIT_ASSERT_MESSAGE("rebuilt cells forget the binding", !IsVisibleIn(m_Case->GetImageNode(0), blAxial));
+    CheckLeftAlone(toolNode, GetWindowIdsOf(Column::Baseline));
 
     this->Bind(0);
     this->CheckColumnShows(Column::Baseline, 0);
     this->CheckColumnShows(Column::Followup, 1);
+    CheckHiddenByBinding(toolNode, GetWindowIdsOf(Column::Baseline));
   }
 
   void BindingMustBeRepeatedForAReopenedEditor()
@@ -950,6 +1041,165 @@ public:
         CPPUNIT_ASSERT(!IsVisibleIn(m_Case->GetSegmentationNode(tp), id));
       }
     }
+  }
+
+  void AToolNodeShowsOnlyInItsTimepointsColumn()
+  {
+    const auto preview = AddToolNode(m_Storage, m_Case->GetImageNode(1), "preview");
+    const auto contour = AddToolNode(m_Storage, m_Case->GetSegmentationNode(1), "contour");
+    this->Bind(0);
+
+    for (const auto* node : { preview.GetPointer(), contour.GetPointer() })
+    {
+      CheckHiddenByBinding(node, GetWindowIdsOf(Column::Baseline));
+      CheckLeftAlone(node, GetWindowIdsOf(Column::Followup));
+    }
+  }
+
+  void AToolNodeFollowsItsTimepointOnAPairSwitch()
+  {
+    const auto node = AddToolNode(m_Storage, m_Case->GetImageNode(1), "preview");
+    this->Bind(0);
+    this->Bind(1);
+
+    CheckLeftAlone(node, GetWindowIdsOf(Column::Baseline));
+    CheckHiddenByBinding(node, GetWindowIdsOf(Column::Followup));
+  }
+
+  void ToolNodesOfAnUnshownTimepointAreHiddenEverywhere()
+  {
+    const auto node = AddToolNode(m_Storage, m_Case->GetImageNode(2), "preview");
+    this->Bind(0);
+
+    CheckHiddenByBinding(node, GetWindowIdsOf(Column::Baseline));
+    CheckHiddenByBinding(node, GetWindowIdsOf(Column::Followup));
+  }
+
+  /** The cells leave a node alone if it has either property at all, whatever its value. */
+  void AnyHelperOrHiddenPropertyMakesAToolNode()
+  {
+    auto onlyHidden = mitk::DataNode::New();
+    onlyHidden->SetName("only hidden object");
+    onlyHidden->SetBoolProperty("hidden object", true);
+    onlyHidden->SetVisibility(true);
+
+    auto helperFalse = mitk::DataNode::New();
+    helperFalse->SetName("helper object false");
+    helperFalse->SetBoolProperty("helper object", false);
+    helperFalse->SetVisibility(true);
+
+    for (auto* node : { onlyHidden.GetPointer(), helperFalse.GetPointer() })
+      m_Storage->Add(node, m_Case->GetImageNode(1));
+
+    this->Bind(0);
+
+    CheckHiddenByBinding(onlyHidden, GetWindowIdsOf(Column::Baseline));
+    CheckHiddenByBinding(helperFalse, GetWindowIdsOf(Column::Baseline));
+  }
+
+  /** A global "visible" false is no hiding of a tool's own in a cell: the tool shows the node again through it. */
+  void AGloballyHiddenToolNodeStaysOutOfTheOtherColumn()
+  {
+    auto node = MakeToolNode("preview");
+    node->SetVisibility(false);
+    m_Storage->Add(node, m_Case->GetImageNode(1));
+    this->Bind(0);
+
+    node->SetVisibility(true);
+    CheckHiddenByBinding(node, GetWindowIdsOf(Column::Baseline));
+  }
+
+  /** nnInteractive hides its prompts in the 3D windows before it adds them. */
+  void BindingKeepsAToolsOwnHiding()
+  {
+    const auto threeD = mitk::LongiTrack::GetTrackingWindowId(WidgetName, Column::Followup, CellRole::SecondSub);
+    auto node = MakeToolNode("prompt");
+    node->SetVisibility(false, mitk::BaseRenderer::GetByName(threeD.toStdString()));
+    m_Storage->Add(node, m_Case->GetImageNode(1));
+
+    for (const std::size_t pair : std::array<std::size_t, 3>{ 0, 1, 0 })
+    {
+      this->Bind(pair);
+
+      const auto context = threeD.toStdString();
+      const auto label = "after binding pair " + std::to_string(pair) + ": ";
+      bool visible = true;
+      CPPUNIT_ASSERT_MESSAGE(label + "the tool's own hiding stays", node->PropertyIsOwned("visible", context, false) &&
+        node->GetBoolProperty("visible", visible, mitk::BaseRenderer::GetByName(context)) && !visible);
+      CPPUNIT_ASSERT_MESSAGE(label + "it is not taken for the binding's", !node->PropertyIsOwned(HIDDEN_BY_BINDING, context, false));
+    }
+  }
+
+  /** The cells may have written a "visible" of their own for such a node; the binding keeps out of it. */
+  void BindingLeavesOtherNodesUnderTheCaseToTheCells()
+  {
+    auto node = mitk::DataNode::New();
+    node->SetName("new segmentation");
+    node->SetVisibility(true);
+    m_Storage->Add(node, m_Case->GetImageNode(1));
+
+    const auto readStateOfTheNode = [this, &node]()
+      {
+        auto state = VisibilityState(*m_Widget, m_Storage);
+        std::erase_if(state, [&node](const auto& entry) { return entry.first.second != node.GetPointer(); });
+        return state;
+      };
+    const auto before = readStateOfTheNode();
+
+    this->Bind(0);
+    this->Bind(1);
+    CPPUNIT_ASSERT_MESSAGE("the cells' visibility of the node is unchanged", before == readStateOfTheNode());
+  }
+
+  void AToolNodeAddedAfterBindingIsBoundByBindToolNodes()
+  {
+    this->Bind(0);
+    const auto node = AddToolNode(m_Storage, m_Case->GetImageNode(1), "preview");
+    mitk::LongiTrack::BindToolNodes(*m_Case, mitk::LongiTrack::GetTrackingColumns(WidgetName, 0, WithThreeD));
+
+    CheckHiddenByBinding(node, GetWindowIdsOf(Column::Baseline));
+  }
+
+  /** The storage announces a node once its parent links exist and its lock is free; a deadlock would hang here. */
+  void AToolNodeIsBoundFromWithinItsAdd()
+  {
+    this->Bind(0);
+
+    using Delegate = mitk::MessageDelegate1<mitkLongiTrackDisplayTestSuite, const mitk::DataNode*>;
+    m_Storage->AddNodeEvent.AddListener(Delegate(this, &mitkLongiTrackDisplayTestSuite::BindToolNodesOfFirstPair));
+    const auto removeListener = qScopeGuard([this]()
+      {
+        m_Storage->AddNodeEvent.RemoveListener(Delegate(this, &mitkLongiTrackDisplayTestSuite::BindToolNodesOfFirstPair));
+      });
+
+    const auto node = AddToolNode(m_Storage, m_Case->GetImageNode(1), "preview");
+    CheckHiddenByBinding(node, GetWindowIdsOf(Column::Baseline));
+  }
+
+  void UnbindingHidesTheToolNodes()
+  {
+    const auto node = AddToolNode(m_Storage, m_Case->GetImageNode(1), "preview");
+    this->Bind(0);
+    mitk::LongiTrack::UnbindColumns(*m_Case, mitk::LongiTrack::GetTrackingColumns(WidgetName, 0, WithThreeD));
+
+    CheckHiddenByBinding(node, GetWindowIdsOf(Column::Baseline));
+    CheckHiddenByBinding(node, GetWindowIdsOf(Column::Followup));
+
+    this->Bind(0);
+    CheckLeftAlone(node, GetWindowIdsOf(Column::Followup));
+  }
+
+  void ExplorationShowsAToolNodeOnlyInItsTimepointsCell()
+  {
+    const QString name = "org.mitk.editors.longitrack.exploration";
+    const auto widget = this->MakeWidget(name, mitk::LongiTrack::CreateExplorationLayout(name.toStdString(), 3));
+    const auto node = AddToolNode(m_Storage, m_Case->GetImageNode(1), "preview");
+    const auto columns = mitk::LongiTrack::GetExplorationColumns(name, 3);
+    mitk::LongiTrack::BindColumns(widget.get(), *m_Case, columns);
+
+    CheckHiddenByBinding(node, columns[0].WindowIds);
+    CheckLeftAlone(node, columns[1].WindowIds);
+    CheckHiddenByBinding(node, columns[2].WindowIds);
   }
 
   void SelectionGroupsCarryTheTimepointLabel()

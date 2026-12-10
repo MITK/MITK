@@ -21,6 +21,7 @@ found in the LICENSE file.
 #include <berryPlatformUI.h>
 
 #include <mitkCoreServices.h>
+#include <mitkDataStorage.h>
 #include <mitkIProgressService.h>
 #include <mitkLog.h>
 #include <mitkLongiTrackClient.h>
@@ -133,6 +134,10 @@ void QmitkLongiTrackActiveCase::Open(std::unique_ptr<mitk::LongiTrack::Case> aCa
   connect(m_Session->GetCase(), &mitk::LongiTrack::Case::TimepointsChanged, this, &QmitkLongiTrackActiveCase::Rebind);
   connect(m_Session->GetCase(), &mitk::LongiTrack::Case::TimepointsChanged, this, &QmitkLongiTrackActiveCase::RebindExploration);
 
+  // Only now: GetColumns() needs the point sets, whose creation adds helper nodes.
+  m_Session->GetCase()->GetDataStorage()->AddNodeEvent.AddListener(
+    mitk::MessageDelegate1<QmitkLongiTrackActiveCase, const mitk::DataNode*>(this, &QmitkLongiTrackActiveCase::OnNodeAdded));
+
   this->Rebind();
   this->RebindExploration();
   emit CaseChanged();
@@ -147,6 +152,9 @@ void QmitkLongiTrackActiveCase::Close()
 
   if (nullptr == m_Session)
     return;
+
+  m_Session->GetCase()->GetDataStorage()->AddNodeEvent.RemoveListener(
+    mitk::MessageDelegate1<QmitkLongiTrackActiveCase, const mitk::DataNode*>(this, &QmitkLongiTrackActiveCase::OnNodeAdded));
 
   if (nullptr != m_Display)
     mitk::LongiTrack::UnbindColumns(*m_Session->GetCase(), this->GetColumns());
@@ -525,6 +533,29 @@ void QmitkLongiTrackActiveCase::RebindExploration()
     mitk::LongiTrack::JumpToLesion(m_ExplorationDisplay, *aCase, this->GetExplorationColumns(), *m_FocusedLesion);
 
   this->RefreshNotices();
+}
+
+void QmitkLongiTrackActiveCase::OnNodeAdded(const mitk::DataNode* node)
+{
+  if (nullptr == node->GetProperty("helper object") && nullptr == node->GetProperty("hidden object"))
+    return;
+
+  try
+  {
+    const auto* aCase = m_Session->GetCase();
+
+    if (nullptr != m_Display)
+      mitk::LongiTrack::BindToolNodes(*aCase, this->GetColumns());
+
+    if (nullptr != m_ExplorationDisplay)
+      mitk::LongiTrack::BindToolNodes(*aCase, this->GetExplorationColumns());
+  }
+  catch (const std::exception& e)
+  {
+    // Inside another component's Add: an exception must abort neither that
+    // Add nor the storage's other listeners.
+    MITK_ERROR << "The LongiTrack displays could not bind a tool's node: " << e.what();
+  }
 }
 
 std::vector<mitk::LongiTrack::DisplayColumn> QmitkLongiTrackActiveCase::GetColumns() const

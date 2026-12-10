@@ -43,7 +43,8 @@ class QmitkMxNMultiWidget;
  * timepoints, the pair or the display's layout change, the display is bound
  * again, its cells are refitted, and the display jumps to the focused lesion.
  * The refit comes first, because it puts the crosshair back on the plane's
- * centre.
+ * centre. A tool's nodes under the case's images and segmentations are
+ * bound as they are added, see mitk::LongiTrack::BindToolNodes().
  *
  * A window of either display that does not show the focused lesion at a
  * point of its own says why, see mitk::LongiTrack::GetCellNotice(). The
@@ -222,6 +223,14 @@ private:
   std::vector<mitk::LongiTrack::DisplayColumn> GetColumns() const;
   std::vector<mitk::LongiTrack::DisplayColumn> GetExplorationColumns() const;
   void RebindExploration();
+
+  /** Binds the tool nodes of the open displays again when a helper or hidden node is added.
+   *
+   * The cells leave tool nodes alone, and tools add them after the hand-over
+   * to the Segmentation view, so the binding alone never sees them.
+   * Synchronous, so that such a node never renders in the other column.
+   */
+  void OnNodeAdded(const mitk::DataNode* node);
 
   /** \brief Puts the focused lesion's notices into the open displays, or clears them. Never throws: the case
    *  changes while the focus still names a lesion that is gone. */

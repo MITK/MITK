@@ -387,6 +387,10 @@ column also goes into the selected timepoint's segmentation, at the same
 position, although that column does not show it. Segment and Re-segment ask
 before they overwrite a mask edited by hand.
 
+A Segmentation tool's preview, prompts and contour feedback show only in the
+column of the timepoint the tool works on. Region Growing is the exception:
+while you drag, its preview can show in both columns.
+
 \section org_mitk_views_longitrack_Outside Changes made outside LongiTrack
 
 Other views can change the case's data: the Segmentation view paints into its

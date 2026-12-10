@@ -557,6 +557,7 @@ A client-only installation can only run remotely, so its inference mode is fixed
 Under <i>Model</i>, nnInteractive uses a recommended checkpoint that is downloaded from Hugging Face by default.
 You can select a different checkpoint from the list or point nnInteractive to a checkpoint folder already present on disk.
 When you run locally with a downloaded checkpoint and a newer recommended checkpoint becomes available, MITK offers to switch to it once per application run.
+Until you switch, nnInteractive keeps using the checkpoint you have.
 Once a session is running, the checkpoint's license is shown in the tool, directly below the <b>Initialize</b> button.
 
 Under <i>Computation backend</i> you can switch between <i>Auto</i> (default), <i>CPU</i>, and <i>GPU</i>.
@@ -594,7 +595,8 @@ Changing the option before your first interaction applies it right away.
 Refining preexisting content requires a model or server that supports it.
 
 You can undo the most recent interaction with the <b>Undo</b> button (or press <tt>U</tt>).
-nnInteractive supports a single level of undo, so after undoing once nothing more can be undone until you add another interaction.
+Repeat it to step back further: nnInteractive keeps your last ten interactions for this.
+A remote server can be set up to keep a different number or none, and nnInteractive versions before 2.8 keep only the last one.
 To discard all current interactions and start over, use <b>Reset</b> (or press <tt>R</tt>).
 
 Within a single session, you can switch the active label at any time to segment multiple structures without reinitializing nnInteractive.
@@ -607,7 +609,7 @@ If the label is still empty when you close nnInteractive or switch to another to
 The label is kept if you select a different label or click <b>Reset</b> in the meantime, or once it has content.
 
 The tool's <b>Undo</b> and the application-wide undo work at different levels, and both stay available while the tool is active.
-The tool's <b>Undo</b> (<tt>U</tt>) reverts only your most recent interaction within the current, unconfirmed result; there is no further interaction history to step back through.
+The tool's <b>Undo</b> (<tt>U</tt>) steps back through your most recent interactions within the current, unconfirmed result.
 Confirming a segmentation is recorded as a single step on the application-wide undo stack, just like the other editing tools, so a confirmed label is reverted with the application-wide <b>Undo</b> in the toolbar (<tt>CTRL+Z</tt>) rather than with the tool's <b>Undo</b>.
 While you have an unconfirmed result in progress, the application-wide <b>Undo</b> does not affect your current interactions; it reverts a previously confirmed label or an earlier operation instead.
 In short, press <tt>U</tt> to take back your last interaction and <tt>CTRL+Z</tt> to take back a confirmed label.

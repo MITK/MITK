@@ -24,6 +24,7 @@ found in the LICENSE file.
 #include <QTimer>
 #include <QWidget>
 
+#include <algorithm>
 #include <optional>
 
 namespace
@@ -201,47 +202,28 @@ mitk::nnInteractive::ModelCheckResult mitk::nnInteractive::CheckModelUpdate(cons
   ModelCheckResult result;
   result.CurrentId = selectedModelId;
 
-  static const QString script = QStringLiteral(R"PY(
-import sys
-try:
-    from nnInteractive.model_management import get_default_model_id
-    _default = str(get_default_model_id() or '')
-    sys.stdout.write('NNI_DEFAULT\t' + _default + '\n')
-    sys.stdout.write('NNI_OK\n')
-except Exception as _e:
-    sys.stdout.write('NNI_ERR\t' + str(_e).replace('\n', ' ') + '\n')
-)PY");
+  const auto models = ListModels(venvName, nullptr, parent);
+  const auto recommended = std::find_if(models.begin(), models.end(), [](const ModelInfo& model) { return model.IsDefault; });
 
-  const auto output = RunVenvPython(venvName, script, parent, QStringLiteral("Checking the nnInteractive model manifest..."));
-
-  if (!output.has_value())
+  if (recommended == models.end())
     return result; // Status stays Unknown.
 
-  bool ok = false;
-  QString defaultId;
+  result.RecommendedId = recommended->Id;
 
-  for (const auto& line : SplitLines(*output))
+  // Without a selection, a session uses the recommended model, unless only
+  // another one is on disk, see _select_model() of the worker.
+  if (selectedModelId.empty())
   {
-    if (line == QLatin1String("NNI_OK"))
-      ok = true;
-    else if (line.startsWith(QLatin1String("NNI_DEFAULT\t")))
-      defaultId = line.section(QLatin1Char('\t'), 1);
+    const auto onDisk = std::find_if(models.begin(), models.end(), [](const ModelInfo& model) { return model.Downloaded; });
+
+    result.CurrentId = recommended->Downloaded || onDisk == models.end()
+      ? recommended->Id
+      : onDisk->Id;
   }
 
-  if (!ok)
-    return result; // Status stays Unknown.
-
-  result.RecommendedId = defaultId.toStdString();
-
-  if (result.RecommendedId.empty())
-    return result; // Status stays Unknown.
-
-  // An empty selection means "use the recommended default", so it is by
-  // definition up to date with whatever the default currently is.
-  if (selectedModelId.empty() || selectedModelId == result.RecommendedId)
-    result.Status = ModelUpdateStatus::UpToDate;
-  else
-    result.Status = ModelUpdateStatus::UpdateAvailable;
+  result.Status = result.CurrentId == result.RecommendedId
+    ? ModelUpdateStatus::UpToDate
+    : ModelUpdateStatus::UpdateAvailable;
 
   return result;
 }

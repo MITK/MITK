@@ -150,8 +150,7 @@ protected:
   /** \brief Undoes the last interaction.
    *
    * Delegates to nnInteractiveTool::UndoLastInteraction(), which reverts the
-   * most recent interaction (single-level) and removes its prompt
-   * visualization.
+   * most recent interaction and removes its prompt visualization.
    */
   void OnUndoButtonClicked();
 
@@ -373,9 +372,10 @@ private:
   /** \brief Enables the Undo button only when the running session supports
    *         undo and an interaction is currently undoable.
    *
-   * Single-level undo: the button is enabled right after a new interaction and
-   * disabled again once it is undone or the interactions are reset. Cached
-   * m_SupportsUndo keeps it disabled on nnInteractive versions without undo.
+   * The button is enabled right after a new interaction and disabled again
+   * once the session has no further interaction to go back to or the
+   * interactions are reset. Cached m_SupportsUndo keeps it disabled on
+   * nnInteractive versions without undo.
    */
   void UpdateUndoButtonState();
 
@@ -449,9 +449,11 @@ private:
   /** \brief Once per run, offers to switch to a newer recommended model checkpoint.
    *
    * No-op unless local inference is available and the configured model source is
-   * the managed (Hugging Face) source in local mode. Compares the configured model
-   * id against the library's recommended default and, when they differ, offers to
-   * update the \c nnInteractive/modelCheckpoint preference.
+   * the managed (Hugging Face) source in local mode. Compares the model in use
+   * against the library's recommended default (see
+   * mitk::nnInteractive::CheckModelUpdate()) and, when they differ, offers the
+   * switch. The answer goes into the \c nnInteractive/modelCheckpoint
+   * preference: the recommended model, or the one in use.
    *
    * \param[in] localAvailable Whether local inference is available (full install).
    */

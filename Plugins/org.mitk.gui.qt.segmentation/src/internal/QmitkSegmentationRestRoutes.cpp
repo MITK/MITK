@@ -1480,8 +1480,10 @@ std::vector<mitk::RestRoute> mitk::CreateSegmentationRoutes(IRestServerService* 
   undoPrompt.Path = "/segmentation/nninteractive/undo";
   undoPrompt.Summary = "Undo the last nnInteractive prompt";
   undoPrompt.Description =
-    "nnInteractive undoes one prompt only: after an undo, the next prompt is undoable again. Returns {data: "
-    "state}, or 409 if there is nothing to undo, if the session cannot undo, or while a prompt computes.";
+    "Call it again to undo the prompt before, as long as can_undo of the state is true: the session keeps its "
+    "last prompts for that, ten unless its server says otherwise, and only one with nnInteractive before 2.8. "
+    "Returns {data: state}, or 409 if there is nothing to undo, if the session cannot undo, or while a prompt "
+    "computes.";
   undoPrompt.Handler = [server](const RestRequest& request) {
     return RestResponse::FromData(CallInGuiThread(*server, [&]() {
       ShowView(request.Path);

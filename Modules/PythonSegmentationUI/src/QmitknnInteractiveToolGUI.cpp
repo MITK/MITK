@@ -512,10 +512,6 @@ void QmitknnInteractiveToolGUI::MaybePromptModelSwitch(bool localAvailable)
   if (check.Status != mitk::nnInteractive::ModelUpdateStatus::UpdateAvailable)
     return;
 
-  const auto current = check.CurrentId.empty()
-    ? QStringLiteral("the default")
-    : QString::fromStdString(check.CurrentId);
-
   QMessageBox messageBox(QMessageBox::Information, "nnInteractive",
     QString(
       "<h3 %1>A newer model checkpoint is available</h3>"
@@ -524,19 +520,19 @@ void QmitknnInteractiveToolGUI::MaybePromptModelSwitch(bool localAvailable)
       "initialization if it is not already available.</p>")
       .arg(LINE_HEIGHT_STYLE)
       .arg(QString::fromStdString(check.RecommendedId))
-      .arg(current),
+      .arg(QString::fromStdString(check.CurrentId)),
     QMessageBox::NoButton, this->window());
   auto* switchButton = messageBox.addButton("Switch", QMessageBox::AcceptRole);
   messageBox.addButton("Keep current", QMessageBox::RejectRole);
   messageBox.setDefaultButton(switchButton);
   messageBox.exec();
 
-  if (messageBox.clickedButton() == switchButton)
-  {
-    // No session is running yet (this runs in Install(), before StartSession), so
-    // the session-defining-preference observer is a harmless no-op here.
-    m_Preferences->Put("nnInteractive/modelCheckpoint", check.RecommendedId);
-  }
+  // Either answer is stored, so that the preferences name the model in use.
+  // No session is running yet (this runs in Install(), before StartSession), so
+  // the session-defining-preference observer is a harmless no-op here.
+  m_Preferences->Put("nnInteractive/modelCheckpoint", messageBox.clickedButton() == switchButton
+    ? check.RecommendedId
+    : check.CurrentId);
 }
 
 void QmitknnInteractiveToolGUI::OnInitializeButtonToggled(bool checked)
@@ -1504,8 +1500,8 @@ void QmitknnInteractiveToolGUI::ApplyCapabilityGating()
   m_Ui->scribbleButton->setEnabled(caps.Scribble);
   m_Ui->lassoButton->setEnabled(caps.Lasso);
 
-  // Cache whether this session supports single-level undo (nnInteractive
-  // >= 2.3.3). The Undo button stays disabled until the first interaction.
+  // Cache whether this session supports undo (nnInteractive >= 2.3.3). The
+  // Undo button stays disabled until the first interaction.
   m_SupportsUndo = tool->SupportsUndo();
   this->UpdateUndoButtonState();
 

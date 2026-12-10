@@ -191,6 +191,15 @@ namespace mitk
       std::shared_ptr<SharedBuffer> Mask;
     };
 
+    /** An interaction that the session took: a prompt, or the initial mask,
+     *  which has no type. */
+    struct Interaction
+    {
+      std::optional<nnInteractive::InteractionType> Type;
+      nnInteractive::PromptType PromptType;
+      bool ByProgram;
+    };
+
     // Methods that call the worker or prepare its calls are defined at the
     // bottom of this file.
     void SetAutoZoom() const;
@@ -211,20 +220,21 @@ namespace mitk
       this->Interactions.Lasso = interactions.value("lasso", true);
       this->Interactions.Mask = interactions.value("mask", true);
       this->License = capabilities.value("license", std::string());
-      this->SupportsUndo = capabilities.value("undo", false);
+      this->UndoLevels = static_cast<std::size_t>(std::max(0, capabilities.value("undo_levels", 0)));
     }
 
     bool HasUndoableInteraction() const
     {
-      return LastInteractionType.has_value() || LastInteractionWasMask;
+      return this->UndoLevels > 0 && !this->RecentInteractions.empty();
     }
 
-    void ClearLastInteraction()
+    void AddRecentInteraction(const Interaction& interaction)
     {
-      LastInteractionType.reset();
-      LastInteractionPromptType.reset();
-      LastInteractionWasMask = false;
-      LastInteractionByProgram = false;
+      // The session forgets its oldest undo step the same way.
+      if (this->RecentInteractions.size() >= std::max<std::size_t>(this->UndoLevels, 1))
+        this->RecentInteractions.erase(this->RecentInteractions.begin());
+
+      this->RecentInteractions.push_back(interaction);
     }
 
     void ClearInteractions()
@@ -234,7 +244,7 @@ namespace mitk
 
       this->InitialSeg = nullptr;
       this->ReleaseSeedLabel();
-      this->ClearLastInteraction();
+      this->RecentInteractions.clear();
     }
 
     void SetSeedLabel(MultiLabelSegmentation* segmentation, MultiLabelSegmentation::LabelValueType labelValue)
@@ -335,7 +345,9 @@ namespace mitk
     bool SessionStarted = false;
     SupportedInteractions Interactions;
     std::string License;
-    bool SupportsUndo = false;
+
+    // How many of its last interactions the session can undo.
+    std::size_t UndoLevels = 0;
 
     // The session writes its predictions into this shared memory. TargetBuffer
     // is an image on the same memory, without a copy.
@@ -368,17 +380,15 @@ namespace mitk
     TimeStepType SessionReferenceDataTimeStep = 0;
     TimeStepType SessionWorkingDataTimeStep = 0;
 
-    // Single-level undo bookkeeping. nnInteractive can undo only the last
-    // interaction, so one record of what it was (a prompt, or the
-    // initial-segmentation mask) is enough to remove the right visualization
-    // on undo. A prompt is shown by the interactor of its type, whether it
-    // came from there or from AddPrompt(). UndoRefreshPending makes
-    // DoUpdatePreview repaint the preview from the restored target buffer
-    // instead of adding an interaction.
-    std::optional<nnInteractive::InteractionType> LastInteractionType;
-    std::optional<nnInteractive::PromptType> LastInteractionPromptType;
-    bool LastInteractionWasMask = false;
-    bool LastInteractionByProgram = false;
+    // The interactions that the session took last, oldest first: as many as
+    // it can undo, and the last one in any case, for GetLastProgramPrompt().
+    // The session undoes them newest first, so the record of each is enough
+    // to remove the right visualization. A prompt is shown by the interactor
+    // of its type, whether it came from there or from AddPrompt().
+    std::vector<Interaction> RecentInteractions;
+
+    // Makes DoUpdatePreview() repaint the preview from the restored target
+    // buffer instead of adding an interaction.
     bool UndoRefreshPending = false;
 
     // The prompt of AddPrompt() for DoUpdatePreview(), what became of it, and
@@ -634,7 +644,7 @@ void mitk::nnInteractiveTool::UndoLastInteraction()
   if (!undone)
   {
     // The session reports nothing to undo; resync our record and stop.
-    m_Impl->ClearLastInteraction();
+    m_Impl->RecentInteractions.clear();
     this->InteractionsChangedEvent.Send();
     return;
   }
@@ -642,18 +652,18 @@ void mitk::nnInteractiveTool::UndoLastInteraction()
   // Remove the visualization of the undone interaction. The recorded prompt
   // type is the one used at interaction time, which is not necessarily the
   // currently active prompt type.
-  if (m_Impl->LastInteractionType.has_value())
+  const auto interaction = m_Impl->RecentInteractions.back();
+  m_Impl->RecentInteractions.pop_back();
+
+  if (interaction.Type.has_value())
   {
-    m_Impl->Interactors.at(m_Impl->LastInteractionType.value())
-      ->RemoveLastInteraction(m_Impl->LastInteractionPromptType.value());
+    m_Impl->Interactors.at(*interaction.Type)->RemoveLastInteraction(interaction.PromptType);
   }
-  else if (m_Impl->LastInteractionWasMask)
+  else
   {
     m_Impl->InitialSeg = nullptr;
     m_Impl->ReleaseSeedLabel();
   }
-
-  m_Impl->ClearLastInteraction();
 
   // session.undo() restored the target buffer in place; repaint the preview
   // from it via the regular update path (see the UndoRefreshPending branch in
@@ -677,10 +687,11 @@ bool mitk::nnInteractiveTool::CanUndo() const
 
 std::optional<mitk::nnInteractiveTool::Prompt> mitk::nnInteractiveTool::GetLastProgramPrompt() const
 {
-  if (!m_Impl->LastInteractionByProgram)
+  if (m_Impl->RecentInteractions.empty() || !m_Impl->RecentInteractions.back().ByProgram)
     return std::nullopt;
 
-  return Prompt{ m_Impl->LastInteractionType.value(), m_Impl->LastInteractionPromptType.value() };
+  const auto& interaction = m_Impl->RecentInteractions.back();
+  return Prompt{ interaction.Type.value(), interaction.PromptType };
 }
 
 bool mitk::nnInteractiveTool::GetAutoZoom() const
@@ -759,7 +770,7 @@ void mitk::nnInteractiveTool::SetAutoRefine(bool autoRefine)
     throw;
   }
 
-  m_Impl->ClearLastInteraction();
+  m_Impl->RecentInteractions.clear();
   this->InitializeSessionWithMask(m_Impl->InitialSeg);
 }
 
@@ -993,7 +1004,7 @@ void mitk::nnInteractiveTool::DoUpdatePreview(const Image* inputAtTimeStep, cons
   else
   {
     this->ResetPreviewContentAtTimeStep(timeStep);
-    m_Impl->ClearLastInteraction();
+    m_Impl->RecentInteractions.clear();
     this->InteractionsChangedEvent.Send();
     return;
   }
@@ -1072,10 +1083,7 @@ void mitk::nnInteractiveTool::DoUpdatePreview(const Image* inputAtTimeStep, cons
         // Record this interaction so UndoLastInteraction() knows which prompt
         // to remove: the prompt type the enabled interactor was activated with
         // when the interaction was made, or the one of AddPrompt().
-        m_Impl->LastInteractionType = interactionType;
-        m_Impl->LastInteractionPromptType = promptType;
-        m_Impl->LastInteractionWasMask = false;
-        m_Impl->LastInteractionByProgram = byProgram;
+        m_Impl->AddRecentInteraction({ interactionType, promptType, byProgram });
 
         if (byProgram)
           m_Impl->PendingPromptApplied = true;
@@ -1087,10 +1095,9 @@ void mitk::nnInteractiveTool::DoUpdatePreview(const Image* inputAtTimeStep, cons
       {
         preview->UpdateGroupImage(preview->GetActiveLayer(), m_Impl->TargetBuffer, timeStep, 0, ImageAccessorBase::IgnoreLock);
 
-        // The initial-segmentation mask is one undoable step (the session
-        // snapshots before applying it); it has no prompt node to remove.
-        m_Impl->ClearLastInteraction();
-        m_Impl->LastInteractionWasMask = true;
+        // The initial-segmentation mask is one undoable step as well, which
+        // has no prompt node to remove.
+        m_Impl->AddRecentInteraction({ std::nullopt, promptType, false });
 
         m_Impl->SeedApplied = true;
         this->UpdateSeedLabelVisibility();
@@ -1296,7 +1303,7 @@ namespace
 
     // The checkpoint is a local folder or managed by nnInteractive's model
     // management, which downloads it if needed and works offline once it has.
-    // An empty checkpoint means the library's recommended default.
+    // An empty checkpoint leaves the choice to the worker, see _select_model() there.
     const auto result = worker.Call("nninteractive_worker.start_local", {
       { "device", deviceSelection.Device },
       { "model_source", start.ModelSource },
@@ -1481,7 +1488,7 @@ void mitk::nnInteractiveTool::StartSession(std::shared_ptr<ProgressTask> task, s
 
       // A fresh session has nothing to undo (set_image resets the session's undo
       // state); keep the tool's record in sync.
-      m_Impl->ClearLastInteraction();
+      m_Impl->RecentInteractions.clear();
       m_Impl->UndoRefreshPending = false;
 
       done(nullptr);
@@ -1630,12 +1637,12 @@ void mitk::nnInteractiveTool::EndSession()
   m_Impl->TargetSegment.reset();
   m_Impl->Interactions = {};
   m_Impl->License.clear();
-  m_Impl->SupportsUndo = false;
+  m_Impl->UndoLevels = 0;
   m_Impl->Remote = false;
   m_Impl->ResetBackend();
   m_Impl->SessionReferenceDataTimeStep = 0;
   m_Impl->SessionWorkingDataTimeStep = 0;
-  m_Impl->ClearLastInteraction();
+  m_Impl->RecentInteractions.clear();
   m_Impl->UndoRefreshPending = false;
   m_Impl->ReleaseSeedLabel();
 
@@ -1665,7 +1672,7 @@ std::optional<std::string> mitk::nnInteractiveTool::GetModelLicense() const
 
 bool mitk::nnInteractiveTool::SupportsUndo() const
 {
-  return this->IsSessionRunning() && m_Impl->SupportsUndo;
+  return this->IsSessionRunning() && m_Impl->UndoLevels > 0;
 }
 
 bool mitk::nnInteractiveTool::HandleSessionError(const Exception& error)

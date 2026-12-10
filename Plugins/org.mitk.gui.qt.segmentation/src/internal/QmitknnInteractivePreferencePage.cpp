@@ -365,10 +365,10 @@ QString QmitknnInteractivePreferencePage::CurrentModelId() const
   // visible text still matches that item. An editable combo keeps currentIndex
   // after the user edits the text, so itemData could otherwise return a previously
   // selected id and silently discard a typed-in value. The displayed item text is
-  // a decorated label ("name (recommended)"), so matching against it here, rather
+  // a decorated label ("id (recommended)"), so matching against it here, rather
   // than against the stored id, is also what corrupts the value on a re-refresh.
   // An empty value is kept as-is and means "use the recommended default" (resolved
-  // via get_default_model_id() at session start).
+  // at session start, which keeps to a model on disk while the default is not).
   const int currentIndex = m_Ui->checkpointComboBox->currentIndex();
 
   if (currentIndex >= 0 &&
@@ -419,10 +419,11 @@ void QmitknnInteractivePreferencePage::OnRefreshModelsClicked()
   for (const auto& model : models)
   {
     const auto id = QString::fromStdString(model.Id);
-    auto label = QString::fromStdString(model.DisplayName);
+    auto label = id;
 
-    // The model id is stored as the item's data; only the friendly name plus the
-    // combined status tags are shown.
+    // An entry shows the id, like the field does for a stored or typed model
+    // without a refresh, followed by the status tags. The tags make the text
+    // differ from the id, which is therefore the item's data as well.
     QStringList tags;
     if (model.IsDefault)
       tags << "recommended";

@@ -38,8 +38,8 @@ namespace mitk::nnInteractive
       m_Interactor->EnableInteraction(false);
 
       // Keep box placement off MITK's global operation-based undo stack;
-      // nnInteractive undo is handled at the session level (single-level
-      // undo of the last interaction), not via the workbench undo controller.
+      // nnInteractive undo is handled at the session level, not via the
+      // workbench undo controller.
       m_Interactor->EnableUndo(false);
     }
 

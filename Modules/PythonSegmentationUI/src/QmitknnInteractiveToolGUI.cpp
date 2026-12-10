@@ -1504,8 +1504,8 @@ void QmitknnInteractiveToolGUI::ApplyCapabilityGating()
   m_Ui->scribbleButton->setEnabled(caps.Scribble);
   m_Ui->lassoButton->setEnabled(caps.Lasso);
 
-  // Cache whether this session supports single-level undo (nnInteractive
-  // >= 2.3.3). The Undo button stays disabled until the first interaction.
+  // Cache whether this session supports undo (nnInteractive >= 2.3.3). The
+  // Undo button stays disabled until the first interaction.
   m_SupportsUndo = tool->SupportsUndo();
   this->UpdateUndoButtonState();
 

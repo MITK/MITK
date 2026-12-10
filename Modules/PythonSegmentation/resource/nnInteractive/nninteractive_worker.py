@@ -45,6 +45,15 @@ def _guard_remote(function):
     return guarded
 
 
+def _undo_levels():
+    if not getattr(_session, 'supports_undo', False):
+        return 0
+
+    # Before nnInteractive 2.8.0, a session undoes only its last interaction
+    # and does not say how many.
+    return int(getattr(_session, 'undo_levels', 1))
+
+
 def _capabilities():
     supported = getattr(_session, 'supported_interactions', None)
 
@@ -63,7 +72,7 @@ def _capabilities():
     return {
         'interactions': interactions,
         'license': getattr(_session, 'license', None) or '',
-        'undo': bool(getattr(_session, 'supports_undo', False))
+        'undo_levels': _undo_levels()
     }
 
 

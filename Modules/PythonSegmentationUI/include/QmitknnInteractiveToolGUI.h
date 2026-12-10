@@ -150,8 +150,7 @@ protected:
   /** \brief Undoes the last interaction.
    *
    * Delegates to nnInteractiveTool::UndoLastInteraction(), which reverts the
-   * most recent interaction (single-level) and removes its prompt
-   * visualization.
+   * most recent interaction and removes its prompt visualization.
    */
   void OnUndoButtonClicked();
 
@@ -373,9 +372,10 @@ private:
   /** \brief Enables the Undo button only when the running session supports
    *         undo and an interaction is currently undoable.
    *
-   * Single-level undo: the button is enabled right after a new interaction and
-   * disabled again once it is undone or the interactions are reset. Cached
-   * m_SupportsUndo keeps it disabled on nnInteractive versions without undo.
+   * The button is enabled right after a new interaction and disabled again
+   * once the session has no further interaction to go back to or the
+   * interactions are reset. Cached m_SupportsUndo keeps it disabled on
+   * nnInteractive versions without undo.
    */
   void UpdateUndoButtonState();
 

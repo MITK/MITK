@@ -213,7 +213,7 @@ namespace mitk
     /** \brief Tells that a session runs and has interactions, whose result can be confirmed. */
     bool HasResultToConfirm() const override;
 
-    /** \brief Reverts the most recent interaction (single-level undo).
+    /** \brief Reverts the most recent interaction.
      *
      * Calls the nnInteractive session's \c undo(), which restores the
      * prediction to the state before the last interaction (point, box,
@@ -221,9 +221,12 @@ namespace mitk
      * visualization of the undone prompt is removed and the preview is
      * refreshed from the restored target buffer.
      *
-     * nnInteractive supports only single-level undo: after one undo, nothing
-     * is undoable again until a new interaction is added. This is a no-op when
-     * no session is running or CanUndo() is \c false.
+     * Call it again to go further back, as long as CanUndo() is \c true. The
+     * session decides how many of its last interactions it keeps for that:
+     * ten by default since nnInteractive 2.8, a number set by the server of a
+     * remote session, and only the last one before nnInteractive 2.8. A reset
+     * of the interactions empties that history. This is a no-op when no
+     * session is running or CanUndo() is \c false.
      *
      * \sa CanUndo(), SupportsUndo()
      */
@@ -231,9 +234,10 @@ namespace mitk
 
     /** \brief Returns whether an interaction is currently available to undo.
      *
-     * \c true after a new interaction has been applied, until it is undone or
-     * the interactions are reset. Cheap (no Python call); reflects the tool's
-     * record of the last applied interaction.
+     * \c true after a new interaction has been applied, until the session has
+     * no further interaction to go back to or the interactions are reset.
+     * Cheap (no Python call); reflects the tool's record of the interactions
+     * that the session can undo.
      *
      * \return \c true if UndoLastInteraction() would revert something.
      *
@@ -253,8 +257,10 @@ namespace mitk
      *         while it is.
      *
      * Lets a GUI tell the prompts of a program from those of the user.
-     * Empty after a prompt of an interactor or an initial mask, after the
-     * prompt was undone, after a reset, and after the session has ended.
+     * Empty after a prompt of an interactor or an initial mask, after a
+     * reset, and after the session has ended. An undo makes the interaction
+     * before the undone one the last interaction again, as far as the session
+     * keeps interactions for undo.
      *
      * \sa InteractionsChangedEvent
      */

@@ -317,7 +317,8 @@ and it stays as it is.
 - The prompts for the active label add up until you confirm; each one
   refines the result further. A prompt that made things worse keeps
   influencing the later ones, so undo it right away
-  (POST `/api/v1/segmentation/nninteractive/undo`, one step only).
+  (POST `/api/v1/segmentation/nninteractive/undo`, again for the prompt
+  before it, while the state says `can_undo`).
   POST `.../reset` discards all prompts. Canceling the job of a prompt
   ends the session: all its prompts and the unconfirmed result are gone,
   and the next prompt needs a new session.

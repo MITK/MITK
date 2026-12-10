@@ -38,8 +38,8 @@ namespace mitk::nnInteractive
       this->Interactor->SetEventConfig("PointSetConfigLMB.xml");
 
       // Keep point placement off MITK's global operation-based undo stack;
-      // nnInteractive undo is handled at the session level (single-level
-      // undo of the last interaction), not via the workbench undo controller.
+      // nnInteractive undo is handled at the session level, not via the
+      // workbench undo controller.
       this->Interactor->EnableUndo(false);
       this->Interactor->EnableInteraction(false);
       this->Interactor->EnableMovement(false);

@@ -11,12 +11,12 @@ further usage by other views (e.g. the MatchPoint Algorithm Control).
 
 \section MAP_BROWSER_Usage Usage
 \remark If you see no algorithms available by the browser, please check the search path which can be configured at the MatchPoint preference page (Ctrl+P). 
-\imageMacro{map_browser_preferencesPath.png, "Matchpoint preferences",14}
+\imageMacroEx{map_browser_preferencesPath.png, "MatchPoint preferences", 14, 800}
 
 The basic idea of the browser is that you can use this view as central place to search for suitable registration algorithms. 
 If an algorithm is selected, all other views (e.g. the MatchPoint Algorithm Control) which use registration algorithms will be notified and allow to choose the selected algorithm for usage.
 If you select an algorithm you can see its profile in the lower part of the view.
-\imageMacro{map_browser_viewScreenshot.png, "View of the browser with the list of available algorithms and the profile area",14}
+\imageMacroEx{map_browser_viewScreenshot.png, "View of the browser with the list of available algorithms and the profile area", 8, 422}
 
 \section MAP_BROWSER_Profile Profile info
 In the following, a short description of the properties classified in the profile is given.\n

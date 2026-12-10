@@ -20,6 +20,8 @@ found in the LICENSE file.
 // Qt
 #include <QThreadPool>
 
+#include <cmath>
+
 // Map4CTK
 #include <mitkImageMappingHelper.h>
 #include <mitkMAPRegistrationWrapper.h>
@@ -70,7 +72,7 @@ void QmitkFramesRegistrationJob::OnMapAlgorithmEvent(::itk::Object *, const itk:
 
   if (pProgressEvent)
   {
-    m_Task->SetProgress(static_cast<unsigned int>(m_helper->GetProgress() * m_Task->GetStepsToDo()));
+    m_Task->SetProgress(static_cast<unsigned int>(std::lround(m_helper->GetProgress() * m_Task->GetStepsToDo())));
     emit FrameProcessed(m_helper->GetProgress());
   }
   else if (pFrameRegEvent)
@@ -186,7 +188,9 @@ void QmitkFramesRegistrationJob::run()
 
     if (const auto* image = this->GetTargetDataAsImage(); nullptr != image)
     {
-      m_Task->AddStepsToDo(image->GetTimeSteps());
+      // Every frame is registered onto frame 0, so frame 0 is no step of its own.
+      const auto timeSteps = image->GetTimeSteps();
+      m_Task->AddStepsToDo(timeSteps > 1 ? timeSteps - 1 : 0);
     }
 
     m_helper->Set4DImage(this->GetTargetDataAsImage());

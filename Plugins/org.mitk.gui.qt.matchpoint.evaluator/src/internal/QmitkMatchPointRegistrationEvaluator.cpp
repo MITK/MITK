@@ -56,9 +56,10 @@ QmitkMatchPointRegistrationEvaluator::QmitkMatchPointRegistrationEvaluator()
 
 QmitkMatchPointRegistrationEvaluator::~QmitkMatchPointRegistrationEvaluator()
 {
-  if (this->m_selectedEvalNode.IsNotNull() && this->GetDataStorage().IsNotNull())
+  if (this->m_selectedEvalNode.IsNotNull())
   {
-    this->GetDataStorage()->Remove(this->m_selectedEvalNode);
+    this->RemoveEvalNode();
+    mitk::RenderingManager::GetInstance()->RequestUpdateAll();
   }
 }
 
@@ -185,8 +186,11 @@ void QmitkMatchPointRegistrationEvaluator::NodeRemoved(const mitk::DataNode* nod
     {
       this->m_selectedEvalNode = nullptr;
     }
+    if (this->m_activeEvaluation)
+    {
+      MITK_INFO << "Stopped current MatchPoint evaluation session, because at least one relevant node was removed from storage.";
+    }
     this->OnStopBtnPushed();
-    MITK_INFO << "Stopped current MatchPoint evaluation session, because at least one relevant node was removed from storage.";
   }
 }
 
@@ -201,6 +205,7 @@ void QmitkMatchPointRegistrationEvaluator::ConfigureControls()
   this->m_Controls->registrationNodeSelector->setEnabled(!m_activeEvaluation);
   this->m_Controls->movingNodeSelector->setEnabled(!m_activeEvaluation);
   this->m_Controls->targetNodeSelector->setEnabled(!m_activeEvaluation);
+  this->m_Controls->checkAutoSelect->setEnabled(!m_activeEvaluation);
 }
 
 
@@ -253,10 +258,7 @@ void QmitkMatchPointRegistrationEvaluator::OnEvalBtnPushed()
   //reinit view
   mitk::RenderingManager::GetInstance()->InitializeViews(m_spSelectedTargetNode->GetData()->GetTimeGeometry());
 
-  if (this->m_selectedEvalNode.IsNotNull())
-  {
-    this->GetDataStorage()->Remove(this->m_selectedEvalNode);
-  }
+  this->RemoveEvalNode();
 
   this->m_selectedEvalNode = evalNode;
   this->m_selectedEvalNode->SetBoolProperty("helper object", true);
@@ -286,11 +288,7 @@ void QmitkMatchPointRegistrationEvaluator::OnStopBtnPushed()
 {
   this->m_activeEvaluation = false;
 
-  if (this->m_selectedEvalNode.IsNotNull())
-  {
-    this->GetDataStorage()->Remove(this->m_selectedEvalNode);
-  }
-  this->m_selectedEvalNode = nullptr;
+  this->RemoveEvalNode();
 
   this->m_Controls->evalSettings->SetNode(this->m_selectedEvalNode);
 
@@ -299,5 +297,18 @@ void QmitkMatchPointRegistrationEvaluator::OnStopBtnPushed()
   if (nullptr != this->GetRenderWindowPart())
   {
     this->GetRenderWindowPart()->RequestUpdate();
+  }
+}
+
+void QmitkMatchPointRegistrationEvaluator::RemoveEvalNode()
+{
+  // Released before the removal, so that NodeRemoved() does not take the view's own removal for a
+  // node removed by the user.
+  const auto evalNode = this->m_selectedEvalNode;
+  this->m_selectedEvalNode = nullptr;
+
+  if (evalNode.IsNotNull() && this->GetDataStorage().IsNotNull())
+  {
+    this->GetDataStorage()->Remove(evalNode);
   }
 }

@@ -415,8 +415,9 @@ void QmitkMatchPoint::ConfigureRegistrationControls()
     //then the algorithm is stoppable, thus enable the button.
     m_Controls->m_pbStopReg->setEnabled(m_Controls->m_pbStopReg->isVisible() && m_Working);
 
-    this->m_Controls->m_lbLoadedAlgorithmName->setText(
-      QString::fromStdString(m_LoadedAlgorithm->getUID()->toStr()));
+    const auto algorithmName = QString::fromStdString(m_LoadedAlgorithm->getUID()->toStr());
+    this->m_Controls->m_lbLoadedAlgorithmName->setText(algorithmName);
+    this->m_Controls->m_lbLoadedAlgorithmName->setToolTip(algorithmName);
   }
   else
   {
@@ -424,6 +425,7 @@ void QmitkMatchPoint::ConfigureRegistrationControls()
     m_Controls->m_tabExecution->setEnabled(false);
     this->m_Controls->m_lbLoadedAlgorithmName->setText(
       QStringLiteral("<font color='red'>no algorithm loaded!</font>"));
+    this->m_Controls->m_lbLoadedAlgorithmName->setToolTip(QString());
     m_Controls->groupMasks->setVisible(false);
   }
 
@@ -670,28 +672,24 @@ void QmitkMatchPoint::OnSaveLogBtnPushed()
 
   if (fileName.isEmpty())
   {
-    QMessageBox::critical(nullptr, tr("No file selected!"),
-                          tr("Cannot save registration log file. Please selected a file."));
+    return;
   }
-  else
+
+  std::ofstream file;
+
+  std::ios_base::openmode iOpenFlag = std::ios_base::out | std::ios_base::trunc;
+  file.open(fileName.toStdString().c_str(), iOpenFlag);
+
+  if (!file.is_open())
   {
-    std::ofstream file;
-
-    std::ios_base::openmode iOpenFlag = std::ios_base::out | std::ios_base::trunc;
-    file.open(fileName.toStdString().c_str(), iOpenFlag);
-
-    if (!file.is_open())
-    {
-      QMessageBox::critical(nullptr, tr("Cannot save registration log"),
-                            tr("The log file cannot be created or opened:\n%1").arg(fileName));
-      return;
-    }
-
-    file << this->m_Controls->m_teLog->toPlainText().toStdString() << std::endl;
-
-    file.close();
+    QMessageBox::critical(nullptr, tr("Cannot save registration log"),
+                          tr("The log file cannot be created or opened:\n%1").arg(fileName));
+    return;
   }
 
+  file << this->m_Controls->m_teLog->toPlainText().toStdString() << std::endl;
+
+  file.close();
 }
 
 void QmitkMatchPoint::OnRegJobError(QString err)

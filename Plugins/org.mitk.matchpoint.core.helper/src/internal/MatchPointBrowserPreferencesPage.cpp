@@ -74,7 +74,7 @@ void MatchPointBrowserPreferencesPage::CreateQtControl(QWidget* parent)
   m_AlgDirectories = new QmitkDirectoryListWidget(m_MainControl);
   m_AlgDirectories->setText("Select directories to scan:");
   m_AlgFiles = new QmitkFileListWidget(m_MainControl);
-  m_AlgFiles->setText("Select additional executables:");
+  m_AlgFiles->setText("Select additional algorithm libraries:");
   m_DebugOutput = new QCheckBox(m_MainControl);
 
   m_LoadFromAutoLoadPathDir = new QCheckBox(m_MainControl);

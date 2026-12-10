@@ -266,6 +266,7 @@ void QmitkMatchPointFrameCorrection::CheckInputs()
 
     m_Controls->m_lbLoadedAlgorithmName->setText(
       QStringLiteral("<font color='red'>No algorithm selected!</font>"));
+    m_Controls->m_lbLoadedAlgorithmName->setToolTip(QString());
   }
   else
   {
@@ -366,8 +367,9 @@ void QmitkMatchPointFrameCorrection::ConfigureRegistrationControls()
       m_Controls->maskNodeSelector->SetCurrentSelection(QmitkSingleNodeSelectionWidget::NodeList());
     }
 
-    this->m_Controls->m_lbLoadedAlgorithmName->setText(
-      QString::fromStdString(m_LoadedAlgorithm->getUID()->toStr()));
+    const auto algorithmName = QString::fromStdString(m_LoadedAlgorithm->getUID()->toStr());
+    this->m_Controls->m_lbLoadedAlgorithmName->setText(algorithmName);
+    this->m_Controls->m_lbLoadedAlgorithmName->setToolTip(algorithmName);
   }
   else
   {
@@ -376,6 +378,7 @@ void QmitkMatchPointFrameCorrection::ConfigureRegistrationControls()
     m_Controls->m_tabExecution->setEnabled(false);
     this->m_Controls->m_lbLoadedAlgorithmName->setText(
       QStringLiteral("<font color='red'>no algorithm loaded!</font>"));
+    this->m_Controls->m_lbLoadedAlgorithmName->setToolTip(QString());
     m_Controls->maskNodeSelector->setVisible(false);
     m_Controls->label_TargetMask->setVisible(false);
   }
@@ -587,27 +590,24 @@ void QmitkMatchPointFrameCorrection::OnSaveLogBtnPushed()
 
   if (fileName.isEmpty())
   {
-    QMessageBox::critical(nullptr, tr("No file selected!"),
-                          tr("Cannot save registration log file. Please selected a file."));
+    return;
   }
-  else
+
+  std::ofstream file;
+
+  std::ios_base::openmode iOpenFlag = std::ios_base::out | std::ios_base::trunc;
+  file.open(fileName.toStdString().c_str(), iOpenFlag);
+
+  if (!file.is_open())
   {
-    std::ofstream file;
-
-    std::ios_base::openmode iOpenFlag = std::ios_base::out | std::ios_base::trunc;
-    file.open(fileName.toStdString().c_str(), iOpenFlag);
-
-    if (!file.is_open())
-    {
-      QMessageBox::critical(nullptr, tr("Cannot save registration log"),
-                            tr("The log file cannot be created or opened:\n%1").arg(fileName));
-      return;
-    }
-
-    file << this->m_Controls->m_teLog->toPlainText().toStdString() << std::endl;
-
-    file.close();
+    QMessageBox::critical(nullptr, tr("Cannot save registration log"),
+                          tr("The log file cannot be created or opened:\n%1").arg(fileName));
+    return;
   }
+
+  file << this->m_Controls->m_teLog->toPlainText().toStdString() << std::endl;
+
+  file.close();
 }
 
 void QmitkMatchPointFrameCorrection::OnRegJobError(QString err)
@@ -688,19 +688,19 @@ void QmitkMatchPointFrameCorrection::OnAlgorithmInfo(QString info)
 void QmitkMatchPointFrameCorrection::OnFrameProcessed(double progress)
 {
   m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Frame processed...</font></b>"));
-  m_Controls->m_progBarFrame->setValue(100 * progress);
+  m_Controls->m_progBarFrame->setValue(qRound(100 * progress));
 };
 
 void QmitkMatchPointFrameCorrection::OnFrameRegistered(double progress)
 {
   m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Frame registered...</font></b>"));
-  m_Controls->m_progBarFrame->setValue(100 * progress);
+  m_Controls->m_progBarFrame->setValue(qRound(100 * progress));
 };
 
 void QmitkMatchPointFrameCorrection::OnFrameMapped(double progress)
 {
   m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Frame mapped...</font></b>"));
-  m_Controls->m_progBarFrame->setValue(100 * progress);
+  m_Controls->m_progBarFrame->setValue(qRound(100 * progress));
 };
 
 void QmitkMatchPointFrameCorrection::OnAlgorithmSelectionChanged(const

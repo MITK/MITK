@@ -99,6 +99,11 @@ private:
 
   void RefreshCaseProfile();
   void RefreshBackend();
+
+  /** \brief Shows the message on one line in the activity row, elided to the label's width at that moment and at
+   *  least 200 px; the tooltip has it in full. */
+  void ShowProgressMessage(const QString& message);
+
   void RefreshPair();
 
   /** \brief Prompt mode, Propagate and Segment: their counts, why they are disabled, and which one is next. */

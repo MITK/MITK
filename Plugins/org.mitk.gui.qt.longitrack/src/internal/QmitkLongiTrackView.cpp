@@ -734,6 +734,10 @@ QWidget* QmitkLongiTrackView::CreateBackendGroup()
   busy->setRange(0, 0);
   busy->setMaximumWidth(80);
   m_ProgressMessage = new QLabel(m_ActivityRow);
+  // Ignored: the label must not set the view's minimum width. A long backend
+  // message would widen the view and toggle its scroll bar with every message.
+  m_ProgressMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  m_ProgressMessage->setTextFormat(Qt::PlainText);
   m_CancelButton = new QPushButton(tr("Cancel"), m_ActivityRow);
   activity->addWidget(busy);
   activity->addWidget(m_ProgressMessage, 1);
@@ -1040,7 +1044,7 @@ void QmitkLongiTrackView::OnCaseChanged()
       }, Qt::QueuedConnection));
     m_CaseConnections.push_back(connect(session, &mitk::LongiTrack::Session::Progress, this, [this](const QString& message)
       {
-        m_ProgressMessage->setText(message);
+        this->ShowProgressMessage(message);
       }));
     // Queued: a message box runs an event loop, which must not run inside
     // the session's or the point sets' own call stack.
@@ -1185,11 +1189,21 @@ void QmitkLongiTrackView::RefreshBackend()
   if (busy == m_ActivityRow->isHidden())
   {
     m_ProgressMessage->clear();
+    m_ProgressMessage->setToolTip(QString());
     m_ActivityRow->setVisible(busy);
   }
 
   if (connectingTo.has_value())
-    m_ProgressMessage->setText(tr("Connecting to the backend..."));
+    this->ShowProgressMessage(tr("Connecting to the backend..."));
+}
+
+void QmitkLongiTrackView::ShowProgressMessage(const QString& message)
+{
+  const auto line = message.simplified();
+  const auto width = std::max(m_ProgressMessage->width(), 200);
+
+  m_ProgressMessage->setText(m_ProgressMessage->fontMetrics().elidedText(line, Qt::ElideRight, width));
+  m_ProgressMessage->setToolTip(line);
 }
 
 void QmitkLongiTrackView::RefreshPair()

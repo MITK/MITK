@@ -13,23 +13,20 @@ found in the LICENSE file.
 //#define MBILOG_ENABLE_DEBUG 1
 
 #include <QmitkIconTheme.h>
-#include <QmitkInfoCard.h>
+#include <QmitkCitationCard.h>
 #include <QmitkToolSelectionBox.h>
 #include <QmitkToolGUI.h>
 #include <mitkBaseRenderer.h>
 
 #include <QList>
 #include <QApplication>
-#include <QDesktopServices>
 #include <QLayout>
 #include <QMessageBox>
 #include <QToolButton>
 #include <QToolTip>
 #include <QRegularExpression>
-#include <QUrl>
 
 #include <queue>
-#include <set>
 
 #include <usModuleResource.h>
 #include <usModuleResourceStream.h>
@@ -57,62 +54,6 @@ namespace
                                                                     "exiting the tool now?").arg(tool.GetName()),
                                                      QMessageBox::Yes | QMessageBox::No,
                                                      QMessageBox::No);
-  }
-
-  // The classes of the tools whose citation card the user closed. Shared by all
-  // boxes, so that a card stays closed for the rest of the application session.
-  std::set<std::string>& GetToolsWithClosedCitationCard()
-  {
-    static std::set<std::string> tools;
-    return tools;
-  }
-
-  QString GetLink(const QString& url, const QString& toolTip, const QString& text)
-  {
-    return QStringLiteral("<a href=\"%1\" title=\"%2\">%3</a>").arg(url.toHtmlEscaped(), toolTip.toHtmlEscaped(), text);
-  }
-
-  QString GetShownURL(const std::string& url)
-  {
-    return QString::fromStdString(url).remove(QRegularExpression(QStringLiteral("^https?://")));
-  }
-
-  QString GetCitationRequest(const mitk::Tool& tool)
-  {
-    const auto customGuideline = tool.GetCustomCitationGuideline();
-
-    if (!customGuideline.empty())
-      return QString::fromStdString(customGuideline);
-
-    const auto citations = tool.GetCitations();
-    QStringList links;
-
-    for (std::size_t i = 0; i < citations.size(); ++i)
-    {
-      const auto toolTip = QStringLiteral("%1: %2").arg(QString::fromStdString(citations[i].Reference), GetShownURL(citations[i].URL));
-      links << GetLink(QString::fromStdString(citations[i].URL), toolTip, QStringLiteral("[%1]").arg(i + 1));
-    }
-
-    QString citedLinks = links.front();
-
-    if (links.size() > 1)
-    {
-      const auto last = links.takeLast();
-      citedLinks = QStringLiteral("%1%2 and %3").arg(links.join(", "), links.size() > 1 ? "," : "", last);
-    }
-
-    return QStringLiteral("If you use %1 in a publication, please cite %2.")
-      .arg(QString::fromUtf8(tool.GetName()).toHtmlEscaped(), citedLinks);
-  }
-
-  QString GetCitationMessage(const mitk::Tool& tool)
-  {
-    return QStringLiteral(
-      "<p style=\"margin: 0;\">%1</p>"
-      "<p style=\"margin: 6px 0 0 0;\">Also, please follow MITK's %2.</p>")
-      .arg(GetCitationRequest(tool),
-        GetLink(QStringLiteral("mitk:welcome/contribute"), QStringLiteral("Feedback & Contribution tab of the Welcome screen"),
-          QStringLiteral("citation guidelines")));
   }
 }
 
@@ -390,27 +331,28 @@ void QmitkToolSelectionBox::SetOrUnsetButtonForActiveTool()
 
 void QmitkToolSelectionBox::AddCitationCard(const mitk::Tool *tool, QLayout *layout)
 {
-  const std::string toolClass = tool->GetNameOfClass();
+  const auto toolClass = QString::fromUtf8(tool->GetNameOfClass());
+  const auto customGuideline = tool->GetCustomCitationGuideline();
 
-  if (tool->GetCitations().empty() && tool->GetCustomCitationGuideline().empty())
-    return;
+  if (!customGuideline.empty())
+  {
+    m_CitationCard = QmitkCitationCard::CreateWithRequest(toolClass, QString::fromStdString(customGuideline), m_ToolGUIWidget);
+  }
+  else
+  {
+    std::vector<QmitkCitationCard::Citation> citations;
 
-  if (GetToolsWithClosedCitationCard().contains(toolClass))
-    return;
+    for (const auto& citation : tool->GetCitations())
+      citations.push_back({ QString::fromStdString(citation.Reference), QString::fromStdString(citation.URL) });
 
-  m_CitationCard = new QmitkInfoCard(m_ToolGUIWidget);
-  m_CitationCard->SetMessage(GetCitationMessage(*tool), QmitkInfoCard::Severity::Hint);
-  m_CitationCard->SetClosable(true);
+    if (citations.empty())
+      return;
 
-  connect(m_CitationCard, &QmitkInfoCard::LinkActivated, [](const QString &link) {
-    QDesktopServices::openUrl(QUrl(link));
-  });
+    m_CitationCard = QmitkCitationCard::Create(toolClass, QString::fromUtf8(tool->GetName()), citations, m_ToolGUIWidget);
+  }
 
-  connect(m_CitationCard, &QmitkInfoCard::Closed, [toolClass]() {
-    GetToolsWithClosedCitationCard().insert(toolClass);
-  });
-
-  layout->addWidget(m_CitationCard);
+  if (nullptr != m_CitationCard)
+    layout->addWidget(m_CitationCard);
 }
 
 void QmitkToolSelectionBox::OnToolManagerReferenceDataModified()

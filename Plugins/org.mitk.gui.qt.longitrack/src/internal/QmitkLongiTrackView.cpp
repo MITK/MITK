@@ -23,6 +23,7 @@ found in the LICENSE file.
 #include "mitkPluginActivator.h"
 
 #include <QmitkButtonOverlayWidget.h>
+#include <QmitkCitationCard.h>
 #include <QmitkIconTheme.h>
 #include <QmitkInfoCard.h>
 #include <QmitkLongiTrackDecisionPlates.h>
@@ -474,6 +475,11 @@ void QmitkLongiTrackView::CreateQtPartControl(QWidget* parent)
         exploration->ShowExplorationDisplay();
     });
   layout->addWidget(viewSwitch, 0, Qt::AlignRight);
+
+  if (auto* citationCard = QmitkCitationCard::Create(QStringLiteral("LongiTrack"), QStringLiteral("LongiTrack"),
+        { { QStringLiteral("Kirchhoff et al., 2026"), QStringLiteral("https://doi.org/10.48550/arXiv.2605.23118") } }, parent);
+      nullptr != citationCard)
+    layout->addWidget(citationCard);
 
   layout->addWidget(this->CreateCaseGroup());
   layout->addWidget(this->CreateBackendGroup());

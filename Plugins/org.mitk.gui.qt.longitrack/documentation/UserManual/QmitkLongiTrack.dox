@@ -23,6 +23,10 @@ installs for it; see \ref org_mitk_views_longitrack_Client and
 shows the whole case at once, every timepoint with its lesions' volumes;
 see \subpage org_mitk_views_longitrack_exploration.
 
+The method is described in the LongiTrack paper
+(https://arxiv.org/abs/2605.23118); please cite it if you use LongiTrack in
+your work.
+
 \section org_mitk_views_longitrack_Case Creating a case
 
 Load the images of all timepoints: 3D images with one time step each.

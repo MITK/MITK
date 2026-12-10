@@ -263,7 +263,12 @@ mark_as_advanced(
 # Set UI testing flags
 #-----------------------------------------------------------------------------
 if(MITK_XVFB_TESTING)
-  set(MITK_XVFB_TESTING_COMMAND "xvfb-run" "--auto-servernum" CACHE STRING "Command and options to test through Xvfb")
+  # Without -noreset, Xvfb resets when its last client disconnects and drops
+  # connections that arrive in the meantime. A test that closes its render
+  # windows between two test cases and opens new ones right away then loses
+  # its display. --server-args replaces the default server arguments of
+  # xvfb-run, so the screen is given as well.
+  set(MITK_XVFB_TESTING_COMMAND "xvfb-run" "--auto-servernum" "--server-args=-screen 0 1280x1024x24 -noreset" CACHE STRING "Command and options to test through Xvfb")
   mark_as_advanced(MITK_XVFB_TESTING_COMMAND)
 endif(MITK_XVFB_TESTING)
 

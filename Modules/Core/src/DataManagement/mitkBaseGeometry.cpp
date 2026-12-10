@@ -48,7 +48,7 @@ mitk::BaseGeometry::BaseGeometry(const BaseGeometry &other)
   : Superclass(),
     mitk::OperationActor(),
     m_FrameOfReferenceID(other.m_FrameOfReferenceID),
-    m_IndexToWorldTransformLastModified(other.m_IndexToWorldTransformLastModified),
+    m_IndexToWorldTransformLastModified(0),
     m_ImageGeometry(other.m_ImageGeometry),
     m_ModifiedLockFlag(false),
     m_ModifiedCalledFlag(false)
@@ -452,17 +452,25 @@ void mitk::BaseGeometry::WorldToIndex(const mitk::Point3D &pt_mm, mitk::Point3D 
 void mitk::BaseGeometry::WorldToIndex(const mitk::Vector3D &vec_mm, mitk::Vector3D &vec_units) const
 {
   // Get WorldToIndex transform
-  if (m_IndexToWorldTransformLastModified != this->GetIndexToWorldTransform()->GetMTime())
+  const auto transformMTime = this->GetIndexToWorldTransform()->GetMTime();
+
+  if (m_IndexToWorldTransformLastModified.load(std::memory_order_acquire) != transformMTime)
   {
-    if (!m_InvertedTransform)
+    const std::lock_guard<std::mutex> lock(m_InvertedTransformMutex);
+
+    // Another thread may have refreshed the inverted transform while this one waited.
+    if (m_IndexToWorldTransformLastModified.load(std::memory_order_relaxed) != transformMTime)
     {
-      m_InvertedTransform = TransformType::New();
+      if (!m_InvertedTransform)
+      {
+        m_InvertedTransform = TransformType::New();
+      }
+      if (!this->GetIndexToWorldTransform()->GetInverse(m_InvertedTransform.GetPointer()))
+      {
+        itkExceptionMacro("Internal ITK matrix inversion error, cannot proceed.");
+      }
+      m_IndexToWorldTransformLastModified.store(transformMTime, std::memory_order_release);
     }
-    if (!this->GetIndexToWorldTransform()->GetInverse(m_InvertedTransform.GetPointer()))
-    {
-      itkExceptionMacro("Internal ITK matrix inversion error, cannot proceed.");
-    }
-    m_IndexToWorldTransformLastModified = this->GetIndexToWorldTransform()->GetMTime();
   }
 
   // Check for valid matrix inversion

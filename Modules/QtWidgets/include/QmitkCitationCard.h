@@ -44,6 +44,8 @@ public:
    *
    * \param key Identifies the card for the application session, for example the class of a tool.
    * \param name The method's name, plain text.
+   * \param citations The publications to cite, numbered in this order.
+   * \param parent The parent widget, which owns the card. Without a parent, the caller owns the card.
    * \return The card, or nullptr if the user closed the card of this key before.
    * \throw mitk::Exception if no citation is given.
    */
@@ -55,6 +57,7 @@ public:
    *
    * \param key Identifies the card for the application session, for example the class of a tool.
    * \param request A complete sentence in rich text, like "If you use the tool in a publication, please ...".
+   * \param parent The parent widget, which owns the card. Without a parent, the caller owns the card.
    * \return The card, or nullptr if the user closed the card of this key before.
    * \throw mitk::Exception if the request is empty.
    */

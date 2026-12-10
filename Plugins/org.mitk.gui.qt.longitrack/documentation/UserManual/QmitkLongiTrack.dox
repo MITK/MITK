@@ -160,9 +160,12 @@ where its pair stands:
 - no state: the pair has no lesions to track yet.
 
 The entry's tooltip counts the pair's verified, segmented, reviewed, stale and
-pending lesions; a stale point or mask counts in the pair that computes it. While other pairs have work left, a line below the pair box says in
-how many, and <i>Go to earliest</i> switches to the first of them: a later
-pair's start waits for the earlier pair's decision on its follow-up.
+pending lesions; a stale point or mask counts in the pair that computes it.
+While other pairs have work left, a line below the pair box says in how many,
+and its button, for example <i>Go to TP2 -> TP3</i>, switches to the earliest
+of them. When more pairs are open and that one lies before the active pair,
+its tooltip says why: a later pair's start waits for the earlier pair's
+decision on its follow-up.
 
 The pair's work runs in the steps below. The button of the pair's next step
 is bold: <i>Prompt mode</i>, <i>Propagate</i> or <i>Segment</i>. While

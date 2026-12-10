@@ -780,7 +780,6 @@ QWidget* QmitkLongiTrackView::CreatePairGroup()
   m_OtherPairsLabel = new QLabel(m_OtherPairsRow);
   m_OtherPairsLabel->setWordWrap(true);
   m_EarliestPairButton = new QPushButton(m_OtherPairsRow);
-  m_EarliestPairButton->setToolTip(tr("A later pair's start waits for the earlier pair's decision on its follow-up"));
   connect(m_EarliestPairButton, &QPushButton::clicked, this, [this]() { this->OnPairSelected(static_cast<int>(m_EarliestOpenPair)); });
   otherPairs->addWidget(m_OtherPairsLabel, 1);
   otherPairs->addWidget(m_EarliestPairButton);
@@ -1234,7 +1233,10 @@ void QmitkLongiTrackView::RefreshPair()
   m_EarliestOpenPair = otherOpenPairs.front();
   m_OtherPairsLabel->setText(1 == otherOpenPairs.size() ? tr("Open in 1 other pair.")
     : tr("Open in %1 other pairs.").arg(otherOpenPairs.size()));
-  m_EarliestPairButton->setText(tr("Go to earliest: TP%1 -> TP%2").arg(m_EarliestOpenPair + 1).arg(m_EarliestOpenPair + 2));
+  m_EarliestPairButton->setText(tr("Go to TP%1 -> TP%2").arg(m_EarliestOpenPair + 1).arg(m_EarliestOpenPair + 2));
+  m_EarliestPairButton->setToolTip(otherOpenPairs.size() > 1 && m_EarliestOpenPair < active
+    ? tr("The earliest pair with open work: a later pair's start waits for the earlier pair's decision on its follow-up")
+    : QString());
   m_EarliestPairButton->setEnabled(idle);
   m_OtherPairsRow->setVisible(true);
 }

@@ -37,7 +37,7 @@ namespace mitk
       bool Downloaded = false; /**< \brief Whether the checkpoint is already available locally. */
     };
 
-    /** \brief Outcome of comparing the selected checkpoint against the library's
+    /** \brief Outcome of comparing the checkpoint in use against the library's
      *         recommended default.
      *
      * \sa CheckModelUpdate()
@@ -45,7 +45,7 @@ namespace mitk
     enum class ModelUpdateStatus
     {
       Unknown,        /**< \brief Could not determine (offline, no model management, or empty list). */
-      UpToDate,       /**< \brief The selection already matches the recommended default. */
+      UpToDate,       /**< \brief The checkpoint in use is the recommended default. */
       UpdateAvailable /**< \brief A different checkpoint is now recommended as the default. */
     };
 
@@ -53,7 +53,7 @@ namespace mitk
     struct ModelCheckResult
     {
       ModelUpdateStatus Status = ModelUpdateStatus::Unknown;
-      std::string CurrentId;     /**< \brief The model id that was checked. */
+      std::string CurrentId;     /**< \brief The model id that a session uses (the selection when the status is unknown). */
       std::string RecommendedId; /**< \brief The manifest's default model id (empty when unknown). */
     };
 
@@ -94,22 +94,25 @@ namespace mitk
      */
     MITKPYTHONSEGMENTATIONUI_EXPORT std::vector<ModelInfo> ListModels(const std::string& venvName, ModelListStatus* status = nullptr, QWidget* parent = nullptr);
 
-    /** \brief Checks whether a checkpoint newer than the selected one is recommended.
+    /** \brief Checks whether a checkpoint newer than the one in use is recommended.
      *
-     * Compares \p selectedModelId against \c get_default_model_id() (queried in a
-     * subprocess, see ListModels()): the result is UpdateAvailable when the default
-     * is non-empty and differs from the selection, UpToDate when they match (or when
-     * the selection is empty, i.e. already tracking the default), and Unknown on any
-     * failure (offline, no model management). It deliberately does not parse version
-     * suffixes; "newer" means "the library now recommends a different default
-     * checkpoint".
+     * Compares the checkpoint that a session uses against the recommended default
+     * of ListModels(): the result is UpdateAvailable when they differ, UpToDate
+     * when they match, and Unknown on any failure (offline, no model management).
+     * It deliberately does not parse version suffixes; "newer" means "the library
+     * now recommends a different default checkpoint".
+     *
+     * A session uses \p selectedModelId. Without a selection it uses the
+     * recommended default, but keeps to a checkpoint that is on disk while the
+     * recommended one is not: a session start downloads no newly recommended
+     * checkpoint that the user has not accepted. So the result is UpdateAvailable
+     * for such a user as well.
      *
      * While it runs, a modal progress dialog parented to \p parent keeps the UI
      * responsive and lets the user cancel (a cancel is reported as Unknown).
      *
      * \param[in] venvName The nnInteractive virtual environment to query.
-     * \param[in] selectedModelId The model id currently configured (may be empty to
-     *                    mean "use the recommended default").
+     * \param[in] selectedModelId The model id currently configured (may be empty).
      * \param[in] parent Widget the modal progress dialog is parented to (may be nullptr).
      *
      * \return A ModelCheckResult; Status is Unknown when it could not be determined

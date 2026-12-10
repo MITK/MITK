@@ -449,9 +449,11 @@ private:
   /** \brief Once per run, offers to switch to a newer recommended model checkpoint.
    *
    * No-op unless local inference is available and the configured model source is
-   * the managed (Hugging Face) source in local mode. Compares the configured model
-   * id against the library's recommended default and, when they differ, offers to
-   * update the \c nnInteractive/modelCheckpoint preference.
+   * the managed (Hugging Face) source in local mode. Compares the model in use
+   * against the library's recommended default (see
+   * mitk::nnInteractive::CheckModelUpdate()) and, when they differ, offers the
+   * switch. The answer goes into the \c nnInteractive/modelCheckpoint
+   * preference: the recommended model, or the one in use.
    *
    * \param[in] localAvailable Whether local inference is available (full install).
    */

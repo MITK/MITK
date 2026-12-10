@@ -90,7 +90,29 @@ def is_local_inference_available():
         return False
 
 
+def _select_model(model_checkpoint):
+    """Returns the id of the managed model that a session uses.
+
+    An empty checkpoint means the recommended model. While that one is not on
+    disk but another model is, the session keeps to the other one: a newly
+    recommended model is for the user to accept, which the GUI offers, not for
+    a session start to download. mitk::nnInteractive::CheckModelUpdate() tells
+    the same way which model is in use.
+    """
+    if model_checkpoint:
+        return model_checkpoint
+
+    from nnInteractive.model_management import list_models
+
+    models = list_models()
+    recommended = next(model['id'] for model in models if model['default'])
+    on_disk = [model['id'] for model in models if model['downloaded']]
+
+    return recommended if recommended in on_disk or not on_disk else on_disk[0]
+
+
 def _find_inference_class(checkpoint_path):
+    """Returns the name of the session class of a checkpoint, and the class, or None if this nnInteractive lacks it."""
     # nnInteractive 2.5.0 names the class in inference_info.json; older
     # checkpoints use inference_session_class.json. Either file holds a bare
     # string or a dict with an 'inference_class' key.
@@ -117,7 +139,8 @@ def _find_inference_class(checkpoint_path):
     if inference_class is None:
         inference_class = 'nnInteractiveInferenceSession'
 
-    return recursive_find_python_class(join(nnInteractive.__path__[0], 'inference'), inference_class, 'nnInteractive.inference')
+    return inference_class, recursive_find_python_class(
+        join(nnInteractive.__path__[0], 'inference'), inference_class, 'nnInteractive.inference')
 
 
 def start_local(device, model_source, local_model_path, model_checkpoint, use_torch_compile, do_autozoom, interactions_storage):
@@ -143,12 +166,12 @@ def start_local(device, model_source, local_model_path, model_checkpoint, use_to
             raise RuntimeError(f'nnInteractive checkpoint folder not found: {checkpoint_path}')
     else:
         # ensure_model_available() is idempotent and works offline once the
-        # checkpoint was downloaded. An empty checkpoint means the default.
+        # checkpoint was downloaded.
         print('Model source: managed (nnInteractive model management)')
 
         try:
-            from nnInteractive.model_management import ensure_model_available, get_default_model_id
-            model_id = model_checkpoint or get_default_model_id()
+            from nnInteractive.model_management import ensure_model_available
+            model_id = _select_model(model_checkpoint)
             print(f'Model checkpoint: {model_id}')
             checkpoint_path = Path(ensure_model_available(model_id))
         except ImportError:
@@ -164,7 +187,13 @@ def start_local(device, model_source, local_model_path, model_checkpoint, use_to
     os.environ.setdefault('nnUNet_preprocessed', '/tmp/nnUNet/preprocessed')
     os.environ.setdefault('nnUNet_results', '/tmp/nnUNet/results')
 
-    inference_class = _find_inference_class(checkpoint_path)
+    class_name, inference_class = _find_inference_class(checkpoint_path)
+
+    # A checkpoint can be newer than the installed package.
+    if inference_class is None:
+        return {'error': f'The model checkpoint needs the session class "{class_name}", which nnInteractive '
+                         f'{version("nnInteractive")} does not have. Update nnInteractive or select another '
+                         'model in Preferences -> Segmentation -> nnInteractive.'}
 
     session = inference_class(
         device=torch.device(device),

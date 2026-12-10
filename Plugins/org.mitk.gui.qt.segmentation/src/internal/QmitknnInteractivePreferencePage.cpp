@@ -368,7 +368,7 @@ QString QmitknnInteractivePreferencePage::CurrentModelId() const
   // a decorated label ("name (recommended)"), so matching against it here, rather
   // than against the stored id, is also what corrupts the value on a re-refresh.
   // An empty value is kept as-is and means "use the recommended default" (resolved
-  // via get_default_model_id() at session start).
+  // at session start, which keeps to a model on disk while the default is not).
   const int currentIndex = m_Ui->checkpointComboBox->currentIndex();
 
   if (currentIndex >= 0 &&

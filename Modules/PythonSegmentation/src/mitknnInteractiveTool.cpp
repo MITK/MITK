@@ -1303,7 +1303,7 @@ namespace
 
     // The checkpoint is a local folder or managed by nnInteractive's model
     // management, which downloads it if needed and works offline once it has.
-    // An empty checkpoint means the library's recommended default.
+    // An empty checkpoint leaves the choice to the worker, see _select_model() there.
     const auto result = worker.Call("nninteractive_worker.start_local", {
       { "device", deviceSelection.Device },
       { "model_source", start.ModelSource },

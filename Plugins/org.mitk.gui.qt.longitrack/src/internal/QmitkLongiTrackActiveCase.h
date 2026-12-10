@@ -50,6 +50,10 @@ class QmitkMxNMultiWidget;
  * exploration display also veils the windows where the lesion has no state;
  * the tracking display never does, as the pair's work, such as prompting
  * new lesions, goes on in its windows.
+ *
+ * Beyond the case, it holds the current quality of backend calls: it starts
+ * from the default quality of the preferences, every session it opens gets
+ * it, and it lasts until the Workbench closes; it is never saved.
  */
 class QmitkLongiTrackActiveCase : public QObject
 {
@@ -94,6 +98,13 @@ public:
   mitk::LongiTrack::Session* GetSession() const;
   mitk::LongiTrack::PointSetInteraction* GetPointSets() const;
   mitk::LongiTrack::Volumes* GetVolumes() const;
+
+  /** \brief The quality of the backend calls of every case opened until the Workbench closes; it starts from the
+   *  default quality of the preferences, read when the active case is created, and is never saved. */
+  mitk::LongiTrack::Quality GetQuality() const;
+
+  /** \brief Also sets the running session's quality, for its later calls. */
+  void SetQuality(mitk::LongiTrack::Quality quality);
 
   std::size_t GetPair() const;
 
@@ -223,6 +234,7 @@ private:
   std::unique_ptr<mitk::LongiTrack::PointSetInteraction> m_PointSets;
   std::unique_ptr<mitk::LongiTrack::Volumes> m_Volumes;
   std::shared_ptr<mitk::LongiTrack::Backend> m_Backend;
+  mitk::LongiTrack::Quality m_Quality;
 
   /** The backend of a running connect, the thread it connects on, and the task that shows it; all empty otherwise. */
   std::shared_ptr<mitk::LongiTrack::WorkerBackend> m_Connecting;

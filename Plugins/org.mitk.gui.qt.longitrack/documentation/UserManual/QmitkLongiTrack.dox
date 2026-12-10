@@ -475,12 +475,16 @@ until the backend has loaded the model again. Use it when backend calls keep
 failing although the backend runs, for example because the backend no longer
 has a scan it was sent. It is not available while a backend call runs.
 
+The quality box in the backend box sets the quality of later backend calls.
+It starts at the default quality of the settings and holds until the
+Workbench closes, also for cases opened later. It is not saved.
+
 \section org_mitk_views_longitrack_Settings Settings
 
 Under <i>Backend</i>, the <i>LongiTrack</i> preference page holds the backend's
 host (its IP address or host name) and port (default 8765), the private key
 file the backend knows this workstation by (see
-\ref org_mitk_views_longitrack_Key), the model location and the quality. For
+\ref org_mitk_views_longitrack_Key), the model location and the default quality. For
 a backend on this computer, see \ref org_mitk_views_longitrack_LinuxBackend
 or \ref org_mitk_views_longitrack_LocalBackend.
 
@@ -502,9 +506,10 @@ the key, and shows the outcome below the button. It does not load the model.
 If the test does not end, another program may be using the port without
 answering: <i>Cancel</i> ends the test.
 
-The quality trades speed for accuracy, with the levels of the LongiTrack
-napari plugin. The quality box in the view edits the same setting; a change
-applies to later backend calls.
+<i>Default quality</i> trades speed for accuracy, with the levels of the
+LongiTrack napari plugin. LongiTrack starts with it; a change applies from the
+next start of the Workbench. The quality of the running Workbench is set in
+the LongiTrack view, see \ref org_mitk_views_longitrack_Connecting.
 
 <i>Connect when LongiTrack opens</i>, on by default, connects when the
 LongiTrack view opens, if a host is set. A failure shows in the view's

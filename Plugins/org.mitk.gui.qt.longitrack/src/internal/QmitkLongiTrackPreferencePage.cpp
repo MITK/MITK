@@ -125,7 +125,12 @@ void QmitkLongiTrackPreferencePage::CreateQtControl(QWidget* parent)
   m_Quality = new QComboBox(backend);
   for (const auto quality : mitk::LongiTrack::GetQualities())
     m_Quality->addItem(QString::fromStdString(mitk::LongiTrack::ToString(quality)));
-  form->addRow(tr("Quality"), m_Quality);
+  form->addRow(tr("Default quality"), m_Quality);
+  auto* qualityHelp = new QLabel(tr("Applies when the Workbench starts. The quality of the running session is set in "
+    "the LongiTrack view."), backend);
+  qualityHelp->setWordWrap(true);
+  // A form row without a label item gets more height than its wrapped text needs; an empty label avoids the gap.
+  form->addRow(new QLabel(backend), qualityHelp);
 
   m_AutoConnect = new QCheckBox(tr("Connect when LongiTrack opens"), backend);
   m_AutoConnect->setToolTip(tr("Connects when the LongiTrack view opens, if a host is set. A failure shows in the view's backend status only."));
@@ -253,7 +258,7 @@ void QmitkLongiTrackPreferencePage::Update()
   m_Port->setValue(preferences->GetInt(QmitkLongiTrackPreferences::PortKey, QmitkLongiTrackPreferences::DefaultPort));
   m_KeyFile->setText(QString::fromStdString(preferences->Get(QmitkLongiTrackPreferences::PrivateKeyFileKey, "")));
   m_ModelLocation->setText(QString::fromStdString(preferences->Get(QmitkLongiTrackPreferences::ModelLocationKey, "")));
-  m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetQuality())));
+  m_Quality->setCurrentText(QString::fromStdString(mitk::LongiTrack::ToString(QmitkLongiTrackPreferences::GetDefaultQuality())));
   m_AutoConnect->setChecked(preferences->GetBool(QmitkLongiTrackPreferences::AutoConnectKey, true));
   m_PlateGhostOpacity->setValue(static_cast<int>(std::lround(100.0 * QmitkLongiTrackPreferences::GetPlateGhostOpacity())));
 

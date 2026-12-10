@@ -24,8 +24,8 @@ class QLineEdit;
 class QPushButton;
 class QSpinBox;
 
-/** \brief The LongiTrack settings: where the backend runs, how to authenticate, which model and quality to use, whether
- *  to connect on opening, the window of new timepoints, and the decision plate. */
+/** \brief The LongiTrack settings: where the backend runs, how to authenticate, which model and default quality to use,
+ *  whether to connect on opening, the window of new timepoints, and the decision plate. */
 class QmitkLongiTrackPreferencePage : public QObject, public berry::IQtPreferencePage
 {
   Q_OBJECT

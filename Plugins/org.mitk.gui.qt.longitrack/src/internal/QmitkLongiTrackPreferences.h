@@ -39,6 +39,8 @@ namespace QmitkLongiTrackPreferences
   inline const std::string PortKey = "backend.port";
   inline const std::string PrivateKeyFileKey = "backend.privateKeyFile";
   inline const std::string ModelLocationKey = "backend.modelLocation";
+
+  /** The default quality, which the active case starts from when it is created; see GetDefaultQuality(). */
   inline const std::string QualityKey = "quality";
 
   /** Connect when the LongiTrack view opens, if a host is set. */
@@ -76,7 +78,9 @@ namespace QmitkLongiTrackPreferences
     return Get()->GetBool(AutoConnectKey, true) && !Get()->Get(HostKey, "").empty();
   }
 
-  inline mitk::LongiTrack::Quality GetQuality()
+  /** \brief The quality the active case starts from when it is created; an unknown value counts as Balanced. The
+   *  quality of later backend calls is the active case's, see QmitkLongiTrackActiveCase::GetQuality(). */
+  inline mitk::LongiTrack::Quality GetDefaultQuality()
   {
     try
     {
@@ -91,12 +95,6 @@ namespace QmitkLongiTrackPreferences
   inline double GetPlateGhostOpacity()
   {
     return std::clamp(Get()->GetInt(PlateGhostOpacityKey, DefaultPlateGhostOpacity), 0, 100) / 100.0;
-  }
-
-  inline void SetQuality(mitk::LongiTrack::Quality quality)
-  {
-    Get()->Put(QualityKey, mitk::LongiTrack::ToString(quality));
-    Get()->Flush();
   }
 
   /** \brief The window a timepoint image gets when it joins a case. */

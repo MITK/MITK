@@ -21,6 +21,7 @@ found in the LICENSE file.
 #include <berryPlatformUI.h>
 
 #include <mitkCoreServices.h>
+#include <mitkDataStorage.h>
 #include <mitkIProgressService.h>
 #include <mitkLog.h>
 #include <mitkLongiTrackClient.h>
@@ -132,6 +133,11 @@ void QmitkLongiTrackActiveCase::Open(std::unique_ptr<mitk::LongiTrack::Case> aCa
   // run on every lesion edit.
   connect(m_Session->GetCase(), &mitk::LongiTrack::Case::TimepointsChanged, this, &QmitkLongiTrackActiveCase::Rebind);
   connect(m_Session->GetCase(), &mitk::LongiTrack::Case::TimepointsChanged, this, &QmitkLongiTrackActiveCase::RebindExploration);
+  connect(m_PointSets.get(), &mitk::LongiTrack::PointSetInteraction::ModeChanged, this, &QmitkLongiTrackActiveCase::RefreshNotices);
+
+  // Only now: GetColumns() needs the point sets, whose creation adds helper nodes.
+  m_Session->GetCase()->GetDataStorage()->AddNodeEvent.AddListener(
+    mitk::MessageDelegate1<QmitkLongiTrackActiveCase, const mitk::DataNode*>(this, &QmitkLongiTrackActiveCase::OnNodeAdded));
 
   this->Rebind();
   this->RebindExploration();
@@ -147,6 +153,9 @@ void QmitkLongiTrackActiveCase::Close()
 
   if (nullptr == m_Session)
     return;
+
+  m_Session->GetCase()->GetDataStorage()->AddNodeEvent.RemoveListener(
+    mitk::MessageDelegate1<QmitkLongiTrackActiveCase, const mitk::DataNode*>(this, &QmitkLongiTrackActiveCase::OnNodeAdded));
 
   if (nullptr != m_Display)
     mitk::LongiTrack::UnbindColumns(*m_Session->GetCase(), this->GetColumns());
@@ -527,6 +536,29 @@ void QmitkLongiTrackActiveCase::RebindExploration()
   this->RefreshNotices();
 }
 
+void QmitkLongiTrackActiveCase::OnNodeAdded(const mitk::DataNode* node)
+{
+  if (nullptr == node->GetProperty("helper object") && nullptr == node->GetProperty("hidden object"))
+    return;
+
+  try
+  {
+    const auto* aCase = m_Session->GetCase();
+
+    if (nullptr != m_Display)
+      mitk::LongiTrack::BindToolNodes(*aCase, this->GetColumns());
+
+    if (nullptr != m_ExplorationDisplay)
+      mitk::LongiTrack::BindToolNodes(*aCase, this->GetExplorationColumns());
+  }
+  catch (const std::exception& e)
+  {
+    // Inside another component's Add: an exception must abort neither that
+    // Add nor the storage's other listeners.
+    MITK_ERROR << "The LongiTrack displays could not bind a tool's node: " << e.what();
+  }
+}
+
 std::vector<mitk::LongiTrack::DisplayColumn> QmitkLongiTrackActiveCase::GetColumns() const
 {
   auto columns = mitk::LongiTrack::GetTrackingColumns(m_Display->GetMultiWidgetName(), m_Pair,
@@ -641,6 +673,10 @@ void QmitkLongiTrackActiveCase::RefreshNotices()
     const auto* aCase = this->GetCase();
     const auto lesions = nullptr != aCase ? aCase->GetLesions() : std::vector<mitk::LongiTrack::LesionUID>();
 
+    const bool showsTracking = nullptr != m_PointSets && nullptr != m_TrackingNotices && nullptr != m_Display;
+    const auto trackingColumns = showsTracking ? this->GetColumns() : std::vector<mitk::LongiTrack::DisplayColumn>();
+    const bool prompting = showsTracking && mitk::LongiTrack::PointSetInteraction::Mode::Prompt == m_PointSets->GetMode();
+
     if (m_FocusedLesion.has_value() && std::find(lesions.begin(), lesions.end(), *m_FocusedLesion) != lesions.end())
     {
       const auto& lesion = *m_FocusedLesion;
@@ -668,24 +704,45 @@ void QmitkLongiTrackActiveCase::RefreshNotices()
           return notices;
         };
 
-      if (nullptr != m_TrackingNotices && nullptr != m_Display)
+      if (showsTracking)
       {
         const auto plateTimepoint = m_PlateSubject.has_value() && lesion == m_PlateSubject->first
           ? std::optional<std::size_t>(m_PlateSubject->second)
           : std::nullopt;
 
-        // No veil here: the focus survives a pair step, so a veil would cover
-        // the windows where the user prompts the pair's new lesions.
-        tracking = noticesOf(this->GetColumns(), false, plateTimepoint);
+        // The mode's notice takes the follow-up's crosshair window. After a
+        // prompt the new lesion has the focus, and its notice there would
+        // only say that it is not propagated yet.
+        auto columns = trackingColumns;
+        if (prompting)
+          columns.resize(1);
+
+        // No veil for the lesion: the focus survives a pair step, so a veil
+        // would cover the baseline's windows, where the user prompts the
+        // pair's new lesions.
+        tracking = noticesOf(columns, false, plateTimepoint);
       }
 
       if (nullptr != m_ExplorationNotices && nullptr != m_ExplorationDisplay)
         exploration = noticesOf(this->GetExplorationColumns(), true, std::nullopt);
     }
+
+    // Only the baseline takes prompts. Unmarked, a click on a lesion in the
+    // follow-up would do nothing and say nothing. Without a lesion, too: the
+    // mode is on before the first prompt.
+    if (prompting)
+    {
+      const auto& followup = trackingColumns[1];
+      for (const auto& windowId : followup.WindowIds)
+      {
+        const auto text = windowId == followup.CrosshairWindowId ? this->GetPromptNoticeText() : QString();
+        tracking.push_back({ windowId, text, QColor(), true });
+      }
+    }
   }
   catch (const std::exception& e)
   {
-    MITK_ERROR << "The LongiTrack displays could not say why they do not show the focused lesion: " << e.what();
+    MITK_ERROR << "The LongiTrack displays could not put up their notices: " << e.what();
     tracking.clear();
     exploration.clear();
   }
@@ -739,6 +796,17 @@ QString QmitkLongiTrackActiveCase::GetNoticeText(const mitk::LongiTrack::CellNot
 
       return tr("%1 has no point on %2\n%3's position lies outside this scan").arg(name, here, TimepointName(*notice.Timepoint));
   }
+}
+
+QString QmitkLongiTrackActiveCase::GetPromptNoticeText() const
+{
+  const auto baseline = TimepointName(m_Pair);
+  const auto followup = TimepointName(m_Pair + 1);
+
+  if (m_Pair + 2 == m_Session->GetCase()->GetNumberOfTimepoints())
+    return tr("Prompts go to %1\nNew on %2: cannot be prompted in this beta version (sorry)").arg(baseline, followup);
+
+  return tr("Prompts go to %1\nNew on %2: prompt it in %2 -> %3").arg(baseline, followup, TimepointName(m_Pair + 2));
 }
 
 void QmitkLongiTrackActiveCase::AttachView()

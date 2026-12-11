@@ -144,7 +144,8 @@ namespace mitk::LongiTrack
    * does not go through the cells' selection model: switching a pair then
    * only flips properties, and a refit of a cell sees the same visibility as
    * its rendering. A cell rebuilt by ApplyLayout or a reopened editor has
-   * lost these properties, so the binding must be repeated then.
+   * lost these properties, so the binding must be repeated then. It also
+   * binds the tool nodes, see BindToolNodes().
    *
    * A column's 3D cells volume-render its image through the renderer-specific
    * "volumerendering" if the column says so, and switch it off otherwise. An
@@ -161,7 +162,29 @@ namespace mitk::LongiTrack
    */
   MITKLONGITRACK_EXPORT void BindColumns(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns);
 
-  /** \brief Hides the case's nodes and the columns' extra nodes in every cell of the columns, e.g. before another case is bound. */
+  /** \brief Shows the nodes a tool adds under a timepoint's image or segmentation only in the cells of the column
+   *  that shows that timepoint.
+   *
+   * Tool nodes are those the cells' data selection leaves alone: nodes with
+   * a "helper object" or "hidden object" property, whatever its value, under
+   * one of the case's images or segmentations at any depth, such as a
+   * Segmentation tool's preview, prompts and contour feedback. The case's
+   * images and segmentations and the columns' extra nodes are no tool nodes.
+   *
+   * In the cells of every other column tool nodes get a renderer-specific
+   * "visible" false. In the cells of their own column only the binding's own
+   * hiding is undone, so a tool's own per-window hiding stays, and the tool
+   * still shows and hides them through their global "visible". A tool node
+   * of a timepoint that no column shows is hidden in every cell. Windows
+   * without a renderer are skipped.
+   */
+  MITKLONGITRACK_EXPORT void BindToolNodes(const Case& aCase, const std::vector<DisplayColumn>& columns);
+
+  /** \brief Hides the case's nodes and the columns' extra nodes in every cell of the columns, e.g. before another case is bound.
+   *
+   * The tool nodes are hidden there, too, see BindToolNodes(); a later
+   * binding of the case shows them in their column again.
+   */
   MITKLONGITRACK_EXPORT void UnbindColumns(const Case& aCase, const std::vector<DisplayColumn>& columns);
 
   /** \brief Re-initialises the column's cells to what they show (QmitkMxNMultiWidget::ReinitSyncGroupGeometry()),

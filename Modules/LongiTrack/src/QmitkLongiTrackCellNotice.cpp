@@ -95,7 +95,7 @@ QRect QmitkLongiTrackCellNotice::GetNoticeRect() const
     widest = std::max(widest, metrics.horizontalAdvance(line));
 
   const int width = std::min(m_RenderWindow->width() - InsetLeft - InsetRight,
-    Padding + QmitkLongiTrackPlateStyle::TextIndent(metrics) + widest + Padding);
+    Padding + this->TextIndent(metrics) + widest + Padding);
   const int height = Padding + static_cast<int>(lines.size()) * metrics.height() + Padding;
 
   return QRect(InsetLeft, InsetTop, std::max(0, width), height);
@@ -135,7 +135,7 @@ void QmitkLongiTrackCellNotice::paintEvent(QPaintEvent*)
   painter.setPen(palette.color(QPalette::WindowText));
 
   const auto metrics = this->fontMetrics();
-  const int indent = QmitkLongiTrackPlateStyle::TextIndent(metrics);
+  const int indent = this->TextIndent(metrics);
   const auto lines = this->Lines();
   QRect line(box.left() + Padding, box.top() + Padding, box.width() - 2 * Padding, metrics.height());
 
@@ -144,7 +144,7 @@ void QmitkLongiTrackCellNotice::paintEvent(QPaintEvent*)
     // Only a single word wider than the window's room is cut.
     const auto text = metrics.elidedText(lines[index], Qt::ElideRight, line.width() - indent);
 
-    if (0 == index)
+    if (0 == index && m_Color.isValid())
       QmitkLongiTrackPlateStyle::PaintSwatchAndText(painter, line, m_Color, text, metrics);
     else
       painter.drawText(line.adjusted(indent, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, text);
@@ -160,8 +160,13 @@ QStringList QmitkLongiTrackCellNotice::Lines() const
 
 int QmitkLongiTrackCellNotice::TextWidth() const
 {
-  const int room = m_RenderWindow->width() - InsetLeft - InsetRight - 2 * Padding - QmitkLongiTrackPlateStyle::TextIndent(this->fontMetrics());
+  const int room = m_RenderWindow->width() - InsetLeft - InsetRight - 2 * Padding - this->TextIndent(this->fontMetrics());
   return std::max(1, room);
+}
+
+int QmitkLongiTrackCellNotice::TextIndent(const QFontMetrics& metrics) const
+{
+  return m_Color.isValid() ? QmitkLongiTrackPlateStyle::TextIndent(metrics) : 0;
 }
 
 void QmitkLongiTrackCellNotice::UpdateGeometry()

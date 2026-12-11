@@ -20,6 +20,8 @@ found in the LICENSE file.
 #include <mitkBaseRenderer.h>
 #include <mitkCameraController.h>
 #include <mitkImage.h>
+#include <mitkNodePredicateOr.h>
+#include <mitkNodePredicateProperty.h>
 #include <mitkPlaneGeometry.h>
 #include <mitkRenderingManager.h>
 #include <mitkSelectedPositionScope.h>
@@ -33,6 +35,7 @@ found in the LICENSE file.
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <set>
 
 namespace
@@ -212,7 +215,7 @@ namespace
   }
 
   /** The case's images and segmentations plus every column's extra nodes. */
-  std::vector<mitk::DataNode*> BoundNodes(const mitk::LongiTrack::Case& aCase, const std::vector<mitk::LongiTrack::DisplayColumn>& columns)
+  std::vector<mitk::DataNode*> GetBoundNodes(const mitk::LongiTrack::Case& aCase, const std::vector<mitk::LongiTrack::DisplayColumn>& columns)
   {
     std::vector<mitk::DataNode*> nodes;
     for (std::size_t timepoint = 0; timepoint < aCase.GetNumberOfTimepoints(); ++timepoint)
@@ -225,6 +228,71 @@ namespace
       nodes.insert(nodes.end(), column.ExtraNodes.begin(), column.ExtraNodes.end());
 
     return nodes;
+  }
+
+  constexpr const char* HIDDEN_BY_BINDING = "org.mitk.longitrack.binding.hidden";
+
+  /** Each tool node of the case, with the timepoints whose image or segmentation it derives from. */
+  std::map<mitk::DataNode*, std::set<std::size_t>> FindToolNodes(const mitk::LongiTrack::Case& aCase,
+    const std::vector<mitk::LongiTrack::DisplayColumn>& columns)
+  {
+    const auto boundNodes = GetBoundNodes(aCase, columns);
+    const std::set<const mitk::DataNode*> bound(boundNodes.begin(), boundNodes.end());
+
+    // The nodes the cells' data selection leaves alone: it skips a node that
+    // has either property at all, whatever its value.
+    const auto isToolNode = mitk::NodePredicateOr::New(
+      mitk::NodePredicateProperty::New("helper object"), mitk::NodePredicateProperty::New("hidden object"));
+
+    std::map<mitk::DataNode*, std::set<std::size_t>> toolNodes;
+
+    for (std::size_t timepoint = 0; timepoint < aCase.GetNumberOfTimepoints(); ++timepoint)
+    {
+      for (const auto* source : { aCase.GetImageNode(timepoint), aCase.GetSegmentationNode(timepoint) })
+      {
+        const auto derivations = aCase.GetDataStorage()->GetDerivations(source, isToolNode, false);
+        for (const auto& node : *derivations)
+        {
+          if (0 == bound.count(node.GetPointer()))
+            toolNodes[node.GetPointer()].insert(timepoint);
+        }
+      }
+    }
+
+    return toolNodes;
+  }
+
+  /** Hides the node in the renderer unless it is hidden there already; true if it changed a property.
+   *
+   * A tool hides some of its nodes per window itself, e.g. nnInteractive its
+   * prompts in the 3D windows. The marker tells the binding's own hiding
+   * apart, so that only that is undone.
+   */
+  bool HideIn(mitk::DataNode* node, const mitk::BaseRenderer* renderer)
+  {
+    const std::string context = renderer->GetName();
+    bool visible = true;
+
+    if (node->PropertyIsOwned("visible", context, false) && node->GetBoolProperty("visible", visible, renderer) && !visible)
+      return false;
+
+    node->SetVisibility(false, renderer);
+    node->SetBoolProperty(HIDDEN_BY_BINDING, true, renderer);
+    return true;
+  }
+
+  /** Undoes the binding's own hiding of the node in the renderer, and nothing else; true if there was one. */
+  bool UndoHidingIn(mitk::DataNode* node, const mitk::BaseRenderer* renderer)
+  {
+    const std::string context = renderer->GetName();
+
+    // Owning the marker there proves that the context exists, without which RemoveProperty() throws.
+    if (!node->PropertyIsOwned(HIDDEN_BY_BINDING, context, false))
+      return false;
+
+    node->RemoveProperty("visible", context);
+    node->RemoveProperty(HIDDEN_BY_BINDING, context);
+    return true;
   }
 
   /** What the Volume Visualization view would start the image with. Global,
@@ -371,7 +439,7 @@ std::vector<mitk::LongiTrack::DisplayColumn> mitk::LongiTrack::GetTrackingColumn
 
 void mitk::LongiTrack::BindColumns(QmitkMxNMultiWidget* widget, const Case& aCase, const std::vector<DisplayColumn>& columns)
 {
-  const auto boundNodes = BoundNodes(aCase, columns);
+  const auto boundNodes = GetBoundNodes(aCase, columns);
 
   for (const auto& column : columns)
   {
@@ -414,11 +482,43 @@ void mitk::LongiTrack::BindColumns(QmitkMxNMultiWidget* widget, const Case& aCas
     if (hasGroup)
       widget->SetSyncGroupDisplayName(column.SelectionGroup, aCase.GetTimepointLabel(column.Timepoint));
   }
+
+  BindToolNodes(aCase, columns);
+}
+
+void mitk::LongiTrack::BindToolNodes(const Case& aCase, const std::vector<DisplayColumn>& columns)
+{
+  const auto toolNodes = FindToolNodes(aCase, columns);
+  if (toolNodes.empty())
+    return;
+
+  for (const auto& column : columns)
+  {
+    for (const auto& windowId : column.WindowIds)
+    {
+      auto* renderer = RendererOf(windowId);
+      if (nullptr == renderer)
+        continue;
+
+      bool changed = false;
+      for (const auto& [node, timepoints] : toolNodes)
+      {
+        const bool own = timepoints.count(column.Timepoint) > 0;
+        if (own ? UndoHidingIn(node, renderer) : HideIn(node, renderer))
+          changed = true;
+      }
+
+      // A renderer-specific property does not mark the node modified.
+      if (changed)
+        RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
+    }
+  }
 }
 
 void mitk::LongiTrack::UnbindColumns(const Case& aCase, const std::vector<DisplayColumn>& columns)
 {
-  const auto boundNodes = BoundNodes(aCase, columns);
+  const auto boundNodes = GetBoundNodes(aCase, columns);
+  const auto toolNodes = FindToolNodes(aCase, columns);
 
   for (const auto& column : columns)
   {
@@ -430,6 +530,9 @@ void mitk::LongiTrack::UnbindColumns(const Case& aCase, const std::vector<Displa
 
       for (auto* node : boundNodes)
         node->SetVisibility(false, renderer);
+
+      for (const auto& toolNode : toolNodes)
+        HideIn(toolNode.first, renderer);
 
       RenderingManager::GetInstance()->RequestUpdate(renderer->GetRenderWindow());
     }

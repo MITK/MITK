@@ -189,7 +189,10 @@ pair is decided, or every mask is accepted. While the buttons are disabled,
 their tooltip says why.
 
 1. <b>Prompt.</b> Switch on <i>Prompt mode</i> and click each new lesion in
-   one of the baseline's 2D windows. Like a segmentation tool, the
+   one of the baseline's 2D windows. While the mode is on, the follow-up's
+   windows are veiled: a lesion that is new there is prompted in the next
+   pair, where that timepoint is the baseline (for the last timepoint, see
+   \ref org_mitk_views_longitrack_Limitations). Like a segmentation tool, the
    mode keeps clicks from moving the crosshair; scroll to search. To search
    on a larger window, maximize the baseline's primary window. Lesions
    confirmed on that timepoint in the previous pair are already there.
@@ -382,10 +385,15 @@ Accepting or re-segmenting a mask switches the Segmentation view's tool off
 while that view works on the mask's segmentation, so that the next click
 does not paint into the decided mask.
 
-Paint only in the column that shows that timepoint: a stroke in the other
-column also goes into the selected timepoint's segmentation, at the same
-position, although that column does not show it. Segment and Re-segment ask
-before they overwrite a mask edited by hand.
+Paint and prompt only in the column that shows that timepoint. Some tools
+still act on the selected timepoint from the other column, a known issue (see
+\ref org_mitk_views_longitrack_Limitations). Segment and Re-segment ask before
+they overwrite a mask edited by hand.
+
+A Segmentation tool's preview, prompts and contour feedback are meant to show
+only in the column of the timepoint the tool works on. Some feedback still
+shows in both columns, a known issue (see
+\ref org_mitk_views_longitrack_Limitations).
 
 \section org_mitk_views_longitrack_Outside Changes made outside LongiTrack
 
@@ -696,6 +704,16 @@ every request to the backend takes about 2 s longer.
   the label belongs to the other column's timepoint. Views that move the
   application's position, such as the Image Navigator, leave the tracking
   display alone.
+- Segmentation tools are not yet fully kept to the column of the timepoint
+  they work on. This is a known issue and is to be fixed; it is not how
+  LongiTrack is meant to work. In the column of the other timepoint, a stroke
+  still goes into the selected timepoint's segmentation, at the same position,
+  although that column shows another timepoint. nnInteractive's scribble and
+  lasso prompts there still prompt the selected timepoint, while its point and
+  box prompts do nothing. Some feedback still shows in both columns: the
+  stroke of Paint and Wipe while you hold the mouse button, Region Growing's
+  preview while you drag, and the suggestions of the Segmentation view's 2D
+  and 3D interpolation.
 - A <tt>case.json</tt> opened through <i>File > Open</i> is not taken up by
   LongiTrack; use <i>Open case</i> in the LongiTrack view.
 - DICOM SEG keeps only lesions with voxels: Absent, Not assessable and

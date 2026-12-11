@@ -12,7 +12,6 @@ mitk_create_module(
     mitkTool.h
   DEPENDS
     MitkAlgorithmsExt
-    MitkBoundingShape
     MitkContourModel
     MitkGraphAlgorithms
     MitkMultilabel
@@ -26,6 +25,7 @@ mitk_create_module(
       GrowCut
       ITKLabelMap
       ITKMathematicalMorphology
+      ITKSmoothing
       VTK::ImagingGeneral
 )
 

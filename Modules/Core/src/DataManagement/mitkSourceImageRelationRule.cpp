@@ -350,11 +350,73 @@ void mitk::SourceImageRelationRule::Connect_datalayer(IPropertyOwner * source,
     auto sourceImageRefPath = GetRootKeyPath().AddElement(instanceID).AddElement("SourceImageSequenceItem");
     source->SetProperty(PropertyKeyPathToPropertyName(sourceImageRefPath), StringProperty::New(newSelectionIndexStr).GetPointer());
   }
+  else if (destInstanceUIDProp.IsNotNull() || destClassUIDProp.IsNotNull())
+  {
+    // A Source Image Sequence item needs both referenced UIDs, so half an
+    // identity is unusable. Images persisted before SOP Class UID joined
+    // the default tags of interest (commit cb90011c7c, "Register SOP Class
+    // UID as DICOM tag of interest") carry exactly this half, which is why
+    // the condition is reported rather than treated as corruption. Other
+    // producers reach it too, so the half identity implies nothing about
+    // where the destination came from.
+    const auto presentUID = destInstanceUIDProp.IsNotNull()
+      ? "SOP Instance UID present: " + destInstanceUIDProp->GetValueAsString()
+      : "SOP Class UID present: " + destClassUIDProp->GetValueAsString();
+
+    MITK_WARN << "Cannot connect SourceImageRelationRule on data layer. The referenced source image "
+                 "(the rule's destination) has only one of DICOM SOP Instance UID(0x0008, 0x0018) and "
+                 "DICOM SOP Class UID(0x0008, 0x0016); both are required. No Source Image Sequence item "
+                 "is written for this connection. If the image was read from a DICOM series, re-reading "
+                 "it restores the complete identity. "
+              << presentUID << ".";
+  }
   else
   {
     MITK_DEBUG << "Cannot connect SourceImageRelationRule on data layer. Passed destination does not have properties for DICOM SOP Instance UIDs(0x0008, 0x0018) and DICOM SOP Class UID(0x0008, 0x0016)";
   }
 };
+
+std::vector<mitk::PropertyKeyPath> mitk::SourceImageRelationRule::GetRelationPropertyPaths_DataLayer(
+  const IPropertyProvider* source, const RelationUIDType& relationUID) const
+{
+  std::vector<PropertyKeyPath> result;
+  std::string itemIndexStr;
+
+  if (relationUID.find("DICOM") == 0)
+  { //relation that is purely data based.
+    itemIndexStr = std::to_string(PropertyNameToPropertyKeyPath(relationUID).GetNode(2).selection);
+  }
+  else
+  {
+    auto sourceImageRefPath = GetRootKeyPath().AddElement(this->GetInstanceIDByRelationUID(source, relationUID)).AddElement("SourceImageSequenceItem");
+    auto imageRefProp = source->GetConstProperty(PropertyKeyPathToPropertyName(sourceImageRefPath));
+    if (imageRefProp.IsNotNull())
+    {
+      itemIndexStr = imageRefProp->GetValueAsString();
+    }
+  }
+
+  if (!itemIndexStr.empty())
+  {
+    PropertyKeyPath itemPath;
+    itemPath.AddElement("DICOM").AddElement("0008").AddSelection("2112", std::stoull(itemIndexStr));
+    const auto itemPrefix = PropertyKeyPathToPropertyName(itemPath) + ".";
+
+    //workaround until T24729 is done. You can use directly source->GetPropertyKeys again, when fixed.
+    const auto keys = GetPropertyKeys(source);
+    //end workaround for T24729
+
+    for (const auto& key : keys)
+    {
+      if (key.starts_with(itemPrefix))
+      {
+        result.push_back(PropertyNameToPropertyKeyPath(key));
+      }
+    }
+  }
+
+  return result;
+}
 
 void mitk::SourceImageRelationRule::Disconnect_datalayer(IPropertyOwner * source, const RelationUIDType & relationUID) const
 {

@@ -34,24 +34,29 @@ namespace mitk
 
       // serialize scalar opacity function
       auto *scalarOpacityPointlist = doc.NewElement("ScalarOpacity");
+      scalarOpacityPointlist->SetAttribute("clamping",
+                                           transferfunction->GetScalarOpacityFunction()->GetClamping() != 0);
 
       TransferFunction::ControlPoints scalarOpacityPoints = transferfunction->GetScalarOpacityPoints();
       for (auto iter = scalarOpacityPoints.begin(); iter != scalarOpacityPoints.end(); ++iter)
       {
         auto *pointel = doc.NewElement("point");
-        pointel->SetAttribute("x", boost::lexical_cast<std::string>(iter->first).c_str());
-        pointel->SetAttribute("y", boost::lexical_cast<std::string>(iter->second).c_str());
+        pointel->SetAttribute("x", mitk::ToString(iter->first).c_str());
+        pointel->SetAttribute("y", mitk::ToString(iter->second).c_str());
         scalarOpacityPointlist->InsertEndChild(pointel);
       }
       element->InsertEndChild(scalarOpacityPointlist);
       // serialize gradient opacity function
       auto *gradientOpacityPointlist = doc.NewElement("GradientOpacity");
+      gradientOpacityPointlist->SetAttribute("clamping",
+                                             transferfunction->GetGradientOpacityFunction()->GetClamping() != 0);
+
       TransferFunction::ControlPoints gradientOpacityPoints = transferfunction->GetGradientOpacityPoints();
       for (auto iter = gradientOpacityPoints.begin(); iter != gradientOpacityPoints.end(); ++iter)
       {
         auto *pointel = doc.NewElement("point");
-        pointel->SetAttribute("x", boost::lexical_cast<std::string>(iter->first).c_str());
-        pointel->SetAttribute("y", boost::lexical_cast<std::string>(iter->second).c_str());
+        pointel->SetAttribute("x", mitk::ToString(iter->first).c_str());
+        pointel->SetAttribute("y", mitk::ToString(iter->second).c_str());
         gradientOpacityPointlist->InsertEndChild(pointel);
       }
       element->InsertEndChild(gradientOpacityPointlist);
@@ -61,17 +66,19 @@ namespace mitk
       if (ctf == nullptr)
         return nullptr;
       auto *pointlist = doc.NewElement("Color");
+      pointlist->SetAttribute("colorSpace", TransferFunctionColorSpaceToString(transferfunction->GetColorSpace()));
+
       for (int i = 0; i < ctf->GetSize(); i++)
       {
         double myVal[6];
         ctf->GetNodeValue(i, myVal);
         auto *pointel = doc.NewElement("point");
-        pointel->SetAttribute("x", boost::lexical_cast<std::string>(myVal[0]).c_str());
-        pointel->SetAttribute("r", boost::lexical_cast<std::string>(myVal[1]).c_str());
-        pointel->SetAttribute("g", boost::lexical_cast<std::string>(myVal[2]).c_str());
-        pointel->SetAttribute("b", boost::lexical_cast<std::string>(myVal[3]).c_str());
-        pointel->SetAttribute("midpoint", boost::lexical_cast<std::string>(myVal[4]).c_str());
-        pointel->SetAttribute("sharpness", boost::lexical_cast<std::string>(myVal[5]).c_str());
+        pointel->SetAttribute("x", mitk::ToString(myVal[0]).c_str());
+        pointel->SetAttribute("r", mitk::ToString(myVal[1]).c_str());
+        pointel->SetAttribute("g", mitk::ToString(myVal[2]).c_str());
+        pointel->SetAttribute("b", mitk::ToString(myVal[3]).c_str());
+        pointel->SetAttribute("midpoint", mitk::ToString(myVal[4]).c_str());
+        pointel->SetAttribute("sharpness", mitk::ToString(myVal[5]).c_str());
         pointlist->InsertEndChild(pointel);
       }
       element->InsertEndChild(pointlist);
@@ -132,6 +139,12 @@ namespace mitk
 
     tf->ClearScalarOpacityPoints();
 
+    // Absent from scenes written before this flag was serialized. VTK's own default
+    // is on, which is what those scenes were rendered with.
+    bool scalarOpacityClamping = true;
+    scalarOpacityPointlist->QueryBoolAttribute("clamping", &scalarOpacityClamping);
+    tf->GetScalarOpacityFunction()->SetClamping(scalarOpacityClamping);
+
     try
     {
       for (auto *pointElement = scalarOpacityPointlist->FirstChildElement("point"); pointElement != nullptr;
@@ -141,7 +154,7 @@ namespace mitk
         const char* y = pointElement->Attribute("y");
         if (nullptr == x || nullptr == y)
           return nullptr;
-        tf->AddScalarOpacityPoint(boost::lexical_cast<double>(x), boost::lexical_cast<double>(y));
+        tf->AddScalarOpacityPoint(mitk::LexicalCast<double>(x), mitk::LexicalCast<double>(y));
       }
 
       auto *gradientOpacityPointlist = element->FirstChildElement("GradientOpacity");
@@ -152,6 +165,10 @@ namespace mitk
 
       tf->ClearGradientOpacityPoints();
 
+      bool gradientOpacityClamping = true;
+      gradientOpacityPointlist->QueryBoolAttribute("clamping", &gradientOpacityClamping);
+      tf->GetGradientOpacityFunction()->SetClamping(gradientOpacityClamping);
+
       for (auto *pointElement = gradientOpacityPointlist->FirstChildElement("point"); pointElement != nullptr;
            pointElement = pointElement->NextSiblingElement("point"))
       {
@@ -159,7 +176,7 @@ namespace mitk
         const char* y = pointElement->Attribute("y");
         if (nullptr == x || nullptr == y)
           return nullptr;
-        tf->AddGradientOpacityPoint(boost::lexical_cast<double>(x), boost::lexical_cast<double>(y));
+        tf->AddGradientOpacityPoint(mitk::LexicalCast<double>(x), mitk::LexicalCast<double>(y));
       }
 
       auto *rgbPointlist = element->FirstChildElement("Color");
@@ -175,6 +192,24 @@ namespace mitk
 
       ctf->RemoveAllPoints();
 
+      // Absent from scenes written before the color space was serialized. Those were
+      // all authored under the constructor default, so that is what they must read as.
+      auto colorSpace = TransferFunctionColorSpace::HSV;
+
+      if (const char *colorSpaceName = rgbPointlist->Attribute("colorSpace"))
+      {
+        if (const auto parsedColorSpace = TransferFunctionColorSpaceFromString(colorSpaceName))
+        {
+          colorSpace = *parsedColorSpace;
+        }
+        else
+        {
+          MITK_WARN << "Unknown transfer function color space \"" << colorSpaceName << "\"; falling back to HSV.";
+        }
+      }
+
+      tf->SetColorSpace(colorSpace);
+
       for (auto *pointElement = rgbPointlist->FirstChildElement("point"); pointElement != nullptr;
            pointElement = pointElement->NextSiblingElement("point"))
       {
@@ -186,15 +221,15 @@ namespace mitk
         const char* sharpness = pointElement->Attribute("sharpness");
         if (nullptr == x || nullptr == r || nullptr == g || nullptr == b || nullptr == midpoint || nullptr == sharpness)
           return nullptr;
-        ctf->AddRGBPoint(boost::lexical_cast<double>(x),
-                         boost::lexical_cast<double>(r),
-                         boost::lexical_cast<double>(g),
-                         boost::lexical_cast<double>(b),
-                         boost::lexical_cast<double>(midpoint),
-                         boost::lexical_cast<double>(sharpness));
+        ctf->AddRGBPoint(mitk::LexicalCast<double>(x),
+                         mitk::LexicalCast<double>(r),
+                         mitk::LexicalCast<double>(g),
+                         mitk::LexicalCast<double>(b),
+                         mitk::LexicalCast<double>(midpoint),
+                         mitk::LexicalCast<double>(sharpness));
       }
     }
-    catch (boost::bad_lexical_cast &e)
+    catch (mitk::BadLexicalCast &e)
     {
       MITK_ERROR << "Could not parse string as number: " << e.what();
 

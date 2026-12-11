@@ -10,11 +10,12 @@ set(H_FILES
   Colortables/Turbo.h
   Colortables/Viridis.h
   itkImportMitkImageContainer.h
-  itkMITKScalarImageToHistogramGenerator.h
   itkVtkAbstractTransform.h
+  mitkActionOriginScope.h
   mitkAnatomicalPlanes.h
   mitkAntiAliasing.h
   mitkArray.h
+  mitkBase64.h
   mitkBaseDataTestImplementation.h
   mitkCommon.h
   mitkDisplayActionEvents.h
@@ -31,6 +32,7 @@ set(H_FILES
   mitkImageCast.h
   mitkImageGenerator.h
   mitkImagePixelAccessor.h
+  mitkImagePixelComponents.h
   mitkImagePixelReadAccessor.h
   mitkImagePixelWriteAccessor.h
   mitkImageToItk.h
@@ -40,6 +42,7 @@ set(H_FILES
   mitkLexicalCast.h
   mitkLine.h
   mitkLocalStorageHandler.h
+  mitkMapperProviderBase.h
   mitkMatrix.h
   mitkMatrixConvert.h
   mitkMessage.h
@@ -51,14 +54,17 @@ set(H_FILES
   mitkPixelTypeTraits.h
   mitkPlaneClipping.h
   mitkPoint.h
-  mitkProgressBarImplementation.h
+  mitkProgressTaskInfo.h
   mitkQuaternion.h
   mitkReferenceCountWatcher.h
   mitkRenderingManagerFactory.h
+  mitkScopedProgressTask.h
+  mitkSelectedPositionScope.h
   mitkServiceInterface.h
   mitkStatusBarImplementation.h
   mitkStdFunctionCommand.h
   mitkStorageThreadDispatcherBase.h
+  mitkStringUtil.h
   mitkTimeHelper.h
   mitkUndoModel.h
   mitkUndoRedoPreferenceHelper.h
@@ -68,8 +74,6 @@ set(H_FILES
 
 set(CPP_FILES
   mitkCoreActivator.cpp
-  mitkCoreObjectFactory.cpp
-  mitkCoreObjectFactoryBase.cpp
   mitkCoreServices.cpp
   mitkEnvironment.cpp
   mitkException.cpp
@@ -89,6 +93,7 @@ set(CPP_FILES
   Algorithms/mitkImageTimeSelector.cpp
   Algorithms/mitkImageToImageFilter.cpp
   Algorithms/mitkImageToSurfaceFilter.cpp
+  Algorithms/mitkITKThreadingHelper.cpp
   Algorithms/mitkMultiComponentImageDataComparisonFilter.cpp
   Algorithms/mitkPlaneGeometryDataToSurfaceFilter.cpp
   Algorithms/mitkPointSetSource.cpp
@@ -102,16 +107,22 @@ set(CPP_FILES
   Algorithms/mitkUIDGenerator.cpp
   Algorithms/mitkVolumeCalculator.cpp
 
+  Controllers/mitkActionOriginScope.cpp
   Controllers/mitkBaseController.cpp
   Controllers/mitkCallbackFromGUIThread.cpp
   Controllers/mitkCameraController.cpp
   Controllers/mitkCameraRotationController.cpp
   Controllers/mitkCrosshairManager.cpp
+  Controllers/mitkGlobalPosition.cpp
+  Controllers/mitkIProgressListener.cpp
+  Controllers/mitkIProgressService.cpp
   Controllers/mitkLimitedLinearUndo.cpp
   Controllers/mitkOperationEvent.cpp
   Controllers/mitkPlanePositionManager.cpp
-  Controllers/mitkProgressBar.cpp
+  Controllers/mitkProgressService.cpp
+  Controllers/mitkProgressTask.cpp
   Controllers/mitkRenderingManager.cpp
+  Controllers/mitkSelectedPositionScope.cpp
   Controllers/mitkSliceNavigationController.cpp
   Controllers/mitkSliceNavigationHelper.cpp
   Controllers/mitkStatusBar.cpp
@@ -125,7 +136,6 @@ set(CPP_FILES
 
   DataManagement/mitkAbstractTransformGeometry.cpp
   DataManagement/mitkAffineTransform3D.cpp
-  DataManagement/mitkAnatomicalStructureColorPresets.cpp
   DataManagement/mitkAnnotationProperty.cpp
   DataManagement/mitkApplicationCursor.cpp
   DataManagement/mitkApplyTransformMatrixOperation.cpp
@@ -156,9 +166,11 @@ set(CPP_FILES
   DataManagement/mitkImageCastPart4.cpp
   DataManagement/mitkImageDataItem.cpp
   DataManagement/mitkImageDescriptor.cpp
+  DataManagement/mitkImagePixelComponents.cpp
   DataManagement/mitkImageReadAccessor.cpp
   DataManagement/mitkImageStatisticsHolder.cpp
   DataManagement/mitkImageVtkReadAccessor.cpp
+  DataManagement/mitkImageVtkReadView.cpp
   DataManagement/mitkImageVtkWriteAccessor.cpp
   DataManagement/mitkImageWriteAccessor.cpp
   DataManagement/mitkDataStorageReference.cpp
@@ -172,6 +184,7 @@ set(CPP_FILES
   DataManagement/mitkIPropertyDeserialization.cpp
   DataManagement/mitkIPropertyExtensions.cpp
   DataManagement/mitkIPropertyFilters.cpp
+  DataManagement/mitkIPropertyMigration.cpp
   DataManagement/mitkIPropertyOwner.cpp
   DataManagement/mitkIPropertyPersistence.cpp
   DataManagement/mitkIPropertyProvider.cpp
@@ -225,6 +238,7 @@ set(CPP_FILES
   DataManagement/mitkPropertyKeyPath.cpp
   DataManagement/mitkPropertyList.cpp
   DataManagement/mitkPropertyListReplacedObserver.cpp
+  DataManagement/mitkPropertyMigration.cpp
   DataManagement/mitkPropertyNameHelper.cpp
   DataManagement/mitkPropertyObserver.cpp
   DataManagement/mitkPropertyPersistence.cpp
@@ -243,6 +257,7 @@ set(CPP_FILES
   DataManagement/mitkSmartPointerProperty.cpp
   DataManagement/mitkSourceImageRelationRule.cpp
   DataManagement/mitkStandaloneDataStorage.cpp
+  DataManagement/mitkStorageThreadDispatcherBase.cpp
   DataManagement/mitkStringProperty.cpp
   DataManagement/mitkSurface.cpp
   DataManagement/mitkSurfaceOperation.cpp
@@ -250,7 +265,6 @@ set(CPP_FILES
   DataManagement/mitkThinPlateSplineCurvedGeometry.cpp
   DataManagement/mitkTimeGeometry.cpp
   DataManagement/mitkTransferFunction.cpp
-  DataManagement/mitkTransferFunctionInitializer.cpp
   DataManagement/mitkTransferFunctionProperty.cpp
   DataManagement/mitkUIDManipulator.cpp
   DataManagement/mitkVectorProperty.cpp
@@ -274,11 +288,13 @@ set(CPP_FILES
   Interactions/mitkEventFactory.cpp
   Interactions/mitkEventRecorder.cpp
   Interactions/mitkEventStateMachine.cpp
+  Interactions/mitkExclusiveInteraction.cpp
   Interactions/mitkInteractionEvent.cpp
   Interactions/mitkInteractionEventConst.cpp
   Interactions/mitkInteractionEventHandler.cpp
   Interactions/mitkInteractionEventObserver.cpp
   Interactions/mitkInteractionKeyEvent.cpp
+  Interactions/mitkInteractionKeyReleaseEvent.cpp
   Interactions/mitkInteractionPositionEvent.cpp
   Interactions/mitkInteractionSchemeSwitcher.cpp
   Interactions/mitkInternalEvent.cpp
@@ -301,6 +317,7 @@ set(CPP_FILES
   IO/mitkAbstractFileIO.cpp
   IO/mitkAbstractFileReader.cpp
   IO/mitkAbstractFileWriter.cpp
+  IO/mitkBase64.cpp
   IO/mitkCustomMimeType.cpp
   IO/mitkFileReaderRegistry.cpp
   IO/mitkFileReaderSelector.cpp
@@ -341,11 +358,14 @@ set(CPP_FILES
   IO/mitkRawImageFileReader.cpp
   IO/mitkStandardFileLocations.cpp
   IO/mitkStringUtil.cpp
+  IO/mitkSurfaceIOHelper.cpp
   IO/mitkSurfaceStlIO.cpp
+  IO/mitkSurfaceVtkHdfIO.cpp
   IO/mitkSurfaceVtkIO.cpp
   IO/mitkSurfaceVtkLegacyIO.cpp
   IO/mitkSurfaceVtkXmlIO.cpp
   IO/mitkUtf8Util.cpp
+  IO/mitkVtkFileIOProgressObserver.cpp
   IO/mitkVtkLoggingAdapter.cpp
   IO/mitkXMLPreferencesStorage.cpp
 
@@ -354,9 +374,12 @@ set(CPP_FILES
   Rendering/mitkAnnotationUtils.cpp
   Rendering/mitkBaseRenderer.cpp
   Rendering/mitkBaseRendererHelper.cpp
+  Rendering/mitkCrosshairDisplay.cpp
   Rendering/mitkCrosshairVtkMapper2D.cpp
   Rendering/mitkImageVtkMapper2D.cpp
+  Rendering/mitkIMapperProvider.cpp
   Rendering/mitkMapper.cpp
+  Rendering/mitkMapperProviderRegistry.cpp
   Rendering/mitkPlaneGeometryDataMapper2D.cpp
   Rendering/mitkPlaneGeometryDataVtkMapper3D.cpp
   Rendering/mitkPointSetVtkMapper2D.cpp
@@ -375,7 +398,6 @@ set(CPP_FILES
   Rendering/vtkMitkRectangleProp.cpp
   Rendering/vtkMitkRenderProp.cpp
   Rendering/vtkMitkThickSlicesFilter.cpp
-  Rendering/vtkNeverTranslucentTexture.cpp
 )
 
 set(RESOURCE_FILES
@@ -386,12 +408,10 @@ set(RESOURCE_FILES
   Interactions/DisplayConfigCrosshair.xml
   Interactions/DisplayConfigRotation.xml
   Interactions/DisplayConfigActivateCoupling.xml
-  Interactions/DisplayConfigSwivel.xml
   Interactions/DisplayConfigPACSPan.xml
   Interactions/DisplayConfigPACSScroll.xml
   Interactions/DisplayConfigPACSZoom.xml
   Interactions/DisplayConfigPACSLevelWindow.xml
-  Interactions/DisplayConfigBlockLMB.xml
   Interactions/PointSet.xml
   Interactions/PointSetConfig.xml
   Interactions/PointSetConfigLMB.xml
@@ -400,5 +420,4 @@ set(RESOURCE_FILES
   LabelSuggestions/EUCAIM.json
 
   mitkLevelWindowPresets.xml
-  mitkAnatomicalStructureColorPresets.xml
 )

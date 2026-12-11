@@ -42,7 +42,8 @@ namespace mitk
                                                                   ImageStatisticsConstants::UNIFORMITY(),
                                                                   ImageStatisticsConstants::ENTROPY(),
                                                                   ImageStatisticsConstants::MPP(),
-                                                                  ImageStatisticsConstants::UPP()};
+                                                                  ImageStatisticsConstants::UPP(),
+                                                                  ImageStatisticsConstants::VARIANCE()};
 
   ImageStatisticsContainer::ImageStatisticsObject::ImageStatisticsObject() { Reset(); }
 
@@ -148,7 +149,23 @@ namespace mitk
 
   bool ImageStatisticsContainer::IsWIP() const
   {
-    return this->GetProperty(mitk::STATS_GENERATION_STATUS_PROPERTY_NAME.c_str()).IsNotNull();
+    const auto status = this->GetProperty(mitk::STATS_GENERATION_STATUS_PROPERTY_NAME.c_str());
+    return status.IsNotNull() && status->GetValueAsString() != mitk::STATS_GENERATION_STATUS_VALUE_FAILED;
+  }
+
+  bool ImageStatisticsContainer::IsFailed() const
+  {
+    const auto status = this->GetProperty(mitk::STATS_GENERATION_STATUS_PROPERTY_NAME.c_str());
+    return status.IsNotNull() && status->GetValueAsString() == mitk::STATS_GENERATION_STATUS_VALUE_FAILED;
+  }
+
+  std::string ImageStatisticsContainer::GetFailureReason() const
+  {
+    if (!this->IsFailed())
+      return std::string();
+
+    const auto reason = this->GetProperty(mitk::STATS_GENERATION_FAILURE_REASON_PROPERTY_NAME.c_str());
+    return reason.IsNotNull() ? reason->GetValueAsString() : std::string();
   }
 
   const ImageStatisticsContainer::ImageStatisticsObject &ImageStatisticsContainer::GetStatistics(LabelValueType labelValue,
@@ -187,7 +204,8 @@ namespace mitk
         os << std::endl << indent << "Number of entries: " << statisticKeys.size();
         for (const auto& aKey : statisticKeys)
         {
-          os << std::endl << indent.GetNextIndent() << aKey << ": " << statisticsValues.GetValueNonConverted(aKey);
+          os << std::endl << indent.GetNextIndent() << aKey << ": ";
+          std::visit([&os](const auto& value) { os << value; }, statisticsValues.GetValueNonConverted(aKey));
         }
       }
     }
@@ -263,8 +281,6 @@ namespace mitk
 
     for (const auto &container : containers)
     {
-      std::set<std::string> customKeys;
-
       auto labelValues = container->GetExistingLabelValues();
 
       for (const auto labelValue : labelValues)
@@ -277,13 +293,11 @@ namespace mitk
           customKeys.insert(statisticKeys.cbegin(), statisticKeys.cend());
         }
       }
-
-      names.insert(names.cend(), customKeys.cbegin(), customKeys.cend());
     }
 
     names.insert(names.end(), customKeys.begin(), customKeys.end());
 
     return names;
-  };
+  }
 
 } // namespace mitk

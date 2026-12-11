@@ -164,27 +164,39 @@ namespace mitk
         PointSetRegInterface* pPointSetInterface = dynamic_cast<PointSetRegInterface*>
             (m_AlgorithmBase.GetPointer());
 
-        if (!pPointSetInterface)
+        if (pPointSetInterface)
         {
-          result = false;
-          m_Error = CheckError::unsupportedDataType;
+          result = true;
+          m_Error = CheckError::none;
         }
       }
       else if (GetDataAsImage(moving) && GetDataAsImage(target))
       {
-        if (movingDim == 2)
+        if (GetDataAsImage(moving)->GetDimension() != movingDim || GetDataAsImage(target)->GetDimension() != targetDim
+            || (movingDim != 2 && movingDim != 3))
         {
-          AccessTwoImagesFixedDimensionByItk(GetDataAsImage(moving), GetDataAsImage(target), DoCheckImages,
-                                             2);
-        }
-        else if (movingDim == 3)
-        {
-          AccessTwoImagesFixedDimensionByItk(GetDataAsImage(moving), GetDataAsImage(target), DoCheckImages,
-                                             3);
+          m_Error = CheckError::wrongDimension;
         }
         else
         {
-          m_Error = CheckError::wrongDimension;
+          // With the dimensions checked, the access fails only for a pixel type it does not cover.
+          try
+          {
+            if (movingDim == 2)
+            {
+              AccessTwoImagesFixedDimensionByItk(GetDataAsImage(moving), GetDataAsImage(target), DoCheckImages,
+                                                 2);
+            }
+            else
+            {
+              AccessTwoImagesFixedDimensionByItk(GetDataAsImage(moving), GetDataAsImage(target), DoCheckImages,
+                                                 3);
+            }
+          }
+          catch (const mitk::AccessByItkException&)
+          {
+            m_Error = CheckError::unsupportedDataType;
+          }
         }
 
         if (m_Error == CheckError::none || (m_AllowImageCasting && m_Error == CheckError::onlyByCasting))
@@ -245,9 +257,9 @@ namespace mitk
           (m_AlgorithmBase.GetPointer());
 
       pPointSetInterface->setMovingPointSet(mitk::PointSetMappingHelper::ConvertPointSetMITKtoMAP(
-                                              GetDataAsPointSet(moving)->GetPointSet()));
+                                              GetDataAsPointSet(moving), 0));
       pPointSetInterface->setTargetPointSet(mitk::PointSetMappingHelper::ConvertPointSetMITKtoMAP(
-                                              GetDataAsPointSet(target)->GetPointSet()));
+                                              GetDataAsPointSet(target), 0));
     }
     else if (GetDataAsImage(moving) && GetDataAsImage(target))
     {

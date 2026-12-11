@@ -85,6 +85,7 @@ void QmitkDataNodeContextMenu::InitNodeDescriptors()
   m_SegmentDataNodeDescriptor = nodeDescriptorManager->GetDescriptor("Segment");
   m_SurfaceDataNodeDescriptor = nodeDescriptorManager->GetDescriptor("Surface");
   m_PointSetNodeDescriptor = nodeDescriptorManager->GetDescriptor("PointSet");
+  m_GeometryDataNodeDescriptor = nodeDescriptorManager->GetDescriptor("GeometryData");
   m_PlanarLineNodeDescriptor = nodeDescriptorManager->GetDescriptor("PlanarLine");
   m_PlanarCircleNodeDescriptor = nodeDescriptorManager->GetDescriptor("PlanarCircle");
   m_PlanarEllipseNodeDescriptor = nodeDescriptorManager->GetDescriptor("PlanarEllipse");
@@ -103,20 +104,22 @@ void QmitkDataNodeContextMenu::InitDefaultActions()
 {
   auto workbenchPartSite = m_WorkbenchPartSite.Lock();
 
-  m_GlobalReinitAction = new QmitkDataNodeGlobalReinitAction(m_Parent, workbenchPartSite);
-  m_GlobalReinitAction->setIcon(QIcon(":/org.mitk.gui.qt.datamanager/Refresh_48.png"));
-  m_UnknownDataNodeDescriptor->AddAction(m_GlobalReinitAction, true);
-  m_DescriptorActionList.push_back(std::make_pair(m_UnknownDataNodeDescriptor, m_GlobalReinitAction));
+  // Trial: hidden to find out whether users miss it. This also hides it from
+  // the render window context menu of the Render Window Manager view.
+  //m_ResetGeometryAction = new QmitkDataNodeResetGeometryAction(m_Parent, workbenchPartSite);
+  //m_ResetGeometryAction->setIcon(QIcon(":/org.mitk.gui.qt.datamanager/Refresh_48.png"));
+  //m_UnknownDataNodeDescriptor->AddAction(m_ResetGeometryAction, true);
+  //m_DescriptorActionList.push_back(std::make_pair(m_UnknownDataNodeDescriptor, m_ResetGeometryAction));
 
   m_ReinitAction = new QmitkDataNodeReinitAction(m_Parent, workbenchPartSite);
   m_ReinitAction->setIcon(QIcon(":/org.mitk.gui.qt.datamanager/Refresh_48.png"));
   m_UnknownDataNodeDescriptor->AddAction(m_ReinitAction, true);
   m_DescriptorActionList.push_back(std::make_pair(m_UnknownDataNodeDescriptor, m_ReinitAction));
 
-  m_ResetGeometryAction = new QmitkDataNodeResetGeometryAction(m_Parent, workbenchPartSite);
-  m_ResetGeometryAction->setIcon(QIcon(":/org.mitk.gui.qt.datamanager/Refresh_48.png"));
-  m_UnknownDataNodeDescriptor->AddAction(m_ResetGeometryAction, true);
-  m_DescriptorActionList.push_back(std::make_pair(m_UnknownDataNodeDescriptor, m_ResetGeometryAction));
+  m_GlobalReinitAction = new QmitkDataNodeGlobalReinitAction(m_Parent, workbenchPartSite);
+  m_GlobalReinitAction->setIcon(QIcon(":/org.mitk.gui.qt.datamanager/Refresh_48.png"));
+  m_UnknownDataNodeDescriptor->AddAction(m_GlobalReinitAction, true);
+  m_DescriptorActionList.push_back(std::make_pair(m_UnknownDataNodeDescriptor, m_GlobalReinitAction));
 
   m_RenameAction = new QmitkDataNodeRenameAction(m_Parent, workbenchPartSite);
   m_UnknownDataNodeDescriptor->AddAction(m_RenameAction, true);
@@ -245,6 +248,9 @@ void QmitkDataNodeContextMenu::InitExtensionPointActions()
 
     if (nullptr != action)
     {
+      // Identifies the action independently of its label.
+      action->setObjectName(actionClass);
+
       // See T26938. We do not know why but without the lambda function indirection, the
       // connection is lost after the content menu was shown for the first time.
       connect(action, &QAction::triggered, [action, this]()
@@ -369,6 +375,12 @@ void QmitkDataNodeContextMenu::AddColorAction(QWidgetAction* colorAction)
   {
     m_PointSetNodeDescriptor->AddAction(colorAction, true);
     m_DescriptorActionList.push_back(std::make_pair(m_PointSetNodeDescriptor, colorAction));
+  }
+
+  if (nullptr != m_GeometryDataNodeDescriptor)
+  {
+    m_GeometryDataNodeDescriptor->AddAction(colorAction, true);
+    m_DescriptorActionList.push_back(std::make_pair(m_GeometryDataNodeDescriptor, colorAction));
   }
 
   if (nullptr != m_PlanarLineNodeDescriptor)

@@ -15,6 +15,11 @@ found in the LICENSE file.
 
 #include <mitkDataNode.h>
 
+namespace
+{
+  const std::string LEGACY_RELATION_UID = "model.fit.input.image.legacy.relation";
+}
+
 bool mitk::ModelFitResultRelationRule::IsDestinationCandidate(const IPropertyProvider *owner) const
 {
   auto node = dynamic_cast<const DataNode*>(owner);
@@ -61,12 +66,23 @@ mitk::ModelFitResultRelationRule::GetRelationUIDs_DataLayer(const IPropertyProvi
       }
       if (isValid)
       {
-        result.emplace_back("model.fit.input.image.legacy.relation", this->GetRuleID());
+        result.emplace_back(LEGACY_RELATION_UID, this->GetRuleID());
       }
     }
   }
 
   return result;
+}
+
+std::vector<mitk::PropertyKeyPath> mitk::ModelFitResultRelationRule::GetRelationPropertyPaths_DataLayer(
+  const IPropertyProvider* source, const RelationUIDType& relationUID) const
+{
+  if (relationUID == LEGACY_RELATION_UID)
+  {
+    return { PropertyNameToPropertyKeyPath(ModelFitConstants::LEGACY_FIT_INPUT_IMAGEUID_PROPERTY_NAME()) };
+  }
+
+  return Superclass::GetRelationPropertyPaths_DataLayer(source, relationUID);
 }
 
 void mitk::ModelFitResultRelationRule::Disconnect_datalayer(IPropertyOwner * source, const RelationUIDType & relationUID) const

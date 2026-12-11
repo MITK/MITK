@@ -18,25 +18,35 @@ found in the LICENSE file.
 #include <mitkMaskGenerator.h>
 #include <mitkImageStatisticsContainer.h>
 
+#include <vector>
+
 namespace mitk
 {
     /**
-     * \brief Computes image statistics, optionally restricted by one or two masks.
+     * \brief Computes image statistics, optionally restricted by a mask.
      *
      * ImageStatisticsCalculator is the central class for computing pixel statistics
      * on MITK images. It supports single images and time-series images, and can
-     * restrict computation to regions defined by one or two MaskGenerator instances
-     * (combined via pixel-wise AND).
+     * restrict computation to the regions defined by a MaskGenerator. Statistics
+     * are computed per label value of the mask; label value 0 is the background
+     * and skipped. Several criteria (e.g. a region of interest and ignored pixel
+     * values) are combined by chaining generators with AndMaskGenerator.
      *
      * Computed statistics include: mean, standard deviation, variance, minimum,
      * maximum, RMS, skewness, kurtosis, MPP (mean of positive pixels), entropy,
      * uniformity, UPP, median, and a configurable histogram.
+     *
+     * These need one scalar value per voxel. Images with several components per
+     * voxel, e.g. RGB images, only get the statistics that do not read pixel
+     * values: ImageStatisticsConstants::NUMBEROFVOXELS() and VOLUME(), without
+     * histogram.
      *
      * Results are stored in an ImageStatisticsContainer that organizes statistics
      * by label value and time step.
      *
      * \sa ImageStatisticsContainer
      * \sa MaskGenerator
+     * \sa AndMaskGenerator
      * \sa HistogramStatisticsCalculator
      */
     class MITKIMAGESTATISTICS_EXPORT ImageStatisticsCalculator: public itk::Object
@@ -71,24 +81,32 @@ namespace mitk
         void SetInputImage(const mitk::Image* image);
 
         /**
-         * \brief Set the primary mask generator for restricting statistics computation.
+         * \brief Set the mask generator for restricting statistics computation.
          *
-         * If no mask is desired, pass nullptr to clear the mask.
+         * If no mask is desired, pass nullptr to clear the mask. See GetStatistics()
+         * for the geometric requirements on the masks the generator provides.
          *
          * \param[in] mask Pointer to a MaskGenerator, or nullptr.
          */
         void SetMask(mitk::MaskGenerator* mask);
 
         /**
-         * \brief Set a secondary mask generator for additional region restriction.
+         * \brief Restrict the computation to the given time steps of the input image.
          *
-         * When set, the secondary mask is combined with the primary mask via
-         * pixel-wise AND operation. The secondary mask does not need to be the
-         * same size as the primary, but they must have some spatial overlap.
+         * The result container then holds statistics only for these time steps; for
+         * the others StatisticsExist() is false. An empty list, the default, computes
+         * all time steps. Changing the restriction makes the next GetStatistics() call
+         * compute again.
          *
-         * \param[in] mask Pointer to a secondary MaskGenerator, or nullptr.
+         * \param[in] timeSteps Time steps of the input image to compute.
+         *            GetStatistics() throws if one of them is not a time step of the image.
          */
-        void SetSecondaryMask(mitk::MaskGenerator* mask);
+        void SetTimeSteps(const std::vector<TimeStepType>& timeSteps);
+
+        /**
+         * \brief Get the time steps the computation is restricted to (empty: all).
+         */
+        const std::vector<TimeStepType>& GetTimeSteps() const;
 
         /**
          * \brief Set the number of histogram bins for histogram statistics.
@@ -134,7 +152,16 @@ namespace mitk
          * If statistics have not been computed yet or are out of date, this method
          * triggers recomputation before returning the results.
          *
+         * A mask has to be a sub geometry of the input image (see mitk::IsSubGeometry):
+         * it lies on the voxel grid of the image and within its extent, and may cover
+         * a sub-region of it. The positions of the extrema
+         * (ImageStatisticsConstants::MINIMUMPOSITION() and MAXIMUMPOSITION()) are
+         * indices of the input image, also if the mask generator provides a reference
+         * image of its own, such as the slice of a planar figure.
+         *
          * \return Pointer to the ImageStatisticsContainer holding all results.
+         * \throws mitk::Exception if no input image is set or a mask is not a sub
+         *         geometry of the input image.
          */
         ImageStatisticsContainer* GetStatistics();
 
@@ -154,24 +181,25 @@ namespace mitk
         template < typename TPixel, unsigned int VImageDimension >
         void InternalCalculateStatisticsMasked(const itk::Image< TPixel, VImageDimension >* image, TimeStepType timeStep);
 
+        //Calculates the statistics that do not read pixel values, for images without scalar pixels
+        void CalculateVoxelCountStatisticsUnmasked(TimeStepType timeStep);
+
         template < typename TPixel, unsigned int VImageDimension >
-        double GetVoxelVolume(const itk::Image<TPixel, VImageDimension>* image) const;
+        void InternalCalculateVoxelCountStatisticsMasked(const itk::Image< TPixel, VImageDimension >* mask, TimeStepType timeStep);
 
         bool IsUpdateRequired() const;
 
         mitk::Image::ConstPointer m_Image;
         mitk::Image::ConstPointer m_ImageTimeSlice;
-        mitk::Image::ConstPointer m_InternalImageForStatistics;
 
         mitk::MaskGenerator::Pointer m_MaskGenerator;
         mitk::Image::ConstPointer m_InternalMask;
 
-        mitk::MaskGenerator::Pointer m_SecondaryMaskGenerator;
-        mitk::Image::ConstPointer m_SecondaryMask;
-
         unsigned int m_nBinsForHistogramStatistics;
         double m_binSizeForHistogramStatistics;
         bool m_UseBinSizeOverNBins;
+
+        std::vector<TimeStepType> m_TimeSteps;
 
         ImageStatisticsContainer::Pointer m_StatisticContainer;
     };

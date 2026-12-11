@@ -27,13 +27,13 @@ void LogView::CreateQtPartControl(QWidget* parent)
 {
   auto   layout = new QHBoxLayout(parent);
   layout->setContentsMargins(0,0,0,0);
-  auto   logView = new QtLogView(parent);
-  layout->addWidget(logView);
+  m_LogView = new QtLogView(parent);
+  layout->addWidget(m_LogView);
 }
 
 void LogView::SetFocus()
 {
-
+  m_LogView->setFocus();
 }
 
 }

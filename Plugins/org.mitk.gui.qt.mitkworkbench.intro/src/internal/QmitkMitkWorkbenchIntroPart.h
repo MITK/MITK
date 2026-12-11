@@ -14,42 +14,26 @@ found in the LICENSE file.
 #ifndef QmitkMitkWorkbenchIntroPart_h
 #define QmitkMitkWorkbenchIntroPart_h
 
-#include <QtCore/qconfig.h>
-
 #include <berryQtIntroPart.h>
-#include <memory>
 
-namespace Ui
-{
-  class QmitkWelcomeScreenViewControls;
-}
+#include <QPointer>
+
+class QLabel;
+class QTabWidget;
+class QWidget;
+class QmitkWelcomeContributePage;
+class QmitkWelcomeRecentDataPage;
+class QmitkWelcomeTipsPage;
 
 /**
  * \ingroup org_mitk_gui_qt_welcomescreen_internal
- * \brief QmitkMitkWorkbenchIntroPart
- * The WelcomeView Module is an helpful feature to people new to MITK. The main idea is to provide first
- * information about the MITK Workbench.
- * The WelcomeView is realized by making use of the QTWebKit Module. The Qt WebKit module
- * provides an HTML browser engine that makes it easy to embed web content into native applications, and to enhance
- * web content with native controls.
- * For the welcome view of the application the QWebView, QWebPage classes have been used. The shown WelcomeView
- * html start page is styled by an external css stylesheet. The required resources as well as the html pages are integrated
- * into the QtResource system. The QT resource system allows the storage of files like html pages, css pages, jpgs etc.
- * as binaries within the executable.
- * This minimizes the risk of losing resource files as well as the risk of getting files deleted. In order to use the Qt
- * resource system the resource files have to be added to the associated qrt resource file list.
+ * \brief Welcome screen shown in the editor area of the MITK Workbench.
  *
- * The foundation is set to design more complex html pages. The Q::WebPage gives options to set a
- * LinkDelegationPolicy. The used policy defines how links to external or internal resources are handled. To fit our needs
- * the delegate all links policy is used. This requires all external as well as internal links of the html pages to be handle
- * explicitly. In order to change mitk working modes (perspectives) a mitk url scheme has been designed. The url scheme
- * is set to mitk. The url host provides information about what's next to do. In our case, the case of switching to a
- * particular working mode the host is set to perspectives. The followed path provides information about the perspective id.
- * (e.g. mitk//::mitk.perspectives/org.mitk.qt.defaultperspective) The the generic design of the mitk url scheme allows to
- * execute other task depending on the mitk url host.
- * \sa QmitkWelcomePage Editor
+ * Introduces the Workbench with a short description above four tabs:
+ * recently opened data, the most common settings, ways to contribute to
+ * MITK, and usage tips. The recent data is shown first. The screen follows
+ * the application theme at runtime.
  */
-
 class QmitkMitkWorkbenchIntroPart : public berry::QtIntroPart
 {
 
@@ -59,21 +43,32 @@ class QmitkMitkWorkbenchIntroPart : public berry::QtIntroPart
 public:
 
   QmitkMitkWorkbenchIntroPart();
- ~QmitkMitkWorkbenchIntroPart() override;
 
   void CreateQtPartControl(QWidget *parent) override;
   void StandbyStateChanged(bool) override;
   void SetFocus() override;
-  void ReloadPage();
+
+  /**
+   * \brief Selects the tab "recent", "personalization", "contribute", or "tips",
+   *        and tells whether the name is one of them.
+   *
+   * Links like "mitk:welcome/contribute" call it by name. Before the tabs are
+   * created, the tab is selected once they are.
+   */
+  Q_INVOKABLE bool SelectPage(const QString& name);
 
 private:
-  void CreateConnections();
-  void OnLoadFinished(bool ok);
+  void ApplyTheme();
+  void UpdateTabIcons();
 
-  std::unique_ptr<Ui::QmitkWelcomeScreenViewControls> m_Controls;
-
-  class Impl;
-  Impl* m_Impl;
+  // Root of all widgets below, which the workbench may destroy before the part.
+  QPointer<QWidget> m_Content;
+  QPointer<QTabWidget> m_Tabs;
+  int m_PendingPage = -1;
+  QLabel* m_Links;
+  QmitkWelcomeTipsPage* m_TipsPage;
+  QmitkWelcomeRecentDataPage* m_RecentDataPage;
+  QmitkWelcomeContributePage* m_ContributePage;
 };
 
 #endif

@@ -14,6 +14,7 @@ found in the LICENSE file.
 #include <mitkAbstractTransformGeometry.h>
 #include <mitkDataNode.h>
 #include <mitkImageSliceSelector.h>
+#include <mitkImageTimeSelector.h>
 #include <mitkLevelWindowProperty.h>
 #include <mitkLookupTableProperty.h>
 #include <mitkPlaneGeometry.h>
@@ -34,7 +35,7 @@ found in the LICENSE file.
 #include <mitkRegEvaluationMapper2D.h>
 #include <vtkMitkThickSlicesFilter.h>
 #include <vtkMitkLevelWindowFilter.h>
-#include <vtkNeverTranslucentTexture.h>
+#include <vtkTexture.h>
 #include <vtkInformation.h>
 
 //VTK
@@ -87,7 +88,7 @@ void mitk::RegEvaluationMapper2D::GeneratePlane(mitk::BaseRenderer* renderer, do
 
   float depth = this->CalculateLayerDepth(renderer);
   //Set the origin to (xMin; yMin; depth) of the plane. This is necessary for obtaining the correct
-  //plane size in crosshair rotation and swivel mode.
+  //plane size in crosshair rotation.
   localStorage->m_Plane->SetOrigin(planeBounds[0], planeBounds[2], depth);
   //These two points define the axes of the plane in combination with the origin.
   //Point 1 is the x-axis and point 2 the y-axis.
@@ -185,6 +186,7 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
 
   if ( targetInput.IsNull() || targetInput->IsInitialized() == false )
   {
+    this->SetToInvalidState(localStorage);
     return;
   }
 
@@ -192,6 +194,16 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
 
   if ( movingInput.IsNull() || movingInput->IsInitialized() == false )
   {
+    this->SetToInvalidState(localStorage);
+    return;
+  }
+
+  // The moving image has a time geometry of its own, so the time step of the target does not apply to it.
+  const auto movingTimeStep = renderer->GetTimeStep(movingInput);
+
+  if (!movingInput->GetTimeGeometry()->IsValidTimeStep(movingTimeStep))
+  {
+    this->SetToInvalidState(localStorage);
     return;
   }
 
@@ -201,12 +213,17 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
   const PlaneGeometry *worldGeometry = renderer->GetCurrentWorldPlaneGeometry();
   if( ( worldGeometry == nullptr ) || ( !worldGeometry->IsValid() ) || ( !worldGeometry->HasReferenceGeometry() ))
   {
+    this->SetToInvalidState(localStorage);
     return;
   }
 
-  if(targetInput->GetMTime()>localStorage->m_LastUpdateTime
+  // Without a sliced target, the plane missed the target or the data was invalid when it was last
+  // checked; whatever changed since, the decision has to be made again before anything is mapped.
+  if(localStorage->m_slicedTargetImage.IsNull()
+    || targetInput->GetMTime()>localStorage->m_LastUpdateTime
     || (localStorage->m_LastUpdateTime < renderer->GetCurrentWorldPlaneGeometryUpdateTime()) //was the geometry modified?
-    || (localStorage->m_LastUpdateTime < renderer->GetCurrentWorldPlaneGeometry()->GetMTime()))
+    || (localStorage->m_LastUpdateTime < renderer->GetCurrentWorldPlaneGeometry()->GetMTime())
+    || (localStorage->m_LastUpdateTimeStep != this->GetTimestep()))
   { //target input has been modified -> reslice target input
     targetInput->Update();
 
@@ -214,11 +231,7 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
     // and the geometry of the image that is to be rendered.
     if ( !RenderingGeometryIntersectsImage( worldGeometry, targetInput->GetSlicedGeometry() ) )
     {
-      // set image to nullptr, to clear the texture in 3D, because
-      // the latest image is used there if the plane is out of the geometry
-      // see bug-13275
-      localStorage->m_EvaluationImage = nullptr;
-      localStorage->m_Mapper->SetInputData( localStorage->m_EmptyPolyData );
+      this->SetToInvalidState(localStorage);
       return;
     }
 
@@ -284,11 +297,30 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
 
   if(updated ||
     movingInput->GetMTime() > localStorage->m_LastUpdateTime ||
-    reg->GetMTime() > localStorage->m_LastUpdateTime)
+    reg->GetMTime() > localStorage->m_LastUpdateTime ||
+    localStorage->m_LastUpdateMovingTimeStep != movingTimeStep)
   {
     //Map moving image
-    localStorage->m_slicedMappedImage = mitk::ImageMappingHelper::map(movingInput,reg,false,0,localStorage->m_slicedTargetImage->GetGeometry(),false,0);
+    // A throw would unwind through the render of VTK, which can leave the render window frozen.
+    try
+    {
+      const auto movingVolume = mitk::SelectImageByTimeStep(movingInput, movingTimeStep);
+      localStorage->m_slicedMappedImage = mitk::ImageMappingHelper::map(movingVolume,reg,false,0,localStorage->m_slicedTargetImage->GetGeometry(),false,0);
+    }
+    catch (const std::exception& e)
+    {
+      if (!localStorage->m_MovingNotMapped)
+      {
+        MITK_WARN << "The registration evaluation \"" << datanode->GetName() << "\" is not drawn in "
+          << renderer->GetName() << ": its moving image cannot be mapped. " << e.what();
+        localStorage->m_MovingNotMapped = true;
+      }
 
+      this->SetToInvalidState(localStorage);
+      return;
+    }
+
+    localStorage->m_MovingNotMapped = false;
     updated = true;
   }
 
@@ -319,10 +351,10 @@ void mitk::RegEvaluationMapper2D::GenerateDataForRenderer( mitk::BaseRenderer *r
       const PlaneGeometry *planeGeometry = dynamic_cast<const PlaneGeometry *>(worldGeometry);
       mitk::PlaneClipping::CalculateClippedPlaneBounds(targetInput->GetGeometry(), planeGeometry, textureClippingBounds);
 
-      textureClippingBounds[0] = static_cast<int>(textureClippingBounds[0] / localStorage->m_mmPerPixel[0] + 0.5);
-      textureClippingBounds[1] = static_cast<int>(textureClippingBounds[1] / localStorage->m_mmPerPixel[0] + 0.5);
-      textureClippingBounds[2] = static_cast<int>(textureClippingBounds[2] / localStorage->m_mmPerPixel[1] + 0.5);
-      textureClippingBounds[3] = static_cast<int>(textureClippingBounds[3] / localStorage->m_mmPerPixel[1] + 0.5);
+      textureClippingBounds[0] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[0], localStorage->m_mmPerPixel[0]);
+      textureClippingBounds[1] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[1], localStorage->m_mmPerPixel[0]);
+      textureClippingBounds[2] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[2], localStorage->m_mmPerPixel[1]);
+      textureClippingBounds[3] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[3], localStorage->m_mmPerPixel[1]);
 
       //clipping bounds for cutting the image
       localStorage->m_TargetLevelWindowFilter->SetClippingBounds(textureClippingBounds);
@@ -723,7 +755,7 @@ void mitk::RegEvaluationMapper2D::ApplyOpacity( mitk::BaseRenderer* renderer )
   // check for opacity prop and use it for rendering if it exists
   GetDataNode()->GetOpacity( opacity, renderer, "opacity" );
   //set the opacity according to the properties
-  localStorage->m_Actor->GetProperty()->SetOpacity(opacity);
+  SetOpacityAndRenderPass(localStorage->m_Actor, opacity);
   if ( localStorage->m_Actors->GetParts()->GetNumberOfItems() > 1 )
   {
     dynamic_cast<vtkActor*>( localStorage->m_Actors->GetParts()->GetItemAsObject(0) )->GetProperty()->SetOpacity(opacity);
@@ -750,18 +782,23 @@ void mitk::RegEvaluationMapper2D::Update(mitk::BaseRenderer* renderer)
   // Calculate time step of the input data for the specified renderer (integer value)
   this->CalculateTimeStep( renderer );
 
+  LocalStorage *localStorage = m_LSH.GetLocalStorage(renderer);
+
   // Check if time step is valid
   const TimeGeometry *dataTimeGeometry = data->GetTimeGeometry();
   if ( ( dataTimeGeometry == nullptr )
     || ( dataTimeGeometry->CountTimeSteps() == 0 )
     || ( !dataTimeGeometry->IsValidTimeStep( this->GetTimestep() ) ) )
   {
+    localStorage->m_LastUpdateTimeStep = TIMESTEP_INVALID;
+    this->SetToInvalidState(localStorage);
     return;
   }
 
   const DataNode *node = this->GetDataNode();
+  const auto* registration = this->GetRegistration();
+  const auto movingTimeStep = renderer->GetTimeStep(this->GetMovingImage());
   data->UpdateOutputInformation();
-  LocalStorage *localStorage = m_LSH.GetLocalStorage(renderer);
 
   //check if something important has changed and we need to rerender
   if ( (localStorage->m_LastUpdateTime < node->GetMTime()) //was the node modified?
@@ -775,7 +812,10 @@ void mitk::RegEvaluationMapper2D::Update(mitk::BaseRenderer* renderer)
     || (localStorage->m_LastUpdateTime < this->GetTargetNode()->GetPropertyList()->GetMTime()) //was a target node property modified?
     || (localStorage->m_LastUpdateTime < this->GetTargetNode()->GetPropertyList(renderer)->GetMTime())
     || (localStorage->m_LastUpdateTime < this->GetMovingNode()->GetPropertyList()->GetMTime()) //was a moving node property modified?
-    || (localStorage->m_LastUpdateTime < this->GetMovingNode()->GetPropertyList(renderer)->GetMTime()))
+    || (localStorage->m_LastUpdateTime < this->GetMovingNode()->GetPropertyList(renderer)->GetMTime())
+    || (nullptr != registration && localStorage->m_LastUpdateTime < registration->GetMTime()) //was the registration changed in place? The node does not see it.
+    || (localStorage->m_LastUpdateTimeStep != this->GetTimestep())
+    || (localStorage->m_LastUpdateMovingTimeStep != movingTimeStep))
   {
     this->GenerateDataForRenderer( renderer );
   }
@@ -783,6 +823,31 @@ void mitk::RegEvaluationMapper2D::Update(mitk::BaseRenderer* renderer)
   // since we have checked that nothing important has changed, we can set
   // m_LastUpdateTime to the current time
   localStorage->m_LastUpdateTime.Modified();
+  localStorage->m_LastUpdateTimeStep = this->GetTimestep();
+  localStorage->m_LastUpdateMovingTimeStep = movingTimeStep;
+}
+
+void mitk::RegEvaluationMapper2D::CalculateTimeStep(mitk::BaseRenderer* renderer)
+{
+  if (nullptr == renderer || nullptr == this->GetDataNode())
+  {
+    this->SetTimestep(0);
+    return;
+  }
+
+  // The evaluation object has no time geometry of its own.
+  this->SetTimestep(renderer->GetTimeStep(this->GetTargetImage()));
+}
+
+void mitk::RegEvaluationMapper2D::SetToInvalidState(LocalStorage* localStorage)
+{
+  // set image to nullptr, to clear the texture in 3D, because
+  // the latest image is used there if the plane is out of the geometry
+  // see bug-13275
+  localStorage->m_EvaluationImage = nullptr;
+  localStorage->m_Mapper->SetInputData(localStorage->m_EmptyPolyData);
+  localStorage->m_slicedTargetImage = nullptr;
+  localStorage->m_slicedMappedImage = nullptr;
 }
 
 void mitk::RegEvaluationMapper2D::SetDefaultProperties(mitk::DataNode* node, mitk::BaseRenderer* renderer, bool overwrite)
@@ -901,8 +966,7 @@ mitk::RegEvaluationMapper2D::LocalStorage::LocalStorage()
 
   //Do as much actions as possible in here to avoid double executions.
   m_Plane = vtkSmartPointer<vtkPlaneSource>::New();
-  //m_Texture = vtkSmartPointer<vtkNeverTranslucentTexture>::New().GetPointer();
-  m_Texture = vtkSmartPointer<vtkOpenGLTexture>::New().GetPointer();
+  m_Texture = vtkSmartPointer<vtkTexture>::New();
   m_DefaultLookupTable = vtkSmartPointer<vtkLookupTable>::New();
   m_ColorLookupTable = vtkSmartPointer<vtkLookupTable>::New();
   m_Mapper = vtkSmartPointer<vtkPolyDataMapper>::New();

@@ -289,7 +289,7 @@
           "segmented_property_type.meaning": "Artery"
         },
         {
-          "name": "Bile ",
+          "name": "Bile",
           "color": [
             0,
             145,
@@ -521,26 +521,6 @@
           "primary_anatomic_structure.[0].meaning": "Chest"
         },
         {
-          "name": "Colon",
-          "color": [
-            204,
-            168,
-            143
-          ],
-          "segmented_property_category.value": "T-D000A",
-          "segmented_property_category.scheme": "SRT",
-          "segmented_property_category.meaning": "Anatomical Structure",
-          "segmented_property_type.value": "T-59302",
-          "segmented_property_type.scheme": "SRT",
-          "segmented_property_type.meaning": "Colon",
-          "anatomic_region.[0].value": "T-D4000",
-          "anatomic_region.[0].scheme": "SRT",
-          "anatomic_region.[0].meaning": "Abdomen",
-          "primary_anatomic_structure.[0].value": "T-59302",
-          "primary_anatomic_structure.[0].scheme": "SRT",
-          "primary_anatomic_structure.[0].meaning": "Colon"
-        },
-        {
           "name": "Coccyx",
           "color": [
             255,
@@ -561,6 +541,40 @@
           "primary_anatomic_structure.[0].meaning": "Coccyx"
         },
         {
+          "name": "Colon",
+          "color": [
+            204,
+            168,
+            143
+          ],
+          "segmented_property_category.value": "T-D000A",
+          "segmented_property_category.scheme": "SRT",
+          "segmented_property_category.meaning": "Anatomical Structure",
+          "segmented_property_type.value": "T-59302",
+          "segmented_property_type.scheme": "SRT",
+          "segmented_property_type.meaning": "Colon",
+          "anatomic_region.[0].value": "T-D4000",
+          "anatomic_region.[0].scheme": "SRT",
+          "anatomic_region.[0].meaning": "Abdomen",
+          "primary_anatomic_structure.[0].value": "T-59302",
+          "primary_anatomic_structure.[0].scheme": "SRT",
+          "primary_anatomic_structure.[0].meaning": "Colon"
+        },
+        {
+          "name": "Cyst",
+          "color": [
+            205,
+            205,
+            100
+          ],
+          "segmented_property_category.value": "M-01000",
+          "segmented_property_category.scheme": "SRT",
+          "segmented_property_category.meaning": "Morphologically Altered Structure",
+          "segmented_property_type.value": "M-3340A",
+          "segmented_property_type.scheme": "SRT",
+          "segmented_property_type.meaning": "Cyst"
+        },
+        {
           "name": "Duodenum",
           "color": [
             255,
@@ -579,20 +593,6 @@
           "primary_anatomic_structure.[0].value": "T-58200",
           "primary_anatomic_structure.[0].scheme": "SRT",
           "primary_anatomic_structure.[0].meaning": "Duodenum"
-        },
-        {
-          "name": "Cyst",
-          "color": [
-            205,
-            205,
-            100
-          ],
-          "segmented_property_category.value": "M-01000",
-          "segmented_property_category.scheme": "SRT",
-          "segmented_property_category.meaning": "Morphologically Altered Structure",
-          "segmented_property_type.value": "M-3340A",
-          "segmented_property_type.scheme": "SRT",
-          "segmented_property_type.meaning": "Cyst"
         },
         {
           "name": "Edema",
@@ -1335,18 +1335,24 @@
           "primary_anatomic_structure.[0].meaning": "Larynx"
         },
         {
-          "name": "Ligament",
+          "name": "Left ventricle",
           "color": [
-            183,
-            214,
-            211
+            140,
+            30,
+            30
           ],
-          "segmented_property_category.value": "T-D0050",
+          "segmented_property_category.value": "T-D000A",
           "segmented_property_category.scheme": "SRT",
-          "segmented_property_category.meaning": "Tissue",
-          "segmented_property_type.value": "T-18010",
+          "segmented_property_category.meaning": "Anatomical Structure",
+          "segmented_property_type.value": "T-32600",
           "segmented_property_type.scheme": "SRT",
-          "segmented_property_type.meaning": "Ligament"
+          "segmented_property_type.meaning": "Left Ventricle",
+          "anatomic_region.[0].value": "T-D3000",
+          "anatomic_region.[0].scheme": "SRT",
+          "anatomic_region.[0].meaning": "Thorax",
+          "primary_anatomic_structure.[0].value": "T-32600",
+          "primary_anatomic_structure.[0].scheme": "SRT",
+          "primary_anatomic_structure.[0].meaning": "Left Ventricle"
         },
         {
           "name": "Lesion",
@@ -1361,6 +1367,20 @@
           "segmented_property_type.value": "M-01100",
           "segmented_property_type.scheme": "SRT",
           "segmented_property_type.meaning": "Lesion"
+        },
+        {
+          "name": "Ligament",
+          "color": [
+            183,
+            214,
+            211
+          ],
+          "segmented_property_category.value": "T-D0050",
+          "segmented_property_category.scheme": "SRT",
+          "segmented_property_category.meaning": "Tissue",
+          "segmented_property_type.value": "T-18010",
+          "segmented_property_type.scheme": "SRT",
+          "segmented_property_type.meaning": "Ligament"
         },
         {
           "name": "Liver",
@@ -1924,26 +1944,6 @@
           "primary_anatomic_structure.[0].meaning": "Prostate"
         },
         {
-          "name": "Right ventricle",
-          "color": [
-            181,
-            85,
-            57
-          ],
-          "segmented_property_category.value": "T-D000A",
-          "segmented_property_category.scheme": "SRT",
-          "segmented_property_category.meaning": "Anatomical Structure",
-          "segmented_property_type.value": "T-32500",
-          "segmented_property_type.scheme": "SRT",
-          "segmented_property_type.meaning": "Right Ventricle",
-          "anatomic_region.[0].value": "T-D3000",
-          "anatomic_region.[0].scheme": "SRT",
-          "anatomic_region.[0].meaning": "Thorax",
-          "primary_anatomic_structure.[0].value": "T-32500",
-          "primary_anatomic_structure.[0].scheme": "SRT",
-          "primary_anatomic_structure.[0].meaning": "Right Ventricle"
-        },
-        {
           "name": "Rectum",
           "color": [
             161,
@@ -1962,6 +1962,26 @@
           "primary_anatomic_structure.[0].value": "T-59600",
           "primary_anatomic_structure.[0].scheme": "SRT",
           "primary_anatomic_structure.[0].meaning": "Rectum"
+        },
+        {
+          "name": "Right ventricle",
+          "color": [
+            181,
+            85,
+            57
+          ],
+          "segmented_property_category.value": "T-D000A",
+          "segmented_property_category.scheme": "SRT",
+          "segmented_property_category.meaning": "Anatomical Structure",
+          "segmented_property_type.value": "T-32500",
+          "segmented_property_type.scheme": "SRT",
+          "segmented_property_type.meaning": "Right Ventricle",
+          "anatomic_region.[0].value": "T-D3000",
+          "anatomic_region.[0].scheme": "SRT",
+          "anatomic_region.[0].meaning": "Thorax",
+          "primary_anatomic_structure.[0].value": "T-32500",
+          "primary_anatomic_structure.[0].scheme": "SRT",
+          "primary_anatomic_structure.[0].meaning": "Right Ventricle"
         },
         {
           "name": "Sacrum",
@@ -2296,7 +2316,7 @@
           "segmented_property_type.meaning": "Tendon"
         },
         {
-          "name": "Testicle",
+          "name": "Testis",
           "color": [
             199,
             232,
@@ -2554,20 +2574,6 @@
           "primary_anatomic_structure.[0].meaning": "Urethra"
         },
         {
-          "name": "Urine",
-          "color": [
-            214,
-            230,
-            130
-          ],
-          "segmented_property_category.value": "T-D0080",
-          "segmented_property_category.scheme": "SRT",
-          "segmented_property_category.meaning": "Body Substance",
-          "segmented_property_type.value": "T-70060",
-          "segmented_property_type.scheme": "SRT",
-          "segmented_property_type.meaning": "Urine"
-        },
-        {
           "name": "Urinary bladder",
           "color": [
             222,
@@ -2586,6 +2592,20 @@
           "primary_anatomic_structure.[0].value": "T-74000",
           "primary_anatomic_structure.[0].scheme": "SRT",
           "primary_anatomic_structure.[0].meaning": "Bladder"
+        },
+        {
+          "name": "Urine",
+          "color": [
+            214,
+            230,
+            130
+          ],
+          "segmented_property_category.value": "T-D0080",
+          "segmented_property_category.scheme": "SRT",
+          "segmented_property_category.meaning": "Body Substance",
+          "segmented_property_type.value": "T-70060",
+          "segmented_property_type.scheme": "SRT",
+          "segmented_property_type.meaning": "Urine"
         },
         {
           "name": "Uterus",

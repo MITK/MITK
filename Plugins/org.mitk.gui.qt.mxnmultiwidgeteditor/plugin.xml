@@ -3,9 +3,22 @@
   <extension point="org.blueberry.ui.editors">
     <editor id="org.mitk.editors.mxnmultiwidget"
 			name="MxN Display"
-			class="QmitkMxNMultiWidgetEditor"
 			extensions="mitk"
-			icon="resources/MxNMultiWidgetEditor.svg"/>
+			icon="resources/MxNMultiWidgetEditor.svg">
+      <class class="QmitkMxNMultiWidgetEditor">
+        <!-- The stock editor's legacy widget name: saved layouts and the REST
+             alias carry window IDs with this prefix. -->
+        <parameter name="widgetName" value="mxn"/>
+      </class>
+    </editor>
+  </extension>
+
+  <extension point="org.blueberry.ui.views">
+    <view id="org.mitk.views.mxnlayouteditor"
+          name="MxN Layout Editor"
+          class="QmitkMxNLayoutEditorView"
+          icon="resources/MxNLayoutEditorView.svg"
+          category="Utilities"/>
   </extension>
 
   <extension point="org.blueberry.ui.preferencePages">
@@ -18,10 +31,9 @@
   </extension>
 
   <extension point="org.blueberry.ui.keywords">
-    <keyword id="org.mitk.MxNMultiWidgetEditorPreferencePageKeywords" label="zooming panning constraint"/>
-    <keyword id="org.mitk.MxNMultiWidgetEditorPreferencePageKeywords" label="show level window widget"/>
+    <keyword id="org.mitk.MxNMultiWidgetEditorPreferencePageKeywords" label="level window readout"/>
+    <keyword id="org.mitk.MxNMultiWidgetEditorPreferencePageKeywords" label="expanded navigator"/>
     <keyword id="org.mitk.MxNMultiWidgetEditorPreferencePageKeywords" label="pacs like mouse interaction select left mouse button action"/>
-    <keyword id="org.mitk.MxNMultiWidgetEditorPreferencePageKeywords" label="rendering mode standard multisampling enable antialiasing depth peeling"/>
-    <keyword id="org.mitk.MxNMultiWidgetEditorPreferencePageKeywords" label="crosshair gap size background decoration color corner annotation"/>
+    <keyword id="org.mitk.MxNMultiWidgetEditorPreferencePageKeywords" label="crosshair gap size"/>
   </extension>
 </plugin>

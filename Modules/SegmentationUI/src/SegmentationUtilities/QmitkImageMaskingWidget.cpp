@@ -18,7 +18,7 @@ found in the LICENSE file.
 #include <mitkImage.h>
 #include <mitkImageStatisticsHolder.h>
 #include <mitkMaskImageFilter.h>
-#include <mitkProgressBar.h>
+#include <mitkProgressTask.h>
 #include <mitkImageAccessByItk.h>
 #include <mitkNodePredicateAnd.h>
 #include <mitkNodePredicateGeometry.h>
@@ -29,7 +29,7 @@ found in the LICENSE file.
 #include <mitkLabelSetImageConverter.h>
 #include <mitkRenderingManager.h>
 
-#include <QmitkStyleManager.h>
+#include <QmitkIconTheme.h>
 
 #include <QMessageBox>
 
@@ -57,7 +57,7 @@ namespace
     if (hiddenCount > 0)
     {
       hint += QStringLiteral("<p style=\"color:%1;\">%2 segmentation%3 hidden: geometry does not match the selected image.</p>")
-        .arg(QmitkStyleManager::GetIconAccentColor())
+        .arg(QmitkIconTheme::GetAccentColor())
         .arg(hiddenCount)
         .arg(hiddenCount == 1 ? QString() : QStringLiteral("s"));
     }
@@ -128,14 +128,6 @@ void QmitkImageMaskingWidget::OnSegSelectionChanged(QmitkAbstractNodeSelectionWi
 {
   auto node = m_Controls->segNodeSelector->GetSelectedNode();
   m_Controls->labelInspector->SetMultiLabelNode(node);
-  if (node.IsNotNull())
-  {
-    auto labelValues = m_Controls->labelInspector->GetMultiLabelSegmentation()->GetAllLabelValues();
-    if (!labelValues.empty())
-    {
-      m_Controls->labelInspector->SetSelectedLabel(labelValues.front());
-    }
-  }
   this->ConfigureWidgets();
 }
 
@@ -170,36 +162,39 @@ void QmitkImageMaskingWidget::OnCustomValueButtonToggled(bool checked)
 
 void QmitkImageMaskingWidget::OnMaskImagePressed()
 {
-  //Disable Buttons during calculation and initialize Progressbar
-  this->EnableButtons(false);
-  mitk::ProgressBar::GetInstance()->AddStepsToDo(4);
-  mitk::ProgressBar::GetInstance()->Progress();
-
-  //create result image, get mask node and reference image
-  mitk::Image::Pointer resultImage(nullptr);
-  mitk::MultiLabelSegmentation::Pointer segmentation = m_Controls->labelInspector->GetMultiLabelSegmentation();
-
   auto imageNode = m_Controls->imageNodeSelector->GetSelectedNode();
   if (imageNode.IsNull())
     mitkThrow() << "QmitkImageMaskingWidget is in an invalid state. OnMaskImagePressed was called without a selected image node.";
   mitk::Image::Pointer referenceImage = static_cast<mitk::Image*>(imageNode->GetData());
 
-  mitk::ProgressBar::GetInstance()->Progress();
+  const auto backgroundValue = this->DetermineBackgroundValue(referenceImage);
+  if (!backgroundValue.has_value())
+    return;
+
+  this->EnableButtons(false);
+
+  mitk::ProgressTask task("Masking image", 4);
+  task.Progress();
+
+  //create result image and get mask node
+  mitk::Image::Pointer resultImage(nullptr);
+  mitk::MultiLabelSegmentation::Pointer segmentation = m_Controls->labelInspector->GetMultiLabelSegmentation();
+
+  task.Progress();
 
   auto selectedLabels = m_Controls->labelInspector->GetSelectedLabels();
   if (selectedLabels.empty())
     mitkThrow() << "QmitkImageMaskingWidget is in an invalid state. OnMaskImagePressed was called without a selected label.";
   auto labelImage = mitk::CreateLabelMask(segmentation, selectedLabels.front(), true);
-  resultImage = this->MaskImage(referenceImage, labelImage);
+  resultImage = this->MaskImage(referenceImage, labelImage, backgroundValue.value());
 
-  mitk::ProgressBar::GetInstance()->Progress();
+  task.Progress();
 
   if( resultImage.IsNull() )
   {
     MITK_ERROR << "Masking failed";
-    QMessageBox::information( this, "Image Masking", "Masking failed. For more information please see logging window.", QMessageBox::Ok );
+    QMessageBox::information( this->window(), "Image Masking", "Masking failed. For more information please see logging window.", QMessageBox::Ok );
     this->EnableButtons(true);
-    mitk::ProgressBar::GetInstance()->Progress(4);
     return;
   }
 
@@ -217,10 +212,10 @@ void QmitkImageMaskingWidget::OnMaskImagePressed()
 
   this->EnableButtons(true);
 
-  mitk::ProgressBar::GetInstance()->Progress();
+  task.Progress();
 }
 
-mitk::Image::Pointer QmitkImageMaskingWidget::MaskImage(mitk::Image::Pointer referenceImage, mitk::Image::Pointer maskImage )
+std::optional<mitk::ScalarType> QmitkImageMaskingWidget::DetermineBackgroundValue(const mitk::Image* referenceImage)
 {
   mitk::ScalarType backgroundValue = 0.0;
 
@@ -238,8 +233,8 @@ mitk::Image::Pointer QmitkImageMaskingWidget::MaskImage(mitk::Image::Pointer ref
     if (!ok)
     {
       // Input is not even a number
-      QMessageBox::warning(nullptr, warningTitle, "Please enter a valid number as custom pixel value.");
-      return nullptr;
+      QMessageBox::warning(this->window(), warningTitle, "Please enter a valid number as custom pixel value.");
+      return std::nullopt;
     }
     else
     {
@@ -269,19 +264,25 @@ mitk::Image::Pointer QmitkImageMaskingWidget::MaskImage(mitk::Image::Pointer ref
         "<p>Apply the closest valid pixel value <b>%2</b> instead?</p>").arg(originalBackgroundValue).arg(backgroundValue);
 
       auto ret = QMessageBox::warning(
-        nullptr,
+        this->window(),
         warningTitle,
         warningText,
         QMessageBox::StandardButton::Apply | QMessageBox::StandardButton::Cancel,
         QMessageBox::StandardButton::Apply);
 
       if (QMessageBox::StandardButton::Apply != ret)
-        return nullptr;
+        return std::nullopt;
 
       m_Controls->txtCustom->setText(QString("%1").arg(backgroundValue));
     }
   }
 
+  return backgroundValue;
+}
+
+mitk::Image::Pointer QmitkImageMaskingWidget::MaskImage(mitk::Image::Pointer referenceImage, mitk::Image::Pointer maskImage,
+  mitk::ScalarType backgroundValue)
+{
   auto maskFilter = mitk::MaskImageFilter::New();
   maskFilter->SetInput(referenceImage);
   maskFilter->SetMask(maskImage);
@@ -307,7 +308,7 @@ mitk::DataNode::Pointer QmitkImageMaskingWidget::AddToDataStorage(mitk::DataStor
   {
     std::string exception = "Cannot add result to the data storage. Data storage invalid.";
     MITK_ERROR << "Masking failed: " << exception;
-    QMessageBox::information(nullptr, "Masking failed", QString::fromStdString(exception));
+    QMessageBox::information(this->window(), "Masking failed", QString::fromStdString(exception));
     return nullptr;
   }
 

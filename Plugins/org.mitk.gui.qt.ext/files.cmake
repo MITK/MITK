@@ -2,25 +2,30 @@ set(SRC_CPP_FILES
   QmitkExtActionBarAdvisor.cpp
   QmitkExtWorkbenchWindowAdvisor.cpp
   QmitkExtFileSaveProjectAction.cpp
+  QmitkFeedback.cpp
   QmitkOpenDicomEditorAction.cpp
   QmitkOpenMxNMultiWidgetEditorAction.cpp
   QmitkOpenStdMultiWidgetEditorAction.cpp
-  QmitkStartupDialog.cpp
+  QmitkThemedStyle.cpp
 )
 
 set(INTERNAL_CPP_FILES
   QmitkAboutHandler.cpp
   QmitkAppInstancesPreferencePage.cpp
-  QmitkStartupPreferencePage.cpp
   QmitkCommonExtPlugin.cpp
+  QmitkCrashDumpsPreferencePage.cpp
+  QmitkFeedbackDialog.cpp
+  QmitkFeedbackInput.cpp
   QmitkModuleView.cpp
-  QmitkThemedStyle.cpp
+  QmitkReportsAndDiagnosticsPreferencePage.cpp
 )
+
+if(MITK_USE_sentry)
+  list(APPEND INTERNAL_CPP_FILES QmitkCrashReportService.cpp)
+endif()
 
 set(UI_FILES
   src/internal/QmitkAppInstancesPreferencePage.ui
-  src/internal/QmitkStartupPreferencePage.ui
-  src/QmitkStartupDialog.ui
 )
 
 set(MOC_H_FILES
@@ -29,14 +34,15 @@ set(MOC_H_FILES
 
   src/internal/QmitkAboutHandler.h
   src/internal/QmitkAppInstancesPreferencePage.h
-  src/internal/QmitkStartupPreferencePage.h
   src/internal/QmitkCommonExtPlugin.h
+  src/internal/QmitkCrashDumpsPreferencePage.h
   src/internal/QmitkExtWorkbenchWindowAdvisorHack.h
+  src/internal/QmitkFeedbackDialog.h
   src/internal/QmitkModuleView.h
+  src/internal/QmitkReportsAndDiagnosticsPreferencePage.h
   src/QmitkOpenDicomEditorAction.h
   src/QmitkOpenMxNMultiWidgetEditorAction.h
   src/QmitkOpenStdMultiWidgetEditorAction.h
-  src/QmitkStartupDialog.h
 )
 
 set(CACHED_RESOURCE_FILES
@@ -52,7 +58,6 @@ set(QRC_FILES
 # uncomment the following line if you want to use Qt resources
  resources/org_mitk_gui_qt_ext.qrc
  resources/org_mitk_icons.qrc
- resources/org_mitk_presets.qrc
 )
 
 foreach(file ${SRC_CPP_FILES})

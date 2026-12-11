@@ -19,6 +19,7 @@ found in the LICENSE file.
 #include <QmitkRenderWindow.h>
 
 // mitk core
+#include <mitkAnatomicalPlanes.h>
 #include <mitkCrosshairManager.h>
 #include <mitkDataStorage.h>
 #include <mitkRenderWindow.h>
@@ -30,6 +31,8 @@ found in the LICENSE file.
 #include <QVBoxLayout>
 
 class vtkCornerAnnotation;
+class QGraphicsOpacityEffect;
+class QPropertyAnimation;
 
 /**
 * \brief The 'QmitkRenderWindowWidget' is a QFrame that holds a render window
@@ -56,6 +59,9 @@ public:
   *                     convention). Must not be empty.
   * \param dataStorage  Data storage backing the render window. Must not be null;
   *                     the widget unconditionally talks to it during 'InitializeGUI'.
+  * \param viewDirection  View direction of the render window. The widget
+  *                     initializes its view once, in this direction, on the
+  *                     data storage's bounding geometry.
   *
   *   Defaults intentionally not provided: the widget is unusable without a
   *   non-null data storage and a non-empty name. Earlier versions defaulted
@@ -64,7 +70,8 @@ public:
   QmitkRenderWindowWidget(
     QWidget* parent,
     const QString& widgetName,
-    mitk::DataStorage* dataStorage);
+    mitk::DataStorage* dataStorage,
+    mitk::AnatomicalPlane viewDirection);
 
   ~QmitkRenderWindowWidget() override;
 
@@ -77,13 +84,18 @@ public:
   * \brief Optional human-readable display label.
   *
   *   Persisted as the optional `name` field of the corresponding window leaf
-  *   in the v2 layout document; empty when the layout omits that field. Pure
+  *   in the layout document (version 2.0 or 3.0); empty when the layout omits that field. Pure
   *   metadata: not used for routing, addressing, persisted-state keying, or
   *   REST URL construction (those all use the bare widget id, derivable from
   *   `GetWidgetName` via the editor-prefix strip).
   */
   const QString& GetDisplayName() const { return m_DisplayName; };
-  void SetDisplayName(const QString& displayName) { m_DisplayName = displayName; };
+
+  /**
+  * \brief Set the window's display name (its role in the layout; empty for
+  *        none). Emits 'DisplayNameChanged' when the name changes.
+  */
+  void SetDisplayName(const QString& displayName);
 
   mitk::SliceNavigationController* GetSliceNavigationController() const;
 
@@ -93,6 +105,17 @@ public:
   void AddUtilityWidget(QWidget* utilityWidget);
   QmitkRenderWindowUtilityWidget* GetUtilityWidget();
   const QmitkRenderWindowUtilityWidget* GetUtilityWidget() const;
+
+  /**
+  * \brief Auto-hide mode for the utility widget: instead of occupying a
+  *        layout row, it floats over the render window's top edge and is
+  *        shown/hidden via 'ShowUtilityWidget' (typically on pointer
+  *        proximity), so revealing it never resizes the render window.
+  */
+  void SetUtilityWidgetAutoHide(bool autoHide);
+
+  /** \brief Reveal/collapse the utility widget while in auto-hide mode. */
+  void ShowUtilityWidget(bool show);
 
   void SetGradientBackgroundColors(const mitk::Color& upper, const mitk::Color& lower);
   void ShowGradientBackground(bool enable);
@@ -119,25 +142,48 @@ public:
   void EnableCrosshair();
   void DisableCrosshair();
 
+  /**
+  * \brief Sets the point the crosshair marks.
+  *
+  *   The widget never moves the point by itself, neither on a slice change nor on a new
+  *   geometry: the editor that shows the crosshair owns it and sets it here.
+  */
   void SetCrosshairPosition(const mitk::Point3D& newPosition);
   mitk::Point3D GetCrosshairPosition() const;
 
-  void SetGeometry(const itk::EventObject& event);
-  void SetGeometrySlice(const itk::EventObject& event);
-
 public Q_SLOTS:
 
+  /**
+  * \brief "Align view to image": re-initializes the window to its renderer's interaction
+  *        reference geometry without fitting the camera; the selected time step is kept.
+  *
+  *   Which slice the window shows afterwards is up to the editor that owns it.
+  */
   void OnResetGeometry();
+
+Q_SIGNALS:
+
+  /** \brief The display name changed; 'displayName' is the new one, empty for none. */
+  void DisplayNameChanged(const QString& displayName);
+
+protected:
+
+  void resizeEvent(QResizeEvent* event) override;
 
 private:
 
-  void InitializeGUI();
+  void InitializeGUI(mitk::AnatomicalPlane viewDirection);
   void InitializeDecorations();
   void ResetGeometry(const mitk::TimeGeometry* referenceGeometry);
+  void UpdateUtilityWidgetGeometry();
 
   QString m_WidgetName;
   QString m_DisplayName;
   QVBoxLayout* m_Layout;
+  QWidget* m_UtilityWidget = nullptr;
+  bool m_UtilityWidgetAutoHide = false;
+  QGraphicsOpacityEffect* m_UtilityWidgetOpacity = nullptr;
+  QPropertyAnimation* m_UtilityWidgetReveal = nullptr;
 
   mitk::DataStorage* m_DataStorage;
 

@@ -56,7 +56,8 @@ void QmitkSegmentationPreferencePage::CreateQtControl(QWidget* parent)
 
   connect(m_Ui->labelSetPresetToolButton, SIGNAL(clicked()), this, SLOT(OnLabelSetPresetButtonClicked()));
   connect(m_Ui->suggestionsToolButton, SIGNAL(clicked()), this, SLOT(OnSuggestionsButtonClicked()));
-  connect(m_Ui->comboBuiltInSuggestions, &QComboBox::currentIndexChanged, this, &QmitkSegmentationPreferencePage::OnBuilInSuggestionsChanged);
+  connect(m_Ui->comboBuiltInSuggestions, &QComboBox::currentIndexChanged, this, &QmitkSegmentationPreferencePage::OnBuiltInSuggestionsChanged);
+  connect(m_Ui->suggestionsLineEdit, &QLineEdit::textChanged, this, [this]() { this->UpdateReplaceStandardSuggestionsCheckBox(); });
   connect(m_Ui->check3DRendering, &QCheckBox::toggled, m_Ui->check3DSmoothed, &QCheckBox::setEnabled);
 
   this->Update();
@@ -81,6 +82,8 @@ bool QmitkSegmentationPreferencePage::PerformOk()
   prefs->PutBool("selection mode", m_Ui->selectionModeCheckBox->isChecked());
 
   prefs->PutBool("warn before converting to segmentation", m_Ui->convertWarningCheckBox->isChecked());
+
+  prefs->PutBool("add 3D interpolation mesh", m_Ui->interpolation3DMeshCheckBox->isChecked());
 
   if (!prefs->IsOverridden("label set preset"))
     prefs->Put("label set preset", m_Ui->labelSetPresetLineEdit->text().toStdString());
@@ -134,6 +137,8 @@ void QmitkSegmentationPreferencePage::Update()
 
   m_Ui->convertWarningCheckBox->setChecked(prefs->GetBool("warn before converting to segmentation", true));
 
+  m_Ui->interpolation3DMeshCheckBox->setChecked(prefs->GetBool("add 3D interpolation mesh", false));
+
   //label presets
   bool isOverridden = prefs->IsOverridden("label set preset");
   auto labelSetPreset = prefs->Get("label set preset", "");
@@ -169,6 +174,7 @@ void QmitkSegmentationPreferencePage::Update()
   m_Ui->suggestionsLineEdit->setText(QString::fromStdString(externalLabelSuggestions));
 
   m_Ui->replaceStandardSuggestionsCheckBox->setChecked(prefs->GetBool("replace standard suggestions", defaultPrefs.replaceStandardSuggestions));
+  this->UpdateReplaceStandardSuggestionsCheckBox();
   m_Ui->suggestOnceCheckBox->setChecked(prefs->GetBool("suggest once", defaultPrefs.suggestionOnce));
   m_Ui->enforceSuggestionsCheckBox->setChecked(prefs->GetBool("enforce suggestions", defaultPrefs.enforceSuggestions));
 
@@ -176,6 +182,15 @@ void QmitkSegmentationPreferencePage::Update()
   m_Ui->check3DRendering->setChecked(activate3D);
   m_Ui->check3DSmoothed->setChecked(prefs->GetBool("3D rendering smoothed", true));
   m_Ui->check3DSmoothed->setEnabled(activate3D);
+}
+
+void QmitkSegmentationPreferencePage::UpdateReplaceStandardSuggestionsCheckBox()
+{
+  // Without an external file there is nothing that could replace the standard suggestions.
+  const bool hasExternalSuggestions = !m_Ui->suggestionsLineEdit->text().isEmpty();
+  const bool isOverridden = GetPreferences()->IsOverridden("replace standard suggestions");
+
+  m_Ui->replaceStandardSuggestionsCheckBox->setEnabled(hasExternalSuggestions && !isOverridden);
 }
 
 void QmitkSegmentationPreferencePage::FillBuiltInSuggestionComboBox(std::string& standardLabelSuggestions)
@@ -212,7 +227,7 @@ void QmitkSegmentationPreferencePage::OnSuggestionsButtonClicked()
     m_Ui->suggestionsLineEdit->setText(filename);
 }
 
-void QmitkSegmentationPreferencePage::OnBuilInSuggestionsChanged(int index)
+void QmitkSegmentationPreferencePage::OnBuiltInSuggestionsChanged(int index)
 {
   auto builtInConfigs = mitk::LabelSuggestionHelper::GetAllAvailableBuiltInSuggestions();
   m_Ui->labelBuiltInSuggestionsInfo->clear();

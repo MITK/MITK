@@ -1,9 +1,21 @@
-MITK_CREATE_MODULE_TESTS()
+MITK_CREATE_MODULE_TESTS(PACKAGE_DEPENDS PRIVATE Qt6|Test)
 
 mitkAddCustomModuleTest(QmitkMultiLabelTreeModelTest QmitkMultiLabelTreeModelTest
   -platform minimal
 )
 
 mitkAddCustomModuleTest(QmitkMultiLabelSelectionLabelTest QmitkMultiLabelSelectionLabelTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(QmitkMultiLabelInspectorTest QmitkMultiLabelInspectorTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(QmitkSlicesInterpolatorTest QmitkSlicesInterpolatorTest
+  -platform minimal
+)
+
+mitkAddCustomModuleTest(QmitkMultiLabelSegWithPreviewToolGUIBaseTest QmitkMultiLabelSegWithPreviewToolGUIBaseTest
   -platform minimal
 )

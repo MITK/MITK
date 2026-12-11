@@ -14,30 +14,13 @@ found in the LICENSE file.
 
 #include <mitkIPreferences.h>
 #include <mitkPythonUtil.h>
+#include <mitkTorchInstall.h>
 #include <mitknnInteractiveVersion.h>
 
 #include <utility>
 
 namespace
 {
-  std::string VersionRange()
-  {
-    return std::string(">=") + mitk::nnInteractive::MINIMUM_VERSION
-      + ",<" + mitk::nnInteractive::MAXIMUM_VERSION_EXCLUSIVE;
-  }
-
-  // PyTorch needs a CUDA-specific index URL on Windows; other platforms use the
-  // default PyPI index. (cu128: with CUDA 12.9 our lowest supported GPU arch
-  // hits "no kernel image is available".)
-  std::string CudaIndexUrl()
-  {
-#if defined(_WIN32)
-    return "https://download.pytorch.org/whl/cu128";
-#else
-    return {};
-#endif
-  }
-
   // The install groups shared by a fresh install and an in-place upgrade. Client
   // only installs the lightweight, torch-free nninteractive-client; full mode
   // installs PyTorch (from the CUDA wheel index on Windows) and nnInteractive.
@@ -45,7 +28,7 @@ namespace
   // so the client-only group must request it explicitly.
   std::vector<mitk::PipInstallGroup> BuildGroups(bool clientOnly)
   {
-    const auto versionRange = VersionRange();
+    const auto versionRange = mitk::nnInteractive::SupportedVersions().ToPipSpecifier();
 
     std::vector<mitk::PipInstallGroup> groups;
 
@@ -57,10 +40,7 @@ namespace
       return groups;
     }
 
-    mitk::PipInstallGroup torchGroup;
-    torchGroup.requirements = { "torch>=2.8.0,<2.9.0", "torchvision>=0.23.0,<1.0.0" };
-    torchGroup.indexUrl = CudaIndexUrl();
-    groups.push_back(std::move(torchGroup));
+    groups.push_back(mitk::Torch::BuildInstallGroup());
 
     mitk::PipInstallGroup nnInteractiveGroup;
     nnInteractiveGroup.requirements = { "nninteractive" + versionRange };

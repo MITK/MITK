@@ -16,8 +16,9 @@ found in the LICENSE file.
 #include <vtkImageChangeInformation.h>
 #include <vtkImageGaussianSmooth.h>
 #include <vtkImageMarchingCubes.h>
-#include <vtkImageThreshold.h>
+#include <vtkImageBinaryThreshold.h>
 #include <vtkLinearTransform.h>
+#include <vtkMarchingCubes.h>
 #include <vtkMatrix4x4.h>
 #include <vtkPolyData.h>
 #include <vtkSmoothPolyDataFilter.h>
@@ -91,7 +92,7 @@ void mitk::LabeledImageToSurfaceFilter::GenerateOutputInformation()
   //
   mitk::Image *image = (mitk::Image *)GetInput();
 
-  unsigned int numberOfTimeSteps = image->GetTimeGeometry()->CountTimeSteps();
+  const TimeStepType numberOfTimeSteps = image->GetTimeGeometry()->CountTimeSteps();
 
   //
   // set the number of outputs to the number of labels used.
@@ -142,10 +143,10 @@ void mitk::LabeledImageToSurfaceFilter::GenerateData()
     mitk::Surface::Pointer surface = this->GetOutput(currentOutputIndex);
     assert(surface.IsNotNull());
 
-    int tstart = outputRegion.GetIndex(3);
-    int tmax = tstart + outputRegion.GetSize(3); // GetSize()==1 - will aber 0 haben, wenn nicht zeitaufgeloet
-    int t;
-    for (t = tstart; t < tmax; ++t)
+    const auto tstart = static_cast<TimeStepType>(outputRegion.GetIndex(3));
+    // GetSize()==1 - will aber 0 haben, wenn nicht zeitaufgeloet
+    const TimeStepType tmax = tstart + outputRegion.GetSize(3);
+    for (TimeStepType t = tstart; t < tmax; ++t)
     {
       vtkImageData *vtkimagedata = image->GetVtkImageData(t);
       CreateSurface(t, vtkimagedata, surface.GetPointer(), it->first);
@@ -155,7 +156,7 @@ void mitk::LabeledImageToSurfaceFilter::GenerateData()
   }
 }
 
-void mitk::LabeledImageToSurfaceFilter::CreateSurface(int time,
+void mitk::LabeledImageToSurfaceFilter::CreateSurface(TimeStepType time,
                                                       vtkImageData *vtkimage,
                                                       mitk::Surface *surface,
                                                       mitk::LabeledImageToSurfaceFilter::LabelType label)
@@ -164,12 +165,16 @@ void mitk::LabeledImageToSurfaceFilter::CreateSurface(int time,
   indexCoordinatesImageFilter->SetInputData(vtkimage);
   indexCoordinatesImageFilter->SetOutputOrigin(0.0, 0.0, 0.0);
 
-  vtkImageThreshold *threshold = vtkImageThreshold::New();
+  vtkImageBinaryThreshold *threshold = vtkImageBinaryThreshold::New();
   threshold->SetInputConnection(indexCoordinatesImageFilter->GetOutputPort());
   // indexCoordinatesImageFilter->Delete();
+  threshold->SetThresholdFunction(vtkImageBinaryThreshold::THRESHOLD_BETWEEN);
+  threshold->SetLowerThreshold(label);
+  threshold->SetUpperThreshold(label);
+  threshold->ReplaceInOn();
   threshold->SetInValue(100);
+  threshold->ReplaceOutOn();
   threshold->SetOutValue(0);
-  threshold->ThresholdBetween(label, label);
   threshold->SetOutputScalarTypeToUnsignedChar();
   threshold->ReleaseDataFlagOn();
 
@@ -311,7 +316,7 @@ mitk::LabeledImageToSurfaceFilter::LabelMapType mitk::LabeledImageToSurfaceFilte
   return availableLabels;
 }
 
-void mitk::LabeledImageToSurfaceFilter::CreateSurface(int, vtkImageData *, mitk::Surface *, const ScalarType)
+void mitk::LabeledImageToSurfaceFilter::CreateSurface(TimeStepType, vtkImageData *, mitk::Surface *, const ScalarType)
 {
   itkWarningMacro("This function should never be called!");
   assert(false);

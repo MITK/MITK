@@ -13,17 +13,19 @@ found in the LICENSE file.
 //Qmitk
 #include <QmitkRegistrationManipulationWidget.h>
 
+#include <mitkExceptionMacro.h>
+#include <mitkRigidRegistrationHelper.h>
+
 //MatchPoint
 #include <mapRegistrationManipulator.h>
 #include <mapPreCachedRegistrationKernel.h>
 #include <mapCombinedRegistrationKernel.h>
 #include <mapNullRegistrationKernel.h>
-#include <mapRegistrationCombinator.h>
 
 #include <itkCompositeTransform.h>
 #include <itkVersor.h>
 
-#include <boost/math/constants/constants.hpp>
+#include <numbers>
 
 #include <ui_QmitkRegistrationManipulationWidget.h>
 
@@ -59,6 +61,9 @@ void QmitkRegistrationManipulationWidget::Initialize()
 
 void QmitkRegistrationManipulationWidget::Initialize(MAPRegistrationType* precedingRegistration)
 {
+  if (nullptr == precedingRegistration)
+    mitkThrow() << "Cannot initialize the registration manipulation. The preceding registration is missing.";
+
   this->ResetTransforms();
   this->m_PreRegistration = precedingRegistration;
 
@@ -110,6 +115,8 @@ void QmitkRegistrationManipulationWidget::ResetTransforms()
 
 void QmitkRegistrationManipulationWidget::SetCenterOfRotation(const mitk::Point3D& center)
 {
+  // A typed translation refers to the current center, and the refresh below would discard it.
+  this->ApplyPendingInput();
   this->m_CenterOfRotation = center;
   this->ConfigureTransformCenter();
   this->UpdateTransformWidgets();
@@ -117,6 +124,7 @@ void QmitkRegistrationManipulationWidget::SetCenterOfRotation(const mitk::Point3
 
 void QmitkRegistrationManipulationWidget::SetCenterOfRotationIsRelativeToTarget(bool targetRelative)
 {
+  this->ApplyPendingInput();
   this->m_CenterOfRotationIsRelativeToTarget = targetRelative;
   this->ConfigureTransformCenter();
   this->UpdateTransformWidgets();
@@ -138,7 +146,7 @@ void QmitkRegistrationManipulationWidget::ApplyTranslationDelta(const mitk::Vect
 
 void QmitkRegistrationManipulationWidget::ApplyRotationDelta(const mitk::Vector3D& axis, double angleDeg)
 {
-  const double angleRad = angleDeg * boost::math::double_constants::pi / 180.0;
+  const double angleRad = angleDeg * std::numbers::pi / 180.0;
 
   // Build incremental rotation using itk::Versor (axis-angle representation)
   using VersorType = itk::Versor<::map::core::continuous::ScalarType>;
@@ -213,16 +221,16 @@ void QmitkRegistrationManipulationWidget::UpdateTransformWidgets()
   m_Controls->sbTransX->setValue(this->m_DirectCurrentTransform->GetTranslation()[0]);
   m_Controls->sbTransY->setValue(this->m_DirectCurrentTransform->GetTranslation()[1]);
   m_Controls->sbTransZ->setValue(this->m_DirectCurrentTransform->GetTranslation()[2]);
-  m_Controls->slideTransX->setValue(this->m_DirectCurrentTransform->GetTranslation()[0]);
-  m_Controls->slideTransY->setValue(this->m_DirectCurrentTransform->GetTranslation()[1]);
-  m_Controls->slideTransZ->setValue(this->m_DirectCurrentTransform->GetTranslation()[2]);
+  m_Controls->slideTransX->setValue(qRound(this->m_DirectCurrentTransform->GetTranslation()[0]));
+  m_Controls->slideTransY->setValue(qRound(this->m_DirectCurrentTransform->GetTranslation()[1]));
+  m_Controls->slideTransZ->setValue(qRound(this->m_DirectCurrentTransform->GetTranslation()[2]));
 
-  m_Controls->sbRotX->setValue(this->m_DirectCurrentTransform->GetAngleX()*(180 / boost::math::double_constants::pi));
-  m_Controls->sbRotY->setValue(this->m_DirectCurrentTransform->GetAngleY()*(180 / boost::math::double_constants::pi));
-  m_Controls->sbRotZ->setValue(this->m_DirectCurrentTransform->GetAngleZ()*(180 / boost::math::double_constants::pi));
-  m_Controls->slideRotX->setValue(this->m_DirectCurrentTransform->GetAngleX()*(180 / boost::math::double_constants::pi));
-  m_Controls->slideRotY->setValue(this->m_DirectCurrentTransform->GetAngleY()*(180 / boost::math::double_constants::pi));
-  m_Controls->slideRotZ->setValue(this->m_DirectCurrentTransform->GetAngleZ()*(180 / boost::math::double_constants::pi));
+  m_Controls->sbRotX->setValue(this->m_DirectCurrentTransform->GetAngleX()*(180 / std::numbers::pi));
+  m_Controls->sbRotY->setValue(this->m_DirectCurrentTransform->GetAngleY()*(180 / std::numbers::pi));
+  m_Controls->sbRotZ->setValue(this->m_DirectCurrentTransform->GetAngleZ()*(180 / std::numbers::pi));
+  m_Controls->slideRotX->setValue(qRound(this->m_DirectCurrentTransform->GetAngleX()*(180 / std::numbers::pi)));
+  m_Controls->slideRotY->setValue(qRound(this->m_DirectCurrentTransform->GetAngleY()*(180 / std::numbers::pi)));
+  m_Controls->slideRotZ->setValue(qRound(this->m_DirectCurrentTransform->GetAngleZ()*(180 / std::numbers::pi)));
   this->m_internalUpdate = false;
 };
 
@@ -235,9 +243,9 @@ void QmitkRegistrationManipulationWidget::UpdateTransform(bool updateRotation)
      ConfigureTransformCenter();
     }
 
-    this->m_DirectCurrentTransform->SetRotation(m_Controls->sbRotX->value()*(boost::math::double_constants::pi / 180),
-      m_Controls->sbRotY->value()*(boost::math::double_constants::pi / 180),
-      m_Controls->sbRotZ->value()*(boost::math::double_constants::pi / 180));
+    this->m_DirectCurrentTransform->SetRotation(m_Controls->sbRotX->value()*(std::numbers::pi / 180),
+      m_Controls->sbRotY->value()*(std::numbers::pi / 180),
+      m_Controls->sbRotZ->value()*(std::numbers::pi / 180));
   }
   else
   {
@@ -263,27 +271,24 @@ map::core::RegistrationBase* QmitkRegistrationManipulationWidget::GetInterimRegi
 
 map::core::RegistrationBase::Pointer QmitkRegistrationManipulationWidget::GenerateRegistration() const
 {
-  MAPRegistrationType::Pointer newReg = MAPRegistrationType::New();
+  mitk::RigidTransformParameters parameters;
+  parameters.m_RotationDeg[0] = this->m_DirectCurrentTransform->GetAngleX() * (180 / std::numbers::pi);
+  parameters.m_RotationDeg[1] = this->m_DirectCurrentTransform->GetAngleY() * (180 / std::numbers::pi);
+  parameters.m_RotationDeg[2] = this->m_DirectCurrentTransform->GetAngleZ() * (180 / std::numbers::pi);
 
-  ::map::core::RegistrationManipulator<MAPRegistrationType> manipulator(newReg);
+  const auto translation = this->m_DirectCurrentTransform->GetTranslation();
+  const auto center = this->m_DirectCurrentTransform->GetCenter();
 
-  ::map::core::PreCachedRegistrationKernel<3, 3>::Pointer kernel = ::map::core::PreCachedRegistrationKernel<3, 3>::New();
-  kernel->setTransformModel(m_InverseCurrentTransform);
-
-  ::map::core::PreCachedRegistrationKernel<3, 3>::Pointer kernel2 = ::map::core::PreCachedRegistrationKernel<3, 3>::New();
-  kernel2->setTransformModel(m_InverseCurrentTransform->GetInverseTransform());
-
-  manipulator.setInverseMapping(kernel);
-  manipulator.setDirectMapping(kernel2);
-
-  if (this->m_PreRegistration.IsNotNull())
-  { //compine registration with selected pre registration as baseline
-    typedef ::map::core::RegistrationCombinator<MAPRegistrationType, MAPRegistrationType> CombinatorType;
-    CombinatorType::Pointer combinator = CombinatorType::New();
-    newReg = combinator->process(*m_PreRegistration, *newReg);
+  for (unsigned int i = 0; i < 3; ++i)
+  {
+    parameters.m_Translation[i] = translation[i];
+    parameters.m_Center[i] = center[i];
   }
 
-  return newReg.GetPointer();
+  return mitk::RigidRegistrationHelper::GenerateRigidRegistration(parameters,
+                                                                  mitk::Vector3D(0.0),
+                                                                  mitk::RigidTransformCenterSpace::Moving,
+                                                                  this->m_PreRegistration).GetPointer();
 };
 
 void QmitkRegistrationManipulationWidget::OnRotXChanged(double x)
@@ -291,7 +296,7 @@ void QmitkRegistrationManipulationWidget::OnRotXChanged(double x)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideRotX->setValue(x);
+    m_Controls->slideRotX->setValue(qRound(x));
     m_internalUpdate = false;
     this->UpdateTransform(true);
   }
@@ -310,7 +315,7 @@ void QmitkRegistrationManipulationWidget::OnRotYChanged(double y)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideRotY->setValue(y);
+    m_Controls->slideRotY->setValue(qRound(y));
     m_internalUpdate = false;
     this->UpdateTransform(true);
   }
@@ -329,7 +334,7 @@ void QmitkRegistrationManipulationWidget::OnRotZChanged(double z)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideRotZ->setValue(z);
+    m_Controls->slideRotZ->setValue(qRound(z));
     m_internalUpdate = false;
     this->UpdateTransform(true);
   }
@@ -348,7 +353,7 @@ void QmitkRegistrationManipulationWidget::OnTransXChanged(double x)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideTransX->setValue(x);
+    m_Controls->slideTransX->setValue(qRound(x));
     m_internalUpdate = false;
     this->UpdateTransform();
   }
@@ -367,7 +372,7 @@ void QmitkRegistrationManipulationWidget::OnTransYChanged(double y)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideTransY->setValue(y);
+    m_Controls->slideTransY->setValue(qRound(y));
     m_internalUpdate = false;
     this->UpdateTransform();
   }
@@ -386,7 +391,7 @@ void QmitkRegistrationManipulationWidget::OnTransZChanged(double z)
   if (!m_internalUpdate)
   {
     m_internalUpdate = true;
-    m_Controls->slideTransZ->setValue(z);
+    m_Controls->slideTransZ->setValue(qRound(z));
     m_internalUpdate = false;
     this->UpdateTransform();
   }
@@ -417,4 +422,13 @@ void QmitkRegistrationManipulationWidget::ConfigureTransformCenter()
 
   m_DirectCurrentTransform->SetOffset(offset);
   m_DirectCurrentTransform->GetInverse(m_InverseCurrentTransform);
+};
+
+void QmitkRegistrationManipulationWidget::ApplyPendingInput()
+{
+  for (auto* spinBox : { m_Controls->sbTransX, m_Controls->sbTransY, m_Controls->sbTransZ,
+                         m_Controls->sbRotX, m_Controls->sbRotY, m_Controls->sbRotZ })
+  {
+    spinBox->interpretText();
+  }
 };

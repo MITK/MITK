@@ -30,9 +30,78 @@ found in the LICENSE file.
 #include <mitkNodePredicateGeometry.h>
 #include <mitkSegTool2D.h>
 
+#include <mitkActionOriginScope.h>
+#include <mitkProgressTask.h>
+#include <mitkScopedProgressTask.h>
 #include <mitkSegChangeOperationApplier.h>
 
 #include <algorithm>
+#include <map>
+#include <optional>
+#include <set>
+#include <utility>
+
+struct mitk::SegWithPreviewTool::UpdatePass
+{
+  // Held, not just referenced: the work of an update can run off the GUI
+  // thread, during which the tool can be deactivated, and Deactivated()
+  // releases the input and the data of the preview node. The user can also
+  // remove the images from the data storage meanwhile.
+  Image::ConstPointer Input;
+  MultiLabelSegmentation::Pointer Preview;
+  Image::Pointer WorkingImage;
+
+  TimePointType TimePoint = 0.0;
+
+  /** Every time step of the preview, or the one at TimePoint. */
+  bool AllTimeSteps = false;
+  std::vector<TimeStepType> TimeSteps;
+  std::size_t NextTimeStep = 0;
+
+  bool Cancelled = false;
+  bool Failed = false;
+  bool Computed = false;
+
+  /** Why the update failed. */
+  std::string Error;
+
+  /** Set by Deactivated(): the update ends once its running work has, and
+      leaves the state of the tool alone, which may be activated anew. */
+  bool Abandoned = false;
+
+  /** The transfer of a confirmation that waits for the update. */
+  std::function<void()> Then;
+
+  /** Who started the update, so that what follows it counts for the same. */
+  std::string Origin;
+
+  // Declared in this order, so that the task is taken from the command before it ends.
+  std::unique_ptr<ProgressTask> Task;
+  std::optional<ScopedProgressTask<ToolCommand>> ScopedTask;
+};
+
+namespace
+{
+  std::string DescribeError(std::exception_ptr error)
+  {
+    try
+    {
+      std::rethrow_exception(error);
+    }
+    catch (const itk::ExceptionObject& e)
+    {
+      return e.GetDescription();
+    }
+    catch (const std::exception& e)
+    {
+      return e.what();
+    }
+    catch (...)
+    {
+      return "An unknown error occurred.";
+    }
+  }
+}
 
 mitk::SegWithPreviewTool::SegWithPreviewTool(bool lazyDynamicPreviews): Tool("dummy"), m_LazyDynamicPreviews(lazyDynamicPreviews)
 {
@@ -46,6 +115,9 @@ mitk::SegWithPreviewTool::SegWithPreviewTool(bool lazyDynamicPreviews, const cha
 
 mitk::SegWithPreviewTool::~SegWithPreviewTool()
 {
+  // Work reads the token when it posts to the GUI thread.
+  this->WaitForWorkOffGUIThread();
+  m_Alive.reset();
 }
 
 void mitk::SegWithPreviewTool::SetMergeStyle(MultiLabelSegmentation::MergeStyle mergeStyle)
@@ -90,8 +162,26 @@ bool mitk::SegWithPreviewTool::CanHandle(const BaseData* referenceData, const Ba
   if (referenceImage == nullptr)
     return false;
 
+  if (m_RequiresScalarReference && !IsSingleComponentScalarImage(referenceImage))
+    return false;
+
+  if (m_RequiresVolumetricReference && referenceImage->GetDimension() < 3)
+    return false;
+
   auto* labelSet = dynamic_cast<const MultiLabelSegmentation*>(workingData);
   if (labelSet == nullptr)
+    return false;
+
+  if (labelSet->GetNumberOfGroups() == 0)
+    return false;
+
+  if (m_RequiresExistingLabels && labelSet->GetTotalNumberOfLabels() == 0)
+    return false;
+
+  // The same tolerances as MultiLabelSegmentation::UpdateGroupImage(), which
+  // rejects a result of another geometry.
+  if (m_RequiresReferenceGeometry && !Equal(*referenceImage->GetGeometry(), *labelSet->GetGeometry(),
+        NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION))
     return false;
 
   return true;
@@ -120,7 +210,7 @@ void mitk::SegWithPreviewTool::Activated()
   if (m_PreviewSegmentationNode.IsNull())
   {
     m_PreviewSegmentationNode = DataNode::New();
-    m_PreviewSegmentationNode->SetProperty("color", ColorProperty::New(0.0, 1.0, 0.0));
+    m_PreviewSegmentationNode->SetProperty("color", ColorProperty::New(this->GetSpecialPreviewColor()));
     m_PreviewSegmentationNode->SetProperty("name", StringProperty::New(std::string(this->GetName())+" preview"));
     m_PreviewSegmentationNode->SetProperty("opacity", FloatProperty::New(m_PreviewOpacity));
     m_PreviewSegmentationNode->SetProperty("visible", BoolProperty::New(m_PreviewVisibility));
@@ -137,7 +227,7 @@ void mitk::SegWithPreviewTool::Activated()
   {
     this->GetToolManager()->ActivateTool(-1);
   }
-  m_IsPreviewGenerated = false;
+  m_HasUnconfirmedPreview = false;
 }
 
 void mitk::SegWithPreviewTool::Deactivated()
@@ -151,6 +241,13 @@ void mitk::SegWithPreviewTool::Deactivated()
   m_SegmentationInputNode = nullptr;
   m_ReferenceDataNode = nullptr;
   m_WorkingPlaneGeometry = nullptr;
+
+  // An update whose work still runs ends once the work has, without further
+  // time steps and without a confirmation following it. IsUpdating() stays
+  // true until then, which tells derived tools that the work still uses what
+  // they would otherwise release now.
+  if (m_UpdatePass != nullptr)
+    m_UpdatePass->Abandoned = true;
 
   try
   {
@@ -175,22 +272,71 @@ void mitk::SegWithPreviewTool::Deactivated()
 
 void mitk::SegWithPreviewTool::ConfirmSegmentation()
 {
+  if (m_IsUpdating || m_WorkRunning)
+    mitkThrow() << this->GetName() << ": the preview cannot be confirmed while the tool is busy.";
+
+  this->SetLastConfirmationOutcome(ConfirmationOutcome::None);
+
   bool labelChanged = this->EnsureUpToDateUserDefinedActiveLabel();
-  if ((m_LazyDynamicPreviews && m_CreateAllTimeSteps) || labelChanged)
-  { // The tool should create all time steps but is currently in lazy mode,
-    // thus ensure that a preview for all time steps is available.
-    this->UpdatePreview(true);
-  }
 
-  CreateResultSegmentationFromPreview();
+  // A lazy tool has computed the current time step only, which is all that is
+  // transferred unless all time steps are to be created. A changed active label
+  // needs what is transferred to be computed again, but not more than that.
+  const bool updateAllTimeSteps = m_LazyDynamicPreviews && m_CreateAllTimeSteps;
 
-  RenderingManager::GetInstance()->RequestUpdateAll();
-
-  if (!m_KeepActiveAfterAccept)
+  if (updateAllTimeSteps || labelChanged)
   {
-    this->GetToolManager()->ActivateTool(-1);
+    // The user can select another time point while the update computes off
+    // the GUI thread. The preview holds the one the update computed, which
+    // EndUpdate() has recorded once this runs.
+    this->StartUpdate(updateAllTimeSteps, [this]() { this->FinishConfirmation(m_LastTimePointOfUpdate); });
+    return;
   }
-  this->ConfirmCleanUp();
+
+  this->FinishConfirmation();
+}
+
+void mitk::SegWithPreviewTool::FinishConfirmation(std::optional<TimePointType> timePoint)
+{
+  try
+  {
+    this->CreateResultSegmentationFromPreview(timePoint);
+
+    // Cleared before ConfirmCleanUp() so a tool that regenerates a preview in that
+    // hook ends up flagged again.
+    m_HasUnconfirmedPreview = false;
+
+    RenderingManager::GetInstance()->RequestUpdateAll();
+
+    if (!m_KeepActiveAfterAccept)
+    {
+      this->GetToolManager()->ActivateTool(-1);
+    }
+    this->ConfirmCleanUp();
+  }
+  catch (...)
+  {
+    this->SetLastConfirmationOutcome(ConfirmationOutcome::Failed, DescribeError(std::current_exception()));
+    throw;
+  }
+
+  this->SetLastConfirmationOutcome(ConfirmationOutcome::Transferred);
+}
+
+void mitk::SegWithPreviewTool::SetLastConfirmationOutcome(ConfirmationOutcome outcome, const std::string& error)
+{
+  m_LastConfirmationOutcome = outcome;
+  m_LastConfirmationError = error;
+}
+
+mitk::SegWithPreviewTool::ConfirmationOutcome mitk::SegWithPreviewTool::GetLastConfirmationOutcome() const
+{
+  return m_LastConfirmationOutcome;
+}
+
+const std::string& mitk::SegWithPreviewTool::GetLastConfirmationError() const
+{
+  return m_LastConfirmationError;
 }
 
 void  mitk::SegWithPreviewTool::InitiateToolByInput()
@@ -217,6 +363,13 @@ const mitk::MultiLabelSegmentation* mitk::SegWithPreviewTool::GetPreviewSegmenta
   }
 
   return dynamic_cast<MultiLabelSegmentation*>(m_PreviewSegmentationNode->GetData());
+}
+
+mitk::TimePointType mitk::SegWithPreviewTool::GetTimePointOfPreview() const
+{
+  return m_LazyDynamicPreviews && !m_IsTimePointChangeAware
+    ? m_LastTimePointOfUpdate
+    : RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
 }
 
 mitk::DataNode* mitk::SegWithPreviewTool::GetPreviewSegmentationNode()
@@ -266,7 +419,7 @@ const mitk::Image* mitk::SegWithPreviewTool::GetReferenceData() const
   return dynamic_cast<const Image*>(m_ReferenceDataNode->GetData());
 }
 
-void mitk::SegWithPreviewTool::ResetPreviewContentAtTimeStep(unsigned int timeStep)
+void mitk::SegWithPreviewTool::ResetPreviewContentAtTimeStep(TimeStepType timeStep)
 {
   auto previewImage = this->GetPreviewSegmentation();
   if (nullptr != previewImage)
@@ -284,16 +437,35 @@ void mitk::SegWithPreviewTool::ResetPreviewContent()
   }
 }
 
+void mitk::SegWithPreviewTool::RemoveAllPreviewLabels()
+{
+  auto* previewImage = this->GetPreviewSegmentation();
+
+  if (nullptr == previewImage)
+    return;
+
+  // RemoveLabels() erases the pixels of each label in a pass of its own over
+  // the whole preview. Dropping the labels first and clearing the group images
+  // afterwards takes a single pass, whatever the number of labels.
+  std::map<MultiLabelSegmentation::GroupIndexType, MultiLabelSegmentation::ConstLabelVectorType> emptyGroups;
+
+  for (MultiLabelSegmentation::GroupIndexType groupID = 0; groupID < previewImage->GetNumberOfGroups(); ++groupID)
+    emptyGroups[groupID] = {};
+
+  previewImage->ReplaceGroupLabels(emptyGroups);
+  previewImage->ClearGroupImages();
+}
+
 mitk::Color mitk::SegWithPreviewTool::GetSpecialPreviewColor() const
 {
-  Color color;
-  color.Set(0.0f, 1.0f, 0.0);
-  return color;
+  return LabelSetImageHelper::GetPreviewColor();
 }
 
 void mitk::SegWithPreviewTool::ResetPreviewNode()
 {
-  if (m_IsUpdating)
+  // An update abandoned by a deactivation holds its own preview, so an
+  // activation while its work ends can set up a new one.
+  if (m_IsUpdating && !(m_UpdatePass != nullptr && m_UpdatePass->Abandoned))
   {
     mitkThrow() << "Used tool is implemented incorrectly. ResetPreviewNode is called while preview update is ongoing. Check implementation!";
   }
@@ -388,22 +560,36 @@ mitk::SegWithPreviewTool::LabelMappingType mitk::SegWithPreviewTool::GetLabelMap
 
   LabelMappingType labelMapping = {};
 
+  // Targets beyond the highest label value would wrap around to used values.
+  std::vector<std::size_t> wrappingTargets;
+
+  const auto addWithOffset = [&labelMapping, &wrappingTargets, offset](Label::PixelType source) {
+    if (static_cast<std::size_t>(source) + offset > Label::MAX_LABEL_VALUE)
+      wrappingTargets.push_back(labelMapping.size());
+
+    labelMapping.push_back({ source, static_cast<Label::PixelType>(source + offset) });
+  };
+
   switch (this->m_LabelTransferScope)
   {
     case LabelTransferScope::SelectedLabels:
       {
         for (auto label : this->m_SelectedLabels)
         {
-          labelMapping.push_back({label, label + offset});
+          addWithOffset(label);
         }
       }
       break;
     case LabelTransferScope::AllLabels:
       {
-        const auto labelValues = this->GetPreviewSegmentation()->GetLabelValuesByGroup(this->GetPreviewSegmentation()->GetActiveLayer());
+        const auto* preview = this->GetPreviewSegmentation();
+        const auto labelValues = m_TransfersAllPreviewGroups
+          ? preview->GetAllLabelValues()
+          : preview->GetLabelValuesByGroup(preview->GetActiveLayer());
+
         for (auto labelValue : labelValues)
         {
-        labelMapping.push_back({ labelValue, labelValue + offset});
+          addWithOffset(labelValue);
         }
       }
       break;
@@ -422,6 +608,36 @@ mitk::SegWithPreviewTool::LabelMappingType mitk::SegWithPreviewTool::GetLabelMap
       break;
   }
 
+  if (!wrappingTargets.empty())
+  {
+    // Those labels get the lowest values that neither the segmentation nor
+    // another target uses, as GetUnusedLabelValue() does above the highest.
+    const auto usedValues = this->GetTargetSegmentation()->GetAllLabelValues();
+    std::set<Label::PixelType> takenValues(usedValues.begin(), usedValues.end());
+
+    for (std::size_t i = 0; i < labelMapping.size(); ++i)
+    {
+      if (std::find(wrappingTargets.begin(), wrappingTargets.end(), i) == wrappingTargets.end())
+        takenValues.insert(labelMapping[i].second);
+    }
+
+    Label::PixelType candidate = MultiLabelSegmentation::UNLABELED_VALUE + 1;
+
+    for (const auto index : wrappingTargets)
+    {
+      while (takenValues.count(candidate) != 0)
+      {
+        if (candidate == Label::MAX_LABEL_VALUE)
+          mitkThrowException(LabelValuesExhaustedException) << "The segmentation has no unused label value.";
+
+        ++candidate;
+      }
+
+      labelMapping[index].second = candidate;
+      takenValues.insert(candidate);
+    }
+  }
+
   return labelMapping;
 }
 
@@ -438,6 +654,17 @@ void mitk::SegWithPreviewTool::TransferSegmentationsAtTimeStep(const MultiLabelS
     {
       //split all label mappings by source group id
       auto groupLabelValueMappingSplits = LabelSetImageHelper::SplitLabelValueMappingBySourceAndTargetGroup(sourceSeg, destinationSeg, labelMapping);
+
+      // WriteBackSegmentationResult writes into the group of the active label. Checked before
+      // any slice is written, so that no group gets the slice of another.
+      for (const auto& [sourceGroupID, destGroupLabelMapping] : groupLabelValueMappingSplits)
+      {
+        for (const auto& [destGroupID, relevantLabelMapping] : destGroupLabelMapping)
+        {
+          if (destGroupID != destinationSeg->GetActiveLayer())
+            mitkThrow() << "Cannot transfer the preview of a 2D tool into a group other than the one of the active label.";
+        }
+      }
 
       for (const auto& [sourceGroupID, destGroupLabelMapping] : groupLabelValueMappingSplits)
       {
@@ -482,7 +709,7 @@ void mitk::SegWithPreviewTool::TransferSegmentationsAtTimeStep(const MultiLabelS
   }
 }
 
-void mitk::SegWithPreviewTool::CreateResultSegmentationFromPreview()
+void mitk::SegWithPreviewTool::CreateResultSegmentationFromPreview(std::optional<TimePointType> timePoint)
 {
   const auto segInput = this->GetSegmentationInput();
   auto previewImage = this->GetPreviewSegmentation();
@@ -492,7 +719,9 @@ void mitk::SegWithPreviewTool::CreateResultSegmentationFromPreview()
 
     if (resultSegmentationNode.IsNotNull())
     {
-      const TimePointType timePoint = RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
+      if (!timePoint.has_value())
+        timePoint = this->GetTimePointOfPreview();
+
       auto resultSegmentation = dynamic_cast<MultiLabelSegmentation*>(resultSegmentationNode->GetData());
       if (nullptr == resultSegmentation)
       {
@@ -511,17 +740,43 @@ void mitk::SegWithPreviewTool::CreateResultSegmentationFromPreview()
 
       auto labelMapping = this->GetLabelMapping();
 
-      const auto timeStep = resultSegmentation->GetTimeGeometry()->TimePointToTimeStep(timePoint);
+      const auto timeStep = resultSegmentation->GetTimeGeometry()->TimePointToTimeStep(*timePoint);
+      const auto oldGroupCount = resultSegmentation->GetNumberOfGroups();
 
-      SegGroupModifyUndoRedoHelper undoRedoGenerator(resultSegmentation, { resultSegmentation->GetActiveLayer() },
-        m_CreateAllTimeSteps, timeStep, false, false, true);
+      // The existing groups that receive labels. Groups that the transfer adds
+      // are covered by an undo operation of their own.
+      SegGroupModifyUndoRedoHelper::GroupIndexSetType modifiedGroups;
 
-      auto oldGroupCount = resultSegmentation->GetNumberOfGroups();
+      if (m_TransfersAllPreviewGroups)
+      {
+        for (const auto& [sourceLabel, targetLabel] : labelMapping)
+        {
+          if (previewImage->ExistLabel(sourceLabel))
+          {
+            const auto group = previewImage->GetGroupIndexOfLabel(sourceLabel);
+
+            if (group < oldGroupCount)
+              modifiedGroups.insert(group);
+          }
+        }
+      }
+      else
+      {
+        modifiedGroups.insert(resultSegmentation->GetActiveLayer());
+      }
+
+      std::optional<SegGroupModifyUndoRedoHelper> undoRedoGenerator;
+
+      if (!modifiedGroups.empty())
+        undoRedoGenerator.emplace(resultSegmentation, modifiedGroups, m_CreateAllTimeSteps, timeStep, false, false, true);
+
       this->PreparePreviewToResultTransfer(labelMapping);
 
-      // REMARK: the following code in this scope assumes that PreparePreviewToResultTransfer does not change
-      // the number of groups. Currently all changes are only expected in the active group.
-      if (oldGroupCount != resultSegmentation->GetNumberOfGroups())
+      const auto newGroupCount = resultSegmentation->GetNumberOfGroups();
+
+      // REMARK: the following code in this scope assumes that PreparePreviewToResultTransfer only adds
+      // groups if the labels of all preview groups are transferred.
+      if (newGroupCount < oldGroupCount || (newGroupCount > oldGroupCount && !m_TransfersAllPreviewGroups))
       {
         mitkThrow() << "Cannot confirm/transfer segmentation. Internal tool state is invalid."
           << " Tool has changed the number of groups. Current base implementation expects that"
@@ -530,7 +785,7 @@ void mitk::SegWithPreviewTool::CreateResultSegmentationFromPreview()
 
       if (m_CreateAllTimeSteps)
       {
-        for (unsigned int timeStep = 0; timeStep < previewImage->GetTimeSteps(); ++timeStep)
+        for (TimeStepType timeStep = 0; timeStep < previewImage->GetTimeSteps(); ++timeStep)
         {
           this->TransferSegmentationsAtTimeStep(previewImage, resultSegmentation, timeStep, labelMapping);
         }
@@ -551,7 +806,21 @@ void mitk::SegWithPreviewTool::CreateResultSegmentationFromPreview()
           label->AddToolUse(this->GetAlgorithmType(), this->GetName());
       }
 
-      undoRedoGenerator.RegisterUndoRedoOperationEvent("Segmentation " + std::string(this->GetName()));
+      const auto undoDescription = "Segmentation " + std::string(this->GetName());
+
+      if (undoRedoGenerator.has_value())
+        undoRedoGenerator->RegisterUndoRedoOperationEvent(undoDescription);
+
+      if (newGroupCount > oldGroupCount)
+      {
+        SegGroupInsertUndoRedoHelper::GroupIndexSetType insertedGroups;
+
+        for (auto group = oldGroupCount; group < newGroupCount; ++group)
+          insertedGroups.insert(group);
+
+        SegGroupInsertUndoRedoHelper insertUndoRedoGenerator(resultSegmentation, insertedGroups);
+        insertUndoRedoGenerator.RegisterUndoRedoOperationEvent(undoDescription, undoRedoGenerator.has_value());
+      }
 
       // since we are maybe working on a smaller referenceImage, pad it to the size of the original referenceImage
       if (m_ReferenceDataNode.GetPointer() != m_SegmentationInputNode.GetPointer())
@@ -613,7 +882,11 @@ bool mitk::SegWithPreviewTool::EnsureUpToDateUserDefinedActiveLabel()
 {
   bool labelChanged = true;
 
-  const auto workingImage = dynamic_cast<const MultiLabelSegmentation*>(this->GetToolManager()->GetWorkingData(0)->GetData());
+  const auto* workingNode = this->GetToolManager()->GetWorkingData(0);
+  const auto* workingImage = workingNode != nullptr
+    ? dynamic_cast<const MultiLabelSegmentation*>(workingNode->GetData())
+    : nullptr;
+
   if (nullptr != workingImage)
   {
     // this is a fix for T28131 / T28986, which should be refactored if T28524 is being worked on
@@ -633,100 +906,455 @@ bool mitk::SegWithPreviewTool::EnsureUpToDateUserDefinedActiveLabel()
 
 void mitk::SegWithPreviewTool::UpdatePreview(bool ignoreLazyPreviewSetting)
 {
-  const auto inputImage = this->GetSegmentationInput();
-  auto previewImage = this->GetPreviewSegmentation();
-  int progress_steps = 200;
+  // An update whose work runs off the GUI thread computes what the tool was
+  // asked for when it started. Other work, like starting a model, uses the
+  // resources an update needs, and only one work runs at a time.
+  if (m_IsUpdating || m_WorkRunning)
+  {
+    MITK_WARN << this->GetName() << ": the tool is busy, the preview is not updated.";
+    return;
+  }
+
+  this->StartUpdate(ignoreLazyPreviewSetting, {});
+}
+
+void mitk::SegWithPreviewTool::StartUpdate(bool ignoreLazyPreviewSetting, std::function<void()> then)
+{
+  auto pass = std::make_unique<UpdatePass>();
+  pass->Input = this->GetSegmentationInput();
+  pass->Preview = this->GetPreviewSegmentation();
   this->EnsureUpToDateUserDefinedActiveLabel();
 
+  pass->Task = std::make_unique<ProgressTask>(this->GetName(), 100, this->IsCancelable());
+  pass->ScopedTask.emplace(m_ProgressCommand.GetPointer(), pass->Task.get());
+
   const auto workingSegmentation = this->GetTargetSegmentation();
-  const auto workingImage = workingSegmentation->GetGroupImage(workingSegmentation->GetActiveLayer());
+  pass->WorkingImage = workingSegmentation->GetGroupImage(workingSegmentation->GetActiveLayer());
+  pass->TimePoint = RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
+  pass->Then = std::move(then);
+  pass->Origin = ActionOriginScope::GetCurrent();
+
+  if (nullptr != pass->Input && nullptr != pass->Preview)
+  {
+    if (pass->Preview->GetTimeSteps() > 1 && (ignoreLazyPreviewSetting || !m_LazyDynamicPreviews))
+    {
+      pass->AllTimeSteps = true;
+
+      for (TimeStepType timeStep = 0; timeStep < pass->Preview->GetTimeSteps(); ++timeStep)
+        pass->TimeSteps.push_back(timeStep);
+    }
+    else
+    {
+      pass->TimeSteps.push_back(pass->Preview->GetTimeGeometry()->TimePointToTimeStep(pass->TimePoint));
+    }
+  }
+
+  m_UpdatePass = std::move(pass);
 
   this->CurrentlyBusy.Send(true);
   m_IsUpdating = true;
-  m_IsPreviewGenerated = false;
-  this->UpdatePrepare();
-
-  const TimePointType timePoint = RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
+  m_HasUnconfirmedPreview = false;
 
   try
   {
-    if (nullptr != inputImage && nullptr != previewImage)
-    {
-      m_ProgressCommand->AddStepsToDo(progress_steps);
-
-      if (previewImage->GetTimeSteps() > 1 && (ignoreLazyPreviewSetting || !m_LazyDynamicPreviews))
-      {
-        for (unsigned int timeStep = 0; timeStep < previewImage->GetTimeSteps(); ++timeStep)
-        {
-          Image::ConstPointer feedBackImage;
-          Image::ConstPointer currentSegImage;
-
-          auto previewTimePoint = previewImage->GetTimeGeometry()->TimeStepToTimePoint(timeStep);
-          auto inputTimeStep = inputImage->GetTimeGeometry()->TimePointToTimeStep(previewTimePoint);
-
-          if (nullptr != this->GetWorkingPlaneGeometry())
-          { //only extract a specific slice defined by the working plane as feedback referenceImage.
-            feedBackImage = SegTool2D::GetAffectedImageSliceAs2DImage(this->GetWorkingPlaneGeometry(), inputImage, inputTimeStep);
-            currentSegImage = SegTool2D::GetAffectedImageSliceAs2DImageByTimePoint(this->GetWorkingPlaneGeometry(), workingImage, previewTimePoint);
-          }
-          else
-          { //work on the whole feedback referenceImage
-            feedBackImage = this->GetImageByTimeStep(inputImage, inputTimeStep);
-            currentSegImage = this->GetImageByTimePoint(workingImage, previewTimePoint);
-          }
-
-          this->DoUpdatePreview(feedBackImage, currentSegImage, previewImage, timeStep);
-        }
-      }
-      else
-      {
-        Image::ConstPointer feedBackImage;
-        Image::ConstPointer currentSegImage;
-
-        if (nullptr != this->GetWorkingPlaneGeometry())
-        {
-          feedBackImage = SegTool2D::GetAffectedImageSliceAs2DImageByTimePoint(this->GetWorkingPlaneGeometry(), inputImage, timePoint);
-          currentSegImage = SegTool2D::GetAffectedImageSliceAs2DImageByTimePoint(this->GetWorkingPlaneGeometry(), workingImage, timePoint);
-        }
-        else
-        {
-          feedBackImage = this->GetImageByTimePoint(inputImage, timePoint);
-          currentSegImage = this->GetImageByTimePoint(workingImage, timePoint);
-        }
-
-        auto timeStep = previewImage->GetTimeGeometry()->TimePointToTimeStep(timePoint);
-
-        this->DoUpdatePreview(feedBackImage, currentSegImage, previewImage, timeStep);
-      }
-      RenderingManager::GetInstance()->RequestUpdateAll();
-      if (!previewImage->GetAllLabelValues().empty())
-      { // check if labels exits for the preview
-        m_IsPreviewGenerated = true;
-      }
-    }
-  }
-  catch (itk::ExceptionObject & excep)
-  {
-    MITK_ERROR << "Exception caught: " << excep.GetDescription();
-
-    m_ProgressCommand->SetProgress(progress_steps);
-
-    std::string msg = excep.GetDescription();
-    ErrorMessage.Send(msg);
+    this->UpdatePrepare();
   }
   catch (...)
   {
-    m_ProgressCommand->SetProgress(progress_steps);
+    // A tool left busy keeps the tools of the host disabled.
+    m_UpdatePass.reset();
     m_IsUpdating = false;
-    CurrentlyBusy.Send(false);
+    this->CurrentlyBusy.Send(false);
     throw;
   }
 
-  this->UpdateCleanUp();
-  m_LastTimePointOfUpdate = timePoint;
-  m_ProgressCommand->SetProgress(progress_steps);
+  this->ContinueUpdate();
+}
+
+void mitk::SegWithPreviewTool::ContinueUpdate()
+{
+  auto& pass = *m_UpdatePass;
+
+  while (!pass.Abandoned && !pass.Failed && pass.NextTimeStep < pass.TimeSteps.size())
+  {
+    const auto index = pass.NextTimeStep++;
+    const auto timeStep = pass.TimeSteps[index];
+
+    Image::ConstPointer feedBackImage;
+    Image::ConstPointer currentSegImage;
+
+    if (pass.AllTimeSteps)
+    {
+      // One run of the filter per time step, each reporting its own
+      // fraction, so each of them gets its own share of the task.
+      m_ProgressCommand->SetShare(static_cast<unsigned int>(index), static_cast<unsigned int>(pass.TimeSteps.size()));
+
+      const auto previewTimePoint = this->GetTimePointOfUpdate(timeStep);
+      const auto inputTimeStep = pass.Input->GetTimeGeometry()->TimePointToTimeStep(previewTimePoint);
+
+      if (nullptr != this->GetWorkingPlaneGeometry())
+      { //only extract a specific slice defined by the working plane as feedback referenceImage.
+        feedBackImage = SegTool2D::GetAffectedImageSliceAs2DImage(this->GetWorkingPlaneGeometry(), pass.Input, inputTimeStep);
+        currentSegImage = SegTool2D::GetAffectedImageSliceAs2DImageByTimePoint(this->GetWorkingPlaneGeometry(), pass.WorkingImage, previewTimePoint);
+      }
+      else
+      { //work on the whole feedback referenceImage
+        feedBackImage = this->GetImageByTimeStep(pass.Input, inputTimeStep);
+        currentSegImage = this->GetImageByTimePoint(pass.WorkingImage, previewTimePoint);
+      }
+    }
+    else if (nullptr != this->GetWorkingPlaneGeometry())
+    {
+      feedBackImage = SegTool2D::GetAffectedImageSliceAs2DImageByTimePoint(this->GetWorkingPlaneGeometry(), pass.Input, pass.TimePoint);
+      currentSegImage = SegTool2D::GetAffectedImageSliceAs2DImageByTimePoint(this->GetWorkingPlaneGeometry(), pass.WorkingImage, pass.TimePoint);
+    }
+    else
+    {
+      feedBackImage = this->GetImageByTimePoint(pass.Input, pass.TimePoint);
+      currentSegImage = this->GetImageByTimePoint(pass.WorkingImage, pass.TimePoint);
+    }
+
+    m_DefersWork = true;
+
+    try
+    {
+      this->DoUpdatePreview(feedBackImage, currentSegImage, pass.Preview, timeStep);
+    }
+    catch (...)
+    {
+      m_DefersWork = false;
+      m_DeferredWork.reset();
+      this->HandleUpdateError(std::current_exception());
+      this->EndUpdate();
+      return;
+    }
+
+    m_DefersWork = false;
+
+    if (m_DeferredWork.has_value())
+    {
+      auto deferred = std::move(*m_DeferredWork);
+      m_DeferredWork.reset();
+
+      // Neither the work nor its done runs if the work cannot start, so the
+      // update ends here, or the tool would stay busy.
+      try
+      {
+        this->StartWork(std::move(deferred.Work), [this, done = std::move(deferred.Done)](std::exception_ptr error) {
+          try
+          {
+            done(error);
+          }
+          catch (...)
+          {
+            this->HandleUpdateError(std::current_exception());
+            this->EndUpdate();
+            return;
+          }
+
+          this->ContinueUpdate();
+        });
+      }
+      catch (...)
+      {
+        this->HandleUpdateError(std::current_exception());
+        this->EndUpdate();
+      }
+
+      return;
+    }
+  }
+
+  if (!pass.Abandoned && !pass.TimeSteps.empty())
+  {
+    RenderingManager::GetInstance()->RequestUpdateAll();
+    pass.Computed = !pass.Failed;
+  }
+
+  this->EndUpdate();
+}
+
+void mitk::SegWithPreviewTool::MarkUpdateFailed(std::exception_ptr error)
+{
+  if (m_UpdatePass == nullptr)
+    return;
+
+  m_UpdatePass->Failed = true;
+  m_UpdatePass->Cancelled = m_UpdatePass->Task->IsCancelRequested();
+  m_UpdatePass->Error = DescribeError(error);
+}
+
+void mitk::SegWithPreviewTool::HandleUpdateError(std::exception_ptr error)
+{
+  // Deactivated meanwhile: nobody waits for the outcome any more, and the
+  // preview on display is not the one of this update.
+  const bool abandoned = m_UpdatePass->Abandoned;
+
+  // Whether cancelled or failed, there is no result to transfer.
+  m_UpdatePass->Failed = true;
+  m_UpdatePass->Error = DescribeError(error);
+
+  try
+  {
+    std::rethrow_exception(error);
+  }
+  catch (const itk::ExceptionObject& e)
+  {
+    // A cancelled preview aborts the filter, which reports the abort as an
+    // exception. Reporting that back as an error would turn the user's own
+    // decision into a failure message.
+    m_UpdatePass->Cancelled = m_UpdatePass->Task->IsCancelRequested();
+
+    if (!m_UpdatePass->Cancelled)
+    {
+      MITK_ERROR << "Exception caught: " << e.GetDescription();
+
+      if (!abandoned)
+        ErrorMessage.Send(e.GetDescription());
+    }
+    else if (!abandoned)
+    {
+      // Whatever the filter managed to write before it stopped is not a
+      // result. Left on display it offers the user half a segmentation that
+      // m_HasUnconfirmedPreview will not let them confirm.
+      this->ResetPreviewContent();
+      RenderingManager::GetInstance()->RequestUpdateAll();
+    }
+  }
+  catch (const std::exception& e)
+  {
+    // Covers mitk::AccessByItkException, which is not an ITK exception, so an
+    // unsupported pixel type ends up in the error message as well instead of
+    // unwinding through the tool activation.
+    MITK_ERROR << "Exception caught: " << e.what();
+
+    if (!abandoned)
+      ErrorMessage.Send(e.what());
+  }
+  catch (...)
+  {
+    MITK_ERROR << "Unknown exception caught.";
+
+    if (!abandoned)
+      ErrorMessage.Send("An unknown error occurred.");
+  }
+}
+
+void mitk::SegWithPreviewTool::EndUpdate()
+{
+  std::exception_ptr cleanUpError;
+
+  try
+  {
+    this->UpdateCleanUp();
+  }
+  catch (...)
+  {
+    cleanUpError = std::current_exception();
+  }
+
+  auto pass = std::move(m_UpdatePass);
+
+  if (cleanUpError == nullptr && !pass->Abandoned)
+  {
+    // Decided only now, as UpdateCleanUp() can still change the labels of the
+    // preview, removing the ones that turned out empty for example.
+    if (pass->Computed && !pass->Preview->GetAllLabelValues().empty())
+      m_HasUnconfirmedPreview = true;
+
+    // A cancelled update leaves the time point unrecorded on purpose: recording
+    // it would tell OnTimePointChanged() that this time point is up to date, so
+    // the discarded preview would never be recomputed for it.
+    if (!pass->Cancelled)
+      m_LastTimePointOfUpdate = pass->TimePoint;
+  }
+
+  // A confirmation of a cancelled or failed update would transfer a preview
+  // that is empty or half written. Whoever waits for the confirmation learns
+  // why it did not take place.
+  std::function<void()> then = std::move(pass->Then);
+
+  if (then && (pass->Abandoned || pass->Failed || cleanUpError != nullptr))
+  {
+    if (pass->Abandoned)
+      this->SetLastConfirmationOutcome(ConfirmationOutcome::Abandoned);
+    else if (pass->Cancelled)
+      this->SetLastConfirmationOutcome(ConfirmationOutcome::Canceled);
+    else if (pass->Failed)
+      this->SetLastConfirmationOutcome(ConfirmationOutcome::Failed, pass->Error);
+    else
+      this->SetLastConfirmationOutcome(ConfirmationOutcome::Failed, DescribeError(cleanUpError));
+
+    then = nullptr;
+  }
+
+  const std::string origin = pass->Origin;
+
+  pass.reset();
+
+  // However the update ends, the tool is not busy afterwards. A tool left busy
+  // keeps the tools of the host disabled.
   m_IsUpdating = false;
-  CurrentlyBusy.Send(false);
+  this->CurrentlyBusy.Send(false);
+
+  if (cleanUpError != nullptr)
+    std::rethrow_exception(cleanUpError);
+
+  if (then)
+  {
+    const ActionOriginScope scope(origin);
+    then();
+  }
+}
+
+void mitk::SegWithPreviewTool::SetGUIThreadPoster(GUIThreadPoster poster)
+{
+  std::lock_guard lock(m_GUIThreadPosterMutex);
+  m_GUIThreadPoster = std::move(poster);
+}
+
+mitk::SegWithPreviewTool::GUIThreadPoster mitk::SegWithPreviewTool::GetGUIThreadPoster() const
+{
+  std::lock_guard lock(m_GUIThreadPosterMutex);
+  return m_GUIThreadPoster;
+}
+
+void mitk::SegWithPreviewTool::RunOffGUIThread(std::function<void()> work, std::function<void(std::exception_ptr)> done)
+{
+  if (m_DefersWork)
+  {
+    if (m_DeferredWork.has_value())
+      mitkThrow() << this->GetName() << ": a time step of an update can run one work off the GUI thread only.";
+
+    m_DeferredWork = DeferredWork{ std::move(work), std::move(done) };
+    return;
+  }
+
+  this->StartWork(std::move(work), std::move(done));
+}
+
+void mitk::SegWithPreviewTool::StartWork(std::function<void()> work, std::function<void(std::exception_ptr)> done)
+{
+  if (m_WorkRunning)
+    mitkThrow() << this->GetName() << ": other work off the GUI thread has not finished yet.";
+
+  // Runs the done of the work, which is the end of the work for the caller.
+  // What it throws, like a failed transfer that followed an update, has no
+  // caller left to go to, so it goes to the user.
+  const auto origin = ActionOriginScope::GetCurrent();
+
+  const auto finish = [this, origin](const std::function<void(std::exception_ptr)>& done, std::exception_ptr error) {
+    try
+    {
+      const ActionOriginScope scope(origin);
+      done(error);
+    }
+    catch (const itk::ExceptionObject& e)
+    {
+      MITK_ERROR << this->GetName() << ": " << e.GetDescription();
+      this->ErrorMessage.Send(e.GetDescription());
+    }
+    catch (const std::exception& e)
+    {
+      MITK_ERROR << this->GetName() << ": " << e.what();
+      this->ErrorMessage.Send(e.what());
+    }
+    catch (...)
+    {
+      MITK_ERROR << this->GetName() << ": unknown exception after work off the GUI thread.";
+      this->ErrorMessage.Send("An unknown error occurred.");
+    }
+  };
+
+  const auto poster = this->GetGUIThreadPoster();
+
+  if (!poster)
+  {
+    std::exception_ptr error;
+
+    try
+    {
+      work();
+    }
+    catch (...)
+    {
+      error = std::current_exception();
+    }
+
+    finish(done, error);
+    return;
+  }
+
+  // Set once the thread exists, which may fail. Its done cannot reset it
+  // before: that runs on this thread, after this function has returned.
+  m_WorkThread = std::thread([this, poster, finish, origin, alive = std::weak_ptr<int>(m_Alive), work = std::move(work), done = std::move(done)]() mutable {
+    std::exception_ptr error;
+
+    try
+    {
+      const ActionOriginScope scope(origin);
+      work();
+    }
+    catch (...)
+    {
+      error = std::current_exception();
+    }
+
+    // Moved, not copied: what done holds, like widgets of a GUI, must be
+    // destroyed on the GUI thread, not when this thread ends.
+    poster([this, finish, alive, done = std::move(done), error]() {
+      // The tool is gone, and with it what done would work on.
+      if (alive.expired())
+        return;
+
+      if (m_WorkThread.joinable())
+        m_WorkThread.join();
+
+      m_WorkRunning = false;
+      finish(done, error);
+    });
+  });
+
+  m_WorkRunning = true;
+}
+
+void mitk::SegWithPreviewTool::PostToGUIThread(std::function<void()> function)
+{
+  const auto poster = this->GetGUIThreadPoster();
+
+  if (!poster)
+  {
+    function();
+    return;
+  }
+
+  poster([alive = std::weak_ptr<int>(m_Alive), function = std::move(function)]() {
+    if (!alive.expired())
+      function();
+  });
+}
+
+bool mitk::SegWithPreviewTool::IsRunningOffGUIThread() const
+{
+  return m_WorkRunning;
+}
+
+void mitk::SegWithPreviewTool::WaitForWorkOffGUIThread()
+{
+  if (m_WorkThread.joinable())
+    m_WorkThread.join();
+}
+
+bool mitk::SegWithPreviewTool::IsCancelable() const
+{
+  // No filter that a tool currently hands to ToolCommand reads the abort
+  // flag, so nothing in the tree overrides this yet.
+  return false;
+}
+
+bool mitk::SegWithPreviewTool::HasResultToConfirm() const
+{
+  return true;
 }
 
 bool mitk::SegWithPreviewTool::IsUpdating() const
@@ -753,7 +1381,7 @@ void mitk::SegWithPreviewTool::ConfirmCleanUp()
 }
 
 void mitk::SegWithPreviewTool::TransferLabelInformation(const LabelMappingType& labelMapping,
-  const mitk::MultiLabelSegmentation* source, mitk::MultiLabelSegmentation* target)
+  const mitk::MultiLabelSegmentation* source, mitk::MultiLabelSegmentation* target, bool intoSourceGroups)
 {
   if (nullptr == source)
   {
@@ -766,19 +1394,27 @@ void mitk::SegWithPreviewTool::TransferLabelInformation(const LabelMappingType& 
 
   for (const auto& [sourceLabel, targetLabel] : labelMapping)
   {
-    if (MultiLabelSegmentation::UNLABELED_VALUE != sourceLabel &&
-        MultiLabelSegmentation::UNLABELED_VALUE != targetLabel &&
-        !target->ExistLabel(targetLabel, target->GetActiveLayer()))
-    {
-      if (!source->ExistLabel(sourceLabel))
-      {
-        mitkThrow() << "Cannot prepare segmentation for preview transfer. Preview seems invalid as label is missing. Missing label: " << sourceLabel;
-      }
+    if (MultiLabelSegmentation::UNLABELED_VALUE == sourceLabel || MultiLabelSegmentation::UNLABELED_VALUE == targetLabel)
+      continue;
 
-      auto clonedLabel = source->GetLabel(sourceLabel)->Clone();
-      clonedLabel->SetValue(targetLabel);
-      target->AddLabel(clonedLabel,target->GetActiveLayer(), false, false);
+    const auto targetGroup = intoSourceGroups && source->ExistLabel(sourceLabel)
+      ? source->GetGroupIndexOfLabel(sourceLabel)
+      : target->GetActiveLayer();
+
+    if (target->ExistLabel(targetLabel, targetGroup))
+      continue;
+
+    if (!source->ExistLabel(sourceLabel))
+    {
+      mitkThrow() << "Cannot prepare segmentation for preview transfer. Preview seems invalid as label is missing. Missing label: " << sourceLabel;
     }
+
+    while (target->GetNumberOfGroups() <= targetGroup)
+      target->AddGroup();
+
+    auto clonedLabel = source->GetLabel(sourceLabel)->Clone();
+    clonedLabel->SetValue(targetLabel);
+    target->AddLabel(clonedLabel, targetGroup, false, false);
   }
 }
 
@@ -796,13 +1432,23 @@ void mitk::SegWithPreviewTool::PreparePreviewToResultTransfer(const LabelMapping
     }
 
     auto preview = this->GetPreviewSegmentation();
-    TransferLabelInformation(labelMapping, preview, resultSegmentation);
+    TransferLabelInformation(labelMapping, preview, resultSegmentation, m_TransfersAllPreviewGroups);
   }
 }
 
 mitk::TimePointType mitk::SegWithPreviewTool::GetLastTimePointOfUpdate() const
 {
   return m_LastTimePointOfUpdate;
+}
+
+mitk::TimePointType mitk::SegWithPreviewTool::GetTimePointOfUpdate(TimeStepType timeStep) const
+{
+  if (nullptr == m_UpdatePass)
+    mitkThrow() << "No update is running.";
+
+  return m_UpdatePass->AllTimeSteps
+    ? m_UpdatePass->Preview->GetTimeGeometry()->TimeStepToTimePoint(timeStep)
+    : m_UpdatePass->TimePoint;
 }
 
 mitk::MultiLabelSegmentation::LabelValueType mitk::SegWithPreviewTool::GetActiveLabelValueOfPreview() const
@@ -873,5 +1519,5 @@ mitk::MultiLabelSegmentation* mitk::SegWithPreviewTool::GetTargetSegmentation() 
 
 bool mitk::SegWithPreviewTool::ConfirmBeforeDeactivation()
 {
-  return m_IsPreviewGenerated && m_RequestDeactivationConfirmation;
+  return m_HasUnconfirmedPreview && m_RequestDeactivationConfirmation;
 }

@@ -2,7 +2,7 @@ SET(ALGORITHM_PROFILE_UID_Namespace "org.mitk")
 SET(ALGORITHM_PROFILE_UID_Name "RigidICP.3D.default")
 SET(ALGORITHM_PROFILE_UID_Version "1.0.0")
 
-SET(ALGORITHM_PROFILE_Description "Simple 3D rigid (translation and euler angles) registration algorithm using point sets and the iterative closesed points scheme. It tries to minimize the minimal point distance errors (no point paires are assumed). Remark: at least 6 points per point sets are needed; the number must not equal.")
+SET(ALGORITHM_PROFILE_Description "Simple 3D rigid (translation and euler angles) registration algorithm using point sets and the iterative closest point scheme. It tries to minimize the minimal point distance errors (no point pairs are assumed). Remark: at least 6 points per point set are needed\; the numbers of points need not be equal.")
 SET(ALGORITHM_PROFILE_Contact "Ralf Floca\; https://github.com/MITK/MITK/issues")
 SET(ALGORITHM_PROFILE_Citation "P.J. Besl, N.D. McKay.: A Method for Registration of 3-D Shapes. IEEE Trans. on Pattern Analysis and Machine Intelligence.  Vol. 14 2. pp. 239-256. 1992. doi:10.1109/34.121791.")
 

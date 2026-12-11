@@ -17,7 +17,11 @@ The view has following steps/sections:\n\n
 
 (2) <b>Registration information</b>: General information on the selected registration.\n\n
 
-(3) <b>Update visual settings</b>: By clicking the button the current settings will be accepted and the visualization of the registration will be updated accordingly.\n\n
+(3) <b>Update visualization</b>: By clicking the button the current settings will be accepted and the visualization of the registration will be updated accordingly.
+The settings are stored with the registration. Settings that cannot be drawn are refused, and the visualization stays as it was: a grid frequency below 1, magnitudes of the color classes that do not ascend, or a field of view with more than 1000000 grid points.
+The refusal is shown on a card under the button until the next successful update or until the registration or the field of view reference is selected anew;
+the controls then show the settings stored with the registration.
+A registration loaded from a project or a file is drawn only after this button was pressed once.\n\n
 
 (4) <b>Mapping direction</b>: Allows to select the mapping direction that should be visualized (more details see below \ref MAP_VIS_Direction).\n\n
 
@@ -33,9 +37,9 @@ More details can be found in the settings and style section below.
 \imageMacro{map_view_visualizer_vis_settings.png, "Visualization settings offered by view.", 8}
 (6) <b>Color style</b>: The following color styles are available:
 - uni color: everything painted in the selected color (cf style example "c)"). Click on the color button to change the used color.
-- vector magnitode: the color is depending on the respective vector magnitude of the deformation field (cf style example "a)" and "b)"). See (7) for instructions to change the used color encoding for the magnitude.
+- vector magnitude: the color is depending on the respective vector magnitude of the deformation field (cf style example "a)" and "b)"). See (7) for instructions to change the used color encoding for the magnitude.
 
-(7) <b>Color coding settings</b>: One can change the color and associated vector length (in mm) for 4 classes of magnitude (negligible, small, medium and large). The color is encoded accordingly.\n\n
+(7) <b>Color coding settings</b>: One can change the color and associated vector length (in mm) for 4 classes of magnitude (negligible, small, medium and large). The class negligible starts at 0 mm; the lengths of small, medium and large must ascend. The color is encoded accordingly.\n\n
 
 (8) <b>Interpolate colors</b>: By default activated, the colors between to magnitude classes (see (7)) will be linear interpolated (e.g. with the settings given in the example shifts of 5 mm will be yellow, 10 mm will be orange and >=15 mm will be red). If interpolation is deactivated the color of one class is used till a next higher class is reached. Cf style example "a)" and "b)", in "b)" no red color can be seen because no shift was 15 mm or greater (magnitude class "large").
 
@@ -56,13 +60,13 @@ The field of view defines the area of space (grid) that should be used for the v
 
 (13) <b>Origin</b>: Origin of the FOV in mm.\n\n
 
-(14) <b>Spacing</b>: Spacing of the FOV in mm. This directly impact the visualization's level of detail. IMPORTANT: Please be careful with setting small spacings, as it can lead to computational very expensive visualizations.\n\n
+(14) <b>Spacing</b>: Spacing of the FOV in mm. This directly impact the visualization's level of detail. IMPORTANT: Please be careful with setting small spacings, as it can lead to computational very expensive visualizations. A field of view with more than 1000000 grid points is refused (see (3)). The 2D views grid their whole plane with the spacing of the FOV; where that exceeds the limit they draw nothing and log a warning, while the 3D view still shows the grid.\n\n
 
-(15) <b>Orientation</b>: Orientation matrix of the FOV (only readable).\n\n
+(15) <b>Orientation</b>: Orientation matrix of the FOV (only readable). Taken from the reference, it is the matrix from voxel index to world coordinates, so it includes the reference's spacing. It is stored with the registration, but the grid is always drawn along the world axes.\n\n
 
-(16) <b>FOV Reference slot</b>: Select an image that should be used to define the geometric properties of the FOV. By default (and available) the target image used to determine the registration will be used. Click slot to change the FOV reference.\n\n
+(16) <b>FOV Reference slot</b>: Select an image that should be used to define the geometric properties of the FOV. If no reference is selected, the view selects the image that determined the registration: the target image for the direction "inverse", the moving image for "direct". A reference you selected stays selected when you select another registration. Click slot to change the FOV reference.\n\n
 
-(17) <b>Relevant FOV reference properties</b>: One can select which properties of the reference image will be used to specify the FOV.\n\n
+(17) <b>Relevant FOV reference properties</b>: One can select which properties of the reference image will be used to specify the FOV. The spacing taken from a reference is coarsened to at most 20 grid cells per axis. The checked properties are taken from the reference again whenever a registration is selected or the direction changes; when the view selects the reference itself, it checks all of them. This replaces the field of view stored with the registration.\n\n
 
 \section MAP_VIS_Direction Information regarding the directions
 

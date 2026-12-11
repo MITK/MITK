@@ -1,7 +1,7 @@
 /**
 \page org_mitk_views_matchpoint_framereg The MatchPoint Frame Correction View
 
-\imageMacro{"map_framereg_icon_doc.svg", "Icon of the MatchPoint Algorithm Control", 3}
+\imageMacro{"map_framereg_icon_doc.svg", "Icon of the MatchPoint Frame Correction", 3}
 
 \tableofcontents
 
@@ -12,21 +12,22 @@ This is for example useful if you have a dynamic image with motion artifacts in 
 
 \section MAP_FRAME_Usage Usage
 \imageMacro{"map_framereg_example.png" , "Example screenshot of the view.", 15}
-To use the view, a 3D+t image must be selected and a registration algorithm must be loaded. For the selection of an algorithm please see \ref org_mitk_views_matchpoint_algorithm_browser .\n
+To use the view, a 3D+t image must be selected and a registration algorithm must be loaded. For the selection of an algorithm please see the manual of the MatchPoint Algorithm Browser.\n
 The correction is performed such that every time frame of the image is registered to the first time frame. And the corrected time frames are mapped to the same geometry as the first frame.\n
-If an algorithm is loaded and an input images is selected, the view will automatically switch to the <i>Execution</i> tab.
+If the loaded algorithm supports masks, you can also select a target mask: a segmentation, and below it the label that serves as mask. The mask applies to the first frame, onto which every frame is registered.\n
+When an algorithm is loaded, the view automatically switches to the <i>Execution</i> tab.
 
 \subsection MAP_FRAME_Usage_selection Algorithm selection tab
 \imageMacro{map_step1_selection.png, "Details of the algorithm selection tab.", 6}
 In this tab, you can load the algorithm selected in the MatchPoint Algorithm Browser. In the area below the selection button the profile information of the registration algorithm is displayed.
-For a detailed description of the profile characteristics the user is referred to \ref org_mitk_views_matchpoint_algorithm_browser .\n
-When clicking the <i>Load selected algorithm</i> button, the selected algorithm will be used by the view for the frame correction and the name of the algorithm will be displayed in the text field <i>Loaded algorithm</i> at the top of the view.\n 
+For a detailed description of the profile characteristics the user is referred to the manual of the MatchPoint Algorithm Browser.\n
+When clicking the <i>Load selected algorithm</i> button, the selected algorithm will be used by the view for the frame correction and the ID of the algorithm will be displayed in the text field <i>Loaded algorithm</i> at the top of the view.\n
 At this point, it has no effect if you change the the selection in the algorithm browser. The view will keep the loaded algorithm until you choose to load another one.
 
 \subsection MAP_FRAME_Usage_exec Execution tab
 \imageMacro{map_step2_execution.png, "Details of the execution tab.", 6}
 In this tab you can specify a name for the correction job (this will determine the names of the result nodes in the data manager).\n
-Clicking the <i>Start</i> button will trigger the correction process.
+Clicking the <i>Start</i> button will trigger the correction process. If it takes longer than about a second, a progress notification shows how far the correction of the frames has come; it cannot be canceled.
 
 \subsection MAP_FRAME_Usage_settings Settings tab
 \imageMacro{map_step3_settings.png, "Details of the settings tab.", 6}
@@ -34,8 +35,8 @@ In this tab, you can configure the \ref MAP_FRAME_Mapper_Settings which are used
 
 \subsubsection  MAP_FRAME_Mapper_Settings Mapping settings
 For the mapping of corrected images, you have several settings available:\n
-\li Allow undefined pixels: Activate to handle pixels of the result image that are not in the field of view of the input image. These pixels will get the <i>padding value</i>.
-\li Allow error pixels: Activate to handle pixels of the result image that can not be mapped because the registration does not support this part of the output image. These pixels will get the <i>error value</i>.
+\li Allow undefined pixels: Activate to handle pixels of the result image that are not in the field of view of the input image. These pixels will get the <i>padding value</i>. Keep this option activated (the default): MatchPoint cannot detect such pixels, so with the option deactivated every mapping is refused.
+\li Allow unregistered pixels: Activate to handle pixels of the result image that can not be mapped because the registration does not support this part of the output image. These pixels will get the <i>error value</i>.
 \li Interpolator: Set to choose the interpolation strategy that should be used for mapping. See details at \ref MAP_FRAME_Interpolation .
 
 \subsubsection  MAP_FRAME_Interpolation Interpolation

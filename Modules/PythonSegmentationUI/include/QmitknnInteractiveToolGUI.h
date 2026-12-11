@@ -14,6 +14,7 @@ found in the LICENSE file.
 #define QmitknnInteractiveToolGUI_h
 
 #include <QmitkSegWithPreviewToolGUIBase.h>
+#include <mitkExclusiveInteraction.h>
 #include <mitkIPreferences.h>
 #include <mitkLabelSetImage.h>
 #include <mitknnInteractiveTool.h>
@@ -29,12 +30,6 @@ found in the LICENSE file.
 class QAbstractButton;
 class QButtonGroup;
 class QPushButton;
-class QTimer;
-
-namespace mitk::nnInteractive
-{
-  struct VersionCheckResult;
-}
 
 namespace Ui
 {
@@ -95,6 +90,18 @@ protected:
    */
   void InitializeUI(QBoxLayout* mainLayout) override;
 
+  void ConnectNewTool(mitk::SegWithPreviewTool* newTool) override;
+  void DisconnectOldTool(mitk::SegWithPreviewTool* oldTool) override;
+
+  /** \brief Disables the panel while a prompt computes and catches up on a
+   *         label change made meanwhile once it has ended.
+   */
+  void BusyStateChanged(bool isBusy) override;
+
+  /** \brief Shows an installation or uninstallation made elsewhere, like in
+   *         the preferences, once the window is active again. */
+  bool event(QEvent* event) override;
+
   /** \brief Initializes the prompt type button group and shortcut.
    */
   void InitializePromptType();
@@ -108,6 +115,14 @@ protected:
    * \param[in] enabled Whether the buttons should be enabled.
    */
   void EnableInitializeButtons(bool enabled);
+
+  /** \brief Tells the user that the session of this GUI's Initialize button
+   *         runs on the CPU, which is slow, and how to do better.
+   *
+   * Shown once per run of the application, and not at all if the CPU was
+   * chosen in the preferences.
+   */
+  void WarnAboutCpuBackend();
 
   /** \brief Handles the initialize button toggle event.
    *
@@ -132,11 +147,10 @@ protected:
    */
   void OnResetInteractionsButtonClicked();
 
-  /** \brief Undoes the last interaction and refreshes the Undo button state.
+  /** \brief Undoes the last interaction.
    *
    * Delegates to nnInteractiveTool::UndoLastInteraction(), which reverts the
-   * most recent interaction (single-level) and removes its prompt
-   * visualization.
+   * most recent interaction and removes its prompt visualization.
    */
   void OnUndoButtonClicked();
 
@@ -183,6 +197,12 @@ protected:
 
   /** \brief Handles cleanup confirmation from the tool.
    *
+   * Resets the interactions after any confirm. Only a confirm with the
+   * Confirm button of this GUI, by the user or auto-confirm, continues with
+   * the automations: auto-create-next-label and re-enabling the last
+   * interactor. Other callers, like the REST API, choose the next label
+   * themselves.
+   *
    * \param[in] isConfirmed Whether the cleanup was confirmed.
    */
   void OnConfirmCleanUp(bool isConfirmed);
@@ -190,9 +210,22 @@ protected:
   /** \brief Handles the tool's PreviewUpdatedEvent.
    *
    * When "auto-confirm" is enabled, schedules an auto-click of the Confirm
-   * button on the next event-loop tick. No-op otherwise.
+   * button on the next event-loop tick, unless the prompt came from a
+   * program instead of the user. No-op otherwise.
    */
   void OnPreviewUpdated();
+
+  /** \brief Handles the tool's InteractionsChangedEvent.
+   *
+   * Refreshes the Undo button and tells which prompt a program made last,
+   * as the interactor buttons only show the prompts of the user.
+   */
+  void OnInteractionsChanged();
+
+  /** \brief Shows the auto-zoom and auto-refine options of the tool, whoever
+   *         set them.
+   */
+  void OnToolOptionsChanged();
 
   /** \brief Handles the tool's DeactivatedEvent.
    *
@@ -204,6 +237,14 @@ protected:
    */
   void OnToolDeactivated();
 
+  /** \brief Handles the tool's SessionStartedEvent.
+   *
+   * Enables the session-dependent UI controls and seeds the session from the
+   * selected label, whether the Initialize button or another caller started
+   * the session. A session on the CPU gets no auto-zoom.
+   */
+  void OnSessionStarted();
+
   /** \brief Handles the tool's SessionEndedEvent.
    *
    * Reverts the session-dependent UI controls (interactor toggles, prompt
@@ -214,27 +255,20 @@ protected:
    */
   void OnSessionEnded();
 
-  /** \brief Handles the tool's SessionExpiredEvent.
+  /** \brief Handles the tool's SessionLostEvent.
    *
    * A remote session was lost server-side (idle timeout, server restart, or
-   * the server is at capacity / unreachable). The session is still live when
-   * this fires: it stops the heartbeat timer and defers teardown to the next
-   * event-loop tick (AbortSession(), which ends the session and clears the
-   * interactions and preview), then informs the user that they need to
-   * re-initialize. Deferring both the teardown and the dialog avoids
-   * re-entrancy when the event fires from within an interaction. A guard
-   * ensures a second expiry event cannot stack a duplicate teardown or dialog.
+   * the server is at capacity / unreachable), the worker process hosting
+   * the session ended, or the user cancelled a prompt, which ends the worker
+   * process. The session is still nominally running when this
+   * fires: it defers teardown to the next event-loop tick (AbortSession(),
+   * which ends the session and clears the interactions and preview), then
+   * informs the user that they need to re-initialize. Deferring both the
+   * teardown and the dialog avoids re-entrancy when the event fires from
+   * within an interaction. A guard ensures a second loss event cannot stack a
+   * duplicate teardown or dialog.
    */
-  void OnSessionExpired();
-
-  /** \brief Sends a keep-alive heartbeat to the remote nnInteractive server.
-   *
-   * Connected to the heartbeat timer's timeout while a remote session runs.
-   * Delegates to nnInteractiveTool::Heartbeat(), which keeps the server-side
-   * lease alive and, on a definitive expiry, triggers the SessionExpiredEvent
-   * teardown path. Has no effect for local sessions.
-   */
-  void OnHeartbeatTimeout();
+  void OnSessionLost(const mitk::nnInteractiveTool::SessionLoss& loss);
 
   /** \brief Shows the model checkpoint license below the Initialize button, or
    *         clears it when passed \c std::nullopt.
@@ -270,6 +304,9 @@ protected:
   bool Install();
 
 private:
+  /** \brief Removes the subscriptions that ConnectNewTool() made. Does nothing for \c nullptr. */
+  void UnsubscribeFromTool(mitk::nnInteractiveTool* tool);
+
   /** \brief Reads the "auto-create next label" preference. Not cached. */
   bool IsAutoCreateNextLabelEnabled() const;
 
@@ -335,16 +372,18 @@ private:
   /** \brief Enables the Undo button only when the running session supports
    *         undo and an interaction is currently undoable.
    *
-   * Single-level undo: the button is enabled right after a new interaction and
-   * disabled again once it is undone or the interactions are reset. Cached
-   * m_SupportsUndo keeps it disabled on nnInteractive versions without undo.
+   * The button is enabled right after a new interaction and disabled again
+   * once the session has no further interaction to go back to or the
+   * interactions are reset. Cached m_SupportsUndo keeps it disabled on
+   * nnInteractive versions without undo.
    */
   void UpdateUndoButtonState();
 
   /** \brief Rebases the running session on the given label.
    *
    * No-op unless a session is running and the model advertises the mask
-   * interaction. Otherwise resets the current interactions and preview (so a
+   * interaction, and also if the session works on the label already.
+   * Otherwise resets the current interactions and preview (so a
    * mask seeded from the previously selected label does not linger when
    * switching labels) and, if the label has content, seeds the session from it.
    * No confirmation: the selection has already changed, so the next Confirm
@@ -354,6 +393,29 @@ private:
    * \param[in] labelValue The working-segmentation label to rebase on.
    */
   void MaybeInitializeWithLabelMask(mitk::MultiLabelSegmentation::LabelValueType labelValue);
+
+  /** \brief Notices changes of the segmentation that the session works on,
+   *         like an Undo, while the session runs. */
+  void ObserveTargetSegmentation();
+
+  void StopObservingTargetSegmentation();
+
+  /** \brief Checks the session label, once the event loop has handled the
+   *         change, see RebaseIfSessionLabelChanged(). */
+  void OnTargetSegmentationModified();
+
+  /** \brief Rebases the session on the content of its label if that changed
+   *         since the session took it, like by an Undo.
+   *
+   * The session took the content when it started to work on the label, or
+   * wrote it with a confirmation. Otherwise its preview could bring back what
+   * the user undid. Waits for a prompt that computes, see BusyStateChanged().
+   */
+  void RebaseIfSessionLabelChanged();
+
+  /** \brief Records the content of the session label as the one the session
+   *         has, see RebaseIfSessionLabelChanged(). */
+  void RecordSessionLabelContentTime();
 
   /** \brief Refreshes the Confirm button to reflect the active target label.
    *
@@ -384,38 +446,14 @@ private:
    */
   void UncheckInitializeButton();
 
-  /** \brief Offers an in-place update when the installed version is below the
-   *         minimum or a newer release is available.
-   *
-   * Replaces the former "uninstall and reinitialize" guidance. Runs the pip
-   * upgrade through QmitkPipInstallDialog in update mode. An in-place update is
-   * refused (with a restart hint) while nnInteractive modules are loaded into the
-   * process, because pip cannot replace mapped binaries on Windows.
-   *
-   * \param[in] versionCheck The version-check result that triggered the offer.
-   * \param[in] clientOnly Whether this is a client-only install (upgrades
-   *                       nninteractive-client instead of nnInteractive).
-   * \param[in] belowMinimum \c true for the BelowMinimum case (update is required
-   *                         to continue), \c false for an optional UpdateAvailable.
-   *
-   * \return \c true if initialization should proceed (updated successfully, or the
-   *         user chose to continue with the installed version), \c false to abort.
-   */
-  bool OfferInPlaceUpdate(const mitk::nnInteractive::VersionCheckResult& versionCheck, bool clientOnly);
-
-  /** \brief Runs the pip upgrade dialog and recreates the Python context.
-   *
-   * \param[in] clientOnly Whether to upgrade nninteractive-client (vs nnInteractive).
-   * \return \c true if the update completed and the context was recreated.
-   */
-  bool RunUpdate(bool clientOnly);
-
   /** \brief Once per run, offers to switch to a newer recommended model checkpoint.
    *
    * No-op unless local inference is available and the configured model source is
-   * the managed (Hugging Face) source in local mode. Compares the configured model
-   * id against the library's recommended default and, when they differ, offers to
-   * update the \c nnInteractive/modelCheckpoint preference.
+   * the managed (Hugging Face) source in local mode. Compares the model in use
+   * against the library's recommended default (see
+   * mitk::nnInteractive::CheckModelUpdate()) and, when they differ, offers the
+   * switch. The answer goes into the \c nnInteractive/modelCheckpoint
+   * preference: the recommended model, or the one in use.
    *
    * \param[in] localAvailable Whether local inference is available (full install).
    */
@@ -429,9 +467,14 @@ private:
   };
 
   std::unique_ptr<Ui::QmitknnInteractiveToolGUI> m_Ui;
+  QWidget* m_Panel = nullptr;
   QButtonGroup* m_PromptTypeButtonGroup;
   PromptType m_PromptType;
   std::unordered_map<InteractionType, QPushButton*> m_InteractorButtons;
+
+  // Active while an interactor button is checked, so a revocation only switches
+  // off the prompt and keeps the session.
+  mitk::ExclusiveInteraction::Claim m_ExclusiveInteractionClaim;
 
   std::optional<mitk::MultiLabelSegmentation::LabelValueType> m_AutoCreatedLabelValue;
   std::optional<mitk::MultiLabelSegmentation::LabelValueType> m_PreviousActiveLabelValue;
@@ -445,18 +488,40 @@ private:
   // mid-confirm. The slot honours this guard and stays a no-op.
   bool m_SuppressActiveLabelChanged = false;
 
+  // The label the running session works on. The inspector reports the
+  // selection again after changes of its labels, like a rename through the
+  // REST API, which must not discard the prompts for that label.
+  std::optional<mitk::MultiLabelSegmentation::LabelValueType> m_SessionLabelValue;
+
+  // The modification time of the group image of m_SessionLabelValue when the
+  // session last took or wrote its content. The time covers the whole group.
+  itk::ModifiedTimeType m_SessionLabelContentTime = 0;
+
+  mitk::WeakPointer<mitk::MultiLabelSegmentation> m_ObservedSegmentation;
+  unsigned long m_SegmentationModifiedTag = 0;
+  bool m_SessionLabelCheckPending = false;
+
+  // Set while the Confirm button of this GUI confirms, as opposed to other
+  // callers like the REST API.
+  bool m_ConfirmingFromPanel = false;
+
   // Whether the running session reports undo support (nnInteractive >= 2.3.3).
   // Cached at session start (ApplyCapabilityGating) and used to gate the Undo
   // button; older versions report no support and the button stays disabled.
   bool m_SupportsUndo = false;
 
-  QTimer* m_HeartbeatTimer = nullptr;
+  // A label selected while a prompt computed. The session is rebased on it
+  // once the prompt has ended.
+  std::optional<mitk::MultiLabelSegmentation::LabelValueType> m_PendingActiveLabel;
 
-  // Set when a lost remote session is being torn down so a second
-  // SessionExpiredEvent (the tool emits it from both the heartbeat and a
-  // mid-interaction failure) cannot queue a duplicate teardown/dialog. Cleared
-  // in OnSessionEnded once teardown completes.
-  bool m_SessionExpiredHandled = false;
+  // Set when a lost session is being torn down so a second SessionLostEvent
+  // cannot queue a duplicate teardown/dialog. Cleared in OnSessionEnded once
+  // teardown completes.
+  bool m_SessionLossHandled = false;
+
+  // Set when a change of a session-defining setting aborted a start, which
+  // then ends without an error message.
+  bool m_StartAbortedBySettings = false;
 
   mitk::IPreferences* m_Preferences = nullptr;
   std::vector<ShortcutLabel> m_ShortcutLabels;

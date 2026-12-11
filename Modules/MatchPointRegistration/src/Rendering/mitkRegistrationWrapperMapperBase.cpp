@@ -30,6 +30,9 @@ found in the LICENSE file.
 #include <mitkRegVisHelper.h>
 #include <mitkRegVisPropertyTags.h>
 
+#include <iomanip>
+#include <sstream>
+
 mitk::MITKRegistrationWrapperMapperBase::MITKRegistrationWrapperMapperBase()
 {
 
@@ -95,7 +98,9 @@ void mitk::MITKRegistrationWrapperMapperBase::GenerateDataForRenderer( mitk::Bas
         //////////////////////////////////////////////////////////////////////////
         //1. Check the FOV and presentation styles
         bool outdatedFOV = mitk::GridIsOutdated(node,localStorage->m_LastUpdateTime);
-        if (outdatedFOV ||isGridActiveOutdated || isGlyphActiveOutdated || isPointsActiveOutdated ||  outdatedRendererGeometry)
+        //an in-place change of the transform modifies only the registration, no property of the node
+        bool outdatedRegistration = localStorage->m_LastUpdateTime < regWrapper->GetMTime();
+        if (outdatedFOV ||isGridActiveOutdated || isGlyphActiveOutdated || isPointsActiveOutdated ||  outdatedRendererGeometry || outdatedRegistration)
           {  // we need to generate the grids/presentation again
             const map::core::RegistrationKernelBase<3,3>* regKernel= mitk::GetRelevantRegKernelOfNode(node);
 
@@ -112,8 +117,45 @@ void mitk::MITKRegistrationWrapperMapperBase::GenerateDataForRenderer( mitk::Bas
               return;
             };
 
-            if(isGridActive)
+            // The 2D mapper grids the renderer's whole plane, and visualization properties written
+            // without CheckRegVisSettings() are unchecked: only here is every grid seen. The
+            // frequency is read signed, because gridFrequ has turned a negative one into a large one.
+            const double gridPoints = mitk::CountRegVisGridPoints(*gridDesc);
+            int storedFrequency = 0;
+            node->GetIntProperty(mitk::nodeProp_RegVisGridFrequence, storedFrequency);
+
+            const bool tooManyGridPoints = !(gridPoints <= mitk::RegVisMaxGridPoints);
+            const bool gridFrequencyBelowOne = isGridActive && storedFrequency < 1;
+
+            if (tooManyGridPoints || gridFrequencyBelowOne)
             {
+              if (!localStorage->m_GridNotDrawn)
+              {
+                std::ostringstream causes;
+
+                if (gridFrequencyBelowOne)
+                {
+                  causes << " Its grid frequency is " << storedFrequency << "; it must be at least 1.";
+                }
+
+                if (tooManyGridPoints)
+                {
+                  causes << " Its grid would have " << std::setprecision(15) << gridPoints << " points; at most "
+                    << mitk::RegVisMaxGridPoints << " are drawn. A coarser field of view spacing gives fewer points.";
+                }
+
+                MITK_WARN << "The registration \"" << node->GetName() << "\" is not drawn in " << renderer->GetName()
+                  << "." << causes.str();
+                localStorage->m_GridNotDrawn = true;
+              }
+              localStorage->m_DeformedGridData = vtkSmartPointer<vtkPolyData>::New();
+              localStorage->m_StartGridData = vtkSmartPointer<vtkPolyData>::New();
+              localStorage->m_DeformedGridMapper->SetInputData(localStorage->m_DeformedGridData);
+              localStorage->m_StartGridMapper->SetInputData(localStorage->m_StartGridData);
+            }
+            else if(isGridActive)
+            {
+              localStorage->m_GridNotDrawn = false;
               localStorage->m_DeformedGridData = mitk::Generate3DDeformationGrid(gridDesc, gridFrequ, regKernel);
               localStorage->m_StartGridData = mitk::Generate3DDeformationGrid(gridDesc,gridFrequ);
               localStorage->m_DeformedGridMapper->SetInputData(localStorage->m_DeformedGridData);
@@ -121,6 +163,7 @@ void mitk::MITKRegistrationWrapperMapperBase::GenerateDataForRenderer( mitk::Bas
             }
             else if (isGlyphActive)
             {
+              localStorage->m_GridNotDrawn = false;
               localStorage->m_DeformedGridData = mitk::Generate3DDeformationGlyph(gridDesc, regKernel);
               localStorage->m_StartGridData = nullptr;
               localStorage->m_DeformedGridMapper->SetInputData(localStorage->m_DeformedGridData);

@@ -45,7 +45,8 @@ def save_preset(
 
     Accepts either a typed :class:`MxNLayoutDocument` (preferred) or a
     raw mapping previously produced by :meth:`MxNLayoutDocument.to_json`.
-    For a typed document, calls :meth:`MxNLayoutDocument.to_json` first.
+    For a typed document, calls :meth:`MxNLayoutDocument.to_json` first,
+    which validates it; a mapping is written as given, without a check.
     Output uses ``indent=2`` and explicit (schema-aligned) key ordering;
     ``sort_keys`` is **not** enabled because we want ``version, name?,
     groups, root`` rather than alphabetic order.

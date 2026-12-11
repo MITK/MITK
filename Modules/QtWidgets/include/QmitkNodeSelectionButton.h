@@ -70,12 +70,14 @@ protected:
   bool m_OutDatedThumbNail;
   QPixmap m_ThumbNail;
   itk::ModifiedTimeType m_DataMTime;
-  itk::ModifiedTimeType m_SelectionPropMTime;
 
   bool m_IsOptional;
 
   unsigned long m_NodeModifiedObserverTag;
   bool m_NodeObserved;
+
+private:
+  void UpdateAccessibleName();
 };
 
 #endif

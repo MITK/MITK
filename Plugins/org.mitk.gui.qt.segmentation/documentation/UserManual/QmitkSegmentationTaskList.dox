@@ -15,14 +15,14 @@
 
 \imageMacro{QmitkSegmentationTaskList.png,"Segmentation Task List View", 12.00}
 
-As the Segmentation Task List View is typically used in combination with the Segmentation View, we suggest to move the Segmentatiom View to the other side of the application (e.g. on top of the Data Manager), to see both views at the same time.
+As the Segmentation Task List View is typically used in combination with the Segmentation View, we suggest to move the Segmentation View to the other side of the application (e.g. on top of the Data Manager), to see both views at the same time.
 
 To unlock the Segmentation Task List View, unload everything but a single MITK Segmentation Task List.
 The remaining Segmentation Task List will be automatically selected.
 
 The Segmentation Task List View shows the progress of the whole Segmentation Task List, e.g., the number of the tasks marked as <em>done</em> vs. the total number of available tasks.
 
-Below the progress indictator you can navigate between tasks, read their descriptions and related information, as well as load/activate the currently shown task.
+Below the progress indicator you can navigate between tasks, read their descriptions and related information, as well as load/activate the currently shown task.
 This will unload all data from a previously active task, if any, and load all data of the current task.
 To prevent any accidental data loss, unsaved task data will interfere task switches and you can decide on how to proceed.
 

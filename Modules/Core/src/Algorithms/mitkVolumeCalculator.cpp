@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include <mitkVolumeCalculator.h>
 #include <mitkImageAccessByItk.h>
+#include <mitkImageTimeSelector.h>
 #include <itkImageRegionConstIterator.h>
 
 #include <mitkImageStatisticsHolder.h>
@@ -43,7 +44,6 @@ void mitk::VolumeCalculator::InternalCompute(const itk::Image<TPixel, VImageDime
 
 mitk::VolumeCalculator::VolumeCalculator() : m_Image(nullptr), m_Threshold(0), m_Volume(0)
 {
-  m_TimeSelector = ImageTimeSelector::New();
 }
 
 mitk::VolumeCalculator::~VolumeCalculator()
@@ -60,13 +60,11 @@ void mitk::VolumeCalculator::ComputeVolume()
   const_cast<Image *>(m_Image.GetPointer())->SetRequestedRegionToLargestPossibleRegion();
   if (m_Image->GetDimension() == 4)
   {
-    m_TimeSelector->SetInput(m_Image);
     m_Volumes.resize(m_Image->GetDimension(3));
-    for (unsigned int timeStep = 0; timeStep < m_Image->GetDimension(3); ++timeStep)
+    for (TimeStepType timeStep = 0; timeStep < m_Image->GetDimension(3); ++timeStep)
     {
-      m_TimeSelector->SetTimeNr(timeStep);
-      m_TimeSelector->Update();
-      AccessFixedDimensionByItk(m_TimeSelector->GetOutput(), InternalCompute, 3);
+      const auto timeStepImage = SelectImageByTimeStep(m_Image, timeStep);
+      AccessFixedDimensionByItk(timeStepImage, InternalCompute, 3);
       m_Volumes[timeStep] = m_Volume;
     }
   }
@@ -91,7 +89,7 @@ void mitk::VolumeCalculator::ComputeVolumeFromImageStatistics()
     m_Volumes.resize(m_Image->GetDimension(3), 0);
     Vector3D spacing = m_Image->GetSlicedGeometry()->GetSpacing();
 
-    for (unsigned int t = 0; t < m_Image->GetDimension(3); ++t)
+    for (TimeStepType t = 0; t < m_Image->GetDimension(3); ++t)
     {
       m_Volumes[t] =
         m_Image->GetStatistics()->GetCountOfMaxValuedVoxels(t) / 1000.0 * spacing[0] * spacing[1] * spacing[2];

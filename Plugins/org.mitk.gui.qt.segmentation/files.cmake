@@ -20,7 +20,12 @@ set(INTERNAL_CPP_FILES
   QmitkCreateMultiLabelSegmentationAction.cpp
   QmitknnInteractivePreferencePage.cpp
   QmitkTotalSegmentatorPreferencePage.cpp
+  QmitkVoxTellPreferencePage.cpp
 )
+
+if(MITK_HAS_RESTAPI)
+  list(APPEND INTERNAL_CPP_FILES QmitkSegmentationRestRoutes.cpp)
+endif()
 
 set(UI_FILES
   src/QmitkSegmentationPreferencePageControls.ui
@@ -30,6 +35,7 @@ set(UI_FILES
   src/internal/QmitkSegmentationTaskListView.ui
   src/internal/QmitknnInteractivePreferencePage.ui
   src/internal/QmitkTotalSegmentatorPreferencePage.ui
+  src/internal/QmitkVoxTellPreferencePage.ui
 )
 
 set(MOC_H_FILES
@@ -51,6 +57,7 @@ set(MOC_H_FILES
   src/internal/QmitkCreateMultiLabelSegmentationAction.h
   src/internal/QmitknnInteractivePreferencePage.h
   src/internal/QmitkTotalSegmentatorPreferencePage.h
+  src/internal/QmitkVoxTellPreferencePage.h
 )
 
 set(CACHED_RESOURCE_FILES

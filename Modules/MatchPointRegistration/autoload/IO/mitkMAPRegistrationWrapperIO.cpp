@@ -19,9 +19,14 @@ found in the LICENSE file.
 #include <mapRegistrationFileWriter.h>
 #include <mapRegistrationFileReader.h>
 #include <mapLazyFileFieldKernelLoader.h>
+#include <mapRegistrationManipulator.h>
 
+#include <algorithm>
+
+#include <mitkCoreServices.h>
 #include <mitkCustomMimeType.h>
 #include <mitkIOMimeTypes.h>
+#include <mitkIPropertyPersistence.h>
 #include <mitkLocaleSwitch.h>
 
 #include <mitkMAPRegistrationWrapperIO.h>
@@ -29,6 +34,7 @@ found in the LICENSE file.
 
 namespace mitk
 {
+  using TagMapType = ::map::core::RegistrationBase::TagMapType;
 
   /** Helper class that allows to use an functor in multiple combinations of
   * moving and target dimensions on a passed MAPRegistrationWrapper instance.\n
@@ -39,13 +45,13 @@ namespace mitk
   class DimHelperSub
   {
   public:
-    static bool Execute(const mitk::MAPRegistrationWrapper* obj, const map::core::String& data)
+    static bool Execute(const mitk::MAPRegistrationWrapper* obj, const map::core::String& data, const TagMapType& tags)
     {
-      if (TFunctor<i,j>::Execute(obj, data))
+      if (TFunctor<i,j>::Execute(obj, data, tags))
       {
         return true;
       }
-      return DimHelperSub<i,j-1,TFunctor>::Execute(obj, data);
+      return DimHelperSub<i,j-1,TFunctor>::Execute(obj, data, tags);
     }
   };
 
@@ -56,7 +62,7 @@ namespace mitk
   class DimHelperSub<i,1,TFunctor >
   {
   public:
-    static bool Execute(const mitk::MAPRegistrationWrapper*, const map::core::String&)
+    static bool Execute(const mitk::MAPRegistrationWrapper*, const map::core::String&, const TagMapType&)
     {
       //just unwind. Go to the next "row" with DimHelper
       return false;
@@ -74,13 +80,13 @@ namespace mitk
   template< unsigned int i,  unsigned int j, template < unsigned int,  unsigned int> class TFunctor>
   class DimHelper{
   public:
-    static bool Execute(const mitk::MAPRegistrationWrapper* obj, const map::core::String& data = "")
+    static bool Execute(const mitk::MAPRegistrationWrapper* obj, const map::core::String& data = "", const TagMapType& tags = {})
     {
-      if (DimHelperSub<i,j,TFunctor>::Execute(obj, data))
+      if (DimHelperSub<i,j,TFunctor>::Execute(obj, data, tags))
       {
         return true;
       }
-      return DimHelper<i-1,j,TFunctor>::Execute(obj, data);
+      return DimHelper<i-1,j,TFunctor>::Execute(obj, data, tags);
     }
   };
 
@@ -91,7 +97,7 @@ namespace mitk
   class DimHelper<1,j, TFunctor >
   {
   public:
-    static bool Execute(const mitk::MAPRegistrationWrapper*, const map::core::String&)
+    static bool Execute(const mitk::MAPRegistrationWrapper*, const map::core::String&, const TagMapType&)
     {
       //just unwind. We are done.
       return false;
@@ -105,7 +111,7 @@ namespace mitk
   class CanWrite
   {
   public:
-    static bool Execute(const mitk::MAPRegistrationWrapper* obj, const map::core::String& = "")
+    static bool Execute(const mitk::MAPRegistrationWrapper* obj, const map::core::String& = "", const TagMapType& = {})
     {
       bool result = false;
 
@@ -115,13 +121,13 @@ namespace mitk
     }
   };
 
-  /** Functor that writes the registration to a file if it has the right dimensionality.
+  /** Functor that writes the registration with additional tags to a file if it has the right dimensionality.
   */
   template<unsigned int i, unsigned int j>
   class WriteReg
   {
   public:
-    static bool Execute(const mitk::MAPRegistrationWrapper* obj, const map::core::String& data)
+    static bool Execute(const mitk::MAPRegistrationWrapper* obj, const map::core::String& data, const TagMapType& tags)
     {
       const map::core::Registration<i,j>* pReg = dynamic_cast<const map::core::Registration<i,j>*>(obj->GetRegistration());
       if (pReg == nullptr)
@@ -136,7 +142,7 @@ namespace mitk
 
       try
       {
-        writer->write(pReg,data);
+        writer->write(pReg, data, tags);
       }
       catch (const itk::ExceptionObject& e)
       {
@@ -147,6 +153,110 @@ namespace mitk
       return true;
     }
   };
+
+  namespace
+  {
+    /**
+     * Tags for the wrapper's properties that have a persistence registration; .mapr files keep
+     * properties only this way.
+     */
+    TagMapType GeneratePropertyTags(const MAPRegistrationWrapper* wrapper, const std::string& mimeTypeName)
+    {
+      TagMapType result;
+      CoreServicePointer<IPropertyPersistence> persistence(CoreServices::GetPropertyPersistence());
+      const auto& registrationTags = wrapper->GetTags();
+
+      for (const auto& [name, property] : *wrapper->GetPropertyList()->GetMap())
+      {
+        const auto infos = persistence->GetInfo(name, mimeTypeName, true);
+        if (infos.empty())
+          continue;
+
+        std::string value = BaseProperty::VALUE_CANNOT_BE_CONVERTED_TO_STRING;
+        try
+        {
+          value = infos.front()->GetSerializationFunction()(property);
+        }
+        catch (const std::exception& e)
+        {
+          MITK_ERROR << "Property " << name << " is not stored; it cannot be serialized: " << e.what();
+        }
+
+        if (BaseProperty::VALUE_CANNOT_BE_CONVERTED_TO_STRING == value)
+          continue;
+
+        const auto key = infos.front()->GetKey();
+
+        // The reader turns such tags into properties, so only registrations from elsewhere, or tags
+        // the reader could not deserialize, carry one. Failing the save over it would lose more than
+        // the property.
+        if (registrationTags.end() != registrationTags.find(key))
+        {
+          MITK_WARN << "Property " << name << " is not stored; the registration has a tag of its key " << key << ".";
+          continue;
+        }
+
+        result[key] = value;
+      }
+
+      return result;
+    }
+
+    /**
+     * Turns the tags that match a persistence registration into properties of the wrapper and
+     * removes them from the registration.
+     */
+    void RestorePropertiesFromTags(MAPRegistrationWrapper* wrapper, const std::string& mimeTypeName)
+    {
+      CoreServicePointer<IPropertyPersistence> persistence(CoreServices::GetPropertyPersistence());
+      TagMapType remainingTags;
+
+      for (const auto& [tag, value] : wrapper->GetTags())
+      {
+        // MatchPoint and MITK read these two from the tags, so they stay tags even where a
+        // persistence registration has their key.
+        if (::map::tags::AlgorithmUID == tag || ::map::tags::RegistrationUID == tag)
+        {
+          remainingTags.emplace(tag, value);
+          continue;
+        }
+
+        const auto infos = persistence->GetInfoByKey(tag);
+        auto info = std::find_if(infos.begin(), infos.end(), [&mimeTypeName](const PropertyPersistenceInfo::ConstPointer& candidate)
+          { return candidate->GetMimeTypeName() == mimeTypeName; });
+        if (infos.end() == info)
+        {
+          info = std::find_if(infos.begin(), infos.end(), [](const PropertyPersistenceInfo::ConstPointer& candidate)
+            { return candidate->GetMimeTypeName() == PropertyPersistenceInfo::ANY_MIMETYPE_NAME(); });
+        }
+
+        BaseProperty::Pointer property;
+        if (infos.end() != info)
+        {
+          try
+          {
+            property = (*info)->GetDeserializationFunction()(value);
+          }
+          catch (const std::exception& e)
+          {
+            MITK_WARN << "Tag " << tag << " is kept as tag; it cannot be deserialized: " << e.what();
+          }
+        }
+
+        if (property.IsNull())
+        {
+          remainingTags.emplace(tag, value);
+          continue;
+        }
+
+        wrapper->SetProperty((*info)->GetName(), property);
+      }
+
+      // A tag left in place would bring a property removed after loading, e.g. a relation, back
+      // at the next save, and would make the writer skip the property while it exists.
+      ::map::core::RegistrationBaseManipulator(wrapper->GetRegistration()).setTagValues(remainingTags);
+    }
+  }
 
   MAPRegistrationWrapperIO::MAPRegistrationWrapperIO(const MAPRegistrationWrapperIO& other)
     : AbstractFileIO(other)
@@ -199,7 +309,8 @@ namespace mitk
 
     try
     {
-      success = DimHelper<3,3,WriteReg>::Execute(wrapper, fileName);
+      success = DimHelper<3,3,WriteReg>::Execute(wrapper, fileName,
+        GeneratePropertyTags(wrapper, this->AbstractFileIOWriter::GetMimeType()->GetName()));
     }
     catch (const std::exception& e)
     {
@@ -251,6 +362,7 @@ namespace mitk
     spReader->setPreferLazyLoading(true);
     map::core::RegistrationBase::Pointer spReg = spReader->read(fileName);
     auto spRegWrapper = mitk::MAPRegistrationWrapper::New(spReg);
+    RestorePropertiesFromTags(spRegWrapper, this->AbstractFileIOReader::GetMimeType()->GetName());
 
     result.push_back(spRegWrapper.GetPointer());
     return result;

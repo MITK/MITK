@@ -54,22 +54,12 @@ with a component count (1 for scalar pixels, 3 for RGB, 4 for RGBA, etc.).
 :py:meth:`Image.initialize`.
 )")
     .def("__repr__", [](const PixelType& pt) {
-      std::string repr = "<PixelType: ";
-
-      const auto pixelTypeStr = pt.GetPixelTypeAsString();
-
-      if (!pixelTypeStr.empty())
-        repr += pixelTypeStr + " (";
+      std::string repr = "<PixelType: " + pt.GetPixelTypeAsString() + " (";
 
       if (const auto numComponents = pt.GetNumberOfComponents(); numComponents > 1)
         repr += std::to_string(numComponents) + " * ";
 
-      repr += pt.GetComponentTypeAsString();
-
-      if (!pixelTypeStr.empty())
-        repr += ")";
-
-      repr += ">";
+      repr += pt.GetComponentTypeAsString() + ")>";
 
       return repr;
     });

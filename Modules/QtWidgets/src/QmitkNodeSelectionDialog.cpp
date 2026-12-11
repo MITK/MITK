@@ -14,7 +14,8 @@ found in the LICENSE file.
 
 #include <ui_QmitkNodeSelectionDialog.h>
 
-#include <QmitkStyleManager.h>
+#include <QmitkEnums.h>
+#include <QmitkIconTheme.h>
 
 #include <mitkDataStorageInspectorGenerator.h>
 #include <QmitkNodeSelectionPreferenceHelper.h>
@@ -23,6 +24,49 @@ found in the LICENSE file.
 
 #include <string>
 #include <map>
+
+namespace
+{
+  bool ListsNode(const QmitkAbstractDataStorageInspector* panel, const mitk::DataNode::Pointer& node)
+  {
+    const auto* model = panel->GetView()->model();
+
+    if (nullptr == model || 0 == model->rowCount())
+      return false;
+
+    return !model->match(model->index(0, 0), QmitkDataNodeRole,
+      QVariant::fromValue<mitk::DataNode::Pointer>(node), 1, Qt::MatchRecursive).empty();
+  }
+
+  /**
+   * The selection that results from the nodes a panel reports as selected. The panel decides about the
+   * nodes it lists only. Selected nodes it does not list stay selected, as long as they exist. The
+   * nodes keep the order in which they were selected.
+   */
+  QmitkNodeSelectionDialog::NodeList MergePanelSelection(const QmitkNodeSelectionDialog::NodeList& currentSelection,
+    const QmitkAbstractDataStorageInspector* panel, const QmitkNodeSelectionDialog::NodeList& panelSelection,
+    const mitk::DataStorage* dataStorage)
+  {
+    QmitkNodeSelectionDialog::NodeList result;
+
+    for (const auto& node : currentSelection)
+    {
+      const bool staysSelected = panelSelection.contains(node)
+        || (nullptr != dataStorage && dataStorage->Exists(node) && !ListsNode(panel, node));
+
+      if (staysSelected)
+        result.push_back(node);
+    }
+
+    for (const auto& node : panelSelection)
+    {
+      if (!result.contains(node))
+        result.push_back(node);
+    }
+
+    return result;
+  }
+}
 
 QmitkNodeSelectionDialog::QmitkNodeSelectionDialog(QWidget* parent, QString title, QString hint)
   : QDialog(parent)
@@ -105,7 +149,7 @@ QmitkNodeSelectionDialog::QmitkNodeSelectionDialog(QWidget* parent, QString titl
 
   this->SetErrorText("");
 
-  m_Controls->btnAddToFav->setIcon(QmitkStyleManager::ThemeIcon(QStringLiteral(":/Qmitk/favorite_add.svg")));
+  m_Controls->btnAddToFav->setIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/favorite_add.svg")));
 
   connect(m_Controls->btnAddToFav, &QPushButton::clicked, this, &QmitkNodeSelectionDialog::OnFavoriteNodesButtonClicked);
   connect(m_Controls->buttonBox, &QDialogButtonBox::accepted, this, &QmitkNodeSelectionDialog::OnOK);
@@ -221,14 +265,29 @@ void QmitkNodeSelectionDialog::SetCurrentSelection(NodeList selectedNodes)
 
   m_Controls->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(checkResponse.empty());
 
+  // A panel reports the selection it is given here like one made by the user. A panel that lists only
+  // a part of the nodes, e.g. the history, would thereby reduce the selection to that part.
+  const bool wasDistributing = m_DistributingSelection;
+  m_DistributingSelection = true;
+
   for (auto panel : m_Panels)
   {
     panel->SetCurrentSelection(selectedNodes);
   }
+
+  m_DistributingSelection = wasDistributing;
 }
 
 void QmitkNodeSelectionDialog::OnSelectionChanged(NodeList selectedNodes)
 {
+  if (m_DistributingSelection)
+    return;
+
+  const auto* panel = qobject_cast<const QmitkAbstractDataStorageInspector*>(this->sender());
+
+  if (nullptr != panel && QAbstractItemView::SingleSelection != m_SelectionMode)
+    selectedNodes = MergePanelSelection(m_SelectedNodes, panel, selectedNodes, m_DataStorage.Lock());
+
   SetCurrentSelection(selectedNodes);
   emit CurrentSelectionChanged(selectedNodes);
 }

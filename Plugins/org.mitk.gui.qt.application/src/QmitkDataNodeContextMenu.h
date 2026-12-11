@@ -103,6 +103,7 @@ private:
   QmitkNodeDescriptor* m_SegmentDataNodeDescriptor;
   QmitkNodeDescriptor* m_SurfaceDataNodeDescriptor;
   QmitkNodeDescriptor* m_PointSetNodeDescriptor;
+  QmitkNodeDescriptor* m_GeometryDataNodeDescriptor;
   QmitkNodeDescriptor* m_PlanarLineNodeDescriptor;
   QmitkNodeDescriptor* m_PlanarCircleNodeDescriptor;
   QmitkNodeDescriptor* m_PlanarEllipseNodeDescriptor;
@@ -121,7 +122,7 @@ private:
   //////////////////////////////////////////////////////////////////////////
   QmitkDataNodeGlobalReinitAction* m_GlobalReinitAction;
   QmitkDataNodeReinitAction* m_ReinitAction;
-  QmitkDataNodeResetGeometryAction* m_ResetGeometryAction;
+  //QmitkDataNodeResetGeometryAction* m_ResetGeometryAction; // see InitDefaultActions()
   QmitkDataNodeRemoveAction* m_RemoveAction;
   QmitkDataNodeRenameAction* m_RenameAction;
   QmitkDataNodeShowSelectedNodesAction* m_ShowSelectedNodesAction;

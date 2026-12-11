@@ -7,4 +7,5 @@ set(MITK_CONFIG_PACKAGES ${MITK_CONFIG_PACKAGES}
 
 set(MITK_CONFIG_PLUGINS ${MITK_CONFIG_PLUGINS}
   org.mitk.gui.qt.pythonenvironments
+  org.mitk.gui.qt.longitrack
 )

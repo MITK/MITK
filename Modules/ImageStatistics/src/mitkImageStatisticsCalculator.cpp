@@ -19,11 +19,36 @@ found in the LICENSE file.
 #include <mitkImageStatisticsConstants.h>
 #include <mitkImageTimeSelector.h>
 #include <mitkImageToItk.h>
-#include <mitkMaskUtilities.h>
 #include <mitkMinMaxImageFilterWithIndex.h>
 #include <mitkMinMaxLabelmageFilterWithIndex.h>
-#include <mitkitkMaskImageFilter.h>
 #include <mitkNodePredicateGeometry.h>
+
+#include <itkImageRegionConstIterator.h>
+#include <itkRegionOfInterestImageFilter.h>
+
+#include <algorithm>
+#include <map>
+
+namespace
+{
+  /** The statistics filters read one scalar value per voxel. */
+  bool HasScalarPixelValues(const mitk::Image* image)
+  {
+    const auto& pixelType = image->GetPixelType();
+    return pixelType.GetPixelType() == itk::IOPixelEnum::SCALAR && pixelType.GetNumberOfComponents() == 1;
+  }
+
+  double ComputeVoxelVolume(const mitk::Image* image)
+  {
+    const auto spacing = image->GetGeometry()->GetSpacing();
+    double voxelVolume = 1.;
+
+    for (unsigned int i = 0; i < image->GetDimension(); ++i)
+      voxelVolume *= spacing[i];
+
+    return voxelVolume;
+  }
+}
 
 namespace mitk
 {
@@ -45,13 +70,18 @@ namespace mitk
     }
   }
 
-  void ImageStatisticsCalculator::SetSecondaryMask(mitk::MaskGenerator *mask)
+  void ImageStatisticsCalculator::SetTimeSteps(const std::vector<TimeStepType>& timeSteps)
   {
-    if (mask != m_SecondaryMaskGenerator)
+    if (timeSteps != m_TimeSteps)
     {
-      m_SecondaryMaskGenerator = mask;
+      m_TimeSteps = timeSteps;
       this->Modified();
     }
+  }
+
+  const std::vector<TimeStepType>& ImageStatisticsCalculator::GetTimeSteps() const
+  {
+    return m_TimeSteps;
   }
 
   void ImageStatisticsCalculator::SetNBinsForHistogramStatistics(unsigned int nBins)
@@ -103,54 +133,78 @@ namespace mitk
       mitkThrow() << "Image not initialized!";
     }
 
+    for (const auto timeStep : m_TimeSteps)
+    {
+      if (timeStep >= m_Image->GetTimeSteps())
+      {
+        mitkThrow() << "Time step " << timeStep << " is not a time step of the image, which has "
+                    << m_Image->GetTimeSteps() << ".";
+      }
+    }
+
     if (IsUpdateRequired())
     {
       auto timeGeometry = m_Image->GetTimeGeometry();
       m_StatisticContainer = ImageStatisticsContainer::New();
       m_StatisticContainer->SetTimeGeometry(timeGeometry->Clone());
 
-      // always compute statistics on all timesteps
       for (TimeStepType timeStep = 0; timeStep < m_Image->GetTimeSteps(); timeStep++)
       {
+        if (!m_TimeSteps.empty() && std::find(m_TimeSteps.begin(), m_TimeSteps.end(), timeStep) == m_TimeSteps.end())
+          continue;
+
         const unsigned int numbersOfMasks = m_MaskGenerator.IsNotNull() ? m_MaskGenerator->GetNumberOfMasks() : 1;
         auto timePoint = timeGeometry->TimeStepToTimePoint(timeStep);
 
-        // Hard coded maskID == 0 for secondary mask is a workaround.
-        // As soon as T30372 is done and it is solved by a generator chain,
-        // the complete secondary mask code is removed anyways.
-        if (m_SecondaryMaskGenerator.IsNotNull())
-        {
-          if (m_SecondaryMaskGenerator->GetNumberOfMasks() != 1)
-            mitkThrow() << "Cannot generate secondary mask. ImageStatisticsCalculator does only support secondary mask generators with one mask. Number of masks provided: "
-            << m_SecondaryMaskGenerator->GetNumberOfMasks();
-          m_SecondaryMaskGenerator->SetTimePoint(timePoint);
-          m_SecondaryMask = m_SecondaryMaskGenerator->GetMask(0);
-        }
-
         for (unsigned int maskID = 0; maskID < numbersOfMasks; ++maskID)
         {
+          // A mask generator may compute its mask on a reference image of its own
+          // (e.g. the slice of a planar figure); the statistics then run on that image.
+          Image::ConstPointer imageForStatistics = m_Image;
+          m_InternalMask = nullptr;
+
           if (m_MaskGenerator.IsNotNull())
           {
             m_MaskGenerator->SetTimePoint(timePoint);
             m_InternalMask = m_MaskGenerator->GetMask(maskID);
-            if (m_MaskGenerator->GetReferenceImage().IsNotNull())
+
+            // Like a dynamic segmentation that covers fewer time points than the image.
+            if (m_InternalMask.IsNull())
+              mitkThrow() << "The mask has no data at the time point " << timePoint << " ms of the image.";
+
+            const auto referenceImage = m_MaskGenerator->GetReferenceImage();
+
+            if (referenceImage.IsNotNull())
+              imageForStatistics = referenceImage;
+          }
+
+          m_ImageTimeSlice = SelectImageByTimeStep(imageForStatistics, timeStep);
+
+          // verbose makes IsSubGeometry log the check that failed; it stays silent on success
+          if (m_InternalMask.IsNotNull() && !IsSubGeometry(*m_InternalMask->GetGeometry(), *m_ImageTimeSlice->GetGeometry(),
+                                                           NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION,
+                                                           NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION,
+                                                           true))
+          {
+            mitkThrow() << "Mask is not a sub geometry of the image (see the log for the failed check): "
+                           "it has to lie on the voxel grid of the image and within its extent.";
+          }
+
+          // Decided on the input image: the slice a planar figure provides as reference image
+          // keeps only the first component of a multi-component image.
+          if (!HasScalarPixelValues(m_Image))
+          {
+            // Only the statistics that do not read pixel values, e.g. for RGB images
+            if (m_MaskGenerator.IsNull())
             {
-              m_InternalImageForStatistics = m_MaskGenerator->GetReferenceImage();
+              this->CalculateVoxelCountStatisticsUnmasked(timeStep);
             }
             else
             {
-              m_InternalImageForStatistics = m_Image;
+              AccessByItk_1(m_InternalMask, InternalCalculateVoxelCountStatisticsMasked, timeStep)
             }
           }
-          else
-          {
-            m_InternalImageForStatistics = m_Image;
-          }
-
-          m_ImageTimeSlice = SelectImageByTimeStep(m_InternalImageForStatistics, timeStep);
-
-          // Calculate statistics with/without mask
-          if (m_MaskGenerator.IsNull() && m_SecondaryMaskGenerator.IsNull())
+          else if (m_MaskGenerator.IsNull())
           {
             // 1) calculate statistics unmasked:
             AccessByItk_1(m_ImageTimeSlice, InternalCalculateStatisticsUnmasked, timeStep)
@@ -232,16 +286,16 @@ namespace mitk
     }
     catch (const itk::ExceptionObject &e)
     {
-      mitkThrow() << "Image statistics calculation failed due to following ITK Exception: \n " << e.what();
+      MITK_ERROR << e.what();
+      mitkThrow() << "Image statistics calculation failed due to following ITK Exception: \n " << e.GetDescription();
     }
 
-    auto voxelVolume = GetVoxelVolume<TPixel, VImageDimension>(image);
+    auto voxelVolume = ComputeVoxelVolume(m_ImageTimeSlice);
 
     auto numberOfPixels = image->GetLargestPossibleRegion().GetNumberOfPixels();
     auto volume = static_cast<double>(numberOfPixels) * voxelVolume;
     auto variance = statisticsFilter->GetSigma() * statisticsFilter->GetSigma();
-    auto rms =
-      std::sqrt(std::pow(statisticsFilter->GetMean(), 2.) + statisticsFilter->GetVariance()); // variance = sigma^2
+    auto rms = std::sqrt(statisticsFilter->GetSumOfSquares() / static_cast<double>(numberOfPixels));
 
     statObj.AddStatistic(ImageStatisticsConstants::NUMBEROFVOXELS(),
                          static_cast<ImageStatisticsContainer::VoxelCountType>(numberOfPixels));
@@ -267,18 +321,6 @@ namespace mitk
   }
 
   template <typename TPixel, unsigned int VImageDimension>
-  double ImageStatisticsCalculator::GetVoxelVolume(const itk::Image<TPixel, VImageDimension> *image) const
-  {
-    auto spacing = image->GetSpacing();
-    double voxelVolume = 1.;
-    for (unsigned int i = 0; i < image->GetImageDimension(); i++)
-    {
-      voxelVolume *= spacing[i];
-    }
-    return voxelVolume;
-  }
-
-  template <typename TPixel, unsigned int VImageDimension>
   void ImageStatisticsCalculator::InternalCalculateStatisticsMasked(const itk::Image<TPixel, VImageDimension> *image,
     TimeStepType timeStep)
   {
@@ -286,18 +328,44 @@ namespace mitk
     typedef itk::Image<MaskPixelType, VImageDimension> MaskType;
     typedef typename MaskType::PixelType LabelPixelType;
     typedef LabelStatisticsImageFilter<ImageType> ImageStatisticsFilterType;
-    typedef MaskUtilities<TPixel, VImageDimension> MaskUtilType;
     typedef typename itk::MinMaxLabelImageFilterWithIndex<ImageType, MaskType> MinMaxLabelFilterType;
+    typedef itk::RegionOfInterestImageFilter<ImageType, ImageType> RegionOfInterestFilterType;
 
-    // workaround: if m_SecondaryMaskGenerator is not null but m_MaskGenerator is! (this is the case if we request a
-    // 'ignore zero valued pixels' mask in the gui but do not define a primary mask)
-    bool swapMasks = false;
-    if (m_SecondaryMask.IsNotNull() && m_InternalMask.IsNull())
+    const BaseGeometry* referenceGeometry = m_ImageTimeSlice->GetGeometry();
+    const BaseGeometry* maskGeometry = m_InternalMask->GetGeometry();
+
+    // A mask may cover only a sub-region of the image. The filters then run on
+    // that region and report indices relative to it.
+    itk::Index<3> maskOffset;
+    referenceGeometry->WorldToIndex(maskGeometry->GetOrigin(), maskOffset);
+
+    // Maps an index of the (possibly cropped) statistics image to an index of the
+    // input image. The reference image may be a 2D slice (planar figure masks), so
+    // the index has to go through world coordinates. On rotated geometries the
+    // inverse transform carries floating-point noise, so the result is rounded
+    // rather than truncated.
+    const BaseGeometry* imageGeometry = m_Image->GetGeometry(timeStep);
+    auto toImageIndex = [&](const typename ImageType::IndexType& index)
     {
-      m_InternalMask = m_SecondaryMask;
-      m_SecondaryMask = nullptr;
-      swapMasks = true;
-    }
+      itk::Index<3> referenceIndex;
+      referenceIndex.Fill(0);
+
+      for (unsigned int i = 0; i < VImageDimension; ++i)
+        referenceIndex[i] = index[i] + maskOffset[i];
+
+      Point3D world;
+      referenceGeometry->IndexToWorld(referenceIndex, world);
+
+      itk::Index<3> imageIndex;
+      imageGeometry->WorldToIndex(world, imageIndex);
+
+      vnl_vector<int> result(3);
+
+      for (unsigned int i = 0; i < 3; ++i)
+        result[i] = static_cast<int>(imageIndex[i]);
+
+      return result;
+    };
 
     // maskImage has to have the same dimension as image
     typename MaskType::ConstPointer maskImage = MaskType::New();
@@ -315,48 +383,24 @@ namespace mitk
       maskImage = noneConstMaskImage;
     }
 
-    // if we have a secondary mask (say a ignoreZeroPixelMask) we need to combine the masks (corresponds to AND)
-    if (m_SecondaryMask.IsNotNull())
+    typename ImageType::ConstPointer adaptedImage = image;
+
+    if (maskImage->GetLargestPossibleRegion().GetSize() != image->GetLargestPossibleRegion().GetSize())
     {
-      // dirty workaround for a bug when pf mask + any other mask is used in conjunction. We need a proper fix for this
-      // (Fabian Isensee is responsible and probably working on it!)
-      if (m_InternalMask->GetDimension() == 2 &&
-          (m_SecondaryMask->GetDimension() == 3 || m_SecondaryMask->GetDimension() == 4))
-      {
-        Image::ConstPointer old_img = m_SecondaryMaskGenerator->GetReferenceImage();
-        m_SecondaryMaskGenerator->SetInputImage(m_MaskGenerator->GetReferenceImage());
-        m_SecondaryMask = m_SecondaryMaskGenerator->GetMask(0);
-        m_SecondaryMaskGenerator->SetInputImage(old_img);
-      }
-      typename MaskType::ConstPointer secondaryMaskImage = MaskType::New();
-      secondaryMaskImage = ImageToItkImage<MaskPixelType, VImageDimension>(m_SecondaryMask);
+      typename ImageType::RegionType maskRegion = maskImage->GetLargestPossibleRegion();
+      typename ImageType::IndexType regionIndex;
 
-      // secondary mask should be a ignore zero value pixel mask derived from image. it has to be cropped to the mask
-      // region (which may be planar or simply smaller)
-      typename MaskUtilities<MaskPixelType, VImageDimension>::Pointer secondaryMaskMaskUtil =
-        MaskUtilities<MaskPixelType, VImageDimension>::New();
-      secondaryMaskMaskUtil->SetImage(secondaryMaskImage.GetPointer());
-      secondaryMaskMaskUtil->SetMask(maskImage.GetPointer());
-      typename MaskType::ConstPointer adaptedSecondaryMaskImage = secondaryMaskMaskUtil->ExtractMaskImageRegion();
+      for (unsigned int i = 0; i < VImageDimension; ++i)
+        regionIndex[i] = maskOffset[i];
 
-      typename itk::MaskImageFilter2<MaskType, MaskType, MaskType>::Pointer maskFilter =
-        itk::MaskImageFilter2<MaskType, MaskType, MaskType>::New();
-      maskFilter->SetInput1(maskImage);
-      maskFilter->SetInput2(adaptedSecondaryMaskImage);
-      maskFilter->SetMaskingValue(
-        1); // all pixels of maskImage where secondaryMaskImage==1 will be kept, all the others are set to 0
-      maskFilter->UpdateLargestPossibleRegion();
-      maskImage = maskFilter->GetOutput();
+      maskRegion.SetIndex(regionIndex);
+
+      auto regionOfInterestFilter = RegionOfInterestFilterType::New();
+      regionOfInterestFilter->SetInput(image);
+      regionOfInterestFilter->SetRegionOfInterest(maskRegion);
+      regionOfInterestFilter->Update();
+      adaptedImage = regionOfInterestFilter->GetOutput();
     }
-
-    typename MaskUtilType::Pointer maskUtil = MaskUtilType::New();
-    maskUtil->SetImage(image);
-    maskUtil->SetMask(maskImage.GetPointer());
-
-    // if mask is smaller than image, extract the image region where the mask is
-    typename ImageType::ConstPointer adaptedImage = ImageType::New();
-
-    adaptedImage = maskUtil->ExtractMaskImageRegion(); // this also checks mask sanity
 
     // find min, max, minindex and maxindex
     typename MinMaxLabelFilterType::Pointer minMaxFilter = MinMaxLabelFilterType::New();
@@ -376,6 +420,11 @@ namespace mitk
 
     for (LabelPixelType label : relevantLabels)
     {
+      // The background is discarded below, so asking for its histogram would
+      // only pay for a median accumulator over every voxel outside the mask.
+      if (static_cast<LabelPixelType>(ImageStatisticsContainer::NO_MASK_LABEL_VALUE) == label)
+        continue;
+
       minVals[label] = static_cast<ScalarType>(minMaxFilter->GetMin(label));
       maxVals[label] = static_cast<ScalarType>(minMaxFilter->GetMax(label));
 
@@ -415,38 +464,14 @@ namespace mitk
 
       ImageStatisticsContainer::ImageStatisticsObject statObj;
 
-      // find min, max, minindex and maxindex
-      // make sure to only look in the masked region, use a masker for this
+      statObj.AddStatistic(ImageStatisticsConstants::MINIMUMPOSITION(), toImageIndex(minMaxFilter->GetMinIndex(labelValue)));
+      statObj.AddStatistic(ImageStatisticsConstants::MAXIMUMPOSITION(), toImageIndex(minMaxFilter->GetMaxIndex(labelValue)));
 
-      vnl_vector<int> minIndex, maxIndex;
-      Point3D worldCoordinateMin;
-      Point3D worldCoordinateMax;
-      Point3D indexCoordinateMin;
-      Point3D indexCoordinateMax;
-      m_InternalImageForStatistics->GetGeometry()->IndexToWorld(minMaxFilter->GetMinIndex(labelValue), worldCoordinateMin);
-      m_InternalImageForStatistics->GetGeometry()->IndexToWorld(minMaxFilter->GetMaxIndex(labelValue), worldCoordinateMax);
-      m_Image->GetGeometry()->WorldToIndex(worldCoordinateMin, indexCoordinateMin);
-      m_Image->GetGeometry()->WorldToIndex(worldCoordinateMax, indexCoordinateMax);
-
-      minIndex.set_size(3);
-      maxIndex.set_size(3);
-
-      // for (unsigned int i=0; i < tmpMaxIndex.GetIndexDimension(); i++)
-      for (unsigned int i = 0; i < 3; i++)
-      {
-        minIndex[i] = indexCoordinateMin[i];
-        maxIndex[i] = indexCoordinateMax[i];
-      }
-
-      statObj.AddStatistic(ImageStatisticsConstants::MINIMUMPOSITION(), minIndex);
-      statObj.AddStatistic(ImageStatisticsConstants::MAXIMUMPOSITION(), maxIndex);
-
-      auto voxelVolume = GetVoxelVolume<TPixel, VImageDimension>(image);
+      auto voxelVolume = ComputeVoxelVolume(m_ImageTimeSlice);
       auto numberOfVoxels =
         static_cast<unsigned long>(imageStatisticsFilter->GetCount(labelValue));
       auto volume = static_cast<double>(numberOfVoxels) * voxelVolume;
-      auto rms = std::sqrt(std::pow(imageStatisticsFilter->GetMean(labelValue), 2.) +
-                           imageStatisticsFilter->GetVariance(labelValue)); // variance = sigma^2
+      auto rms = std::sqrt(imageStatisticsFilter->GetSumOfSquares(labelValue) / static_cast<double>(imageStatisticsFilter->GetCount(labelValue)));
       auto variance = imageStatisticsFilter->GetSigma(labelValue) * imageStatisticsFilter->GetSigma(labelValue);
 
       statObj.AddStatistic(ImageStatisticsConstants::NUMBEROFVOXELS(), numberOfVoxels);
@@ -473,12 +498,48 @@ namespace mitk
         << labelValue << " ; conflicting time step: " << timeStep;
       m_StatisticContainer->SetStatistics(labelValue, timeStep, statObj);
     }
+  }
 
-    // swap maskGenerators back
-    if (swapMasks)
+  void ImageStatisticsCalculator::CalculateVoxelCountStatisticsUnmasked(TimeStepType timeStep)
+  {
+    ImageStatisticsContainer::VoxelCountType numberOfVoxels = 1;
+
+    for (unsigned int i = 0; i < m_ImageTimeSlice->GetDimension(); ++i)
+      numberOfVoxels *= m_ImageTimeSlice->GetDimension(i);
+
+    ImageStatisticsContainer::ImageStatisticsObject statObj;
+    statObj.AddStatistic(ImageStatisticsConstants::NUMBEROFVOXELS(), numberOfVoxels);
+    statObj.AddStatistic(ImageStatisticsConstants::VOLUME(), static_cast<double>(numberOfVoxels) * ComputeVoxelVolume(m_ImageTimeSlice));
+
+    m_StatisticContainer->SetStatistics(ImageStatisticsContainer::NO_MASK_LABEL_VALUE, timeStep, statObj);
+  }
+
+  template <typename TPixel, unsigned int VImageDimension>
+  void ImageStatisticsCalculator::InternalCalculateVoxelCountStatisticsMasked(
+    const itk::Image<TPixel, VImageDimension> *mask, TimeStepType timeStep)
+  {
+    std::map<LabelIndex, ImageStatisticsContainer::VoxelCountType> voxelCounts;
+
+    for (itk::ImageRegionConstIterator<itk::Image<TPixel, VImageDimension>> it(mask, mask->GetLargestPossibleRegion()); !it.IsAtEnd(); ++it)
+      ++voxelCounts[static_cast<LabelIndex>(it.Get())];
+
+    // The voxel volume of the image, as in the masked statistics of scalar images: the mask
+    // of a 2D image is a 3D image with a single slice.
+    const auto voxelVolume = ComputeVoxelVolume(m_ImageTimeSlice);
+
+    for (const auto& [labelValue, numberOfVoxels] : voxelCounts)
     {
-      m_SecondaryMask = m_InternalMask;
-      m_InternalMask = nullptr;
+      if (labelValue == ImageStatisticsContainer::NO_MASK_LABEL_VALUE)
+        continue;
+
+      ImageStatisticsContainer::ImageStatisticsObject statObj;
+      statObj.AddStatistic(ImageStatisticsConstants::NUMBEROFVOXELS(), numberOfVoxels);
+      statObj.AddStatistic(ImageStatisticsConstants::VOLUME(), static_cast<double>(numberOfVoxels) * voxelVolume);
+
+      if (m_StatisticContainer->StatisticsExist(labelValue, timeStep))
+        mitkThrow() << "Invalid state/input data. Statistic for a specific label/time step pair was computed more then once. Conflicting label ID: "
+        << labelValue << " ; conflicting time step: " << timeStep;
+      m_StatisticContainer->SetStatistics(labelValue, timeStep, statObj);
     }
   }
 
@@ -508,15 +569,6 @@ namespace mitk
     {
       const auto maskGeneratorTimeStamp = m_MaskGenerator->GetMTime();
       if (maskGeneratorTimeStamp > statisticsTimeStamp) // there is a mask generator and it has changed
-      {
-        return true;
-      }
-    }
-
-    if (m_SecondaryMaskGenerator.IsNotNull())
-    {
-      const auto maskGeneratorTimeStamp = m_SecondaryMaskGenerator->GetMTime();
-      if (maskGeneratorTimeStamp > statisticsTimeStamp) // there is a secondary mask generator and it has changed
       {
         return true;
       }

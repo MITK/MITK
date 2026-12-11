@@ -17,11 +17,12 @@ found in the LICENSE file.
 #include <berryIWorkbenchWindow.h>
 
 // Mitk
+#include <mitkDataMappingHelper.h>
 #include <mitkImageAccessByItk.h>
 #include <mitkStatusBar.h>
 #include <mitkImageMappingHelper.h>
 #include <mitkMAPRegistrationWrapper.h>
-#include <mitkMatchPointPropertyTags.h>
+#include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
 #include <mitkUIDHelper.h>
@@ -30,7 +31,7 @@ found in the LICENSE file.
 #include <mitkNodePredicateFunction.h>
 #include <mitkNodePredicateOr.h>
 #include <mitkNodePredicateAnd.h>
-#include <mitkNodePredicateDataProperty.h>
+#include <mitkRelationDestinationResolver.h>
 #include <mitkMultiLabelPredicateHelper.h>
 
 // Qmitk
@@ -42,7 +43,12 @@ found in the LICENSE file.
 #include <QErrorMessage>
 #include <QThreadPool>
 
+#include <memory>
+
 #include <ui_QmitkMatchPointMapper.h>
+
+#include <algorithm>
+#include <optional>
 
 const std::string QmitkMatchPointMapper::VIEW_ID = "org.mitk.views.matchpoint.mapper";
 
@@ -106,7 +112,7 @@ void QmitkMatchPointMapper::CreateQtPartControl(QWidget* parent)
 
     this->m_Controls->inputNodeSelector->SetInvalidInfo("Select input data.");
     this->m_Controls->inputNodeSelector->SetPopUpTitel("Select input data.");
-    this->m_Controls->inputNodeSelector->SetPopUpHint("Select the input data for the mapping. (Images or point sets are supported so far).");
+    this->m_Controls->inputNodeSelector->SetPopUpHint("Select the input data for the mapping. (Images, segmentations or point sets are supported so far).");
     this->m_Controls->referenceNodeSelector->SetInvalidInfo("Select the reference image.");
     this->m_Controls->referenceNodeSelector->SetPopUpTitel("Select the reference image.");
     this->m_Controls->referenceNodeSelector->SetPopUpHint("Select the reference image that specifies the target geometry the input should be mapped into.");
@@ -174,18 +180,20 @@ mitk::DataNode::Pointer QmitkMatchPointMapper::GetAutoRefNodeByReg()
 
     if (this->m_spSelectedRegNode.IsNotNull() && this->m_spSelectedRegNode->GetData())
     {
-        std::string nodeName;
-        mitk::BaseProperty* uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgTargetData);
+        const auto target = mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(),
+            this->m_spSelectedRegNode, *this->GetDataStorage());
+        // A preselection the user can change, so an ambiguous relation preselects a candidate too.
+        spResult = mitk::RelationDestination::Status::Ambiguous == target.status ? target.candidates.front() : target.node;
 
-        if (uidProp)
+        // The reference gives the grid of the result, which the target of a point-set registration has none of.
+        const auto* referencePredicate = this->m_Controls->referenceNodeSelector->GetNodePredicate();
+        if (spResult.IsNotNull() && nullptr != referencePredicate && !referencePredicate->CheckNode(spResult))
         {
-            //search for the target node
-            mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-                uidProp);
-            spResult = this->GetDataStorage()->GetNode(predicate);
+            spResult = nullptr;
         }
     }
-    if (spResult.IsNull() && this->m_spSelectedInputNode.IsNotNull())
+    // A point set is mapped without a reference.
+    if (spResult.IsNull() && this->m_spSelectedInputNode.IsNotNull() && !this->IsPointSetInput())
     {
         //no really reference is available -> use the input as reference
         spResult = this->m_spSelectedInputNode;
@@ -205,24 +213,14 @@ void QmitkMatchPointMapper::ConfigureRegNodePredicate(const mitk::DataNode* inpu
 
   if (input != nullptr)
   {
+    const auto* data = input->GetData();
     unsigned int dimension = 0;
 
-    auto inputImage = dynamic_cast<mitk::Image*>(input->GetData());
-    auto pointset = dynamic_cast<const mitk::PointSet*>(input->GetData());
-    if (inputImage)
-    {
-      dimension = inputImage->GetDimension();
-
-      if (inputImage->GetTimeSteps() > 1)
-      {
-        //images has multiple time steps -> remove one dimension.
-        dimension -= 1;
-      }
-    }
-    else if (pointset)
-    {
+    //Remark: Point sets are always 3D
+    if (nullptr != dynamic_cast<const mitk::PointSet*>(data))
       dimension = 3;
-    }
+    else if (nullptr != data)
+      dimension = mitk::MITKRegistrationHelper::GetTimeStepDimension(*data);
 
     auto dimCheck = [dimension](const mitk::DataNode * node)
     {
@@ -236,20 +234,6 @@ void QmitkMatchPointMapper::ConfigureRegNodePredicate(const mitk::DataNode* inpu
   }
 
   this->m_Controls->registrationNodeSelector->SetNodePredicate(nodePredicate);
-}
-
-std::function<bool(const mitk::DataNode *)> GenerateDimCheckLambda(unsigned int dim)
-{
-  auto dimCheck = [dim](const mitk::DataNode * node)
-  {
-    auto inputImage = dynamic_cast<mitk::Image*>(node->GetData());
-
-    return inputImage != nullptr &&
-      (inputImage->GetDimension() == dim ||
-      (inputImage->GetDimension() == dim + 1 && inputImage->GetTimeSteps()>1));
-  };
-
-  return dimCheck;
 }
 
 void QmitkMatchPointMapper::ConfigureNodePredicates(const mitk::DataNode* reg)
@@ -270,29 +254,21 @@ void QmitkMatchPointMapper::ConfigureNodePredicates(const mitk::DataNode* reg)
     {
       auto movingDim = wrapper->GetMovingDimensions();
 
-      auto dimCheck = GenerateDimCheckLambda(movingDim);
-      auto hasCorrectDim = mitk::NodePredicateFunction::New(dimCheck);
+      auto isInputImage = mitk::NodePredicateAnd::New(isImageBasedData,
+        mitk::MITKRegistrationHelper::TimeStepDimensionNodePredicate(movingDim));
 
       if (movingDim == 3)
       {
         //Remark: Point sets are always 3D
-        auto is3DInput = mitk::NodePredicateOr::New(isPointSet, mitk::NodePredicateAnd::New(isImageBasedData, hasCorrectDim));
-        inputPredicate = is3DInput.GetPointer();
+        inputPredicate = mitk::NodePredicateOr::New(isPointSet, isInputImage).GetPointer();
       }
       else
       {
-        auto is2DInput = mitk::NodePredicateAnd::New(isImageBasedData, hasCorrectDim);
-        inputPredicate = is2DInput.GetPointer();
+        inputPredicate = isInputImage.GetPointer();
       }
 
-      auto targetDim = wrapper->GetTargetDimensions();
-
-      auto targetDimCheck = GenerateDimCheckLambda(targetDim);
-      auto hasCorrectTargetDim = mitk::NodePredicateFunction::New(targetDimCheck);
-
-      auto isRef = mitk::NodePredicateAnd::New(isImageBasedData, hasCorrectTargetDim);
-      refPredicate = isRef;
-
+      refPredicate = mitk::NodePredicateAnd::New(isImageBasedData,
+        mitk::MITKRegistrationHelper::TimeStepDimensionNodePredicate(wrapper->GetTargetDimensions())).GetPointer();
     }
   }
   this->m_Controls->inputNodeSelector->SetNodePredicate(inputPredicate);
@@ -318,6 +294,9 @@ void QmitkMatchPointMapper::CheckInputs()
             selection.append(this->m_spSelectedRefNode);
           }
           this->m_Controls->referenceNodeSelector->SetCurrentSelection(selection);
+
+          // The selector keeps only nodes its predicate accepts; the mapping uses what it shows.
+          this->m_spSelectedRefNode = this->m_Controls->referenceNodeSelector->GetSelectedNode();
         }
     }
 
@@ -332,7 +311,7 @@ void QmitkMatchPointMapper::CheckInputs()
 void QmitkMatchPointMapper::ConfigureMappingControls()
 {
     bool validInput = m_spSelectedInputNode.IsNotNull();
-    bool validRef = m_spSelectedRefNode.IsNotNull();
+    bool validRef = m_spSelectedRefNode.IsNotNull() || this->IsPointSetInput();
 
     this->m_Controls->referenceNodeSelector->setEnabled(this->m_Controls->m_cbManualRef->isChecked());
     this->m_Controls->m_pbMap->setEnabled(validInput  && validRef);
@@ -340,15 +319,12 @@ void QmitkMatchPointMapper::ConfigureMappingControls()
 
     if (validInput)
     {
-      if (m_spSelectedRegNode.IsNotNull())
-      {
-        this->m_Controls->m_leMappedName->setText(tr("mapped_") + QString::fromStdString(m_spSelectedInputNode->GetName())
-          + tr("_by_") + QString::fromStdString(m_spSelectedRegNode->GetName()));
-      }
-      else
-      {
-        this->m_Controls->m_leMappedName->setText(tr("resampled_") + QString::fromStdString(m_spSelectedInputNode->GetName()));
-      }
+      const auto registrationName = m_spSelectedRegNode.IsNotNull()
+        ? std::optional<std::string>(m_spSelectedRegNode->GetName())
+        : std::nullopt;
+
+      this->m_Controls->m_leMappedName->setText(QString::fromStdString(
+        mitk::DataMappingHelper::GenerateMappedDataName(m_spSelectedInputNode->GetName(), registrationName)));
     }
     else
     {
@@ -357,18 +333,21 @@ void QmitkMatchPointMapper::ConfigureMappingControls()
 
     if (this->IsBinaryInput() != this->m_preparedForBinaryInput)
     {
+        const auto defaults = mitk::DataMappingHelper::GetDefaultSettings(
+          validInput ? m_spSelectedInputNode->GetData() : nullptr);
+        const auto& interpolators = mitk::DataMappingHelper::GetSelectableInterpolators();
+        const auto interpolatorPos = std::find(interpolators.begin(), interpolators.end(), defaults.m_Interpolator);
+
+        this->m_Controls->m_comboInterpolator->setCurrentIndex(
+          static_cast<int>(std::distance(interpolators.begin(), interpolatorPos)));
+
         if (this->IsBinaryInput())
         {
             m_Controls->m_teLog->append(
               QStringLiteral("<font color='gray'><i>Binary input (mask) detected. Preparing for mask mapping (default interpolation: nearest neighbour; padding value: 0)</i></font>"));
 
-            this->m_Controls->m_comboInterpolator->setCurrentIndex(0);
-            this->m_Controls->m_sbErrorValue->setValue(0);
-            this->m_Controls->m_sbPaddingValue->setValue(0);
-        }
-        else
-        {
-            this->m_Controls->m_comboInterpolator->setCurrentIndex(1);
+            this->m_Controls->m_sbErrorValue->setValue(defaults.m_ErrorValue);
+            this->m_Controls->m_sbPaddingValue->setValue(defaults.m_PaddingValue);
         }
 
         this->m_preparedForBinaryInput = this->IsBinaryInput();
@@ -452,12 +431,15 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
 
     /////////////////////////
     //create job and put it into the thread pool
-    QmitkMappingJob* pJob = new QmitkMappingJob();
+    const std::string mappedName = m_Controls->m_leMappedName->text().toStdString();
+    auto pJob = std::make_unique<QmitkMappingJob>(
+      "Map '" + this->m_spSelectedInputNode->GetName() + "' as '" + mappedName + "'");
     pJob->setAutoDelete(true);
 
     pJob->m_spInputData = this->m_spSelectedInputNode->GetData();
-    pJob->m_InputDataUID = mitk::EnsureUID(this->m_spSelectedInputNode->GetData());
-    pJob->m_doGeometryRefinement = doGeometryRefinement;
+    // The result node writer copies it into the deprecated legacy relation property.
+    mitk::EnsureUID(this->m_spSelectedInputNode->GetData());
+    pJob->m_MappingSettings.m_RefineGeometry = doGeometryRefinement;
 
     pJob->m_spRegNode = m_spSelectedRegNode;
     if (m_spSelectedRegNode.IsNull())
@@ -469,7 +451,7 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
           QStringLiteral("<font color='gray'><i>No registration selected. Performing mapping with identity transform</i></font>"));
     }
 
-    if (!doGeometryRefinement)
+    if (!doGeometryRefinement && m_spSelectedRefNode.IsNotNull())
     {
         pJob->m_spRefGeometry = m_spSelectedRefNode->GetData()->GetGeometry()->Clone().GetPointer();
 
@@ -483,47 +465,30 @@ void QmitkMatchPointMapper::SpawnMappingJob(bool doGeometryRefinement)
         }
     }
 
-    pJob->m_MappedName = m_Controls->m_leMappedName->text().toStdString();
-    pJob->m_allowUndefPixels = m_Controls->m_groupAllowUndefPixels->isChecked();
-    pJob->m_paddingValue = m_Controls->m_sbPaddingValue->value();
-    pJob->m_allowUnregPixels = m_Controls->m_groupAllowUnregPixels->isChecked();
-    pJob->m_errorValue = m_Controls->m_sbErrorValue->value();
-    pJob->m_InterpolatorLabel = m_Controls->m_comboInterpolator->currentText().toStdString();
+    pJob->m_MappedName = mappedName;
+    pJob->m_MappingSettings.m_AllowUndefinedPixels = m_Controls->m_groupAllowUndefPixels->isChecked();
+    pJob->m_MappingSettings.m_PaddingValue = m_Controls->m_sbPaddingValue->value();
+    pJob->m_MappingSettings.m_AllowUnregisteredPixels = m_Controls->m_groupAllowUnregPixels->isChecked();
+    pJob->m_MappingSettings.m_ErrorValue = m_Controls->m_sbErrorValue->value();
+    pJob->m_MappingSettings.m_Interpolator = mitk::DataMappingHelper::GetSelectableInterpolators().at(
+      static_cast<std::size_t>(m_Controls->m_comboInterpolator->currentIndex()));
 
-    switch (m_Controls->m_comboInterpolator->currentIndex())
-    {
-    case 0:
-        pJob->m_InterpolatorType = mitk::ImageMappingInterpolator::NearestNeighbor;
-        break;
+    // Decided now: a registration node removed while the job runs still did the mapping.
+    const bool relateRegistration = m_spSelectedRegNode.IsNotNull();
 
-    case 1:
-        pJob->m_InterpolatorType = mitk::ImageMappingInterpolator::Linear;
-        break;
-
-    case 2:
-        pJob->m_InterpolatorType = mitk::ImageMappingInterpolator::BSpline_3;
-        break;
-
-    case 3:
-        pJob->m_InterpolatorType = mitk::ImageMappingInterpolator::WSinc_Hamming;
-        break;
-
-    case 4:
-        pJob->m_InterpolatorType = mitk::ImageMappingInterpolator::WSinc_Welch;
-        break;
-    }
-
-    connect(pJob, SIGNAL(Error(QString)), this, SLOT(OnMapJobError(QString)));
-    connect(pJob, SIGNAL(MapResultIsAvailable(mitk::BaseData::Pointer, const QmitkMappingJob*)), this,
-        SLOT(OnMapResultIsAvailable(mitk::BaseData::Pointer, const QmitkMappingJob*)),
+    connect(pJob.get(), SIGNAL(Error(QString)), this, SLOT(OnMapJobError(QString)));
+    connect(pJob.get(), &QmitkMappingJob::MapResultIsAvailable, this,
+        [this, relateRegistration](mitk::BaseData::Pointer spMappedData, const QmitkMappingJob* job) {
+          this->OnMapResultIsAvailable(spMappedData, job, relateRegistration);
+        },
         Qt::BlockingQueuedConnection);
-    connect(pJob, SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnMappingInfo(QString)));
+    connect(pJob.get(), SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnMappingInfo(QString)));
 
     m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Started mapping job. Name: ") +
         m_Controls->m_leMappedName->text() + QStringLiteral("</font></b>"));
 
     QThreadPool* threadPool = QThreadPool::globalInstance();
-    threadPool->start(pJob);
+    threadPool->start(pJob.release());
 }
 
 
@@ -534,14 +499,20 @@ void QmitkMatchPointMapper::OnMapJobError(QString err)
 }
 
 void QmitkMatchPointMapper::OnMapResultIsAvailable(mitk::BaseData::Pointer spMappedData,
-    const QmitkMappingJob* job)
+    const QmitkMappingJob* job, bool relateRegistration)
 {
     m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Mapped entity stored. Name: ") +
         QString::fromStdString(job->m_MappedName) + QStringLiteral("</font></b>"));
 
+    // Without a selected registration the job maps with an identity; the result then has no
+    // registration to relate to.
+    const auto* registration = relateRegistration
+      ? dynamic_cast<const mitk::MAPRegistrationWrapper*>(job->m_spRegNode->GetData())
+      : nullptr;
+
     mitk::DataNode::Pointer spMappedNode = mitk::generateMappedResultNode(job->m_MappedName,
-        spMappedData, job->GetRegistration()->getRegistrationUID(), job->m_InputDataUID,
-        job->m_doGeometryRefinement, job->m_InterpolatorLabel);
+        spMappedData, registration, job->m_spInputData,
+        job->m_MappingSettings.m_RefineGeometry, job->m_MappingSettings.m_Interpolator);
     this->GetDataStorage()->Add(spMappedNode);
 
     auto* renderWindowPart = this->GetRenderWindowPart();

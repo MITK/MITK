@@ -26,7 +26,7 @@ found in the LICENSE file.
 #include <mitkIPreferences.h>
 
 // MITK Rendering
-#include <vtkNeverTranslucentTexture.h>
+#include <vtkTexture.h>
 
 // VTK
 #include <vtkCamera.h>
@@ -59,8 +59,10 @@ namespace
 
   mitk::IPreferences* GetPreferences()
   {
-    auto preferencesService = mitk::CoreServices::GetPreferencesService();
-    return preferencesService->GetSystemPreferences()->Node("org.mitk.views.segmentation");
+    // Absent in command line tools and tests.
+    auto* preferencesService = mitk::CoreServices::GetPreferencesService();
+    auto* systemPreferences = nullptr != preferencesService ? preferencesService->GetSystemPreferences() : nullptr;
+    return nullptr != systemPreferences ? systemPreferences->Node("org.mitk.views.segmentation") : nullptr;
   }
 }
 
@@ -117,13 +119,15 @@ void mitk::LabelSetImageVtkMapper2D::GenerateLookupTable(mitk::BaseRenderer* ren
 
   float nodeOpacity = 1.0f;
   node->GetOpacity(nodeOpacity, renderer, "opacity");
+  float opacityScale = 1.0f;
+  node->GetFloatProperty(PROPERTY_NAME_2D_OPACITY_SCALE(), opacityScale, renderer);
   const float opacityFactor = this->GetOpacityFactor();
 
-  // Node "opacity" times the "opacity factor" preference define the base (normal)
-  // opacity. It is baked into the LUT alpha here rather than applied at the layer actor,
-  // so a hovered label can be spotlit above the base (see GenerateDataForRenderer, which
-  // keeps the actor opacity fixed at 1.0).
-  const double base = static_cast<double>(nodeOpacity) * opacityFactor;
+  // Node "opacity" times its opacity scale and the "opacity factor" preference define the
+  // base (normal) opacity. It is baked into the LUT alpha here rather than applied at the
+  // layer actor, so a hovered label can be spotlit above the base (see
+  // GenerateDataForRenderer, which keeps the actor opacity fixed at 1.0).
+  const double base = static_cast<double>(nodeOpacity) * opacityScale * opacityFactor;
 
   double rgba[4];
   for (const auto& value : labelValues)
@@ -158,6 +162,8 @@ void mitk::LabelSetImageVtkMapper2D::GenerateLookupTable(mitk::BaseRenderer* ren
     lookUpTable->SetTableValue(value, rgba);
   }
 
+  localStorage->m_LastNodeOpacity = nodeOpacity;
+  localStorage->m_LastOpacityScale = opacityScale;
   localStorage->m_LastOpacityFactor = opacityFactor;
   localStorage->m_LabelLookupTable->Modified();
 }
@@ -191,11 +197,17 @@ void mitk::LabelSetImageVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer 
   auto *segmentation = dynamic_cast<mitk::MultiLabelSegmentation *>(node->GetData());
   assert(segmentation && segmentation->IsInitialized());
 
+  float nodeOpacity = 1.0f;
+  node->GetOpacity(nodeOpacity, renderer, "opacity");
+  float opacityScale = 1.0f;
+  node->GetFloatProperty(PROPERTY_NAME_2D_OPACITY_SCALE(), opacityScale, renderer);
+
   bool isLookupModified = localStorage->m_LabelLookupTable.IsNull() ||
     (localStorage->m_LabelLookupTable->GetMTime() < segmentation->GetLookupTable()->GetMTime()) ||
     PropertyTimeStampIsNewer(node, renderer, "org.mitk.multilabel.labels.highlighted", localStorage->m_LabelLookupTable->GetMTime()) ||
     PropertyTimeStampIsNewer(node, renderer, "org.mitk.multilabel.highlight_invisible", localStorage->m_LabelLookupTable->GetMTime()) ||
-    PropertyTimeStampIsNewer(node, renderer, "opacity", localStorage->m_LabelLookupTable->GetMTime()) ||
+    nodeOpacity != localStorage->m_LastNodeOpacity ||
+    opacityScale != localStorage->m_LastOpacityScale ||
     this->GetOpacityFactor() != localStorage->m_LastOpacityFactor;
 
   if (isLookupModified)
@@ -228,16 +240,7 @@ void mitk::LabelSetImageVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer 
 
   if (contentBecameInvalid)
   {
-    // set image to nullptr, to clear the texture in 3D, because
-    // the latest image is used there if the plane is out of the geometry
-    // see bug-13275
-    for (unsigned int lidx = 0; lidx < localStorage->m_NumberOfLayers; ++lidx)
-    {
-      localStorage->m_ReslicedImageVector[lidx] = nullptr;
-      localStorage->m_LayerMapperVector[lidx]->SetInputData(localStorage->m_EmptyPolyData);
-      localStorage->m_OutlineActor->SetVisibility(false);
-      localStorage->m_OutlineShadowActor->SetVisibility(false);
-    }
+    this->SetToInvalidState(localStorage);
     localStorage->m_LastDataUpdateTime.Modified();
   }
 
@@ -249,15 +252,24 @@ void mitk::LabelSetImageVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer 
     return;
   }
 
+  const float layerDepth = this->CalculateLayerDepth(renderer);
+  const bool layerDepthChanged = layerDepth != localStorage->m_LastLayerDepth;
+
+  if (layerDepthChanged && 0.0f == layerDepth)
+    MITK_WARN << "Layer value exceeds clipping range. Set to minimum instead.";
+
+  localStorage->m_LastLayerDepth = layerDepth;
+
   std::vector<mitk::MultiLabelSegmentation::GroupIndexType> outdatedGroups;
   auto currentTimestep = this->GetTimestep();
   if (isGeometryModified ||
       contentBecameValid ||
       localStorage->m_LastTimeStep!= currentTimestep ||
-      localStorage->m_NumberOfLayers != segmentation->GetNumberOfGroups())
+      localStorage->m_NumberOfLayers != segmentation->GetNumberOfGroups() ||
+      layerDepthChanged)
   {
     //if geometry is outdated or we have valid content again
-    // or a new time step or the number of groups where changed
+    // or a new time step or the number of groups or the layer depth were changed
     // -> all groups need regeneration
     outdatedGroups.resize(segmentation->GetNumberOfGroups());
     std::iota(outdatedGroups.begin(), outdatedGroups.end(), 0);
@@ -271,9 +283,6 @@ void mitk::LabelSetImageVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer 
   {
     this->GenerateImageSlice(renderer, outdatedGroups);
   }
-
-  localStorage->m_LastTimeStep = currentTimestep;
-
 
   // Base opacity is baked into the lookup table (see GenerateLookupTable); the layer
   // actor stays fully opaque so a highlighted label can be spotlit above the base.
@@ -308,7 +317,7 @@ void mitk::LabelSetImageVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer 
 
     // set the texture for the actor
     localStorage->m_LayerActorVector[groupID]->SetTexture(localStorage->m_LayerTextureVector[groupID]);
-    localStorage->m_LayerActorVector[groupID]->GetProperty()->SetOpacity(opacity);
+    SetOpacityAndRenderPass(localStorage->m_LayerActorVector[groupID], opacity);
   }
 
   const auto activeLayer = segmentation->GetActiveLayer();
@@ -320,6 +329,7 @@ void mitk::LabelSetImageVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer 
 
   if (activeGroupIsOutdated
       || activeLabelChanged
+      || localStorage->m_LastActiveLabelUpdateTime.GetMTime() < segmentation->GetLookupTable()->GetMTime()
       || PropertyTimeStampIsNewer(node, renderer, "opacity", localStorage->m_LastActiveLabelUpdateTime.GetMTime())
       || PropertyTimeStampIsNewer(node, renderer, "labelset.contour.active", localStorage->m_LastActiveLabelUpdateTime.GetMTime())
       || PropertyTimeStampIsNewer(node, renderer, "labelset.contour.width", localStorage->m_LastActiveLabelUpdateTime.GetMTime())
@@ -349,7 +359,7 @@ void mitk::LabelSetImageVtkMapper2D::GenerateImageSlice(mitk::BaseRenderer* rend
         localStorage->m_GroupImageIDs.push_back(nullptr);
         localStorage->m_ReslicedImageVector.push_back(vtkSmartPointer<vtkImageData>::New());
         localStorage->m_ReslicerVector.push_back(mitk::ExtractSliceFilter::New());
-        localStorage->m_LayerTextureVector.push_back(vtkSmartPointer<vtkNeverTranslucentTexture>::New());
+        localStorage->m_LayerTextureVector.push_back(vtkSmartPointer<vtkTexture>::New());
         localStorage->m_LayerMapperVector.push_back(vtkSmartPointer<vtkPolyDataMapper>::New());
         localStorage->m_LayerActorVector.push_back(vtkSmartPointer<vtkActor>::New());
         localStorage->m_LayerImageMapToColors.push_back(vtkSmartPointer<vtkImageMapToColors>::New());
@@ -401,11 +411,19 @@ void mitk::LabelSetImageVtkMapper2D::GenerateImageSlice(mitk::BaseRenderer* rend
     localStorage->m_ReslicerVector[groupID]->SetInPlaneResampleExtentByGeometry(inPlaneResampleExtentByGeometry);
     localStorage->m_ReslicerVector[groupID]->SetInterpolationMode(ExtractSliceFilter::RESLICE_NEAREST);
     localStorage->m_ReslicerVector[groupID]->SetVtkOutputRequest(true);
+    localStorage->m_ReslicerVector[groupID]->SetClipToInputGeometry(true);
 
     // this is needed when thick mode was enabled before. These variables have to be reset to default values
     localStorage->m_ReslicerVector[groupID]->SetOutputDimensionality(2);
     localStorage->m_ReslicerVector[groupID]->SetOutputSpacingZDirection(1.0);
     localStorage->m_ReslicerVector[groupID]->SetOutputExtentZDirection(0, 0);
+
+    // get the spacing of the slice
+    localStorage->m_mmPerPixel = localStorage->m_ReslicerVector[groupID]->GetOutputSpacing();
+    localStorage->m_ReslicerVector[groupID]->Modified();
+    // start the pipeline with updating the largest possible, needed if the geometry of the image has changed
+    localStorage->m_ReslicerVector[groupID]->UpdateLargestPossibleRegion();
+    localStorage->m_ReslicedImageVector[groupID] = localStorage->m_ReslicerVector[groupID]->GetVtkOutput();
 
     // Bounds information for reslicing (only required if reference geometry is present)
     // this used for generating a vtkPLaneSource with the right size
@@ -417,17 +435,11 @@ void mitk::LabelSetImageVtkMapper2D::GenerateImageSlice(mitk::BaseRenderer* rend
     sliceBounds[4] = 0.0;
     sliceBounds[5] = 0.0;
 
+    // The bounds of the clipped output are known after the update only.
     localStorage->m_ReslicerVector[groupID]->GetClippedPlaneBounds(sliceBounds);
 
     // setup the textured plane
     this->GeneratePlane(renderer, sliceBounds);
-
-    // get the spacing of the slice
-    localStorage->m_mmPerPixel = localStorage->m_ReslicerVector[groupID]->GetOutputSpacing();
-    localStorage->m_ReslicerVector[groupID]->Modified();
-    // start the pipeline with updating the largest possible, needed if the geometry of the image has changed
-    localStorage->m_ReslicerVector[groupID]->UpdateLargestPossibleRegion();
-    localStorage->m_ReslicedImageVector[groupID] = localStorage->m_ReslicerVector[groupID]->GetVtkOutput();
   }
   localStorage->m_LastDataUpdateTime.Modified();
 }
@@ -448,7 +460,14 @@ void mitk::LabelSetImageVtkMapper2D::GenerateActiveLabelOutline(mitk::BaseRender
   MultiLabelSegmentation::LabelValueType activeLabelValue = nullptr != activeLabel ? activeLabel->GetValue() : MultiLabelSegmentation::UNLABELED_VALUE;
   bool contourActive = false;
   node->GetBoolProperty("labelset.contour.active", contourActive, renderer);
-  if (nullptr != activeLabel && contourActive && activeLabel->GetVisible())
+
+  // As for the fill, the alpha of the lookup table decides whether the label is shown.
+  double rgba[4] = { 0.0, 0.0, 0.0, 0.0 };
+
+  if (nullptr != activeLabel)
+    image->GetLookupTable()->GetTableValue(static_cast<int>(activeLabelValue), rgba);
+
+  if (nullptr != activeLabel && contourActive && rgba[3] > 0.0)
   {
     //generate contours/outlines
     localStorage->m_OutlinePolyData =
@@ -685,16 +704,20 @@ void mitk::LabelSetImageVtkMapper2D::Update(mitk::BaseRenderer *renderer)
   // Calculate time step of the image data for the specified renderer (integer value)
   this->CalculateTimeStep(renderer);
 
+  LocalStorage *localStorage = m_LSH.GetLocalStorage(renderer);
+
   // Check if time step is valid
   const TimeGeometry *dataTimeGeometry = image->GetTimeGeometry();
   if ((dataTimeGeometry == nullptr) || (dataTimeGeometry->CountTimeSteps() == 0) ||
       (!dataTimeGeometry->IsValidTimeStep(this->GetTimestep())))
   {
+    this->SetToInvalidState(localStorage);
+    localStorage->m_HasValidContent = false;
+    localStorage->m_LastTimeStep = TIMESTEP_INVALID;
     return;
   }
 
   image->UpdateOutputInformation();
-  LocalStorage *localStorage = m_LSH.GetLocalStorage(renderer);
 
   // check if something important has changed and we need to re-render
 
@@ -707,6 +730,7 @@ void mitk::LabelSetImageVtkMapper2D::Update(mitk::BaseRenderer *renderer)
       (localStorage->m_LastPropertyUpdateTime < node->GetPropertyList()->GetMTime()) ||
       (localStorage->m_LastPropertyUpdateTime < node->GetPropertyList(renderer)->GetMTime()) ||
       (localStorage->m_LastPropertyUpdateTime < image->GetPropertyList()->GetMTime()) ||
+      (localStorage->m_LastTimeStep != this->GetTimestep()) ||
       (this->GetOpacityFactor() != localStorage->m_LastOpacityFactor))
   {
     this->GenerateDataForRenderer(renderer);
@@ -719,6 +743,22 @@ void mitk::LabelSetImageVtkMapper2D::Update(mitk::BaseRenderer *renderer)
     this->GenerateDataForRenderer(renderer);
     localStorage->m_LastPropertyUpdateTime.Modified();
   }
+
+  localStorage->m_LastTimeStep = this->GetTimestep();
+}
+
+void mitk::LabelSetImageVtkMapper2D::SetToInvalidState(LocalStorage* localStorage)
+{
+  // set image to nullptr, to clear the texture in 3D, because
+  // the latest image is used there if the plane is out of the geometry
+  // see bug-13275
+  for (unsigned int lidx = 0; lidx < localStorage->m_NumberOfLayers; ++lidx)
+  {
+    localStorage->m_ReslicedImageVector[lidx] = nullptr;
+    localStorage->m_LayerMapperVector[lidx]->SetInputData(localStorage->m_EmptyPolyData);
+    localStorage->m_OutlineActor->SetVisibility(false);
+    localStorage->m_OutlineShadowActor->SetVisibility(false);
+  }
 }
 
 // set the two points defining the textured plane according to the dimension and spacing
@@ -728,7 +768,7 @@ void mitk::LabelSetImageVtkMapper2D::GeneratePlane(mitk::BaseRenderer *renderer,
 
   float depth = this->CalculateLayerDepth(renderer);
   // Set the origin to (xMin; yMin; depth) of the plane. This is necessary for obtaining the correct
-  // plane size in crosshair rotation and swivel mode.
+  // plane size in crosshair rotation.
   localStorage->m_Plane->SetOrigin(planeBounds[0], planeBounds[2], depth);
   // These two points define the axes of the plane in combination with the origin.
   // Point 1 is the x-axis and point 2 the y-axis.
@@ -751,7 +791,6 @@ float mitk::LabelSetImageVtkMapper2D::CalculateLayerDepth(mitk::BaseRenderer *re
   if (depth > 0.0f)
   {
     depth = 0.0f;
-    MITK_WARN << "Layer value exceeds clipping range. Set to minimum instead.";
   }
   return depth;
 }

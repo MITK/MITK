@@ -15,12 +15,12 @@ found in the LICENSE file.
 
 #include <QmitkAbstractNodeSelectionWidget.h>
 #include <QmitkAbstractView.h>
-#include <QmitkChartWidget.h>
 #include <QmitkNodeSelectionDialog.h>
 #include <QmitkSliceNavigationListener.h>
 
+#include <QmitkPlotStyle.h>
+
 #include <mitkImageStatisticsContainer.h>
-#include <mitkIRenderWindowPartListener.h>
 #include <mitkPropertyRelations.h>
 #include <memory>
 
@@ -40,7 +40,7 @@ gui accessible during calculation.
 
 \ingroup Plugins/org.mitk.gui.qt.measurementtoolbox
 */
-class QmitkImageStatisticsView : public QmitkAbstractView, public mitk::IRenderWindowPartListener
+class QmitkImageStatisticsView : public QmitkAbstractView
 {
   Q_OBJECT
 
@@ -56,9 +56,6 @@ protected:
   \brief Creates the widget containing the application controls, like sliders, buttons etc.*/
   void CreateQtPartControl(QWidget* parent) override;
 
-  void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
-
   using HistogramType = mitk::ImageStatisticsContainer::HistogramType;
 
   void SetFocus() override { };
@@ -68,7 +65,7 @@ protected:
   void UpdateIntensityProfile();
   void UpdateHistogramWidget();
 
-  QmitkChartWidget::ColorTheme GetColorTheme() const;
+  QmitkPlotStyle GetColorTheme() const;
 
   void ResetGUI();
 
@@ -88,6 +85,14 @@ protected:
 private:
   QmitkNodeSelectionDialog::SelectionCheckFunctionType CheckForSameGeometry() const;
   mitk::NodePredicateBase::Pointer GenerateROIPredicate() const;
+
+  void LoadHiddenStatistics();
+  void SaveHiddenStatistics();
+
+  /** Shows the lower splitter pane only while the histogram or the intensity profile is
+  shown, since an empty pane would still take its height. Both share one pane, so that
+  either of them gets the height the user dragged the pane to. */
+  bool eventFilter(QObject* watched, QEvent* event) override;
 
   std::vector<mitk::ImageStatisticsContainer::ConstPointer> m_StatisticsForSelection;
   QmitkImageStatisticsDataGenerator* m_DataGenerator = nullptr;

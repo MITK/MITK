@@ -19,12 +19,15 @@ found in the LICENSE file.
 #include <itkBinaryThresholdImageFilter.h>
 #include <itkImageRegionIterator.h>
 
+#include <cmath>
+
 mitk::BinaryThresholdBaseTool::BinaryThresholdBaseTool()
   : m_SensibleMinimumThreshold(-100),
     m_SensibleMaximumThreshold(+100),
     m_LowerThreshold(1),
     m_UpperThreshold(1)
 {
+  this->RequiresReferenceGeometryOn();
 }
 
 mitk::BinaryThresholdBaseTool::~BinaryThresholdBaseTool()
@@ -62,10 +65,16 @@ void mitk::BinaryThresholdBaseTool::InitiateToolByInput()
     m_SensibleMinimumThreshold = std::numeric_limits<ScalarType>::max();
     m_SensibleMaximumThreshold = std::numeric_limits<ScalarType>::lowest();
     Image::StatisticsHolderPointer statistics = referenceImage->GetStatistics();
-    for (unsigned int ts = 0; ts < referenceImage->GetTimeSteps(); ++ts)
+    for (TimeStepType ts = 0; ts < referenceImage->GetTimeSteps(); ++ts)
     {
-      m_SensibleMinimumThreshold = std::min(m_SensibleMinimumThreshold, static_cast<double>(statistics->GetScalarValueMin()));
-      m_SensibleMaximumThreshold = std::max(m_SensibleMaximumThreshold, static_cast<double>(statistics->GetScalarValueMax()));
+      // A single infinite voxel would make the slider range infinite, so such a
+      // step contributes its second extremum, as in the level window.
+      const auto min = statistics->GetScalarValueMin(ts);
+      const auto max = statistics->GetScalarValueMax(ts);
+      const auto finiteMin = std::isfinite(min) ? min : statistics->GetScalarValue2ndMin(ts);
+      const auto finiteMax = std::isfinite(max) ? max : statistics->GetScalarValue2ndMax(ts);
+      m_SensibleMinimumThreshold = std::min(m_SensibleMinimumThreshold, finiteMin);
+      m_SensibleMaximumThreshold = std::max(m_SensibleMaximumThreshold, finiteMax);
     }
 
     if (m_LockedUpperThreshold)
@@ -109,7 +118,7 @@ void mitk::BinaryThresholdBaseTool::DoUpdatePreview(const Image* inputAtTimeStep
 template <typename TPixel, unsigned int VImageDimension>
 void mitk::BinaryThresholdBaseTool::ITKThresholding(const itk::Image<TPixel, VImageDimension>* inputImage,
                                                     MultiLabelSegmentation *segmentation,
-                                                    unsigned int timeStep)
+                                                    TimeStepType timeStep)
 {
   typedef itk::Image<TPixel, VImageDimension> ImageType;
   typedef itk::Image<Tool::DefaultSegmentationDataType, VImageDimension> SegmentationType;

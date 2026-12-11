@@ -25,6 +25,13 @@ found in the LICENSE file.
 #include <mitkTimeGeometry.h>
 #include <mitkAntiAliasing.h>
 
+#include <chrono>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <vector>
+
 class vtkRenderWindow;
 class vtkObject;
 
@@ -35,6 +42,22 @@ namespace mitk
   class TimeNavigationController;
   class BaseRenderer;
   class DataStorage;
+  class GlobalPosition;
+
+  /** \brief A window whose view geometry changed, as reported by ViewGeometryChangedEvent. */
+  struct ViewGeometryChange
+  {
+    /** \brief What gave the window its new geometry. */
+    enum class Kind
+    {
+      Kept,   /**< an initialization without fit, or without a valid geometry: the positions are kept */
+      Fitted, /**< an initialization that centered the slices and fitted the camera */
+      Turned  /**< a rotation of the window's plane by the user: the slice it shows now is chosen */
+    };
+
+    const vtkRenderWindow* renderWindow;
+    Kind kind;
+  };
 
   /**
    * \brief Manager for coordinating the rendering process.
@@ -61,6 +84,12 @@ namespace mitk
    * The methods #ForceImmediateUpdate() and #ForceImmediateUpdateAll() can
    * be used to force the RenderWindow update execution without any delay,
    * bypassing the request functionality.
+   *
+   * Animations are driven by an animation clock that ticks at most at the
+   * animation frame rate, and only while anything animates: a render window
+   * that asked for an animation frame, see #RequestAnimationFrame(), or an
+   * animation frame observer, see #AddAnimationFrameObserver(). Otherwise it
+   * is stopped and costs nothing.
    *
    * The interface of RenderingManager is platform independent. Platform
    * specific subclasses have to be implemented, though, to supply an
@@ -170,6 +199,58 @@ namespace mitk
     void ForceImmediateUpdate(vtkRenderWindow *renderWindow);
 
     /**
+     * \brief Suspend or resume the execution of update requests for the specified render window.
+     *
+     * Meant for render windows that cannot be seen, e.g. while hidden. Requests for a suspended
+     * render window stay pending and are executed once it is resumed. ForceImmediateUpdate()
+     * and ForceImmediateUpdateAll() still render a suspended render window.
+     *
+     * \param[in] renderWindow The render window to suspend or resume.
+     * \param[in] suspended Whether to suspend the execution of update requests.
+     */
+    void SetRenderingSuspended(vtkRenderWindow *renderWindow, bool suspended);
+
+    /**
+     * \brief Whether the execution of update requests is suspended for the specified render window.
+     * \sa SetRenderingSuspended()
+     */
+    bool IsRenderingSuspended(vtkRenderWindow *renderWindow) const;
+
+    /**
+     * \brief Whether an update of the specified render window was requested but not executed yet.
+     *
+     * Lets a caller that needs the next frame on screen right away, e.g. to read back the depth
+     * buffer, force an update only when one is due anyway.
+     *
+     * \sa RequestUpdate(), ForceImmediateUpdate()
+     */
+    bool IsUpdateRequested(vtkRenderWindow *renderWindow) const;
+
+    /**
+     * \brief Mark one step of a short interaction, such as a turn of the mouse wheel.
+     *
+     * Until no further step has come for a moment, IsInteracting() is true, so expensive mappers
+     * may render a reduced version and ask for the full one with RequestUpdateAfterInteraction().
+     * Without a timer to end the interaction, e.g. in tests, this does nothing.
+     */
+    void ContinueInteraction();
+
+    /**
+     * \brief Whether a short interaction marked by ContinueInteraction() is ongoing.
+     */
+    bool IsInteracting() const;
+
+    /**
+     * \brief Request an update of the specified render window once the interaction marked by
+     * ContinueInteraction() has ended.
+     *
+     * For a mapper that rendered a reduced version while IsInteracting() is true, so that the
+     * full version follows when the interaction rests. Outside such an interaction, this does
+     * nothing.
+     */
+    void RequestUpdateAfterInteraction(vtkRenderWindow *renderWindow);
+
+    /**
      * \brief Request a deferred update for all registered render windows.
      * \param[in] type Filter to update only specific window types (default: all).
      */
@@ -180,6 +261,63 @@ namespace mitk
      * \param[in] type Filter to update only specific window types (default: all).
      */
     void ForceImmediateUpdateAll(RequestType type = REQUEST_UPDATE_ALL);
+
+    /**
+     * \brief Called on every animation frame with the seconds since the previous one.
+     */
+    using AnimationFrameObserver = std::function<void(double)>;
+
+    /**
+     * \brief Request that the specified render window renders again on the next animation frame.
+     *
+     * Meant for mappers, which call it in every render in which they animate. The request is
+     * used up by the frame it schedules, so an animation ends one frame after its mapper stops
+     * asking. A render window that rendered for another reason since its last animation frame
+     * skips the next one and keeps the request.
+     *
+     * The animation shown is derived from GetAnimationTime(), never from properties or data
+     * changed on every frame.
+     *
+     * Requests for render windows that are not registered are ignored.
+     */
+    void RequestAnimationFrame(vtkRenderWindow *renderWindow);
+
+    /**
+     * \brief Seconds on a steady clock, the time from which all animations are derived.
+     */
+    double GetAnimationTime() const;
+
+    /**
+     * \brief Register an observer that is called on every animation frame, before the frame renders.
+     *
+     * Meant for animations that are not drawn by mappers, like an orbiting camera. The animation
+     * clock keeps ticking while any observer is registered, regardless of whether a render window
+     * asked for an animation frame. An observer may remove itself while it is called.
+     *
+     * \return The tag for RemoveAnimationFrameObserver(), never 0.
+     */
+    unsigned long AddAnimationFrameObserver(AnimationFrameObserver observer);
+
+    /**
+     * \brief Unregister an animation frame observer. Unknown tags are ignored.
+     */
+    void RemoveAnimationFrameObserver(unsigned long tag);
+
+    /**
+     * \brief Set the maximum number of animation frames per second.
+     *
+     * Throws if the frame rate is 0.
+     */
+    void SetAnimationFrameRate(unsigned int framesPerSecond);
+    itkGetConstMacro(AnimationFrameRate, unsigned int);
+
+    /**
+     * \brief Execute one animation frame: call the observers, then request updates for the render
+     * windows that asked for an animation frame.
+     *
+     * Must be called by the platform specific animation timer, see StartAnimationTimer().
+     */
+    void ExecuteAnimationFrame();
 
     /**
     * @brief Initialize the render windows by the aggregated geometry of all objects that are held in
@@ -268,6 +406,9 @@ namespace mitk
     /**
     * @brief Initialize the specified render window to the given geometry.
     *
+    * While the global position was never set, an initialization with a geometry also sets it
+    * (see GetGlobalPosition()); otherwise it leaves the global position as it is.
+    *
     * Throws an exception if bounding box has 0 extent due to exceeding double precision range.
     *
     * @param renderWindow          The specific render window to update
@@ -284,6 +425,9 @@ namespace mitk
 
     /**
     * @brief Initialize the specified render window to the given geometry.
+    *
+    * While the global position was never set, an initialization with a geometry also sets it
+    * (see GetGlobalPosition()); otherwise it leaves the global position as it is.
     *
     * Throws an exception if bounding box has 0 extent due to exceeding double precision range.
     *
@@ -314,6 +458,31 @@ namespace mitk
     /** Gets the (global) TimeNavigationController responsible for
      * time-slicing. */
     TimeNavigationController* GetTimeNavigationController();
+
+    /**
+     * \brief The application's global position (cut point and cursor).
+     *
+     * Initializations of all 2D windows set its cut point (see InitializeViews()): a fit moves it
+     * to the point the centered windows show, a re-initialization without fit moves only the
+     * coordinates the new geometry no longer contains to the geometry's middle
+     * (SliceNavigationHelper::MoveOutsideCoordinatesToMiddle). The cursor is kept. A position
+     * never set (GlobalPosition::IsSet()) starts as a fit of the initialized geometry would set
+     * it, with the cursor on the cut point, also on the initialization of a single window or of
+     * the 3D windows. The position is set once, when the outermost view geometry change ends,
+     * just before ViewGeometryChangedEvent is sent.
+     */
+    GlobalPosition* GetGlobalPosition();
+    const GlobalPosition* GetGlobalPosition() const;
+
+    /**
+     * \brief True inside a view geometry change: InitializeView(s), including the stepper and camera
+     *        writes after the slice controllers' update, and a rotation of slice planes
+     *        (see ViewGeometryChangeScope).
+     *
+     * Slice changes in this span are not gestures. Observers that tell a user's slice change from a
+     * geometry change ignore them and act on ViewGeometryChangedEvent instead.
+     */
+    bool IsChangingViewGeometry() const;
 
     /** \brief Destructor. Unregisters all render windows and removes callbacks. */
     ~RenderingManager() override;
@@ -486,6 +655,23 @@ namespace mitk
      * request. This method is called whenever an update is requested */
     virtual void GenerateRenderingRequestEvent() = 0;
 
+    /** Starts the platform specific timer that calls ExecuteAnimationFrame() at the given interval,
+     * or changes the interval of the running timer. */
+    virtual void StartAnimationTimer([[maybe_unused]] std::chrono::milliseconds interval) {}
+
+    virtual void StopAnimationTimer() {}
+
+    /** Restarts the platform specific timer that calls EndInteraction() once no interaction step
+     * has come for a moment. Returns false if there is no such timer or it could not be started. */
+    virtual bool RestartInteractionTimer() { return false; }
+
+    /** Ends the interaction marked by ContinueInteraction() and updates the render windows passed
+     * to RequestUpdateAfterInteraction() during it. */
+    void EndInteraction();
+
+    /** Called whenever a registered render window finished rendering. */
+    void OnRenderWindowRendered(vtkRenderWindow *renderWindow);
+
     virtual void InitializePropertyList();
 
     bool m_UpdatePending;
@@ -517,6 +703,7 @@ namespace mitk
 
     RenderWindowList m_RenderWindowList;
     RenderWindowVector m_AllRenderWindows;
+    std::set<vtkRenderWindow *> m_SuspendedRenderWindows;
 
     struct RenderWindowCallbacks
     {
@@ -529,6 +716,8 @@ namespace mitk
 
     itk::SmartPointer<TimeNavigationController> m_TimeNavigationController;
 
+    itk::SmartPointer<GlobalPosition> m_GlobalPosition;
+
     static RenderingManager::Pointer s_Instance;
     static RenderingManagerFactory *s_RenderingManagerFactory;
 
@@ -539,6 +728,32 @@ namespace mitk
     bool m_ConstrainedPanningZooming;
 
   private:
+    friend class ViewGeometryChangeScope;
+
+    void BeginViewGeometryChange();
+
+    /** Closes one level; when the outermost closes, sets the pending global cut point and sends
+     * ViewGeometryChangedEvent, unless 'notify' is false (the change ends by an exception). */
+    void EndViewGeometryChange(bool notify);
+
+    /** Records a window of the open view geometry change. A window recorded twice counts as fitted if
+     * either change fitted it, else as kept if either initialized it: an initialization resets a
+     * turned plane. */
+    void AddViewGeometryChange(const vtkRenderWindow* renderWindow, ViewGeometryChange::Kind kind);
+
+    /** Records the global cut point after an initialization of all 2D windows, or of any window
+     * while nobody chose the position yet, to be set when the outermost view geometry change ends.
+     * 'fittedTwoDWindows' are the 2D windows the initialization centered; they are empty without a
+     * fit. */
+    void UpdatePendingGlobalCutPoint(bool fitted, const std::vector<BaseRenderer*>& fittedTwoDWindows);
+
+    /** Whether the global position was set, or an initialization of the current view geometry
+     * change will set it. */
+    bool IsGlobalPositionChosen() const;
+
+    unsigned int m_ViewGeometryChangeDepth;
+    std::vector<ViewGeometryChange> m_ViewGeometryChanges;
+    std::optional<Point3D> m_PendingGlobalCutPoint;
 
     /**
     * @brief Initialize the specified renderer to the given geometry.
@@ -573,8 +788,34 @@ namespace mitk
     */
     bool ExtendGeometryForBoundingBox(const TimeGeometry* originalGeometry, TimeGeometry::Pointer& modifiedGeometry);
 
+    void StartAnimationClock();
+
+    std::chrono::milliseconds GetAnimationFrameInterval() const;
+
     vtkRenderWindow *m_FocusedRenderWindow;
     AntiAliasing m_AntiAliasing;
+
+    const std::chrono::steady_clock::time_point m_AnimationEpoch;
+    std::chrono::steady_clock::time_point m_LastAnimationFrame;
+    unsigned int m_AnimationFrameRate;
+    bool m_AnimationClockRunning;
+
+    std::set<vtkRenderWindow *> m_AnimationFrameRequests;
+
+    /** Render windows whose animation frame is requested but not rendered yet. Their next render
+     * is that frame and must not count as a render for another reason. */
+    std::set<vtkRenderWindow *> m_ScheduledAnimationFrames;
+
+    /** Render windows that rendered for another reason since the previous animation frame. */
+    std::set<vtkRenderWindow *> m_RenderedBetweenAnimationFrames;
+
+    std::map<unsigned long, AnimationFrameObserver> m_AnimationFrameObservers;
+    unsigned long m_LastAnimationFrameObserverTag;
+
+    bool m_Interacting;
+
+    /** Render windows to update once the interaction has ended. */
+    std::set<vtkRenderWindow *> m_UpdateAfterInteraction;
   };
 
 #ifdef __GNUC__
@@ -589,6 +830,76 @@ namespace mitk
 #endif
 
   itkEventMacroDeclaration(FocusChangedEvent, itk::AnyEvent);
+
+  /**
+   * \brief Sent when the outermost view geometry change ends (see ViewGeometryChangeScope).
+   *
+   * Names every window whose view geometry changed in that span, once, and what changed it (see
+   * ViewGeometryChange::Kind). A global re-initialization with nested re-initializations (for
+   * example by observers of RenderingManagerViewsInitializedEvent, which is still sent at the end of
+   * each initialization, inside the span) therefore ends in one event.
+   *
+   * Initializations without a geometry or with an invalid bounding box name their windows as kept:
+   * they still reset the view direction and the slice stepper. Windows whose plane the rotation drag
+   * turned are named as turned: each shows the slice through the point it was turned around.
+   *
+   * When an initialization of all 2D windows set the global position, it is already set when this
+   * event is sent.
+   */
+  class MITKCORE_EXPORT ViewGeometryChangedEvent : public RenderingManagerEvent
+  {
+  public:
+    using Self = ViewGeometryChangedEvent;
+    using Superclass = RenderingManagerEvent;
+    using Change = ViewGeometryChange;
+
+    ViewGeometryChangedEvent() = default;
+    explicit ViewGeometryChangedEvent(std::vector<Change> changes);
+    ViewGeometryChangedEvent(const Self& other);
+    ~ViewGeometryChangedEvent() override = default;
+
+    /** \brief Every window whose view geometry changed in the span, once, in the order of the first
+     *         change. */
+    const std::vector<Change>& GetChanges() const;
+
+    const char* GetEventName() const override;
+    bool CheckEvent(const itk::EventObject* e) const override;
+    itk::EventObject* MakeObject() const override;
+
+  private:
+    std::vector<Change> m_Changes;
+  };
+
+  /**
+   * \brief Marks a view geometry change: while one is open,
+   *        RenderingManager::IsChangingViewGeometry() is true.
+   *
+   * RenderingManager opens one around InitializeView(s); DisplayActionEventBroadcast opens one
+   * around the rotation of slice planes. Scopes nest; when the outermost closes,
+   * ViewGeometryChangedEvent names the windows recorded by all of them.
+   *
+   * A scope closed by an exception closes without notifying. When the outermost scope closes
+   * normally, the observers run in its destructor; an exception they throw leaves the destructor
+   * to the caller, as it would leave InitializeView(s).
+   */
+  class MITKCORE_EXPORT ViewGeometryChangeScope
+  {
+  public:
+    /** \brief Opens a scope on RenderingManager::GetInstance(). */
+    ViewGeometryChangeScope();
+    explicit ViewGeometryChangeScope(RenderingManager& renderingManager);
+    ~ViewGeometryChangeScope() noexcept(false);
+
+    ViewGeometryChangeScope(const ViewGeometryChangeScope&) = delete;
+    ViewGeometryChangeScope& operator=(const ViewGeometryChangeScope&) = delete;
+
+    /** \brief Records a window whose geometry this change set, and what set it. */
+    void AddWindow(const vtkRenderWindow* renderWindow, ViewGeometryChange::Kind kind);
+
+  private:
+    itk::SmartPointer<RenderingManager> m_RenderingManager;
+    int m_UncaughtExceptions;
+  };
 
   /**
     * Generic RenderingManager implementation for "non-rendering-platform",

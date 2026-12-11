@@ -29,6 +29,7 @@ found in the LICENSE file.
 #include "mitkPointSetWriterService.h"
 #include "mitkRawImageFileReader.h"
 #include "mitkSurfaceStlIO.h"
+#include "mitkSurfaceVtkHdfIO.h"
 #include "mitkSurfaceVtkLegacyIO.h"
 #include "mitkSurfaceVtkXmlIO.h"
 
@@ -37,6 +38,21 @@ found in the LICENSE file.
 
 // PropertyRelationRules
 #include <mitkPropertyRelationRuleBase.h>
+
+// Mapper providers
+#include <mitkBaseRenderer.h>
+#include <mitkCrosshairData.h>
+#include <mitkCrosshairVtkMapper2D.h>
+#include <mitkImageVtkMapper2D.h>
+#include <mitkMapperProviderBase.h>
+#include <mitkMapperProviderRegistry.h>
+#include <mitkPlaneGeometryData.h>
+#include <mitkPlaneGeometryDataMapper2D.h>
+#include <mitkPlaneGeometryDataVtkMapper3D.h>
+#include <mitkPointSetVtkMapper2D.h>
+#include <mitkPointSetVtkMapper3D.h>
+#include <mitkSurfaceVtkMapper2D.h>
+#include <mitkSurfaceVtkMapper3D.h>
 
 // Micro Services
 #include <usGetModuleContext.h>
@@ -263,6 +279,9 @@ void MitkCoreActivator::Load(us::ModuleContext *context)
   m_PropertyFilters.reset(new mitk::PropertyFilters);
   context->RegisterService<mitk::IPropertyFilters>(m_PropertyFilters.get());
 
+  m_PropertyMigration.reset(new mitk::PropertyMigration);
+  context->RegisterService<mitk::IPropertyMigration>(m_PropertyMigration.get());
+
   m_PropertyPersistence.reset(new mitk::PropertyPersistence);
   context->RegisterService<mitk::IPropertyPersistence>(m_PropertyPersistence.get());
 
@@ -276,9 +295,15 @@ void MitkCoreActivator::Load(us::ModuleContext *context)
   m_PreferencesService.reset(new mitk::PreferencesService);
   context->RegisterService<mitk::IPreferencesService>(m_PreferencesService.get());
 
+  m_ProgressService.reset(new mitk::ProgressService);
+  context->RegisterService<mitk::IProgressService>(m_ProgressService.get());
+
   m_MimeTypeProvider.reset(new mitk::MimeTypeProvider);
   m_MimeTypeProvider->Start();
   m_MimeTypeProviderReg = context->RegisterService<mitk::IMimeTypeProvider>(m_MimeTypeProvider.get());
+
+  mitk::MapperProviderRegistry::GetInstance().Start(context);
+  this->RegisterMapperProviders();
 
   this->RegisterDefaultMimeTypes();
   this->RegisterItkReaderWriter();
@@ -292,12 +317,11 @@ void MitkCoreActivator::Load(us::ModuleContext *context)
   m_FileReaders.push_back(new mitk::RawImageFileReaderService());
 
   //add properties that should be persistent (if possible/supported by the writer)
-  AddPropertyPersistence(mitk::IOMetaInformationPropertyConstants::READER_DESCRIPTION());
-  AddPropertyPersistence(mitk::IOMetaInformationPropertyConstants::READER_INPUTLOCATION());
-  AddPropertyPersistence(mitk::IOMetaInformationPropertyConstants::READER_MIME_CATEGORY());
-  AddPropertyPersistence(mitk::IOMetaInformationPropertyConstants::READER_MIME_NAME());
-  AddPropertyPersistence(mitk::IOMetaInformationPropertyConstants::READER_VERSION());
-  AddPropertyPersistence(mitk::IOMetaInformationPropertyConstants::READER_OPTIONS_ANY());
+  //The remaining reader annotations of AbstractFileReader::Read() are deliberately
+  //absent: they describe the last read instead of the data, are renewed on every
+  //read, and the input location would leak local paths into shared files. The
+  //split reason describes how the volume was assembled and cannot be recovered
+  //once the data was converted.
   AddPropertyPersistence(mitk::IOMetaInformationPropertyConstants::VOLUME_SPLIT_REASON());
 
   AddPropertyPersistence(mitk::PropertyRelationRuleBase::GetRIIDestinationUIDPropertyKeyPath());
@@ -306,15 +330,6 @@ void MitkCoreActivator::Load(us::ModuleContext *context)
   AddPropertyPersistence(mitk::PropertyRelationRuleBase::GetRIIPropertyKeyPath("","").AddAnyElement());
 
   RegisterProperties();
-
-  /*
-    There IS an option to exchange ALL vtkTexture instances against vtkNeverTranslucentTextureFactory.
-    This code is left here as a reminder, just in case we might need to do that some time.
-
-    vtkNeverTranslucentTextureFactory* textureFactory = vtkNeverTranslucentTextureFactory::New();
-    vtkObjectFactory::RegisterFactory( textureFactory );
-    textureFactory->Delete();
-    */
 }
 
 void MitkCoreActivator::Unload(us::ModuleContext *)
@@ -346,6 +361,10 @@ void MitkCoreActivator::Unload(us::ModuleContext *)
   m_MimeTypeProviderReg.Unregister();
   m_MimeTypeProvider->Stop();
 
+  // Same reasoning for the service tracker of the MapperProviderRegistry.
+  m_MapperProviders.clear();
+  mitk::MapperProviderRegistry::GetInstance().Stop();
+
   for (std::vector<mitk::CustomMimeType *>::const_iterator mimeTypeIter = m_DefaultMimeTypes.begin(),
                                                            iterEnd = m_DefaultMimeTypes.end();
        mimeTypeIter != iterEnd;
@@ -353,6 +372,28 @@ void MitkCoreActivator::Unload(us::ModuleContext *)
   {
     delete *mimeTypeIter;
   }
+}
+
+void MitkCoreActivator::RegisterMapperProviders()
+{
+  using namespace mitk;
+
+  m_MapperProviders.push_back(
+    std::make_unique<MapperProviderBase<ImageVtkMapper2D, Image>>(BaseRenderer::Standard2D));
+  m_MapperProviders.push_back(
+    std::make_unique<MapperProviderBase<PlaneGeometryDataMapper2D, PlaneGeometryData>>(BaseRenderer::Standard2D));
+  m_MapperProviders.push_back(
+    std::make_unique<MapperProviderBase<PlaneGeometryDataVtkMapper3D, PlaneGeometryData>>(BaseRenderer::Standard3D));
+  m_MapperProviders.push_back(
+    std::make_unique<MapperProviderBase<SurfaceVtkMapper2D, Surface>>(BaseRenderer::Standard2D));
+  m_MapperProviders.push_back(
+    std::make_unique<MapperProviderBase<SurfaceVtkMapper3D, Surface>>(BaseRenderer::Standard3D));
+  m_MapperProviders.push_back(
+    std::make_unique<MapperProviderBase<PointSetVtkMapper2D, PointSet>>(BaseRenderer::Standard2D));
+  m_MapperProviders.push_back(
+    std::make_unique<MapperProviderBase<PointSetVtkMapper3D, PointSet>>(BaseRenderer::Standard3D));
+  m_MapperProviders.push_back(
+    std::make_unique<MapperProviderBase<CrosshairVtkMapper2D, CrosshairData>>(BaseRenderer::Standard2D));
 }
 
 void MitkCoreActivator::RegisterDefaultMimeTypes()
@@ -409,6 +450,7 @@ void MitkCoreActivator::RegisterVtkReaderWriter()
   m_FileIOs.push_back(new mitk::SurfaceVtkXmlIO());
   m_FileIOs.push_back(new mitk::SurfaceStlIO());
   m_FileIOs.push_back(new mitk::SurfaceVtkLegacyIO());
+  m_FileIOs.push_back(new mitk::SurfaceVtkHdfIO());
 
   m_FileIOs.push_back(new mitk::ImageVtkXmlIO());
   m_FileIOs.push_back(new mitk::ImageVtkLegacyIO());

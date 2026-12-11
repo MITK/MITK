@@ -54,6 +54,7 @@ namespace mitk
 
 
   class SegChangeOperationBase;
+  class SegGroupModifyOperation;
 
   /** \brief RAII helper that captures the state of segmentation groups for undo/redo support.
 
@@ -87,8 +88,10 @@ namespace mitk
 
     /** \brief Capture the current (modified) state as the redo operation and register the undo/redo pair.
       \param description A human-readable description of the operation for the undo stack.
+      \param joinPreviousStep If true, the modification is undone and redone together with the operation
+        registered last, for an action that modifies several segmentations.
     */
-    void RegisterUndoRedoOperationEvent(const std::string& description);
+    void RegisterUndoRedoOperationEvent(const std::string& description, bool joinPreviousStep = false);
 
   protected:
     MultiLabelSegmentation::Pointer m_Segmentation;
@@ -99,7 +102,7 @@ namespace mitk
     bool m_NoGroupImages;
     bool m_NoNames;
 
-    SegChangeOperationBase* m_UndoOperation;
+    SegGroupModifyOperation* m_UndoOperation;
   };
 
   /** \brief RAII helper that captures state for undoing a group insert operation.
@@ -130,8 +133,10 @@ namespace mitk
 
     /** \brief Capture the current (inserted) state as the redo operation and register the undo/redo pair.
       \param description A human-readable description of the operation for the undo stack.
+      \param joinPreviousStep If true, the insert is undone and redone together with the operation
+        registered last, for an action that modifies groups and inserts others.
     */
-    void RegisterUndoRedoOperationEvent(const std::string& description);
+    void RegisterUndoRedoOperationEvent(const std::string& description, bool joinPreviousStep = false);
 
   protected:
     MultiLabelSegmentation::Pointer m_Segmentation;

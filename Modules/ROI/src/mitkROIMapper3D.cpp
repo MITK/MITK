@@ -19,7 +19,7 @@ found in the LICENSE file.
 #include <vtkCubeSource.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkSmartPointer.h>
-#include <vtkTransformPolyDataFilter.h>
+#include <vtkTransformFilter.h>
 
 mitk::ROIMapper3D::LocalStorage::LocalStorage()
 {
@@ -45,7 +45,7 @@ mitk::ROIMapper3D::~ROIMapper3D()
 
 void mitk::ROIMapper3D::GenerateDataForRenderer(BaseRenderer* renderer)
 {
-  const auto timePoint = renderer->GetWorldTimeGeometry()->TimeStepToTimePoint(renderer->GetTimeStep());
+  const auto timePoint = renderer->GetTime();
   auto* localStorage = m_LocalStorageHandler.GetLocalStorage(renderer);
   const auto* dataNode = this->GetDataNode();
 
@@ -82,7 +82,7 @@ void mitk::ROIMapper3D::GenerateDataForRenderer(BaseRenderer* renderer)
       auto cube = vtkSmartPointer<vtkCubeSource>::New();
       cube->SetBounds(min[0], max[0], min[1], max[1], min[2], max[2]);
 
-      auto transform = vtkSmartPointer<vtkTransformPolyDataFilter>::New();
+      auto transform = vtkSmartPointer<vtkTransformFilter>::New();
       transform->SetTransform(geometry->GetVtkTransform());
       transform->SetInputConnection(cube->GetOutputPort());
 

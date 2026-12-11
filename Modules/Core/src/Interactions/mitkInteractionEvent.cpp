@@ -17,6 +17,7 @@ const std::string mitk::InteractionEvent::KeyEsc = "Escape";
 const std::string mitk::InteractionEvent::KeyEnter = "Enter";
 const std::string mitk::InteractionEvent::KeyReturn = "Return";
 const std::string mitk::InteractionEvent::KeyDelete = "Delete";
+const std::string mitk::InteractionEvent::KeyBackspace = "Backspace";
 const std::string mitk::InteractionEvent::KeyArrowUp = "ArrowUp";
 const std::string mitk::InteractionEvent::KeyArrowDown = "ArrowDown";
 const std::string mitk::InteractionEvent::KeyArrowLeft = "ArrowLeft";
@@ -41,6 +42,10 @@ const std::string mitk::InteractionEvent::KeyInsert = "Insert";
 const std::string mitk::InteractionEvent::KeyPageUp = "PageUp";
 const std::string mitk::InteractionEvent::KeyPageDown = "PageDown";
 const std::string mitk::InteractionEvent::KeySpace = "Space";
+
+const std::string mitk::InteractionEvent::KeyControl = "Control";
+const std::string mitk::InteractionEvent::KeyShift = "Shift";
+const std::string mitk::InteractionEvent::KeyAlt = "Alt";
 
 mitk::InteractionEvent::InteractionEvent(BaseRenderer *baseRenderer) : m_Sender(baseRenderer)
 {

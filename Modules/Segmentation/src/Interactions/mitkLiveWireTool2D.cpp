@@ -28,6 +28,7 @@ namespace mitk
 mitk::LiveWireTool2D::LiveWireTool2D()
   : EditableContourTool(), m_CreateAndUseDynamicCosts(false)
 {
+  this->RequiresScalarReferenceSliceOn();
 }
 
 mitk::LiveWireTool2D::~LiveWireTool2D()
@@ -85,9 +86,16 @@ void mitk::LiveWireTool2D::OnTimePointChanged()
   if (nullptr == reference || m_PlaneGeometry.IsNull() || m_LiveWireFilter.IsNull() || m_PreviewContourNode.IsNull())
     return;
 
-  auto timeStep = reference->GetTimeGeometry()->TimePointToTimeStep(this->GetLastTimePointTriggered());
+  const auto timePoint = this->GetLastTimePointTriggered();
+  const auto timeStep = reference->GetTimeGeometry()->TimePointToTimeStep(timePoint);
 
-  m_ReferenceDataSlice = GetAffectedImageSliceAs2DImageByTimePoint(m_PlaneGeometry, reference, timeStep);
+  // Without a slice at this time point, keep the previous one: the contour being
+  // drawn still reads it.
+  const auto referenceSlice = this->GetAffectedReferenceSlice(m_PlaneGeometry, timeStep);
+  if (referenceSlice.IsNull())
+    return;
+
+  m_ReferenceDataSlice = referenceSlice;
   m_LiveWireFilter->SetInput(m_ReferenceDataSlice);
 
   m_LiveWireFilter->Update();

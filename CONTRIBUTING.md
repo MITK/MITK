@@ -36,6 +36,8 @@ We kindly ask you to follow a few rules and guidelines:
 
 * Follow the [seven rules of a great Git commit message][seven_commit_rules_page].
 
+* If your commit breaks existing code or behavior (removed or changed public API, changed behavior, file formats, or command-line interfaces) that already exists in `develop`, start the subject line with `BREAKING: ` and explain in the body what breaks, why, and, after `How to adapt:`, how users can migrate.
+
 * Split your work into easy-to-digest and coherent commits.
 
 * Minimize reformatting of existing code or do it in a separate commit. This makes it easier to review the code and accelerates the processing of the request.
@@ -79,4 +81,4 @@ Following a PR submission, the MITK developer team will discuss the correspondin
 
 [seven_commit_rules_page]: https://cbea.ms/git-commit/
 
-[MITK_styleguide_page]: https://docs.mitk.org/2026.06/StyleGuideAndNotesPage.html
+[MITK_styleguide_page]: https://docs.mitk.org/2026.12/StyleGuideAndNotesPage.html

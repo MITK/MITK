@@ -18,8 +18,12 @@ found in the LICENSE file.
 #include <mitkIPreferences.h>
 
 #include "QmitkApplicationConstants.h"
+#include "QmitkToolBarPresets.h"
 
 #include <berryPlatformUI.h>
+
+#include <algorithm>
+#include <utility>
 
 namespace
 {
@@ -27,33 +31,6 @@ namespace
   {
     auto prefService = mitk::CoreServices::GetPreferencesService();
     return prefService->GetSystemPreferences()->Node(QmitkApplicationConstants::TOOL_BARS_PREFERENCES);
-  }
-
-  // Find a toolbar by object name and apply preferences.
-  bool ApplyPreferences(const QList<QToolBar*>& toolBars, const QString& name, bool isVisible, bool showCategory)
-  {
-    auto it = std::find_if(toolBars.cbegin(), toolBars.cend(), [&name](const QToolBar* toolBar) {
-      return toolBar->objectName() == name;
-    });
-
-    if (it != toolBars.cend())
-    {
-      auto toolBar = *it;
-      toolBar->setVisible(isVisible);
-
-      for (auto action : toolBar->actions())
-      {
-        if (action->objectName() == "category")
-        {
-          action->setVisible(showCategory);
-          break;
-        }
-      }
-
-      return true;
-    }
-
-    return false;
   }
 }
 
@@ -77,24 +54,32 @@ void QmitkToolBarsPreferencePage::CreateQtControl(QWidget* parent)
 
   m_Ui->setupUi(m_Control);
 
+  using CategoryLabel = QmitkCategoryToolBar::CategoryLabel;
+
+  m_Ui->categoryLabelComboBox->addItem("Above the buttons", static_cast<int>(CategoryLabel::AboveButtons));
+  m_Ui->categoryLabelComboBox->addItem("On hover", static_cast<int>(CategoryLabel::OnHover));
+  m_Ui->categoryLabelComboBox->addItem("Hidden", static_cast<int>(CategoryLabel::Hidden));
+
   const auto views = berry::PlatformUI::GetWorkbench()->GetViewRegistry()->GetViewsByCategory();
 
-  for(const auto& category : views.uniqueKeys())
+  for(const auto& category : QmitkToolBarPresets::GetCategories())
   {
     auto categoryItem = new QTreeWidgetItem;
     categoryItem->setText(0, category);
     categoryItem->setCheckState(0, Qt::Checked);
 
-    auto [viewIter, end] = views.equal_range(category);
+    auto categoryViews = views.values(category);
+    std::sort(categoryViews.begin(), categoryViews.end(), [](const auto& lhs, const auto& rhs) {
+      return QmitkToolBarPresets::IsViewBefore(lhs.GetPointer(), rhs.GetPointer());
+    });
 
-    while (viewIter != end)
+    for (const auto& view : std::as_const(categoryViews))
     {
       auto viewItem = new QTreeWidgetItem;
-      viewItem->setText(0, (*viewIter)->GetLabel());
-      viewItem->setIcon(0, (*viewIter)->GetImageDescriptor());
+      viewItem->setText(0, view->GetLabel());
+      viewItem->setIcon(0, view->GetImageDescriptor());
 
       categoryItem->addChild(viewItem);
-      ++viewIter;
     }
 
     m_Ui->treeWidget->addTopLevelItem(categoryItem);
@@ -111,23 +96,19 @@ QWidget* QmitkToolBarsPreferencePage::GetQtControl() const
 bool QmitkToolBarsPreferencePage::PerformOk()
 {
   auto prefs = GetPreferences();
-  bool showCategories = m_Ui->showCategoriesCheckBox->isChecked();
 
-  prefs->PutBool(QmitkApplicationConstants::TOOL_BARS_SHOW_CATEGORIES, showCategories);
-
-  const auto toolBars = berry::PlatformUI::GetWorkbench()->GetWorkbenchWindows().first()->GetToolBars();
+  QmitkToolBarPresets::SetCategoryLabel(static_cast<QmitkCategoryToolBar::CategoryLabel>(m_Ui->categoryLabelComboBox->currentData().toInt()));
 
   for (int i = 0, count = m_Ui->treeWidget->topLevelItemCount(); i < count; ++i)
   {
     const auto* item = m_Ui->treeWidget->topLevelItem(i);
-    const auto category = item->text(0);
+    const auto category = item->text(0).toStdString();
     const bool isVisible = item->checkState(0) == Qt::Checked;
 
-    prefs->PutBool(category.toStdString(), isVisible);
-
-    if (!ApplyPreferences(toolBars, category, isVisible, showCategories))
-      MITK_WARN << "Could not find tool bar for category \"" << category << "\" to set its visibility!";
+    prefs->PutBool(category, isVisible);
   }
+
+  QmitkToolBarPresets::ApplyToWorkbench();
 
   return true;
 }
@@ -140,7 +121,7 @@ void QmitkToolBarsPreferencePage::Update()
 {
   const auto prefs = GetPreferences();
 
-  m_Ui->showCategoriesCheckBox->setChecked(prefs->GetBool(QmitkApplicationConstants::TOOL_BARS_SHOW_CATEGORIES, true));
+  m_Ui->categoryLabelComboBox->setCurrentIndex(m_Ui->categoryLabelComboBox->findData(static_cast<int>(QmitkToolBarPresets::GetCategoryLabel())));
 
   for (int i = 0, count = m_Ui->treeWidget->topLevelItemCount(); i < count; ++i)
   {

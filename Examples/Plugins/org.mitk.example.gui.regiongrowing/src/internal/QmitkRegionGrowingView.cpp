@@ -21,10 +21,10 @@ found in the LICENSE file.
 //! [cpp-includes]
 // Qmitk
 #include <QmitkPointListWidget.h>
-#include <QmitkRenderWindow.h>
 
 // MITK
 #include <mitkColorProperty.h>
+#include <mitkIRenderWindowPart.h>
 #include <mitkITKImageImport.h>
 #include <mitkImageAccessByItk.h>
 #include <mitkImageCast.h>
@@ -65,12 +65,20 @@ void QmitkRegionGrowingView::CreateQtPartControl(QWidget *parent)
   m_PointListWidget = new QmitkPointListWidget();
   m_Controls->verticalLayout->addWidget(m_PointListWidget, 1);
 
-  // retrieve a possibly existing IRenderWindowPart
-  if (mitk::IRenderWindowPart *renderWindowPart = GetRenderWindowPart())
-  {
-    // let the point set widget know about the render window part (crosshair updates)
-    RenderWindowPartActivated(renderWindowPart);
-  }
+  // go to a point selected in the list as a click there would
+  connect(m_PointListWidget, &QmitkPointListWidget::PointSelectedInList, this, [this](const mitk::Point3D& point) {
+    if (auto* renderWindowPart = this->GetRenderWindowPart(); nullptr != renderWindowPart)
+    {
+      try
+      {
+        renderWindowPart->SetSelectedPosition(point, mitk::SelectedPositionScope::ActiveWindow);
+      }
+      catch (const mitk::NoRenderWindowException& e)
+      {
+        MITK_WARN << "Cannot go to the point: " << e.GetDescription();
+      }
+    }
+  });
 
   // create a new DataNode containing a PointSet with some interaction
   m_PointSet = mitk::PointSet::New();
@@ -104,24 +112,6 @@ void QmitkRegionGrowingView::OnSelectionChanged(berry::IWorkbenchPart::Pointer /
 
   m_Controls->labelWarning->setVisible(true);
   m_Controls->buttonPerformImageProcessing->setEnabled(false);
-}
-
-void QmitkRegionGrowingView::RenderWindowPartActivated(mitk::IRenderWindowPart *renderWindowPart)
-{
-  // let the point set widget know about the slice navigation controllers
-  // in the active render window part (crosshair updates)
-  foreach (QmitkRenderWindow *renderWindow, renderWindowPart->GetQmitkRenderWindows().values())
-  {
-    m_PointListWidget->AddSliceNavigationController(renderWindow->GetSliceNavigationController());
-  }
-}
-
-void QmitkRegionGrowingView::RenderWindowPartDeactivated(mitk::IRenderWindowPart *renderWindowPart)
-{
-  foreach (QmitkRenderWindow *renderWindow, renderWindowPart->GetQmitkRenderWindows().values())
-  {
-    m_PointListWidget->RemoveSliceNavigationController(renderWindow->GetSliceNavigationController());
-  }
 }
 
 void QmitkRegionGrowingView::DoImageProcessing()

@@ -15,15 +15,11 @@ found in the LICENSE file.
 
 #include <utility>
 
-// berry includes
-#include <berryIQtStyleManager.h>
-#include <berryWorkbenchPlugin.h>
-
-#include <QmitkChartWidget.h>
 #include <mitkImageStatisticsContainerNodeHelper.h>
 #include <mitkImageStatisticsPredicateHelper.h>
 #include <mitkImageTimeSelector.h>
 #include <mitkIntensityProfile.h>
+#include <mitkLabelSetImageHelper.h>
 #include <mitkNodePredicateAnd.h>
 #include <mitkNodePredicateGeometry.h>
 #include <mitkNodePredicateSubGeometry.h>
@@ -34,34 +30,77 @@ found in the LICENSE file.
 #include <mitkPlanarFigure.h>
 #include <mitkPlanarFigureMaskGenerator.h>
 
+#include <QmitkHistogramVisualizationWidget.h>
+#include <QmitkIconTheme.h>
 #include <QmitkImageStatisticsDataGenerator.h>
 
+#include <QColor>
+
 #include <mitkImageStatisticsContainerManager.h>
+#include <mitkIPreferences.h>
 #include <mitkPlanarFigureInteractor.h>
 
 const std::string QmitkImageStatisticsView::VIEW_ID = "org.mitk.views.imagestatistics";
 
 namespace {
+  /** Preferences node whose keys are the statistics hidden in the table. Statistic keys
+  are stored as preference keys, so they need no escaping, unlike in a delimited list. */
+  const std::string HIDDEN_STATISTICS_NODE = "hidden statistics";
+
   bool CheckPlanarFigureMatchesGeometry(const mitk::PlanarFigure* planarFigure, const mitk::BaseGeometry* imageGeometry)
   {
     if (!planarFigure || !imageGeometry)
       return false;
 
-    if (!mitk::PlanarFigureMaskGenerator::CheckPlanarFigureIsNotTilted(planarFigure->GetPlaneGeometry(), imageGeometry))
+    // A figure that is still being placed is no region yet.
+    if (!planarFigure->IsComplete())
       return false;
 
-    // The rest from here on is only needed until T30279 has been solved.
-    if (planarFigure->IsClosed())
-      return true;
+    const auto* plane = planarFigure->GetPlaneGeometry();
 
-    const auto numControlPoints = planarFigure->GetNumberOfControlPoints();
-    for (unsigned int i = 0; i < numControlPoints; ++i)
+    if (!mitk::PlanarFigureMaskGenerator::CheckPlanarFigureIsNotTilted(plane, imageGeometry))
+      return false;
+
+    // The figure has to lie on a slice of the image, while its points may stick out sideways.
+    mitk::Point3D centerOnPlane;
+    plane->Project(imageGeometry->GetCenter(), centerOnPlane);
+
+    return imageGeometry->IsInside(centerOnPlane);
+  }
+
+  /** The intensity profile reads the pixels along the outline without bounds checks. */
+  bool IsInsideImage(const mitk::PlanarFigure* planarFigure, const mitk::BaseGeometry* imageGeometry)
+  {
+    const auto* plane = planarFigure->GetPlaneGeometry();
+
+    for (const auto& contour : planarFigure->GetContours())
     {
-      if (!imageGeometry->IsInside(planarFigure->GetWorldControlPoint(i)))
-        return false;
+      for (const auto& point : contour.Points)
+      {
+        mitk::Point3D worldPoint;
+        plane->Map(point, worldPoint);
+
+        if (!imageGeometry->IsInside(worldPoint))
+          return false;
+      }
     }
 
     return true;
+  }
+
+  /** Statistics of images without scalar pixel values come without histograms. */
+  bool HasHistograms(const mitk::ImageStatisticsContainer* statistics)
+  {
+    for (const auto labelValue : statistics->GetExistingLabelValues())
+    {
+      for (const auto timeStep : statistics->GetExistingTimeSteps(labelValue))
+      {
+        if (nullptr != statistics->GetHistogram(labelValue, timeStep))
+          return true;
+      }
+    }
+
+    return false;
   }
 } // unnamed namespace
 
@@ -77,13 +116,12 @@ QmitkImageStatisticsView::~QmitkImageStatisticsView()
 void QmitkImageStatisticsView::CreateQtPartControl(QWidget *parent)
 {
   m_Controls->setupUi(parent);
+  m_Controls->groupBox_histogram->installEventFilter(this);
+  m_Controls->groupBox_intensityProfile->installEventFilter(this);
   m_Controls->widget_intensityProfile->SetTheme(GetColorTheme());
   m_Controls->groupBox_histogram->setVisible(false);
   m_Controls->groupBox_intensityProfile->setVisible(false);
   m_Controls->label_currentlyComputingStatistics->setVisible(false);
-  m_Controls->sliderWidget_histogram->setPrefix("Time: ");
-  m_Controls->sliderWidget_histogram->setDecimals(0);
-  m_Controls->sliderWidget_histogram->setVisible(false);
   m_Controls->sliderWidget_intensityProfile->setPrefix("Time: ");
   m_Controls->sliderWidget_intensityProfile->setDecimals(0);
   m_Controls->sliderWidget_intensityProfile->setVisible(false);
@@ -93,36 +131,26 @@ void QmitkImageStatisticsView::CreateQtPartControl(QWidget *parent)
   m_DataGenerator->SetDataStorage(this->GetDataStorage());
   m_DataGenerator->SetAutoUpdate(true);
   m_Controls->widget_statistics->SetDataStorage(this->GetDataStorage());
+  this->LoadHiddenStatistics();
 
   m_Controls->imageNodesSelector->SetDataStorage(this->GetDataStorage());
   m_Controls->imageNodesSelector->SetNodePredicate(mitk::GetImageStatisticsImagePredicate());
   m_Controls->imageNodesSelector->SetSelectionCheckFunction(this->CheckForSameGeometry());
   m_Controls->imageNodesSelector->SetSelectionIsOptional(false);
-  m_Controls->imageNodesSelector->SetInvalidInfo(QStringLiteral("Please select images for statistics"));
+  m_Controls->imageNodesSelector->SetInvalidInfo(QStringLiteral("No images selected"));
   m_Controls->imageNodesSelector->SetPopUpTitel(QStringLiteral("Select input images"));
-  m_Controls->imageNodesSelector->SetPopUpHint(QStringLiteral("You may select multiple images for the statistics computation. But all selected images must have the same geometry."));
+  m_Controls->imageNodesSelector->SetPopUpHint(QStringLiteral("You may select multiple images for the statistics computation. All selected images must share the same geometry."));
 
   m_Controls->roiNodesSelector->SetDataStorage(this->GetDataStorage());
   m_Controls->roiNodesSelector->SetNodePredicate(this->GenerateROIPredicate());
   m_Controls->roiNodesSelector->SetSelectionIsOptional(true);
-  m_Controls->roiNodesSelector->SetEmptyInfo(QStringLiteral("Please select ROIs"));
+  m_Controls->roiNodesSelector->SetEmptyInfo(QStringLiteral("No ROIs selected"));
   m_Controls->roiNodesSelector->SetPopUpTitel(QStringLiteral("Select ROIs for statistics computation"));
-  m_Controls->roiNodesSelector->SetPopUpHint(QStringLiteral("You may select ROIs (e.g. planar figures, segmentations) that should be used for the statistics computation. The statistics will only computed for the image parts defined by the ROIs."));
+  m_Controls->roiNodesSelector->SetPopUpHint(QStringLiteral("You may select ROIs like segmentations or planar figures to restrict the statistics computation."));
 
   CreateConnections();
 
-  this->m_TimePointChangeListener.RenderWindowPartActivated(this->GetRenderWindowPart());
   connect(&m_TimePointChangeListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, & QmitkImageStatisticsView::OnSelectedTimePointChanged);
-}
-
-void QmitkImageStatisticsView::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_TimePointChangeListener.RenderWindowPartActivated(renderWindowPart);
-}
-
-void QmitkImageStatisticsView::RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_TimePointChangeListener.RenderWindowPartDeactivated(renderWindowPart);
 }
 
 void QmitkImageStatisticsView::CreateConnections()
@@ -134,6 +162,19 @@ void QmitkImageStatisticsView::CreateConnections()
 
   connect(m_Controls->widget_histogram, &QmitkHistogramVisualizationWidget::RequestHistogramUpdate,
     this, &QmitkImageStatisticsView::OnRequestHistogramUpdate);
+  connect(m_Controls->widget_statistics, &QmitkImageStatisticsWidget::LabelCheckStateChanged,
+    this, &QmitkImageStatisticsView::UpdateHistogramWidget);
+  connect(m_Controls->widget_statistics, &QmitkImageStatisticsWidget::InputDisplayChanged,
+    this, &QmitkImageStatisticsView::UpdateHistogramWidget);
+  connect(m_Controls->widget_statistics, &QmitkImageStatisticsWidget::HiddenStatisticsChanged,
+    this, &QmitkImageStatisticsView::SaveHiddenStatistics);
+
+  connect(QmitkIconTheme::GetInstance(), &QmitkIconTheme::Changed, this, [this]
+  {
+    const auto style = this->GetColorTheme();
+    m_Controls->widget_histogram->SetTheme(style);
+    m_Controls->widget_intensityProfile->SetTheme(style);
+  });
 
   connect(m_DataGenerator, &QmitkImageStatisticsDataGenerator::DataGenerationStarted,
     this, &QmitkImageStatisticsView::OnGenerationStarted);
@@ -161,26 +202,35 @@ void QmitkImageStatisticsView::UpdateIntensityProfile()
   { //only supported for one image and roi currently
     auto image = dynamic_cast<mitk::Image*>(selectedImageNodes.front()->GetData());
 
-    auto maskPlanarFigure = dynamic_cast<mitk::PlanarFigure*>(selectedROINodes.front()->GetData());
+    const auto* maskPlanarFigure = dynamic_cast<const mitk::PlanarFigure*>(selectedROINodes.front()->GetData());
 
-    if (maskPlanarFigure != nullptr)
+    // The profile samples one gray value per voxel; mitk::ComputeIntensityProfile throws for e.g. RGB images.
+    if (maskPlanarFigure != nullptr && image->GetPixelType().GetNumberOfComponents() == 1)
     {
       if (!maskPlanarFigure->IsClosed())
       {
+        // Lines sticking out of the image stay selected for their statistics, but get no profile.
+        const auto isInsideImage = IsInsideImage(maskPlanarFigure, image->GetGeometry());
+        m_Controls->widget_intensityProfile->setVisible(isInsideImage);
+        m_Controls->label_intensityProfileHint->setVisible(!isInsideImage);
+
+        if (!isInsideImage)
+        {
+          m_Controls->sliderWidget_intensityProfile->setVisible(false);
+          m_Controls->groupBox_intensityProfile->setVisible(true);
+          return;
+        }
+
         mitk::Image::Pointer inputImage;
         if (image->GetDimension() == 4)
         {
           m_Controls->sliderWidget_intensityProfile->setVisible(true);
-          unsigned int maxTimestep = image->GetTimeSteps();
-          m_Controls->sliderWidget_intensityProfile->setMaximum(maxTimestep - 1);
+          const auto maxTimestep = image->GetTimeSteps();
+          m_Controls->sliderWidget_intensityProfile->setMaximum(static_cast<double>(maxTimestep - 1));
           // Intensity profile can only be calculated on 3D, so extract if 4D
-          mitk::ImageTimeSelector::Pointer timeSelector = mitk::ImageTimeSelector::New();
-          int currentTimestep = static_cast<int>(m_Controls->sliderWidget_intensityProfile->value());
-          timeSelector->SetInput(image);
-          timeSelector->SetTimeNr(currentTimestep);
-          timeSelector->Update();
-
-          inputImage = timeSelector->GetOutput();
+          const auto currentTimestep =
+            static_cast<mitk::TimeStepType>(m_Controls->sliderWidget_intensityProfile->value());
+          inputImage = mitk::SelectImageByTimeStep(image, currentTimestep);
         }
         else
         {
@@ -205,81 +255,143 @@ void QmitkImageStatisticsView::UpdateHistogramWidget()
   const auto selectedImageNodes = m_Controls->imageNodesSelector->GetSelectedNodes();
   const auto selectedMaskNodes = m_Controls->roiNodesSelector->GetSelectedNodes();
 
-  if (selectedImageNodes.size() == 1 && selectedMaskNodes.size()<=1)
-  { //currently only supported for one image and roi due to histogram widget limitations.
-    auto imageNode = selectedImageNodes.front();
-    const mitk::DataNode* roiNode = nullptr;
-    const mitk::PlanarFigure* planarFigure = nullptr;
-    if (!selectedMaskNodes.empty())
-    {
-      roiNode = selectedMaskNodes.front();
-      planarFigure = dynamic_cast<const mitk::PlanarFigure*>(roiNode->GetData());
-    }
-
-    if ((planarFigure == nullptr || planarFigure->IsClosed())
-        && imageNode->GetData()->GetTimeGeometry()->IsValidTimePoint(m_TimePointChangeListener.GetCurrentSelectedTimePoint()))
-    { //if a planar figure is not closed, we show the intensity profile instead of the histogram.
-      auto statisticsNode = m_DataGenerator->GetLatestResult(imageNode, roiNode, true);
-
-      if (statisticsNode.IsNotNull())
-      {
-        auto statistics = dynamic_cast<const mitk::ImageStatisticsContainer*>(statisticsNode->GetData());
-
-        if (statistics && !statistics->IsWIP())
-        {
-          //currently only supports rois with one label due to histogram widget limitations.
-          auto labelValues = statistics->GetExistingLabelValues();
-          if (labelValues.size() == 1)
-          {
-            auto labelValue = labelValues.empty() ? mitk::ImageStatisticsContainer::NO_MASK_LABEL_VALUE : labelValues.front();
-
-            const auto timeStep = imageNode->GetData()->GetTimeGeometry()->TimePointToTimeStep(m_TimePointChangeListener.GetCurrentSelectedTimePoint());
-
-            if (statistics->StatisticsExist(labelValue, timeStep))
-            {
-              std::stringstream label;
-              label << imageNode->GetName();
-              if (imageNode->GetData()->GetTimeSteps() > 1)
-              {
-                label << "[" << timeStep << "]";
-              }
-
-              if (roiNode)
-              {
-                label << " with " << roiNode->GetName();
-              }
-
-              //Hardcoded labels are currently needed because the current histogram widget (and ChartWidget)
-              //do not allow correct removal or sound update/insertion of several charts.
-              //only thing that works for now is always to update/overwrite the same data label
-              //This is a quick fix for T28223 and T28221
-              m_Controls->widget_histogram->SetHistogram(statistics->GetHistogram(labelValue, timeStep), "histogram");
-              m_Controls->groupBox_histogram->setVisible(true);
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-QmitkChartWidget::ColorTheme QmitkImageStatisticsView::GetColorTheme() const
-{
-  ctkPluginContext *context = berry::WorkbenchPlugin::GetDefault()->GetPluginContext();
-  ctkServiceReference styleManagerRef = context->getServiceReference<berry::IQtStyleManager>();
-  if (styleManagerRef)
+  // Histograms are only shown for one image and at most one ROI. The check boxes
+  // in the statistics tree select the label histograms, so they are offered for
+  // exactly this configuration, unless the statistics come without histograms.
+  if (selectedImageNodes.size() != 1 || selectedMaskNodes.size() > 1)
   {
-    auto styleManager = context->getService<berry::IQtStyleManager>(styleManagerRef);
-    if (styleManager->GetStyle().name == "Dark")
+    m_Controls->widget_statistics->SetLabelsCheckable(false);
+    return;
+  }
+
+  auto imageNode = selectedImageNodes.front();
+  const mitk::DataNode* roiNode = nullptr;
+  const mitk::PlanarFigure* planarFigure = nullptr;
+  const mitk::MultiLabelSegmentation* segmentation = nullptr;
+
+  if (!selectedMaskNodes.empty())
+  {
+    roiNode = selectedMaskNodes.front();
+    planarFigure = dynamic_cast<const mitk::PlanarFigure*>(roiNode->GetData());
+    segmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(roiNode->GetData());
+  }
+
+  // Not only up-to-date results: recoloring or renaming a label bumps the modification time of
+  // the segmentation without invalidating its statistics, and starts no new computation. A
+  // running or failed computation is the newest result then, a placeholder without statistics.
+  const auto latestNode = m_DataGenerator->GetLatestResult(imageNode, roiNode, false, false);
+  const auto* latest = latestNode.IsNull()
+    ? nullptr
+    : dynamic_cast<const mitk::ImageStatisticsContainer*>(latestNode->GetData());
+  const auto* statistics = latest != nullptr && !latest->IsWIP() && !latest->IsFailed()
+    ? latest
+    : nullptr;
+
+  // While statistics are computed, the check boxes keep their state instead of appearing until
+  // statistics without histograms arrive.
+  if (statistics != nullptr)
+    m_Controls->widget_statistics->SetLabelsCheckable(HasHistograms(statistics));
+
+  // An open planar figure shows the intensity profile instead of the histogram.
+  if (planarFigure != nullptr && !planarFigure->IsClosed())
+    return;
+
+  const auto timeGeometry = imageNode->GetData()->GetTimeGeometry();
+  const auto timePoint = m_TimePointChangeListener.GetCurrentSelectedTimePoint();
+
+  if (!timeGeometry->IsValidTimePoint(timePoint))
+    return;
+
+  if (statistics == nullptr || !HasHistograms(statistics))
+    return;
+
+  const auto timeStep = timeGeometry->TimePointToTimeStep(timePoint);
+  std::vector<QmitkHistogramVisualizationWidget::HistogramSeries> series;
+
+  for (const auto labelValue : statistics->GetExistingLabelValues())
+  {
+    if (!statistics->StatisticsExist(labelValue, timeStep) || !m_Controls->widget_statistics->IsLabelChecked(labelValue))
+      continue;
+
+    QmitkHistogramVisualizationWidget::HistogramSeries entry;
+    entry.histogram = statistics->GetHistogram(labelValue, timeStep);
+
+    if (segmentation != nullptr)
     {
-      return QmitkChartWidget::ColorTheme::darkstyle;
+      const auto label = segmentation->GetLabel(labelValue);
+
+      // Statistics can outlive a label; the tree shows such values as N/A.
+      if (label.IsNull())
+        continue;
+
+      const auto& color = label->GetColor();
+      entry.name = QString::fromStdString(mitk::LabelSetImageHelper::CreateDisplayLabelName(segmentation, label));
+      entry.color = QColor::fromRgbF(color.GetRed(), color.GetGreen(), color.GetBlue());
     }
     else
     {
-      return QmitkChartWidget::ColorTheme::lightstyle;
+      std::stringstream name;
+      name << imageNode->GetName();
+
+      if (imageNode->GetData()->GetTimeSteps() > 1)
+        name << "[" << timeStep << "]";
+
+      if (roiNode != nullptr)
+        name << " with " << roiNode->GetName();
+
+      entry.name = QString::fromStdString(name.str());
     }
+
+    series.push_back(std::move(entry));
   }
-  return QmitkChartWidget::ColorTheme::darkstyle;
+
+  m_Controls->widget_histogram->SetHistograms(series);
+  m_Controls->groupBox_histogram->setVisible(true);
+}
+
+void QmitkImageStatisticsView::LoadHiddenStatistics()
+{
+  auto* preferences = this->GetPreferences();
+
+  if (nullptr == preferences)
+    return;
+
+  const auto keys = preferences->Node(HIDDEN_STATISTICS_NODE)->Keys();
+  m_Controls->widget_statistics->SetHiddenStatistics({ keys.begin(), keys.end() });
+}
+
+void QmitkImageStatisticsView::SaveHiddenStatistics()
+{
+  auto* preferences = this->GetPreferences();
+
+  if (nullptr == preferences)
+    return;
+
+  auto* node = preferences->Node(HIDDEN_STATISTICS_NODE);
+  node->Clear();
+
+  for (const auto& key : m_Controls->widget_statistics->GetHiddenStatistics())
+    node->PutBool(key, true);
+
+  node->Flush();
+}
+
+bool QmitkImageStatisticsView::eventFilter(QObject* watched, QEvent* event)
+{
+  if (QEvent::ShowToParent == event->type() || QEvent::HideToParent == event->type())
+  {
+    m_Controls->widget_plots->setVisible(!m_Controls->groupBox_histogram->isHidden()
+      || !m_Controls->groupBox_intensityProfile->isHidden());
+  }
+
+  return QmitkAbstractView::eventFilter(watched, event);
+}
+
+QmitkPlotStyle QmitkImageStatisticsView::GetColorTheme() const
+{
+  return QmitkIconTheme::IsDarkTheme()
+    ? QmitkPlotStyle::Dark
+    : QmitkPlotStyle::Light;
 }
 
 void QmitkImageStatisticsView::ResetGUI()
@@ -294,13 +406,15 @@ void QmitkImageStatisticsView::ResetGUI()
 void QmitkImageStatisticsView::OnGenerationStarted(const mitk::DataNode* /*imageNode*/, const mitk::DataNode* /*roiNode*/, const QmitkDataGenerationJobBase* /*job*/)
 {
   m_Controls->label_currentlyComputingStatistics->setVisible(true);
+
+  // Clears the error of a previous failed computation. Not done when the generation
+  // finishes, because a failure finishes it right away and its error has to stay.
+  mitk::StatusBar::GetInstance()->Clear();
 }
 
 void QmitkImageStatisticsView::OnGenerationFinished()
 {
   m_Controls->label_currentlyComputingStatistics->setVisible(false);
-
-  mitk::StatusBar::GetInstance()->Clear();
 
   this->UpdateIntensityProfile();
   this->UpdateHistogramWidget();

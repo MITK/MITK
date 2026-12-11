@@ -45,10 +45,6 @@ found in the LICENSE file.
 #include <mitkTemporoSpatialStringProperty.h>
 #include <mitkTimeGeometry.h>
 
-// boost
-#include <boost/algorithm/string.hpp>
-#include <boost/tokenizer.hpp>
-
 // stl
 #include <algorithm>
 #include <iostream>
@@ -158,18 +154,8 @@ void QmitkCESTStatisticsView::CreateQtPartControl(QWidget *parent)
 
   m_Controls->widget_statistics->SetDataStorage(this->GetDataStorage());
 
-  this->m_SliceChangeListener.RenderWindowPartActivated(this->GetRenderWindowPart());
-  connect(&m_SliceChangeListener, SIGNAL(SliceChanged()), this, SLOT(OnSliceChanged()));
-}
-
-void QmitkCESTStatisticsView::RenderWindowPartActivated(mitk::IRenderWindowPart *renderWindowPart)
-{
-  this->m_SliceChangeListener.RenderWindowPartActivated(renderWindowPart);
-}
-
-void QmitkCESTStatisticsView::RenderWindowPartDeactivated(mitk::IRenderWindowPart *renderWindowPart)
-{
-  this->m_SliceChangeListener.RenderWindowPartDeactivated(renderWindowPart);
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedPositionChanged, this, &QmitkCESTStatisticsView::OnSliceChanged);
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, &QmitkCESTStatisticsView::OnSliceChanged);
 }
 
 void QmitkCESTStatisticsView::OnSelectionChanged(berry::IWorkbenchPart::Pointer /*source*/,
@@ -379,7 +365,7 @@ void QmitkCESTStatisticsView::OnThreadedStatisticsCalculationEnds()
     QmitkPlotWidget::DataVector means(numberOfSpectra);
     QmitkPlotWidget::DataVector stdevs(numberOfSpectra);
 
-    for (unsigned int index = 0; index < numberOfSpectra; ++index)
+    for (mitk::TimeStepType index = 0; index < numberOfSpectra; ++index)
     {
       means[index] =
         statistics->GetStatistics(1,index).GetValueConverted<mitk::ImageStatisticsContainer::RealType>(
@@ -507,11 +493,11 @@ void QmitkCESTStatisticsView::PlotPointSet(itk::Image<TPixel, VImageDimension> *
 
     QmitkPlotWidget::DataVector values(numberOfSpectra);
 
-    for (std::size_t step = 0; step < numberOfSpectra; ++step)
+    for (mitk::TimeStepType step = 0; step < numberOfSpectra; ++step)
     {
       if (VImageDimension == 4)
       {
-        itkIndexTime[3] = step;
+        itkIndexTime[3] = static_cast<itk::IndexValueType>(step);
       }
 
       values[step] = image->GetPixel(itkIndexTime);
@@ -657,16 +643,16 @@ void QmitkCESTStatisticsView::CopyTimesteps(itk::Image<TPixel, VImageDimension> 
   typedef itk::Image<TPixel, VImageDimension> ImageType;
   // typedef itk::PasteImageFilter<ImageType, ImageType>    PasteImageFilterType;
 
-  unsigned int numberOfTimesteps = image->GetLargestPossibleRegion().GetSize(3);
+  const mitk::TimeStepType numberOfTimesteps = image->GetLargestPossibleRegion().GetSize(3);
 
   typename ImageType::RegionType sourceRegion = image->GetLargestPossibleRegion();
   sourceRegion.SetSize(3, 1);
   typename ImageType::RegionType targetRegion = image->GetLargestPossibleRegion();
   targetRegion.SetSize(3, 1);
 
-  for (unsigned int timestep = 1; timestep < numberOfTimesteps; ++timestep)
+  for (mitk::TimeStepType timestep = 1; timestep < numberOfTimesteps; ++timestep)
   {
-    targetRegion.SetIndex(3, timestep);
+    targetRegion.SetIndex(3, static_cast<itk::IndexValueType>(timestep));
     itk::ImageRegionConstIterator<ImageType> sourceIterator(image, sourceRegion);
     itk::ImageRegionIterator<ImageType> targetIterator(image, targetRegion);
     while (!sourceIterator.IsAtEnd())
@@ -760,9 +746,8 @@ void QmitkCESTStatisticsView::Clear()
 
 void QmitkCESTStatisticsView::OnSliceChanged()
 {
-  auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
-  auto currentSelectedPosition = renderWindowPart->GetSelectedPosition(nullptr);
-  auto currentSelectedTimePoint = renderWindowPart->GetSelectedTimePoint();
+  const auto currentSelectedPosition = m_SliceChangeListener.GetCurrentSelectedPosition();
+  const auto currentSelectedTimePoint = m_SliceChangeListener.GetCurrentSelectedTimePoint();
 
   if (m_currentSelectedPosition != currentSelectedPosition || m_currentSelectedTimePoint != currentSelectedTimePoint)
   //|| m_selectedNodeTime > m_currentPositionTime)

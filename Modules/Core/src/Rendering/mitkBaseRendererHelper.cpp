@@ -12,17 +12,11 @@ found in the LICENSE file.
 
 #include <mitkBaseRendererHelper.h>
 
-#include <mitkSliceNavigationHelper.h>
+#include <mitkNodePredicateGeometry.h>
 
 bool mitk::BaseRendererHelper::IsRendererGeometryAlignedWithGeometry(BaseRenderer* renderer, const TimeGeometry* timeGeometry)
 {
   if (nullptr == renderer)
-  {
-    return false;
-  }
-
-  const BaseGeometry* renderWindowGeometry = renderer->GetCurrentWorldGeometry();
-  if (nullptr == renderWindowGeometry)
   {
     return false;
   }
@@ -33,55 +27,14 @@ bool mitk::BaseRendererHelper::IsRendererGeometryAlignedWithGeometry(BaseRendere
     return true;
   }
 
-  auto viewDirection = renderer->GetSliceNavigationController()->GetViewDirection();
-  TimeGeometry::Pointer orientedTimeGeometry;
-  try
-  {
-    switch (viewDirection)
-    {
-    case mitk::AnatomicalPlane::Original:
-      break;
-    case mitk::AnatomicalPlane::Axial:
-    {
-      orientedTimeGeometry = SliceNavigationHelper::CreateOrientedTimeGeometry(
-        timeGeometry, viewDirection, false, false, true);
-      break;
-    }
-    case mitk::AnatomicalPlane::Coronal:
-    {
-      orientedTimeGeometry = SliceNavigationHelper::CreateOrientedTimeGeometry(
-        timeGeometry, viewDirection, false, true, false);
-      break;
-    }
-    case mitk::AnatomicalPlane::Sagittal:
-    {
-      orientedTimeGeometry = SliceNavigationHelper::CreateOrientedTimeGeometry(
-        timeGeometry, viewDirection, true, true, false);
-      break;
-    }
-    }
-  }
-  catch (mitk::Exception& e)
-  {
-    mitkReThrow(e);
-  }
-
-  if (nullptr == orientedTimeGeometry)
+  const auto* renderWindowGeometry = renderer->GetSliceNavigationController()->GetSlicedInputWorldGeometry();
+  if (nullptr == renderWindowGeometry)
   {
     return false;
   }
 
-  auto selectedTimePoint = RenderingManager::GetInstance()->GetTimeNavigationController()->GetSelectedTimePoint();
-  const BaseGeometry* workingImageBaseGeometry = orientedTimeGeometry->GetGeometryForTimePoint(selectedTimePoint);
-  if (nullptr == workingImageBaseGeometry)
-  {
-    // time point not valid for the time geometry
-    mitkThrow() << "Cannot extract a base geometry. A time point is selected that is not covered by"
-                << "the given time geometry. Selected time point: " << selectedTimePoint;
-  }
+  const auto referenceGeometry =
+    timeGeometry->GetGeometryForTimeStep(timeGeometry->TimePointToClampedTimeStep(renderer->GetTime()));
 
-  bool geometryIsEqual =
-    Equal(*workingImageBaseGeometry->GetBoundingBox(), *renderWindowGeometry->GetBoundingBox(), eps, true);
-
-  return geometryIsEqual;
+  return IsSameVoxelGrid(*referenceGeometry, *renderWindowGeometry, NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION);
 }

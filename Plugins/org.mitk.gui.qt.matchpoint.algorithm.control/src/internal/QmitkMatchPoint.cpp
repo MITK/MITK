@@ -26,7 +26,10 @@ found in the LICENSE file.
 #include <mitkMAPAlgorithmInfoSelection.h>
 #include <mitkRegistrationHelper.h>
 #include <mitkMAPAlgorithmHelper.h>
+#include <mitkMAPAlgorithmLoader.h>
+#include <mitkDataMappingHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
+#include <mitkUIDHelper.h>
 #include <mitkNodePredicateDataType.h>
 #include <mitkNodePredicateOr.h>
 #include <mitkNodePredicateAnd.h>
@@ -44,6 +47,8 @@ found in the LICENSE file.
 #include <QFileDialog>
 #include <QErrorMessage>
 #include <QThreadPool>
+
+#include <memory>
 #include <QDateTime>
 
 // MatchPoint
@@ -54,8 +59,6 @@ found in the LICENSE file.
 #include <mapAlgorithmEvents.h>
 #include <mapAlgorithmWrapperEvent.h>
 #include <mapExceptionObjectMacros.h>
-#include <mapConvert.h>
-#include <mapDeploymentDLLAccess.h>
 
 const std::string QmitkMatchPoint::VIEW_ID = "org.mitk.views.matchpoint.algorithm.control";
 
@@ -143,19 +146,21 @@ void QmitkMatchPoint::OnLoadAlgorithmButtonPushed()
     return;
   }
 
-  ::map::deployment::DLLHandle::Pointer tempDLLHandle = ::map::deployment::openDeploymentDLL(
-        dllInfo->getLibraryFilePath());
-  ::map::algorithm::RegistrationAlgorithmBase::Pointer tempAlgorithm
-    = ::map::deployment::getRegistrationAlgorithm(tempDLLHandle);
+  mitk::LoadedMAPAlgorithm loaded;
 
-  if (tempAlgorithm.IsNull())
+  // The library may be gone since the last scan. No exception may leave this slot.
+  try
   {
-    Error(QStringLiteral("Error. Cannot load selected algorithm."));
+    loaded = mitk::LoadMAPAlgorithm(dllInfo->getLibraryFilePath());
+  }
+  catch (const mitk::Exception& e)
+  {
+    Error(QString::fromStdString(e.GetDescription()));
     return;
   }
 
-  this->m_LoadedAlgorithm = tempAlgorithm;
-  this->m_LoadedDLLHandle = tempDLLHandle;
+  this->m_LoadedAlgorithm = loaded.m_Algorithm;
+  this->m_LoadedDLLHandle = loaded.m_Library;
 
   this->m_Controls->m_AlgoConfigurator->setAlgorithm(m_LoadedAlgorithm);
 
@@ -165,8 +170,6 @@ void QmitkMatchPoint::OnLoadAlgorithmButtonPushed()
 
   if (!pMaskReg)
   {
-    m_spSelectedTargetMaskNode = nullptr;
-    m_spSelectedMovingMaskNode = nullptr;
     m_Controls->targetMaskNodeSelector->SetCurrentSelection(QmitkAbstractNodeSelectionWidget::NodeList());
     m_Controls->movingMaskNodeSelector->SetCurrentSelection(QmitkAbstractNodeSelectionWidget::NodeList());
   }
@@ -367,43 +370,6 @@ std::string QmitkMatchPoint::GetInputNodeDisplayName(const mitk::DataNode* node)
   return result;
 }
 
-mitk::DataStorage::SetOfObjects::Pointer QmitkMatchPoint::GetRegNodes() const
-{
-
-  mitk::DataStorage::SetOfObjects::ConstPointer nodes = this->GetDataStorage()->GetAll();
-  mitk::DataStorage::SetOfObjects::Pointer result = mitk::DataStorage::SetOfObjects::New();
-
-  for (mitk::DataStorage::SetOfObjects::const_iterator pos = nodes->begin(); pos != nodes->end();
-       ++pos)
-  {
-    if (mitk::MITKRegistrationHelper::IsRegNode(*pos))
-    {
-      result->push_back(*pos);
-    }
-  }
-
-  return result;
-}
-
-std::string QmitkMatchPoint::GetDefaultRegJobName() const
-{
-
-  mitk::DataStorage::SetOfObjects::ConstPointer nodes = this->GetRegNodes().GetPointer();
-  mitk::DataStorage::SetOfObjects::ElementIdentifier estimatedIndex = nodes->Size();
-
-  bool isUnique = false;
-  std::string result = "Unnamed Reg";
-
-  while (!isUnique)
-  {
-    ++estimatedIndex;
-    result = "Reg #" +::map::core::convert::toStr(estimatedIndex);
-    isUnique =  this->GetDataStorage()->GetNamedNode(result) == nullptr;
-  }
-
-  return result;
-}
-
 void QmitkMatchPoint::ConfigureRegistrationControls()
 {
   m_Controls->m_tabSelection->setEnabled(!m_Working);
@@ -449,8 +415,9 @@ void QmitkMatchPoint::ConfigureRegistrationControls()
     //then the algorithm is stoppable, thus enable the button.
     m_Controls->m_pbStopReg->setEnabled(m_Controls->m_pbStopReg->isVisible() && m_Working);
 
-    this->m_Controls->m_lbLoadedAlgorithmName->setText(
-      QString::fromStdString(m_LoadedAlgorithm->getUID()->toStr()));
+    const auto algorithmName = QString::fromStdString(m_LoadedAlgorithm->getUID()->toStr());
+    this->m_Controls->m_lbLoadedAlgorithmName->setText(algorithmName);
+    this->m_Controls->m_lbLoadedAlgorithmName->setToolTip(algorithmName);
   }
   else
   {
@@ -458,12 +425,14 @@ void QmitkMatchPoint::ConfigureRegistrationControls()
     m_Controls->m_tabExecution->setEnabled(false);
     this->m_Controls->m_lbLoadedAlgorithmName->setText(
       QStringLiteral("<font color='red'>no algorithm loaded!</font>"));
+    this->m_Controls->m_lbLoadedAlgorithmName->setToolTip(QString());
     m_Controls->groupMasks->setVisible(false);
   }
 
   if (!m_Working)
   {
-    this->m_Controls->m_leRegJobName->setText(QString::fromStdString(this->GetDefaultRegJobName()));
+    this->m_Controls->m_leRegJobName->setText(
+      QString::fromStdString(mitk::DataMappingHelper::GenerateRegistrationName(*this->GetDataStorage())));
   }
 }
 
@@ -619,49 +588,53 @@ void QmitkMatchPoint::OnStartRegBtnPushed()
 
   /////////////////////////
   //create job and put it into the thread pool
-  QmitkRegistrationJob* pJob = new QmitkRegistrationJob(m_LoadedAlgorithm);
+  const std::string jobName = m_Controls->m_leRegJobName->text().toStdString();
+  auto pJob = std::make_unique<QmitkRegistrationJob>(m_LoadedAlgorithm,
+    "Register '" + m_spSelectedMovingNode->GetName() + "' onto '" + m_spSelectedTargetNode->GetName() + "' as '" + jobName + "'");
   pJob->setAutoDelete(true);
 
   pJob->m_spTargetData = m_spSelectedTargetData;
   pJob->m_spMovingData = m_spSelectedMovingData;
-  pJob->m_TargetDataUID = mitk::EnsureUID(this->m_spSelectedTargetNode->GetData());
-  pJob->m_MovingDataUID = mitk::EnsureUID(this->m_spSelectedMovingNode->GetData());
+  // The result node writer copies these into the deprecated legacy relation properties.
+  mitk::EnsureUID(this->m_spSelectedTargetNode->GetData());
+  mitk::EnsureUID(this->m_spSelectedMovingNode->GetData());
 
-  auto targetMask = m_Controls->targetMaskLabelSelector->CreateSelectedLabelMask();
-  if (targetMask.IsNotNull())
+  if (m_spSelectedTargetMaskNode.IsNotNull())
   {
-    pJob->m_spTargetMask = mitk::SelectImageByTimeStep(targetMask,0);
-    pJob->m_TargetMaskDataUID = mitk::EnsureUID(this->m_spSelectedTargetMaskNode->GetData())+"#"+std::to_string(m_Controls->targetMaskLabelSelector->GetSelectedLabels().front());
+    auto targetMask = m_Controls->targetMaskLabelSelector->CreateSelectedLabelMask();
+    if (targetMask.IsNotNull())
+    {
+      pJob->m_spTargetMask = mitk::SelectImageByTimeStep(targetMask, 0);
+    }
   }
 
   auto movingMask = m_Controls->movingMaskLabelSelector->CreateSelectedLabelMask();
   if (m_spSelectedMovingMaskNode.IsNotNull())
   {
     pJob->m_spMovingMask = mitk::SelectImageByTimeStep(movingMask, 0);
-    pJob->m_MovingMaskDataUID = mitk::EnsureUID(this->m_spSelectedMovingMaskNode->GetData()) + "#" + std::to_string(m_Controls->movingMaskLabelSelector->GetSelectedLabels().front());
   }
 
-  pJob->m_JobName = m_Controls->m_leRegJobName->text().toStdString();
+  pJob->m_JobName = jobName;
 
   pJob->m_StoreReg = true;
 
-  connect(pJob, SIGNAL(Error(QString)), this, SLOT(OnRegJobError(QString)));
-  connect(pJob, SIGNAL(Finished()), this, SLOT(OnRegJobFinished()));
-  connect(pJob, SIGNAL(RegResultIsAvailable(mitk::MAPRegistrationWrapper::Pointer,
+  connect(pJob.get(), SIGNAL(Error(QString)), this, SLOT(OnRegJobError(QString)));
+  connect(pJob.get(), SIGNAL(Finished()), this, SLOT(OnRegJobFinished()));
+  connect(pJob.get(), SIGNAL(RegResultIsAvailable(mitk::MAPRegistrationWrapper::Pointer,
                        const QmitkRegistrationJob*)), this,
           SLOT(OnRegResultIsAvailable(mitk::MAPRegistrationWrapper::Pointer, const QmitkRegistrationJob*)),
           Qt::BlockingQueuedConnection);
 
-  connect(pJob, SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnAlgorithmInfo(QString)));
-  connect(pJob, SIGNAL(AlgorithmStatusChanged(QString)), this,
+  connect(pJob.get(), SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnAlgorithmInfo(QString)));
+  connect(pJob.get(), SIGNAL(AlgorithmStatusChanged(QString)), this,
           SLOT(OnAlgorithmStatusChanged(QString)));
-  connect(pJob, SIGNAL(AlgorithmIterated(QString, bool, unsigned long)), this,
+  connect(pJob.get(), SIGNAL(AlgorithmIterated(QString, bool, unsigned long)), this,
           SLOT(OnAlgorithmIterated(QString, bool, unsigned long)));
-  connect(pJob, SIGNAL(LevelChanged(QString, bool, unsigned long)), this, SLOT(OnLevelChanged(QString,
+  connect(pJob.get(), SIGNAL(LevelChanged(QString, bool, unsigned long)), this, SLOT(OnLevelChanged(QString,
           bool, unsigned long)));
 
   QThreadPool* threadPool = QThreadPool::globalInstance();
-  threadPool->start(pJob);
+  threadPool->start(pJob.release());
 }
 
 void QmitkMatchPoint::OnStopRegBtnPushed()
@@ -699,27 +672,24 @@ void QmitkMatchPoint::OnSaveLogBtnPushed()
 
   if (fileName.isEmpty())
   {
-    QMessageBox::critical(nullptr, tr("No file selected!"),
-                          tr("Cannot save registration log file. Please selected a file."));
+    return;
   }
-  else
+
+  std::ofstream file;
+
+  std::ios_base::openmode iOpenFlag = std::ios_base::out | std::ios_base::trunc;
+  file.open(fileName.toStdString().c_str(), iOpenFlag);
+
+  if (!file.is_open())
   {
-    std::ofstream file;
-
-    std::ios_base::openmode iOpenFlag = std::ios_base::out | std::ios_base::trunc;
-    file.open(fileName.toStdString().c_str(), iOpenFlag);
-
-    if (!file.is_open())
-    {
-      mitkThrow() << "Cannot open or create specified file to save. File path: "
-                  << fileName.toStdString();
-    }
-
-    file << this->m_Controls->m_teLog->toPlainText().toStdString() << std::endl;
-
-    file.close();
+    QMessageBox::critical(nullptr, tr("Cannot save registration log"),
+                          tr("The log file cannot be created or opened:\n%1").arg(fileName));
+    return;
   }
 
+  file << this->m_Controls->m_teLog->toPlainText().toStdString() << std::endl;
+
+  file.close();
 }
 
 void QmitkMatchPoint::OnRegJobError(QString err)
@@ -747,7 +717,7 @@ void QmitkMatchPoint::OnRegResultIsAvailable(mitk::MAPRegistrationWrapper::Point
 {
   mitk::DataNode::Pointer spResultRegistrationNode = mitk::generateRegistrationResultNode(
         pRegJob->m_JobName, spResultRegistration, pRegJob->GetLoadedAlgorithm()->getUID()->toStr(),
-        pRegJob->m_MovingDataUID, pRegJob->m_TargetDataUID);
+        pRegJob->m_spMovingData, pRegJob->m_spTargetData);
 
   if (pRegJob->m_StoreReg)
   {
@@ -764,22 +734,22 @@ void QmitkMatchPoint::OnRegResultIsAvailable(mitk::MAPRegistrationWrapper::Point
 
   if (m_Controls->m_checkMapEntity->checkState() == Qt::Checked)
   {
-    QmitkMappingJob* pMapJob = new QmitkMappingJob();
+    const std::string mappedName = pRegJob->m_JobName + std::string(" mapped moving data");
+    QmitkMappingJob* pMapJob = new QmitkMappingJob(
+      "Map '" + m_spSelectedMovingNode->GetName() + "' as '" + mappedName + "'");
     pMapJob->setAutoDelete(true);
 
     pMapJob->m_spInputData = pRegJob->m_spMovingData;
-    pMapJob->m_InputDataUID = pRegJob->m_MovingDataUID;
     pMapJob->m_spRegNode = spResultRegistrationNode;
-    pMapJob->m_doGeometryRefinement = false;
+    pMapJob->m_MappingSettings.m_RefineGeometry = false;
     pMapJob->m_spRefGeometry = pRegJob->m_spTargetData->GetGeometry()->Clone().GetPointer();
 
-    pMapJob->m_MappedName = pRegJob->m_JobName + std::string(" mapped moving data");
-    pMapJob->m_allowUndefPixels = true;
-    pMapJob->m_paddingValue = 100;
-    pMapJob->m_allowUnregPixels = true;
-    pMapJob->m_errorValue = 200;
-    pMapJob->m_InterpolatorLabel = "Linear Interpolation";
-    pMapJob->m_InterpolatorType = mitk::ImageMappingInterpolator::Linear;
+    pMapJob->m_MappedName = mappedName;
+    pMapJob->m_MappingSettings.m_AllowUndefinedPixels = true;
+    pMapJob->m_MappingSettings.m_PaddingValue = 100;
+    pMapJob->m_MappingSettings.m_AllowUnregisteredPixels = true;
+    pMapJob->m_MappingSettings.m_ErrorValue = 200;
+    pMapJob->m_MappingSettings.m_Interpolator = mitk::ImageMappingInterpolator::Linear;
 
     connect(pMapJob, SIGNAL(Error(QString)), this, SLOT(OnMapJobError(QString)));
     connect(pMapJob, SIGNAL(MapResultIsAvailable(mitk::BaseData::Pointer, const QmitkMappingJob*)),
@@ -807,8 +777,8 @@ void QmitkMatchPoint::OnMapResultIsAvailable(mitk::BaseData::Pointer spMappedDat
                              QString::fromStdString(job->m_MappedName) + QStringLiteral("</font></b>"));
 
   mitk::DataNode::Pointer spMappedNode = mitk::generateMappedResultNode(job->m_MappedName,
-                                         spMappedData, job->GetRegistration()->getRegistrationUID(), job->m_InputDataUID,
-                                         job->m_doGeometryRefinement, job->m_InterpolatorLabel);
+                                         spMappedData, dynamic_cast<const mitk::MAPRegistrationWrapper*>(job->m_spRegNode->GetData()),
+                                         job->m_spInputData, job->m_MappingSettings.m_RefineGeometry, job->m_MappingSettings.m_Interpolator);
   this->GetDataStorage()->Add(spMappedNode);
 
   auto* renderWindowPart = this->GetRenderWindowPart();

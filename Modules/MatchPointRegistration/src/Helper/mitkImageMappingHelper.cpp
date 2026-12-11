@@ -276,14 +276,9 @@ void doMITKMap(const ::itk::Image<TPixelType,VImageDimension>* input, mitk::Imag
 /**Helper function to ensure the mapping of all time steps of an image.*/
 void doMapTimesteps(const mitk::ImageMappingHelper::InputImageType* input, mitk::Image* result, const mitk::ImageMappingHelper::RegistrationType* registration, bool throwOnOutOfInputAreaError,double paddingValue, const mitk::ImageMappingHelper::ResultImageGeometryType* resultGeometry, bool throwOnMappingError, double errorValue, mitk::ImageMappingInterpolator::Type interpolatorType)
 {
-  for (unsigned int i = 0; i<input->GetTimeSteps(); ++i)
+  for (mitk::TimeStepType i = 0; i < input->GetTimeSteps(); ++i)
   {
-    mitk::ImageTimeSelector::Pointer imageTimeSelector = mitk::ImageTimeSelector::New();
-    imageTimeSelector->SetInput(input);
-    imageTimeSelector->SetTimeNr(i);
-    imageTimeSelector->UpdateLargestPossibleRegion();
-
-    mitk::ImageMappingHelper::InputImageType::Pointer timeStepInput = imageTimeSelector->GetOutput();
+    mitk::ImageMappingHelper::InputImageType::ConstPointer timeStepInput = mitk::SelectImageByTimeStep(input, i);
     mitk::ImageMappingHelper::ResultImageType::Pointer timeStepResult;
 
     if (timeStepInput->GetPixelType().GetNumberOfComponents() > 1)
@@ -310,7 +305,8 @@ mitk::TimeGeometry::Pointer mitk::ImageMappingHelper::CreateResultTimeGeometry(c
   const auto timeGeometry = input->GetTimeGeometry();
   auto mappedTimeGeometry = timeGeometry->Clone();
 
-  mappedTimeGeometry->ReplaceTimeStepGeometries(resultGeometry);
+  if (nullptr != resultGeometry)
+    mappedTimeGeometry->ReplaceTimeStepGeometries(resultGeometry);
 
   return mappedTimeGeometry;
 }
@@ -332,11 +328,13 @@ mitk::ImageMappingHelper::ResultImageType::Pointer
 
   ResultImageType::Pointer result;
 
-  if (input->GetTimeSteps() > 1)
+  // An image of dimension 4 goes per time step even with a single one, because AccessByItk
+  // takes only dimensions 2 and 3.
+  if (input->GetTimeSteps() > 1 || 4 == input->GetDimension())
   {
-    // Multiple time steps: pre-allocate the result image and map each time step
-    // individually. doMapTimesteps internally dispatches between scalar and
-    // composite pixel types per time step.
+    // Pre-allocate the result image and map each time step individually.
+    // doMapTimesteps internally dispatches between scalar and composite pixel
+    // types per time step.
     auto mappedTimeGeometry = CreateResultTimeGeometry(input, resultGeometry);
     result = mitk::Image::New();
     result->Initialize(input->GetPixelType(), *mappedTimeGeometry, 1, input->GetTimeSteps());
@@ -386,6 +384,13 @@ mitk::ImageMappingHelper::ResultImageType::Pointer
 mitk::ImageMappingHelper::ResultImageGeometryType::Pointer
 mitk::ImageMappingHelper::GenerateSuperSampledGeometry(const ResultImageGeometryType* inputGeometry, double xScaling, double yScaling, double zScaling)
 {
+  // Written as a negation, so that NaN is refused as well.
+  if (!(xScaling > 0.0 && yScaling > 0.0 && zScaling > 0.0))
+  {
+    mitkThrow() << "Cannot generate super sampled geometry. All scaling factors must be greater than 0, but are "
+                << xScaling << ", " << yScaling << " and " << zScaling << ".";
+  }
+
   auto resultGeometry = inputGeometry->Clone();
 
   //change the pixel count and  spacing of the geometry
@@ -404,17 +409,19 @@ mitk::ImageMappingHelper::GenerateSuperSampledGeometry(const ResultImageGeometry
   resultGeometry->SetBounds(geoBounds);
   resultGeometry->SetSpacing(geoSpacing);
 
-  auto oldOrigin = inputGeometry->GetOrigin();
-
   //if we change the spacing we must also correct the origin to ensure
   //that the voxel matrix still covers the same space. This is due the fact
   //that the origin is not in the corner of the voxel matrix, but in the center
-  // of the voxel that is in the corner.
+  // of the voxel that is in the corner. The center of the new corner voxel
+  // lies at the continuous index -0.5 + 0.5 / scaling of the old grid.
+  mitk::Point3D newCornerIndex;
+  newCornerIndex[0] = -0.5 + 0.5 / xScaling;
+  newCornerIndex[1] = -0.5 + 0.5 / yScaling;
+  newCornerIndex[2] = -0.5 + 0.5 / zScaling;
+
   mitk::Point3D newOrigin;
-  for (mitk::Point3D::SizeType i = 0; i < 3; ++i)
-  {
-    newOrigin[i] = 0.5 * (geoSpacing[i] - oldSpacing[i]) + oldOrigin[i];
-  }
+  inputGeometry->IndexToWorld(newCornerIndex, newOrigin);
+  resultGeometry->SetOrigin(newOrigin);
 
   return resultGeometry;
 }
@@ -448,7 +455,7 @@ mitk::ImageMappingHelper::ResultImageType::Pointer
     result = input->Clone();
 
     //refine geometries
-    for (unsigned int i = 0; i < result->GetTimeSteps(); ++i)
+    for (mitk::TimeStepType i = 0; i < result->GetTimeSteps(); ++i)
     { //refine every time step
       result->GetGeometry(i)->Compose(spTransform);
     }

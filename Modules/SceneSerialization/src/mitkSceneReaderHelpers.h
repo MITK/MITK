@@ -15,6 +15,7 @@ found in the LICENSE file.
 
 #include <mitkBaseData.h>
 #include <mitkCoreServices.h>
+#include <mitkIPropertyMigration.h>
 #include <mitkIPropertyTransience.h>
 #include <mitkProportionalTimeGeometry.h>
 #include <mitkPropertyList.h>
@@ -56,6 +57,27 @@ namespace mitk::SceneReaderHelpers
   }
 
   /**
+   * \brief Upgrade a freshly read property list: migrate legacy properties,
+   *        then remove transient properties.
+   *
+   * Applies to every property list a scene reader reads: the default and the
+   * render-window-specific lists of a node and the list of its BaseData.
+   * Migration comes first, since a migration may move a value out of a key
+   * that is transient by now. \p data may be null for a data-less node.
+   *
+   * \sa IPropertyMigration, StripTransientProperties
+   */
+  inline void SanitizeLoadedProperties(PropertyList &propertyList, const BaseData *data)
+  {
+    CoreServicePointer<IPropertyMigration> migration(CoreServices::GetPropertyMigration());
+
+    if (migration)
+      migration->Migrate(data, propertyList);
+
+    StripTransientProperties(propertyList, data);
+  }
+
+  /**
    * \brief Reconstruct a proportional time geometry from properties on a
    *        BaseData's property list.
    *
@@ -81,9 +103,13 @@ namespace mitk::SceneReaderHelpers
     float value = 0.0f;
     if (properties->GetFloatProperty("ProportionalTimeGeometry.FirstTimePoint", value))
     {
+      // A float holds the first time point of a geometry that is valid at
+      // every time point as -inf. Anything but the exact value it stands for
+      // would give the geometry a time.
       if (value == -std::numeric_limits<float>::infinity())
-        value = std::numeric_limits<float>::lowest();
-      geometry->SetFirstTimePoint(value);
+        geometry->SetFirstTimePoint(-std::numeric_limits<TimePointType>::max());
+      else
+        geometry->SetFirstTimePoint(value);
     }
     if (properties->GetFloatProperty("ProportionalTimeGeometry.StepDuration", value))
       geometry->SetStepDuration(value);

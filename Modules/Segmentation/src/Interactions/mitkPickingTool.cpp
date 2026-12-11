@@ -40,6 +40,8 @@ namespace mitk
 mitk::PickingTool::PickingTool() : SegWithPreviewTool(false, "PressMoveReleaseAndPointSetting")
 {
   this->ResetsToEmptyPreviewOn();
+  this->RequiresScalarReferenceOff(); // picks from the segmentation, never reads the reference image
+  this->ClaimsExclusiveInteractionOn();
 }
 
 mitk::PickingTool::~PickingTool()
@@ -150,7 +152,7 @@ template <typename TPixel, unsigned int VImageDimension>
 void DoITKRegionGrowing(const itk::Image<TPixel, VImageDimension>* oldSegImage,
   mitk::MultiLabelSegmentation* segmentation,
   const mitk::PointSet* seedPoints,
-  unsigned int timeStep, const mitk::BaseGeometry* inputGeometry, const mitk::Label::PixelType outputValue,
+  mitk::TimeStepType timeStep, const mitk::BaseGeometry* inputGeometry, const mitk::Label::PixelType outputValue,
   const mitk::Label::PixelType backgroundValue,
   bool& emptyTimeStep)
 {

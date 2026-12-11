@@ -22,6 +22,11 @@ Builders synthesise qualified ids as
 (``editor_name='mxn'``, ``bare_id_stem='widget'``, ``start_index=0``) this
 yields ``mxn__widget0``, ``mxn__widget1``, ... -- the convention the engine
 emits via ``QmitkMxNMultiWidget::SerializeLayout``.
+
+Builder windows link like a 2D window of the shipped presets: slice and
+crosshair to :data:`GLOBAL_GROUP_NAME`, so they follow the application's
+position, and windowing and lut to their selection group. To let a window
+navigate on its own, unlink its slice and crosshair together.
 """
 
 from __future__ import annotations
@@ -32,6 +37,7 @@ from itertools import count
 from ._model import DEFAULT_GROUP, Group, LayoutWindow, Split
 from ._vocabulary import (
     DEFAULT_EDITOR_NAME,
+    GLOBAL_GROUP_NAME,
     NAMESPACE_DELIMITER,
     ViewDirection,
 )
@@ -46,6 +52,25 @@ _GRID_VIEW_CYCLE: tuple[ViewDirection, ...] = (
 
 def _qualify(editor_name: str, bare_id_stem: str, index: int) -> str:
     return f"{editor_name}{NAMESPACE_DELIMITER}{bare_id_stem}{index}"
+
+
+def _window(
+    id_qualified: str,
+    view_direction: ViewDirection | str,
+    name: str | None,
+    selection: str | Group,
+    look: str | Group,
+) -> LayoutWindow:
+    return LayoutWindow.create(
+        id=id_qualified,
+        view_direction=view_direction,
+        name=name,
+        selection=selection,
+        slice=GLOBAL_GROUP_NAME,
+        crosshair=GLOBAL_GROUP_NAME,
+        windowing=look,
+        lut=look,
+    )
 
 
 def grid(
@@ -69,8 +94,8 @@ def grid(
         cols: Number of columns (>= 1).
         view_directions: Per-cell view directions, length ``rows * cols``.
             When omitted, cycles through axial/sagittal/coronal.
-        group: Selection group every cell links to. Accepts a group name
-            string or a ``Group`` instance.
+        group: Selection group every cell links to; windowing and lut link
+            to it too. Accepts a group name string or a ``Group`` instance.
         editor_name: Editor-name segment for synthesised ids; almost all
             callers leave this at ``'mxn'``.
         bare_id_stem: Prefix of the bare-id segment (the index is
@@ -110,7 +135,6 @@ def grid(
             )
         names = list(display_names)
 
-    selection = group
     counter = count(start_index)
     cells_by_row: list[list[LayoutWindow]] = []
     for r in range(rows):
@@ -119,11 +143,12 @@ def grid(
             cell_idx = r * cols + c
             window_index = next(counter)
             cells.append(
-                LayoutWindow.create(
-                    id=_qualify(editor_name, bare_id_stem, window_index),
-                    view_direction=views[cell_idx],
-                    name=names[cell_idx],
-                    selection=selection,
+                _window(
+                    _qualify(editor_name, bare_id_stem, window_index),
+                    views[cell_idx],
+                    names[cell_idx],
+                    group,
+                    group,
                 )
             )
         cells_by_row.append(cells)
@@ -161,6 +186,7 @@ def two_rows_each_direction(
     *,
     group_top: str | Group = DEFAULT_GROUP,
     group_bottom: str | Group = "row2",
+    shared_look: bool = False,
     editor_name: str = DEFAULT_EDITOR_NAME,
     bare_id_stem: str = "widget",
     start_index: int = 0,
@@ -169,18 +195,17 @@ def two_rows_each_direction(
 
     Top row links to ``group_top``, bottom row to ``group_bottom``. By
     default the top is the ``main`` group and the bottom is its own
-    ``row2`` group -- matches the in-tree preset
-    ``mxnLayout_twoRowsEachDirection.json``.
+    ``row2`` group, so each row can show its own data. Every window follows
+    the application's position. By default each row's windowing and lut
+    link to the row's own group, so each row keeps its own level/window and
+    colormap; with ``shared_look`` both rows link them to ``group_top``.
     """
     counter = count(start_index)
 
     def row(selection: str | Group) -> Split:
+        look = group_top if shared_look else selection
         cells = [
-            LayoutWindow.create(
-                id=_qualify(editor_name, bare_id_stem, next(counter)),
-                view_direction=vd,
-                selection=selection,
-            )
+            _window(_qualify(editor_name, bare_id_stem, next(counter)), vd, None, selection, look)
             for vd in _GRID_VIEW_CYCLE
         ]
         return Split.horizontal(*cells)
@@ -207,14 +232,8 @@ def single_window(
             raises ``ValueError`` from the regex check. When ``None``
             (default), synthesises ``f"{editor_name}__{bare_id_stem}{start_index}"``.
         display_name: Optional display label for the cell.
-        group: Selection group.
+        group: Selection group; windowing and lut link to it too.
     """
     if id_qualified is None:
         id_qualified = _qualify(editor_name, bare_id_stem, start_index)
-    window = LayoutWindow.create(
-        id=id_qualified,
-        view_direction=view_direction,
-        name=display_name,
-        selection=group,
-    )
-    return Split.horizontal(window)
+    return Split.horizontal(_window(id_qualified, view_direction, display_name, group, group))

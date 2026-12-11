@@ -96,7 +96,7 @@ namespace mitk
     *
     * \param positionEvent Event that specifies the plane that should be used to slice
     * \param image Image that should be sliced
-    * \param component  The component to be extracted of a given multi-component image. -1 is the default parameter to denote an invalid component.
+    * \param component  The component to be extracted of a given multi-component image. Defaults to the first component.
     *
     * \return 'nullptr' if SegTool2D is either unable to determine which slice was affected, or if there was some problem
     *         getting the image data at that position.
@@ -109,7 +109,7 @@ namespace mitk
     * \param planeGeometry Geometry defining the slice that should be cut out.
     * \param image Image that should be sliced
     * \param timeStep TimeStep of the image that should be sliced
-    * \param component  The component to be extracted of a given multi-component image. -1 is the default parameter to denote an invalid component.
+    * \param component  The component to be extracted of a given multi-component image. Defaults to the first component.
     *
     * \return 'nullptr' if SegTool2D is either unable to determine which slice was affected, or if there was some problem
     *         getting the image data at that position.
@@ -120,6 +120,8 @@ namespace mitk
       unsigned int component = 0);
     /**
      * \brief Extract the slice of an image cut by the given plane at a specified time point.
+     *
+     * A time point before the image's first time point gives its first time step, as in the views.
      *
      * \param[in] planeGeometry Geometry defining the slice that should be cut out.
      * \param[in] image Image that should be sliced.
@@ -143,11 +145,12 @@ namespace mitk
      * \param[in] segmentationResult Pointer to the slice image that should be written.
      * \param[in] timeStep Time step of the working node data that should be modified.
      * \param[in] toolName Name of the tool used as description in the undo operation.
+     * \return False if nothing was written, e.g. because the slice equals the content it would overwrite.
      * \pre workingNode must point to a valid instance and contain an image instance as data.
      * \pre planeGeometry must point to a valid instance.
      * \pre segmentationResult must point to a valid instance.
      */
-    static void WriteBackSegmentationResult(const DataNode* workingNode, const PlaneGeometry* planeGeometry, const Image* segmentationResult, TimeStepType timeStep, const std::string& toolName);
+    static bool WriteBackSegmentationResult(const DataNode* workingNode, const PlaneGeometry* planeGeometry, const Image* segmentationResult, TimeStepType timeStep, const std::string& toolName);
 
     /**
      * \brief Writes a provided slice into the passed working image.
@@ -177,6 +180,13 @@ namespace mitk
     void Activated() override;
     void Deactivated() override;
 
+    /** \brief In addition to Tool::CanHandle(), requires the reference data to be an
+     * Image and the working data a MultiLabelSegmentation that already contains at
+     * least one label, as 2D tools operate on existing labels. Tools that read the
+     * reference slice additionally require Tool::HasSingleComponentSlices(), see
+     * RequiresScalarReferenceSlice. */
+    bool CanHandle(const BaseData *referenceData, const BaseData *workingData) const override;
+
     itkSetMacro(IsTimePointChangeAware, bool);
     itkGetMacro(IsTimePointChangeAware, bool);
     itkBooleanMacro(IsTimePointChangeAware);
@@ -200,6 +210,17 @@ namespace mitk
     SegTool2D();             // purposely hidden
     SegTool2D(const char *, const us::Module *interactorModule = nullptr); // purposely hidden
     ~SegTool2D() override;
+
+    /** \brief If true, CanHandle() rejects reference images whose slices do not
+     * reduce to a single component (see Tool::HasSingleComponentSlices()).
+     *
+     * Off by default, as most 2D tools only modify the segmentation slice.
+     * Tools that evaluate the intensities of the reference slice (e.g. region
+     * growing, live wire) switch this on.
+     */
+    itkSetMacro(RequiresScalarReferenceSlice, bool);
+    itkGetConstMacro(RequiresScalarReferenceSlice, bool);
+    itkBooleanMacro(RequiresScalarReferenceSlice);
 
     /**
      * This function can be reimplemented by derived classes to react on changes of the current
@@ -237,8 +258,8 @@ namespace mitk
     /**
     * \brief Filters events that cannot be handled by 2D segmentation tools
     *
-    * Currently an event is discarded if it was not sent by a 2D renderwindow and if it is
-    * not of type InteractionPositionEvent
+    * An event is discarded if it was not sent by a 2D render window or if it is neither
+    * an InteractionPositionEvent nor a key press or release event.
     */
     bool FilterEvents(InteractionEvent *interactionEvent, DataNode *dataNode) override;
 
@@ -282,8 +303,12 @@ namespace mitk
      * and only the surface interpolation will be updated.
      * @param allowUndo Indicates if undo/redo operations should be registered for the write operation
      * @param toolName Name of the tool that should be used as description in the undo operation.
+     * @return True if slices were written or, with writeSliceToVolume set to false, the surface
+     * interpolation was updated. False if the list is empty or no slice was written: slices without
+     * plane or image are ignored, and slices that equal the content they would overwrite are skipped
+     * with their undo step and surface interpolation update.
      * @pre workingNode must point to a valid instance and contain an image instance as data.*/
-    static void WriteBackSegmentationResults(const DataNode* workingNode, const std::vector<SliceInformation>& sliceList, bool writeSliceToVolume = true, bool allowUndo = true, const std::string& toolName = "");
+    static bool WriteBackSegmentationResults(const DataNode* workingNode, const std::vector<SliceInformation>& sliceList, bool writeSliceToVolume = true, bool allowUndo = true, const std::string& toolName = "");
 
     /** \brief Returns the label value(s) whose pixels this tool's writeback actually modifies, so the
      * provenance stamp at the writeback choke point lands on the right label. The default is the active
@@ -352,6 +377,7 @@ namespace mitk
     static bool m_SurfaceInterpolationEnabled;
 
     bool m_IsTimePointChangeAware = true;
+    bool m_RequiresScalarReferenceSlice = false;
 
     TimePointType m_LastTimePointTriggered = 0.;
 

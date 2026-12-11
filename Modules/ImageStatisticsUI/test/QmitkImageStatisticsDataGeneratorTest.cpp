@@ -12,6 +12,10 @@ found in the LICENSE file.
 
 #include <QmitkImageStatisticsDataGenerator.h>
 #include <QApplication>
+#include <QEventLoop>
+#include <QSemaphore>
+#include <QThreadPool>
+#include <QTimer>
 #include <mitkStandaloneDataStorage.h>
 #include <mitkImage.h>
 #include <mitkPlanarFigure.h>
@@ -20,6 +24,7 @@ found in the LICENSE file.
 #include <mitkStatisticsToImageRelationRule.h>
 #include <mitkStatisticsToMaskRelationRule.h>
 #include <mitkImageStatisticsContainerManager.h>
+#include <mitkNodePredicateDataType.h>
 #include <mitkProperties.h>
 
 #include <QmitkImageStatisticsCalculationRunnable.h>
@@ -78,6 +83,12 @@ class QmitkImageStatisticsDataGeneratorTestSuite : public mitk::TestFixture
   MITK_TEST(InputChangedTest);
   MITK_TEST(SettingsChangedTest);
   MITK_TEST(DataStorageModificationTest);
+  MITK_TEST(SourceRemovalTest);
+  MITK_TEST(SourceRemovalDuringJobTest);
+  MITK_TEST(ChangesAreCollectedTest);
+  MITK_TEST(EditDuringJobTest);
+  MITK_TEST(DataChangeDuringJobTest);
+  MITK_TEST(FailedJobTest);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::DataStorage::Pointer m_DataStorage;
@@ -128,7 +139,7 @@ public:
     m_PFNode->SetData(m_PF);
     m_DataStorage->Add(m_PFNode);
 
-    int argc = 0;
+    static int argc = 0;
     char** argv = nullptr;
     m_TestApp = new QCoreApplication(argc, argv);
   }
@@ -138,6 +149,14 @@ public:
     delete m_TestApp;
   }
 
+
+  /** Runs the event loop longer than the generator waits for changes to settle (250 ms), so a generation it wrongly starts shows. */
+  void ProcessEventsBeyondRecheck()
+  {
+    QEventLoop loop;
+    QTimer::singleShot(500, &loop, &QEventLoop::quit);
+    loop.exec();
+  }
 
   bool CheckResultNode(const std::vector<mitk::DataNode::Pointer> resultNodes, const mitk::DataNode* imageNode, const mitk::DataNode* roiNode, unsigned int histBin = 100, bool noZero = false)
   {
@@ -359,7 +378,7 @@ public:
     QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType imageNodes{ m_ImageNode2 };
 
     generator.SetImageNodes(imageNodes);
-    m_TestApp->processEvents();
+    this->ProcessEventsBeyondRecheck();
 
     CPPUNIT_ASSERT_EQUAL(0, generator.m_DataGenerationStartedEmited);
     CPPUNIT_ASSERT_EQUAL(0, generator.m_GenerationFinishedEmited);
@@ -378,7 +397,7 @@ public:
     CPPUNIT_ASSERT_MESSAGE("Error: Auto update seemed not to work.", 1 == generator.m_NewDataAvailable.size());
 
     generator.SetImageNodes(imageNodes);
-    m_TestApp->processEvents();
+    this->ProcessEventsBeyondRecheck();
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Auto update was triggered, but input does not really change.", 1, generator.m_DataGenerationStartedEmited);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Auto update was triggered, but input does not really change.", 1, generator.m_GenerationFinishedEmited);
@@ -444,7 +463,7 @@ public:
     CPPUNIT_ASSERT(CheckResultNode({ generator.m_NewDataAvailable[3]->front() }, m_ImageNode1, nullptr, 5, true));
 
     generator.SetHistogramNBins(5);
-    m_TestApp->processEvents();
+    this->ProcessEventsBeyondRecheck();
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Auto update was triggered, but input does not really change.", 4, generator.m_DataGenerationStartedEmited);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Auto update was triggered, but input does not really change.", 4, generator.m_GenerationFinishedEmited);
@@ -461,7 +480,7 @@ public:
     CPPUNIT_ASSERT(CheckResultNode({ generator.m_NewDataAvailable[4]->front() }, m_ImageNode1, nullptr, 5, false));
 
     generator.SetIgnoreZeroValueVoxel(false);
-    m_TestApp->processEvents();
+    this->ProcessEventsBeyondRecheck();
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Auto update was triggered, but input does not really change.", 5, generator.m_DataGenerationStartedEmited);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Auto update was triggered, but input does not really change.", 5, generator.m_GenerationFinishedEmited);
@@ -487,7 +506,7 @@ public:
 
     m_PF->Modified();
     m_PFNode->Modified();
-    m_TestApp->processEvents();
+    this->ProcessEventsBeyondRecheck();
 
     CPPUNIT_ASSERT_EQUAL(1, generator.m_DataGenerationStartedEmited);
     CPPUNIT_ASSERT_EQUAL(1, generator.m_GenerationFinishedEmited);
@@ -515,7 +534,7 @@ public:
 
 
     m_DataStorage->Add(mitk::DataNode::New());
-    m_TestApp->processEvents();
+    this->ProcessEventsBeyondRecheck();
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Auto update was triggered, but only irrelevant node was added.", 3, generator.m_DataGenerationStartedEmited);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Auto update was triggered, but only irrelevant node was added.", 3, generator.m_GenerationFinishedEmited);
@@ -524,12 +543,248 @@ public:
 
     m_Image2->Modified();
     m_ImageNode2->Modified();
-    m_TestApp->processEvents();
+    this->ProcessEventsBeyondRecheck();
 
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Auto update was triggered, but only irrelevant node was added.", 3, generator.m_DataGenerationStartedEmited);
     CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Auto update was triggered, but only irrelevant node was added.", 3, generator.m_GenerationFinishedEmited);
     CPPUNIT_ASSERT_MESSAGE("Error: Auto update was triggered, but only irrelevant node was added.", generator.m_JobErrorEmited_error.empty());
     CPPUNIT_ASSERT_MESSAGE("Error: Auto update was triggered, but only irrelevant node was added.", 3 == generator.m_NewDataAvailable.size());
+  }
+
+  std::vector<mitk::DataNode::Pointer> GetStatisticsNodes() const
+  {
+    const auto predicate = mitk::TNodePredicateDataType<mitk::ImageStatisticsContainer>::New();
+    return m_DataStorage->GetSubset(predicate)->CastToSTLConstContainer();
+  }
+
+  void SourceRemovalTest()
+  {
+    TestQmitkImageStatisticsDataGenerator generator(m_DataStorage);
+
+    generator.SetImageNodes(QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType{ m_ImageNode1, m_ImageNode2 });
+    generator.Generate();
+    m_TestApp->exec();
+
+    generator.SetROINodes(QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType{ m_MaskImageNode });
+    generator.Generate();
+    m_TestApp->exec();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Precondition failed: statistics are missing.", std::size_t(4), this->GetStatisticsNodes().size());
+
+    m_DataStorage->Remove(m_MaskImageNode);
+    this->ProcessEventsBeyondRecheck();
+
+    auto statisticsNodes = this->GetStatisticsNodes();
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Statistics of the removed mask were kept.", std::size_t(2), statisticsNodes.size());
+    CPPUNIT_ASSERT(this->CheckResultNode(statisticsNodes, m_ImageNode1, nullptr));
+    CPPUNIT_ASSERT(this->CheckResultNode(statisticsNodes, m_ImageNode2, nullptr));
+
+    m_DataStorage->Remove(m_ImageNode1);
+    this->ProcessEventsBeyondRecheck();
+
+    statisticsNodes = this->GetStatisticsNodes();
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Statistics of the removed image were kept.", std::size_t(1), statisticsNodes.size());
+    CPPUNIT_ASSERT(this->CheckResultNode(statisticsNodes, m_ImageNode2, nullptr));
+
+    auto sharingNode = mitk::DataNode::New();
+    sharingNode->SetData(m_Image2);
+    m_DataStorage->Add(sharingNode);
+    m_DataStorage->Remove(sharingNode);
+    this->ProcessEventsBeyondRecheck();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Statistics of data still held by another node were removed.", std::size_t(1), this->GetStatisticsNodes().size());
+  }
+
+  void SourceRemovalDuringJobTest()
+  {
+    TestQmitkImageStatisticsDataGenerator generator(m_DataStorage);
+    generator.SetImageNodes(QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType{ m_ImageNode1 });
+
+    // With the only thread of the pool blocked, the image is removed while the job waits with its inputs taken.
+    auto* threadPool = QThreadPool::globalInstance();
+    const auto maxThreadCount = threadPool->maxThreadCount();
+    threadPool->setMaxThreadCount(1);
+
+    QSemaphore blocker;
+    threadPool->start([&blocker]() { blocker.acquire(); });
+
+    generator.Generate();
+    m_DataStorage->Remove(m_ImageNode1);
+
+    blocker.release();
+
+    // The job needs the event loop of this thread, e.g. for calls the data storage dispatches to it.
+    while (!threadPool->waitForDone(10))
+      QCoreApplication::processEvents();
+
+    threadPool->setMaxThreadCount(maxThreadCount);
+    this->ProcessEventsBeyondRecheck();
+
+    CPPUNIT_ASSERT_EQUAL(1, generator.m_DataGenerationStartedEmited);
+    CPPUNIT_ASSERT_MESSAGE("The result of the removed image was added.", generator.m_NewDataAvailable.empty());
+    CPPUNIT_ASSERT_MESSAGE("Statistics of the removed image were kept.", this->GetStatisticsNodes().empty());
+  }
+
+  void ChangesAreCollectedTest()
+  {
+    TestQmitkImageStatisticsDataGenerator generator(m_DataStorage);
+    QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType imageNodes{ m_ImageNode1 };
+    QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType roiNodes{ m_PFNode };
+
+    generator.SetImageNodes(imageNodes);
+    generator.SetROINodes(roiNodes);
+    generator.Generate();
+    m_TestApp->exec();
+
+    CPPUNIT_ASSERT_EQUAL(1, generator.m_DataGenerationStartedEmited);
+
+    // Like dragging a planar figure: the ROI changes again and again in quick
+    // succession.
+    generator.SetAutoUpdate(true);
+
+    for (int i = 0; i < 5; ++i)
+    {
+      m_PF->Modified();
+      m_PFNode->Modified();
+      m_TestApp->processEvents();
+    }
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Generation started before the changes settled.", 1, generator.m_DataGenerationStartedEmited);
+
+    m_TestApp->exec();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Changes were not collected into one generation.", 2, generator.m_DataGenerationStartedEmited);
+    CPPUNIT_ASSERT_EQUAL(2, generator.m_GenerationFinishedEmited);
+    CPPUNIT_ASSERT(generator.m_JobErrorEmited_error.empty());
+    CPPUNIT_ASSERT(2 == generator.m_NewDataAvailable.size());
+  }
+
+  void EditDuringJobTest()
+  {
+    TestQmitkImageStatisticsDataGenerator generator(m_DataStorage);
+    QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType imageNodes{ m_ImageNode1 };
+    QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType roiNodes{ m_PFNode };
+
+    generator.SetImageNodes(imageNodes);
+    generator.SetROINodes(roiNodes);
+    generator.SetAutoUpdate(true);
+
+    // With the only thread of the pool blocked, the job computes after the edit,
+    // so its result is newer than the edit although it describes the figure before.
+    auto* threadPool = QThreadPool::globalInstance();
+    const auto maxThreadCount = threadPool->maxThreadCount();
+    threadPool->setMaxThreadCount(1);
+
+    QSemaphore blocker;
+    threadPool->start([&blocker]() { blocker.acquire(); });
+
+    generator.Generate();
+
+    m_PF->Modified();
+    m_PFNode->Modified();
+
+    blocker.release();
+    m_TestApp->exec();
+
+    threadPool->waitForDone();
+    threadPool->setMaxThreadCount(maxThreadCount);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: The result of the figure before the edit was taken as current.", 2, generator.m_DataGenerationStartedEmited);
+    CPPUNIT_ASSERT_EQUAL(1, generator.m_GenerationFinishedEmited);
+    CPPUNIT_ASSERT(generator.m_JobErrorEmited_error.empty());
+    CPPUNIT_ASSERT(1 == generator.m_NewDataAvailable.size());
+    CPPUNIT_ASSERT(generator.Generate());
+  }
+
+  void DataChangeDuringJobTest()
+  {
+    TestQmitkImageStatisticsDataGenerator generator(m_DataStorage);
+    QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType imageNodes{ m_ImageNode1 };
+    QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType roiNodes{ m_MaskImageNode };
+
+    generator.SetImageNodes(imageNodes);
+    generator.SetROINodes(roiNodes);
+    generator.SetAutoUpdate(true);
+
+    // With the only thread of the pool blocked, the mask changes while the job waits with its inputs taken.
+    auto* threadPool = QThreadPool::globalInstance();
+    const auto maxThreadCount = threadPool->maxThreadCount();
+    threadPool->setMaxThreadCount(1);
+
+    QSemaphore blocker;
+    threadPool->start([&blocker]() { blocker.acquire(); });
+
+    generator.Generate();
+
+    // As an undo restores voxels: the data changes, its node is not modified.
+    m_Mask->GetGroupImage(0)->Modified();
+
+    blocker.release();
+
+    // Without a recheck, nothing would end the event loop.
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, []() { QCoreApplication::quit(); });
+    guard.start(10000);
+    m_TestApp->exec();
+
+    threadPool->waitForDone();
+    threadPool->setMaxThreadCount(maxThreadCount);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: The discarded result was not computed again.", 2, generator.m_DataGenerationStartedEmited);
+    CPPUNIT_ASSERT_EQUAL(1, generator.m_GenerationFinishedEmited);
+    CPPUNIT_ASSERT(generator.m_JobErrorEmited_error.empty());
+    CPPUNIT_ASSERT(1 == generator.m_NewDataAvailable.size());
+    CPPUNIT_ASSERT(generator.Generate());
+  }
+
+  void FailedJobTest()
+  {
+    // A segmentation off the voxel grid of the image lets the computation fail.
+    auto shiftedImage = m_Image1->Clone();
+    auto origin = shiftedImage->GetGeometry()->GetOrigin();
+    origin[0] += 0.5 * shiftedImage->GetGeometry()->GetSpacing()[0];
+    shiftedImage->GetGeometry()->SetOrigin(origin);
+
+    auto segmentation = mitk::MultiLabelSegmentation::New();
+    segmentation->Initialize(shiftedImage);
+
+    auto segmentationNode = mitk::DataNode::New();
+    segmentationNode->SetName("Shifted segmentation");
+    segmentationNode->SetData(segmentation);
+    m_DataStorage->Add(segmentationNode);
+
+    TestQmitkImageStatisticsDataGenerator generator(m_DataStorage);
+    QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType imageNodes{ m_ImageNode1 };
+    QmitkImageAndRoiDataGeneratorBase::ConstNodeVectorType roiNodes{ segmentationNode };
+
+    generator.SetImageNodes(imageNodes);
+    generator.SetROINodes(roiNodes);
+    generator.Generate();
+    m_TestApp->exec();
+
+    CPPUNIT_ASSERT_EQUAL(1, generator.m_DataGenerationStartedEmited);
+    CPPUNIT_ASSERT_EQUAL(1, generator.m_GenerationFinishedEmited);
+    CPPUNIT_ASSERT_EQUAL(size_t(1), generator.m_JobErrorEmited_error.size());
+    CPPUNIT_ASSERT(generator.m_NewDataAvailable.empty());
+
+    const auto resultNode = generator.GetLatestResult(m_ImageNode1, segmentationNode, true, false);
+    CPPUNIT_ASSERT(resultNode.IsNotNull());
+
+    const auto* statistics = dynamic_cast<const mitk::ImageStatisticsContainer*>(resultNode->GetData());
+    CPPUNIT_ASSERT(nullptr != statistics);
+    CPPUNIT_ASSERT(statistics->IsFailed());
+    CPPUNIT_ASSERT(!statistics->IsWIP());
+    CPPUNIT_ASSERT_MESSAGE("The failed placeholder must tell why the computation failed.",
+      std::string::npos != statistics->GetFailureReason().find("sub geometry"));
+    CPPUNIT_ASSERT_MESSAGE("The reason is shown to users and must not reveal the source location.",
+      std::string::npos == statistics->GetFailureReason().find("mitkImageStatisticsCalculator.cpp"));
+
+    CPPUNIT_ASSERT_MESSAGE("Error: Failed pair is not settled.", generator.Generate());
+    m_TestApp->processEvents();
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Error: Failed computation was restarted.", 1, generator.m_DataGenerationStartedEmited);
+    CPPUNIT_ASSERT_EQUAL(1, generator.m_GenerationFinishedEmited);
   }
 
 };

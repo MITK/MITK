@@ -14,28 +14,80 @@ found in the LICENSE file.
 
 #include <mitkCoreServices.h>
 #include <mitkCustomMimeType.h>
-#include <mitkFileReaderRegistry.h>
-#include <mitkFileWriterRegistry.h>
 #include <mitkIMimeTypeProvider.h>
 #include <mitkMimeType.h>
-#include <mitkCoreObjectFactory.h>
 #include <mitkIOUtil.h>
 
 #include <QmitkFileReaderOptionsDialog.h>
 #include <QmitkFileWriterOptionsDialog.h>
+#include <QmitkRun.h>
 
 // QT
-#include <QDebug>
+#include <QApplication>
 #include <QFileDialog>
 #include <QMessageBox>
-#include <QSet>
-#include <QString>
 #include <QStringList>
-
-// ITK
-#include <itksys/SystemTools.hxx>
+#include <QThread>
 
 #include <algorithm>
+#include <map>
+#include <utility>
+
+namespace
+{
+  /**
+   * Puts the ordinary cursor back for as long as it exists. An operation that
+   * stops to ask something runs under a busy cursor, which over a dialog that
+   * is waiting for an answer says the opposite of what is meant. Overrides
+   * stack, so this pops back to whatever was set before rather than clearing
+   * it.
+   */
+  class ScopedArrowCursor
+  {
+  public:
+    ScopedArrowCursor() { QApplication::setOverrideCursor(Qt::ArrowCursor); }
+    ~ScopedArrowCursor() { QApplication::restoreOverrideCursor(); }
+
+    ScopedArrowCursor(const ScopedArrowCursor&) = delete;
+    ScopedArrowCursor& operator=(const ScopedArrowCursor&) = delete;
+  };
+
+  /**
+   * Asks the user about reader or writer options.
+   *
+   * The IO itself runs on a worker thread, where a dialog must not be
+   * created, so the question is put to the thread that owns the widgets.
+   * That thread is inside an event loop meanwhile, so it can take the call.
+   */
+  template <class Dialog, class Info>
+  bool AskForOptions(Info& info)
+  {
+    auto result = false;
+
+    const auto connection = QThread::currentThread() == qApp->thread()
+      ? Qt::DirectConnection
+      : Qt::BlockingQueuedConnection;
+
+    QMetaObject::invokeMethod(qApp, [&info, &result]()
+      {
+        ScopedArrowCursor arrowCursor;
+
+        Dialog dialog(info);
+
+        if (dialog.exec() == QDialog::Accepted)
+        {
+          result = !dialog.ReuseOptions();
+        }
+        else
+        {
+          info.m_Cancel = true;
+          result = true;
+        }
+      }, connection);
+
+    return result;
+  }
+}
 
 struct QmitkIOUtil::Impl
 {
@@ -43,16 +95,7 @@ struct QmitkIOUtil::Impl
   {
     bool operator()(LoadInfo &loadInfo) const override
     {
-      QmitkFileReaderOptionsDialog dialog(loadInfo);
-      if (dialog.exec() == QDialog::Accepted)
-      {
-        return !dialog.ReuseOptions();
-      }
-      else
-      {
-        loadInfo.m_Cancel = true;
-        return true;
-      }
+      return AskForOptions<QmitkFileReaderOptionsDialog>(loadInfo);
     }
   };
 
@@ -60,16 +103,7 @@ struct QmitkIOUtil::Impl
   {
     bool operator()(SaveInfo &saveInfo) const override
     {
-      QmitkFileWriterOptionsDialog dialog(saveInfo);
-      if (dialog.exec() == QDialog::Accepted)
-      {
-        return !dialog.ReuseOptions();
-      }
-      else
-      {
-        saveInfo.m_Cancel = true;
-        return true;
-      }
+      return AskForOptions<QmitkFileWriterOptionsDialog>(saveInfo);
     }
   };
 
@@ -157,11 +191,17 @@ QList<mitk::BaseData::Pointer> QmitkIOUtil::Load(const QStringList &paths, QWidg
   }
 
   Impl::ReaderOptionsDialogFunctor optionsCallback;
-  std::string errMsg = Load(loadInfos, nullptr, nullptr, &optionsCallback);
+
+  std::string errMsg;
+  QmitkRunWithInputBlocked([&]() { errMsg = Load(loadInfos, nullptr, nullptr, &optionsCallback); });
   if (!errMsg.empty())
   {
     QMessageBox::warning(parent, "Error reading files", QString::fromStdString(errMsg));
     mitkThrow() << errMsg;
+  }
+  if (std::any_of(loadInfos.begin(), loadInfos.end(), [](const LoadInfo &loadInfo) { return loadInfo.m_Cancel; }))
+  {
+    mitkThrow() << "Reading canceled by the user.";
   }
 
   QList<mitk::BaseData::Pointer> qResult;
@@ -186,9 +226,18 @@ mitk::DataStorage::SetOfObjects::Pointer QmitkIOUtil::Load(const QStringList &pa
     loadInfos.push_back(LoadInfo(file.toLocal8Bit().constData()));
   }
 
+  return Load(loadInfos, storage, parent);
+}
+
+mitk::DataStorage::SetOfObjects::Pointer QmitkIOUtil::Load(std::vector<LoadInfo> &loadInfos,
+                                                           mitk::DataStorage &storage,
+                                                           QWidget *parent)
+{
   mitk::DataStorage::SetOfObjects::Pointer nodeResult = mitk::DataStorage::SetOfObjects::New();
   Impl::ReaderOptionsDialogFunctor optionsCallback;
-  std::string errMsg = Load(loadInfos, nodeResult, &storage, &optionsCallback);
+
+  std::string errMsg;
+  QmitkRunWithInputBlocked([&]() { errMsg = Load(loadInfos, nodeResult, &storage, &optionsCallback); });
   if (!errMsg.empty())
   {
     QMessageBox::warning(parent, "Error reading files", QString::fromStdString(errMsg));
@@ -407,11 +456,24 @@ QStringList QmitkIOUtil::Save(const std::vector<const mitk::BaseData *> &data,
   if (!saveInfos.empty())
   {
     Impl::WriterOptionsDialogFunctor optionsCallback;
-    std::string errMsg = Save(saveInfos, &optionsCallback, setPathProperty);
+
+    std::string errMsg;
+
+    std::vector<const mitk::BaseData *> written;
+    written.reserve(saveInfos.size());
+
+    for (const auto &saveInfo : saveInfos)
+      written.push_back(saveInfo.m_BaseData);
+
+    QmitkRunWithInputBlocked([&]() { errMsg = Save(saveInfos, &optionsCallback, setPathProperty); }, written);
     if (!errMsg.empty())
     {
       QMessageBox::warning(parent, "Error writing files", QString::fromStdString(errMsg));
       mitkThrow() << errMsg;
+    }
+    if (std::any_of(saveInfos.begin(), saveInfos.end(), [](const SaveInfo &saveInfo) { return saveInfo.m_Cancel; }))
+    {
+      mitkThrow() << "Writing canceled by the user.";
     }
   }
 
@@ -426,16 +488,33 @@ struct QmitkIOUtil::SaveFilter::Impl
     m_MimeTypes.push_back(ALL_MIMETYPE());
     m_FilterStrings.push_back("All (*.*)");
 
-    // Get all writers and their mime types for the given base data type
-    // (this is sorted already)
+    // Get all writers and their mime types for the given base data type,
+    // highest ranked first
     std::vector<mitk::MimeType> mimeTypes = saveInfo.m_WriterSelector.GetMimeTypes();
+    std::reverse(mimeTypes.begin(), mimeTypes.end());
 
-    for (std::vector<mitk::MimeType>::const_reverse_iterator iter = mimeTypes.rbegin(), iterEnd = mimeTypes.rend();
-         iter != iterEnd;
-         ++iter)
+    // Formats that fully support the data go first, so that the default
+    // filter does not lose part of it, e.g. the time steps of a surface.
+    std::map<std::string, mitk::IFileWriter::ConfidenceLevel> confidenceLevels;
+
+    for (const auto &item : saveInfo.m_WriterSelector.Get(std::string()))
+    {
+      auto &confidenceLevel = confidenceLevels[item.GetMimeType().GetName()];
+      confidenceLevel = std::max(confidenceLevel, item.GetConfidenceLevel());
+    }
+
+    const auto getConfidenceLevel = [&confidenceLevels = std::as_const(confidenceLevels)](const mitk::MimeType &mimeType) {
+      const auto iter = confidenceLevels.find(mimeType.GetName());
+      return iter != confidenceLevels.end() ? iter->second : mitk::IFileWriter::Unsupported;
+    };
+
+    std::stable_sort(mimeTypes.begin(), mimeTypes.end(), [&getConfidenceLevel](const mitk::MimeType &lhs, const mitk::MimeType &rhs) {
+      return getConfidenceLevel(lhs) > getConfidenceLevel(rhs);
+    });
+
+    for (const auto &mimeType : mimeTypes)
     {
       QList<QString> filterExtensions;
-      mitk::MimeType mimeType = *iter;
       std::vector<std::string> extensions = mimeType.GetExtensions();
       for (auto &extension : extensions)
       {
@@ -476,6 +555,8 @@ QmitkIOUtil::SaveFilter::SaveFilter(const QmitkIOUtil::SaveFilter &other) : d(ne
 QmitkIOUtil::SaveFilter::SaveFilter(const SaveInfo &saveInfo) : d(new Impl(saveInfo))
 {
 }
+
+QmitkIOUtil::SaveFilter::~SaveFilter() = default;
 
 QmitkIOUtil::SaveFilter &QmitkIOUtil::SaveFilter::operator=(const QmitkIOUtil::SaveFilter &other)
 {

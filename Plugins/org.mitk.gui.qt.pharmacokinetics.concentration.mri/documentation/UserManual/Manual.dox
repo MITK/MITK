@@ -25,7 +25,7 @@ In case of a 3D image to be converted, additionally to the selected 3D image a <
 The following types of conversion can be chosen:
 - <i>Absolute Signal Enhancement</i>: The dynamic contrast agent concentration <i>C(t)</i> is calculated according to the formula: <i>C(t) = k*(S(t)-S<sub>BL</sub>)</i>, where <i>S(t)</i> is the dynamic T1-weighted signal intensity, <i>S<sub>BL</sub></i> the baseline signal and <i>k</i> a user-defined conversion factor.
 - <i>Relative Signal Enhancement</i>: The dynamic contrast agent concentration <i>C(t)</i> is calculated according to the formula: <i>C(t) = k*(S(t)-S<sub>BL</sub>)/S<sub>BL</sub></i>, where <i>S(t)</i> is the dynamic T1-weighted signal intensity, <i>S<sub>BL</sub></i> the baseline signal and <i>k</i> a user-defined conversion factor.
-- <i>Variable Flip Angle</i>:  This conversion uses the method described in \ref org_mitk_views_pharmacokinetics_concentration_mri_lit_ref1 "[1]". As additional input to the dynamic time series,
+- <i>Variable Flip Angle</i>:  This conversion is offered for 4D images only. It uses the method described in \ref org_mitk_views_pharmacokinetics_concentration_mri_lit_ref1 "[1]". As additional input to the dynamic time series,
 a proton density weighted (PDW) image is provided, which has been acquired pre-contrast with the same sequence parameters as for the
 dynamic image but a smaller flip angle. Both flip angles are provided by the user.
 Furthermore, the repetition time <i>TR</i> and the longitudinal relaxivity <i> r<sub>1</sub></i> are required as input.<br>

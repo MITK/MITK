@@ -32,9 +32,6 @@ public:
   static const QString DEFAULT_FONT;
   static const int DEFAULT_FONT_SIZE;
 
-  static QIcon ThemeIcon(const QByteArray &originalSVG);
-  static QIcon ThemeIcon(const QString &resourcePath);
-
   QtStyleManager();
   ~QtStyleManager() override;
 
@@ -59,6 +56,9 @@ public:
   void SetFontSize(int fontSize) override;
   void UpdateWorkbenchFont() override;
 
+  void SetThemedTitleBars(bool themed) override;
+  bool CanThemeTitleBars() const override;
+
   Style GetDefaultStyle() const override;
   void SetDefaultStyle() override;
 
@@ -72,7 +72,8 @@ private:
   void AddDefaultStyle();
   void AddDefaultFonts();
   void AddFontFamilies();
-  void UpdateWorkbenchStyleSheet() const;
+  void UpdateWorkbenchStyleSheet();
+  void UpdateColorScheme() const;
   void ClearStyles();
   void ReadPreferences();
 
@@ -91,6 +92,8 @@ private:
 
   QString m_currentFont;
   int m_currentFontSize;
+  bool m_themedTitleBars;
+  Qt::ColorScheme m_themeColorScheme;
   ExtStyle const* currentStyle;
   ExtStyle* defaultStyle;
 

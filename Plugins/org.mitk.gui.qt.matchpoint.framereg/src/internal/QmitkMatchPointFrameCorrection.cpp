@@ -29,8 +29,10 @@ found in the LICENSE file.
 #include <mitkNodePredicateDimension.h>
 #include <mitkNodePredicateGeometry.h>
 #include <mitkMAPAlgorithmInfoSelection.h>
+#include <mitkMAPAlgorithmLoader.h>
 #include <mitkRegistrationHelper.h>
 #include <mitkResultNodeGenerationHelper.h>
+#include <mitkUIDHelper.h>
 #include <mitkMultiLabelPredicateHelper.h>
 
 // Qmitk
@@ -43,6 +45,8 @@ found in the LICENSE file.
 #include <QFileDialog>
 #include <QErrorMessage>
 #include <QThreadPool>
+
+#include <memory>
 #include <QDateTime>
 
 // MatchPoint
@@ -54,7 +58,6 @@ found in the LICENSE file.
 #include <mapAlgorithmWrapperEvent.h>
 #include <mapExceptionObjectMacros.h>
 #include <mapConvert.h>
-#include <mapDeploymentDLLAccess.h>
 
 #include <ui_QmitkMatchPointFrameCorrectionControls.h>
 
@@ -150,19 +153,21 @@ void QmitkMatchPointFrameCorrection::OnLoadAlgorithmButtonPushed()
     return;
   }
 
-  ::map::deployment::DLLHandle::Pointer tempDLLHandle = ::map::deployment::openDeploymentDLL(
-        dllInfo->getLibraryFilePath());
-  ::map::algorithm::RegistrationAlgorithmBase::Pointer tempAlgorithm
-    = ::map::deployment::getRegistrationAlgorithm(tempDLLHandle);
+  mitk::LoadedMAPAlgorithm loaded;
 
-  if (tempAlgorithm.IsNull())
+  // The library may be gone since the last scan. No exception may leave this slot.
+  try
   {
-    Error(QStringLiteral("Error. Cannot load selected algorithm."));
+    loaded = mitk::LoadMAPAlgorithm(dllInfo->getLibraryFilePath());
+  }
+  catch (const mitk::Exception& e)
+  {
+    Error(QString::fromStdString(e.GetDescription()));
     return;
   }
 
-  this->m_LoadedAlgorithm = tempAlgorithm;
-  this->m_LoadedDLLHandle = tempDLLHandle;
+  this->m_LoadedAlgorithm = loaded.m_Algorithm;
+  this->m_LoadedDLLHandle = loaded.m_Library;
 
   this->m_Controls->m_AlgoConfigurator->setAlgorithm(m_LoadedAlgorithm);
 
@@ -255,12 +260,13 @@ void QmitkMatchPointFrameCorrection::CheckInputs()
   m_spSelectedTargetNode = nullptr;
   m_spSelectedTargetData = nullptr;
 
-  m_spSelectedTargetMaskNode = nullptr;
-
   if (m_LoadedAlgorithm.IsNull())
   {
+    m_spSelectedTargetMaskNode = nullptr;
+
     m_Controls->m_lbLoadedAlgorithmName->setText(
       QStringLiteral("<font color='red'>No algorithm selected!</font>"));
+    m_Controls->m_lbLoadedAlgorithmName->setToolTip(QString());
   }
   else
   {
@@ -361,8 +367,9 @@ void QmitkMatchPointFrameCorrection::ConfigureRegistrationControls()
       m_Controls->maskNodeSelector->SetCurrentSelection(QmitkSingleNodeSelectionWidget::NodeList());
     }
 
-    this->m_Controls->m_lbLoadedAlgorithmName->setText(
-      QString::fromStdString(m_LoadedAlgorithm->getUID()->toStr()));
+    const auto algorithmName = QString::fromStdString(m_LoadedAlgorithm->getUID()->toStr());
+    this->m_Controls->m_lbLoadedAlgorithmName->setText(algorithmName);
+    this->m_Controls->m_lbLoadedAlgorithmName->setToolTip(algorithmName);
   }
   else
   {
@@ -371,6 +378,7 @@ void QmitkMatchPointFrameCorrection::ConfigureRegistrationControls()
     m_Controls->m_tabExecution->setEnabled(false);
     this->m_Controls->m_lbLoadedAlgorithmName->setText(
       QStringLiteral("<font color='red'>no algorithm loaded!</font>"));
+    this->m_Controls->m_lbLoadedAlgorithmName->setToolTip(QString());
     m_Controls->maskNodeSelector->setVisible(false);
     m_Controls->label_TargetMask->setVisible(false);
   }
@@ -432,7 +440,7 @@ void QmitkMatchPointFrameCorrection::ConfigureFrameList()
   {
     mitk::TimeGeometry::ConstPointer tg = m_spSelectedTargetData->GetTimeGeometry();
 
-    for (unsigned int i = 1; i < tg->CountTimeSteps(); ++i)
+    for (mitk::TimeStepType i = 1; i < tg->CountTimeSteps(); ++i)
     {
       QString lable = "Timepoint #" + QString::number(i) + QString(" (") + QString::number(
                         tg->GetMinimumTimePoint(i)) + QString(" ms - " + QString::number(tg->GetMaximumTimePoint(
@@ -490,7 +498,7 @@ QmitkMatchPointFrameCorrection::GenerateIgnoreList() const
 
     if (item->checkState() == Qt::Unchecked)
     {
-      result.push_back(row + 1);
+      result.push_back(static_cast<mitk::TimeStepType>(row + 1));
     }
   }
 
@@ -529,43 +537,47 @@ void QmitkMatchPointFrameCorrection::OnStartRegBtnPushed()
 
   /////////////////////////
   //create job and put it into the thread pool
-  QmitkFramesRegistrationJob* pJob = new QmitkFramesRegistrationJob(m_LoadedAlgorithm);
+  auto pJob = std::make_unique<QmitkFramesRegistrationJob>(m_LoadedAlgorithm,
+    "Register frames of '" + m_spSelectedTargetNode->GetName() + "'");
   pJob->setAutoDelete(true);
 
   pJob->m_spTargetData = m_spSelectedTargetData;
-  pJob->m_TargetDataUID = mitk::EnsureUID(this->m_spSelectedTargetNode->GetData());
+  // The result node writer copies it into the deprecated legacy relation property.
+  mitk::EnsureUID(this->m_spSelectedTargetNode->GetData());
   pJob->m_IgnoreList = this->GenerateIgnoreList();
 
-  auto targetMask = m_Controls->maskLabelSelector->CreateSelectedLabelMask();
-  if (targetMask.IsNotNull())
+  if (m_spSelectedTargetMaskNode.IsNotNull())
   {
-    pJob->m_spTargetMask = mitk::SelectImageByTimeStep(targetMask, 0);
-    pJob->m_TargetMaskDataUID = mitk::EnsureUID(this->m_spSelectedTargetMaskNode->GetData()) + "#" + std::to_string(m_Controls->maskLabelSelector->GetSelectedLabels().front());
+    auto targetMask = m_Controls->maskLabelSelector->CreateSelectedLabelMask();
+    if (targetMask.IsNotNull())
+    {
+      pJob->m_spTargetMask = mitk::SelectImageByTimeStep(targetMask, 0);
+    }
   }
 
   pJob->m_MappedName = m_Controls->m_leRegJobName->text().toStdString();
 
-  m_Controls->m_mapperSettings->ConfigureJobSettings(pJob);
+  m_Controls->m_mapperSettings->ConfigureJobSettings(pJob.get());
 
-  connect(pJob, SIGNAL(Error(QString)), this, SLOT(OnRegJobError(QString)));
-  connect(pJob, SIGNAL(Finished()), this, SLOT(OnRegJobFinished()));
-  connect(pJob, SIGNAL(ResultIsAvailable(mitk::Image::Pointer, const QmitkFramesRegistrationJob*)),
+  connect(pJob.get(), SIGNAL(Error(QString)), this, SLOT(OnRegJobError(QString)));
+  connect(pJob.get(), SIGNAL(Finished()), this, SLOT(OnRegJobFinished()));
+  connect(pJob.get(), SIGNAL(ResultIsAvailable(mitk::Image::Pointer, const QmitkFramesRegistrationJob*)),
           this, SLOT(OnMapResultIsAvailable(mitk::Image::Pointer, const QmitkFramesRegistrationJob*)),
           Qt::BlockingQueuedConnection);
 
-  connect(pJob, SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnAlgorithmInfo(QString)));
-  connect(pJob, SIGNAL(AlgorithmStatusChanged(QString)), this,
+  connect(pJob.get(), SIGNAL(AlgorithmInfo(QString)), this, SLOT(OnAlgorithmInfo(QString)));
+  connect(pJob.get(), SIGNAL(AlgorithmStatusChanged(QString)), this,
           SLOT(OnAlgorithmStatusChanged(QString)));
-  connect(pJob, SIGNAL(AlgorithmIterated(QString, bool, unsigned long)), this,
+  connect(pJob.get(), SIGNAL(AlgorithmIterated(QString, bool, unsigned long)), this,
           SLOT(OnAlgorithmIterated(QString, bool, unsigned long)));
-  connect(pJob, SIGNAL(LevelChanged(QString, bool, unsigned long)), this, SLOT(OnLevelChanged(QString,
+  connect(pJob.get(), SIGNAL(LevelChanged(QString, bool, unsigned long)), this, SLOT(OnLevelChanged(QString,
           bool, unsigned long)));
-  connect(pJob, SIGNAL(FrameRegistered(double)), this, SLOT(OnFrameRegistered(double)));
-  connect(pJob, SIGNAL(FrameMapped(double)), this, SLOT(OnFrameMapped(double)));
-  connect(pJob, SIGNAL(FrameProcessed(double)), this, SLOT(OnFrameProcessed(double)));
+  connect(pJob.get(), SIGNAL(FrameRegistered(double)), this, SLOT(OnFrameRegistered(double)));
+  connect(pJob.get(), SIGNAL(FrameMapped(double)), this, SLOT(OnFrameMapped(double)));
+  connect(pJob.get(), SIGNAL(FrameProcessed(double)), this, SLOT(OnFrameProcessed(double)));
 
   QThreadPool* threadPool = QThreadPool::globalInstance();
-  threadPool->start(pJob);
+  threadPool->start(pJob.release());
 }
 
 void QmitkMatchPointFrameCorrection::OnSaveLogBtnPushed()
@@ -578,26 +590,24 @@ void QmitkMatchPointFrameCorrection::OnSaveLogBtnPushed()
 
   if (fileName.isEmpty())
   {
-    QMessageBox::critical(nullptr, tr("No file selected!"),
-                          tr("Cannot save registration log file. Please selected a file."));
+    return;
   }
-  else
+
+  std::ofstream file;
+
+  std::ios_base::openmode iOpenFlag = std::ios_base::out | std::ios_base::trunc;
+  file.open(fileName.toStdString().c_str(), iOpenFlag);
+
+  if (!file.is_open())
   {
-    std::ofstream file;
-
-    std::ios_base::openmode iOpenFlag = std::ios_base::out | std::ios_base::trunc;
-    file.open(fileName.toStdString().c_str(), iOpenFlag);
-
-    if (!file.is_open())
-    {
-      mitkThrow() << "Cannot open or create specified file to save. File path: "
-                  << fileName.toStdString();
-    }
-
-    file << this->m_Controls->m_teLog->toPlainText().toStdString() << std::endl;
-
-    file.close();
+    QMessageBox::critical(nullptr, tr("Cannot save registration log"),
+                          tr("The log file cannot be created or opened:\n%1").arg(fileName));
+    return;
   }
+
+  file << this->m_Controls->m_teLog->toPlainText().toStdString() << std::endl;
+
+  file.close();
 }
 
 void QmitkMatchPointFrameCorrection::OnRegJobError(QString err)
@@ -626,8 +636,9 @@ void QmitkMatchPointFrameCorrection::OnMapResultIsAvailable(mitk::Image::Pointer
   m_Controls->m_teLog->append(QString("<b><font color='blue'>Corrected image stored. Name: ") +
                              QString::fromStdString(job->m_MappedName) + QString("</font></b>"));
 
+  // The per-frame registrations are not stored, so there is no registration to relate to.
   mitk::DataNode::Pointer spResultNode = mitk::generateMappedResultNode(job->m_MappedName,
-                                         spMappedData.GetPointer(), "", job->m_TargetDataUID, false, job->m_InterpolatorLabel);
+                                         spMappedData.GetPointer(), nullptr, job->m_spTargetData, false, job->m_MappingSettings.m_Interpolator);
 
   this->GetDataStorage()->Add(spResultNode, this->m_spSelectedTargetNode);
 
@@ -677,19 +688,19 @@ void QmitkMatchPointFrameCorrection::OnAlgorithmInfo(QString info)
 void QmitkMatchPointFrameCorrection::OnFrameProcessed(double progress)
 {
   m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Frame processed...</font></b>"));
-  m_Controls->m_progBarFrame->setValue(100 * progress);
+  m_Controls->m_progBarFrame->setValue(qRound(100 * progress));
 };
 
 void QmitkMatchPointFrameCorrection::OnFrameRegistered(double progress)
 {
   m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Frame registered...</font></b>"));
-  m_Controls->m_progBarFrame->setValue(100 * progress);
+  m_Controls->m_progBarFrame->setValue(qRound(100 * progress));
 };
 
 void QmitkMatchPointFrameCorrection::OnFrameMapped(double progress)
 {
   m_Controls->m_teLog->append(QStringLiteral("<b><font color='blue'>Frame mapped...</font></b>"));
-  m_Controls->m_progBarFrame->setValue(100 * progress);
+  m_Controls->m_progBarFrame->setValue(qRound(100 * progress));
 };
 
 void QmitkMatchPointFrameCorrection::OnAlgorithmSelectionChanged(const

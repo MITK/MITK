@@ -108,6 +108,8 @@ void QmitkImageCropperView::OnImageSelectionChanged(QList<mitk::DataNode::Pointe
     return;
   }
 
+  this->UpdateTimeStepOption(imageNode->GetData());
+
   auto image = dynamic_cast<mitk::Image*>(imageNode->GetData());
   if (nullptr != image)
   {
@@ -243,7 +245,6 @@ void QmitkImageCropperView::OnCreateNewBoundingBox()
   boundingBoxNode->SetData(boundingBox);
   boundingBoxNode->SetProperty("name", mitk::StringProperty::New(name.toStdString()));
   boundingBoxNode->SetProperty("layer", mitk::IntProperty::New(99));
-  boundingBoxNode->AddProperty("Bounding Shape.Handle Size Factor", mitk::DoubleProperty::New(0.02));
   boundingBoxNode->SetBoolProperty("pickable", true);
 
   if (!this->GetDataStorage()->Exists(boundingBoxNode))
@@ -348,6 +349,8 @@ void QmitkImageCropperView::ProcessImage(bool mask)
       imageName = imageName + "_T" + QString::number(timeStep);
     }
 
+    imageName = QString::fromStdString(this->GetDataStorage()->GetUniqueName(imageName.toStdString(), imageNode));
+
     // image and bounding shape ok, set as input
     auto croppedImageNode = mitk::DataNode::New();
     auto cutter = mitk::BoundingShapeCropper::New();
@@ -399,6 +402,7 @@ void QmitkImageCropperView::ProcessImage(bool mask)
       {
         imageNode->SetData(labelSetImage);
         imageNode->Modified();
+        this->UpdateTimeStepOption(labelSetImage);
         // Adjust coordinate system by doing a reinit on
         auto tempDataStorage = mitk::DataStorage::SetOfObjects::New();
         tempDataStorage->InsertElement(0, imageNode);
@@ -454,6 +458,7 @@ void QmitkImageCropperView::ProcessImage(bool mask)
           imageNode->SetName(name);
 
         imageNode->SetLevelWindow(levelWindow);
+        this->UpdateTimeStepOption(imageNode->GetData());
 
         // Adjust coordinate system by doing a reinit on
         auto tempDataStorage = mitk::DataStorage::SetOfObjects::New();
@@ -481,6 +486,16 @@ void QmitkImageCropperView::SetDefaultGUI()
   m_Controls->groupImageSettings->setVisible(false);
   m_Controls->checkOverwriteImage->setChecked(false);
   m_Controls->checkBoxCropTimeStepOnly->setChecked(false);
+}
+
+void QmitkImageCropperView::UpdateTimeStepOption(const mitk::BaseData* data)
+{
+  const bool hasMultipleTimeSteps = nullptr != data && data->GetTimeSteps() > 1;
+  m_Controls->checkBoxCropTimeStepOnly->setEnabled(hasMultipleTimeSteps);
+  if (!hasMultipleTimeSteps)
+  {
+    m_Controls->checkBoxCropTimeStepOnly->setChecked(false);
+  }
 }
 
 QString QmitkImageCropperView::AdaptBoundingObjectName(const QString& name) const

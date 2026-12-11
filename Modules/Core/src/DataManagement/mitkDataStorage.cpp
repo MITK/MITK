@@ -21,7 +21,9 @@ found in the LICENSE file.
 #include <mitkNodePredicateProperty.h>
 #include <mitkProperties.h>
 #include <mitkArbitraryTimeGeometry.h>
+#include <mitkStorageThreadDispatcherBase.h>
 
+#include <charconv>
 #include <regex>
 #include <set>
 
@@ -68,6 +70,14 @@ void mitk::DataStorage::Remove(const DataStorage::SetOfObjects *nodes)
 {
   if (nodes == nullptr)
     return;
+
+  // Handed over as one batch. Removing the nodes one at a time hands each of
+  // them over separately, and clearing a scene is then a scene's worth of
+  // round trips to the owning thread. The task blocks until it has run, so
+  // the list stays alive.
+  if (DispatchToStorageThread([this, nodes]() { this->Remove(nodes); }))
+    return;
+
   for (DataStorage::SetOfObjects::ConstIterator it = nodes->Begin(); it != nodes->End(); it++)
     this->Remove(it.Value());
 }
@@ -76,6 +86,10 @@ void mitk::DataStorage::Remove(const ConstSetOfObjects *nodes)
 {
   if (nodes == nullptr)
     return;
+
+  if (DispatchToStorageThread([this, nodes]() { this->Remove(nodes); }))
+    return;
+
   for (ConstSetOfObjects::ConstIterator it = nodes->Begin(); it != nodes->End(); it++)
     this->Remove(it.Value());
 }
@@ -138,7 +152,7 @@ std::string mitk::DataStorage::GetUniqueName(const std::string& baseName, const 
   }
   else
   {
-    if (this->GetNamedDerivedNode(baseName.c_str(), sourceNode, onlyDirectDerivations))
+    if (this->GetNamedDerivedNode(baseName.c_str(), sourceNode, onlyDirectDerivations) == nullptr)
       return baseName;
   }
 
@@ -155,7 +169,13 @@ std::string mitk::DataStorage::GetUniqueName(const std::string& baseName, const 
 
       if (std::regex_match(remainingName, match, numberPattern))
       {
-        takenNumbers.insert(std::stoi(match[1].str()));
+        const auto digits = match[1].str();
+        int number = 0;
+
+        // A number beyond the int range cannot collide with the numbers handed out.
+        if (std::from_chars(digits.data(), digits.data() + digits.size(), number).ec == std::errc())
+          takenNumbers.insert(number);
+
         return true;
       }
     }
@@ -269,6 +289,11 @@ void mitk::DataStorage::EmitRemoveNodeEvent(const DataNode *node)
   RemoveNodeEvent.Send(node);
 }
 
+void mitk::DataStorage::EmitSourcesChangedNodeEvent(const DataNode *node)
+{
+  SourcesChangedNodeEvent.Send(node);
+}
+
 void mitk::DataStorage::OnNodeInteractorChanged(itk::Object *caller, const itk::EventObject &)
 {
   const auto *_Node = dynamic_cast<const DataNode *>(caller);
@@ -356,11 +381,11 @@ namespace
     mitk::Vector3D minSpacing;
     minSpacing.Fill(itk::NumericTraits<mitk::ScalarType>::max());
 
-    const mitk::ScalarType stmax = itk::NumericTraits<mitk::ScalarType>::max();
-    const mitk::ScalarType stmin = itk::NumericTraits<mitk::ScalarType>::NonpositiveMin();
+    const mitk::TimePointType stmax = itk::NumericTraits<mitk::TimePointType>::max();
+    const mitk::TimePointType stmin = itk::NumericTraits<mitk::TimePointType>::NonpositiveMin();
 
-    std::set<mitk::ScalarType> existingTimePoints;
-    mitk::ScalarType maximalTime = 0;
+    std::set<mitk::TimePointType> existingTimePoints;
+    mitk::TimePointType maximalTime = 0;
 
     // Needed for check of zero bounding boxes
     mitk::ScalarType nullpoint[] = {0, 0, 0, 0, 0, 0};
@@ -576,10 +601,10 @@ mitk::TimeBounds mitk::DataStorage::ComputeTimeBounds(const char *boolPropertyKe
 {
   TimeBounds timeBounds;
 
-  ScalarType stmin, stmax, cur;
+  TimePointType stmin, stmax, cur;
 
-  stmin = itk::NumericTraits<ScalarType>::NonpositiveMin();
-  stmax = itk::NumericTraits<ScalarType>::max();
+  stmin = itk::NumericTraits<TimePointType>::NonpositiveMin();
+  stmax = itk::NumericTraits<TimePointType>::max();
 
   timeBounds[0] = stmax;
   timeBounds[1] = stmin;

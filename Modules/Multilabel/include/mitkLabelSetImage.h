@@ -13,7 +13,10 @@ found in the LICENSE file.
 #ifndef mitkLabelSetImage_h
 #define mitkLabelSetImage_h
 
+#include <cstdint>
+#include <map>
 #include <shared_mutex>
+#include <mitkExceptionMacro.h>
 #include <mitkImage.h>
 #include <mitkLabel.h>
 #include <mitkLookupTable.h>
@@ -25,6 +28,13 @@ found in the LICENSE file.
 
 namespace mitk
 {
+  /** \brief Thrown when a segmentation has no label value left for a further label. */
+  class LabelValuesExhaustedException : public Exception
+  {
+  public:
+    mitkExceptionClassMacro(LabelValuesExhaustedException, Exception);
+  };
+
   /** \brief MultiLabelSegmentation class for handling labels and layers in a segmentation session.
   *
   * Events that are potentially sent by the class in regard to groups or labels:
@@ -82,12 +92,12 @@ namespace mitk
     /**
       * \brief Check whether slice @a s at time @a t in channel @a n is set
       */
-    bool IsSliceSet(int s = 0, int t = 0, int n = 0) const override;
+    bool IsSliceSet(int s = 0, TimeStepType t = 0, int n = 0) const override;
 
     /**
       * \brief Check whether volume at time @a t in channel @a n is set
       */
-    bool IsVolumeSet(int t = 0, int n = 0) const override;
+    bool IsVolumeSet(TimeStepType t = 0, int n = 0) const override;
 
     /**
       * \brief Check whether the channel @a n is set
@@ -415,8 +425,9 @@ namespace mitk
 
     /** Helper that returns an unused label value, that could be used e.g. if one wants to define a label externally
     * before adding it.
-    * \return A label value currently not in use.
-    * \remark is no unused label value can be provided an exception will be thrown.*/
+    * \return A label value currently not in use: the one after the highest value in use, or, if that is
+    * the highest possible value, the lowest unused one.
+    * \throw LabelValuesExhaustedException if every label value is in use.*/
     LabelValueType GetUnusedLabelValue() const;
 
     itkGetConstMacro(UnlabeledLabelLock, bool);
@@ -510,6 +521,8 @@ namespace mitk
     /** Returns the pointer to the image that contains the labeling of the indicate group.
      *\pre groupID must reference an existing group.*/
     const mitk::Image* GetGroupImage(GroupIndexType groupID) const;
+
+    void PrebuildVtkRepresentation() const override;
 
     /** Updates a group image by copying a given source image content.
     * \remark the pixel content of the sourceImage will be simply copied. It won't
@@ -610,15 +623,62 @@ namespace mitk
     itk::ModifiedTimeType GetMTime() const override;
 
     /**
-      * \brief  */
-    void UpdateCenterOfMass(LabelValueType pixelValue);
+     * \brief Computes the center of mass of a label at a time step and stores it in the label.
+     *
+     * The result is available through Label::GetCenterOfMassIndex() and
+     * Label::GetCenterOfMassCoordinates(). If the label has no pixels at the time step, the
+     * stored center of mass is reset. For static segmentations, the computation is skipped
+     * while the stored center of mass is newer than the group image of the label.
+     * \param pixelValue Value of the label. Nothing happens if no such label exists.
+     * \param timeStep Time step whose pixels are considered.
+     * \exception mitk::Exception if the time step is invalid.
+     */
+    void UpdateCenterOfMass(LabelValueType pixelValue, TimeStepType timeStep);
 
     using BaseData::IsEmpty;
 
     /** \brief Checks if a label is empty at a given time step (does not contain any pixels).
+      * A segmentation with a single time step is checked for any time step.
+      * \exception mitk::Exception if the time step is invalid.
       */
     bool IsEmpty(const Label* label, TimeStepType t = 0) const;
     bool IsEmpty(LabelValueType pixelValue, TimeStepType t = 0) const;
+
+    /** The pixels of a label at one time step. */
+    struct LabelMeasure
+    {
+      /** The number of pixels with the value of the label. */
+      std::uint64_t VoxelCount = 0;
+
+      /** The continuous index of the centroid of these pixels. */
+      Point3D CentroidIndex;
+    };
+
+    using LabelMeasureMapType = std::map<LabelValueType, LabelMeasure>;
+
+    /**
+     * \brief Counts the pixels of all labels of a group at one time step and locates their centroids in a single pass.
+     *
+     * The stored centers of mass of the labels stay as they are: they have no time step, and storing them
+     * would modify the labels and with them the segmentation. Use GetGeometry(timeStep)->IndexToWorld() to
+     * convert a centroid index into world coordinates, and GetVoxelVolume(timeStep) to convert a voxel count
+     * into a volume.
+     * \param groupIndex The group whose labels are measured.
+     * \param timeStep The time step whose pixels are considered.
+     * \return One entry for each label of the group that has pixels at the time step.
+     * \exception mitk::Exception if the group or the time step is invalid, or if the group image is locked
+     * for writing; the function never waits for a writer.
+     */
+    LabelMeasureMapType MeasureLabels(GroupIndexType groupIndex, TimeStepType timeStep) const;
+
+    /**
+     * \brief The volume of one voxel at a time step, in cubic millimeters.
+     *
+     * The product of the three spacings of GetGeometry(timeStep). Multiplied with LabelMeasure::VoxelCount, it
+     * gives the volume of a label at that time step, as the image statistics compute it for 3D images.
+     * \exception mitk::Exception if the time step is invalid.
+     */
+    double GetVoxelVolume(TimeStepType timeStep) const;
 
     /**
      * \brief Gets the ID of the currently active group
@@ -680,12 +740,6 @@ namespace mitk
     void VisitLabels(const LabelValueVectorType& values, std::function<void(const Label*)>&& lambda) const;
 
     LabelValueType m_ActiveLabelValue;
-
-    template <typename ImageType>
-    void CalculateCenterOfMassProcessing(ImageType* input, LabelValueType index);
-
-    template <typename ImageType>
-    void EraseLabelProcessing(ImageType* input, LabelValueType index);
 
     template <typename MultiLabelSegmentationType, typename ImageType>
     void InitializeByLabeledImageProcessing(MultiLabelSegmentationType* input, const ImageType* other);
@@ -796,18 +850,19 @@ namespace mitk
 
   using LabelValueMappingVector = std::vector < std::pair<Label::PixelType, Label::PixelType> >;
 
-  /**Helper function that transfers pixels of the specified source label from source image to the destination image by using
-  a specified destination label for a specific time step. Function processes the whole image volume of the specified time step.
-  \remark the function assumes that it is only called with source and destination image of same geometry.
-  \remark CAUTION: The function is not save if sourceImage and destinationImage are the same instance and more than one label is transferred,
-  because the changes are made in-place for performance reasons in multiple passes. If a mapped value A equals an "old value"
-  that occurs later in the mapping, one ends up with a wrong transfer, as a pixel would be first mapped to A and then later again, because
-  it is also an "old" value in the mapping table.
+  /**Helper function that transfers pixels of the specified source labels from the source segmentation to the destination
+  segmentation by using specified destination labels for a specific time step. Function processes the whole image volume of
+  the specified time step. The mapping is split into pairs of source and destination groups. The mappings of one pair are
+  applied simultaneously, as described for the overload for images, and a source label may be mapped into several
+  destination groups.
+  \remark CAUTION: The pairs of groups are transferred one after another. If source and destination are the same
+  segmentation, a pair reads the values that an earlier pair wrote. E.g. with the labels 1 and 2 in group 0 and the label
+  7 in group 1, the mapping {(1,2), (2,7)} also assigns 7 to the former voxels of label 1. Transfer from a copy if that
+  matters.
   \param sourceImage Pointer to the MultiLabelSegmentation that should be used as source for the transfer.
   \param destinationImage Pointer to the MultiLabelSegmentation that should be used as destination for the transfer.
   \param labelMapping Map that encodes the mappings of all label pixel transfers that should be done. First element is the
   label in the source image. The second element is the label that transferred pixels should become in the destination image.
-  The order in which the labels will be transferred is the same order of elements in the labelMapping.
   If you use a heterogeneous label mapping (e.g. (1,2); so changing the label while transferring), keep in mind that
   for the MergeStyle and OverwriteStyle only the destination label (second element) is relevant (e.g. what should be
   altered with MergeStyle Replace).
@@ -817,9 +872,12 @@ namespace mitk
   documentation of MultiLabelSegmentation::OverwriteStyle.
   \param timeStep indicate the time step that should be transferred.
   \pre sourceImage and destinationImage must be valid
-  \pre sourceImage and destinationImage must contain the indicated timeStep
+  \pre sourceImage and destinationImage must contain the indicated timeStep or have a single time step
   \pre sourceImage must contain all indicated sourceLabels.
-  \pre destinationImage must contain all indicated destinationLabels.*/
+  \pre destinationImage must contain all indicated destinationLabels.
+  \pre labelMapping must not map a source label to more than one target in the same destination group.
+  \exception mitk::Exception if a precondition is violated. A labelMapping that violates it is rejected before
+  anything is transferred.*/
   MITKMULTILABEL_EXPORT void TransferLabelContentAtTimeStep(const MultiLabelSegmentation* sourceImage, MultiLabelSegmentation* destinationImage,
     const TimeStepType timeStep, LabelValueMappingVector labelMapping = { {1,1} },
     MultiLabelSegmentation::MergeStyle mergeStyle = MultiLabelSegmentation::MergeStyle::Replace,
@@ -834,13 +892,21 @@ namespace mitk
     MultiLabelSegmentation::OverwriteStyle overwriteStlye = MultiLabelSegmentation::OverwriteStyle::RegardLocks);
 
 
-  /**Helper function that transfers pixels of the specified source label from source image to the destination image by using
-  a specified destination label for a specific time step. Function processes the whole image volume of the specified time step.
-  \remark the function assumes that it is only called with source and destination image of same geometry.
-  \remark CAUTION: The function is not save, if sourceImage and destinationImage are the same instance and you transfer more then one
-  label, because the changes are made in-place for performance reasons but not in one pass. If a mapped value A equals a "old value"
-  that is later in the mapping, one ends up with a wrong transfer, as a pixel would be first mapped to A and then latter again, because
-  it is also an "old" value in the mapping table.
+  /**Helper function that transfers pixels of the specified source labels from the source image to the destination image by using
+  specified destination labels for a specific time step.
+  All mappings are applied simultaneously to the original voxel values, so their order does not matter and no voxel is
+  mapped twice, even if source and destination are the same image. For each voxel:
+  - If its source value is mapped, it becomes the target label if its original destination value may be overwritten
+    (see overwriteStlye), and keeps its value if not.
+  - Otherwise, with MultiLabelSegmentation::MergeStyle::Replace, a voxel whose source value is sourceBackground and whose
+    destination value is the target of any mapping becomes destinationBackground, unless the destination background is
+    locked and locks are regarded. The lock of the target label itself does not prevent this.
+  - All other voxels are left unchanged.
+
+  The source must have the geometry of the destination or be a sub geometry of it (same spacing and axes, on the grid of the
+  destination, see IsSubGeometry()). Destination voxels beyond the source are treated as if the source was padded with
+  MultiLabelSegmentation::UNLABELED_VALUE, so they only change if that value is mapped, or with Replace if it is
+  sourceBackground. A source or destination with a single time step, e.g. a slice, is used for any requested time step.
   \param sourceImage Pointer to the image that should be used as source for the transfer.
   \param destinationImage Pointer to the image that should be used as destination for the transfer.
   \param destinationLabelVector Reference to the vector of labels (incl. lock states) in the destination image. Unknown pixel
@@ -850,7 +916,6 @@ namespace mitk
   \param destinationBackgroundLocked Value indicating the lock state of the background in the destination image.
   \param labelMapping Map that encodes the mappings of all label pixel transfers that should be done. First element is the
   label in the source image. The second element is the label that transferred pixels should become in the destination image.
-  The order in which the labels will be transferred is the same order of elements in the labelMapping.
   If you use a heterogeneous label mapping (e.g. (1,2); so changing the label while transferring), keep in mind that
   for the MergeStyle and OverwriteStyle only the destination label (second element) is relevant (e.g. what should be
   altered with MergeStyle Replace).
@@ -860,8 +925,12 @@ namespace mitk
   documentation of MultiLabelSegmentation::OverwriteStyle.
   \param timeStep indicate the time step that should be transferred.
   \pre sourceImage, destinationImage and destinationLabelVector must be valid
-  \pre sourceImage and destinationImage must contain the indicated timeStep
-  \pre destinationLabelVector must contain all indicated destinationLabels for mapping.*/
+  \pre sourceImage and destinationImage must have the pixel type of labels (mitk::Label::PixelType)
+  \pre sourceImage and destinationImage must contain the indicated timeStep or have a single time step
+  \pre destinationLabelVector must contain all indicated destinationLabels for mapping
+  \pre labelMapping must not map a source label to more than one target.
+  \exception mitk::Exception if a precondition is violated, e.g. for a time step that an image with several time steps
+  does not contain, or if the geometry of the source does not fit the destination.*/
   MITKMULTILABEL_EXPORT void TransferLabelContentAtTimeStep(const Image* sourceImage, Image* destinationImage, const mitk::ConstLabelVector& destinationLabelVector,
     const TimeStepType timeStep, mitk::Label::PixelType sourceBackground = MultiLabelSegmentation::UNLABELED_VALUE,
     mitk::Label::PixelType destinationBackground = MultiLabelSegmentation::UNLABELED_VALUE,
@@ -881,6 +950,57 @@ namespace mitk
     LabelValueMappingVector labelMapping = { {1,1} },
     MultiLabelSegmentation::MergeStyle mergeStyle = MultiLabelSegmentation::MergeStyle::Replace,
     MultiLabelSegmentation::OverwriteStyle overwriteStlye = MultiLabelSegmentation::OverwriteStyle::RegardLocks);
+
+  class Surface;
+
+  /**Helper function that assigns a label to all voxels of the destination image that lie inside a closed surface at a
+  specific time step. Voxels are overwritten following the same rules as TransferLabelContentAtTimeStep() with
+  MultiLabelSegmentation::MergeStyle::Merge; voxels outside the surface keep their values. Only the part of the image
+  covered by the bounding box of the surface is processed, so no image of the size of the destination is needed.
+  \param surface Closed surface. Its time step that covers the time point of timeStep is used.
+  \param destinationImage Pointer to the image that should be used as destination for the transfer.
+  \param destinationLabelVector Reference to the vector of labels (incl. lock states) in the destination image. Unknown pixel
+  values in the destinationImage will be assumed to be unlocked.
+  \param timeStep Time step of the destination image that should be altered.
+  \param newDestinationLabel Label that voxels inside the surface should become.
+  \param destinationBackground Value indicating the background in the destination image.
+  \param destinationBackgroundLocked Value indicating the lock state of the background in the destination image.
+  \param overwriteStyle indicates if label locks in the destination image should be regarded or not. For more details see
+  documentation of MultiLabelSegmentation::OverwriteStyle.
+  \pre surface, destinationImage and destinationLabelVector must be valid
+  \pre destinationImage must have the pixel type mitk::Label::PixelType and contain the indicated timeStep
+  \pre destinationLabelVector must contain newDestinationLabel.*/
+  MITKMULTILABEL_EXPORT void TransferSurfaceContentAtTimeStep(const Surface* surface, Image* destinationImage,
+    const mitk::ConstLabelVector& destinationLabelVector, const TimeStepType timeStep, Label::PixelType newDestinationLabel,
+    Label::PixelType destinationBackground, bool destinationBackgroundLocked,
+    MultiLabelSegmentation::OverwriteStyle overwriteStyle);
+
+  /**Helper function that assigns a label to the voxels of the destination image that lie under the pixels of a 2D slice
+  with a given value, at a specific time step. Voxels are overwritten following the same rules as
+  TransferLabelContentAtTimeStep() with MultiLabelSegmentation::MergeStyle::Merge; all other voxels keep their values.
+  Only the voxels under the slice are processed, so no image of the size of the destination is needed.
+  \param slice 2D image whose pixels lie on voxel centers of the destination image, one pixel per voxel, like a slice,
+  or a region of one, that mitk::ExtractSliceFilter extracts from the destination image along one of its axes. Pixels
+  outside of the destination image are skipped.
+  \param destinationImage Pointer to the image that should be used as destination for the transfer.
+  \param destinationLabelVector Reference to the vector of labels (incl. lock states) in the destination image. Unknown pixel
+  values in the destinationImage will be assumed to be unlocked.
+  \param timeStep Time step of the destination image that should be altered.
+  \param sourceLabel Pixel value of the slice that marks the voxels to assign.
+  \param newDestinationLabel Label that the marked voxels should become.
+  \param destinationBackground Value indicating the background in the destination image.
+  \param destinationBackgroundLocked Value indicating the lock state of the background in the destination image.
+  \param overwriteStyle indicates if label locks in the destination image should be regarded or not. For more details see
+  documentation of MultiLabelSegmentation::OverwriteStyle.
+  \pre slice, destinationImage and destinationLabelVector must be valid
+  \pre slice and destinationImage must have the pixel type mitk::Label::PixelType, and destinationImage must contain the
+  indicated timeStep
+  \pre destinationLabelVector must contain newDestinationLabel.
+  \throw mitk::Exception if the pixels of the slice do not map one to one onto voxel centers of the destination image.*/
+  MITKMULTILABEL_EXPORT void TransferSliceContentAtTimeStep(const Image* slice, Image* destinationImage,
+    const mitk::ConstLabelVector& destinationLabelVector, const TimeStepType timeStep, Label::PixelType sourceLabel,
+    Label::PixelType newDestinationLabel, Label::PixelType destinationBackground, bool destinationBackgroundLocked,
+    MultiLabelSegmentation::OverwriteStyle overwriteStyle);
 
 } // namespace mitk
 

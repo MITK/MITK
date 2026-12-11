@@ -19,6 +19,13 @@ found in the LICENSE file.
 #include <mitkToolCommand.h>
 #include <MitkSegmentationExports.h>
 
+#include <exception>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <thread>
+
 namespace mitk
 {
   /**
@@ -53,8 +60,70 @@ namespace mitk
      *
      * The transfer behavior is controlled by LabelTransferScope, LabelTransferMode,
      * MergeStyle, and OverwriteStyle.
+     *
+     * If the preview has to be updated first, for further time steps or a changed
+     * active label, the transfer follows the update: at once, or once the work of
+     * the update has run off the GUI thread (see RunOffGUIThread()). A transfer
+     * that follows such work reports a failure through ErrorMessage. If the
+     * update is cancelled or fails, nothing is transferred.
+     * GetLastConfirmationOutcome() tells how the confirmation ended.
+     *
+     * \throw mitk::Exception if an update of the preview or other work off the
+     *        GUI thread is running.
      */
     void ConfirmSegmentation();
+
+    /** \brief How the last confirmation ended. */
+    enum class ConfirmationOutcome
+    {
+      /** No confirmation has ended since ConfirmSegmentation() was called last. */
+      None,
+      /** The preview was transferred into the segmentation. */
+      Transferred,
+      /** The update before the transfer, or the transfer, failed; see GetLastConfirmationError(). */
+      Failed,
+      /** The update before the transfer was canceled. Nothing was transferred. */
+      Canceled,
+      /** The tool was deactivated during the update before the transfer. Nothing was transferred. */
+      Abandoned
+    };
+
+    /**
+     * \brief Tells how the last confirmation ended.
+     *
+     * For whoever waits for a confirmation whose transfer follows an update,
+     * which reports a failure through ErrorMessage only: once IsUpdating() is
+     * false, this tells whether the transfer took place. Updates that follow
+     * the confirmation leave it unchanged.
+     */
+    ConfirmationOutcome GetLastConfirmationOutcome() const;
+
+    /** \brief Why the last confirmation failed, or empty unless its outcome is Failed. */
+    const std::string& GetLastConfirmationError() const;
+
+    /** \brief Tells whether the tool has a result that ConfirmSegmentation() would transfer.
+     *
+     * For whoever offers the confirmation, like the tool's GUI or a program:
+     * confirming without a result transfers an empty preview, which can
+     * erase the label it is transferred to. The default is true; tools that
+     * know when they have no result override it.
+     */
+    virtual bool HasResultToConfirm() const;
+
+    /** \brief Posts a function to the GUI thread, to run there after the current event.
+     *
+     * Must be callable from any thread.
+     */
+    using GUIThreadPoster = std::function<void(std::function<void()>)>;
+
+    /**
+     * \brief Lets the tool run work off the GUI thread, see RunOffGUIThread().
+     *
+     * A GUI installs it, as the tool does not know the GUI toolkit. Without it,
+     * work runs on the calling thread, which is what tests and command-line
+     * tools need.
+     */
+    void SetGUIThreadPoster(GUIThreadPoster poster);
 
     /** \brief If true, the preview is computed for all time steps at once. */
     itkSetMacro(CreateAllTimeSteps, bool);
@@ -66,7 +135,11 @@ namespace mitk
     itkGetMacro(KeepActiveAfterAccept, bool);
     itkBooleanMacro(KeepActiveAfterAccept);
 
-    /** \brief If true, the tool reacts to time point changes and updates the preview. */
+    /** \brief If true, the tool reacts to time point changes and updates the preview.
+     *
+     * If false, the preview of a tool with lazy dynamic previews stays at the time point of
+     * its last update, and ConfirmSegmentation() transfers that time point.
+     */
     itkSetMacro(IsTimePointChangeAware, bool);
     itkGetMacro(IsTimePointChangeAware, bool);
     itkBooleanMacro(IsTimePointChangeAware);
@@ -157,6 +230,16 @@ namespace mitk
     void SetLabelTransferMode(LabelTransferMode labelTransferMode);
     itkGetMacro(LabelTransferMode, LabelTransferMode);
 
+    /**
+     * \brief Whether the labels of all groups of the preview are transferred, or only those of its active group.
+     *
+     * If true, a label of the preview goes into the group of the segmentation
+     * that has the index of its group in the preview, and groups that the
+     * segmentation lacks are added to it. Otherwise the labels of the active
+     * group of the preview go into the active group of the segmentation.
+     */
+    itkGetConstMacro(TransfersAllPreviewGroups, bool);
+
     bool CanHandle(const BaseData* referenceData, const BaseData* workingData) const override;
 
     /**
@@ -167,11 +250,42 @@ namespace mitk
      *
      * To define the update generation for time steps, implement DoUpdatePreview().
      * To alter behavior before/after the preview update, reimplement UpdatePrepare() or UpdateCleanUp().
+     *
+     * An update whose DoUpdatePreview() runs work off the GUI thread (see
+     * RunOffGUIThread()) returns before it is done. It ends with
+     * CurrentlyBusy reporting false. A call while an update or other work off
+     * the GUI thread runs does nothing.
      */
     void UpdatePreview(bool ignoreLazyPreviewSetting = false);
 
     /** Indicate if currently UpdatePreview is triggered (true) or not (false).*/
     bool IsUpdating() const;
+
+    /**
+     * \brief Whether work started with RunOffGUIThread() has not reached its \p done yet.
+     *
+     * Also work that is no update, like starting a model, during which the
+     * tool refuses updates and confirmations. False while \p done runs, so
+     * \p done can start further work.
+     */
+    bool IsRunningOffGUIThread() const;
+
+    /**
+     * \brief Indicate whether an update of the preview can be stopped again.
+     *
+     * ToolCommand turns a cancel request into
+     * itk::ProcessObject::SetAbortGenerateData() on the filter it observes, so
+     * only a tool whose filter reads that flag, whether directly or through
+     * itk::ProgressReporter, can honour one. Say so by overriding this, and the
+     * user is offered a cancel button while the preview is being computed.
+     *
+     * Claiming it without being able to act on it is worse than not offering
+     * it: the request is read by nothing, and the notification it belongs to
+     * cannot be dismissed once it has been made.
+     *
+     * \return False, unless a derived tool overrides this.
+     */
+    virtual bool IsCancelable() const;
 
     /**
      * \brief Returns the name of the currently selected segmentation node.
@@ -190,16 +304,25 @@ namespace mitk
      * Returns null if the node is not set or does not contain an image.*/
     MultiLabelSegmentation* GetPreviewSegmentation();
     const MultiLabelSegmentation* GetPreviewSegmentation() const;
+
+    /**
+     * \brief The time point that the preview is for, which a confirmation transfers.
+     *
+     * A lazy tool that ignores time point changes holds the preview of the
+     * time point of its last update only, wherever the user has gone since.
+     * For any other tool it is the selected time point.
+     */
+    TimePointType GetTimePointOfPreview() const;
     DataNode* GetPreviewSegmentationNode();
 
     /** Sets the opacity (0.0 - 1.0) used to render the preview
         segmentation. The value persists across preview regenerations. */
-    void SetPreviewOpacity(float opacity);
+    virtual void SetPreviewOpacity(float opacity);
     itkGetConstMacro(PreviewOpacity, float);
 
     /** Sets whether the preview segmentation is rendered. The value persists
         across preview regenerations. */
-    void SetPreviewVisibility(bool visible);
+    virtual void SetPreviewVisibility(bool visible);
     itkGetConstMacro(PreviewVisibility, bool);
 
   protected:
@@ -211,6 +334,56 @@ namespace mitk
     ~SegWithPreviewTool() override;
 
     const char* GetGroup() const override;
+
+    /** \brief If true (default), CanHandle() rejects segmentations without labels.
+     *
+     * Tools that only add their own result labels and never write into an
+     * existing one switch this off, so hosts can offer them on segmentations
+     * that do not contain any labels yet. A segmentation without groups is
+     * rejected regardless, as the preview needs a target group.
+     */
+    itkSetMacro(RequiresExistingLabels, bool);
+    itkGetConstMacro(RequiresExistingLabels, bool);
+    itkBooleanMacro(RequiresExistingLabels);
+
+    /** \brief If true (default), CanHandle() rejects reference images that are not
+     * single-component scalar images (see Tool::IsSingleComponentScalarImage()).
+     *
+     * Tools that evaluate the intensities of the reference image cannot process
+     * RGB, RGBA or vector images. Tools that only work on the segmentation
+     * (e.g. PickingTool) switch this off.
+     */
+    itkSetMacro(RequiresScalarReference, bool);
+    itkGetConstMacro(RequiresScalarReference, bool);
+    itkBooleanMacro(RequiresScalarReference);
+
+    /** \brief If true, CanHandle() rejects reference images with less than three
+     * dimensions.
+     *
+     * For tools whose algorithm is fixed to volumes. A 2D+t image qualifies,
+     * as each of its time steps is a single-slice volume, a static 2D image
+     * does not.
+     */
+    itkSetMacro(RequiresVolumetricReference, bool);
+    itkGetConstMacro(RequiresVolumetricReference, bool);
+    itkBooleanMacro(RequiresVolumetricReference);
+
+    /** \brief If true, CanHandle() rejects segmentations whose geometry differs from that
+     * of the reference image, such as a segmentation of a part of the image.
+     *
+     * For tools that compute their result on the grid of the reference image.
+     */
+    itkSetMacro(RequiresReferenceGeometry, bool);
+    itkGetConstMacro(RequiresReferenceGeometry, bool);
+    itkBooleanMacro(RequiresReferenceGeometry);
+
+    /** \brief See GetTransfersAllPreviewGroups(). False by default.
+     *
+     * Only for tools whose preview holds nothing but their results, as the
+     * preview starts as a clone of the segmentation with all its labels.
+     */
+    itkSetMacro(TransfersAllPreviewGroups, bool);
+    itkBooleanMacro(TransfersAllPreviewGroups);
 
     /** Helper that extracts the image for the passed timestep, if the image has multiple time steps.*/
     static Image::ConstPointer GetImageByTimeStep(const Image* image, TimeStepType timestep);
@@ -235,7 +408,9 @@ namespace mitk
 
     /** This member function offers derived classes the possibility to alter what should
     happen directly after the update of the preview is performed. It is called by
-    UpdatePreview. Default implementation does nothing.*/
+    UpdatePreview. Default implementation does nothing.
+    It is also called for an update whose work off the GUI thread outlived a
+    deactivation of the tool (see RunOffGUIThread()).*/
     virtual void UpdateCleanUp();
 
     /** This member function offers derived classes the possibility to alter what should
@@ -249,7 +424,8 @@ namespace mitk
      * \brief Called before the preview content is transferred to the segmentation on confirmation.
      *
      * Default implementation ensures that all labels to be transferred exist in the segmentation.
-     * Missing labels are added by cloning label information from the preview.
+     * Missing labels are added by cloning label information from the preview, into the groups
+     * that GetTransfersAllPreviewGroups() describes.
      *
      * \param[in] labelMapping The mapping used for transferring labels from preview to result.
      */
@@ -261,17 +437,86 @@ namespace mitk
      * \param[in] labelMapping Indicates which labels to copy and optional label value remapping.
      * \param[in] source The source segmentation containing the label information.
      * \param[in,out] target The target segmentation that receives the label information.
+     * \param[in] intoSourceGroups If true, a label goes into the group of the target that has the
+     *            index of its group in the source, and missing groups are added to the target.
+     *            Otherwise all labels go into the active group of the target.
      */
     static void TransferLabelInformation(const LabelMappingType& labelMapping,
-      const mitk::MultiLabelSegmentation* source, mitk::MultiLabelSegmentation* target);
+      const mitk::MultiLabelSegmentation* source, mitk::MultiLabelSegmentation* target, bool intoSourceGroups = false);
 
     /** This function does the real work. Here the preview for a given
      * input image should be computed and stored in the also passed
      * preview image at the passed time step.
      * It also provides the current/old segmentation at the time point,
      * which can be used, if the preview depends on the the segmentation so far.
+     *
+     * Work that takes long can run off the GUI thread: prepare it here, and
+     * call RunOffGUIThread() with it and with what writes its result into the
+     * preview.
      */
     virtual void DoUpdatePreview(const Image* inputAtTimeStep, const Image* oldSegAtTimeStep, MultiLabelSegmentation* previewImage, TimeStepType timeStep) = 0;
+
+    /**
+     * \brief Runs work on a thread of its own and continues on the GUI thread.
+     *
+     * For work that takes long, like the calls of a Python worker, so that the
+     * GUI thread keeps processing events meanwhile instead of waiting. \p work
+     * must not touch data that the GUI thread uses, like images on display or
+     * the preview. \p done runs on the GUI thread once \p work has finished,
+     * with what \p work threw, or null, and can throw like DoUpdatePreview().
+     *
+     * Called from DoUpdatePreview(), \p work starts once DoUpdatePreview() has
+     * returned, and the update goes on with the next time step, or ends, once
+     * \p done has run. IsUpdating() stays true until then. Otherwise \p work
+     * starts at once. What \p done throws, and what the end of the update
+     * throws, is reported through ErrorMessage.
+     *
+     * The tool can be deactivated, and even activated anew, before \p done
+     * runs. \p done still runs, and so does UpdateCleanUp(); the update then
+     * ends without further time steps and without a confirmation following
+     * it. \p done therefore works on what DoUpdatePreview() was given or what
+     * it captured, not on GetPreviewSegmentation() or the data of the
+     * ToolManager, which may belong to the new activation.
+     *
+     * Work runs one at a time. Without a GUI thread poster (see
+     * SetGUIThreadPoster()), \p work and \p done run at once on the calling
+     * thread.
+     *
+     * \throw mitk::Exception if other work has not finished yet, or if
+     *        DoUpdatePreview() calls this more than once. Called from
+     *        DoUpdatePreview(), the first cannot happen, as no update starts
+     *        while other work runs.
+     */
+    void RunOffGUIThread(std::function<void()> work, std::function<void(std::exception_ptr)> done);
+
+    /**
+     * \brief Ends the running update as failed, for a tool that does not throw its failures.
+     *
+     * For DoUpdatePreview(), or the \p done of its work, when it catches a
+     * failure and reports it its own way instead of through ErrorMessage.
+     * The update then computes no further time steps, and nothing follows it,
+     * like the transfer of a confirmation, which GetLastConfirmationOutcome()
+     * reports as Canceled if the progress task of the update was asked to
+     * stop, else as Failed with the description of \p error. Does nothing
+     * outside an update.
+     */
+    void MarkUpdateFailed(std::exception_ptr error);
+
+    /**
+     * \brief Runs a function on the GUI thread, for example to report the progress of work.
+     *
+     * Callable from any thread. Without a GUI thread poster, \p function runs at once.
+     */
+    void PostToGUIThread(std::function<void()> function);
+
+    /**
+     * \brief Waits until work started with RunOffGUIThread() has finished.
+     *
+     * For the destructor of a derived tool whose work uses members of the tool:
+     * make the work stop, then wait. Once the tool is destroyed, the \p done of
+     * the work does not run.
+     */
+    void WaitForWorkOffGUIThread();
 
     /** Returns the input that should be used for any segmentation/preview or tool update.
      * It is either the data of ReferenceDataNode itself or a part of it defined by a ROI mask
@@ -296,9 +541,21 @@ namespace mitk
 
     /** Resets only the image content of the specified timeStep of the preview image. If the preview image or the specified
     time step does not exist, nothing happens.*/
-    void ResetPreviewContentAtTimeStep(unsigned int timeStep);
+    void ResetPreviewContentAtTimeStep(TimeStepType timeStep);
+
+    /** Removes all labels of the preview image together with their pixel content.
+    * For a tool that replaces the labels of the preview on every update, as
+    * opposed to writing into the labels it inherits from the segmentation.
+    * Nothing happens without a preview image.*/
+    void RemoveAllPreviewLabels();
 
     TimePointType GetLastTimePointOfUpdate() const;
+
+    /** The time point of the input that the running update computes the given
+     * time step of the preview from: the selected time point of its start for
+     * an update of one time step, which a static preview of a dynamic input
+     * relies on. Throws if no update is running.*/
+    TimePointType GetTimePointOfUpdate(TimeStepType timeStep) const;
 
     MultiLabelSegmentation::LabelValueType GetActiveLabelValueOfPreview() const;
 
@@ -313,13 +570,49 @@ namespace mitk
      * by the base class on Activated()). The default implementation calls UpdatePreview() if the tool
      * is in lazy-dynamic mode or has a static segmentation on a dynamic reference image. Derived tools
      * may override this hook to implement different time-point change semantics, for example to discard
-     * unconfirmed state when the bound time step is no longer current.*/
+     * unconfirmed state when the bound time step is no longer current.
+     * A change while an update or other work runs off the GUI thread is not applied by the default
+     * implementation, as UpdatePreview() does nothing then; such a tool remembers the change and
+     * applies it once the work has ended.*/
     virtual void OnTimePointChanged();
 
   private:
+    struct UpdatePass;
+
+    struct DeferredWork
+    {
+      std::function<void()> Work;
+      std::function<void(std::exception_ptr)> Done;
+    };
+
+    /** Starts an update of the preview and runs \p then once it has ended. */
+    void StartUpdate(bool ignoreLazyPreviewSetting, std::function<void()> then);
+
+    /** Updates the remaining time steps of the running update, until one of them runs work off the GUI thread. */
+    void ContinueUpdate();
+
+    /** Reports what a time step of the running update threw, as the base class reports it. */
+    void HandleUpdateError(std::exception_ptr error);
+
+    void EndUpdate();
+
+    void StartWork(std::function<void()> work, std::function<void(std::exception_ptr)> done);
+
+    GUIThreadPoster GetGUIThreadPoster() const;
+
+    /**
+     * The part of ConfirmSegmentation() that follows the update of the preview.
+     *
+     * \param timePoint The time point that the update computed, if the transfer follows one.
+     */
+    void FinishConfirmation(std::optional<TimePointType> timePoint = {});
+
+    void SetLastConfirmationOutcome(ConfirmationOutcome outcome, const std::string& error = {});
+
     void TransferSegmentationsAtTimeStep(const MultiLabelSegmentation* sourceSeg, MultiLabelSegmentation* destinationSeg, const TimeStepType timeStep, const LabelMappingType& labelMapping);
 
-    void CreateResultSegmentationFromPreview();
+    /** \param timePoint The time point to transfer instead of the one the tool would choose. */
+    void CreateResultSegmentationFromPreview(std::optional<TimePointType> timePoint = {});
 
     void OnRoiDataChanged();
 
@@ -355,8 +648,8 @@ namespace mitk
     /** Relevant if the working data / preview image has multiple time steps (dynamic segmentations).
      * This flag has to be set by derived classes accordingly to there way to generate dynamic previews.
      * If LazyDynamicPreview is true, the tool generates only the preview for the current time step.
-     * Therefore it always has to update the preview if current time point has changed and it has to (re)compute
-     * all timeframes if ConfirmSegmentation() is called.*/
+     * Therefore it always has to update the preview if current time point has changed and it has to compute
+     * all timeframes if ConfirmSegmentation() is called while all time steps are to be created.*/
     bool m_LazyDynamicPreviews = false;
 
     bool m_IsTimePointChangeAware = true;
@@ -372,6 +665,25 @@ namespace mitk
     TimePointType m_LastTimePointOfUpdate = 0.;
 
     bool m_IsUpdating = false;
+
+    /** The running update, from UpdatePreview() until it has ended. */
+    std::unique_ptr<UpdatePass> m_UpdatePass;
+
+    ConfirmationOutcome m_LastConfirmationOutcome = ConfirmationOutcome::None;
+    std::string m_LastConfirmationError;
+
+    /** Set while DoUpdatePreview() runs, whose work RunOffGUIThread() defers. */
+    bool m_DefersWork = false;
+    std::optional<DeferredWork> m_DeferredWork;
+
+    mutable std::mutex m_GUIThreadPosterMutex;
+    GUIThreadPoster m_GUIThreadPoster;
+
+    std::thread m_WorkThread;
+    bool m_WorkRunning = false;
+
+    /** Expires with the tool, so that what is posted to the GUI thread afterwards does nothing. */
+    std::shared_ptr<int> m_Alive = std::make_shared<int>(0);
 
     Label::PixelType m_UserDefinedActiveLabel = 1;
 
@@ -394,7 +706,9 @@ namespace mitk
 
     LabelTransferMode m_LabelTransferMode = LabelTransferMode::MapLabel;
 
-    bool m_IsPreviewGenerated = false;
+    /** Indicates if the preview holds content that has not been transferred into the
+     * working segmentation yet. Consulted by ConfirmBeforeDeactivation().*/
+    bool m_HasUnconfirmedPreview = false;
 
     /** Opacity (0.0 - 1.0) used when rendering the preview segmentation.
      * Kept as tool state so a user-defined value survives the opacity
@@ -411,6 +725,12 @@ namespace mitk
      * Call RequestDeactivationConfirmationOn() in the tool class to avail this feature.
      */
     bool m_RequestDeactivationConfirmation = false;
+
+    bool m_RequiresExistingLabels = true;
+    bool m_RequiresScalarReference = true;
+    bool m_RequiresVolumetricReference = false;
+    bool m_RequiresReferenceGeometry = false;
+    bool m_TransfersAllPreviewGroups = false;
   };
 
 } // namespace

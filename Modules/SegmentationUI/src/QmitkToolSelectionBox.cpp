@@ -12,7 +12,8 @@ found in the LICENSE file.
 
 //#define MBILOG_ENABLE_DEBUG 1
 
-#include <QmitkStyleManager.h>
+#include <QmitkIconTheme.h>
+#include <QmitkCitationCard.h>
 #include <QmitkToolSelectionBox.h>
 #include <QmitkToolGUI.h>
 #include <mitkBaseRenderer.h>
@@ -32,6 +33,30 @@ found in the LICENSE file.
 
 #include <mitkToolManagerProvider.h>
 
+namespace
+{
+  // The box is registered as a client of its tool manager while it is enabled
+  // by itself. QWidget::isEnabled() does not tell, as it is also false while a
+  // parent is disabled.
+  bool IsEnabledByItself(const QWidget* widget)
+  {
+    return !widget->testAttribute(Qt::WA_ForceDisabled);
+  }
+
+  // The tool manager outlives the boxes and calls this also when another view
+  // claims exclusive interaction, so no box can serve as the parent.
+  bool ConfirmDiscardingResults(const mitk::Tool& tool)
+  {
+    return QMessageBox::Yes == QMessageBox::question(QApplication::activeWindow(),
+                                                     tool.GetName(),
+                                                     QStringLiteral("The %1 tool currently has unconfirmed results. "
+                                                                    "Do you really want to discard the results by "
+                                                                    "exiting the tool now?").arg(tool.GetName()),
+                                                     QMessageBox::Yes | QMessageBox::No,
+                                                     QMessageBox::No);
+  }
+}
+
 QmitkToolSelectionBox::QmitkToolSelectionBox(QWidget *parent, mitk::DataStorage *)
   : QWidget(parent),
     m_SelfCall(false),
@@ -49,6 +74,7 @@ QmitkToolSelectionBox::QmitkToolSelectionBox(QWidget *parent, mitk::DataStorage 
   QWidget::setFont(currentFont);
 
   m_ToolManager = mitk::ToolManagerProvider::GetInstance()->GetToolManager();
+  m_ToolManager->SetDeactivationConfirmation(&ConfirmDiscardingResults);
 
   // QButtonGroup
   m_ToolButtonGroup = new QButtonGroup(this);
@@ -89,6 +115,15 @@ QmitkToolSelectionBox::~QmitkToolSelectionBox()
     mitk::MessageDelegate<QmitkToolSelectionBox>(this, &QmitkToolSelectionBox::OnToolManagerReferenceDataModified);
   m_ToolManager->WorkingDataChanged -=
     mitk::MessageDelegate<QmitkToolSelectionBox>(this, &QmitkToolSelectionBox::OnToolManagerWorkingDataModified);
+
+  // Unlike the other tool messages this one fires on every preview update, so
+  // it must not outlive the box.
+  this->ObserveToolBusyState(false);
+
+  if (IsEnabledByItself(this))
+  {
+    m_ToolManager->UnregisterClient();
+  }
 }
 
 mitk::ToolManager *QmitkToolSelectionBox::GetToolManager()
@@ -107,12 +142,16 @@ void QmitkToolSelectionBox::SetToolManager(
   m_ToolManager->WorkingDataChanged -=
     mitk::MessageDelegate<QmitkToolSelectionBox>(this, &QmitkToolSelectionBox::OnToolManagerWorkingDataModified);
 
-  if (QWidget::isEnabled())
+  this->ObserveToolBusyState(false);
+  m_IsToolBusy = false;
+
+  if (IsEnabledByItself(this))
   {
     m_ToolManager->UnregisterClient();
   }
 
   m_ToolManager = &newManager;
+  m_ToolManager->SetDeactivationConfirmation(&ConfirmDiscardingResults);
   RecreateButtons();
 
   // greet the new one
@@ -123,7 +162,7 @@ void QmitkToolSelectionBox::SetToolManager(
   m_ToolManager->WorkingDataChanged +=
     mitk::MessageDelegate<QmitkToolSelectionBox>(this, &QmitkToolSelectionBox::OnToolManagerWorkingDataModified);
 
-  if (QWidget::isEnabled())
+  if (IsEnabledByItself(this))
   {
     m_ToolManager->RegisterClient();
   }
@@ -141,16 +180,13 @@ void QmitkToolSelectionBox::toolButtonClicked(int id)
 
   QToolButton *toolButton = dynamic_cast<QToolButton *>(m_ToolButtonGroup->buttons().at(id));
   mitk::Tool *tool = m_ToolManager->GetActiveTool();
-  if (tool && tool->ConfirmBeforeDeactivation() &&
-      QMessageBox::No == QMessageBox::question(nullptr,
-                                               tool->GetName(),
-                                               QStringLiteral("The %1 tool currently has unconfirmed results. "
-                                                              "Do you really want to discard the results by "
-                                                              "exiting the tool now?").arg(tool->GetName()),
-                                               QMessageBox::Yes | QMessageBox::No,
-                                               QMessageBox::No))
+  if (tool && tool->ConfirmBeforeDeactivation() && !ConfirmDiscardingResults(*tool))
   {
-    toolButton->setChecked(false);
+    // The tool stays active, but Qt already toggled the clicked button. Restore
+    // the state the still-active tool implies: checked if the declined click was
+    // that tool's own toggle-off, unchecked if another tool was picked.
+    const auto activeToolButton = m_ButtonIDForToolID.find(m_ToolManager->GetActiveToolID());
+    toolButton->setChecked(activeToolButton != m_ButtonIDForToolID.end() && activeToolButton->second == id);
     return;
   }
 
@@ -171,9 +207,13 @@ void QmitkToolSelectionBox::toolButtonClicked(int id)
       // enable the corresponding tool
       m_SelfCall = true;
 
-      m_ToolManager->ActivateTool(m_ToolIDForButtonID[id]);
+      const bool isActivated = m_ToolManager->ActivateTool(m_ToolIDForButtonID[id]);
 
       m_SelfCall = false;
+
+      // Refused when the armed tool of another view keeps the exclusive interaction.
+      if (!isActivated)
+        toolButton->setChecked(false);
     }
   }
 }
@@ -197,6 +237,9 @@ void QmitkToolSelectionBox::SetOrUnsetButtonForActiveTool()
 
   if (emitSignal)
     emit ToolSelected(id);
+
+  delete m_CitationCard;
+  m_CitationCard = nullptr;
 
   // delete old GUI (if any)
   if (m_LastToolGUI && m_ToolGUIWidget)
@@ -249,6 +292,15 @@ void QmitkToolSelectionBox::SetOrUnsetButtonForActiveTool()
 
       QmitkToolGUI *gui = dynamic_cast<QmitkToolGUI *>(possibleGUI.GetPointer());
 
+      QLayout *layout = m_ToolGUIWidget->layout();
+      if (!layout)
+      {
+        layout = new QVBoxLayout(m_ToolGUIWidget);
+      }
+      layout->setContentsMargins(0, 0, 0, 0);
+
+      this->AddCitationCard(tool, layout);
+
       //!
       m_LastToolGUI = gui;
       if (gui)
@@ -260,18 +312,10 @@ void QmitkToolSelectionBox::SetOrUnsetButtonForActiveTool()
         gui->move(gui->geometry().topLeft());
         gui->show();
 
-        QLayout *layout = m_ToolGUIWidget->layout();
-        if (!layout)
-        {
-          layout = new QVBoxLayout(m_ToolGUIWidget);
-        }
-        if (layout)
-        {
-          layout->setContentsMargins(0, 0, 0, 0);
-          layout->addWidget(gui);
-          layout->activate();
-        }
+        layout->addWidget(gui);
       }
+
+      layout->activate();
     }
   }
   else
@@ -283,6 +327,32 @@ void QmitkToolSelectionBox::SetOrUnsetButtonForActiveTool()
       selectedToolButton->setChecked(false);
     }
   }
+}
+
+void QmitkToolSelectionBox::AddCitationCard(const mitk::Tool *tool, QLayout *layout)
+{
+  const auto toolClass = QString::fromUtf8(tool->GetNameOfClass());
+  const auto customGuideline = tool->GetCustomCitationGuideline();
+
+  if (!customGuideline.empty())
+  {
+    m_CitationCard = QmitkCitationCard::CreateWithRequest(toolClass, QString::fromStdString(customGuideline), m_ToolGUIWidget);
+  }
+  else
+  {
+    std::vector<QmitkCitationCard::Citation> citations;
+
+    for (const auto& citation : tool->GetCitations())
+      citations.push_back({ QString::fromStdString(citation.Reference), QString::fromStdString(citation.URL) });
+
+    if (citations.empty())
+      return;
+
+    m_CitationCard = QmitkCitationCard::Create(toolClass, QString::fromUtf8(tool->GetName()), citations, m_ToolGUIWidget);
+  }
+
+  if (nullptr != m_CitationCard)
+    layout->addWidget(m_CitationCard);
 }
 
 void QmitkToolSelectionBox::OnToolManagerReferenceDataModified()
@@ -307,7 +377,7 @@ void QmitkToolSelectionBox::OnToolManagerWorkingDataModified()
 
 void QmitkToolSelectionBox::setEnabled(bool enable)
 {
-  if (QWidget::isEnabled() == enable)
+  if (IsEnabledByItself(this) == enable)
     return;
 
   QWidget::setEnabled(enable);
@@ -326,6 +396,11 @@ void QmitkToolSelectionBox::setEnabled(bool enable)
 
     emit ToolSelected(-1);
   }
+}
+
+bool QmitkToolSelectionBox::HasTool(int toolId) const
+{
+  return m_ButtonIDForToolID.count(toolId) != 0;
 }
 
 void QmitkToolSelectionBox::UpdateButtonsEnabledState()
@@ -352,7 +427,13 @@ void QmitkToolSelectionBox::UpdateButtonsEnabledState()
     const auto toolID = m_ToolIDForButtonID[buttonID];
     const auto tool = m_ToolManager->GetToolById(toolID);
 
-    button->setEnabled(tool->CanHandle(refData, workingData));
+    const bool canHandle = tool->CanHandle(refData, workingData);
+    button->setEnabled(canHandle && !m_IsToolBusy);
+
+    QString tooltip = tool->GetName();
+    if (!canHandle)
+      tooltip += "\n" + tr("Not available for the selected image or segmentation");
+    button->setToolTip(tooltip);
   }
 }
 
@@ -372,6 +453,10 @@ void QmitkToolSelectionBox::RecreateButtons()
     m_ToolButtonGroup->removeButton(btn);
     delete btn;
   }
+
+  // All tools of the manager, not only the displayed ones: the manager is
+  // shared with the other boxes, and a click in any of them switches the tool.
+  this->ObserveToolBusyState(true);
 
   mitk::ToolManager::ToolVectorTypeConst allPossibleTools = m_ToolManager->GetTools();
   mitk::ToolManager::ToolVectorTypeConst allTools;
@@ -476,14 +561,11 @@ void QmitkToolSelectionBox::RecreateButtons()
       label += "&";
     }
     label += tool->GetName();
-    QString tooltip = tool->GetName();
-    MITK_DEBUG << tool->GetName() << ", " << label.toLocal8Bit().constData() << ", '"
-               << tooltip.toLocal8Bit().constData();
+    MITK_DEBUG << tool->GetName() << ", " << label.toLocal8Bit().constData();
 
     if (m_ShowNames)
     {
       button->setText(label); // a label
-      button->setToolTip(tooltip);
 
       QFont currentFont = button->font();
       currentFont.setBold(false);
@@ -507,7 +589,7 @@ void QmitkToolSelectionBox::RecreateButtons()
 
       if (isSVG)
       {
-        button->setIcon(QmitkStyleManager::ThemeIcon(QByteArray::fromRawData(data, length)));
+        button->setIcon(QmitkIconTheme::GetIcon(QByteArray::fromRawData(data, length)));
       }
       else
       {
@@ -531,7 +613,6 @@ void QmitkToolSelectionBox::RecreateButtons()
       {
         button->setToolButtonStyle(Qt::ToolButtonIconOnly);
         button->setIconSize(QSize(32, 32));
-        button->setToolTip(tooltip);
       }
     }
 
@@ -549,9 +630,6 @@ void QmitkToolSelectionBox::RecreateButtons()
     MITK_DEBUG << "m_ButtonIDForToolID[" << currentToolID << "] == " << currentButtonID;
     MITK_DEBUG << "m_ToolIDForButtonID[" << currentButtonID << "] == " << currentToolID;
 
-    tool->GUIProcessEventsMessage += mitk::MessageDelegate<QmitkToolSelectionBox>(
-      this, &QmitkToolSelectionBox::OnToolGUIProcessEventsMessage); // will never add a listener twice, so we don't have
-                                                                    // to check here
     tool->ErrorMessage += mitk::MessageDelegate1<QmitkToolSelectionBox, std::string>(
       this,
       &QmitkToolSelectionBox::OnToolErrorMessage); // will never add a listener twice, so we don't have to check here
@@ -567,21 +645,46 @@ void QmitkToolSelectionBox::RecreateButtons()
   // this->update();
 }
 
-void QmitkToolSelectionBox::OnToolGUIProcessEventsMessage()
+void QmitkToolSelectionBox::OnToolBusyStateChanged(bool isBusy)
 {
-  qApp->processEvents();
+  if (m_IsToolBusy == isBusy)
+    return;
+
+  // A tool whose update computes off the GUI thread would otherwise be
+  // deactivated mid-run by a click on another tool button.
+  m_IsToolBusy = isBusy;
+  this->UpdateButtonsEnabledState();
+}
+
+void QmitkToolSelectionBox::ObserveToolBusyState(bool observe)
+{
+  const auto delegate =
+    mitk::MessageDelegate1<QmitkToolSelectionBox, bool>(this, &QmitkToolSelectionBox::OnToolBusyStateChanged);
+
+  for (const auto& tool : m_BusyObservedTools)
+    tool->CurrentlyBusy -= delegate;
+
+  m_BusyObservedTools.clear();
+
+  if (!observe)
+    return;
+
+  m_BusyObservedTools = m_ToolManager->GetTools();
+
+  for (const auto& tool : m_BusyObservedTools)
+    tool->CurrentlyBusy += delegate;
 }
 
 void QmitkToolSelectionBox::OnToolErrorMessage(std::string s)
 {
   QMessageBox::critical(
-    this, "MITK", QString(s.c_str()), QMessageBox::Ok | QMessageBox::NoButton, QMessageBox::NoButton);
+    this->window(), "MITK", QString(s.c_str()), QMessageBox::Ok | QMessageBox::NoButton, QMessageBox::NoButton);
 }
 
 void QmitkToolSelectionBox::OnGeneralToolMessage(std::string s)
 {
   QMessageBox::information(
-    this, "MITK", QString(s.c_str()), QMessageBox::Ok | QMessageBox::NoButton, QMessageBox::NoButton);
+    this->window(), "MITK", QString(s.c_str()), QMessageBox::Ok | QMessageBox::NoButton, QMessageBox::NoButton);
 }
 
 void QmitkToolSelectionBox::SetDisplayedToolGroups(const std::string &toolGroups)

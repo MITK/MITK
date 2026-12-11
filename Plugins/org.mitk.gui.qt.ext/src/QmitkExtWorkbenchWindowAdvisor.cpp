@@ -13,17 +13,21 @@ found in the LICENSE file.
 #include "QmitkExtWorkbenchWindowAdvisor.h"
 #include "QmitkExtActionBarAdvisor.h"
 
+#include <algorithm>
+
 #include <QApplication>
 #include <QLayout>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMainWindow>
+#include <QScreen>
 #include <QStatusBar>
 #include <QString>
 #include <QFile>
 #include <QRegularExpression>
 #include <QTextStream>
 #include <QSettings>
+#include <QTimer>
 
 #include <ctkPluginException.h>
 #include <service/event/ctkEventAdmin.h>
@@ -38,7 +42,7 @@ found in the LICENSE file.
 #include <berryIProduct.h>
 #include <berryIWorkbenchPartConstants.h>
 #include <berryQtPreferences.h>
-#include <berryQtStyleManager.h>
+#include <QmitkIconTheme.h>
 #include <berryWorkbenchPlugin.h>
 
 #include <internal/berryQtShowViewAction.h>
@@ -51,42 +55,46 @@ found in the LICENSE file.
 #include <QmitkCloseProjectAction.h>
 #include <QmitkUndoAction.h>
 #include <QmitkRedoAction.h>
+#include <QmitkPartLock.h>
 #include <QmitkDefaultDropTargetListener.h>
 #include <QmitkStatusBar.h>
-#include <QmitkProgressBar.h>
+#include <QmitkProgressNotificationOverlay.h>
 #include <QmitkMemoryUsageIndicatorView.h>
 #include <QmitkPreferencesDialog.h>
 #include "QmitkOpenDicomEditorAction.h"
 #include "QmitkOpenMxNMultiWidgetEditorAction.h"
 #include "QmitkOpenStdMultiWidgetEditorAction.h"
-#include <QmitkApplicationConstants.h>
+#include "QmitkThemedStyle.h"
+#include <QmitkCategoryToolBar.h>
+#include <QmitkToolBarPresets.h>
 
-#include <itkConfigure.h>
 #include <mitkBaseApplication.h>
 #include <mitkVersion.h>
 #include <mitkCoreServices.h>
 #include <mitkDataStorageEditorInput.h>
 #include <mitkDataStorageReference.h>
 #include <mitkIDataStorageService.h>
+#include <mitkNodePredicateNot.h>
+#include <mitkNodePredicateProperty.h>
+#include <mitkProperties.h>
 #include <mitkWorkbenchUtil.h>
 #include <mitkCoreServices.h>
-#include <mitkIPreferencesService.h>
-#include <mitkIPreferences.h>
-#include <vtkVersionMacros.h>
 
 // UGLYYY
 #include "internal/QmitkExtWorkbenchWindowAdvisorHack.h"
 #include "internal/QmitkCommonExtPlugin.h"
-#include "internal/QmitkThemedStyle.h"
 #include <mitkUndoController.h>
 #include <mitkVerboseLimitedLinearUndo.h>
-#include <QToolBar>
-#include <QToolButton>
 #include <QMessageBox>
-#include <QMouseEvent>
 #include <QLabel>
 #include <QmitkAboutDialog.h>
-#include "QmitkStartupDialog.h"
+
+#ifdef MITK_HAS_CRASHHANDLING
+#include <QmitkCrashDumpDialog.h>
+#include <QmitkCrashDumpManagerDialog.h>
+#endif
+
+#include "QmitkFeedback.h"
 
 QmitkExtWorkbenchWindowAdvisorHack* QmitkExtWorkbenchWindowAdvisorHack::undohack =
   new QmitkExtWorkbenchWindowAdvisorHack();
@@ -94,70 +102,6 @@ QmitkExtWorkbenchWindowAdvisorHack* QmitkExtWorkbenchWindowAdvisorHack::undohack
 QString QmitkExtWorkbenchWindowAdvisor::QT_SETTINGS_FILENAME = "QtSettings.ini";
 
 static bool USE_EXPERIMENTAL_COMMAND_CONTRIBUTIONS = false;
-
-namespace
-{
-  void ExecuteStartupDialog()
-  {
-    QmitkStartupDialog startupDialog;
-
-    if (startupDialog.SkipDialog())
-      return;
-
-    try
-    {
-      if (startupDialog.exec() != QDialog::Accepted)
-        return;
-    }
-    catch (const mitk::Exception& e)
-    {
-      MITK_ERROR << e.GetDescription();
-      return;
-    }
-
-    // Create two lists: one for all categories and one subset for visible categories.
-
-    QStringList allCategories = berry::PlatformUI::GetWorkbench()->GetViewRegistry()->GetViewsByCategory().uniqueKeys();
-    QStringList visibleCategories;
-
-    if (startupDialog.UsePreset())
-    {
-      visibleCategories = startupDialog.GetPresetCategories();
-
-      if (visibleCategories.isEmpty()) // "Custom" preset
-      {
-        // Early-out and show the "Tool Bars" preference page instead.
-        QmitkExtWorkbenchWindowAdvisorHack::undohack->onEditPreferences("org.mitk.ToolBarsPreferencePage");
-        return;
-      }
-    }
-    else
-    {
-      visibleCategories = allCategories;
-    }
-
-    // Now set the visibility preferences for all categories and apply them instantly.
-
-    auto prefsService = mitk::CoreServices::GetPreferencesService();
-    auto prefs = prefsService->GetSystemPreferences()->Node(QmitkApplicationConstants::TOOL_BARS_PREFERENCES);
-    const auto toolBars = berry::PlatformUI::GetWorkbench()->GetWorkbenchWindows().first()->GetToolBars();
-
-    for (const auto& category : allCategories)
-    {
-      bool isVisible = visibleCategories.contains(category);
-      prefs->PutBool(category.toStdString(), isVisible);
-
-      auto toolBarIter = std::find_if(toolBars.cbegin(), toolBars.cend(), [&category](const QToolBar* toolBar) {
-        return toolBar->objectName() == category;
-      });
-
-      if (toolBarIter != toolBars.cend())
-        (*toolBarIter)->setVisible(isVisible);
-    }
-
-    prefs->Flush();
-  }
-}
 
 class PartListenerForTitle: public berry::IPartListener
 {
@@ -368,37 +312,7 @@ public:
   {
     if (perspectivesClosed)
     {
-      QListIterator<QAction*> i(windowAdvisor->viewActions);
-      while (i.hasNext())
-      {
-        i.next()->setEnabled(true);
-      }
-
-      //GetViewRegistry()->Find("org.mitk.views.imagenavigator");
-      if(windowAdvisor->GetWindowConfigurer()->GetWindow()->GetWorkbench()->GetEditorRegistry()->FindEditor("org.mitk.editors.dicombrowser"))
-      {
-        windowAdvisor->openDicomEditorAction->setEnabled(true);
-      }
-      if (windowAdvisor->GetWindowConfigurer()->GetWindow()->GetWorkbench()->GetEditorRegistry()->FindEditor("org.mitk.editors.stdmultiwidget"))
-      {
-        windowAdvisor->openStdMultiWidgetEditorAction->setEnabled(true);
-      }
-      if (windowAdvisor->GetWindowConfigurer()->GetWindow()->GetWorkbench()->GetEditorRegistry()->FindEditor("org.mitk.editors.mxnmultiwidget"))
-      {
-        windowAdvisor->openMxNMultiWidgetEditorAction->setEnabled(true);
-      }
-
-      windowAdvisor->fileSaveProjectAction->setEnabled(true);
-      windowAdvisor->closeProjectAction->setEnabled(true);
-      windowAdvisor->undoAction->setEnabled(true);
-      windowAdvisor->redoAction->setEnabled(true);
-      windowAdvisor->imageNavigatorAction->setEnabled(true);
-      windowAdvisor->viewNavigatorAction->setEnabled(true);
-      windowAdvisor->resetPerspAction->setEnabled(true);
-      if( windowAdvisor->GetShowClosePerspectiveMenuItem() )
-      {
-        windowAdvisor->closePerspAction->setEnabled(true);
-      }
+      this->SetActionsEnabled(true);
     }
 
     perspectivesClosed = false;
@@ -418,41 +332,38 @@ public:
     if (allClosed)
     {
       perspectivesClosed = true;
-
-      QListIterator<QAction*> i(windowAdvisor->viewActions);
-      while (i.hasNext())
-      {
-        i.next()->setEnabled(false);
-      }
-
-      if(windowAdvisor->GetWindowConfigurer()->GetWindow()->GetWorkbench()->GetEditorRegistry()->FindEditor("org.mitk.editors.dicombrowser"))
-      {
-        windowAdvisor->openDicomEditorAction->setEnabled(false);
-      }
-      if (windowAdvisor->GetWindowConfigurer()->GetWindow()->GetWorkbench()->GetEditorRegistry()->FindEditor("org.mitk.editors.stdmultiwidget"))
-      {
-        windowAdvisor->openStdMultiWidgetEditorAction->setEnabled(false);
-      }
-      if (windowAdvisor->GetWindowConfigurer()->GetWindow()->GetWorkbench()->GetEditorRegistry()->FindEditor("org.mitk.editors.mxnmultiwidget"))
-      {
-        windowAdvisor->openMxNMultiWidgetEditorAction->setEnabled(false);
-      }
-
-      windowAdvisor->fileSaveProjectAction->setEnabled(false);
-      windowAdvisor->closeProjectAction->setEnabled(false);
-      windowAdvisor->undoAction->setEnabled(false);
-      windowAdvisor->redoAction->setEnabled(false);
-      windowAdvisor->imageNavigatorAction->setEnabled(false);
-      windowAdvisor->viewNavigatorAction->setEnabled(false);
-      windowAdvisor->resetPerspAction->setEnabled(false);
-      if( windowAdvisor->GetShowClosePerspectiveMenuItem() )
-      {
-        windowAdvisor->closePerspAction->setEnabled(false);
-      }
+      this->SetActionsEnabled(false);
     }
   }
 
 private:
+  // The optional actions are created only when their editor or view is part of the
+  // build, so the null check stands in for repeating each creation condition here.
+  static void SetEnabled(QAction* action, bool enabled)
+  {
+    if (nullptr != action)
+      action->setEnabled(enabled);
+  }
+
+  void SetActionsEnabled(bool enabled)
+  {
+    for (auto viewAction : std::as_const(windowAdvisor->viewActions))
+      viewAction->setEnabled(enabled);
+
+    SetEnabled(windowAdvisor->openDicomEditorAction, enabled);
+    SetEnabled(windowAdvisor->openStdMultiWidgetEditorAction, enabled);
+    SetEnabled(windowAdvisor->openMxNMultiWidgetEditorAction, enabled);
+    SetEnabled(windowAdvisor->fileSaveProjectAction, enabled);
+    const bool unlocked = !QmitkPartLock::GetInstance()->IsLocked();
+    SetEnabled(windowAdvisor->closeProjectAction, enabled && unlocked);
+    SetEnabled(windowAdvisor->undoAction, enabled && unlocked);
+    SetEnabled(windowAdvisor->redoAction, enabled && unlocked);
+    SetEnabled(windowAdvisor->imageNavigatorAction, enabled);
+    SetEnabled(windowAdvisor->viewNavigatorAction, enabled);
+    SetEnabled(windowAdvisor->resetPerspAction, enabled);
+    SetEnabled(windowAdvisor->closePerspAction, enabled);
+  }
+
   QmitkExtWorkbenchWindowAdvisor* windowAdvisor;
   bool perspectivesClosed;
 };
@@ -502,7 +413,6 @@ QmitkExtWorkbenchWindowAdvisor::QmitkExtWorkbenchWindowAdvisor(berry::WorkbenchA
   , wbAdvisor(wbAdvisor)
   , showViewToolbar(true)
   , showPerspectiveToolbar(false)
-  , showVersionInfo(true)
   , showMitkVersionInfo(true)
   , showViewMenuItem(true)
   , showNewWindowMenuItem(false)
@@ -584,11 +494,6 @@ void QmitkExtWorkbenchWindowAdvisor::ShowPerspectiveToolbar(bool show)
   showPerspectiveToolbar = show;
 }
 
-void QmitkExtWorkbenchWindowAdvisor::ShowVersionInfo(bool show)
-{
-  showVersionInfo = show;
-}
-
 void QmitkExtWorkbenchWindowAdvisor::ShowMitkVersionInfo(bool show)
 {
   showMitkVersionInfo = show;
@@ -606,24 +511,70 @@ void QmitkExtWorkbenchWindowAdvisor::SetWindowIcon(const QString& wndIcon)
 
 namespace
 {
-#ifndef __APPLE__
-  // Off macOS, use a borderless window instead of true full-screen. The render
+  // Both help menu entries need org.blueberry.ui.qt.help: it contributes the help
+  // index view as well as the handler for the context help event.
+  bool IsHelpPluginAvailable()
+  {
+    auto context = QmitkCommonExtPlugin::getContext();
+
+    if (nullptr == context)
+      return false;
+
+    const auto plugins = context->getPlugins();
+
+    return std::any_of(plugins.cbegin(), plugins.cend(), [](const QSharedPointer<ctkPlugin>& plugin) {
+      return "org.blueberry.ui.qt.help" == plugin->getSymbolicName();
+    });
+  }
+
+#ifdef Q_OS_WIN
+  // On Windows, use a borderless window instead of true full-screen. The render
   // views are OpenGL widgets, so Qt composites the whole window through OpenGL;
-  // on Windows a GL window that exactly fills the screen makes the OS bypass
-  // desktop composition (exclusive full-screen), throttling Qt widget repaints
-  // to a few FPS. A frameless window covering the screen keeps composition
-  // active. Replace the flags (do not just add the frameless hint) so no title
-  // bar survives on X11, and overflow the screen by one pixel on Windows to
-  // avoid the exclusive path; the overflow is clamped by X11 window managers,
-  // so it is applied on Windows only.
+  // a GL window that exactly fills the screen makes the OS bypass desktop
+  // composition (exclusive full-screen), throttling Qt widget repaints to a few
+  // FPS. A frameless window overflowing the screen by one pixel keeps
+  // composition active. Replace the flags (do not just add the frameless hint)
+  // so no title bar survives. Clear the maximized state: Windows fits a
+  // maximized frameless window to the work area, dropping the overflow, and
+  // with an auto-hidden taskbar the work area is the whole screen.
+  QRect BorderlessFullScreenBounds(const QMainWindow* window)
+  {
+    return window->screen()->geometry().adjusted(-1, -1, 1, 1);
+  }
+
   void SetBorderlessFullScreen(QMainWindow* window)
   {
     window->setWindowFlags(Qt::FramelessWindowHint);
-    QRect bounds = window->screen()->geometry();
-#ifdef Q_OS_WIN
-    bounds.adjust(-1, -1, 1, 1);
-#endif
-    window->setGeometry(bounds);
+    window->setWindowState(window->windowState() & ~Qt::WindowMaximized);
+    window->setGeometry(BorderlessFullScreenBounds(window));
+  }
+
+  // Toggle window flags and geometry on an already-visible window. setWindowFlags()
+  // hides the window; show() must run before setGeometry() so the geometry lands
+  // on a realized window and cascades a resize event into the central widget's
+  // layout. Setting the geometry while hidden updates the stored size first, so
+  // the size reported after show() matches it, Qt suppresses the resize event,
+  // and the editor area stays one toggle behind the window.
+  //
+  // The geometry is deferred by one event-loop turn: Qt's Windows backend caches
+  // the frame margins and only recalculates them once the flag change has been
+  // processed. A synchronous setGeometry() after leaving the frameless state
+  // still converts with zero margins, placing the outer frame on the requested
+  // client rect, so the restored window shrinks by the frame size on every
+  // toggle (and Qt warns "Unable to set geometry").
+  //
+  // The window is shown unmaximized and maximized only after the geometry is
+  // set, so the bounds become its normal geometry.
+  void ReshowWithFlagsAndGeometry(QMainWindow* window, Qt::WindowFlags flags, const QRect& bounds, bool maximized)
+  {
+    window->setWindowFlags(flags);
+    window->setWindowState(window->windowState() & ~Qt::WindowMaximized);
+    window->show();
+    QTimer::singleShot(0, window, [window, bounds, maximized]() {
+      window->setGeometry(bounds);
+      if (maximized)
+        window->showMaximized();
+    });
   }
 #endif
 }
@@ -644,19 +595,22 @@ void QmitkExtWorkbenchWindowAdvisor::PostWindowCreate()
   QIcon::setThemeSearchPaths(QStringList() << QStringLiteral(":/org_mitk_icons/icons/"));
   QIcon::setThemeName(QStringLiteral("awesome"));
 
-  // Style icons of Qt's standard message boxes
+  // Style Qt's standard icons, e.g. of message boxes and tool bar extension buttons
   QApplication::setStyle(new QmitkThemedStyle(QApplication::style()));
 
   // Start in full-screen (kiosk) mode when requested on the command line.
   const bool fullScreenMode = static_cast<mitk::BaseApplication*>(&mitk::BaseApplication::instance())->getFullScreenMode();
   if (fullScreenMode)
   {
-#ifdef __APPLE__
-    // Native full-screen (uses the full-screen button hint set in the shell
-    // factory); correctly clears the menu bar and notch.
-    mainWindow->setWindowState(mainWindow->windowState() | Qt::WindowFullScreen);
-#else
+#ifdef Q_OS_WIN
     SetBorderlessFullScreen(mainWindow);
+#else
+    // Native full-screen. On X11 it sets the EWMH full-screen state, so the
+    // window manager keeps the window matched to the display when its
+    // resolution changes (e.g. RANDR resizes in remote-desktop setups). On
+    // macOS it correctly clears the menu bar and notch (uses the full-screen
+    // button hint set in the shell factory).
+    mainWindow->setWindowState(mainWindow->windowState() | Qt::WindowFullScreen);
 #endif
   }
 
@@ -665,24 +619,40 @@ void QmitkExtWorkbenchWindowAdvisor::PostWindowCreate()
   QMenuBar* menuBar = mainWindow->menuBar();
   menuBar->setContextMenuPolicy(Qt::PreventContextMenu);
 
-#ifdef __APPLE__
-  menuBar->setNativeMenuBar(true);
-#else
+  // macOS keeps the native menu bar, which Qt uses there by default, unless
+  // Qt::AA_DontUseNativeMenuBar is set (GUI testing does that).
+#ifndef __APPLE__
   menuBar->setNativeMenuBar(false);
 #endif
 
   auto basePath = QStringLiteral(":/org_mitk_icons/icons/awesome/scalable/actions/");
 
-  auto fileOpenAction = new QmitkFileOpenAction(berry::QtStyleManager::ThemeIcon(basePath + "document-open.svg"), window);
+  auto fileOpenAction = new QmitkFileOpenAction(QmitkIconTheme::GetIcon(basePath + "document-open.svg"), window);
   fileOpenAction->setShortcut(QKeySequence::Open);
-  auto fileSaveAction = new QmitkFileSaveAction(berry::QtStyleManager::ThemeIcon(basePath + "document-save.svg"), window);
+  auto fileSaveAction = new QmitkFileSaveAction(QmitkIconTheme::GetIcon(basePath + "document-save.svg"), window);
   fileSaveAction->setShortcut(QKeySequence::Save);
   fileSaveProjectAction = new QmitkExtFileSaveProjectAction(window);
-  fileSaveProjectAction->setIcon(berry::QtStyleManager::ThemeIcon(basePath + "document-save.svg"));
+  fileSaveProjectAction->setIcon(QmitkIconTheme::GetIcon(basePath + "document-save.svg"));
   closeProjectAction = new QmitkCloseProjectAction(window);
-  closeProjectAction->setIcon(berry::QtStyleManager::ThemeIcon(basePath + "edit-delete.svg"));
+  closeProjectAction->setIcon(QmitkIconTheme::GetIcon(basePath + "edit-delete.svg"));
 
-  auto   perspGroup = new QActionGroup(menuBar);
+  auto perspGroup = new QActionGroup(menuBar);
+
+  // Built before the menus: the Window menu only offers perspective
+  // handling when there is more than one perspective to choose from.
+  const auto perspectives = window->GetWorkbench()->GetPerspectiveRegistry()->GetPerspectives();
+
+  for (const auto& perspective : perspectives)
+  {
+    if (perspectiveExcludeList.contains(perspective->GetId()))
+      continue;
+
+    auto perspAction = new berry::QtOpenPerspectiveAction(window, perspective, perspGroup);
+    mapPerspIdToAction.insert(perspective->GetId(), perspAction);
+  }
+
+  hasMultiplePerspectives = perspGroup->actions().size() > 1;
+
   std::map<QString, berry::IViewDescriptor::Pointer> VDMap;
 
   // sort elements (converting vector to map...)
@@ -743,7 +713,7 @@ void QmitkExtWorkbenchWindowAdvisor::PostWindowCreate()
     fileMenu->addSeparator();
 
     QAction* fileExitAction = new QmitkFileExitAction(window);
-    fileExitAction->setIcon(berry::QtStyleManager::ThemeIcon(basePath + "system-log-out.svg"));
+    fileExitAction->setIcon(QmitkIconTheme::GetIcon(basePath + "system-log-out.svg"));
     fileExitAction->setShortcut(QKeySequence::Quit);
     fileExitAction->setObjectName("QmitkFileExitAction");
     fileMenu->addAction(fileExitAction);
@@ -751,14 +721,14 @@ void QmitkExtWorkbenchWindowAdvisor::PostWindowCreate()
     // another bad hack to get an edit/undo menu...
     QMenu* editMenu = menuBar->addMenu("&Edit");
     undoAction = editMenu->addAction(
-      berry::QtStyleManager::ThemeIcon(basePath + "edit-undo.svg"),
+      QmitkIconTheme::GetIcon(basePath + "edit-undo.svg"),
       "&Undo",
       QKeySequence("CTRL+Z"),
       QmitkExtWorkbenchWindowAdvisorHack::undohack,
       SLOT(onUndo()));
     undoAction->setToolTip("Undo the last action (not supported by all modules)");
     redoAction = editMenu->addAction(
-      berry::QtStyleManager::ThemeIcon(basePath + "edit-redo.svg"),
+      QmitkIconTheme::GetIcon(basePath + "edit-redo.svg"),
       "&Redo",
       QKeySequence("CTRL+Y"),
       QmitkExtWorkbenchWindowAdvisorHack::undohack,
@@ -780,7 +750,8 @@ void QmitkExtWorkbenchWindowAdvisor::PostWindowCreate()
       windowMenu->addSeparator();
     }
 
-    QMenu* perspMenu = windowMenu->addMenu("&Open Perspective");
+    if (hasMultiplePerspectives)
+      windowMenu->addMenu("&Open Perspective")->addActions(perspGroup->actions());
 
     QMenu* viewMenu = nullptr;
     if (showViewMenuItem)
@@ -789,50 +760,15 @@ void QmitkExtWorkbenchWindowAdvisor::PostWindowCreate()
       viewMenu->setObjectName("Show View");
     }
     windowMenu->addSeparator();
-    resetPerspAction = windowMenu->addAction("&Reset Perspective",
+    resetPerspAction = windowMenu->addAction(hasMultiplePerspectives ? "&Reset Perspective" : "&Reset Layout",
       QmitkExtWorkbenchWindowAdvisorHack::undohack, SLOT(onResetPerspective()));
 
-    if(showClosePerspectiveMenuItem)
+    if (hasMultiplePerspectives && showClosePerspectiveMenuItem)
       closePerspAction = windowMenu->addAction("&Close Perspective", QmitkExtWorkbenchWindowAdvisorHack::undohack, SLOT(onClosePerspective()));
 
     windowMenu->addSeparator();
     windowMenu->addAction("&Preferences...", QKeySequence("CTRL+P"),
       QmitkExtWorkbenchWindowAdvisorHack::undohack, SLOT(onEditPreferences()));
-
-    // fill perspective menu
-    berry::IPerspectiveRegistry* perspRegistry =
-      window->GetWorkbench()->GetPerspectiveRegistry();
-
-    QList<berry::IPerspectiveDescriptor::Pointer> perspectives(
-      perspRegistry->GetPerspectives());
-
-    skip = false;
-    for (QList<berry::IPerspectiveDescriptor::Pointer>::iterator perspIt =
-      perspectives.begin(); perspIt != perspectives.end(); ++perspIt)
-    {
-      // if perspectiveExcludeList is set, it contains the id-strings of perspectives, which
-      // should not appear as an menu-entry in the perspective menu
-      if (perspectiveExcludeList.size() > 0)
-      {
-        for (int i=0; i<perspectiveExcludeList.size(); i++)
-        {
-          if (perspectiveExcludeList.at(i) == (*perspIt)->GetId())
-          {
-            skip = true;
-            break;
-          }
-        }
-        if (skip)
-        {
-          skip = false;
-          continue;
-        }
-      }
-
-      QAction* perspAction = new berry::QtOpenPerspectiveAction(window, *perspIt, perspGroup);
-      mapPerspIdToAction.insert((*perspIt)->GetId(), perspAction);
-    }
-    perspMenu->addActions(perspGroup->actions());
 
     if (showViewMenuItem)
     {
@@ -844,45 +780,58 @@ void QmitkExtWorkbenchWindowAdvisor::PostWindowCreate()
 
     // ===== Help menu ====================================
     QMenu* helpMenu = menuBar->addMenu("&Help");
-    helpMenu->addAction("&Welcome",this, SLOT(onIntro()));
-    helpMenu->addAction("&Open Help Perspective", this, SLOT(onHelpOpenHelpPerspective()));
-    helpMenu->addAction("&Context Help", QKeySequence("F1"), this, SLOT(onHelp()));
+
+    if (window->GetWorkbench()->GetIntroManager()->HasIntro())
+      helpMenu->addAction("&Welcome", this, SLOT(onIntro()));
+
+    if (IsHelpPluginAvailable())
+    {
+      helpMenu->addAction("&User Manuals", this, SLOT(onHelpOpenHelpView()));
+      helpMenu->addAction("&Context Help", QKeySequence("F1"), this, SLOT(onHelp()));
+    }
+
+#ifdef MITK_HAS_CRASHHANDLING
+    helpMenu->addAction("&Diagnostic Data...", mainWindow, [mainWindow] {
+      QmitkCrashDumpManagerDialog::ShowManager(mainWindow);
+    });
+#endif
+
+    helpMenu->addAction("&Report a Problem / Send Feedback...", mainWindow, [mainWindow] {
+      QmitkFeedback::OpenDialog(mainWindow);
+    });
+
     helpMenu->addAction("&About",this, SLOT(onAbout()));
     // =====================================================
   }
   else
   {
-    undoAction = new QmitkUndoAction(berry::QtStyleManager::ThemeIcon(basePath + "edit-undo.svg"), nullptr);
+    undoAction = new QmitkUndoAction(QmitkIconTheme::GetIcon(basePath + "edit-undo.svg"), nullptr);
     undoAction->setShortcut(QKeySequence::Undo);
-    redoAction = new QmitkRedoAction(berry::QtStyleManager::ThemeIcon(basePath + "edit-redo.svg"), nullptr);
+    redoAction = new QmitkRedoAction(QmitkIconTheme::GetIcon(basePath + "edit-redo.svg"), nullptr);
     redoAction->setShortcut(QKeySequence::Redo);
   }
 
   // toolbar for showing file open, undo, redo and other main actions
-  auto   mainActionsToolBar = new QToolBar;
+  auto   mainActionsToolBar = new QmitkCategoryToolBar(QString());
   mainActionsToolBar->setObjectName("mainActionsToolBar");
   mainActionsToolBar->setContextMenuPolicy(Qt::PreventContextMenu);
-#ifdef __APPLE__
-  mainActionsToolBar->setToolButtonStyle ( Qt::ToolButtonTextUnderIcon );
-#else
-  mainActionsToolBar->setToolButtonStyle ( Qt::ToolButtonTextBesideIcon );
-#endif
+  mainActionsToolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 
   basePath = QStringLiteral(":/org.mitk.gui.qt.ext/");
-  imageNavigatorAction = new QAction(berry::QtStyleManager::ThemeIcon(basePath + "image_navigator.svg"), "&Image Navigator", nullptr);
-  bool imageNavigatorViewFound = window->GetWorkbench()->GetViewRegistry()->Find("org.mitk.views.imagenavigator");
+  imageNavigatorAction = new QAction(QmitkIconTheme::GetIcon(basePath + "image_navigator.svg"), "&Image Navigator", nullptr);
+  bool imageNavigatorViewFound = mitk::WorkbenchUtil::IsViewAvailable("org.mitk.views.imagenavigator");
 
   if (this->GetWindowConfigurer()->GetWindow()->GetWorkbench()->GetEditorRegistry()->FindEditor("org.mitk.editors.dicombrowser"))
   {
-    openDicomEditorAction = new QmitkOpenDicomEditorAction(berry::QtStyleManager::ThemeIcon(basePath + "dicom.svg"), window);
+    openDicomEditorAction = new QmitkOpenDicomEditorAction(QmitkIconTheme::GetIcon(basePath + "dicom.svg"), window);
   }
   if (this->GetWindowConfigurer()->GetWindow()->GetWorkbench()->GetEditorRegistry()->FindEditor("org.mitk.editors.stdmultiwidget"))
   {
-    openStdMultiWidgetEditorAction = new QmitkOpenStdMultiWidgetEditorAction(berry::QtStyleManager::ThemeIcon(basePath + "Editor.svg"), window);
+    openStdMultiWidgetEditorAction = new QmitkOpenStdMultiWidgetEditorAction(QmitkIconTheme::GetIcon(basePath + "Editor.svg"), window);
   }
   if (this->GetWindowConfigurer()->GetWindow()->GetWorkbench()->GetEditorRegistry()->FindEditor("org.mitk.editors.mxnmultiwidget"))
   {
-    openMxNMultiWidgetEditorAction = new QmitkOpenMxNMultiWidgetEditorAction(berry::QtStyleManager::ThemeIcon(basePath + "Editor.svg"), window);
+    openMxNMultiWidgetEditorAction = new QmitkOpenMxNMultiWidgetEditorAction(QmitkIconTheme::GetIcon(basePath + "MxNEditor.svg"), window);
   }
 
   if (imageNavigatorViewFound)
@@ -904,8 +853,9 @@ void QmitkExtWorkbenchWindowAdvisor::PostWindowCreate()
     imageNavigatorAction->setToolTip("Toggle image navigator for navigating through image");
   }
 
-  viewNavigatorAction = new QAction(berry::QtStyleManager::ThemeIcon(QStringLiteral(":/org.mitk.gui.qt.ext/view-manager.svg")),"&View Navigator", nullptr);
-  viewNavigatorFound = window->GetWorkbench()->GetViewRegistry()->Find("org.mitk.views.viewnavigator");
+  viewNavigatorAction = new QAction(QmitkIconTheme::GetIcon(QStringLiteral(":/org.mitk.gui.qt.ext/view-manager.svg")),"&View Navigator", nullptr);
+  viewNavigatorAction->setObjectName("viewNavigatorAction");
+  viewNavigatorFound = mitk::WorkbenchUtil::IsViewAvailable("org.mitk.views.viewnavigator");
   if (viewNavigatorFound)
   {
     QObject::connect(viewNavigatorAction, SIGNAL(triggered(bool)), QmitkExtWorkbenchWindowAdvisorHack::undohack, SLOT(onViewNavigator()));
@@ -961,87 +911,25 @@ void QmitkExtWorkbenchWindowAdvisor::PostWindowCreate()
   }
   this->OnUndoStackChanged(); //ensure the enable state of undoAction/redoAction is correct
 
-  // ==== Perspective Toolbar ==================================
-  auto   qPerspectiveToolbar = new QToolBar;
-  qPerspectiveToolbar->setObjectName("perspectiveToolBar");
+  connect(QmitkPartLock::GetInstance(), &QmitkPartLock::Changed, this, [this]() { this->OnPartLockChanged(); });
 
-  if (showPerspectiveToolbar)
+  // ==== Perspective Toolbar ==================================
+  if (showPerspectiveToolbar && hasMultiplePerspectives)
   {
-    qPerspectiveToolbar->addActions(perspGroup->actions());
-    mainWindow->addToolBar(qPerspectiveToolbar);
+    auto perspectiveToolbar = new QmitkCategoryToolBar(QString());
+    perspectiveToolbar->setObjectName("perspectiveToolBar");
+    perspectiveToolbar->addActions(perspGroup->actions());
+    mainWindow->addToolBar(perspectiveToolbar);
   }
-  else
-    delete qPerspectiveToolbar;
 
   if (showViewToolbar)
   {
-    auto* prefService = mitk::CoreServices::GetPreferencesService();
-    auto* toolBarsPrefs = prefService->GetSystemPreferences()->Node(QmitkApplicationConstants::TOOL_BARS_PREFERENCES);
-    bool showCategories = toolBarsPrefs->GetBool(QmitkApplicationConstants::TOOL_BARS_SHOW_CATEGORIES, true);
-
-    // Order view descriptors by category
-
-    QMultiMap<QString, berry::IViewDescriptor::Pointer> categoryViewDescriptorMap;
+    QList<berry::IViewDescriptor::Pointer> views;
 
     for (const auto &labelViewDescriptorPair : VDMap)
-    {
-      auto viewDescriptor = labelViewDescriptorPair.second;
-      auto category = !viewDescriptor->GetCategoryPath().isEmpty()
-        ? viewDescriptor->GetCategoryPath().back()
-        : QString();
+      views.push_back(labelViewDescriptorPair.second);
 
-      categoryViewDescriptorMap.insert(category, viewDescriptor);
-    }
-
-    // Create a separate toolbar for each category
-
-    for (const auto &category : categoryViewDescriptorMap.uniqueKeys())
-    {
-      auto viewDescriptorsInCurrentCategory = categoryViewDescriptorMap.values(category);
-
-      if (!viewDescriptorsInCurrentCategory.isEmpty())
-      {
-        auto toolbar = new QToolBar;
-        toolbar->setObjectName(category);
-        mainWindow->addToolBar(toolbar);
-
-        toolbar->setVisible(toolBarsPrefs->GetBool(category.toStdString(), true));
-
-        if (!category.isEmpty())
-        {
-          auto categoryButton = new QToolButton;
-          categoryButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-          categoryButton->setText(category);
-          categoryButton->setStyleSheet("background: transparent; margin: 0; padding: 0;");
-
-          auto action = toolbar->addWidget(categoryButton);
-          action->setObjectName("category");
-          action->setVisible(showCategories);
-
-          connect(categoryButton, &QToolButton::clicked, [toolbar]()
-          {
-            for (QWidget* widget : toolbar->findChildren<QWidget*>())
-            {
-              if (QStringLiteral("qt_toolbar_ext_button") == widget->objectName() && widget->isVisible())
-              {
-                QMouseEvent pressEvent(QEvent::MouseButtonPress, QPointF(0.0f, 0.0f), QCursor::pos(), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-                QMouseEvent releaseEvent(QEvent::MouseButtonRelease, QPointF(0.0f, 0.0f), QCursor::pos(), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-                QApplication::sendEvent(widget, &pressEvent);
-                QApplication::sendEvent(widget, &releaseEvent);
-              }
-            }
-          });
-        }
-
-        for (const auto &viewDescriptor : std::as_const(viewDescriptorsInCurrentCategory))
-        {
-          auto viewAction = new berry::QtShowViewAction(window, viewDescriptor);
-          toolbar->addAction(viewAction);
-        }
-
-
-      }
-    }
+    QmitkToolBarPresets::CreateToolBars(window.GetPointer(), mainWindow, views);
   }
 
   QSettings settings(GetQSettingsFile(), QSettings::IniFormat);
@@ -1054,14 +942,12 @@ void QmitkExtWorkbenchWindowAdvisor::PostWindowCreate()
   //disabling the SizeGrip in the lower right corner
   statusBar->SetSizeGripEnabled(false);
 
-  auto  progBar = new QmitkProgressBar();
-
-  qStatusBar->addPermanentWidget(progBar, 0);
-  progBar->hide();
-  // progBar->AddStepsToDo(2);
-  // progBar->Progress(1);
-
   mainWindow->setStatusBar(qStatusBar);
+
+  // Owned by mainWindow. Floats above the status bar and reports every
+  // long-running operation separately, so that concurrent operations can no
+  // longer overwrite each other's progress.
+  new QmitkProgressNotificationOverlay(mainWindow);
 
   if (showMemoryIndicator)
   {
@@ -1097,27 +983,50 @@ void QmitkExtWorkbenchWindowAdvisor::PreWindowOpen()
   configurer->ConfigureEditorAreaDropListener(dropTargetListener.data());
 }
 
+void QmitkExtWorkbenchWindowAdvisor::OpenIntro()
+{
+  const auto window = this->GetWindowConfigurer()->GetWindow();
+  auto* const introManager = window->GetWorkbench()->GetIntroManager();
+
+  if (introManager->HasIntro())
+    introManager->ShowIntro(window, false);
+}
+
 void QmitkExtWorkbenchWindowAdvisor::PostWindowOpen()
 {
   berry::WorkbenchWindowAdvisor::PostWindowOpen();
   // Force Rendering Window Creation on startup.
   berry::IWorkbenchWindowConfigurer::Pointer configurer = GetWindowConfigurer();
 
+  // Files loaded before the window opened, e.g. from the command line, stay in
+  // front of the intro.
+  bool hasData = false;
+
   mitk::CoreServicePointer<mitk::IDataStorageService> dsService(mitk::CoreServices::GetDataStorageService());
   if (dsService)
   {
     mitk::DataStorageReference dsRef = dsService->GetActiveDataStorageReference();
+
+    if (dsRef.IsValid())
+    {
+      const auto isNoHelperObject = mitk::NodePredicateNot::New(
+        mitk::NodePredicateProperty::New("helper object", mitk::BoolProperty::New(true)));
+      hasData = !dsRef.GetStorage()->GetSubset(isNoHelperObject)->empty();
+    }
+
     mitk::DataStorageEditorInput::Pointer dsInput(new mitk::DataStorageEditorInput(dsRef));
     mitk::WorkbenchUtil::OpenEditor(configurer->GetWindow()->GetActivePage(), dsInput);
   }
 
   auto introPart = configurer->GetWindow()->GetWorkbench()->GetIntroManager()->GetIntro();
-  if (introPart.IsNotNull())
+  if (introPart.IsNotNull() && !hasData)
   {
     configurer->GetWindow()->GetWorkbench()->GetIntroManager()->ShowIntro(GetWindowConfigurer()->GetWindow(), false);
   }
 
-  ExecuteStartupDialog();
+#ifdef MITK_HAS_CRASHHANDLING
+  QmitkCrashDumpDialog::ShowIfCrashedLastRun();
+#endif
 }
 
 void QmitkExtWorkbenchWindowAdvisor::onIntro()
@@ -1130,9 +1039,9 @@ void QmitkExtWorkbenchWindowAdvisor::onHelp()
   QmitkExtWorkbenchWindowAdvisorHack::undohack->onHelp();
 }
 
-void QmitkExtWorkbenchWindowAdvisor::onHelpOpenHelpPerspective()
+void QmitkExtWorkbenchWindowAdvisor::onHelpOpenHelpView()
 {
-  QmitkExtWorkbenchWindowAdvisorHack::undohack->onHelpOpenHelpPerspective();
+  QmitkExtWorkbenchWindowAdvisorHack::undohack->onHelpOpenHelpView();
 }
 
 void QmitkExtWorkbenchWindowAdvisor::onAbout()
@@ -1201,6 +1110,10 @@ void QmitkExtWorkbenchWindowAdvisorHack::onRedo()
 // to cover for all possible cases of closed pages etc.
 static void SafeHandleNavigatorView(QString view_query_name)
 {
+  // ShowView() throws for an unknown ID, which would escape into the Qt event loop.
+  if (!mitk::WorkbenchUtil::IsViewAvailable(view_query_name))
+    return;
+
   berry::IWorkbench* wbench = berry::PlatformUI::GetWorkbench();
   if( wbench == nullptr )
     return;
@@ -1280,27 +1193,28 @@ void QmitkExtWorkbenchWindowAdvisorHack::onFullScreen()
   if (nullptr == mainWindow)
     return;
 
-#ifdef __APPLE__
+#ifndef Q_OS_WIN
   mainWindow->isFullScreen() ? mainWindow->showNormal() : mainWindow->showFullScreen();
 #else
   // Toggle borderless full-screen. See SetBorderlessFullScreen for why true
-  // full-screen is avoided off macOS. The original flags are saved so the
-  // decorations can be restored on exit.
+  // full-screen is avoided on Windows. The original flags, normal geometry, and
+  // maximized state are saved so the decorated window can be restored on exit.
   if (mainWindow->property("mitkBorderlessFullScreen").toBool())
   {
     mainWindow->setProperty("mitkBorderlessFullScreen", false);
-    mainWindow->setWindowFlags(Qt::WindowFlags(mainWindow->property("mitkWindowedFlags").toInt()));
-    mainWindow->setGeometry(mainWindow->property("mitkWindowedGeometry").toRect());
+    ReshowWithFlagsAndGeometry(mainWindow,
+      Qt::WindowFlags(mainWindow->property("mitkWindowedFlags").toInt()),
+      mainWindow->property("mitkWindowedGeometry").toRect(),
+      mainWindow->property("mitkWindowedMaximized").toBool());
   }
   else
   {
     mainWindow->setProperty("mitkBorderlessFullScreen", true);
     mainWindow->setProperty("mitkWindowedFlags", static_cast<int>(mainWindow->windowFlags()));
-    mainWindow->setProperty("mitkWindowedGeometry", mainWindow->geometry());
-    SetBorderlessFullScreen(mainWindow);
+    mainWindow->setProperty("mitkWindowedGeometry", mainWindow->normalGeometry());
+    mainWindow->setProperty("mitkWindowedMaximized", mainWindow->isMaximized());
+    ReshowWithFlagsAndGeometry(mainWindow, Qt::FramelessWindowHint, BorderlessFullScreenBounds(mainWindow), false);
   }
-
-  mainWindow->show(); // setWindowFlags() hides the window
 #endif
 }
 
@@ -1361,10 +1275,21 @@ void QmitkExtWorkbenchWindowAdvisorHack::onHelp()
   }
 }
 
-void QmitkExtWorkbenchWindowAdvisorHack::onHelpOpenHelpPerspective()
+void QmitkExtWorkbenchWindowAdvisorHack::onHelpOpenHelpView()
 {
-  berry::PlatformUI::GetWorkbench()->ShowPerspective("org.blueberry.perspectives.help",
-    berry::PlatformUI::GetWorkbench()->GetActiveWorkbenchWindow());
+  // ShowView() throws for an unknown ID, which would escape into the Qt event loop.
+  if (!mitk::WorkbenchUtil::IsViewAvailable("org.blueberry.views.helpindex"))
+    return;
+
+  auto window = berry::PlatformUI::GetWorkbench()->GetActiveWorkbenchWindow();
+  if (window.IsNull())
+    return;
+
+  auto page = window->GetActivePage();
+  if (page.IsNull())
+    return;
+
+  page->ShowView("org.blueberry.views.helpindex");
 }
 
 void QmitkExtWorkbenchWindowAdvisorHack::onAbout()
@@ -1432,17 +1357,6 @@ QString QmitkExtWorkbenchWindowAdvisor::ComputeTitle()
     title += " " + mitkVersionInfo;
   }
 
-  if (showVersionInfo)
-  {
-    // add version informatioin
-    QString versions = QString(" (ITK %1.%2.%3 | VTK %4.%5.%6 | Qt %7)")
-      .arg(ITK_VERSION_MAJOR).arg(ITK_VERSION_MINOR).arg(ITK_VERSION_PATCH)
-      .arg(VTK_MAJOR_VERSION).arg(VTK_MINOR_VERSION).arg(VTK_BUILD_VERSION)
-      .arg(QT_VERSION_STR);
-
-    title += versions;
-  }
-
   if (currentPage)
   {
     if (activeEditor)
@@ -1451,12 +1365,16 @@ QString QmitkExtWorkbenchWindowAdvisor::ComputeTitle()
       if (!lastEditorTitle.isEmpty())
         title = lastEditorTitle + " - " + title;
     }
-    berry::IPerspectiveDescriptor::Pointer persp = currentPage->GetPerspective();
-    QString label = "";
-    if (persp)
+    QString label;
+
+    if (hasMultiplePerspectives)
     {
-      label = persp->GetLabel();
+      const berry::IPerspectiveDescriptor::Pointer persp = currentPage->GetPerspective();
+
+      if (persp.IsNotNull())
+        label = persp->GetLabel();
     }
+
     berry::IAdaptable* input = currentPage->GetInput();
     if (input && input != wbAdvisor->GetDefaultPageInput())
     {
@@ -1592,7 +1510,19 @@ QString QmitkExtWorkbenchWindowAdvisor::GetQSettingsFile() const
 void QmitkExtWorkbenchWindowAdvisor::OnUndoStackChanged()
 {
   auto undoModel = dynamic_cast<mitk::VerboseLimitedLinearUndo*>(mitk::UndoController::GetCurrentUndoModel());
+  const bool unlocked = !QmitkPartLock::GetInstance()->IsLocked();
 
-  this->undoAction->setEnabled(nullptr != undoModel && !undoModel->UndoListEmpty());
-  this->redoAction->setEnabled(nullptr != undoModel && !undoModel->RedoListEmpty());
+  this->undoAction->setEnabled(unlocked && nullptr != undoModel && !undoModel->UndoListEmpty());
+  this->redoAction->setEnabled(unlocked && nullptr != undoModel && !undoModel->RedoListEmpty());
+}
+
+void QmitkExtWorkbenchWindowAdvisor::OnPartLockChanged()
+{
+  // While a program works the Workbench, the user must not undo its steps
+  // or close the data under it, which menus and tool bars would allow.
+  const auto page = this->GetWindowConfigurer()->GetWindow()->GetActivePage();
+  const bool perspectiveOpen = page.IsNotNull() && !page->GetOpenPerspectives().empty();
+
+  this->closeProjectAction->setEnabled(perspectiveOpen && !QmitkPartLock::GetInstance()->IsLocked());
+  this->OnUndoStackChanged();
 }

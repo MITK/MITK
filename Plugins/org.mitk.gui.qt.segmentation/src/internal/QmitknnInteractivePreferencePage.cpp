@@ -21,17 +21,16 @@ found in the LICENSE file.
 #if MITK_HAS_PYTHON
 #include <mitknnInteractiveInstall.h>
 #include <mitknnInteractiveModel.h>
-#include <mitknnInteractiveUpdatePrompt.h>
 #include <mitknnInteractiveVersion.h>
 #include <mitkPipPackageInfo.h>
 #include <mitkPythonHelper.h>
+#include <mitkPythonPackageUpdatePrompt.h>
 #include <QmitkPipInstallDialog.h>
 #endif
 
 #include <QmitkRun.h>
 
 #include <QApplication>
-#include <QCoreApplication>
 #include <QMessageBox>
 
 #include <QComboBox>
@@ -366,10 +365,10 @@ QString QmitknnInteractivePreferencePage::CurrentModelId() const
   // visible text still matches that item. An editable combo keeps currentIndex
   // after the user edits the text, so itemData could otherwise return a previously
   // selected id and silently discard a typed-in value. The displayed item text is
-  // a decorated label ("name (recommended)"), so matching against it here, rather
+  // a decorated label ("id (recommended)"), so matching against it here, rather
   // than against the stored id, is also what corrupts the value on a re-refresh.
   // An empty value is kept as-is and means "use the recommended default" (resolved
-  // via get_default_model_id() at session start).
+  // at session start, which keeps to a model on disk while the default is not).
   const int currentIndex = m_Ui->checkpointComboBox->currentIndex();
 
   if (currentIndex >= 0 &&
@@ -420,10 +419,11 @@ void QmitknnInteractivePreferencePage::OnRefreshModelsClicked()
   for (const auto& model : models)
   {
     const auto id = QString::fromStdString(model.Id);
-    auto label = QString::fromStdString(model.DisplayName);
+    auto label = id;
 
-    // The model id is stored as the item's data; only the friendly name plus the
-    // combined status tags are shown.
+    // An entry shows the id, like the field does for a stored or typed model
+    // without a refresh, followed by the status tags. The tags make the text
+    // differ from the id, which is therefore the item's data as well.
     QStringList tags;
     if (model.IsDefault)
       tags << "recommended";
@@ -448,30 +448,20 @@ void QmitknnInteractivePreferencePage::OnRefreshModelsClicked()
 void QmitknnInteractivePreferencePage::OnUninstallButtonClicked()
 {
 #if MITK_HAS_PYTHON
-  if (mitk::PythonHelper::IsAnyVirtualEnvModuleLoaded("nnInteractive"))
+  if (const auto use = mitk::GetVirtualEnvUse("nnInteractive"); use != mitk::VirtualEnvUse::None)
   {
-    const auto appName = QCoreApplication::applicationName();
-    const auto restartTarget = appName.isEmpty()
-      ? QStringLiteral("this application")
-      : appName;
-
     QMessageBox::information(
       m_Control,
       "Uninstall nnInteractive",
-      QStringLiteral(
-        "<p>nnInteractive cannot be uninstalled right now because Python "
-        "modules from its virtual environment are still loaded.</p>"
-        "<p>Restart %1 and try again.</p>").arg(restartTarget));
+      QString("<p>nnInteractive cannot be uninstalled while it is in use.</p><p>%1</p>")
+        .arg(mitk::PythonPackage::DescribeHowToFree(use, "nnInteractive")));
     return;
   }
 
   const auto answer = QMessageBox::warning(
     m_Control,
     "Uninstall nnInteractive",
-    "<p>Are you sure you want to uninstall nnInteractive?</p>"
-    "<p><b>Important:</b> This can only be safely done if nnInteractive has not "
-    "been initialized since application start. If it has, restart "
-    "the application before uninstalling.</p>",
+    "<p>Are you sure you want to uninstall nnInteractive?</p>",
     QMessageBox::Yes | QMessageBox::No,
     QMessageBox::No);
 
@@ -479,6 +469,7 @@ void QmitknnInteractivePreferencePage::OnUninstallButtonClicked()
     return;
 
   const bool removed = QmitkRunAsyncBlocking<bool>(
+    m_Control,
     "Uninstall nnInteractive",
     "Removing the nnInteractive virtual environment...",
     [] { return mitk::PythonHelper::RemoveVirtualEnv("nnInteractive"); });
@@ -543,9 +534,9 @@ void QmitknnInteractivePreferencePage::OnCheckForUpdatesButtonClicked()
   const auto result = mitk::nnInteractive::CheckInstalledVersion(true, distributionName);
   QApplication::restoreOverrideCursor();
 
-  using mitk::nnInteractive::VersionStatus;
+  using mitk::PythonPackage::VersionStatus;
 
-  const bool modulesLoaded = mitk::PythonHelper::IsAnyVirtualEnvModuleLoaded("nnInteractive");
+  const auto use = mitk::GetVirtualEnvUse("nnInteractive");
 
   const auto runUpdateAndReport = [&](bool client) {
     if (!this->RunUpdate(client))
@@ -562,8 +553,8 @@ void QmitknnInteractivePreferencePage::OnCheckForUpdatesButtonClicked()
     case VersionStatus::UpdateAvailable:
       // Shared version-status dialog. Not in the init flow, so declining just
       // closes; only an explicit "Update now" triggers the in-place update.
-      if (mitk::nnInteractive::ShowUpdatePrompt(m_Control, result, modulesLoaded, false)
-            == mitk::nnInteractive::UpdatePromptChoice::Update)
+      if (mitk::PythonPackage::ShowUpdatePrompt(m_Control, "nnInteractive", mitk::nnInteractive::SupportedVersions(), result, use, false)
+            == mitk::PythonPackage::UpdatePromptChoice::Update)
         runUpdateAndReport(clientOnly);
       break;
 

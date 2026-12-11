@@ -19,6 +19,12 @@ if not _os.path.isdir(_libs_dir):
 _is_wheel = _os.path.isdir(_libs_dir)
 
 if _is_wheel:
+    # The two variables below only configure the libraries that the import of
+    # the extension module loads. They are taken back afterwards, as every
+    # process started from this one would inherit them: an MITK executable
+    # would load the auto-load modules of this package on top of its own.
+    _env_backup = {_name: _os.environ.get(_name) for _name in ("PYMITK", "US_AUTOLOAD_PATHS")}
+
     # Tell PreloadPython activator to skip (Python is already loaded).
     _os.environ["PYMITK"] = "1"
 
@@ -33,8 +39,26 @@ if _is_wheel:
         _os.environ["PATH"] = _libs_dir + _os.pathsep + _os.environ.get("PATH", "")
     # Linux: auditwheel sets the extension RPATH to the sibling .libs dir.
     # macOS: delocate rewrites @loader_path references.
+elif _sys.platform == "win32":
+    # In an MITK installation, the package lives in python/Lib/site-packages
+    # and MITK's DLLs in bin/. Python resolves the DLLs of an extension module
+    # only from registered directories, and CppMicroServices loads auto-load
+    # modules from bin/ through PATH. Within an MITK executable both are
+    # already loaded, so this only matters for the bundled interpreter.
+    _bin_dir = _os.path.normpath(_os.path.join(_pkg_dir, "..", "..", "..", "..", "bin"))
+    if _os.path.isfile(_os.path.join(_bin_dir, "MitkCore.dll")):
+        _os.add_dll_directory(_bin_dir)
+        _os.environ["PATH"] = _bin_dir + _os.pathsep + _os.environ.get("PATH", "")
 
-from .mitk import *
+try:
+    from .mitk import *
+finally:
+    if _is_wheel:
+        for _name, _value in _env_backup.items():
+            if _value is None:
+                _os.environ.pop(_name, None)
+            else:
+                _os.environ[_name] = _value
 
 
 def _rebind_module_names():

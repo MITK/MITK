@@ -11,7 +11,10 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <mitkCreateDistanceImageFromSurfaceFilter.h>
+#include <mitkDenseLinearSystemSolver.h>
+
 #include <mitkImageCast.h>
+#include <mitkProgressTask.h>
 
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
@@ -19,10 +22,49 @@ found in the LICENSE file.
 #include <vtkPolyData.h>
 #include <vtkSmartPointer.h>
 
+#include <itkImageRegionConstIteratorWithIndex.h>
 #include <itkImageRegionIteratorWithIndex.h>
-#include <itkNeighborhoodIterator.h>
+#include <itkMultiThreaderBase.h>
 
+#include <cmath>
 #include <queue>
+#include <vector>
+
+namespace
+{
+  /** The interpolated distance function: the distances to all centers, weighted by the solved weights and summed up. */
+  class DistanceFunction
+  {
+  public:
+    DistanceFunction(const mitk::CreateDistanceImageFromSurfaceFilter::CenterList& centers, const Eigen::VectorXd& weights)
+      : m_X(static_cast<Eigen::Index>(centers.size())),
+        m_Y(static_cast<Eigen::Index>(centers.size())),
+        m_Z(static_cast<Eigen::Index>(centers.size())),
+        m_Weights(weights.array())
+    {
+      for (Eigen::Index i = 0; i < m_X.size(); ++i)
+      {
+        const auto& center = centers[static_cast<std::size_t>(i)];
+        m_X[i] = center[0];
+        m_Y[i] = center[1];
+        m_Z[i] = center[2];
+      }
+    }
+
+    // As one array expression, the sum is vectorized: a plain loop would not be, as the compiler
+    // must not reorder a floating-point sum.
+    double operator()(const itk::Point<double, 3>& point) const
+    {
+      return (((m_X - point[0]).square() + (m_Y - point[1]).square() + (m_Z - point[2]).square()).sqrt() * m_Weights).sum();
+    }
+
+  private:
+    Eigen::ArrayXd m_X;
+    Eigen::ArrayXd m_Y;
+    Eigen::ArrayXd m_Z;
+    Eigen::ArrayXd m_Weights;
+  };
+}
 
 void mitk::CreateDistanceImageFromSurfaceFilter::CreateEmptyDistanceImage()
 {
@@ -46,10 +88,10 @@ void mitk::CreateDistanceImageFromSurfaceFilter::CreateEmptyDistanceImage()
 
   /*
   * Now create an empty distance image. The created image will always have the same number of pixels, independent from
-  * the original image (e.g. always consists of 500000 pixels) and will have an isotropic spacing.
+  * the original image (m_DistanceImageVolume pixels, 50000 by default) and will have an isotropic spacing.
   * The spacing is calculated like the following:
-  * The image's volume = 500000 Pixels = extentX*spacing*extentY*spacing*extentZ*spacing
-  * So the spacing is: spacing = ( extentX*extentY*extentZ / 500000 )^(1/3)
+  * The image's volume = m_DistanceImageVolume = extentX*spacing*extentY*spacing*extentZ*spacing
+  * So the spacing is: spacing = ( extentX*extentY*extentZ / m_DistanceImageVolume )^(1/3)
   */
   double basis = (extentMM[0] * extentMM[1] * extentMM[2]) / m_DistanceImageVolume;
   double exponent = 1.0 / 3.0;
@@ -107,8 +149,7 @@ mitk::CreateDistanceImageFromSurfaceFilter::CreateDistanceImageFromSurfaceFilter
   : m_DistanceImageSpacing(0.0), m_DistanceImageDefaultBufferValue(0.0)
 {
   m_DistanceImageVolume = 50000;
-  this->m_UseProgressBar = false;
-  this->m_ProgressStepSize = 5;
+  this->m_ProgressTask = nullptr;
 
   mitk::Image::Pointer output = mitk::Image::New();
   this->SetNthOutput(0, output.GetPointer());
@@ -120,25 +161,28 @@ mitk::CreateDistanceImageFromSurfaceFilter::~CreateDistanceImageFromSurfaceFilte
 
 void mitk::CreateDistanceImageFromSurfaceFilter::GenerateData()
 {
+  if (nullptr != m_ProgressTask)
+    m_ProgressTask->AddStepsToDo(5);
+
   this->PreprocessContourPoints();
   this->CreateEmptyDistanceImage();
 
   // First of all we have to build the equation-system from the existing contour-edge-points
   this->CreateSolutionMatrixAndFunctionValues();
 
-  if (this->m_UseProgressBar)
-    mitk::ProgressBar::GetInstance()->Progress(1);
+  if (nullptr != m_ProgressTask)
+    m_ProgressTask->Progress(1);
 
-  m_Weights = m_SolutionMatrix.partialPivLu().solve(m_FunctionValues);
+  m_Weights = SolveDenseLinearSystem(m_SolutionMatrix, m_FunctionValues);
 
-  if (this->m_UseProgressBar)
-    mitk::ProgressBar::GetInstance()->Progress(2);
+  if (nullptr != m_ProgressTask)
+    m_ProgressTask->Progress(2);
 
   // The last step is to create the distance map with the interpolated distance function
   this->FillDistanceImage();
 
-  if (this->m_UseProgressBar)
-    mitk::ProgressBar::GetInstance()->Progress(2);
+  if (nullptr != m_ProgressTask)
+    m_ProgressTask->Progress(2);
 
   m_Centers.clear();
   m_Normals.clear();
@@ -261,103 +305,110 @@ void mitk::CreateDistanceImageFromSurfaceFilter::CreateSolutionMatrixAndFunction
   }
 
   // Now we have created all centers and all function values. Next step is to create the solution matrix
-  numberOfCenters = m_Centers.size();
+  const auto n = static_cast<Eigen::Index>(m_Centers.size());
 
-  m_SolutionMatrix.resize(numberOfCenters, numberOfCenters);
+  m_SolutionMatrix.resize(n, n);
 
-  m_Weights.resize(numberOfCenters);
+  m_Weights.resize(n);
 
-  PointType p1;
-  PointType p2;
-  double norm;
+  Eigen::ArrayXd x(n);
+  Eigen::ArrayXd y(n);
+  Eigen::ArrayXd z(n);
 
-  for (unsigned int i = 0; i < numberOfCenters; i++)
+  for (Eigen::Index i = 0; i < n; ++i)
   {
-    for (unsigned int j = 0; j < numberOfCenters; j++)
-    {
-      // Calculate the RBF value. Currently using Phi(r) = r with r is the euclidean distance between two points
-      p1 = m_Centers.at(i);
-      p2 = m_Centers.at(j);
-      p1 = p1 - p2;
-      norm = p1.two_norm();
-      m_SolutionMatrix(i, j) = norm;
-    }
+    x[i] = m_Centers[i][0];
+    y[i] = m_Centers[i][1];
+    z[i] = m_Centers[i][2];
   }
+
+  // Phi(r) = r, with r the euclidean distance between two centers. Column by column, as the
+  // matrix is stored that way.
+  itk::MultiThreaderBase::New()->ParallelizeArray(0, static_cast<itk::SizeValueType>(n), [&](itk::SizeValueType column)
+    {
+      const auto j = static_cast<Eigen::Index>(column);
+      m_SolutionMatrix.col(j) = ((x - x[j]).square() + (y - y[j]).square() + (z - z[j]).square()).sqrt().matrix();
+    }, nullptr);
 }
 
 void mitk::CreateDistanceImageFromSurfaceFilter::FillDistanceImage()
 {
   /*
-  * Now we must calculate the distance for each pixel. But instead of calculating the distance value
-  * for all of the image's pixels we proceed similar to the region growing algorithm:
-  *
-  * 1. Take the first pixel from the narrowband_point_list and calculate the distance for each neighbor (6er)
-  * 2. If the current index's distance value is below a certain threshold push it into the list
-  * 3. Next iteration take the next index from the list and originAsIndex with 1. again
-  *
-  * This is done until the narrowband_point_list is empty.
+  * Only the pixels close to the contours get their distance: a region grows from the pixel of the
+  * first contour point, and a pixel next to the region (6-neighborhood) joins it if its distance is
+  * within twice the spacing. The distances of all pixels are computed up front in parallel, which is
+  * cheaper than computing the ones the growing region reaches one after another.
   */
 
   typedef itk::ImageRegionIteratorWithIndex<DistanceImageType> ImageIterator;
-  typedef itk::NeighborhoodIterator<DistanceImageType> NeighborhoodImageIterator;
 
-  std::queue<DistanceImageType::IndexType> narrowbandPoints;
-  PointType currentPoint = m_Centers.at(0);
-  double distance = this->CalculateDistanceValue(currentPoint);
+  const DistanceFunction distanceFunction(m_Centers, m_Weights);
 
-  // create itk::Point from vnl_vector
-  DistanceImageType::PointType currentPointAsPoint;
-  currentPointAsPoint[0] = currentPoint[0];
-  currentPointAsPoint[1] = currentPoint[1];
-  currentPointAsPoint[2] = currentPoint[2];
+  const auto region = m_DistanceImageITK->GetLargestPossibleRegion();
+  const std::size_t sizeX = region.GetSize(0);
+  const std::size_t sizeY = region.GetSize(1);
+  const std::size_t sizeZ = region.GetSize(2);
+  const std::size_t sliceSize = sizeX * sizeY;
 
-  // Transform the input point in world-coordinates to index-coordinates
-  auto currentIndex = m_DistanceImageITK->TransformPhysicalPointToIndex(currentPointAsPoint);
+  std::vector<double> distances(sliceSize * sizeZ);
+
+  itk::MultiThreaderBase::New()->ParallelizeImageRegion<3>(region, [&](const DistanceImageType::RegionType& chunk)
+    {
+      DistanceImageType::PointType point;
+
+      for (itk::ImageRegionConstIteratorWithIndex<DistanceImageType> it(m_DistanceImageITK, chunk); !it.IsAtEnd(); ++it)
+      {
+        m_DistanceImageITK->TransformIndexToPhysicalPoint(it.GetIndex(), point);
+        distances[m_DistanceImageITK->ComputeOffset(it.GetIndex())] = distanceFunction(point);
+      }
+    }, nullptr);
+
+  auto* pixels = m_DistanceImageITK->GetBufferPointer();
+
+  DistanceImageType::PointType seedPoint;
+  seedPoint[0] = m_Centers.at(0)[0];
+  seedPoint[1] = m_Centers.at(0)[1];
+  seedPoint[2] = m_Centers.at(0)[2];
+
+  const auto seedIndex = m_DistanceImageITK->TransformPhysicalPointToIndex(seedPoint);
 
   assert(
-    m_DistanceImageITK->GetLargestPossibleRegion().IsInside(currentIndex)); // we are quite certain this should hold
+    m_DistanceImageITK->GetLargestPossibleRegion().IsInside(seedIndex)); // we are quite certain this should hold
 
-  narrowbandPoints.push(currentIndex);
-  m_DistanceImageITK->SetPixel(currentIndex, distance);
+  const auto seedOffset = static_cast<std::size_t>(m_DistanceImageITK->ComputeOffset(seedIndex));
+  pixels[seedOffset] = distanceFunction(seedPoint);
 
-  NeighborhoodImageIterator::RadiusType radius;
-  radius.Fill(1);
-  NeighborhoodImageIterator nIt(radius, m_DistanceImageITK, m_DistanceImageITK->GetLargestPossibleRegion());
-  unsigned int relativeNbIdx[] = {4, 10, 12, 14, 16, 22};
+  std::vector<bool> reached(sliceSize * sizeZ, false);
+  reached[seedOffset] = true;
 
-  bool isInBounds = false;
-  while (!narrowbandPoints.empty())
-  {
-    nIt.SetLocation(narrowbandPoints.front());
-    narrowbandPoints.pop();
+  std::queue<std::size_t> pending;
+  pending.push(seedOffset);
 
-    unsigned int *relativeNb = &relativeNbIdx[0];
-    for (int i = 0; i < 6; i++)
+  const auto visit = [&](std::size_t offset)
     {
-      nIt.GetPixel(*relativeNb, isInBounds);
-      if (isInBounds && nIt.GetPixel(*relativeNb) == m_DistanceImageDefaultBufferValue)
+      if (!reached[offset] && std::fabs(distances[offset]) <= m_DistanceImageSpacing * 2)
       {
-        currentIndex = nIt.GetIndex(*relativeNb);
-
-        // Transform the currently checked point from index-coordinates to
-        // world-coordinates
-        m_DistanceImageITK->TransformIndexToPhysicalPoint(currentIndex, currentPointAsPoint);
-
-        // create a vnl_vector
-        currentPoint[0] = currentPointAsPoint[0];
-        currentPoint[1] = currentPointAsPoint[1];
-        currentPoint[2] = currentPointAsPoint[2];
-
-        // and check the distance
-        distance = this->CalculateDistanceValue(currentPoint);
-        if (std::fabs(distance) <= m_DistanceImageSpacing * 2)
-        {
-          nIt.SetPixel(*relativeNb, distance);
-          narrowbandPoints.push(currentIndex);
-        }
+        reached[offset] = true;
+        pixels[offset] = distances[offset];
+        pending.push(offset);
       }
-      relativeNb++;
-    }
+    };
+
+  while (!pending.empty())
+  {
+    const auto offset = pending.front();
+    pending.pop();
+
+    const auto x = offset % sizeX;
+    const auto y = (offset / sizeX) % sizeY;
+    const auto z = offset / sliceSize;
+
+    if (x > 0) visit(offset - 1);
+    if (x + 1 < sizeX) visit(offset + 1);
+    if (y > 0) visit(offset - sizeX);
+    if (y + 1 < sizeY) visit(offset + sizeX);
+    if (z > 0) visit(offset - sliceSize);
+    if (z + 1 < sizeZ) visit(offset + sliceSize);
   }
 
   ImageIterator imgRegionIterator(m_DistanceImageITK, m_DistanceImageITK->GetLargestPossibleRegion());
@@ -415,27 +466,6 @@ void mitk::CreateDistanceImageFromSurfaceFilter::FillDistanceImage()
   // Cast the created distance-Image from itk::Image to the mitk::Image
   // that is our output.
   CastToMitkImage(m_DistanceImageITK, resultImage);
-}
-
-double mitk::CreateDistanceImageFromSurfaceFilter::CalculateDistanceValue(PointType p)
-{
-  double distanceValue(0);
-  PointType p1;
-  PointType p2;
-  double norm;
-
-  CenterList::iterator centerIter;
-
-  unsigned int count(0);
-  for (centerIter = m_Centers.begin(); centerIter != m_Centers.end(); centerIter++)
-  {
-    p1 = *centerIter;
-    p2 = p - p1;
-    norm = p2.two_norm();
-    distanceValue = distanceValue + (norm * m_Weights[count]);
-    ++count;
-  }
-  return distanceValue;
 }
 
 void mitk::CreateDistanceImageFromSurfaceFilter::GenerateOutputInformation()
@@ -522,14 +552,9 @@ void mitk::CreateDistanceImageFromSurfaceFilter::Reset()
   this->SetNthOutput(0, output.GetPointer());
 }
 
-void mitk::CreateDistanceImageFromSurfaceFilter::SetUseProgressBar(bool status)
+void mitk::CreateDistanceImageFromSurfaceFilter::SetProgressTask(ProgressTask* task)
 {
-  this->m_UseProgressBar = status;
-}
-
-void mitk::CreateDistanceImageFromSurfaceFilter::SetProgressStepSize(unsigned int stepSize)
-{
-  this->m_ProgressStepSize = stepSize;
+  m_ProgressTask = task;
 }
 
 void mitk::CreateDistanceImageFromSurfaceFilter::SetReferenceImage(itk::ImageBase<3>::Pointer referenceImage)

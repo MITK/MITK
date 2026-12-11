@@ -21,7 +21,7 @@ found in the LICENSE file.
 #include <mitkConvertToConcentrationAbsoluteFunctor.h>
 #include <mitkConvertToConcentrationRelativeFunctor.h>
 #include <itkBinaryFunctorImageFilter.h>
-#include <boost/math/constants/constants.hpp>
+#include <numbers>
 
 #include <mitkNodePredicateAnd.h>
 #include <mitkNodePredicateOr.h>
@@ -167,6 +167,7 @@ void ConcentrationCurveConverterView::OnSettingChanged()
 
       if(m_Controls->radioButton4D->isChecked())
       {
+          m_Controls->radioButtonUsingT1viaVFA->setVisible(true);
           m_Controls->groupConcentration->setVisible(true);
           if (m_Controls->radioButton_absoluteEnhancement->isChecked() || m_Controls->radioButton_relativeEnchancement->isChecked() || m_Controls->radioButtonUsingT1viaVFA->isChecked())
           m_Controls->groupBox_baselineRangeSelection->setVisible(true);
@@ -174,6 +175,17 @@ void ConcentrationCurveConverterView::OnSettingChanged()
       }
       else if(m_Controls->radioButton3D->isChecked())
       {
+          // The variable flip angle method takes its baseline from a time series, so it is
+          // offered for 4D images only. A choice made in 4D mode must not survive the switch.
+          if (m_Controls->radioButtonUsingT1viaVFA->isChecked())
+          {
+            // The checked button of an exclusive group refuses to be unchecked.
+            m_Controls->radioButtonUsingT1viaVFA->setAutoExclusive(false);
+            m_Controls->radioButtonUsingT1viaVFA->setChecked(false);
+            m_Controls->radioButtonUsingT1viaVFA->setAutoExclusive(true);
+          }
+
+          m_Controls->radioButtonUsingT1viaVFA->setVisible(false);
           m_Controls->groupConcentration->setVisible(true);
           m_Controls->groupBox_baselineRangeSelection->hide();
           ok = m_selectedImage.IsNotNull() && m_selectedBaselineImage.IsNotNull() && CheckSettings();
@@ -206,6 +218,7 @@ bool ConcentrationCurveConverterView::CheckSettings() const
     }
     else if (this->m_Controls->radioButtonUsingT1viaVFA->isChecked())
     {
+      ok = ok && m_Controls->radioButton4D->isChecked();
       ok = ok && (m_Controls->FlipangleSpinBox->value() > 0);
       ok = ok && (m_Controls->TRSpinBox->value() > 0);
       ok = ok && (m_Controls->RelaxivitySpinBox->value() > 0);
@@ -246,11 +259,22 @@ bool ConcentrationCurveConverterView::CheckBaselineSelectionSettings() const
   }
 }
 
+namespace
+{
+  void ReportConversionError(const std::string& reason)
+  {
+    MITK_ERROR << "Conversion to concentration failed: " << reason;
+    QMessageBox::critical(nullptr, ConcentrationCurveConverterView::tr("Conversion to concentration failed"),
+      ConcentrationCurveConverterView::tr("The image cannot be converted:\n%1").arg(QString::fromStdString(reason)));
+  }
+}
+
 void ConcentrationCurveConverterView::OnConvertToConcentrationButtonClicked()
 {
-
+  // No exception may leave this slot: on macOS arm64 that terminates the application.
+  try
+  {
     mitk::Image::Pointer concentrationImage;
-    mitk::DataNode::Pointer concentrationNode;
 
     if(m_Controls->radioButton_T1->isChecked())
     {
@@ -260,7 +284,7 @@ void ConcentrationCurveConverterView::OnConvertToConcentrationButtonClicked()
         }
         else if(m_Controls->radioButton3D->isChecked())
         {
-            concentrationImage = Convert3DConcentrationImage(this->m_selectedImage, this->m_selectedBaselineImage);
+            concentrationImage = this->Convert3DConcentrationImage(this->m_selectedImage, this->m_selectedBaselineImage);
         }
     }
     else if(m_Controls->radioButton_T2->isChecked())
@@ -270,8 +294,16 @@ void ConcentrationCurveConverterView::OnConvertToConcentrationButtonClicked()
     std::string nameOfResultImage = m_selectedNode->GetName();
     nameOfResultImage.append("_Concentration");
 
-    concentrationNode = AddConcentrationImage(concentrationImage,nameOfResultImage);
-
+    this->AddConcentrationImage(concentrationImage,nameOfResultImage);
+  }
+  catch (const itk::ExceptionObject& e)
+  {
+    ReportConversionError(e.GetDescription());
+  }
+  catch (const std::exception& e)
+  {
+    ReportConversionError(e.what());
+  }
 }
 
 
@@ -364,8 +396,10 @@ mitk::Image::Pointer ConcentrationCurveConverterView::Convert4DConcentrationImag
   concentrationGen->SetAbsoluteSignalEnhancement(m_Controls->radioButton_absoluteEnhancement->isChecked());
   concentrationGen->SetRelativeSignalEnhancement(m_Controls->radioButton_relativeEnchancement->isChecked());
   concentrationGen->SetUsingT1Map(m_Controls->radioButtonUsingT1viaVFA->isChecked());
-  concentrationGen->SetBaselineStartTimeStep(m_Controls->spinBox_baselineStartTimeStepT2->value());
-  concentrationGen->SetBaselineEndTimeStep(m_Controls->spinBox_baselineEndTimeStepT2->value());
+  concentrationGen->SetBaselineStartTimeStep(
+    static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineStartTimeStepT2->value()));
+  concentrationGen->SetBaselineEndTimeStep(
+    static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineEndTimeStepT2->value()));
 
   concentrationGen->SetisT2weightedImage(false);
 
@@ -374,20 +408,24 @@ mitk::Image::Pointer ConcentrationCurveConverterView::Convert4DConcentrationImag
     concentrationGen->SetRepetitionTime(m_Controls->TRSpinBox->value());
     concentrationGen->SetRelaxivity(m_Controls->RelaxivitySpinBox->value());
     concentrationGen->SetPDWImage(dynamic_cast<mitk::Image*>(m_Controls->PDWImageNodeSelector->GetSelectedNode()->GetData()));
-    concentrationGen->SetBaselineStartTimeStep(m_Controls->spinBox_baselineStartTimeStep->value());
-    concentrationGen->SetBaselineEndTimeStep(m_Controls->spinBox_baselineEndTimeStep->value());
+    concentrationGen->SetBaselineStartTimeStep(
+      static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineStartTimeStep->value()));
+    concentrationGen->SetBaselineEndTimeStep(
+      static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineEndTimeStep->value()));
     //Convert Flipangle from degree to radiant
-    double alpha = m_Controls->FlipangleSpinBox->value()/360*2* boost::math::constants::pi<double>();
+    double alpha = m_Controls->FlipangleSpinBox->value()/360*2* std::numbers::pi;
     concentrationGen->SetFlipAngle(alpha);
-    double alphaPDW = m_Controls->FlipanglePDWSpinBox->value() / 360 * 2 * boost::math::constants::pi<double>();
+    double alphaPDW = m_Controls->FlipanglePDWSpinBox->value() / 360 * 2 * std::numbers::pi;
     concentrationGen->SetFlipAnglePDW(alphaPDW);
   }
 
   else
   {
     concentrationGen->SetFactor(m_Controls->factorSpinBox->value());
-    concentrationGen->SetBaselineStartTimeStep(m_Controls->spinBox_baselineStartTimeStep->value());
-    concentrationGen->SetBaselineEndTimeStep(m_Controls->spinBox_baselineEndTimeStep->value());
+    concentrationGen->SetBaselineStartTimeStep(
+      static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineStartTimeStep->value()));
+    concentrationGen->SetBaselineEndTimeStep(
+      static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineEndTimeStep->value()));
   }
 
   mitk::Image::Pointer concentrationImage = concentrationGen->GetConvertedImage();
@@ -412,8 +450,10 @@ mitk::Image::Pointer ConcentrationCurveConverterView::ConvertT2ConcentrationImga
     concentrationGen->SetT2Factor(m_Controls->T2FactorSpinBox->value());
     concentrationGen->SetT2EchoTime(m_Controls->T2EchoTimeSpinBox->value());
 
-    concentrationGen->SetBaselineStartTimeStep(m_Controls->spinBox_baselineStartTimeStep->value());
-    concentrationGen->SetBaselineEndTimeStep(m_Controls->spinBox_baselineEndTimeStep->value());
+    concentrationGen->SetBaselineStartTimeStep(
+      static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineStartTimeStep->value()));
+    concentrationGen->SetBaselineEndTimeStep(
+      static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineEndTimeStep->value()));
 
     mitk::Image::Pointer concentrationImage = concentrationGen->GetConvertedImage();
 

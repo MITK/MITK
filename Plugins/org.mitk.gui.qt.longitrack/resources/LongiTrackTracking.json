@@ -1,0 +1,140 @@
+{
+  "groups": {
+    "3d": {},
+    "all2d": {},
+    "bl": {
+      "name": "Baseline",
+      "select_all": false
+    },
+    "fu": {
+      "name": "Follow-up",
+      "select_all": false
+    }
+  },
+  "name": "LongiTrack tracking",
+  "root": {
+    "children": [
+      {
+        "children": [
+          {
+            "id": "org.mitk.editors.longitrack__bl_primary",
+            "links": {
+              "crosshair": "bl",
+              "lut": "all2d",
+              "selection": "bl",
+              "slice": "bl",
+              "time": "global",
+              "windowing": "all2d",
+              "zoom": "all2d"
+            },
+            "name": "Baseline primary",
+            "size": 7,
+            "type": "window",
+            "view_direction": "axial"
+          },
+          {
+            "children": [
+              {
+                "id": "org.mitk.editors.longitrack__bl_sub1",
+                "links": {
+                  "crosshair": "bl",
+                  "lut": "all2d",
+                  "selection": "bl",
+                  "slice": "bl",
+                  "time": "global",
+                  "windowing": "all2d",
+                  "zoom": "all2d"
+                },
+                "name": "Baseline lower left",
+                "type": "window",
+                "view_direction": "sagittal"
+              },
+              {
+                "id": "org.mitk.editors.longitrack__bl_sub2",
+                "links": {
+                  "crosshair": "bl",
+                  "lut": "all2d",
+                  "selection": "bl",
+                  "slice": "bl",
+                  "time": "global",
+                  "windowing": "all2d",
+                  "zoom": "all2d"
+                },
+                "name": "Baseline lower right",
+                "type": "window",
+                "view_direction": "coronal"
+              }
+            ],
+            "orientation": "horizontal",
+            "size": 3,
+            "type": "split"
+          }
+        ],
+        "orientation": "vertical",
+        "type": "split"
+      },
+      {
+        "children": [
+          {
+            "id": "org.mitk.editors.longitrack__fu_primary",
+            "links": {
+              "crosshair": "fu",
+              "lut": "all2d",
+              "selection": "fu",
+              "slice": "fu",
+              "time": "global",
+              "windowing": "all2d",
+              "zoom": "all2d"
+            },
+            "name": "Follow-up primary",
+            "size": 7,
+            "type": "window",
+            "view_direction": "axial"
+          },
+          {
+            "children": [
+              {
+                "id": "org.mitk.editors.longitrack__fu_sub1",
+                "links": {
+                  "crosshair": "fu",
+                  "lut": "all2d",
+                  "selection": "fu",
+                  "slice": "fu",
+                  "time": "global",
+                  "windowing": "all2d",
+                  "zoom": "all2d"
+                },
+                "name": "Follow-up lower left",
+                "type": "window",
+                "view_direction": "sagittal"
+              },
+              {
+                "id": "org.mitk.editors.longitrack__fu_sub2",
+                "links": {
+                  "crosshair": "fu",
+                  "lut": "all2d",
+                  "selection": "fu",
+                  "slice": "fu",
+                  "time": "global",
+                  "windowing": "all2d",
+                  "zoom": "all2d"
+                },
+                "name": "Follow-up lower right",
+                "type": "window",
+                "view_direction": "coronal"
+              }
+            ],
+            "orientation": "horizontal",
+            "size": 3,
+            "type": "split"
+          }
+        ],
+        "orientation": "vertical",
+        "type": "split"
+      }
+    ],
+    "orientation": "horizontal",
+    "type": "split"
+  },
+  "version": "3.0"
+}

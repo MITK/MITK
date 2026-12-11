@@ -14,11 +14,24 @@ found in the LICENSE file.
 
 #include <MitkImageStatisticsUIExports.h>
 
+#include <QmitkPlotStyle.h>
+
 // itk
 #include <itkHistogram.h>
 
-#include <QmitkChartWidget.h>
+#include <QColor>
+#include <QPointF>
+#include <QRectF>
+#include <QString>
+#include <QWidget>
+
 #include <memory>
+#include <vector>
+
+class QEvent;
+class QwtPlot;
+class QwtPlotHistogram;
+class QwtPlotZoomer;
 
 namespace Ui
 {
@@ -28,12 +41,11 @@ namespace Ui
 /**
  * \brief Widget for displaying and interacting with histogram visualizations.
  *
- * Provides a chart-based histogram display with controls for adjusting the number of bins,
- * toggling a subchart view, setting custom min/max value ranges, and copying histogram data
- * to the clipboard. Multiple histograms can be displayed simultaneously, each identified by
- * a data label.
+ * Provides a Qwt-based histogram display with controls for adjusting the number
+ * of bins, setting a custom min/max value zoom range, and copying histogram data
+ * to the clipboard. Several histograms (e.g. one per label of a segmentation) can
+ * be shown at once, each in its own color.
  *
- * \sa QmitkChartWidget
  * \sa QmitkImageStatisticsWidget
  */
 
@@ -42,6 +54,18 @@ class MITKIMAGESTATISTICSUI_EXPORT QmitkHistogramVisualizationWidget : public QW
   Q_OBJECT
 
 public:
+  using HistogramType = itk::Statistics::Histogram<double>;
+
+  /** \brief One histogram to show, with the name and color it is shown with. */
+  struct HistogramSeries
+  {
+    /** Shown in the tooltip (if several series are shown) and used in the clipboard export. */
+    QString name;
+    /** An invalid color selects the default bar color. */
+    QColor color;
+    HistogramType::ConstPointer histogram;
+  };
+
   /**
    * \brief Constructs the histogram visualization widget.
    * \param[in] parent Optional parent widget.
@@ -52,31 +76,31 @@ public:
   ~QmitkHistogramVisualizationWidget() override;
 
   /**
-   * \brief Displays a histogram in the chart and enables the GUI controls.
+   * \brief Replaces the shown histograms and enables the GUI controls.
    *
-   * If a histogram with the given label already exists, it is updated. Otherwise, a new
-   * histogram series is added to the chart.
+   * A zoomed-in view survives the call as long as it overlaps the new value range.
+   * Series without a histogram are skipped. An empty vector leaves an empty plot
+   * with disabled controls.
    *
-   * \param[in] histogram The ITK histogram to display. If nullptr, the call is ignored.
-   * \param[in] dataLabel A unique label identifying this histogram series.
+   * \param[in] series The histograms to show, in drawing order.
    */
-  void SetHistogram(itk::Statistics::Histogram<double>::ConstPointer histogram, const std::string &dataLabel);
+  void SetHistograms(const std::vector<HistogramSeries>& series);
 
   /**
-   * \brief Clears all histogram data and disables all GUI elements.
+   * \brief Clears all histogram data including the zoom and disables all GUI elements.
    */
   void Reset();
 
   /**
-   * \brief Sets the color theme for the chart widget.
-   * \param[in] style The color theme to apply (dark or light).
+   * \brief Sets the color theme for the plot.
+   * \param[in] style The plot style to apply (dark or light).
    */
-  void SetTheme(QmitkChartWidget::ColorTheme style);
+  void SetTheme(QmitkPlotStyle style);
 
   /**
    * \brief Resets all controls to their default settings.
    *
-   * Enables the default number of bins checkbox, sets bins to 100, and disables the subchart.
+   * Enables the default number of bins checkbox and restores the default bin count.
    */
   void ResetDefault();
 
@@ -86,7 +110,7 @@ public:
    */
   int GetBins();
 
- signals:
+signals:
   /**
    * \brief Emitted when the user changes the number of bins.
    *
@@ -97,27 +121,39 @@ public:
    */
   void RequestHistogramUpdate(unsigned int nBins);
 
+protected:
+  /** \brief Clears the bar highlight when the cursor leaves the plot canvas. */
+  bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
+  struct SeriesItem
+  {
+    HistogramSeries series;
+    QwtPlotHistogram* item = nullptr;
+  };
+
   void CreateConnections();
   void SetGUIElementsEnabled(bool enabled);
-  /** \brief Helper function to convert the histogram in order to forward it to the ChartWidget. */
-  std::vector<std::pair<double, double> > ConvertHistogramToPairList(itk::Statistics::Histogram<double>::ConstPointer histogram) const;
+  /** \brief Applies m_Style (canvas background and axis colors) to the plot. */
+  void ApplyTheme();
+  /** \brief Detaches and deletes all series items and clears the highlight (does not replot). */
+  void RemoveSeries();
+  /** \brief Highlights the histogram bar under the cursor, clearing it off any bar. */
+  void OnHover(const QPointF& pos);
+  /** \brief Removes the current bar highlight (does not replot). */
+  void ClearHighlight();
 
-//slots
-	/** \brief  Saves the histogram to the clipboard. */
-	void OnClipboardButtonClicked();
-	/** \brief Enables / Disables SpinBox to change the number of bins. */
-	void OnDefaultNBinsCheckBoxChanged();
-	/** \brief Emits the signal RequestHistogramUpdate(unsigned int nBins) with the updated value. */
-	void OnNBinsSpinBoxValueChanged();
-	/** \brief Shows / Hides the subchart. */
-	void OnShowSubchartCheckBoxChanged();
-	/** \brief Enables / Disables SpinBoxes to set custom min and max values */
-	void OnViewMinMaxCheckBoxChanged();
-	/**\brief */
-	void OnMaxValueSpinBoxValueChanged();
-	/** \brief */
-	void OnMinValueSpinBoxValueChanged();
+  //slots
+  /** \brief Saves the histogram to the clipboard. */
+  void OnClipboardButtonClicked();
+  /** \brief Enables / Disables SpinBox to change the number of bins. */
+  void OnDefaultNBinsCheckBoxChanged();
+  /** \brief Emits the signal RequestHistogramUpdate(unsigned int nBins) with the updated value. */
+  void OnNBinsSpinBoxValueChanged();
+  /** \brief Zooms the plot to the x range given by the min and max spin boxes. */
+  void OnZoomRangeEdited();
+  /** \brief Mirrors the current zoom rectangle in the min and max spin boxes. */
+  void OnZoomed(const QRectF& rect);
 
 private:
   std::unique_ptr<Ui::QmitkHistogramVisualizationControls> m_Controls;
@@ -125,7 +161,11 @@ private:
   const unsigned int m_MinNBins = 10;
   const unsigned int m_MaxNBins = 10000;
 
-  std::map < std::string, itk::Statistics::Histogram<double>::ConstPointer> m_Histograms;
+  QwtPlot* m_Plot;
+  QwtPlotHistogram* m_HighlightItem;
+  QwtPlotZoomer* m_Zoomer;
+  std::vector<SeriesItem> m_Series;
+  QmitkPlotStyle m_Style = QmitkPlotStyle::Dark;
 };
 
 #endif

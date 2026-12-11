@@ -46,7 +46,7 @@ struct QmitkEditPointDialogData
   QLineEdit *m_XCoord;
   QLineEdit *m_YCoord;
   QLineEdit *m_ZCoord;
-  int m_Timestep;
+  mitk::TimeStepType m_Timestep;
 };
 
 QmitkEditPointDialog::QmitkEditPointDialog(QWidget *parent, Qt::WindowFlags f)
@@ -77,7 +77,9 @@ QmitkEditPointDialog::~QmitkEditPointDialog()
   delete d;
 }
 
-void QmitkEditPointDialog::SetPoint(mitk::PointSet *_PointSet, mitk::PointSet::PointIdentifier _PointId, int timestep)
+void QmitkEditPointDialog::SetPoint(mitk::PointSet *_PointSet,
+                                    mitk::PointSet::PointIdentifier _PointId,
+                                    mitk::TimeStepType timestep)
 {
   d->m_PointSet = _PointSet;
   d->m_PointId = _PointId;
@@ -94,6 +96,7 @@ void QmitkEditPointDialog::OnOkButtonClicked(bool)
   {
     MITK_WARN << "Pointset is 0.";
     this->reject();
+    return;
   }
   // check if digits of input value exceed double precision
   auto x = d->m_XCoord->text().toDouble();
@@ -106,7 +109,7 @@ void QmitkEditPointDialog::OnOkButtonClicked(bool)
     point.SetElement(0, x);
     point.SetElement(1, y);
     point.SetElement(2, z);
-    d->m_PointSet->SetPoint(d->m_PointId, point);
+    d->m_PointSet->SetPoint(d->m_PointId, point, d->m_Timestep);
     this->accept();
   }
 }

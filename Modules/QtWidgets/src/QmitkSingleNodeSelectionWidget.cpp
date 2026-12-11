@@ -19,7 +19,7 @@ found in the LICENSE file.
 
 #include <QmitkNodeSelectionDialog.h>
 #include <QmitkNodeDetailsDialog.h>
-#include <QmitkStyleManager.h>
+#include <QmitkIconTheme.h>
 
 #include <QMouseEvent>
 
@@ -34,11 +34,15 @@ QmitkSingleNodeSelectionWidget::QmitkSingleNodeSelectionWidget(QWidget* parent)
   m_Controls->btnSelect->setVisible(true);
   m_Controls->btnClear->setVisible(false);
 
-  m_Controls->btnClear->setIcon(QmitkStyleManager::ThemeIcon(QStringLiteral(":/Qmitk/times.svg")));
+  m_Controls->btnClear->setIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/times.svg")));
 
   this->UpdateInfo();
 
   connect(m_Controls->btnClear, SIGNAL(clicked(bool)), this, SLOT(OnClearSelection()));
+
+  // Unlike a mouse event, clicked() also comes from the keyboard and from
+  // assistive technology.
+  connect(m_Controls->btnSelect, &QAbstractButton::clicked, this, &QmitkSingleNodeSelectionWidget::EditSelection);
 }
 
 QmitkSingleNodeSelectionWidget::~QmitkSingleNodeSelectionWidget()
@@ -49,7 +53,7 @@ void QmitkSingleNodeSelectionWidget::ReviseSelectionChanged(const NodeList& oldI
 {
   if (newInternalSelection.empty())
   {
-    if (m_AutoSelectNodes)
+    if (m_AutoSelectNodes && !m_ClearedByUser)
     {
       auto autoSelectedNode = this->DetermineAutoSelectNode(oldInternalSelection);
 
@@ -59,10 +63,15 @@ void QmitkSingleNodeSelectionWidget::ReviseSelectionChanged(const NodeList& oldI
       }
     }
   }
-  else if (newInternalSelection.size()>1)
+  else
   {
-    //this widget only allows one internal selected node.
-    newInternalSelection = { newInternalSelection.front() };
+    m_ClearedByUser = false;
+
+    if (newInternalSelection.size() > 1)
+    {
+      //this widget only allows one internal selected node.
+      newInternalSelection = { newInternalSelection.front() };
+    }
   }
 }
 
@@ -70,6 +79,7 @@ void QmitkSingleNodeSelectionWidget::OnClearSelection()
 {
   if (m_IsOptional)
   {
+    m_ClearedByUser = true;
     this->SetCurrentSelection({});
   }
 
@@ -100,15 +110,7 @@ bool QmitkSingleNodeSelectionWidget::eventFilter(QObject *obj, QEvent *ev)
         return false;
       }
 
-      if (mouseEv->button() == Qt::LeftButton)
-      {
-        if (this->isEnabled())
-        {
-          this->EditSelection();
-          return true;
-        }
-      }
-      else
+      if (mouseEv->button() != Qt::LeftButton)
       {
         auto selection = this->CompileEmitSelection();
         if (!selection.empty())
@@ -181,16 +183,38 @@ void QmitkSingleNodeSelectionWidget::SetCurrentSelectedNode(mitk::DataNode* sele
 
 void QmitkSingleNodeSelectionWidget::OnDataStorageChanged()
 {
+  m_ClearedByUser = false;
   this->AutoSelectNodes();
 }
 
-void QmitkSingleNodeSelectionWidget::OnNodeAddedToStorage(const mitk::DataNode* /*node*/)
+void QmitkSingleNodeSelectionWidget::OnNodeAddedToStorage(const mitk::DataNode* node)
 {
+  if (m_ClearedByUser)
+  {
+    if (!m_AutoSelectNodes || (m_NodePredicate.IsNotNull() && !m_NodePredicate->CheckNode(node)))
+      return;
+
+    // The cleared node may still be the first match in the storage; the new one is meant.
+    auto storage = m_DataStorage.Lock();
+
+    if (storage.IsNull())
+      return;
+
+    auto isAddedNode = mitk::NodePredicateFunction::New([node](const mitk::DataNode* candidate) { return candidate == node; });
+    mitk::DataNode::Pointer addedNode = storage->GetNode(isAddedNode);
+
+    if (addedNode.IsNotNull())
+      this->HandleChangeOfInternalSelection({ addedNode });
+
+    return;
+  }
+
   this->AutoSelectNodes();
 }
 
 void QmitkSingleNodeSelectionWidget::OnNodePredicateChanged()
 {
+  m_ClearedByUser = false;
   this->AutoSelectNodes();
 }
 
@@ -207,7 +231,7 @@ void QmitkSingleNodeSelectionWidget::SetAutoSelectNewNodes(bool autoSelect)
 
 void QmitkSingleNodeSelectionWidget::AutoSelectNodes()
 {
-  if (this->GetSelectedNode().IsNull() && m_AutoSelectNodes)
+  if (this->GetSelectedNode().IsNull() && m_AutoSelectNodes && !m_ClearedByUser)
   {
     auto autoNode = this->DetermineAutoSelectNode();
 

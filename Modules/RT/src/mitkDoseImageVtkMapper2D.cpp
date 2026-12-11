@@ -35,7 +35,7 @@ found in the LICENSE file.
 
 #include <vtkMitkLevelWindowFilter.h>
 #include <vtkMitkThickSlicesFilter.h>
-#include <vtkNeverTranslucentTexture.h>
+#include <vtkTexture.h>
 
 // VTK
 #include <vtkCamera.h>
@@ -76,7 +76,7 @@ void mitk::DoseImageVtkMapper2D::GeneratePlane(mitk::BaseRenderer *renderer, dou
 
   float depth = this->CalculateLayerDepth(renderer);
   // Set the origin to (xMin; yMin; depth) of the plane. This is necessary for obtaining the correct
-  // plane size in crosshair rotation and swivel mode.
+  // plane size in crosshair rotation.
   localStorage->m_Plane->SetOrigin(planeBounds[0], planeBounds[2], depth);
   // These two points define the axes of the plane in combination with the origin.
   // Point 1 is the x-axis and point 2 the y-axis.
@@ -140,11 +140,7 @@ void mitk::DoseImageVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer *ren
   // and the geometry of the image that is to be rendered.
   if (!RenderingGeometryIntersectsImage(worldGeometry, input->GetSlicedGeometry()))
   {
-    // set image to nullptr, to clear the texture in 3D, because
-    // the latest image is used there if the plane is out of the geometry
-    // see bug-13275
-    localStorage->m_ReslicedImage = nullptr;
-    localStorage->m_Mapper->SetInputData(localStorage->m_EmptyPolyData);
+    this->SetToInvalidState(localStorage);
     return;
   }
 
@@ -310,10 +306,10 @@ void mitk::DoseImageVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer *ren
     // correct position during 3D mapping.
     mitk::PlaneClipping::CalculateClippedPlaneBounds(input->GetGeometry(), planeGeometry, textureClippingBounds);
 
-    textureClippingBounds[0] = static_cast<int>(textureClippingBounds[0] / localStorage->m_mmPerPixel[0] + 0.5);
-    textureClippingBounds[1] = static_cast<int>(textureClippingBounds[1] / localStorage->m_mmPerPixel[0] + 0.5);
-    textureClippingBounds[2] = static_cast<int>(textureClippingBounds[2] / localStorage->m_mmPerPixel[1] + 0.5);
-    textureClippingBounds[3] = static_cast<int>(textureClippingBounds[3] / localStorage->m_mmPerPixel[1] + 0.5);
+    textureClippingBounds[0] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[0], localStorage->m_mmPerPixel[0]);
+    textureClippingBounds[1] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[1], localStorage->m_mmPerPixel[0]);
+    textureClippingBounds[2] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[2], localStorage->m_mmPerPixel[1]);
+    textureClippingBounds[3] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[3], localStorage->m_mmPerPixel[1]);
 
     // clipping bounds for cutting the image
     localStorage->m_LevelWindowFilter->SetClippingBounds(textureClippingBounds);
@@ -510,7 +506,7 @@ void mitk::DoseImageVtkMapper2D::ApplyOpacity(mitk::BaseRenderer *renderer)
   // check for opacity prop and use it for rendering if it exists
   GetDataNode()->GetOpacity(opacity, renderer, "opacity");
   // set the opacity according to the properties
-  localStorage->m_Actor->GetProperty()->SetOpacity(opacity);
+  SetOpacityAndRenderPass(localStorage->m_Actor, opacity);
   if (localStorage->m_Actors->GetParts()->GetNumberOfItems() > 1)
   {
     dynamic_cast<vtkActor *>(localStorage->m_Actors->GetParts()->GetItemAsObject(0))
@@ -630,17 +626,20 @@ void mitk::DoseImageVtkMapper2D::Update(mitk::BaseRenderer *renderer)
   // Calculate time step of the input data for the specified renderer (integer value)
   this->CalculateTimeStep(renderer);
 
+  LocalStorage *localStorage = m_LSH.GetLocalStorage(renderer);
+
   // Check if time step is valid
   const TimeGeometry *dataTimeGeometry = data->GetTimeGeometry();
   if ((dataTimeGeometry == nullptr) || (dataTimeGeometry->CountTimeSteps() == 0) ||
       (!dataTimeGeometry->IsValidTimeStep(this->GetTimestep())))
   {
+    localStorage->m_LastUpdateTimeStep = TIMESTEP_INVALID;
+    this->SetToInvalidState(localStorage);
     return;
   }
 
   const DataNode *node = this->GetDataNode();
   data->UpdateOutputInformation();
-  LocalStorage *localStorage = m_LSH.GetLocalStorage(renderer);
 
   // check if something important has changed and we need to rerender
   if ((localStorage->m_LastUpdateTime < node->GetMTime()) // was the node modified?
@@ -653,7 +652,8 @@ void mitk::DoseImageVtkMapper2D::Update(mitk::BaseRenderer *renderer)
       (localStorage->m_LastUpdateTime < renderer->GetCurrentWorldPlaneGeometry()->GetMTime()) ||
       (localStorage->m_LastUpdateTime < node->GetPropertyList()->GetMTime()) // was a property modified?
       ||
-      (localStorage->m_LastUpdateTime < node->GetPropertyList(renderer)->GetMTime()))
+      (localStorage->m_LastUpdateTime < node->GetPropertyList(renderer)->GetMTime()) ||
+      (localStorage->m_LastUpdateTimeStep != this->GetTimestep()))
   {
     this->GenerateDataForRenderer(renderer);
   }
@@ -661,6 +661,16 @@ void mitk::DoseImageVtkMapper2D::Update(mitk::BaseRenderer *renderer)
   // since we have checked that nothing important has changed, we can set
   // m_LastUpdateTime to the current time
   localStorage->m_LastUpdateTime.Modified();
+  localStorage->m_LastUpdateTimeStep = this->GetTimestep();
+}
+
+void mitk::DoseImageVtkMapper2D::SetToInvalidState(LocalStorage* localStorage)
+{
+  // set image to nullptr, to clear the texture in 3D, because
+  // the latest image is used there if the plane is out of the geometry
+  // see bug-13275
+  localStorage->m_ReslicedImage = nullptr;
+  localStorage->m_Mapper->SetInputData(localStorage->m_EmptyPolyData);
 }
 
 void mitk::DoseImageVtkMapper2D::SetDefaultProperties(mitk::DataNode *node,
@@ -1121,7 +1131,7 @@ mitk::DoseImageVtkMapper2D::LocalStorage::LocalStorage()
 
   // Do as much actions as possible in here to avoid double executions.
   m_Plane = vtkSmartPointer<vtkPlaneSource>::New();
-  m_Texture = vtkSmartPointer<vtkNeverTranslucentTexture>::New().GetPointer();
+  m_Texture = vtkSmartPointer<vtkTexture>::New();
   m_DefaultLookupTable = vtkSmartPointer<vtkLookupTable>::New();
   m_BinaryLookupTable = vtkSmartPointer<vtkLookupTable>::New();
   m_ColorLookupTable = vtkSmartPointer<vtkLookupTable>::New();

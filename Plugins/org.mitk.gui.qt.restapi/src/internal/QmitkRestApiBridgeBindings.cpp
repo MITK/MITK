@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include "QmitkRestApiBridgeBindings.h"
 
+#include <mitkGlobalPositionBinding.h>
 #include <mitkRenderWindowBridge.h>
 #include <mitkRenderingManager.h>
 #include <mitkTimeNavigationController.h>
@@ -116,9 +117,6 @@ namespace
   /**
    * \brief Find the StdMultiWidgetEditor and return it as an IRenderWindowPart.
    *
-   * The StdMultiWidgetEditor is the authoritative source of the global crosshair
-   * position. Other IRenderWindowPart implementations do not share this semantics.
-   *
    * \return Pointer to IRenderWindowPart, or nullptr if not open.
    */
   mitk::IRenderWindowPart* GetStdMultiWidgetRenderWindowPart()
@@ -155,8 +153,15 @@ namespace
    * surfaces as RenderWindowBridgeNoEditorException so the controller maps it
    * to 503 EDITOR_NOT_ACTIVE.
    *
+   * Every MxN endpoint resolves the editor here, so this is also where they
+   * are all refused while the editor is busy ('IsBusy'): its layout
+   * operations pump the event loop, which delivers queued REST calls while
+   * the cells are built or laid out.
+   *
    * \throws mitk::RenderWindowBridgeNoEditorException if the MxN editor is
    *         not open or has no live multi-widget.
+   * \throws mitk::RenderWindowBridgeEditorBusyException while 'IsBusy'
+   *         holds.
    */
   MxNEditor ResolveMxNEditor()
   {
@@ -173,6 +178,10 @@ namespace
       throw mitk::RenderWindowBridgeNoEditorException(
         "MxN editor has no live multi-widget");
 
+    if (multiWidget->IsBusy())
+      throw mitk::RenderWindowBridgeEditorBusyException(
+        "MxN editor is busy rebuilding or laying out its windows; retry once it has finished");
+
     return { rwp, multiWidget };
   }
 
@@ -181,8 +190,7 @@ namespace
    *
    * Convenience over ResolveMxNEditor for callers that only need the widget.
    *
-   * \throws mitk::RenderWindowBridgeNoEditorException if the MxN editor is
-   *         not open or has no live multi-widget.
+   * \throws same as ResolveMxNEditor.
    */
   QmitkMxNMultiWidget* GetMxNMultiWidget()
   {
@@ -268,34 +276,6 @@ namespace
       throw mitk::RenderWindowBridgeRendererUnavailableException(windowName);
 
     return renderer;
-  }
-
-  /**
-   * \brief Read the scene AABB from the TimeNavigationController's input world
-   *        time geometry. Returns nullopt if no input geometry is available.
-   */
-  std::optional<mitk::WorldBounds> ReadSceneBoundsFromTnc()
-  {
-    auto* const tnc = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
-    if (tnc == nullptr) return std::nullopt;
-    const auto tg = tnc->GetInputWorldTimeGeometry();
-    if (tg == nullptr) return std::nullopt;
-    const auto baseGeom = tg->GetGeometryForTimeStep(tnc->GetSelectedTimeStep());
-    if (baseGeom.IsNull()) return std::nullopt;
-
-    mitk::WorldBounds bounds;
-    bounds.minPosition.Fill(std::numeric_limits<double>::max());
-    bounds.maxPosition.Fill(std::numeric_limits<double>::lowest());
-    for (int cornerId = 0; cornerId < 8; ++cornerId)
-    {
-      const auto corner = baseGeom->GetCornerPoint(cornerId);
-      for (int i = 0; i < 3; ++i)
-      {
-        bounds.minPosition[i] = std::min(bounds.minPosition[i], corner[i]);
-        bounds.maxPosition[i] = std::max(bounds.maxPosition[i], corner[i]);
-      }
-    }
-    return bounds;
   }
 
   /**
@@ -414,32 +394,13 @@ namespace mitk
         if (w == nullptr)
           throw std::runtime_error("No workbench window widget available for screenshot");
 
+        // Render windows that are hidden, e.g. in a minimized window, have
+        // their updates suspended and would be captured outdated.
+        mitk::RenderingManager::GetInstance()->ForceImmediateUpdateAll();
         return EncodePixmap(w->grab(), size, format);
       });
 
-    rwb->SetPositionGetter(
-      []() -> mitk::SelectedPositionInfo
-      {
-        auto* const rwp = GetStdMultiWidgetRenderWindowPart();
-        if (rwp == nullptr)
-          throw mitk::RenderWindowBridgeNoEditorException(
-            "StdMultiWidgetEditor is not open -- cannot read crosshair position");
-
-        mitk::SelectedPositionInfo info;
-        info.position = rwp->GetSelectedPosition();
-        info.bounds = ReadSceneBoundsFromTnc();
-        return info;
-      });
-
-    rwb->SetPositionSetter(
-      [](const mitk::Point3D& pos)
-      {
-        auto* const rwp = GetStdMultiWidgetRenderWindowPart();
-        if (rwp == nullptr)
-          throw mitk::RenderWindowBridgeNoEditorException(
-            "StdMultiWidgetEditor is not open -- cannot set crosshair position");
-        rwp->SetSelectedPosition(pos);
-      });
+    mitk::ConnectGlobalPosition(*rwb);
 
     rwb->SetStdMultiEditorScreenshotProvider(
       [](std::optional<std::pair<int, int>> size, mitk::ScreenshotFormat format) -> std::vector<unsigned char>
@@ -459,6 +420,9 @@ namespace mitk
           throw mitk::RenderWindowBridgeUnsupportedOperationException(
             "Active editor does not expose a QmitkAbstractMultiWidget canvas");
 
+        // The render windows of an editor in a background tab have their
+        // updates suspended and would be captured outdated.
+        canvas->ForceImmediateUpdateAll();
         return EncodePixmap(canvas->grab(), size, format);
       });
 
@@ -479,7 +443,9 @@ namespace mitk
         // QmitkRenderWindow is a QVTKOpenGLNativeWidget (QOpenGLWidget). Capturing
         // via grabFramebuffer() reads the current OpenGL framebuffer without
         // resizing the live render window; we scale the resulting image
-        // afterwards if a different size was requested.
+        // afterwards if a different size was requested. Rendering first
+        // matters for a hidden window, whose updates are suspended.
+        mitk::RenderingManager::GetInstance()->ForceImmediateUpdate(qrw->GetVtkRenderWindow());
         QImage img = qrw->grabFramebuffer();
         return EncodePixmap(QPixmap::fromImage(std::move(img)), size, format);
       });
@@ -522,6 +488,13 @@ namespace mitk
           mxn.windowIds.reserve(descriptors.size());
           for (const auto& descriptor : descriptors)
             mxn.windowIds.push_back(descriptor.id.toStdString());
+        }
+        catch (const mitk::RenderWindowBridgeEditorBusyException&)
+        {
+          // Open, so it is listed as active; the cell tree is being rebuilt,
+          // so windowIds stays empty rather than walking it.
+          mxn.active = true;
+          mxn.busy = true;
         }
         catch (const mitk::RenderWindowBridgeNoEditorException&)
         {
@@ -568,7 +541,7 @@ namespace mitk
         if (const auto* const plane = snc->GetCurrentPlaneGeometry())
           state.position = plane->GetCenter();
 
-        if (const auto b = ReadSceneBoundsFromTnc())
+        if (const auto b = mitk::ReadSceneWorldBounds())
         {
           state.bounds.minPosition = b->minPosition;
           state.bounds.maxPosition = b->maxPosition;
@@ -646,7 +619,8 @@ namespace mitk
         // verified the body is valid JSON syntax, but we must still get
         // an nlohmann::json into ApplyLayout. Schema / structural failures
         // surface as mitk::Exception, which the controller catches locally
-        // and maps to 400 INVALID_REQUEST.
+        // and maps to 400 INVALID_REQUEST. A busy editor must not end up
+        // there, so its exception is translated to the bridge's own type.
         auto* const widget = GetMxNMultiWidget();
         nlohmann::json doc;
         try
@@ -661,7 +635,14 @@ namespace mitk
           // still maps to 400; the wording carries the parse detail.
           mitkThrow() << "Layout JSON parse error: " << e.what();
         }
-        widget->ApplyLayout(doc);
+        try
+        {
+          widget->ApplyLayout(doc);
+        }
+        catch (const QmitkMxNLayoutBusyException& e)
+        {
+          throw mitk::RenderWindowBridgeEditorBusyException(e.GetDescription());
+        }
         return widget->SerializeLayout().dump();
       });
 
@@ -676,15 +657,18 @@ namespace mitk
     rwb->SetMxNCameraSetter(
       [](const std::string& id, const mitk::CameraPatch& patch)
       {
-        ApplyCameraPatchToRenderer(ResolveMxNRenderer(id), patch, id);
+        // Resolved first for the bridge's typed errors.
+        ResolveMxNRenderer(id);
+        // The editor's tab may be hidden; the editor applies the patch again
+        // after the fit it defers until the tab is shown.
+        const auto snap = ResolveMxNRenderWindow(id);
+        snap.multiWidget->SetCamera(snap.id, [patch, id](mitk::BaseRenderer* renderer)
+                                    { ApplyCameraPatchToRenderer(renderer, patch, id); });
       });
 
     rwb->SetMxNSelectedSliceGetter(
       [](const std::string& id) -> mitk::SliceState
       {
-        // Defensive: v2 has no 3D MxN cell; if a v3 3D cell ever shows up here,
-        // surface as UNSUPPORTED_OPERATION so the controller maps to 404.
-        // (Matches the StdMulti pattern for /selected-slice on the 3D window.)
         auto* const renderer = ResolveMxNRenderer(id);
         auto* const snc = renderer->GetSliceNavigationController();
         if (snc == nullptr)
@@ -700,7 +684,7 @@ namespace mitk
         if (const auto* const plane = snc->GetCurrentPlaneGeometry())
           state.position = plane->GetCenter();
 
-        if (const auto b = ReadSceneBoundsFromTnc())
+        if (const auto b = mitk::ReadSceneWorldBounds())
         {
           state.bounds.minPosition = b->minPosition;
           state.bounds.maxPosition = b->maxPosition;
@@ -729,8 +713,8 @@ namespace mitk
         const auto snap = ResolveMxNRenderWindow(id);
 
         mitk::SelectedPositionInfo info;
-        info.position = snap.multiWidget->GetSelectedPosition(snap.id);
-        info.bounds = ReadSceneBoundsFromTnc();
+        info.position = snap.multiWidget->GetSelectedPosition(mitk::SelectedPositionScope::Window, snap.id);
+        info.bounds = mitk::ReadSceneWorldBounds();
         return info;
       });
 
@@ -738,7 +722,7 @@ namespace mitk
       [](const std::string& id, const mitk::Point3D& position)
       {
         const auto snap = ResolveMxNRenderWindow(id);
-        snap.multiWidget->SetSelectedPosition(position, snap.id);
+        snap.multiWidget->SetSelectedPosition(position, mitk::SelectedPositionScope::Window, snap.id);
       });
 
     rwb->SetMxNEditorScreenshotProvider(
@@ -749,6 +733,7 @@ namespace mitk
         // root that hosts the cells IS the multi-widget itself, so a direct
         // QWidget::grab on the multi-widget pointer yields the editor canvas.
         auto* const widget = GetMxNMultiWidget();
+        widget->ForceImmediateUpdateAll();
         return EncodePixmap(widget->grab(), size, format);
       });
 
@@ -762,6 +747,7 @@ namespace mitk
         // the live OpenGL framebuffer without resizing the surface. Scaling,
         // if requested, is applied to the captured image afterwards.
         const auto snap = ResolveMxNRenderWindow(id);
+        mitk::RenderingManager::GetInstance()->ForceImmediateUpdate(snap.renderWindow->GetVtkRenderWindow());
         QImage img = snap.renderWindow->grabFramebuffer();
         return EncodePixmap(QPixmap::fromImage(std::move(img)), size, format);
       });

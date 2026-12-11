@@ -12,17 +12,20 @@ found in the LICENSE file.
 
 #include <QmitkFramesRegistrationJob.h>
 
+#include "QmitkRegistrationRunCount.h"
+
 // Mitk
 #include <mitkImageAccessByItk.h>
 
 // Qt
 #include <QThreadPool>
 
+#include <cmath>
+
 // Map4CTK
 #include <mitkImageMappingHelper.h>
 #include <mitkMAPRegistrationWrapper.h>
 #include <mitkMatchPointPropertyTags.h>
-#include <mitkUIDHelper.h>
 
 // MatchPoint
 #include <mapAlgorithmEvents.h>
@@ -69,6 +72,7 @@ void QmitkFramesRegistrationJob::OnMapAlgorithmEvent(::itk::Object *, const itk:
 
   if (pProgressEvent)
   {
+    m_Task->SetProgress(static_cast<unsigned int>(std::lround(m_helper->GetProgress() * m_Task->GetStepsToDo())));
     emit FrameProcessed(m_helper->GetProgress());
   }
   else if (pFrameRegEvent)
@@ -148,9 +152,14 @@ void QmitkFramesRegistrationJob::OnMapAlgorithmEvent(::itk::Object *, const itk:
   }
 }
 
-QmitkFramesRegistrationJob::QmitkFramesRegistrationJob(map::algorithm::RegistrationAlgorithmBase *pAlgorithm)
-  : m_TargetDataUID("Missing target UID"), m_spLoadedAlgorithm(pAlgorithm)
+QmitkFramesRegistrationJob::QmitkFramesRegistrationJob(map::algorithm::RegistrationAlgorithmBase *pAlgorithm,
+                                                       const std::string &taskName)
+  : m_spLoadedAlgorithm(pAlgorithm),
+    m_Task(std::make_unique<mitk::ProgressTask>(taskName)),
+    m_TaskId(m_Task->GetId())
 {
+  QmitkRegistrationRunCount::Increase();
+
   m_MappedName = "Unnamed RegJob";
 
   m_spTargetMask = nullptr;
@@ -163,7 +172,13 @@ QmitkFramesRegistrationJob::QmitkFramesRegistrationJob(map::algorithm::Registrat
 QmitkFramesRegistrationJob::~QmitkFramesRegistrationJob()
 {
   m_spLoadedAlgorithm->RemoveObserver(m_ObserverID);
+  QmitkRegistrationRunCount::Decrease();
 };
+
+mitk::ProgressTaskId QmitkFramesRegistrationJob::GetTaskId() const
+{
+  return m_TaskId;
+}
 
 void QmitkFramesRegistrationJob::run()
 {
@@ -171,16 +186,23 @@ void QmitkFramesRegistrationJob::run()
   {
     m_helper = mitk::TimeFramesRegistrationHelper::New();
 
+    if (const auto* image = this->GetTargetDataAsImage(); nullptr != image)
+    {
+      // Every frame is registered onto frame 0, so frame 0 is no step of its own.
+      const auto timeSteps = image->GetTimeSteps();
+      m_Task->AddStepsToDo(timeSteps > 1 ? timeSteps - 1 : 0);
+    }
+
     m_helper->Set4DImage(this->GetTargetDataAsImage());
     m_helper->SetTargetMask(this->m_spTargetMask);
     m_helper->SetAlgorithm(this->m_spLoadedAlgorithm);
     m_helper->SetIgnoreList(this->m_IgnoreList);
 
-    m_helper->SetAllowUndefPixels(this->m_allowUndefPixels);
-    m_helper->SetAllowUnregPixels(this->m_allowUnregPixels);
-    m_helper->SetErrorValue(this->m_errorValue);
-    m_helper->SetPaddingValue(this->m_paddingValue);
-    m_helper->SetInterpolatorType(this->m_InterpolatorType);
+    m_helper->SetAllowUndefPixels(this->m_MappingSettings.m_AllowUndefinedPixels);
+    m_helper->SetAllowUnregPixels(this->m_MappingSettings.m_AllowUnregisteredPixels);
+    m_helper->SetErrorValue(this->m_MappingSettings.m_ErrorValue);
+    m_helper->SetPaddingValue(this->m_MappingSettings.m_PaddingValue);
+    m_helper->SetInterpolatorType(this->m_MappingSettings.m_Interpolator);
 
     m_helper->AddObserver(::map::events::AnyMatchPointEvent(), m_spCommand);
     m_helper->AddObserver(::itk::ProgressEvent(), m_spCommand);

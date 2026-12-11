@@ -13,12 +13,13 @@ found in the LICENSE file.
 #define mitkImageStatisticsHolder_h
 
 #include <mitkImage.h>
-#include <mitkImageTimeSelector.h>
 #include <MitkCoreExports.h>
 
 #ifndef __itkHistogram_h
 #include <itkHistogram.h>
 #endif
+
+#include <mutex>
 
 namespace mitk
 {
@@ -32,6 +33,15 @@ namespace mitk
    * GetStatistics() method in mitk::Image class.
    *
    * Minimum or maximum might be infinite values. 2nd minimum and maximum are guaranteed to be finite values.
+   *
+   * The getters for minimum, maximum, their second values and their voxel counts throw
+   * mitk::InvalidTimeStepException for a time step the image does not have. Their NoRecompute variants
+   * only read what was computed before and return the fallback value given in their
+   * documentation instead.
+   *
+   * All values, the histogram included, may be cached. They follow changes of the image only once its
+   * modification time moves, so a caller that changes voxels, e.g. through an ImageWriteAccessor, has to
+   * call Modified() on the image afterwards.
    *
    * \sa Image
    * \sa Image::GetStatistics()
@@ -57,7 +67,7 @@ namespace mitk
      * \param t The time step. Defaults to 0.
      * \return Pointer to the histogram, or nullptr if unavailable.
      */
-    virtual const HistogramType *GetScalarHistogram(int t = 0, unsigned int = 0);
+    virtual const HistogramType *GetScalarHistogram(TimeStepType t = 0, unsigned int = 0);
 
     /**
      * \brief Get the minimum scalar value. Recomputation performed only when necessary.
@@ -66,7 +76,7 @@ namespace mitk
      * \param component The component index for vector images. Defaults to 0.
      * \return The minimum scalar value at the given time step.
      */
-    virtual ScalarType GetScalarValueMin(int t = 0, unsigned int component = 0);
+    virtual ScalarType GetScalarValueMin(TimeStepType t = 0, unsigned int component = 0);
 
     /**
      * \brief Get the maximum scalar value. Recomputation performed only when necessary.
@@ -75,7 +85,7 @@ namespace mitk
      * \param component The component index for vector images. Defaults to 0.
      * \return The maximum scalar value at the given time step.
      */
-    virtual ScalarType GetScalarValueMax(int t = 0, unsigned int component = 0);
+    virtual ScalarType GetScalarValueMax(TimeStepType t = 0, unsigned int component = 0);
 
     /**
      * \brief Get the second smallest scalar value. Recomputation performed only when necessary.
@@ -85,7 +95,7 @@ namespace mitk
      * \return The second smallest scalar value at the given time step.
      * \post The returned value is always a finite value.
      */
-    virtual ScalarType GetScalarValue2ndMin(int t = 0, unsigned int component = 0);
+    virtual ScalarType GetScalarValue2ndMin(TimeStepType t = 0, unsigned int component = 0);
 
     /**
      * \brief Get the smallest scalar value without triggering recomputation.
@@ -93,8 +103,10 @@ namespace mitk
      * \param t The time step. Defaults to 0.
      * \return The cached minimum scalar value, or max numeric limit if unavailable.
      */
-    virtual mitk::ScalarType GetScalarValueMinNoRecompute(unsigned int t = 0) const
+    virtual mitk::ScalarType GetScalarValueMinNoRecompute(TimeStepType t = 0) const
     {
+      const std::lock_guard<std::mutex> lock(m_StatisticsMutex);
+
       if (t < m_ScalarMin.size())
         return m_ScalarMin[t];
       else
@@ -108,8 +120,10 @@ namespace mitk
      * \return The cached second minimum scalar value, or max numeric limit if unavailable.
      * \post The returned value is always a finite value.
      */
-    virtual mitk::ScalarType GetScalarValue2ndMinNoRecompute(unsigned int t = 0) const
+    virtual mitk::ScalarType GetScalarValue2ndMinNoRecompute(TimeStepType t = 0) const
     {
+      const std::lock_guard<std::mutex> lock(m_StatisticsMutex);
+
       if (t < m_Scalar2ndMin.size())
         return m_Scalar2ndMin[t];
       else
@@ -124,7 +138,7 @@ namespace mitk
      * \return The second largest scalar value at the given time step.
      * \post The returned value is always a finite value.
      */
-    virtual ScalarType GetScalarValue2ndMax(int t = 0, unsigned int component = 0);
+    virtual ScalarType GetScalarValue2ndMax(TimeStepType t = 0, unsigned int component = 0);
 
     /**
      * \brief Get the largest scalar value without triggering recomputation.
@@ -133,8 +147,10 @@ namespace mitk
      * \return The cached maximum scalar value, or NonpositiveMin if unavailable.
      * \post The returned value is always a finite value.
      */
-    virtual mitk::ScalarType GetScalarValueMaxNoRecompute(unsigned int t = 0)
+    virtual mitk::ScalarType GetScalarValueMaxNoRecompute(TimeStepType t = 0)
     {
+      const std::lock_guard<std::mutex> lock(m_StatisticsMutex);
+
       if (t < m_ScalarMax.size())
         return m_ScalarMax[t];
       else
@@ -147,8 +163,10 @@ namespace mitk
      * \param t The time step. Defaults to 0.
      * \return The cached second maximum scalar value, or NonpositiveMin if unavailable.
      */
-    virtual mitk::ScalarType GetScalarValue2ndMaxNoRecompute(unsigned int t = 0)
+    virtual mitk::ScalarType GetScalarValue2ndMaxNoRecompute(TimeStepType t = 0)
     {
+      const std::lock_guard<std::mutex> lock(m_StatisticsMutex);
+
       if (t < m_Scalar2ndMax.size())
         return m_Scalar2ndMax[t];
       else
@@ -162,7 +180,7 @@ namespace mitk
      * \param component The component index for vector images. Defaults to 0.
      * \return The number of voxels having the minimum scalar value.
      */
-    mitk::ScalarType GetCountOfMinValuedVoxels(int t = 0, unsigned int component = 0);
+    mitk::ScalarType GetCountOfMinValuedVoxels(TimeStepType t = 0, unsigned int component = 0);
 
     /**
      * \brief Get the count of voxels with the largest scalar value. Recomputation performed only when necessary.
@@ -171,7 +189,7 @@ namespace mitk
      * \param component The component index for vector images. Defaults to 0.
      * \return The number of voxels having the maximum scalar value.
      */
-    mitk::ScalarType GetCountOfMaxValuedVoxels(int t = 0, unsigned int component = 0);
+    mitk::ScalarType GetCountOfMaxValuedVoxels(TimeStepType t = 0, unsigned int component = 0);
 
     /**
      * \brief Get the count of voxels with the largest scalar value without triggering recomputation.
@@ -179,8 +197,10 @@ namespace mitk
      * \param t The time step. Defaults to 0.
      * \return The cached count, or 0 if unavailable.
      */
-    virtual unsigned int GetCountOfMaxValuedVoxelsNoRecompute(unsigned int t = 0)
+    virtual unsigned int GetCountOfMaxValuedVoxelsNoRecompute(TimeStepType t = 0)
     {
+      const std::lock_guard<std::mutex> lock(m_StatisticsMutex);
+
       if (t < m_CountOfMaxValuedVoxels.size())
         return m_CountOfMaxValuedVoxels[t];
       else
@@ -193,8 +213,10 @@ namespace mitk
      * \param t The time step. Defaults to 0.
      * \return The cached count, or 0 if unavailable.
      */
-    virtual unsigned int GetCountOfMinValuedVoxelsNoRecompute(unsigned int t = 0) const
+    virtual unsigned int GetCountOfMinValuedVoxelsNoRecompute(TimeStepType t = 0) const
     {
+      const std::lock_guard<std::mutex> lock(m_StatisticsMutex);
+
       if (t < m_CountOfMinValuedVoxels.size())
         return m_CountOfMinValuedVoxels[t];
       else
@@ -207,17 +229,12 @@ namespace mitk
      * \param t The time step to check.
      * \return True if the time step is valid.
      */
-    bool IsValidTimeStep(int t) const;
-
-    template <typename ItkImageType>
-    friend void _ComputeExtremaInItkImage(const ItkImageType *itkImage,
-                                          mitk::ImageStatisticsHolder *statisticsHolder,
-                                          int t);
+    bool IsValidTimeStep(TimeStepType t) const;
 
     template <typename ItkImageType>
     friend void _ComputeExtremaInItkVectorImage(const ItkImageType *itkImage,
                                                 mitk::ImageStatisticsHolder *statisticsHolder,
-                                                int t,
+                                                TimeStepType t,
                                                 unsigned int component);
 
   protected:
@@ -229,22 +246,24 @@ namespace mitk
      *
      * \param t The time step. Defaults to 0.
      * \param component The component index for vector images. Defaults to 0.
+     * \pre The caller holds m_StatisticsMutex, and keeps holding it while it
+     *      reads the statistics computed.
      */
-    virtual void ComputeImageStatistics(int t = 0, unsigned int component = 0);
+    virtual void ComputeImageStatistics(TimeStepType t = 0, unsigned int component = 0);
+
+    /**
+     * \brief Compute the extrema of a scalar image's time step, in parallel.
+     *
+     * \param t The time step, which must be valid and already expanded to.
+     */
+    void ComputeScalarExtrema(TimeStepType t);
 
     /**
      * \brief Expand internal statistics storage to accommodate the given number of time steps.
      *
      * \param timeSteps The number of time steps to support.
      */
-    virtual void Expand(unsigned int timeSteps);
-
-    /**
-     * \brief Get an ImageTimeSelector configured with the associated image as input.
-     *
-     * \return A new ImageTimeSelector instance.
-     */
-    ImageTimeSelector::Pointer GetTimeSelector();
+    virtual void Expand(TimeStepType timeSteps);
 
     mitk::Image *m_Image;
 
@@ -259,6 +278,15 @@ namespace mitk
     mutable std::vector<ScalarType> m_Scalar2ndMax;
 
     itk::TimeStamp m_LastRecomputeTimeStamp;
+
+    /** \brief Guards the statistics, both computing and reading them.
+     *
+     * Statistics of a large image are worth computing on a worker, while the
+     * GUI thread may ask for the same ones at any moment. The second caller then
+     * waits for the result instead of computing it again into the same members,
+     * and no read meets the members resized for another time step.
+     */
+    mutable std::mutex m_StatisticsMutex;
   };
 
 } // end namespace

@@ -23,7 +23,37 @@ from __future__ import annotations
 
 from html import escape as _stdlib_html_escape
 
-from ._model import LayoutWindow, MxNLayoutDocument, Split
+from ._model import (
+    LayoutWindow,
+    LinkValue,
+    MxNLayoutDocument,
+    Split,
+    _in_dimension_order,
+    _link_only_groups,
+)
+from ._vocabulary import LinkDimension, RenderMode
+
+
+_SELECTION = LinkDimension.SELECTION.value
+_TIME = LinkDimension.TIME.value
+
+
+def _navigation_links(window: LayoutWindow) -> list[tuple[str, LinkValue]]:
+    """The window's links other than selection and time. Every window links
+    time to the reserved group, so showing it tells nothing."""
+    return [
+        (dim, value)
+        for dim, value in _in_dimension_order(window._links)
+        if dim not in (_SELECTION, _TIME)
+    ]
+
+
+def _link_text(value: LinkValue) -> str:
+    if isinstance(value, str):
+        return value
+    offset = value.offset
+    offset_text = ", ".join(str(v) for v in offset) if isinstance(offset, tuple) else str(offset)
+    return f"{value.group} ({offset_text})"
 
 
 def _html_escape(text: str) -> str:
@@ -44,8 +74,11 @@ def window_repr(window: LayoutWindow) -> str:
     parts = [
         f"id={window.id!r}",
         f"view_direction={window.view_direction.name}",
-        f"selection={window.selection!r}",
     ]
+    if window.render_mode is RenderMode.THREE_D:
+        parts.append(f"render_mode={window.render_mode.name}")
+    parts.append(f"selection={window.selection!r}")
+    parts.extend(f"{dim}={value!r}" for dim, value in _navigation_links(window))
     if window.name is not None:
         parts.append(f"name={window.name!r}")
     if window.size != 1:
@@ -104,26 +137,21 @@ def window_html(window: LayoutWindow) -> str:
         f'<div style="font-family:monospace; font-size:0.85em; color:#666;">'
         f"{_html_escape(window.id)}</div>"
     )
+    view = window.view_direction.value
+    if window.render_mode is RenderMode.THREE_D:
+        view += f", {window.render_mode.value}"
     parts.append(
         f'<div style="font-size:0.9em;">view: '
-        f"{_html_escape(window.view_direction.value)}</div>"
+        f"{_html_escape(view)}</div>"
     )
-    # Selection link first (it is the only required v2 dimension); other
-    # link dimensions follow in sorted order so the output is stable.
-    selection = window.selection
     parts.append(
         f'<div style="font-size:0.9em;">selection: '
-        f"{_html_escape(selection)}</div>"
+        f"{_html_escape(window.selection)}</div>"
     )
-    extras = [
-        (dim, value if isinstance(value, str) else value.group)
-        for dim, value in window._links
-        if dim != "selection"
-    ]
-    for dim, value in extras:
+    for dim, value in _navigation_links(window):
         parts.append(
             f'<div style="font-size:0.9em;">'
-            f"{_html_escape(dim)}: {_html_escape(value)}</div>"
+            f"{_html_escape(dim)}: {_html_escape(_link_text(value))}</div>"
         )
     parts.append("</div>")
     return "".join(parts)
@@ -156,8 +184,15 @@ def document_html(doc: MxNLayoutDocument) -> str:
             f'<div style="{_DOC_HEADER_STYLE} font-weight:600;">'
             f"{_html_escape(doc.name)}</div>"
         )
+    link_only = _link_only_groups(doc)
+
+    def role(name: str, select_all: bool | None) -> str:
+        if name in link_only:
+            return "link-only"
+        return "curated" if select_all is False else "select-all"
+
     group_summary = ", ".join(
-        f"{_html_escape(name)} ({'select-all' if g.select_all else 'curated'})"
+        f"{_html_escape(name)} ({role(name, g.select_all)})"
         for name, g in sorted(doc.groups.items())
     )
     parts.append(

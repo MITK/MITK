@@ -2,37 +2,67 @@
   <qresource prefix="/Qmitk">
     <file>Binaerbilder_48.png</file>
     <file>clipboard.svg</file>
+    <file>crosshair.svg</file>
+    <file>error.svg</file>
     <file>favorite_add.svg</file>
     <file>favorite_remove.svg</file>
+    <file>fullscreen.svg</file>
+    <file>fullscreen_exit.svg</file>
     <file>GeometryDataIcon.svg</file>
     <file>history-solid.svg</file>
     <file>hourglass-half-solid.svg</file>
+    <file>icon_find.svg</file>
     <file>Images_48.png</file>
+    <file>info.svg</file>
     <file>invisible.svg</file>
     <file>SegmentationIcon_48.png</file>
+    <file>layout.svg</file>
+    <file>lighting.svg</file>
     <file>list-solid.svg</file>
     <file>lock.svg</file>
-    <file>mm_contrast.png</file>
-    <file>mm_pan.png</file>
-    <file>mm_pointer.png</file>
-    <file>mm_scroll.png</file>
-    <file>mm_zoom.png</file>
-    <file>mwDesynchronized.png</file>
-    <file>mwLayout.png</file>
-    <file>mwMITK.png</file>
-    <file>mwPACS.png</file>
-    <file>mwSynchronized.png</file>
-    <file>PlanarAngle_48.png</file>
-    <file>PlanarBezierCurve_48.png</file>
-    <file>PlanarCircle_48.png</file>
-    <file>PlanarDoubleEllipse_48.png</file>
-    <file>PlanarEllipse_48.png</file>
-    <file>PlanarFourPointAngle_48.png</file>
-    <file>PlanarLine_48.png</file>
-    <file>PlanarPath_48.png</file>
-    <file>PlanarPolygon_48.png</file>
-    <file>PlanarRectangle_48.png</file>
-    <file>PlanarSubdivisionPolygon_48.png</file>
+    <file>mm_contrast.svg</file>
+    <file>mm_pan.svg</file>
+    <file>mm_pointer.svg</file>
+    <file>mm_scroll.svg</file>
+    <file>mm_zoom.svg</file>
+    <file>mwLayout.svg</file>
+    <file>mxn-axis-pan.svg</file>
+    <file>mxn-axis-zoom.svg</file>
+    <file>mxn-axis-slice.svg</file>
+    <file>mxn-axis-crosshair.svg</file>
+    <file>mxn-axis-orientation.svg</file>
+    <file>mxn-axis-windowing.svg</file>
+    <file>mxn-axis-lut.svg</file>
+    <file>mxn-axis-selection.svg</file>
+    <file>mxn-axis-time.svg</file>
+    <file>mxn-crosshair.svg</file>
+    <file>mxn-dynamic-datasets-planes.svg</file>
+    <file>mxn-dynamic-fusion.svg</file>
+    <file>mxn-dynamic-one-view.svg</file>
+    <file>mxn-dynamic-shared-base.svg</file>
+    <file>mxn-grid-column-add.svg</file>
+    <file>mxn-grid-column-remove.svg</file>
+    <file>mxn-grid-edit.svg</file>
+    <file>mxn-grid-row-add.svg</file>
+    <file>mxn-grid-row-remove.svg</file>
+    <file>mxn-maximize.svg</file>
+    <file>mxn-restore.svg</file>
+    <file>mxn-clean-off.svg</file>
+    <file>mxn-clean-on.svg</file>
+    <file>mxn-navigator.svg</file>
+    <file>PlanarAngle.svg</file>
+    <file>PlanarArrow.svg</file>
+    <file>PlanarBezierCurve.svg</file>
+    <file>PlanarCircle.svg</file>
+    <file>PlanarCross.svg</file>
+    <file>PlanarDoubleEllipse.svg</file>
+    <file>PlanarEllipse.svg</file>
+    <file>PlanarFourPointAngle.svg</file>
+    <file>PlanarLine.svg</file>
+    <file>PlanarPath.svg</file>
+    <file>PlanarPolygon.svg</file>
+    <file>PlanarRectangle.svg</file>
+    <file>PlanarSubdivisionPolygon.svg</file>
     <file>PointSet_48.png</file>
     <file>reset.svg</file>
     <file>ROIIcon.svg</file>

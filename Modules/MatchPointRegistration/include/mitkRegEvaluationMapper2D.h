@@ -126,6 +126,20 @@ public:
     /** \brief Timestamp of last update of stored data. */
     itk::TimeStamp m_LastUpdateTime;
 
+    /** \brief Time step of the target image at the last update. TIMESTEP_INVALID after a time
+     *         step that is invalid for it, so that coming back to the time step shown before
+     *         regenerates. */
+    TimeStepType m_LastUpdateTimeStep = TIMESTEP_INVALID;
+
+    /** \brief Time step of the moving image at the last update. Also stored when it lies after
+     *         the time range of the moving image, so that a render at the same time point does
+     *         not regenerate. */
+    TimeStepType m_LastUpdateMovingTimeStep = TIMESTEP_INVALID;
+
+    /** \brief Whether the last mapping of the moving image failed, so that the failure is warned
+     *         once per render window until a mapping succeeds again. */
+    bool m_MovingNotMapped = false;
+
     /** \brief mmPerPixel relation between pixel and mm. (World spacing).*/
     mitk::ScalarType* m_mmPerPixel;
 
@@ -212,6 +226,10 @@ protected:
     */
   void GenerateDataForRenderer(mitk::BaseRenderer *renderer) override;
 
+  /** \brief Calculates the target image's time step at the renderer's time point, which selects the target
+   *  slice. The moving image's time step is resolved separately for the same time point. */
+  void CalculateTimeStep(mitk::BaseRenderer* renderer) override;
+
   void PrepareContour( mitk::DataNode* datanode, LocalStorage * localStorage );
 
   void PrepareDifference( LocalStorage * localStorage );
@@ -264,6 +282,10 @@ protected:
     * \param imageGeometry
     **/
   bool RenderingGeometryIntersectsImage( const PlaneGeometry* renderingGeometry, SlicedGeometry3D* imageGeometry );
+
+private:
+  /** Helper function to reset the local storage in order to indicate an invalid state.*/
+  void SetToInvalidState(LocalStorage* localStorage);
 };
 
 } // namespace mitk

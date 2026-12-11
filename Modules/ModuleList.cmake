@@ -9,30 +9,34 @@ set(MITK_MODULES
   FormsUI
   CommandLine
   CoreCmdApps
+  CrashHandling
   AppUtil
+  SceneSerializationBase
   DataTypesExt
   Annotation
   AlgorithmsExt
+  VolumeVisualization
   MapperExt
   DICOM
   DICOMQI
   DICOMTesting
-  SceneSerializationBase
   PlanarFigure
   ImageDenoising
-  ImageExtraction
   SceneSerialization
+  UserFeedback
   Gizmo
   GraphAlgorithms
   Multilabel
-  Chart
   ImageStatistics
   ContourModel
   SurfaceInterpolation
   BoundingShape
   Segmentation
+  QtHtml
+  QtIconTheme
   QtWidgets
   QtWidgetsExt
+  VolumeVisualizationUI
   ImageStatisticsUI
   SegmentationUI
   MatchPointRegistration
@@ -57,10 +61,18 @@ set(MITK_MODULES
   ROI
   PET
   PythonHelper
+  PythonWorker
   PythonInstaller
   PythonInstallerUI
   Python
   PythonSegmentation
   PythonSegmentationUI
+  LongiTrack
   RESTAPI
+  SegmentationREST
+  MeasurementREST
+  GuiTesting
+  Reports
+  Agent
+  AgentUI
 )

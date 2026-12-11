@@ -1,0 +1,32 @@
+<!--
+Editable LongiTrack points outside a mode: a Shift+click away from a point sets the focused lesion's point there,
+and dragging a point moves it, with or without Shift held. A plain click is left to the display, so it keeps
+moving the crosshair. A variant matches its modifiers exactly, so each move and release comes once with Shift, too.
+-->
+<config>
+  <event_variant class="MousePressEvent" name="AddPointClick">
+    <attribute name="EventButton" value="LeftMouseButton"/>
+    <attribute name="Modifiers" value="shift"/>
+  </event_variant>
+  <event_variant class="MouseMoveEvent" name="CheckSelected"/>
+  <event_variant class="MouseMoveEvent" name="CheckSelected">
+    <attribute name="Modifiers" value="shift"/>
+  </event_variant>
+  <event_variant class="MousePressEvent" name="StartMove">
+    <attribute name="EventButton" value="LeftMouseButton"/>
+  </event_variant>
+  <event_variant class="MouseMoveEvent" name="PointMove">
+    <attribute name="ButtonState" value="LeftMouseButton"/>
+  </event_variant>
+  <event_variant class="MouseMoveEvent" name="PointMove">
+    <attribute name="ButtonState" value="LeftMouseButton"/>
+    <attribute name="Modifiers" value="shift"/>
+  </event_variant>
+  <event_variant class="MouseReleaseEvent" name="EndMovement">
+    <attribute name="EventButton" value="LeftMouseButton"/>
+  </event_variant>
+  <event_variant class="MouseReleaseEvent" name="EndMovement">
+    <attribute name="EventButton" value="LeftMouseButton"/>
+    <attribute name="Modifiers" value="shift"/>
+  </event_variant>
+</config>

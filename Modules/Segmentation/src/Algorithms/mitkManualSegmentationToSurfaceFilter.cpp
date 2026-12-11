@@ -18,7 +18,7 @@ found in the LICENSE file.
 #include <vtkImageConstantPad.h>
 #include <vtkSmartPointer.h>
 
-#include <mitkProgressBar.h>
+#include <mitkProgressTask.h>
 
 mitk::ManualSegmentationToSurfaceFilter::ManualSegmentationToSurfaceFilter()
 {
@@ -42,26 +42,25 @@ void mitk::ManualSegmentationToSurfaceFilter::GenerateData()
   auto *image = (mitk::Image *)GetInput();
   mitk::Image::RegionType outputRegion = image->GetRequestedRegion();
 
-  int tstart = outputRegion.GetIndex(3);
-  int tmax = tstart + outputRegion.GetSize(3); // GetSize()==1 - will aber 0 haben, wenn nicht zeitaufgeloest
+  const auto tstart = static_cast<TimeStepType>(outputRegion.GetIndex(3));
+  // GetSize()==1 - will aber 0 haben, wenn nicht zeitaufgeloest
+  const TimeStepType tmax = tstart + outputRegion.GetSize(3);
 
   ScalarType thresholdExpanded = this->m_Threshold;
 
-  if ((tmax - tstart) > 0)
+  // Four steps per time step here plus the three that the inherited
+  // CreateSurface() reports for each of them.
+  if (nullptr != m_ProgressTask && (tmax - tstart) > 0)
   {
-    ProgressBar::GetInstance()->AddStepsToDo(4 * (tmax - tstart));
-  }
-  else
-  {
-    ProgressBar::GetInstance()->AddStepsToDo(4);
+    m_ProgressTask->AddStepsToDo(static_cast<unsigned int>(7 * (tmax - tstart)));
   }
 
-  for (int t = tstart; t < tmax; ++t)
+  for (TimeStepType t = tstart; t < tmax; ++t)
   {
     vtkSmartPointer<vtkImageData> vtkimage = image->GetVtkImageData(t);
 
     // If the image has a single slice, pad it with an empty slice to explicitly make it
-    // recognizable as 3-d by VTK. Otherwise, the vtkMarchingCubes filter will
+    // recognizable as 3-d by VTK. Otherwise, the surface extraction will
     // complain about dimensionality and won't produce any output.
     if (2 == vtkimage->GetDataDimension())
     {
@@ -90,7 +89,8 @@ void mitk::ManualSegmentationToSurfaceFilter::GenerateData()
       vtkimage = median->GetOutput(); //->Out
       median->Delete();
     }
-    ProgressBar::GetInstance()->Progress();
+    if (nullptr != m_ProgressTask)
+      m_ProgressTask->Progress();
 
     // Interpolate image spacing
     // MITK_INFO << (m_Interpolation ? "Resampling..." : "No resampling");
@@ -108,7 +108,8 @@ void mitk::ManualSegmentationToSurfaceFilter::GenerateData()
       vtkimage = imageresample->GetOutput(); //->Output
       imageresample->Delete();
     }
-    ProgressBar::GetInstance()->Progress();
+    if (nullptr != m_ProgressTask)
+      m_ProgressTask->Progress();
 
     // MITK_INFO << (m_UseGaussianImageSmooth ? "Applying gaussian smoothing..." : "No gaussian smoothing");
     if (m_UseGaussianImageSmooth) // gauss
@@ -143,11 +144,13 @@ void mitk::ManualSegmentationToSurfaceFilter::GenerateData()
       gaussian->Delete();
       scalefilter->Delete();
     }
-    ProgressBar::GetInstance()->Progress();
+    if (nullptr != m_ProgressTask)
+      m_ProgressTask->Progress();
 
     // Create surface for t-Slice
     CreateSurface(t, vtkimage, surface, thresholdExpanded);
-    ProgressBar::GetInstance()->Progress();
+    if (nullptr != m_ProgressTask)
+      m_ProgressTask->Progress();
   }
 
   // MITK_INFO << "Updating Time Geometry to ensure right timely displaying";

@@ -17,6 +17,7 @@ found in the LICENSE file.
 
 //QT
 #include <QObject>
+#include <QTimer>
 
 //MITK
 #include <mitkDataStorage.h>
@@ -66,6 +67,11 @@ public:
    * When enabled, the generator automatically triggers regeneration when:
    * - Input data nodes have been changed or modified
    * - Generation-relevant settings in derived classes have changed
+   * - A job's results were discarded because its inputs changed while it ran
+   *
+   * Changes of nodes are collected until none arrived for a short while, so
+   * the many changes of an interactive edit, like dragging a planar figure,
+   * start a single regeneration.
    *
    * \return True if auto-update is enabled; false otherwise.
    */
@@ -87,7 +93,11 @@ public:
    * The generation is performed asynchronously using a thread pool. To detect when all
    * jobs have completed, connect to the GenerationFinished signal.
    *
-   * \return True if all results are already valid; false if new generation was triggered.
+   * A pair whose generation failed counts as settled: it is not generated again until
+   * its inputs or the generation settings change.
+   *
+   * \return True if all pairs are settled, i.e. have a valid or a failed result; false if
+   *         generation jobs are pending or running.
    */
   bool Generate() const;
 
@@ -114,13 +124,9 @@ public slots:
 
 protected slots:
   /**
-   * \brief Handles error signals from generation jobs and re-emits JobError.
-   * \param[in] error The error message.
-   * \param[in] failedJob Pointer to the job that failed.
-   */
-  void OnJobError(QString error, const QmitkDataGenerationJobBase* failedJob) const;
-  /**
-   * \brief Handles completed job results, adds them to the data storage, and emits NewDataAvailable.
+   * \brief Handles completed job results, adds them to the data storage, and emits NewDataAvailable
+   *        unless all of them were discarded. If all were, the inputs changed while the job ran, and with
+   *        auto update on, the generator checks again after the same delay as for node changes.
    * \param[in] results The result map from the completed job.
    * \param[in] job Pointer to the job that produced the results.
    */
@@ -143,7 +149,8 @@ signals:
   void NewDataAvailable(mitk::DataStorage::SetOfObjects::ConstPointer data) const;
 
   /**
-   * \brief Emitted when all generation jobs have finished and all results are up to date.
+   * \brief Emitted when all generation jobs have finished and all pairs are settled,
+   * i.e. have an up-to-date valid or failed result.
    */
   void GenerationFinished() const;
 
@@ -202,7 +209,8 @@ protected:
    * \param[in] imageNode The image data node.
    * \param[in] roiNode The ROI data node (may be nullptr).
    * \return A pair of (job, placeholder node) with three possible outcomes:
-   *         - Both null: nothing to do.
+   *         - Both null: the pair is settled, i.e. has a valid or failed result; it counts as
+   *           complete and its obsolete nodes are removed.
    *         - Both set: a pending placeholder needs computation; trigger the job.
    *         - Job null, node set: a job for this node is already in progress; wait for completion.
    */
@@ -217,11 +225,21 @@ protected:
    */
   virtual void RemoveObsoleteDataNodes(const mitk::DataNode* imageNode, const mitk::DataNode* roiNode) const = 0;
   /**
+   * \brief Removes the result nodes generated from the given data from the data storage.
+   *
+   * Called after a node holding the data was removed from the data storage, so that results
+   * of inputs that are gone do not pile up. The default implementation removes nothing.
+   *
+   * \param[in] source The data of the removed node.
+   */
+  virtual void RemoveResultsOfSource(const mitk::BaseData* source) const;
+  /**
    * \brief Wraps a generation result in a data node suitable for storage.
    * \param[in] label The result label from the job's result map.
    * \param[in] result The generated data to store.
    * \param[in] job The job that produced the result.
-   * \return A data node ready to be added to the data storage.
+   * \return A data node ready to be added to the data storage, or nullptr to discard
+   *         the result, e.g. because its inputs changed while the job ran.
    */
   virtual mitk::DataNode::Pointer PrepareResultForStorage(const std::string& label, mitk::BaseData* result, const QmitkDataGenerationJobBase* job) const = 0;
 
@@ -254,9 +272,17 @@ protected:
 
   /**
    * \brief Core generation loop that checks validity and launches jobs for all image/ROI pairs.
-   * \return True if all results are valid; false if new jobs were triggered.
+   * \return True if all pairs are settled; false if jobs are pending or running.
    */
   bool DoGenerate() const;
+
+  /**
+   * \brief Marks the placeholder of a failed job as failed, re-emits JobError and rechecks.
+   * \param[in] error The error message.
+   * \param[in] failedJob Pointer to the job that failed.
+   * \param[in] placeholderNode The placeholder node the job was started for.
+   */
+  void OnJobError(const QString& error, const QmitkDataGenerationJobBase* failedJob, mitk::DataNode* placeholderNode) const;
 
   /**
    * \brief Ensures generation is (re)started, either immediately or by flagging a restart if already running.
@@ -285,8 +311,13 @@ private:
 
   /**Member is called when a node is added to the storage.*/
   void NodeAddedOrModified(const mitk::DataNode* node);
+  void NodeRemoved(const mitk::DataNode* node);
 
   unsigned long m_DataStorageDeletedTag;
+
+  /** Delays the recheck after relevant node changes, and after discarded results, until the changes have settled.
+   *  Mutable because OnFinalResultsAvailable() starts it. */
+  mutable QTimer m_RecheckTimer;
 };
 
 #endif

@@ -12,6 +12,7 @@ found in the LICENSE file.
 
 #include <mitkPythonContext.h>
 #include <mitkPythonHelper.h>
+#include <mitkPythonUtil.h>
 #include <mitkIOUtil.h>
 
 #include <pybind11/embed.h>
@@ -40,6 +41,32 @@ namespace
       mitkThrow() << "Could not activate virtual environment: " << venvName;
 
     MITK_INFO << "Using virtual environment: " << venvName;
+  }
+
+  // Keeps the user's own Python setup out of the interpreter: packages
+  // installed with "pip install --user" (and the .pth files that come with
+  // them) and the current working directory would otherwise precede the
+  // site-packages of MITK and its virtual environments on sys.path.
+  void InitializeInterpreter()
+  {
+    PyConfig config;
+    PyConfig_InitPythonConfig(&config);
+
+    config.parse_argv = 0;
+    config.user_site_directory = 0;
+
+#if defined(__APPLE__)
+    // Python cannot derive its home from an executable inside an app bundle.
+    const auto home = mitk::PythonHelper::GetHomePath();
+
+    if (home.empty() || PyStatus_Exception(PyConfig_SetBytesString(&config, &config.home, home.string().c_str())))
+    {
+      PyConfig_Clear(&config);
+      mitkThrow() << "Could not determine the home of the Python interpreter.";
+    }
+#endif
+
+    py::initialize_interpreter(&config, 0, nullptr, false);
   }
 
   // Inserts a key into a dict on construction and removes it on
@@ -75,6 +102,12 @@ namespace
 
 struct mitk::PythonContext::Impl
 {
+  // Python copies the process environment once, when the interpreter starts.
+  // A venv that is activated through the environment afterwards, e.g. a second
+  // one in the same run, would never show up in os.environ. The context keeps
+  // the path itself instead of reading it back from there.
+  std::string VirtualEnvPath;
+
   py::object GetVariable(const std::string& varName)
   {
     py::gil_scoped_acquire gil;
@@ -112,9 +145,10 @@ mitk::PythonContext::PythonContext(const std::string& venvName)
     ActivateVirtualEnv(venvName);
 
   if (!Py_IsInitialized())
-    py::initialize_interpreter();
+    InitializeInterpreter();
 
   m_Impl = std::make_unique<Impl>();
+  m_Impl->VirtualEnvPath = mitk::PythonHelper::GetVirtualEnvPath(venvName).string();
 }
 
 void mitk::PythonContext::Activate(bool importBindings)
@@ -151,10 +185,8 @@ void mitk::PythonContext::Activate(bool importBindings)
       << "import mitk\n";
   }
 
-  pyCommands
-    << "venv = os.environ.get('VIRTUAL_ENV')\n"
-    << "if venv:\n"
-    << "    add_site_packages(venv)\n";
+  if (!m_Impl->VirtualEnvPath.empty())
+    pyCommands << "add_site_packages(" << PyQuote(m_Impl->VirtualEnvPath) << ")\n";
 
   this->Execute(pyCommands.str());
 }
@@ -240,6 +272,26 @@ void mitk::PythonContext::BindImage(Image* image, const std::string& varName)
   catch (const py::error_already_set& e)
   {
     mitkThrow() << "Could not bind image to Python variable \"" << varName << "\": " << e.what();
+  }
+}
+
+void mitk::PythonContext::BindFunction(const std::string& varName, std::function<bool(int, int)> function)
+{
+  py::gil_scoped_acquire gil;
+
+  if (!function)
+  {
+    m_Impl->Dictionary[py::str(varName)] = py::none();
+    return;
+  }
+
+  try
+  {
+    m_Impl->Dictionary[py::str(varName)] = py::cpp_function(std::move(function), py::name(varName.c_str()));
+  }
+  catch (const py::error_already_set& e)
+  {
+    mitkThrow() << "Could not bind function to Python variable \"" << varName << "\": " << e.what();
   }
 }
 

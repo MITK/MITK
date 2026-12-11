@@ -35,10 +35,12 @@ namespace mitk
   class IPropertyDeserialization;
   class IPropertyExtensions;
   class IPropertyFilters;
+  class IPropertyMigration;
   class IPropertyPersistence;
   class IPropertyRelations;
   class IPropertyTransience;
   class IPreferencesService;
+  class IProgressService;
 
   /**
    * \brief Provides convenient static access to common MITK core service objects.
@@ -112,6 +114,13 @@ namespace mitk
     static IPropertyFilters *GetPropertyFilters(us::ModuleContext *context = us::GetModuleContext());
 
     /**
+     * @brief Get an IPropertyMigration instance.
+     * @param context The module context of the module getting the service.
+     * @return A non-nullptr IPropertyMigration instance.
+     */
+    static IPropertyMigration *GetPropertyMigration(us::ModuleContext *context = us::GetModuleContext());
+
+    /**
     * @brief Get an IPropertyPersistence instance.
     * @param context The module context of the module getting the service.
     * @return A non-nullptr IPropertyPersistence instance.
@@ -146,6 +155,15 @@ namespace mitk
      * @sa IPreferences
      */
     static IPreferencesService *GetPreferencesService(us::ModuleContext *context = us::GetModuleContext());
+
+    /**
+     * @brief Get an IProgressService instance.
+     * @param context The module context of the module getting the service.
+     * @return An IProgressService instance, or nullptr if the core module is
+     *         not loaded (command-line tools, tests).
+     * @sa ProgressTask
+     */
+    static IProgressService *GetProgressService(us::ModuleContext *context = us::GetModuleContext());
 
     /**
      * \brief Release a previously acquired service instance.

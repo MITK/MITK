@@ -10,7 +10,6 @@ found in the LICENSE file.
 
 ============================================================================*/
 
-
 #ifndef QmitkSliceNavigationListener_h
 #define QmitkSliceNavigationListener_h
 
@@ -28,39 +27,20 @@ namespace itk
   class Object;
 }
 
-namespace mitk
-{
-  class SliceNavigationController;
-  struct IRenderWindowPart;
-}
+/** @brief Helper class to allow QmitkAbstractView and derived classes to react on changes of the application's
+ position and time point.
 
+ The listener follows the application's global position (mitk::GlobalPosition, owned by mitk::RenderingManager)
+ and the global time navigation controller, from its construction on and with any editor or none:
+ - the cut point is the slice position, where the slices of the windows in the global group cut;
+ - the cursor is the point the user picked (the selected position).
+ Either can change without the other (see mitk::GlobalPosition), so each position signal fires only for a change of its own
+ value. Position signals are emitted after the current event, once every editor has followed the change; time
+ signals are emitted at once, from the time navigation controller's event. GetCurrentCutPoint() and
+ GetCurrentSelectedPosition() return the position as last signaled. The listener does not depend on a render
+ window part.
 
-/** @brief Helper class to allow QmitkAbstractView and derived classes to react on changes of the slice/time navigation.
- Purpose of the class to be used in view and to give the respective view class (by composition) the possibility to react
- on changes of the currently selected timepoint or position in the world geometry.\n
- It also offers convenient signals that are only triggered when the selected timepoint or the selected position of the 
- active render window have really changed.\n
- In order to setup this class properly the following things must be regarded:
- - View class must also derive public from mitk::IRenderWindowPartListener
- - View class must implement void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) and pass the renderWindowPart to the listener.
-
-    void QmitkMyView::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-    {
-      this->m_SliceNavigationListener.RenderWindowPartActivated(renderWindowPart);
-    }
-
- - View class must implement void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) and pass the renderWindowPart to the listener.
-
-    void QmitkMyView::RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart)
-    {
-    this->m_SliceNavigationListener.RenderWindowPartDeactivated(renderWindowPart);
-    }
-
- - View class must pass its on render window part in its CreateQtPartControl(QWidget* parent)
-
-    this->m_SliceNavigationListener.RenderWindowPartActivated(this->GetRenderWindowPart());
-
- - View class must connect the SliceChanged signal of the listener as see fit.
+ - View class must connect the signals of the listener as see fit.
 */
 class MITK_QT_COMMON QmitkSliceNavigationListener : public QObject
   {
@@ -71,65 +51,32 @@ class MITK_QT_COMMON QmitkSliceNavigationListener : public QObject
     ~QmitkSliceNavigationListener() override;
 
     mitk::TimePointType GetCurrentSelectedTimePoint() const;
+    /** The application's global cursor, the point the user picked. */
     mitk::Point3D GetCurrentSelectedPosition() const;
+    /** The application's global cut point, the slice position. */
+    mitk::Point3D GetCurrentCutPoint() const;
 
   signals:
-    /** Signal triggered as soon as there is any change. It may be a change in the position/slice or of the selected timepoint.*/
+    /** The application's slice position (the global cut point) or the selected time point changed.*/
     void SliceChanged();
     /** Convenience signal that can be used if you are only interested in changes of the current selected time point.
      Changes in spatial position will be ignored.*/
     void SelectedTimePointChanged(const mitk::TimePointType& newTimePoint);
-    /** Convenience signal that can be used if you are only interested in changes of the current selected position.
-     Changes in time will be ignored.*/
+    /** The application's global cursor, the point the user picked, changed. Changes in time and of the slice
+     position alone are ignored.*/
     void SelectedPositionChanged(const mitk::Point3D& newPoint);
 
-  public slots:
-    void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart);
-    void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart);
-    void RenderWindowPartInputChanged(mitk::IRenderWindowPart* renderWindowPart);
+  private:
+    /** Reads the global position once every editor has finished following a change. */
+    void OnGlobalPositionChangedDelayed();
+    void OnGlobalPositionChanged();
+    void OnTimeChanged(itk::Object* sender, const itk::EventObject& e);
 
-  protected slots:
-      /** Overwrite function to implement the behavior on slice/time changes. */
-      void OnSliceChangedDelayed();
+    bool m_PendingGlobalPositionChange;
+    unsigned long m_GlobalPositionObserverTag;
+    unsigned long m_TimeObserverTag;
 
-  protected:
-
-    /**	@brief Calls OnSliceChangedDelayed so the event isn't triggered multiple times. */
-    void OnSliceChangedInternal(const itk::EventObject& e);
-    void OnTimeChangedInternal(itk::Object* sender, const itk::EventObject& e);
-
-    void OnSliceNavigationControllerDeleted(const itk::Object* sender, const itk::EventObject& /*e*/);
-
-    /** Initializes and sets the observers that are used to monitor changes in the selected position
-    or time point in order to actualize the view.h*/
-    bool InitObservers();
-    void RemoveObservers(const mitk::SliceNavigationController* deletedSlicer);
-    /** Removes all observers of the deletedPart. If null pointer is passed all observers will be removed.*/
-    void RemoveAllObservers(mitk::IRenderWindowPart* deletedPart = nullptr);
-
-    bool ObserversInitialized(mitk::SliceNavigationController* controller);
-
-    mitk::IRenderWindowPart* m_renderWindowPart;
-
-    // Needed for observing the events for when a slice or time step is changed.
-    bool m_PendingSliceChangedEvent;
-
-    /**Helper structure to manage the registered observer events.*/
-    struct ObserverInfo
-    {
-      mitk::SliceNavigationController* controller;
-      int observerTag;
-      std::string renderWindowName;
-      mitk::IRenderWindowPart* renderWindowPart;
-
-      ObserverInfo(mitk::SliceNavigationController* controller, int observerTag,
-        const std::string& renderWindowName, mitk::IRenderWindowPart* part);
-    };
-
-    typedef std::multimap<const mitk::SliceNavigationController*, ObserverInfo> ObserverMapType;
-    ObserverMapType m_ObserverMap;
-    unsigned int m_ControllerToTimeObserverTag;
-
+    mitk::Point3D m_CurrentCutPoint;
     mitk::Point3D m_CurrentSelectedPosition;
     mitk::TimePointType m_CurrentSelectedTimePoint;
   };

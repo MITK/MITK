@@ -21,6 +21,8 @@ set(MITK_CONFIG_PLUGINS ${MITK_CONFIG_PLUGINS}
   org.mitk.gui.qt.pharmacokinetics.curvedescriptor
   org.mitk.gui.qt.pet.suvcalculation
   org.mitk.gui.qt.restapi
+  org.mitk.gui.qt.reports
+  org.mitk.gui.qt.agent
 )
 
 if(NOT MITK_USE_SUPERBUILD)
@@ -28,7 +30,7 @@ if(NOT MITK_USE_SUPERBUILD)
   set(BUILD_MatchPointCmdApps ON CACHE BOOL "" FORCE)
   set(BUILD_SegmentationCmdApps ON CACHE BOOL "" FORCE)
   set(BUILD_DICOMCmdApps ON CACHE BOOL "" FORCE)
-  set(BUILD_ModelFitMiniApps ON CACHE BOOL "" FORCE)
+  set(BUILD_ModelFitCmdApps ON CACHE BOOL "" FORCE)
   set(BUILD_PETCmdApps ON CACHE BOOL "" FORCE)
 endif()
 

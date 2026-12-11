@@ -15,12 +15,14 @@ found in the LICENSE file.
 
 // mitk qt widgets module
 #include <MitkQtWidgetsExports.h>
+#include <QmitkCrosshairRotationMode.h>
 
 // mitk core
 #include <mitkBaseRenderer.h>
 #include <mitkDisplayActionEventHandler.h>
 #include <mitkInteractionSchemeSwitcher.h>
 #include <mitkPoint.h>
+#include <mitkSelectedPositionScope.h>
 
 // qt
 #include <QWidget>
@@ -50,8 +52,9 @@ namespace mitk
 * The class uses the DisplayActionEventBroadcast and DisplayActionEventHandler
 * classes to load a state machine and set an event configuration.
 *
-* Using the Synchronize() function the user can enable or disable the
-* synchronization of display action events.
+* Its windows navigate together through the application's global position
+* (mitk::GlobalPosition) and, in the MxN editor, through the links of its
+* windows; Synchronize() is deprecated and does nothing in either.
 *
 * \sa DisplayActionEventFunctions
 * \sa QmitkStdMultiWidget
@@ -96,8 +99,7 @@ public:
 
   /**
    * \brief Returns the row count of the last `SetLayout(r, c)` call, or 0 if
-   *        a non-grid layout has been loaded since (e.g. via `ApplyLayout` or
-   *        `SetDataBasedLayout`).
+   *        a non-grid layout has been loaded since (e.g. via `ApplyLayout`).
    *
    *        Callers that need to enumerate cells should use
    *        `GetNumberOfRenderWindowWidgets()` / `GetRenderWindowWidgets()`
@@ -120,13 +122,38 @@ public:
    */
   virtual void SetLayout(int row, int column);
 
-  /** \brief Enable or disable synchronization of display action events. */
+  /**
+   * \brief Does nothing in the StdMultiWidget and the MxN editor.
+   *
+   * Their windows follow the application's global position; in the MxN editor, windows are
+   * coupled by their links (QmitkMxNMultiWidget::SetSyncLink). A subclass may still use it.
+   *
+   * \deprecated Couple MxN windows with QmitkMxNMultiWidget::SetSyncLink; the windows of the
+   *             StdMultiWidget always follow the global position (mitk::GlobalPosition).
+   */
   virtual void Synchronize(bool) { };
   /**
    * \brief Sets the interaction scheme for the multi widget.
+   *
+   * Applies the matching event configuration to the interaction event handler
+   * and emits InteractionSchemeChanged() and NotifyCrosshairRotationModeChanged().
+   * Does nothing if the scheme is already the active one.
+   *
    * \param[in] scheme The interaction scheme to use.
    */
   virtual void SetInteractionScheme(mitk::InteractionSchemeSwitcher::InteractionScheme scheme);
+  /**
+   * \brief Returns the interaction scheme that is currently applied.
+   */
+  mitk::InteractionSchemeSwitcher::InteractionScheme GetInteractionScheme() const;
+  /**
+   * \brief Returns whether the given scheme belongs to the PACS family.
+   *
+   * The PACS and the MITK schemes are mutually exclusive. Callers that
+   * only mean to change something within the MITK family (the crosshair
+   * rotation mode, for example) use this to leave a PACS scheme alone.
+   */
+  static bool IsPACSScheme(mitk::InteractionSchemeSwitcher::InteractionScheme scheme);
 
   /**
    * \brief Returns the interaction event handler.
@@ -229,7 +256,7 @@ public:
    *   Superseded for new code: the MxN editor's v2 layout pipeline registers
    *   render windows by the explicit 'name' field carried in the layout
    *   document (see 'QmitkMxNMultiWidget::CreateRenderWindowWidget(const
-   *   QString&)'). New consumers should look up windows by the registered
+   *   QString&, mitk::AnatomicalPlane)'). New consumers should look up windows by the registered
    *   qualified name (via 'GetRenderWindowWidget(const QString&)') rather than
    *   reconstructing it from a positional index.
    *
@@ -263,9 +290,14 @@ public:
   *
   * \param[in] geometry      The geometry to be used to initialize / update the
   *                           render window's time and slice navigation controller.
-  * \param[in] resetCamera   If true, the camera and crosshair will be reset to the default view (centered, no zoom).
-  *                           If false, the current crosshair position and the camera zoom will be stored and reset
-  *                           after the reference geometry has been updated.
+  * \param[in] resetCamera   If true, the views are fitted to the geometry: the slice position moves to its
+  *                           center and the cameras show all of it. If false, the slice position, zoom and pan
+  *                           are kept and shown on the new geometry. Where the new geometry does not contain
+  *                           the slice position, a multi widget either moves its outside coordinates to the
+  *                           geometry's middle, possibly fitting the cameras of the views that then show it, or
+  *                           keeps it and shows the nearest slice; the concrete widget documents which. The
+  *                           cursor is kept either way once it was set; an initialization may start one nobody
+  *                           has set yet at the slice position.
   */
   virtual void InitializeViews(const mitk::TimeGeometry* geometry, bool resetCamera) = 0;
 
@@ -288,17 +320,30 @@ public:
   virtual bool HasCoupledRenderWindows() const = 0;
 
   /**
-   * \brief Sets the selected position in the specified render window.
-   * \param[in] newPosition The new 3D position.
-   * \param[in] widgetName  The name of the target render window widget.
+   * \brief Moves 'scope' to 'newPosition' as a click there would: the cursor and the slice position.
+   * \param[in] newPosition The position in world coordinates.
+   * \param[in] scope       Which windows move (see mitk::SelectedPositionScope).
+   * \param[in] widgetName  Names the window for SelectedPositionScope::Window; must be empty otherwise.
+   * \throws mitk::UnknownRenderWindowException for an unknown window name.
+   * \throws mitk::NoRenderWindowException if no window serves 'scope' right now (no active window
+   *         while the layout is rebuilt).
+   * \throws mitk::Exception for a scope/name mismatch.
    */
-  virtual void SetSelectedPosition(const mitk::Point3D& newPosition, const QString& widgetName) = 0;
+  virtual void SetSelectedPosition(const mitk::Point3D& newPosition,
+                                   mitk::SelectedPositionScope scope,
+                                   const QString& widgetName = QString()) = 0;
   /**
-   * \brief Returns the selected position in the specified render window.
-   * \param[in] widgetName The name of the render window widget.
-   * \return The currently selected 3D position.
+   * \brief The cursor of 'scope'.
+   * \param[in] scope      Whose cursor to read (see mitk::SelectedPositionScope); AllWindows has no
+   *                       single point.
+   * \param[in] widgetName Names the window for SelectedPositionScope::Window; must be empty otherwise.
+   * \throws mitk::UnknownRenderWindowException for an unknown window name.
+   * \throws mitk::NoRenderWindowException if no window serves 'scope' right now (no active window
+   *         while the layout is rebuilt).
+   * \throws mitk::Exception for SelectedPositionScope::AllWindows and for a scope/name mismatch.
    */
-  virtual const mitk::Point3D GetSelectedPosition(const QString& widgetName) const = 0;
+  virtual mitk::Point3D GetSelectedPosition(mitk::SelectedPositionScope scope,
+                                            const QString& widgetName = QString()) const = 0;
 
   /**
    * \brief Sets the crosshair visibility.
@@ -313,14 +358,20 @@ public:
    */
   virtual void SetCrosshairGap(unsigned int gapSize) = 0;
 
-  /** \brief Resets the crosshair to the default position. */
+  /** \brief Fits the views to all data ("Fit views to all data"): the slice position moves to the
+   *         center of the data and the cameras show all of it; the cursor stays where it is, and one
+   *         nobody has set yet starts at the slice position. */
   virtual void ResetCrosshair() = 0;
 
   /**
-   * \brief Sets the widget plane mode (e.g., rotation, swivel).
-   * \param[in] mode The plane mode identifier.
+   * \brief Selects how the left mouse button manipulates the crosshair planes.
+   *
+   * The rotation modes are realized by the MITK interaction schemes, so
+   * this leaves a PACS scheme if one is active.
+   *
+   * \param[in] mode The crosshair rotation mode to use.
    */
-  virtual void SetWidgetPlaneMode(int mode) = 0;
+  virtual void SetWidgetPlaneMode(QmitkCrosshairRotationMode mode) = 0;
 
   /**
    * \brief Activates or deactivates the render window menu widget.
@@ -336,6 +387,16 @@ public:
 signals:
 
   void ActiveRenderWindowChanged();
+  void InteractionSchemeChanged(mitk::InteractionSchemeSwitcher::InteractionScheme scheme);
+  /**
+   * \brief Reports the crosshair rotation mode that the applied scheme realizes.
+   *
+   * The rotation modes are one of the ways to look at the interaction scheme,
+   * so they are reported from where the scheme is owned rather than from
+   * SetWidgetPlaneMode(). Switching to a PACS scheme, which binds no rotation
+   * at all, therefore leaves no crosshair menu claiming one.
+   */
+  void NotifyCrosshairRotationModeChanged(QmitkCrosshairRotationMode mode);
 
 private slots:
 
@@ -372,13 +433,35 @@ protected:
    *        active render-window pointer to nullptr.
    *
    *        Called by subclasses immediately before they tear down the
-   *        existing cell tree (e.g. `QmitkMxNMultiWidget::ApplyLayout` /
-   *        `SetDataBasedLayout`). After this call, `GetRowCount()` and
+   *        existing cell tree (e.g. `QmitkMxNMultiWidget::ApplyLayout`).
+   *        After this call, `GetRowCount()` and
    *        `GetColumnCount()` both return 0 to signal that the current cell
    *        set is no longer a regular grid; subsequent `SetLayout(r, c)`
    *        calls restore both fields.
    */
   void ResetGridState();
+
+  /**
+   * \brief Set the stored grid dimensions without rebuilding the layout.
+   *
+   *        `SetLayout(r, c)` both stores the dimensions and rebuilds the cell
+   *        tree row-major. A subclass that mutates the tree in place (adding or
+   *        removing a trailing row/column) uses this to keep `GetRowCount()` /
+   *        `GetColumnCount()` in step with the new shape without a rebuild; this
+   *        setter does only that, with no side effects. The caller must preserve
+   *        the invariant `GetRowCount() * GetColumnCount()` == number of cells;
+   *        0/0 marks "not a regular grid", like the reset paths.
+   */
+  void SetGridDimensions(int rows, int columns);
+
+  /**
+   * \brief Throws for selected-position arguments no implementation can serve: a window name
+   *        that is missing for SelectedPositionScope::Window or given for another scope, and a
+   *        window this multi widget doesn't have.
+   * \throws mitk::UnknownRenderWindowException for an unknown window name.
+   * \throws mitk::Exception for a scope/name mismatch.
+   */
+  void CheckSelectedPositionArguments(mitk::SelectedPositionScope scope, const QString& widgetName) const;
 
 private:
 
@@ -386,10 +469,6 @@ private:
   * \brief Called by SetLayout() and can be customized in subclasses.
   */
   virtual void SetLayoutImpl() = 0;
-  /**
-  * \brief Called by SetInteractionScheme() and can be customized in subclasses.
-  */
-  virtual void SetInteractionSchemeImpl() = 0;
 
   struct Impl;
   std::unique_ptr<Impl> m_Impl;

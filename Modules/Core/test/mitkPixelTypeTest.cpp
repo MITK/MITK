@@ -23,6 +23,8 @@ found in the LICENSE file.
 #include <itkVectorImage.h>
 // VTK includes
 #include <vtkDebugLeaks.h>
+#include <vtkImageData.h>
+#include <vtkSmartPointer.h>
 
 struct MyObscurePixelType
 {
@@ -87,9 +89,25 @@ public:
 
   void GetPixelTypeAsString_Success()
   {
-    mitk::PixelType ptype = mitk::MakePixelType<int, int, 5>();
-      MITK_INFO << ptype.GetPixelTypeAsString();
-      MITK_INFO << typeid(ItkImageType).name();
+    // Pixel types that are made from C++ types have ITK's names, like those that a file reader makes.
+    CPPUNIT_ASSERT_EQUAL(std::string("scalar"), mitk::MakeScalarPixelType<short>().GetPixelTypeAsString());
+    CPPUNIT_ASSERT_EQUAL(std::string("scalar"), (mitk::MakePixelType<int, int, 5>().GetPixelTypeAsString()));
+    using RGBImageType = itk::Image<itk::RGBPixel<unsigned char>, 3>;
+    using RGBAImageType = itk::Image<itk::RGBAPixel<float>, 3>;
+    using TensorImageType = itk::Image<itk::DiffusionTensor3D<float>, 3>;
+
+    CPPUNIT_ASSERT_EQUAL(std::string("rgb"), mitk::MakePixelType<RGBImageType>().GetPixelTypeAsString());
+    CPPUNIT_ASSERT_EQUAL(std::string("rgba"), mitk::MakePixelType<RGBAImageType>().GetPixelTypeAsString());
+    CPPUNIT_ASSERT_EQUAL(std::string("vector"), mitk::MakePixelType<VectorImageType>(4).GetPixelTypeAsString());
+    CPPUNIT_ASSERT_EQUAL(std::string("vector"), mitk::MakePixelType<FixedVectorImageType>().GetPixelTypeAsString());
+    CPPUNIT_ASSERT_EQUAL(std::string("diffusion_tensor_3D"), mitk::MakePixelType<TensorImageType>().GetPixelTypeAsString());
+    CPPUNIT_ASSERT_EQUAL(std::string("unknown"), mitk::MakePixelType<MyObscureImageType>().GetPixelTypeAsString());
+
+    // VTK knows components only, so its images are scalar images with several components.
+    auto vtkImage = vtkSmartPointer<vtkImageData>::New();
+    vtkImage->SetDimensions(2, 2, 2);
+    vtkImage->AllocateScalars(VTK_UNSIGNED_CHAR, 3);
+    CPPUNIT_ASSERT_EQUAL(std::string("scalar"), mitk::MakePixelType(vtkImage).GetPixelTypeAsString());
   }
 
   void GetBpePtype_Success()

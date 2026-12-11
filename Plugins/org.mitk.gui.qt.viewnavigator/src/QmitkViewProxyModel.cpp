@@ -15,13 +15,14 @@ found in the LICENSE file.
 #include "QmitkCategoryItem.h"
 #include "QmitkViewItem.h"
 
+#include <QmitkToolBarPresets.h>
+
 #include <QStandardItemModel>
 
 QmitkViewProxyModel::QmitkViewProxyModel(QObject* parent)
   : QSortFilterProxyModel(parent)
 {
   this->setFilterCaseSensitivity(Qt::CaseInsensitive);
-  this->setSortCaseSensitivity(Qt::CaseInsensitive);
 }
 
 QmitkViewProxyModel::~QmitkViewProxyModel()
@@ -66,12 +67,18 @@ bool QmitkViewProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex& sou
 
 bool QmitkViewProxyModel::lessThan(const QModelIndex& left, const QModelIndex& right) const
 {
-  // Sort by item text in ascending order.
+  // Categories and views follow the order of the tool bars.
 
-  auto model = this->sourceModel();
-  auto leftText = model->data(left).toString();
-  auto rightText = model->data(right).toString();
-  auto caseSensitivity = this->sortCaseSensitivity();
+  auto model = dynamic_cast<QStandardItemModel*>(this->sourceModel());
 
-  return leftText.compare(rightText, caseSensitivity) > 0;
+  if (model == nullptr)
+    return QSortFilterProxyModel::lessThan(left, right);
+
+  const auto* leftView = dynamic_cast<const QmitkViewItem*>(model->itemFromIndex(left));
+  const auto* rightView = dynamic_cast<const QmitkViewItem*>(model->itemFromIndex(right));
+
+  if (leftView != nullptr && rightView != nullptr)
+    return QmitkToolBarPresets::IsViewBefore(leftView->GetView(), rightView->GetView());
+
+  return QmitkToolBarPresets::IsCategoryBefore(model->data(left).toString(), model->data(right).toString());
 }

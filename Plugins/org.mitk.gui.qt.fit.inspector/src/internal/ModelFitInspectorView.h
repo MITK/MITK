@@ -18,7 +18,6 @@ found in the LICENSE file.
 #include <berryIPartListener.h>
 
 // mitk
-#include <mitkIRenderWindowPartListener.h>
 #include <mitkModelFitStaticParameterMap.h>
 #include <mitkModelParameterizerBase.h>
 #include <mitkModelFitInfo.h>
@@ -43,8 +42,7 @@ namespace Ui
  *	@brief	View class defining the UI part of the ModelFitInspector plug-in.
  */
 class ModelFitInspectorView :
-  public QmitkAbstractView,
-  public mitk::IRenderWindowPartListener
+  public QmitkAbstractView
 {
   // this is needed for all Qt objects that should have a Qt meta-object
   // (everything that derives from QObject and wants to have signal/slots)
@@ -97,9 +95,6 @@ protected:
    * fit.*/
   int ActualizeFitSelectionWidget();
 
-  void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
-
   /**
    *	@brief			Calculates the curve data using the current fit's model and parameterizer.
    *	@param position	Indicating the point in the input image for which the model curve should be calculated.
@@ -142,8 +137,6 @@ protected:
 
   QmitkSimpleTextOverlayWidget* m_ErrorOverlay;
 
-  mitk::IRenderWindowPart* m_renderWindowPart;
-
   /**	@brief	Is a visualization currently running? */
   bool m_internalUpdateFlag;
   /**	@brief	List of modelfits currently in the data manager */
@@ -163,8 +156,8 @@ protected:
    * This it is within the input image */
   bool m_validSelectedPosition;
 
-  /** @brief currently selected time step of the selected node for the visualization logic*/
-  unsigned int m_currentSelectedTimeStep;
+  /** @brief selected time point of the time navigation controller at the last position validation*/
+  mitk::TimePointType m_currentSelectedTimePoint;
 
   /** @brief currently selected node for the visualization logic*/
   mitk::DataNode::ConstPointer m_currentSelectedNode;

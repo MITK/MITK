@@ -20,9 +20,6 @@ found in the LICENSE file.
 #include <mitkDICOMTag.h>
 #include <mitkDICOMProperty.h>
 
-// mitk gui common plugin
-#include <mitkIRenderWindowPartListener.h>
-
 // mitk gui qt common plugin
 #include <QmitkAbstractView.h>
 #include <QmitkSelectionServiceConnector.h>
@@ -37,7 +34,7 @@ namespace Ui
 /**
  *	@brief	View class to inspect all DICOM tags available for the data of a node.
  */
-class QmitkDicomInspectorView : public QmitkAbstractView, public mitk::IRenderWindowPartListener
+class QmitkDicomInspectorView : public QmitkAbstractView
 {
 
   Q_OBJECT
@@ -50,9 +47,6 @@ public:
   static const std::string VIEW_ID;
 
   void SetFocus() override { };
-
-  void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
 
 protected:
 
@@ -78,8 +72,6 @@ private:
   void UpdateLabels();
 
   void SetAsSelectionListener(bool checked);
-
-  mitk::IRenderWindowPart* m_RenderWindowPart;
 
   std::unique_ptr<QmitkSelectionServiceConnector> m_SelectionServiceConnector;
 

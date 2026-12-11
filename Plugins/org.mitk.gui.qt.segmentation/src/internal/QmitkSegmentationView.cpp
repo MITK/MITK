@@ -18,7 +18,6 @@ found in the LICENSE file.
 
 // mitk
 #include <mitkBaseApplication.h>
-#include <mitkBaseRendererHelper.h>
 #include <mitkCameraController.h>
 #include <mitkCoreServices.h>
 #include <mitkINodeSelectionService.h>
@@ -28,6 +27,7 @@ found in the LICENSE file.
 #include <mitkManualPlacementAnnotationRenderer.h>
 #include <mitkNodePredicateSubGeometry.h>
 #include <mitkNodePredicateProperty.h>
+#include <mitkRenderWindowPartHelper.h>
 #include <mitkSegTool2D.h>
 #include <mitkStatusBar.h>
 #include <mitkToolManagerProvider.h>
@@ -42,7 +42,7 @@ found in the LICENSE file.
 #include <QmitkStaticDynamicSegmentationDialog.h>
 #include "QmitkNewSegmentationDialog.h"
 #include <QmitkMultiLabelManager.h>
-#include <QmitkStyleManager.h>
+#include <QmitkIconTheme.h>
 
 // us
 #include <usModuleResource.h>
@@ -90,7 +90,7 @@ namespace
     if (hiddenCount > 0)
     {
       hint += QStringLiteral("<p style=\"color:%1;\">%2 segmentation%3 hidden: geometry does not match the selected image.</p>")
-        .arg(QmitkStyleManager::GetIconAccentColor())
+        .arg(QmitkIconTheme::GetAccentColor())
         .arg(hiddenCount)
         .arg(hiddenCount == 1 ? QString() : QStringLiteral("s"));
     }
@@ -129,6 +129,10 @@ QmitkSegmentationView::~QmitkSegmentationView()
 {
   if (nullptr != m_Controls)
   {
+    // Before deactivating the tools: the widgets may be gone already.
+    m_ToolManager->ActiveToolChanged -=
+      mitk::MessageDelegate<Self>(this, &Self::ShowActiveToolTab);
+
     // deactivate all tools
     m_ToolManager->ActivateTool(-1);
 
@@ -162,6 +166,10 @@ QmitkSegmentationView::~QmitkSegmentationView()
 
     m_ToolManager->SetReferenceData(nullptr);
     m_ToolManager->SetWorkingData(nullptr);
+
+    // Released by the view that initialized them, as the provider would keep
+    // them until static destruction, when the services they use are gone.
+    m_ToolManager->ReleaseTools();
   }
 
   m_ToolManager->ActiveToolChanged -=
@@ -256,6 +264,7 @@ void QmitkSegmentationView::OnAnySelectionChanged()
   {
     workingNodeChanged = true;
 
+    m_WorkingNodeObserver.Reset();
     this->RemoveObserversFromWorkingImage();
 
     // Remove visibility observer for the current working node
@@ -281,15 +290,25 @@ void QmitkSegmentationView::OnAnySelectionChanged()
         m_WorkingNode->GetProperty("visible")->AddObserver(itk::ModifiedEvent(), command);
 
       this->AddObserversToWorkingImage();
+      m_WorkingNodeObserver.Reset(m_WorkingNode, itk::ModifiedEvent(), [this](const itk::EventObject&)
+        {
+          this->OnWorkingNodeModified();
+        });
     }
   }
 
-  // Reset camera if any selection changed but only if both reference node and working node are set
+  // Initialize the views if any selection changed but only if both reference node and working node are set
   if ((referenceNodeChanged || workingNodeChanged) && (m_ReferenceNode.IsNotNull() && m_WorkingNode.IsNotNull()))
   {
     if (nullptr != m_RenderWindowPart)
     {
-      m_RenderWindowPart->InitializeViews(m_ReferenceNode->GetData()->GetTimeGeometry(), false);
+      const auto* geometry = m_ReferenceNode->GetData()->GetTimeGeometry();
+
+      // Zoom and pan stay as long as the reference image lies inside what the views show.
+      // Kept for an image that does not, they would show it cropped or off center.
+      const bool resetCamera = !mitk::RenderWindowPartHelper::IsGeometryInsideRenderWindowPart(m_RenderWindowPart, geometry);
+
+      m_RenderWindowPart->InitializeViews(geometry, resetCamera);
     }
   }
 
@@ -302,6 +321,11 @@ void QmitkSegmentationView::OnLabelAdded(mitk::MultiLabelSegmentation::LabelValu
 }
 
 void QmitkSegmentationView::OnLabelRemoved(mitk::MultiLabelSegmentation::LabelValueType)
+{
+  this->UpdateControlsOnLabelChanges();
+}
+
+void QmitkSegmentationView::OnGroupAdded(mitk::MultiLabelSegmentation::GroupIndexType)
 {
   this->UpdateControlsOnLabelChanges();
 }
@@ -338,6 +362,11 @@ void QmitkSegmentationView::AddObserversToWorkingImage()
         widget.OnLabelRemoved(labelEvent->GetLabelValue());
       });
 
+    m_GroupAddedObserver.Reset(workingImage, mitk::GroupAddedEvent(), [&widget](const itk::EventObject& event)
+      {
+        auto groupEvent = dynamic_cast<const mitk::AnyGroupEvent*>(&event);
+        widget.OnGroupAdded(groupEvent->GetGroupID());
+      });
     m_GroupRemovedObserver.Reset(workingImage, mitk::GroupRemovedEvent(), [&widget](const itk::EventObject& event)
       {
         auto groupEvent = dynamic_cast<const mitk::AnyGroupEvent*>(&event);
@@ -350,9 +379,21 @@ void QmitkSegmentationView::RemoveObserversFromWorkingImage()
 {
   m_LabelAddedObserver.Reset();
   m_LabelRemovedObserver.Reset();
+  m_GroupAddedObserver.Reset();
   m_GroupRemovedObserver.Reset();
 
   m_ObservedSegmentation = nullptr;
+}
+
+void QmitkSegmentationView::OnWorkingNodeModified()
+{
+  // Property changes fire the same event; only a data replacement matters here.
+  if (this->GetWorkingImage() == m_ObservedSegmentation.GetPointer())
+    return;
+
+  this->RemoveObserversFromWorkingImage();
+  this->AddObserversToWorkingImage();
+  this->UpdateGUI();
 }
 
 void QmitkSegmentationView::OnVisibilityShortcutActivated()
@@ -382,9 +423,15 @@ void QmitkSegmentationView::OnLabelToggleShortcutActivated()
     return;
   }
 
+  const auto* activeLabel = workingImage->GetActiveLabel();
+  if (nullptr == activeLabel)
+  {
+    return;
+  }
+
   this->WaitCursorOn();
   auto labels = workingImage->GetLabelValuesByGroup(workingImage->GetActiveLayer());
-  auto it = std::find(labels.begin(), labels.end(), workingImage->GetActiveLabel()->GetValue());
+  auto it = std::find(labels.begin(), labels.end(), activeLabel->GetValue());
 
   if (it != labels.end())
     ++it;
@@ -415,21 +462,21 @@ void QmitkSegmentationView::OnNewSegmentation()
   if (referenceImage.IsNull())
   {
     QMessageBox::information(
-      m_Parent, "New segmentation", "Please load and select an image before starting some action.");
+      m_Parent->window(), "New segmentation", "Please load and select an image before starting some action.");
     return;
   }
 
   if (referenceImage->GetDimension() <= 1)
   {
     QMessageBox::information(
-      m_Parent, "New segmentation", "Segmentation is not supported for 1-dimensional images.");
+      m_Parent->window(), "New segmentation", "Segmentation is not supported for 1-dimensional images.");
     return;
   }
 
   auto segTemplateImage = referenceImage;
   if (referenceImage->GetDimension() > 3)
   {
-    QmitkStaticDynamicSegmentationDialog dialog(m_Parent);
+    QmitkStaticDynamicSegmentationDialog dialog(m_Parent->window());
     dialog.SetReferenceImage(referenceImage.GetPointer());
     dialog.exec();
     segTemplateImage = dialog.GetSegmentationTemplate();
@@ -446,7 +493,7 @@ void QmitkSegmentationView::OnNewSegmentation()
   {
     this->WaitCursorOff();
     MITK_ERROR << "Exception caught: " << e.GetDescription();
-    QMessageBox::warning(m_Parent, "New segmentation", "Could not create a new segmentation.");
+    QMessageBox::warning(m_Parent->window(), "New segmentation", "Could not create a new segmentation.");
     return;
   }
 
@@ -466,9 +513,9 @@ void QmitkSegmentationView::OnNewSegmentation()
     auto suggestionPref = mitk::LabelSuggestionHelper::GetSuggestionPreferences();
     if (!m_DefaultLabelNaming || suggestionPref.enforceSuggestions)
     {
-      auto success = QmitkNewSegmentationDialog::DoRenameLabel(newLabel, newLabelSetImage, m_Parent, QmitkNewSegmentationDialog::Mode::NewLabel);
-      if (!success && suggestionPref.enforceSuggestions && !m_LabelSuggestionHelper->IsNewInstanceAllowed(newLabelSetImage, newLabel->GetName()))
-        return; //we have to enforce label suggestions but no valid label name is selected -> cancel segmentation creation.
+      // The new node is not in the data storage yet, so canceling leaves nothing behind.
+      if (!QmitkNewSegmentationDialog::DoRenameLabel(newLabel, newLabelSetImage, m_Parent->window(), QmitkNewSegmentationDialog::Mode::NewLabel))
+        return;
     }
 
     newLabelSetImage->AddLabel(newLabel, newLabelSetImage->GetActiveLayer());
@@ -531,13 +578,24 @@ void QmitkSegmentationView::OnCurrentLabelSelectionChanged(QmitkMultiLabelManage
     mitk::RenderingManager::GetInstance()->RequestUpdateAll();
   }
   m_Controls->slicesInterpolator->SetActiveLabelValue(labelValue);
+
+  // The tool manager only reports changes of its copy of the active label: one
+  // left behind by a click here would swallow a later request for its label.
+  m_ToolManager->SetActiveWorkingLabel(labelValue);
 }
 
 void QmitkSegmentationView::OnGoToLabel(mitk::MultiLabelSegmentation::LabelValueType /*label*/, const mitk::Point3D& pos)
 {
   if (m_RenderWindowPart)
   {
-    m_RenderWindowPart->SetSelectedPosition(pos);
+    try
+    {
+      m_RenderWindowPart->SetSelectedPosition(pos, mitk::SelectedPositionScope::ActiveWindow);
+    }
+    catch (const mitk::NoRenderWindowException& e)
+    {
+      MITK_WARN << "Cannot go to the label: " << e.GetDescription();
+    }
   }
 }
 
@@ -547,11 +605,11 @@ void QmitkSegmentationView::OnLabelRenameRequested(mitk::Label* label, bool rena
 
   if (rename)
   {
-    canceled = !QmitkNewSegmentationDialog::DoRenameLabel(label, segmentation, this->m_Parent, QmitkNewSegmentationDialog::Mode::RenameLabel);
+    canceled = !QmitkNewSegmentationDialog::DoRenameLabel(label, segmentation, this->m_Parent->window(), QmitkNewSegmentationDialog::Mode::RenameLabel);
     return;
   }
 
-  canceled = !QmitkNewSegmentationDialog::DoRenameLabel(label, segmentation, this->m_Parent, QmitkNewSegmentationDialog::Mode::NewLabel);
+  canceled = !QmitkNewSegmentationDialog::DoRenameLabel(label, segmentation, this->m_Parent->window(), QmitkNewSegmentationDialog::Mode::NewLabel);
 }
 
 mitk::MultiLabelSegmentation* QmitkSegmentationView::GetCurrentSegmentation() const
@@ -585,7 +643,7 @@ void QmitkSegmentationView::CreateQtPartControl(QWidget* parent)
      "</p>"));
    m_GeometryViolationOverlay->SetButtonText(" Align views");
    m_GeometryViolationOverlay->setOpacity(200);
-   m_GeometryViolationOverlay->SetButtonIcon(QmitkStyleManager::ThemeIcon(QLatin1String(":/Qmitk/reset.svg")));
+   m_GeometryViolationOverlay->SetButtonIcon(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/reset.svg")));
 
    m_VisibleSegViolationOverlay = new QmitkButtonOverlayWidget(m_Controls->tabWidgetSegmentationTools);
    m_VisibleSegViolationOverlay->setVisible(false);
@@ -596,7 +654,7 @@ void QmitkSegmentationView::CreateQtPartControl(QWidget* parent)
      "</p>"));
    m_VisibleSegViolationOverlay->SetButtonText(" Show segmentation");
    m_VisibleSegViolationOverlay->setOpacity(200);
-   m_VisibleSegViolationOverlay->SetButtonIcon(QmitkStyleManager::ThemeIcon(QLatin1String(":/Qmitk/visible.svg")));
+   m_VisibleSegViolationOverlay->SetButtonIcon(QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/visible.svg")));
 
    // *------------------------
    // * SHORTCUTS
@@ -638,7 +696,7 @@ void QmitkSegmentationView::CreateQtPartControl(QWidget* parent)
    m_ToolManager->InitializeTools();
 
    QString segTools2D = tr("Add Subtract Lasso Fill Erase Close Paint Wipe 'Region Growing' 'Live Wire' Selection");
-   QString segTools3D = tr("nnInteractive TotalSegmentator Threshold 'UL Threshold' Otsu 'Region Growing 3D' Picking GrowCut Selection");
+   QString segTools3D = tr("nnInteractive VoxTell TotalSegmentator Threshold 'UL Threshold' Otsu 'Region Growing 3D' Picking GrowCut Selection");
 
    std::regex extSegTool2DRegEx("SegTool2D$");
    std::regex extSegTool3DRegEx("SegTool3D$");
@@ -674,6 +732,9 @@ void QmitkSegmentationView::CreateQtPartControl(QWidget* parent)
    m_Controls->toolSelectionBox3D->SetToolGUIArea(m_Controls->toolGUIArea3D);
    m_Controls->toolSelectionBox3D->SetDisplayedToolGroups(segTools3D.toStdString());
    m_Controls->toolSelectionBox3D->SetMultiLabelInspector(multiLabelInspector);
+
+   m_ToolManager->ActiveToolChanged +=
+     mitk::MessageDelegate<Self>(this, &Self::ShowActiveToolTab);
 
    m_Controls->slicesInterpolator->SetDataStorage(this->GetDataStorage());
 
@@ -777,6 +838,27 @@ void QmitkSegmentationView::OnActiveToolChanged()
   m_RenderWindowPart->SetInteractionReferenceGeometry(interactionReferenceGeometry);
 }
 
+void QmitkSegmentationView::ShowActiveToolTab()
+{
+  const auto id = m_ToolManager->GetActiveToolID();
+  const bool is2D = m_Controls->toolSelectionBox2D->HasTool(id);
+  const bool is3D = m_Controls->toolSelectionBox3D->HasTool(id);
+  const bool isCurrent2D = m_Controls->tabWidgetSegmentationTools->currentWidget() == m_Controls->tab2DTools;
+
+  // A tool of both tabs, like Selection, stays where the user activated it.
+  if (isCurrent2D ? is2D : is3D)
+    return;
+
+  if (is2D)
+  {
+    m_Controls->tabWidgetSegmentationTools->setCurrentWidget(m_Controls->tab2DTools);
+  }
+  else if (is3D)
+  {
+    m_Controls->tabWidgetSegmentationTools->setCurrentWidget(m_Controls->tab3DTools);
+  }
+}
+
 void QmitkSegmentationView::OnActiveWorkingLabelSelectionChanged()
 {
   auto segmentation = this->GetCurrentSegmentation();
@@ -807,6 +889,9 @@ void QmitkSegmentationView::RenderWindowPartActivated(mitk::IRenderWindowPart* r
     return;
   }
 
+  // Re-enables the tool boxes that RenderWindowPartDeactivated() disabled.
+  this->UpdateControlsOnLabelChanges();
+
   if (nullptr != m_RenderWindowPart)
   {
     auto all2DWindows = Get2DWindows(m_RenderWindowPart->GetQmitkRenderWindows().values());
@@ -820,6 +905,17 @@ void QmitkSegmentationView::RenderWindowPartActivated(mitk::IRenderWindowPart* r
     }
     m_ToolManager->ActiveWorkingLabelChanged +=
       mitk::MessageDelegate<Self>(this, &Self::OnActiveWorkingLabelSelectionChanged);
+
+    // Without a render window part, the inspector and the interpolator did not
+    // follow the active label, which the REST API sets on the segmentation then.
+    // Selecting it in the inspector updates the interpolator, too.
+    const auto workingNode = m_Controls->workingNodeSelector->GetSelectedNode();
+    const auto* segmentation = workingNode.IsNotNull()
+      ? dynamic_cast<const mitk::MultiLabelSegmentation*>(workingNode->GetData())
+      : nullptr;
+
+    if (nullptr != segmentation && nullptr != segmentation->GetActiveLabel())
+      m_Controls->multiLabelWidget->SetSelectedLabel(segmentation->GetActiveLabel()->GetValue());
   }
 }
 
@@ -830,6 +926,11 @@ void QmitkSegmentationView::RenderWindowPartDeactivated(mitk::IRenderWindowPart*
   {
     m_Parent->setEnabled(false);
   }
+
+  // Disabling the parent does not reach the tool boxes, as QWidget::setEnabled()
+  // is not virtual. Disabled boxes deactivate the active tool.
+  m_Controls->toolSelectionBox2D->setEnabled(false);
+  m_Controls->toolSelectionBox3D->setEnabled(false);
 
   // remove message-connection to make sure no message is processed if no render window part is available
   m_ToolManager->ActiveToolChanged -=
@@ -912,27 +1013,17 @@ void QmitkSegmentationView::NodeRemoved(const mitk::DataNode* node)
     return;
   }
 
-  // remove all possible contour markers of the segmentation
+  // Remove all contour markers of the segmentation, but keep their plane positions in the
+  // PlanePositionManagerService: markers address positions by list index, so removing one
+  // would shift the positions of all later markers. Markers of different segmentations can
+  // also share a position.
   mitk::DataStorage::SetOfObjects::ConstPointer allContourMarkers = this->GetDataStorage()->GetDerivations(
     node, mitk::NodePredicateProperty::New("isContourMarker", mitk::BoolProperty::New(true)));
 
-  ctkPluginContext* context = mitk::PluginActivator::getContext();
-  ctkServiceReference ppmRef = context->getServiceReference<mitk::PlanePositionManagerService>();
-  mitk::PlanePositionManagerService* service = context->getService<mitk::PlanePositionManagerService>(ppmRef);
-
   for (mitk::DataStorage::SetOfObjects::ConstIterator it = allContourMarkers->Begin(); it != allContourMarkers->End(); ++it)
   {
-    std::string nodeName = node->GetName();
-    unsigned int t = nodeName.find_last_of(" ");
-    unsigned int id = atof(nodeName.substr(t + 1).c_str()) - 1;
-
-    service->RemovePlanePosition(id);
-
     this->GetDataStorage()->Remove(it->Value());
   }
-
-  context->ungetService(ppmRef);
-  service = nullptr;
 
   auto image = dynamic_cast<mitk::MultiLabelSegmentation*>(node->GetData());
   mitk::SurfaceInterpolationController::GetInstance()->RemoveInterpolationSession(image);
@@ -1109,12 +1200,28 @@ void QmitkSegmentationView::UpdateControlsOnLabelChanges()
   auto labelSetImage = dynamic_cast<mitk::MultiLabelSegmentation*>(workingNode.IsNotNull() ? workingNode->GetData() : nullptr);
   unsigned int numberOfLabels = labelSetImage ? labelSetImage->GetTotalNumberOfLabels() : 0;
 
-  // Enable tools only if we have both nodes, labels, and no visibility warnings
-  bool toolSelectionBoxesEnabled = referenceNode.IsNotNull() && workingNode.IsNotNull() && numberOfLabels > 0 && !m_VisibleSegViolationOverlay->isVisible() && !m_GeometryViolationOverlay->isVisible();
+  // Enable the tool boxes only if we have both nodes and no visibility warnings.
+  // Whether a tool needs existing labels is decided per tool via CanHandle().
+  bool toolSelectionBoxesEnabled = referenceNode.IsNotNull() && workingNode.IsNotNull() && !m_VisibleSegViolationOverlay->isVisible() && !m_GeometryViolationOverlay->isVisible();
 
   m_Controls->toolSelectionBox2D->setEnabled(toolSelectionBoxesEnabled);
   m_Controls->toolSelectionBox3D->setEnabled(toolSelectionBoxesEnabled);
-  m_Controls->slicesInterpolator->setEnabled(toolSelectionBoxesEnabled);
+  m_Controls->slicesInterpolator->setEnabled(toolSelectionBoxesEnabled && numberOfLabels > 0);
+
+  auto* activeTool = m_ToolManager->GetActiveTool();
+  if (activeTool != nullptr)
+  {
+    const auto referenceDataNode = m_ToolManager->GetReferenceData(0);
+    const auto workingDataNode = m_ToolManager->GetWorkingData(0);
+    const mitk::BaseData* referenceData = referenceDataNode != nullptr ? referenceDataNode->GetData() : nullptr;
+    const mitk::BaseData* workingData = workingDataNode != nullptr ? workingDataNode->GetData() : nullptr;
+
+    if (!activeTool->CanHandle(referenceData, workingData))
+      m_ToolManager->ActivateTool(-1);
+  }
+
+  m_Controls->toolSelectionBox2D->UpdateButtonsEnabledState();
+  m_Controls->toolSelectionBox3D->UpdateButtonsEnabledState();
 }
 
 void QmitkSegmentationView::CheckForReferenceVisibilityWarnings() const
@@ -1133,34 +1240,42 @@ void QmitkSegmentationView::CheckForReferenceVisibilityWarnings() const
   }
 }
 
+std::string QmitkSegmentationView::GetToolsUnusableReason() const
+{
+  if (nullptr == m_Controls)
+    return "The Segmentation view is not set up yet.";
+
+  // A box registers as client of the tool manager while it is enabled by itself,
+  // so that state is the gate. A disabled parent, like the lock of the view while
+  // the agent works, leaves it open. The overlays only tell why it is closed.
+  const auto isEnabledByItself = [](const QWidget* widget) { return !widget->testAttribute(Qt::WA_ForceDisabled); };
+
+  if (isEnabledByItself(m_Controls->toolSelectionBox2D) || isEnabledByItself(m_Controls->toolSelectionBox3D))
+    return {};
+
+  if (nullptr == m_RenderWindowPart)
+    return "The render windows are not available, for example while their editor is hidden. Bring the editor to the front first.";
+
+  // Hidden, not invisible: the overlays are invisible while the view is.
+  if (!m_GeometryViolationOverlay->isHidden())
+    return "The render windows are not aligned to the slices of the segmentation. Reinit them on the image of the session alone.";
+
+  if (!m_VisibleSegViolationOverlay->isHidden())
+    return "The segmentation is invisible. Set its visible property to true.";
+
+  return "The Segmentation view needs an image and a segmentation.";
+}
+
 void QmitkSegmentationView::CheckForToolViolations() const
 {
   auto referenceNode = m_Controls->referenceNodeSelector->GetSelectedNode();
   auto workingNode = m_Controls->workingNodeSelector->GetSelectedNode();
 
-  bool hasGeometryViolation = false;
-
-  // Here we need to check whether the geometry of the selected segmentation image (working image geometry)
-  // is aligned with the geometry of the 3D render window.
-  // It is not allowed to use a geometry different from the working image geometry for segmenting.
-  // We only need to this if the tool selection box would be enabled without this check.
-  // Additionally this check only has to be performed for render window parts with coupled render windows.
-  // For different render window parts the user is given the option to reinitialize each render window individually
-  // (see QmitkRenderWindow::ShowOverlayMessage).
-  if (referenceNode.IsNotNull() && workingNode.IsNotNull() && nullptr != m_RenderWindowPart && m_RenderWindowPart->HasCoupledRenderWindows())
-  {
-    const mitk::BaseGeometry* workingNodeGeometry = workingNode->GetData()->GetGeometry();
-    const mitk::BaseGeometry* renderWindowGeometry =
-      m_RenderWindowPart->GetQmitkRenderWindow("3d")->GetSliceNavigationController()->GetCurrentGeometry3D();
-    if (nullptr != workingNodeGeometry && nullptr != renderWindowGeometry)
-    {
-      if (!mitk::Equal(*workingNodeGeometry->GetBoundingBox(), *renderWindowGeometry->GetBoundingBox(), mitk::eps, true))
-      {
-        hasGeometryViolation = true;
-      }
-
-    }
-  }
+  // Segmenting requires the views to use the working image geometry. Only parts with
+  // coupled render windows are checked here; with decoupled render windows the user
+  // reinitializes each render window individually (see QmitkRenderWindow::ShowOverlayMessage).
+  const bool hasGeometryViolation = referenceNode.IsNotNull() && workingNode.IsNotNull()
+    && !mitk::RenderWindowPartHelper::IsRenderWindowPartAlignedWithGeometry(m_RenderWindowPart, workingNode->GetData()->GetTimeGeometry());
 
   const bool hasVisibilitViolation = workingNode.IsNotNull()
     && nullptr != m_RenderWindowPart

@@ -11,13 +11,14 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <QmitkNodeDescriptorManager.h>
+#include <QmitkColoredNodeDescriptor.h>
 #include <memory>
 #include <mitkNodePredicateAnd.h>
 #include <mitkNodePredicateDataType.h>
 #include <mitkNodePredicateNot.h>
 #include <mitkNodePredicateProperty.h>
 #include <mitkProperties.h>
-#include <QmitkStyleManager.h>
+#include <QmitkIconTheme.h>
 #include <QList>
 #include <QSet>
 #include <QResource>
@@ -43,17 +44,14 @@ void QmitkNodeDescriptorManager::Initialize()
   auto isLabelSetImage = mitk::NodePredicateDataType::New("MultiLabelSegmentation");
   AddDescriptor(new QmitkNodeDescriptor("MultiLabelSegmentation", ":/Qmitk/SegmentationIcon_48.png", isLabelSetImage, this));
 
-  auto segmentationTaskListIcon = QmitkStyleManager::ThemeIcon(QStringLiteral(":/Qmitk/SegmentationTaskListIcon.svg"));
   auto isSegmentationTaskList = mitk::NodePredicateDataType::New("SegmentationTaskList");
-  AddDescriptor(new QmitkNodeDescriptor("SegmentationTaskList", segmentationTaskListIcon, isSegmentationTaskList, this));
+  AddDescriptor(new QmitkNodeDescriptor("SegmentationTaskList", QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/SegmentationTaskListIcon.svg")), isSegmentationTaskList, this));
 
-  auto roiIcon = QmitkStyleManager::ThemeIcon(QStringLiteral(":/Qmitk/ROIIcon.svg"));
   auto isROI = mitk::NodePredicateDataType::New("ROI");
-  AddDescriptor(new QmitkNodeDescriptor("ROI", roiIcon, isROI, this));
+  AddDescriptor(new QmitkNodeDescriptor("ROI", QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/ROIIcon.svg")), isROI, this));
 
-  auto geometryDataIcon = QmitkStyleManager::ThemeIcon(QStringLiteral(":/Qmitk/GeometryDataIcon.svg"));
   auto isGeometryData = mitk::NodePredicateDataType::New("GeometryData");
-  AddDescriptor(new QmitkNodeDescriptor("GeometryData", geometryDataIcon, isGeometryData, this));
+  AddDescriptor(new QmitkNodeDescriptor("GeometryData", QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/GeometryDataIcon.svg")), isGeometryData, this));
 
   auto isPointSet = mitk::NodePredicateDataType::New("PointSet");
   AddDescriptor(new QmitkNodeDescriptor("PointSet", ":/Qmitk/PointSet_48.png", isPointSet, this));
@@ -65,39 +63,15 @@ void QmitkNodeDescriptorManager::Initialize()
   auto isNoneBinaryImage = mitk::NodePredicateAnd::New(isImage, isNotBinary);
   AddDescriptor(new QmitkNodeDescriptor("NoneBinaryImage", ":/Qmitk/Images_48.png", isNoneBinaryImage, this));
 
-  auto isPlanarLine = mitk::NodePredicateDataType::New("PlanarLine");
-  AddDescriptor(new QmitkNodeDescriptor("PlanarLine", ":/Qmitk/PlanarLine_48.png", isPlanarLine, this));
+  const char* planarFigureTypes[] = { "PlanarLine", "PlanarArrow", "PlanarCross", "PlanarPath", "PlanarBezierCurve",
+    "PlanarAngle", "PlanarFourPointAngle", "PlanarRectangle", "PlanarCircle", "PlanarEllipse", "PlanarDoubleEllipse",
+    "PlanarPolygon", "PlanarSubdivisionPolygon" };
 
-  auto isPlanarCircle = mitk::NodePredicateDataType::New("PlanarCircle");
-  AddDescriptor(new QmitkNodeDescriptor("PlanarCircle", ":/Qmitk/PlanarCircle_48.png", isPlanarCircle, this));
-
-  auto isPlanarEllipse = mitk::NodePredicateDataType::New("PlanarEllipse");
-  AddDescriptor(new QmitkNodeDescriptor("PlanarEllipse", ":/Qmitk/PlanarEllipse_48.png", isPlanarEllipse, this));
-
-  auto isPlanarAngle = mitk::NodePredicateDataType::New("PlanarAngle");
-  AddDescriptor(new QmitkNodeDescriptor("PlanarAngle", ":/Qmitk/PlanarAngle_48.png", isPlanarAngle, this));
-
-  auto isPlanarFourPointAngle = mitk::NodePredicateDataType::New("PlanarFourPointAngle");
-  AddDescriptor(new QmitkNodeDescriptor("PlanarFourPointAngle", ":/Qmitk/PlanarFourPointAngle_48.png", isPlanarFourPointAngle, this));
-
-  auto isPlanarRectangle = mitk::NodePredicateDataType::New("PlanarRectangle");
-  AddDescriptor(new QmitkNodeDescriptor("PlanarRectangle", ":/Qmitk/PlanarRectangle_48.png", isPlanarRectangle, this));
-
-  auto isPlanarPolygon = mitk::NodePredicateDataType::New("PlanarPolygon");
-  AddDescriptor(new QmitkNodeDescriptor("PlanarPolygon", ":/Qmitk/PlanarPolygon_48.png", isPlanarPolygon, this));
-
-  auto isNotClosedPolygon = mitk::NodePredicateProperty::New("ClosedPlanarPolygon", mitk::BoolProperty::New(false));
-  auto isPlanarPath = mitk::NodePredicateAnd::New(isNotClosedPolygon, isPlanarPolygon);
-  AddDescriptor(new QmitkNodeDescriptor("PlanarPath", ":/Qmitk/PlanarPath_48.png", isPlanarPath, this));
-
-  auto isPlanarDoubleEllipse = mitk::NodePredicateDataType::New("PlanarDoubleEllipse");
-  AddDescriptor(new QmitkNodeDescriptor("PlanarDoubleEllipse", ":/Qmitk/PlanarDoubleEllipse_48.png", isPlanarDoubleEllipse, this));
-
-  auto isPlanarBezierCurve = mitk::NodePredicateDataType::New("PlanarBezierCurve");
-  AddDescriptor(new QmitkNodeDescriptor("PlanarBezierCurve", ":/Qmitk/PlanarBezierCurve_48.png", isPlanarBezierCurve, this));
-
-  auto isPlanarSubdivisionPolygon = mitk::NodePredicateDataType::New("PlanarSubdivisionPolygon");
-  AddDescriptor(new QmitkNodeDescriptor("PlanarSubdivisionPolygon", ":/Qmitk/PlanarSubdivisionPolygon_48.png", isPlanarSubdivisionPolygon, this));
+  for (const auto* type : planarFigureTypes)
+  {
+    const auto className = QString::fromLatin1(type);
+    AddDescriptor(new QmitkColoredNodeDescriptor(className, QStringLiteral(":/Qmitk/%1.svg").arg(className), mitk::NodePredicateDataType::New(type), this));
+  }
 }
 
 void QmitkNodeDescriptorManager::AddDescriptor(QmitkNodeDescriptor* descriptor)

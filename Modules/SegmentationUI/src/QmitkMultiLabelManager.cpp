@@ -14,7 +14,6 @@ found in the LICENSE file.
 
 // mitk
 #include <mitkAutoCropImageFilter.h>
-#include <mitkCoreObjectFactory.h>
 #include <mitkIOUtil.h>
 #include <mitkLabelSetImage.h>
 #include <mitkLabelSetImageToSurfaceThreadedFilter.h>
@@ -26,7 +25,7 @@ found in the LICENSE file.
 #include <mitkLabelSetImageHelper.h>
 
 // Qmitk
-#include <QmitkStyleManager.h>
+#include <QmitkIconTheme.h>
 #include <QmitkMultiLabelPresetHelper.h>
 
 // Qt
@@ -53,14 +52,14 @@ QmitkMultiLabelManager::QmitkMultiLabelManager(QWidget *parent)
 
   m_Controls->labelInspector->SetAllowLabelModification(true);
 
-  m_Controls->btnSavePreset->setIcon(QmitkStyleManager::ThemeIcon(QStringLiteral(":/org_mitk_icons/icons/awesome/scalable/actions/document-save.svg")));
-  m_Controls->btnLoadPreset->setIcon(QmitkStyleManager::ThemeIcon(QStringLiteral(":/org_mitk_icons/icons/awesome/scalable/actions/document-open.svg")));
-  m_Controls->btnAddLabel->setIcon(QmitkStyleManager::ThemeIcon(QStringLiteral(":/Qmitk/icon_label_add.svg")));
-  m_Controls->btnAddInstance->setIcon(QmitkStyleManager::ThemeIcon(QStringLiteral(":/Qmitk/icon_label_add_instance.svg")));
-  m_Controls->btnAddGroup->setIcon(QmitkStyleManager::ThemeIcon(QStringLiteral(":/Qmitk/icon_group_add.svg")));
-  m_Controls->btnRemoveLabel->setIcon(QmitkStyleManager::ThemeIcon(QStringLiteral(":/Qmitk/icon_label_delete.svg")));
-  m_Controls->btnRemoveInstance->setIcon(QmitkStyleManager::ThemeIcon(QStringLiteral(":/Qmitk/icon_label_delete_instance.svg")));
-  m_Controls->btnRemoveGroup->setIcon(QmitkStyleManager::ThemeIcon(QStringLiteral(":/Qmitk/icon_group_delete.svg")));
+  m_Controls->btnSavePreset->setIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/org_mitk_icons/icons/awesome/scalable/actions/document-save.svg")));
+  m_Controls->btnLoadPreset->setIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/org_mitk_icons/icons/awesome/scalable/actions/document-open.svg")));
+  m_Controls->btnAddLabel->setIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add.svg")));
+  m_Controls->btnAddInstance->setIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_add_instance.svg")));
+  m_Controls->btnAddGroup->setIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_group_add.svg")));
+  m_Controls->btnRemoveLabel->setIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete.svg")));
+  m_Controls->btnRemoveInstance->setIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_label_delete_instance.svg")));
+  m_Controls->btnRemoveGroup->setIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/icon_group_delete.svg")));
 
   connect(m_Controls->btnAddLabel, &QToolButton::clicked, this->m_Controls->labelInspector,
     [inspector = this->m_Controls->labelInspector]() { inspector->AddNewLabel(); });
@@ -75,6 +74,7 @@ QmitkMultiLabelManager::QmitkMultiLabelManager(QWidget *parent)
   connect(this->m_Controls->labelInspector, &QmitkMultiLabelInspector::GoToLabel, this, &QmitkMultiLabelManager::OnGoToLabel);
   connect(this->m_Controls->labelInspector, &QmitkMultiLabelInspector::LabelRenameRequested, this, &QmitkMultiLabelManager::OnLabelRenameRequested);
   connect(this->m_Controls->labelInspector, &QmitkMultiLabelInspector::CurrentSelectionChanged, this, &QmitkMultiLabelManager::OnSelectedLabelChanged);
+  connect(this->m_Controls->labelInspector, &QmitkMultiLabelInspector::CurrentItemChanged, this, &QmitkMultiLabelManager::UpdateControls);
   connect(this->m_Controls->labelInspector, &QmitkMultiLabelInspector::ModelUpdated, this, &QmitkMultiLabelManager::OnModelUpdated);
   connect(this->m_Controls->labelInspector, &QmitkMultiLabelInspector::SegmentationChanged, this, &QmitkMultiLabelManager::OnSegmentationChanged);
 
@@ -122,6 +122,14 @@ void QmitkMultiLabelManager::OnRenameLabelShortcutActivated()
 
     if (!canceled)
     {
+      // Renamed like another class of the group, the label becomes an instance of that class.
+      auto* segmentation = this->GetMultiLabelSegmentation();
+      if (mitk::LabelSetImageHelper::ApplyLabelClassProperties(currentLabel, segmentation, segmentation->GetGroupIndexOfLabel(labelValue)))
+      {
+        segmentation->UpdateLookupTable(labelValue);
+        segmentation->GetLookupTable()->Modified();
+      }
+
       undoRedoHelper.RegisterUndoRedoOperationEvent("Change label name/color of \""+mitk::LabelSetImageHelper::CreateDisplayLabelName(this->GetMultiLabelSegmentation(), currentLabel)+"\"");
     }
   }
@@ -227,10 +235,12 @@ void QmitkMultiLabelManager::UpdateControls()
   auto labels = this->m_Controls->labelInspector->GetSelectedLabels();
   bool hasMultipleInstances = this->m_Controls->labelInspector->GetLabelInstancesOfSelectedFirstLabel().size() > 1;
   bool instanceAllowed = true;
-  if (hasWorkingData && labels.size()==1 && m_SuggestionHelper.IsNotNull())
+  // While the tree model reacts to a removal, the selection can still hold the removed label.
+  const auto firstLabel = hasWorkingData && labels.size() == 1 ? segmentation->GetLabel(labels.front()) : nullptr;
+  if (firstLabel.IsNotNull() && m_SuggestionHelper.IsNotNull())
   {
     auto suggestionPrefs = mitk::LabelSuggestionHelper::GetSuggestionPreferences();
-    instanceAllowed = !suggestionPrefs.enforceSuggestions || m_SuggestionHelper->IsNewInstanceAllowed(segmentation, segmentation->GetLabel(labels.front())->GetName());
+    instanceAllowed = !suggestionPrefs.enforceSuggestions || m_SuggestionHelper->IsNewInstanceAllowed(segmentation, firstLabel->GetName());
   }
 
   m_Controls->btnAddGroup->setEnabled(hasWorkingData);
@@ -239,7 +249,8 @@ void QmitkMultiLabelManager::UpdateControls()
   if (nullptr != m_AddLabelInstanceShortcut)
     m_AddLabelInstanceShortcut->setEnabled(hasWorkingData && labels.size() == 1 && instanceAllowed);
 
-  m_Controls->btnRemoveGroup->setEnabled(hasWorkingData && !labels.empty() && this->GetMultiLabelSegmentation()->GetNumberOfGroups()>1);
+  m_Controls->btnRemoveGroup->setEnabled(hasWorkingData && segmentation->GetNumberOfGroups() > 1
+    && this->m_Controls->labelInspector->GetGroupIDForRemoval().has_value());
   m_Controls->btnRemoveLabel->setEnabled(hasWorkingData && !labels.empty());
   m_Controls->btnRemoveInstance->setEnabled(hasWorkingData && !labels.empty() && hasMultipleInstances);
 
@@ -279,13 +290,13 @@ void QmitkMultiLabelManager::OnCreateCroppedMask(bool)
   {
     this->WaitCursorOff();
     MITK_ERROR << "Exception caught: " << e.GetDescription();
-    QMessageBox::information(this, "Create Mask", "Could not create a mask out of the selected label.\n");
+    QMessageBox::information(this->window(), "Create Mask", "Could not create a mask out of the selected label.\n");
     return;
   }
 
   if (maskImage.IsNull())
   {
-    QMessageBox::information(this, "Create Mask", "Could not create a mask out of the selected label.\n");
+    QMessageBox::information(this->window(), "Create Mask", "Could not create a mask out of the selected label.\n");
     return;
   }
 
@@ -325,13 +336,13 @@ void QmitkMultiLabelManager::OnCreateMask(bool /*triggered*/)
   {
     this->WaitCursorOff();
     MITK_ERROR << "Exception caught: " << e.GetDescription();
-    QMessageBox::information(this, "Create Mask", "Could not create a mask out of the selected label.\n");
+    QMessageBox::information(this->window(), "Create Mask", "Could not create a mask out of the selected label.\n");
     return;
   }
 
   if (maskImage.IsNull())
   {
-    QMessageBox::information(this, "Create Mask", "Could not create a mask out of the selected label.\n");
+    QMessageBox::information(this->window(), "Create Mask", "Could not create a mask out of the selected label.\n");
     return;
   }
 
@@ -389,7 +400,7 @@ void QmitkMultiLabelManager::OnCreateSmoothedSurface(bool /*triggered*/)
   catch (mitk::Exception &e)
   {
     MITK_ERROR << "Exception caught: " << e.GetDescription();
-    QMessageBox::information(this,
+    QMessageBox::information(this->window(),
                              "Create Surface",
                              "Could not create a surface mesh out of the selected label. See error log for details.\n");
   }
@@ -434,7 +445,7 @@ void QmitkMultiLabelManager::OnCreateDetailedSurface(bool /*triggered*/)
   catch (mitk::Exception &e)
   {
     MITK_ERROR << "Exception caught: " << e.GetDescription();
-    QMessageBox::information(this,
+    QMessageBox::information(this->window(),
                              "Create Surface",
                              "Could not create a surface mesh out of the selected label. See error log for details.\n");
   }
@@ -442,12 +453,12 @@ void QmitkMultiLabelManager::OnCreateDetailedSurface(bool /*triggered*/)
 
 void QmitkMultiLabelManager::OnSavePreset()
 {
-  QmitkSaveMultiLabelPreset(this->GetMultiLabelSegmentation());
+  QmitkSaveMultiLabelPreset(this->window(), this->GetMultiLabelSegmentation());
 }
 
 void QmitkMultiLabelManager::OnLoadPreset()
 {
-  QmitkLoadMultiLabelPreset({ this->GetMultiLabelSegmentation() });
+  QmitkLoadMultiLabelPreset(this->window(), { this->GetMultiLabelSegmentation() });
 }
 
 void QmitkMultiLabelManager::OnGoToLabel(mitk::MultiLabelSegmentation::LabelValueType label, const mitk::Point3D& position) const

@@ -71,9 +71,14 @@ void mitk::EditableContourTool::ConfirmSegmentation(bool resetStatMachine)
     if (nullptr == activeLabel)
       return;
     auto slice = this->GenerateSliceWithContourUpdate(workingSeg, m_PlaneGeometry, contour, activeLabel->GetValue(), currentTimePoint, m_AddMode);
-    sliceInfos.emplace_back(slice, m_PlaneGeometry, workingImageTimeStep);
 
-    this->WriteBackSegmentationResults(sliceInfos);
+    // Past the end of the segmentation's time range there is no slice. Nothing is written then, so
+    // no tool use or contour marker is recorded, and the contour is discarded.
+    if (slice.IsNotNull())
+    {
+      sliceInfos.emplace_back(slice, m_PlaneGeometry, workingImageTimeStep);
+      this->WriteBackSegmentationResults(sliceInfos);
+    }
   }
 
   this->ReleaseHelperObjects();
@@ -126,6 +131,13 @@ void mitk::EditableContourTool::OnInitContour(StateMachineAction *, InteractionE
   m_LastEventSender = positionEvent->GetSender();
   m_LastEventSlice = m_LastEventSender->GetSlice();
 
+  m_ReferenceDataSlice = this->GetAffectedReferenceSlice(positionEvent);
+  if (m_ReferenceDataSlice.IsNull())
+  {
+    this->ResetToStartState();
+    return;
+  }
+
   auto contour = this->CreateNewContour();
   m_ContourNode = mitk::DataNode::New();
   m_ContourNode->SetData(contour);
@@ -133,7 +145,7 @@ void mitk::EditableContourTool::OnInitContour(StateMachineAction *, InteractionE
   m_ContourNode->SetProperty("layer", IntProperty::New(100));
   m_ContourNode->AddProperty("fixedLayer", BoolProperty::New(true));
   m_ContourNode->SetProperty("helper object", mitk::BoolProperty::New(true));
-  m_ContourNode->AddProperty("contour.color", ColorProperty::New(1.0f, 1.0f, 0.0f), nullptr, true);
+  m_ContourNode->AddProperty("color", ColorProperty::New(1.0f, 1.0f, 0.0f), nullptr, true);
   m_ContourNode->AddProperty("contour.points.color", ColorProperty::New(1.0f, 0.0f, 0.1f), nullptr, true);
   m_ContourNode->AddProperty("contour.controlpoints.show", BoolProperty::New(true), nullptr, true);
 
@@ -144,7 +156,6 @@ void mitk::EditableContourTool::OnInitContour(StateMachineAction *, InteractionE
   m_PreviewContourNode->SetProperty("layer", IntProperty::New(101));
   m_PreviewContourNode->AddProperty("fixedLayer", BoolProperty::New(true));
   m_PreviewContourNode->SetProperty("helper object", mitk::BoolProperty::New(true));
-  m_PreviewContourNode->AddProperty("contour.color", ColorProperty::New(0.1f, 1.0f, 0.1f), nullptr, true);
   m_PreviewContourNode->AddProperty("contour.width", mitk::FloatProperty::New(4.0f), nullptr, true);
 
 
@@ -155,8 +166,9 @@ void mitk::EditableContourTool::OnInitContour(StateMachineAction *, InteractionE
   m_ClosureContourNode->SetProperty("layer", IntProperty::New(101));
   m_ClosureContourNode->AddProperty("fixedLayer", BoolProperty::New(true));
   m_ClosureContourNode->SetProperty("helper object", mitk::BoolProperty::New(true));
-  m_ClosureContourNode->AddProperty("contour.color", ColorProperty::New(0.0f, 1.0f, 0.1f), nullptr, true);
   m_ClosureContourNode->AddProperty("contour.width", mitk::FloatProperty::New(2.0f), nullptr, true);
+
+  this->UpdateModeColors();
 
   m_CurrentRestrictedArea = this->CreateNewContour();
 
@@ -164,8 +176,6 @@ void mitk::EditableContourTool::OnInitContour(StateMachineAction *, InteractionE
   dataStorage->Add(m_ContourNode, workingDataNode);
   dataStorage->Add(m_PreviewContourNode, workingDataNode);
   dataStorage->Add(m_ClosureContourNode, workingDataNode);
-
-  m_ReferenceDataSlice = this->GetAffectedReferenceSlice(positionEvent);
 
   auto origin = m_ReferenceDataSlice->GetSlicedGeometry()->GetOrigin();
   m_ReferenceDataSlice->GetSlicedGeometry()->WorldToIndex(origin, origin);
@@ -327,9 +337,9 @@ void mitk::EditableContourTool::OnFinish(StateMachineAction *, InteractionEvent 
   auto contour = this->GetContour();
   contour->Concatenate(m_PreviewContour);
 
-  auto numberOfTimesteps = static_cast<int>(contour->GetTimeSteps());
+  const TimeStepType numberOfTimesteps = contour->GetTimeSteps();
 
-  for (int i = 0; i <= numberOfTimesteps; ++i)
+  for (TimeStepType i = 0; i < numberOfTimesteps; ++i)
     contour->Close(i);
 
   this->ReleaseHelperObjects(false);
@@ -463,6 +473,41 @@ void mitk::EditableContourTool::UpdateClosureContour(mitk::Point3D endpoint)
   }
 
   m_ClosureContour->AddVertexAtFront(endpoint);
+}
+
+void mitk::EditableContourTool::SetAddMode(bool addMode)
+{
+  if (addMode == m_AddMode)
+    return;
+
+  m_AddMode = addMode;
+  this->Modified();
+
+  if (m_PreviewContourNode.IsNotNull() || m_ClosureContourNode.IsNotNull())
+  {
+    this->UpdateModeColors();
+    mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+  }
+}
+
+void mitk::EditableContourTool::UpdateModeColors()
+{
+  // Red in Subtract mode, as the feedback contour of the Subtract tool.
+  if (m_PreviewContourNode.IsNotNull())
+  {
+    if (m_AddMode)
+      m_PreviewContourNode->SetColor(0.1f, 1.0f, 0.1f);
+    else
+      m_PreviewContourNode->SetColor(1.0f, 0.0f, 0.0f);
+  }
+
+  if (m_ClosureContourNode.IsNotNull())
+  {
+    if (m_AddMode)
+      m_ClosureContourNode->SetColor(0.0f, 1.0f, 0.1f);
+    else
+      m_ClosureContourNode->SetColor(1.0f, 0.0f, 0.0f);
+  }
 }
 
 void mitk::EditableContourTool::EnableContourInteraction(bool on)

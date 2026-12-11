@@ -1,0 +1,11 @@
+{
+  "name": "Segmentation only",
+  "info": "Display only essential plugins necessary for segmentation.",
+  "categories": [
+    "Data",
+    "Processing",
+    "Segmentation",
+    "Utilities",
+    "Visualization"
+  ]
+}

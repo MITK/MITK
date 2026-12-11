@@ -16,6 +16,7 @@ found in the LICENSE file.
 #include <mitkNodePredicateProperty.h>
 #include <mitkNodePredicateAnd.h>
 #include <mitkNodePredicateOr.h>
+#include <mitkNodePredicateFunction.h>
 #include <mitkPointSet.h>
 #include <mitkLabelSetImage.h>
 
@@ -143,6 +144,29 @@ namespace mitk
   NodePredicateBase::ConstPointer MITKRegistrationHelper::ImageNodePredicate()
   {
     return InternalImageNodePredicate.GetPointer();
+  }
+
+  unsigned int MITKRegistrationHelper::GetTimeStepDimension(const BaseData& data)
+  {
+    unsigned int dimension = 0;
+
+    if (const auto* image = dynamic_cast<const Image*>(&data); nullptr != image)
+      dimension = image->GetDimension();
+    else if (const auto* segmentation = dynamic_cast<const MultiLabelSegmentation*>(&data); nullptr != segmentation)
+      dimension = segmentation->GetDimension();
+
+    return 4 == dimension ? 3 : dimension;
+  }
+
+  NodePredicateBase::ConstPointer MITKRegistrationHelper::TimeStepDimensionNodePredicate(unsigned int dimension)
+  {
+    // Not NodePredicateDimension: it also requires a single pixel component, so it would refuse
+    // RGB images, which the registration views show.
+    return NodePredicateFunction::New([dimension](const DataNode* node)
+      {
+        const auto* data = nullptr != node ? node->GetData() : nullptr;
+        return nullptr != data && dimension == GetTimeStepDimension(*data);
+      }).GetPointer();
   }
 
   NodePredicateBase::ConstPointer MITKRegistrationHelper::PointSetNodePredicate()

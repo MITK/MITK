@@ -53,10 +53,8 @@ class mitkRenderingControllerTestSuite : public mitk::TestFixture
   // GET /rendering/selected-position tests
   MITK_TEST(GetSelectedPositionWithoutBridgeReturns503);
   MITK_TEST(GetSelectedPositionWithGetterReturns200);
-  MITK_TEST(GetSelectedPositionEditorNotOpenReturns503EditorNotActive);
   MITK_TEST(PutSelectedPositionWithoutBridgeReturns503);
   MITK_TEST(PutSelectedPositionWithSetterReturns204);
-  MITK_TEST(PutSelectedPositionEditorNotOpenReturns503EditorNotActive);
   MITK_TEST(PutSelectedPositionMissingPositionFieldReturns400);
   MITK_TEST(PutSelectedPositionWrongArrayLengthReturns400);
   MITK_TEST(PutSelectedPositionInvalidJsonReturns400);
@@ -92,8 +90,10 @@ class mitkRenderingControllerTestSuite : public mitk::TestFixture
   MITK_TEST(GetMxnInfoWithoutProviderReturns503);
   MITK_TEST(GetMxnInfoWhenEditorInactiveReturns503EditorNotActive);
   MITK_TEST(GetMxnInfoWithEditorActiveReturns200WithWindows);
+  MITK_TEST(GetMxnInfoWhenEditorBusyReturns503EditorBusy);
   MITK_TEST(GetMxnWindowsWithoutProviderReturns503);
   MITK_TEST(GetMxnWindowsEditorNotOpenReturns503EditorNotActive);
+  MITK_TEST(GetMxnWindowsEditorBusyReturns503EditorBusy);
   MITK_TEST(GetMxnWindowsReturns200WithViewDirectionAndLinks);
   MITK_TEST(GetMxnWindowForMalformedNameReturns400);
   MITK_TEST(GetMxnWindowForUnknownNameReturns404);
@@ -108,6 +108,7 @@ class mitkRenderingControllerTestSuite : public mitk::TestFixture
   MITK_TEST(PutMxnLayoutSchemaViolationReturns400);
   MITK_TEST(PutMxnLayoutWithoutSetterReturns503);
   MITK_TEST(PutMxnLayoutEditorNotOpenReturns503EditorNotActive);
+  MITK_TEST(PutMxnLayoutSetterThrowsBusyReturns503EditorBusy);
   MITK_TEST(PutMxnLayoutReturns200WithEchoedBody);
 
   // MxN camera
@@ -135,7 +136,7 @@ class mitkRenderingControllerTestSuite : public mitk::TestFixture
   MITK_TEST(PutMxnSelectedPositionForwardsToCell);
   MITK_TEST(PutMxnSelectedPositionMissingFieldReturns400);
   MITK_TEST(PutMxnSelectedPositionWrongShapeReturns400);
-  MITK_TEST(PerCellPositionDoesNotInvolveGlobalGetter);
+  MITK_TEST(PerCellPositionDoesNotCallGlobalSetter);
 
   // MxN screenshots
   MITK_TEST(GetMxnEditorScreenshotWithoutProviderReturns503);
@@ -176,12 +177,12 @@ class mitkRenderingControllerTestSuite : public mitk::TestFixture
 
   // StdMulti selected-slice tests
   MITK_TEST(GetSliceUnknownWindowReturns404);
-  MITK_TEST(GetSliceOn3dReturns404UnsupportedOperation);
+  MITK_TEST(GetSliceOn3dReturns400);
   MITK_TEST(GetSliceWithoutGetterReturns503);
   MITK_TEST(GetSliceForAxialReturns200);
   MITK_TEST(GetSliceNoGeometryBoundsNull);
   MITK_TEST(PutSliceUnknownWindowReturns404);
-  MITK_TEST(PutSliceOn3dReturns404UnsupportedOperation);
+  MITK_TEST(PutSliceOn3dReturns400);
   MITK_TEST(PutSliceInvalidJsonReturns400);
   MITK_TEST(PutSliceEmptyBodyReturns400);
   MITK_TEST(PutSliceMissingStepReturns400);
@@ -537,26 +538,6 @@ public:
     CPPUNIT_ASSERT(json["bounds"].contains("max_position"));
   }
 
-  void GetSelectedPositionEditorNotOpenReturns503EditorNotActive()
-  {
-    m_RenderWindowBridge->SetPositionGetter(
-      []() -> mitk::SelectedPositionInfo
-      {
-        throw mitk::RenderWindowBridgeNoEditorException(
-          "StdMultiWidgetEditor is not open -- cannot read crosshair position");
-      });
-
-    const auto req = this->MakeRequest("/api/v1/rendering/selected-position");
-    httplib::Response res;
-
-    m_Controller->HandleGET_selectedPosition(req, res);
-
-    CPPUNIT_ASSERT_EQUAL(503, res.status);
-    const auto json = nlohmann::json::parse(res.body);
-    CPPUNIT_ASSERT_EQUAL(std::string("EDITOR_NOT_ACTIVE"),
-                         json["error"]["code"].get<std::string>());
-  }
-
   void PutSelectedPositionWithoutBridgeReturns503()
   {
     m_Controller->SetRenderWindowBridge(nullptr);
@@ -590,27 +571,6 @@ public:
     CPPUNIT_ASSERT_DOUBLES_EQUAL(1.0, capturedPos[0], 1e-6);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(2.0, capturedPos[1], 1e-6);
     CPPUNIT_ASSERT_DOUBLES_EQUAL(3.0, capturedPos[2], 1e-6);
-  }
-
-  void PutSelectedPositionEditorNotOpenReturns503EditorNotActive()
-  {
-    m_RenderWindowBridge->SetPositionSetter(
-      [](const mitk::Point3D&)
-      {
-        throw mitk::RenderWindowBridgeNoEditorException(
-          "StdMultiWidgetEditor is not open -- cannot set crosshair position");
-      });
-
-    const auto req = this->MakeRequest("/api/v1/rendering/selected-position",
-                                       R"({"position": [1.0, 2.0, 3.0]})");
-    httplib::Response res;
-
-    m_Controller->HandlePUT_selectedPosition(req, res);
-
-    CPPUNIT_ASSERT_EQUAL(503, res.status);
-    const auto json = nlohmann::json::parse(res.body);
-    CPPUNIT_ASSERT_EQUAL(std::string("EDITOR_NOT_ACTIVE"),
-                         json["error"]["code"].get<std::string>());
   }
 
   void PutSelectedPositionMissingPositionFieldReturns400()
@@ -807,7 +767,8 @@ public:
   // ===== Editor discovery =====
 
   static std::vector<mitk::EditorInfo> FakeEditors(bool stdmultiActive,
-                                                   bool mxnActive = false)
+                                                   bool mxnActive = false,
+                                                   bool mxnBusy = false)
   {
     mitk::EditorInfo stdmulti;
     stdmulti.alias = "stdmulti";
@@ -819,8 +780,11 @@ public:
     mitk::EditorInfo mxn;
     mxn.alias = "mxn";
     mxn.pluginId = "org.mitk.editors.mxnmultiwidget";
-    mxn.active = mxnActive;
-    if (mxnActive)
+    // A busy editor is open, so it is active, but lists no windows while its
+    // cell tree is rebuilt.
+    mxn.active = mxnActive || mxnBusy;
+    mxn.busy = mxnBusy;
+    if (mxnActive && !mxnBusy)
       mxn.windowIds = {"mxn__widget0", "mxn__widget1"};
 
     return {stdmulti, mxn};
@@ -1100,6 +1064,21 @@ public:
     CPPUNIT_ASSERT_EQUAL(std::size_t(2), json["windows"].size());
   }
 
+  void GetMxnInfoWhenEditorBusyReturns503EditorBusy()
+  {
+    m_RenderWindowBridge->SetEditorListProvider(
+      []() { return FakeEditors(/*stdmultiActive=*/false, /*mxnActive=*/true, /*mxnBusy=*/true); });
+
+    const auto req = this->MakeRequest("/api/v1/rendering/editors/mxn");
+    httplib::Response res;
+    m_Controller->HandleGET_mxnInfo(req, res);
+
+    CPPUNIT_ASSERT_EQUAL(503, res.status);
+    const auto json = nlohmann::json::parse(res.body);
+    CPPUNIT_ASSERT_EQUAL(std::string("EDITOR_BUSY"),
+                         json["error"]["code"].get<std::string>());
+  }
+
   void GetMxnWindowsWithoutProviderReturns503()
   {
     const auto req = this->MakeRequest("/api/v1/rendering/editors/mxn/windows");
@@ -1126,6 +1105,27 @@ public:
     CPPUNIT_ASSERT_EQUAL(503, res.status);
     const auto json = nlohmann::json::parse(res.body);
     CPPUNIT_ASSERT_EQUAL(std::string("EDITOR_NOT_ACTIVE"),
+                         json["error"]["code"].get<std::string>());
+  }
+
+  void GetMxnWindowsEditorBusyReturns503EditorBusy()
+  {
+    // Proves MapBridgeException's RenderWindowBridgeEditorBusyException branch:
+    // a typed bridge exception distinct from RenderWindowBridgeNoEditorException
+    // above must land on 503 EDITOR_BUSY, not EDITOR_NOT_ACTIVE.
+    m_RenderWindowBridge->SetMxNWindowListProvider(
+      []() -> std::vector<mitk::MxNWindowInfo> {
+        throw mitk::RenderWindowBridgeEditorBusyException(
+          "mxn editor is applying a layout");
+      });
+
+    const auto req = this->MakeRequest("/api/v1/rendering/editors/mxn/windows");
+    httplib::Response res;
+    m_Controller->HandleGET_mxnWindows(req, res);
+
+    CPPUNIT_ASSERT_EQUAL(503, res.status);
+    const auto json = nlohmann::json::parse(res.body);
+    CPPUNIT_ASSERT_EQUAL(std::string("EDITOR_BUSY"),
                          json["error"]["code"].get<std::string>());
   }
 
@@ -1354,6 +1354,29 @@ public:
     CPPUNIT_ASSERT_EQUAL(503, res.status);
     const auto json = nlohmann::json::parse(res.body);
     CPPUNIT_ASSERT_EQUAL(std::string("EDITOR_NOT_ACTIVE"),
+                         json["error"]["code"].get<std::string>());
+  }
+
+  void PutMxnLayoutSetterThrowsBusyReturns503EditorBusy()
+  {
+    // RenderWindowBridgeEditorBusyException is a std::runtime_error, not a
+    // mitk::Exception, so it must pass the schema-violation catch above (see
+    // PutMxnLayoutSchemaViolationReturns400, which maps mitk::Exception to
+    // 400) and reach MapBridgeException instead, landing on 503, not 400.
+    m_RenderWindowBridge->SetMxNLayoutSetter(
+      [](const std::string&) -> std::string {
+        throw mitk::RenderWindowBridgeEditorBusyException(
+          "mxn editor is applying a layout");
+      });
+
+    const auto req = this->MakeRequest(
+      "/api/v1/rendering/editors/mxn/layout", kFakeMxNLayout);
+    httplib::Response res;
+    m_Controller->HandlePUT_mxnLayout(req, res);
+
+    CPPUNIT_ASSERT_EQUAL(503, res.status);
+    const auto json = nlohmann::json::parse(res.body);
+    CPPUNIT_ASSERT_EQUAL(std::string("EDITOR_BUSY"),
                          json["error"]["code"].get<std::string>());
   }
 
@@ -1756,13 +1779,11 @@ public:
   }
 
   /**
-   * Cell-independence smoke test: a per-cell PUT must not invoke the global
-   * crosshair setter. Whether the per-cell change visibly propagates to
-   * other cells / the global anchor is workbench-UI state (observed but
-   * not contracted by REST). This test pins the contract bit: REST does
-   * not bake the propagation in itself.
+   * A per-cell PUT calls only the per-cell setter, never the global position setter. The PUT
+   * acts as a click in that window; when the window is in 'global', the editor behind the
+   * setter moves the global position, not the REST handler.
    */
-  void PerCellPositionDoesNotInvolveGlobalGetter()
+  void PerCellPositionDoesNotCallGlobalSetter()
   {
     bool globalSetterCalled = false;
     bool perCellSetterCalled = false;
@@ -2334,7 +2355,7 @@ public:
                          json["error"]["code"].get<std::string>());
   }
 
-  void GetSliceOn3dReturns404UnsupportedOperation()
+  void GetSliceOn3dReturns400()
   {
     const auto req = this->MakeRequest(
       "/api/v1/rendering/editors/stdmulti/windows/3d/selected-slice", "",
@@ -2342,9 +2363,9 @@ public:
     httplib::Response res;
     m_Controller->HandleGET_stdmultiSelectedSlice(req, res);
 
-    CPPUNIT_ASSERT_EQUAL(404, res.status);
+    CPPUNIT_ASSERT_EQUAL(400, res.status);
     const auto json = nlohmann::json::parse(res.body);
-    CPPUNIT_ASSERT_EQUAL(std::string("UNSUPPORTED_OPERATION"),
+    CPPUNIT_ASSERT_EQUAL(std::string("INVALID_REQUEST"),
                          json["error"]["code"].get<std::string>());
   }
 
@@ -2412,7 +2433,7 @@ public:
     CPPUNIT_ASSERT_EQUAL(404, res.status);
   }
 
-  void PutSliceOn3dReturns404UnsupportedOperation()
+  void PutSliceOn3dReturns400()
   {
     const auto req = this->MakeRequest(
       "/api/v1/rendering/editors/stdmulti/windows/3d/selected-slice",
@@ -2420,9 +2441,9 @@ public:
     httplib::Response res;
     m_Controller->HandlePUT_stdmultiSelectedSlice(req, res);
 
-    CPPUNIT_ASSERT_EQUAL(404, res.status);
+    CPPUNIT_ASSERT_EQUAL(400, res.status);
     const auto json = nlohmann::json::parse(res.body);
-    CPPUNIT_ASSERT_EQUAL(std::string("UNSUPPORTED_OPERATION"),
+    CPPUNIT_ASSERT_EQUAL(std::string("INVALID_REQUEST"),
                          json["error"]["code"].get<std::string>());
   }
 

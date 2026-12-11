@@ -15,17 +15,18 @@ found in the LICENSE file.
 #include <QmitkRenderWindowWidget.h>
 
 #include <mitkColorProperty.h>
-#include <mitkCoreObjectFactory.h>
+#include <mitkCoreServices.h>
 #include <mitkExceptionMacro.h>
+#include <mitkIPreferences.h>
+#include <mitkIPreferencesService.h>
 #include <mitkInteractionConst.h>
 #include <mitkLevelWindowProperty.h>
 #include <mitkOperationEvent.h>
-#include <mitkProgressBar.h>
+#include <mitkProgressTask.h>
 #include <mitkProperties.h>
 #include <mitkRenderingManager.h>
 #include <mitkSegTool2D.h>
 #include <mitkSliceNavigationController.h>
-#include <mitkSurfaceToImageFilter.h>
 #include <mitkTimeNavigationController.h>
 #include <mitkToolManager.h>
 #include <mitkUndoController.h>
@@ -36,10 +37,7 @@ found in the LICENSE file.
 #include <mitkExtractSliceFilter.h>
 #include <mitkPlanarCircle.h>
 #include <mitkImageReadAccessor.h>
-#include <mitkImageTimeSelector.h>
-#include <mitkImageWriteAccessor.h>
 #include <mitkVtkImageOverwrite.h>
-#include <mitkShapeBasedInterpolationAlgorithm.h>
 #include <itkCommand.h>
 
 #include <mitkImageToContourFilter.h>
@@ -51,7 +49,9 @@ found in the LICENSE file.
 //  Includes for the merge operation
 #include <mitkImageToContourFilter.h>
 #include <mitkLabelSetImage.h>
-#include <mitkLabelSetImageConverter.h>
+
+#include <mitkMultiLabelSegmentationVtkMapper3D.h>
+#include <mitkVectorProperty.h>
 
 #include <QCheckBox>
 #include <QCursor>
@@ -65,17 +65,48 @@ found in the LICENSE file.
 #include <vtkPolyVertex.h>
 #include <vtkPolyData.h>
 
+#include <algorithm>
 #include <array>
+#include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace
 {
+  mitk::IPreferences* GetSegmentationPreferences()
+  {
+    // Absent outside the Workbench.
+    auto* preferencesService = mitk::CoreServices::GetPreferencesService();
+    auto* systemPreferences = nullptr != preferencesService ? preferencesService->GetSystemPreferences() : nullptr;
+    return nullptr != systemPreferences ? systemPreferences->Node("/org.mitk.views.segmentation") : nullptr;
+  }
+
   template <typename T = mitk::BaseData>
   itk::SmartPointer<T> GetData(const mitk::DataNode* dataNode)
   {
     return nullptr != dataNode
       ? dynamic_cast<T*>(dataNode->GetData())
       : nullptr;
+  }
+
+  /**
+    Hands the group image and value of the active label to the controller, or releases the segmentation of the
+    controller if there is no active label, so that it keeps no group image alive that is not interpolated anymore.
+  */
+  void SetSegmentationToInterpolate(mitk::SegmentationInterpolationController* interpolator,
+                                    const mitk::MultiLabelSegmentation* segmentation)
+  {
+    const auto* activeLabel = segmentation->GetActiveLabel();
+
+    if (nullptr == activeLabel)
+    {
+      interpolator->SetSegmentationVolume(nullptr, mitk::Label::UNLABELED_VALUE);
+      return;
+    }
+
+    const auto labelValue = activeLabel->GetValue();
+    interpolator->SetSegmentationVolume(segmentation->GetGroupImage(segmentation->GetGroupIndexOfLabel(labelValue)), labelValue);
   }
 
   // Provenance op-name stamped on labels when an interpolation result is accepted (Label::AddToolUse).
@@ -94,27 +125,87 @@ namespace
       errorInfo.setInformativeText(details);
     errorInfo.exec();
   }
+
+  // Runs a function however the scope is left, exceptions included.
+  template <typename Function>
+  class ScopeExit
+  {
+  public:
+    explicit ScopeExit(Function function)
+      : m_Function(std::move(function))
+    {
+    }
+
+    ~ScopeExit()
+    {
+      m_Function();
+    }
+
+    ScopeExit(const ScopeExit&) = delete;
+    ScopeExit& operator=(const ScopeExit&) = delete;
+
+  private:
+    Function m_Function;
+  };
+
+  // Emptied rather than removed, so that the 3D mapper notices the change.
+  void SetLabelsHiddenIn3D(mitk::DataNode* node, const std::vector<int>& labelValues)
+  {
+    const auto* propertyName = mitk::MultiLabelSegmentationVtkMapper3D::PROPERTY_NAME_3D_HIDDEN_LABELS();
+
+    if (auto* property = dynamic_cast<mitk::IntVectorProperty*>(node->GetNonConstProperty(propertyName)))
+    {
+      property->SetValue(labelValues);
+    }
+    else if (!labelValues.empty())
+    {
+      auto newProperty = mitk::IntVectorProperty::New();
+      newProperty->SetValue(labelValues);
+      node->SetProperty(propertyName, newProperty);
+    }
+  }
 }
 
 float SURFACE_COLOR_RGB[3] = {0.49f, 1.0f, 0.16f};
 
 const QmitkSlicesInterpolator::ActionToSliceDimensionMapType QmitkSlicesInterpolator::CreateActionToSlicer(const QList<QmitkRenderWindow*>& windows)
 {
-  std::map<QAction *, mitk::SliceNavigationController *> actionToSliceDimension;
+  std::vector<std::string> labels;
+  labels.reserve(windows.size());
   for (auto* window : windows)
   {
-    std::string windowName;
-    auto renderWindowWidget = dynamic_cast<QmitkRenderWindowWidget*>(window->parentWidget());
+    std::string label;
+    const auto* renderWindowWidget = dynamic_cast<QmitkRenderWindowWidget*>(window->parentWidget());
     if (renderWindowWidget)
     {
-      windowName = renderWindowWidget->GetCornerAnnotationText();
+      label = renderWindowWidget->GetCornerAnnotationText();
+      // An editor may leave the corner annotation blank (the MxN cells label
+      // themselves elsewhere); an empty action label is indistinguishable.
+      if (label.empty())
+      {
+        label = renderWindowWidget->GetDisplayName().toStdString();
+      }
     }
-    else
+    if (label.empty())
     {
-      windowName = window->GetRenderer()->GetName();
+      label = window->GetRenderer()->GetName();
     }
-    auto slicer = window->GetSliceNavigationController();
-    actionToSliceDimension[new QAction(QString::fromStdString(windowName), nullptr)] = slicer;
+    labels.push_back(label);
+  }
+
+  std::map<QAction *, mitk::SliceNavigationController *> actionToSliceDimension;
+  for (int i = 0; i < windows.size(); ++i)
+  {
+    auto* const window = windows[i];
+    auto label = labels[i];
+    // Display names are free text and need not be unique; the renderer name
+    // tells two equally labelled windows apart.
+    if (std::count(labels.begin(), labels.end(), label) > 1)
+    {
+      label += " (" + std::string(window->GetRenderer()->GetName()) + ")";
+    }
+    auto* const slicer = window->GetSliceNavigationController();
+    actionToSliceDimension[new QAction(QString::fromStdString(label), nullptr)] = slicer;
   }
 
   return actionToSliceDimension;
@@ -122,7 +213,7 @@ const QmitkSlicesInterpolator::ActionToSliceDimensionMapType QmitkSlicesInterpol
 
 mitk::Image::Pointer ExtractSliceFromImage(mitk::Image* image,
                                           const mitk::PlaneGeometry * contourPlane,
-                                          unsigned int timeStep)
+                                          mitk::TimeStepType timeStep)
 {
   vtkSmartPointer<mitkVtkImageOverwrite> reslice = vtkSmartPointer<mitkVtkImageOverwrite>::New();
   // set to false to extract a slice
@@ -204,13 +295,8 @@ QmitkSlicesInterpolator::QmitkSlicesInterpolator(QWidget *parent, const char * /
   command2->SetCallbackFunction(this, &QmitkSlicesInterpolator::OnSurfaceInterpolationInfoChanged);
   SurfaceInterpolationInfoChangedObserverTag = m_SurfaceInterpolator->AddObserver(itk::ModifiedEvent(), command2);
 
-  auto command3 = itk::ReceptorMemberCommand<QmitkSlicesInterpolator>::New();
-  command3->SetCallbackFunction(this, &QmitkSlicesInterpolator::OnInterpolationAborted);
-  InterpolationAbortedObserverTag = m_Interpolator->AddObserver(itk::AbortEvent(), command3);
-
   // feedback node and its visualization properties
   m_FeedbackNode = mitk::DataNode::New();
-  mitk::CoreObjectFactory::GetInstance()->SetDefaultProperties(m_FeedbackNode);
 
   m_FeedbackNode->SetProperty("binary", mitk::BoolProperty::New(true));
   m_FeedbackNode->SetProperty("outline binary", mitk::BoolProperty::New(true));
@@ -241,11 +327,7 @@ QmitkSlicesInterpolator::QmitkSlicesInterpolator(QWidget *parent, const char * /
   // For running 3D Interpolation in background
   // create a QFuture and a QFutureWatcher
 
-  connect(&m_Watcher, SIGNAL(started()), this, SLOT(StartUpdateInterpolationTimer()));
   connect(&m_Watcher, SIGNAL(finished()), this, SLOT(OnSurfaceInterpolationFinished()));
-  connect(&m_Watcher, SIGNAL(finished()), this, SLOT(StopUpdateInterpolationTimer()));
-  m_Timer = new QTimer(this);
-  connect(m_Timer, SIGNAL(timeout()), this, SLOT(ChangeSurfaceColor()));
 }
 
 void QmitkSlicesInterpolator::SetDataStorage(mitk::DataStorage::Pointer storage)
@@ -387,11 +469,19 @@ for (auto* slicer : m_ControllerToSliceObserverTag.keys())
   m_ActionToSlicerMap.clear();
   m_ToolManager = nullptr;
 
+  // Until the next Initialize(), nothing follows the windows (their delete
+  // observers are gone) or the working data, which may be destroyed meanwhile.
+  m_LastSNC = nullptr;
+  m_Segmentation = nullptr;
+
   m_Initialized = false;
 }
 
 QmitkSlicesInterpolator::~QmitkSlicesInterpolator()
 {
+  // Before anything below could make the segmentation call back into this widget.
+  m_LabelRemovedObserver.Reset();
+
   if (m_Initialized)
   {
     // remove old observers
@@ -410,14 +500,16 @@ QmitkSlicesInterpolator::~QmitkSlicesInterpolator()
       m_DataStorage->Remove(m_InterpolatedSurfaceNode);
   }
 
+  this->UpdateLabelHiddenIn3D();
+
   // remove observer
-  m_Interpolator->RemoveObserver(InterpolationAbortedObserverTag);
   m_Interpolator->RemoveObserver(InterpolationInfoChangedObserverTag);
   m_SurfaceInterpolator->RemoveObserver(SurfaceInterpolationInfoChangedObserverTag);
 
   m_SurfaceInterpolator->SetCurrentInterpolationSession(nullptr);
 
-  delete m_Timer;
+  if (0 != m_ConfirmedSurfaceObserverTag)
+    mitk::RenderingManager::GetInstance()->RemoveAnimationFrameObserver(m_ConfirmedSurfaceObserverTag);
 }
 
 /**
@@ -433,7 +525,6 @@ void QmitkSlicesInterpolator::setEnabled(bool enable)
     if (m_2DInterpolationEnabled)
     {
       this->Show2DInterpolationControls(true);
-      m_Interpolator->Activate2DInterpolation(true);
     }
     else if (m_3DInterpolationEnabled)
     {
@@ -447,12 +538,6 @@ void QmitkSlicesInterpolator::setEnabled(bool enable)
     this->HideAllInterpolationControls();
     this->Show3DInterpolationResult(false);
   }
-}
-
-void QmitkSlicesInterpolator::On2DInterpolationEnabled(bool status)
-{
-  OnInterpolationActivated(status);
-  m_Interpolator->Activate2DInterpolation(status);
 }
 
 void QmitkSlicesInterpolator::On3DInterpolationEnabled(bool status)
@@ -500,7 +585,6 @@ void QmitkSlicesInterpolator::OnInterpolationMethodChanged(int index)
       this->OnInterpolationActivated(false);
       this->On3DInterpolationActivated(false);
       this->Show3DInterpolationResult(false);
-      m_Interpolator->Activate2DInterpolation(false);
       break;
 
     case 1: // 2D
@@ -510,7 +594,6 @@ void QmitkSlicesInterpolator::OnInterpolationMethodChanged(int index)
       this->OnInterpolationActivated(true);
       this->On3DInterpolationActivated(false);
       this->Show3DInterpolationResult(false);
-      m_Interpolator->Activate2DInterpolation(true);
       break;
 
     case 2: // 3D
@@ -519,7 +602,6 @@ void QmitkSlicesInterpolator::OnInterpolationMethodChanged(int index)
       this->Show3DInterpolationControls(true);
       this->OnInterpolationActivated(false);
       this->On3DInterpolationActivated(true);
-      m_Interpolator->Activate2DInterpolation(false);
       break;
 
     default:
@@ -548,14 +630,30 @@ void QmitkSlicesInterpolator::OnToolManagerWorkingDataModified()
     m_Segmentation = dynamic_cast<mitk::MultiLabelSegmentation *>(m_ToolManager->GetWorkingData(0)->GetData());
     m_CurrentActiveLabelValue = 0;
     m_BtnReinit3DInterpolation->setEnabled(true);
+
+    if (nullptr != m_Segmentation)
+    {
+      m_LabelRemovedObserver.Reset(m_Segmentation, mitk::LabelRemovedEvent(), [this](const itk::EventObject& event)
+        {
+          this->OnLabelRemoved(event);
+        });
+    }
+    else
+    {
+      m_LabelRemovedObserver.Reset();
+    }
   }
   else
   {
+    m_LabelRemovedObserver.Reset();
+
     // If no workingdata is set, remove the interpolation feedback
+    this->DropConfirmedSurface();
     this->GetDataStorage()->Remove(m_FeedbackNode);
     m_FeedbackNode->SetData(nullptr);
     this->GetDataStorage()->Remove(m_InterpolatedSurfaceNode);
     m_InterpolatedSurfaceNode->SetData(nullptr);
+    this->UpdateLabelHiddenIn3D();
     m_BtnReinit3DInterpolation->setEnabled(false);
     m_CmbInterpolation->setCurrentIndex(0);
     return;
@@ -589,14 +687,14 @@ void QmitkSlicesInterpolator::OnTimeChanged(itk::Object *sender, const itk::Even
   bool timeChanged = m_TimePoint != timeNavigationController->GetSelectedTimePoint();
   m_TimePoint = timeNavigationController->GetSelectedTimePoint();
 
-  if (m_Watcher.isRunning())
-    m_Watcher.waitForFinished();
-
   if (timeChanged)
   {
+    this->DropConfirmedSurface();
+
     if (m_3DInterpolationEnabled)
     {
       m_InterpolatedSurfaceNode->SetData(nullptr);
+      this->UpdateLabelHiddenIn3D();
     }
     m_SurfaceInterpolator->Modified();
   }
@@ -624,11 +722,6 @@ void QmitkSlicesInterpolator::OnSliceChanged(itk::Object *sender, const itk::Eve
   {
     return;
   }
-
-  if(m_2DInterpolationEnabled)
-  {
-    this->On2DInterpolationEnabled(m_2DInterpolationEnabled);
-  }  
 
   if (TranslateAndInterpolateChangedSlice(e, sliceNavigationController))
   {
@@ -710,16 +803,20 @@ void QmitkSlicesInterpolator::Interpolate(mitk::PlaneGeometry *plane)
   }
 
   const auto timeStep = m_Segmentation->GetTimeGeometry()->TimePointToTimeStep(m_TimePoint);
+  auto* groupImage = m_Segmentation->GetGroupImage(m_Segmentation->GetActiveLayer());
 
   int clickedSliceDimension = -1;
   int clickedSliceIndex = -1;
 
   // calculate real slice position, i.e. slice of the image
-  mitk::SegTool2D::DetermineAffectedImageSlice(m_Segmentation->GetGroupImage(m_Segmentation->GetActiveLayer()), plane, clickedSliceDimension, clickedSliceIndex);
+  mitk::SegTool2D::DetermineAffectedImageSlice(groupImage, plane, clickedSliceDimension, clickedSliceIndex);
 
   mitk::Image::Pointer interpolation;
   try
   {
+    // Passed on every call instead of observing the segmentation, which is cheap as long as
+    // group image and label stay the same.
+    SetSegmentationToInterpolate(m_Interpolator, m_Segmentation);
     interpolation = m_Interpolator->Interpolate(clickedSliceDimension, clickedSliceIndex, plane, timeStep);
   }
   catch (const std::exception& e)
@@ -748,6 +845,38 @@ void QmitkSlicesInterpolator::Interpolate(mitk::PlaneGeometry *plane)
 
 void QmitkSlicesInterpolator::OnSurfaceInterpolationFinished()
 {
+  // However this is left, exceptions included: the surface stops pulsing unless a rerun has
+  // started or it is a kept confirmed surface, and its label is hidden in 3D exactly while the
+  // surface is shown.
+  const ScopeExit settle([this]()
+    {
+      if (!m_Watcher.isRunning() && !m_ConfirmedSurface.has_value())
+        this->SetSurfacePending(false);
+
+      this->UpdateLabelHiddenIn3D();
+    });
+
+  // Only once no run is left, as the next one may already have started.
+  if (!m_Watcher.isRunning())
+    m_InterpolatingSegmentation = nullptr;
+
+  // A run can outlast switching away from 3D interpolation; its result must not show up again then.
+  if (!m_3DInterpolationEnabled)
+  {
+    m_Rerun3DInterpolation = false;
+    return;
+  }
+
+  // The finished run started before the latest change of the contours, the label, or the time point.
+  if (m_Rerun3DInterpolation)
+  {
+    this->Start3DInterpolation();
+    return;
+  }
+
+  // The result takes its place.
+  this->DropConfirmedSurface();
+
   mitk::DataNode *workingNode = m_ToolManager->GetWorkingData(0);
 
   if (workingNode && workingNode->GetData())
@@ -756,14 +885,23 @@ void QmitkSlicesInterpolator::OnSurfaceInterpolationFinished()
 
     if (segmentation == nullptr)
     {
-      MITK_ERROR << "Run3DInterpolation triggered with no MultiLabelSegmentation as working data.";
+      MITK_ERROR << "OnSurfaceInterpolationFinished triggered with no MultiLabelSegmentation as working data.";
       return;
     }
-    mitk::Surface::Pointer interpolatedSurface = m_SurfaceInterpolator->GetInterpolationResult(segmentation, m_CurrentActiveLabelValue, segmentation->GetTimeGeometry()->TimePointToTimeStep(m_TimePoint));
+    // The label may have been removed while the run was going on.
+    mitk::Surface::Pointer interpolatedSurface = segmentation->ExistLabel(m_CurrentActiveLabelValue)
+      ? m_SurfaceInterpolator->GetInterpolationResult(segmentation, m_CurrentActiveLabelValue, segmentation->GetTimeGeometry()->TimePointToTimeStep(m_TimePoint))
+      : nullptr;
 
     if (interpolatedSurface.IsNotNull())
     {
       m_BtnApply3D->setEnabled(true);;
+
+      auto activeLabel = segmentation->GetActiveLabel();
+      if (nullptr != activeLabel)
+      {
+        m_InterpolatedSurfaceNode->SetProperty("color", mitk::ColorProperty::New(activeLabel->GetColor()));
+      }
 
       m_InterpolatedSurfaceNode->SetData(interpolatedSurface);
       this->Show3DInterpolationResult(true);
@@ -776,6 +914,9 @@ void QmitkSlicesInterpolator::OnSurfaceInterpolationFinished()
     else
     {
       m_BtnApply3D->setEnabled(false);
+
+      // The surface of the previous run stayed on display while this one ran.
+      m_InterpolatedSurfaceNode->SetData(nullptr);
 
       if (m_DataStorage->Exists(m_InterpolatedSurfaceNode))
       {
@@ -794,6 +935,10 @@ void QmitkSlicesInterpolator::OnSurfaceInterpolationFinished()
 
 void QmitkSlicesInterpolator::OnAcceptInterpolationClicked()
 {
+  if (nullptr == m_LastSNC)
+  {
+    return;
+  }
   auto* workingNode = m_ToolManager->GetWorkingData(0);
   auto* planeGeometry = m_LastSNC->GetCurrentPlaneGeometry();
   auto* interpolatedPreview = dynamic_cast<mitk::Image*>(m_FeedbackNode->GetData());
@@ -850,21 +995,15 @@ void QmitkSlicesInterpolator::OnAcceptInterpolationClicked()
     mitk::MultiLabelSegmentation::OverwriteStyle::RegardLocks
   );
 
-  mitk::SegTool2D::WriteBackSegmentationResult(workingNode, planeGeometry, interpolatedSlice, timeStep, "2D Interpolation");
   // The 2D accept writes back via the pixel-only SegSliceOperation, which does not capture label
-  // properties, so this stamp is not reverted on undo; order relative to the writeback is irrelevant.
-  activeLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, INTERPOLATION_PROVENANCE_NAME);
+  // properties, so this stamp is not reverted on undo.
+  if (mitk::SegTool2D::WriteBackSegmentationResult(workingNode, planeGeometry, interpolatedSlice, timeStep, "2D Interpolation"))
+    activeLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, INTERPOLATION_PROVENANCE_NAME);
   m_FeedbackNode->SetData(nullptr);
 }
 
 void QmitkSlicesInterpolator::AcceptAllInterpolations(mitk::SliceNavigationController *slicer)
 {
-  /*
-   * What exactly is done here:
-   * 1. We create an empty diff image for the current segmentation
-   * 2. All interpolated slices are written into the diff image
-   * 3. Then the diffimage is applied to the original segmentation
-   */
   if (m_Segmentation)
   {
     if (!m_Segmentation->ExistLabel(m_CurrentActiveLabelValue))
@@ -880,45 +1019,15 @@ void QmitkSlicesInterpolator::AcceptAllInterpolations(mitk::SliceNavigationContr
       return;
     }
 
-    mitk::Image::Pointer activeLabelImage;
-    try
-    {
-      activeLabelImage = mitk::CreateLabelMask(m_Segmentation, m_CurrentActiveLabelValue);
-    }
-    catch (...)
-    {
-      // Rethrow unchanged: wrapping would erase the exception type the caller
-      // differentiates on (e.g. std::bad_alloc for the out-of-memory message).
-      MITK_ERROR << "Cannot accept all interpolations. Could not create mask of active label (value: "
-                 << m_CurrentActiveLabelValue << ").";
-      throw;
-    }
-    m_Interpolator->SetSegmentationVolume(activeLabelImage);
+    const auto groupIndex = m_Segmentation->GetGroupIndexOfLabel(m_CurrentActiveLabelValue);
+    auto* groupImage = m_Segmentation->GetGroupImage(groupIndex);
+    m_Interpolator->SetSegmentationVolume(groupImage, m_CurrentActiveLabelValue);
 
-    const auto relevantGroupImage = m_Segmentation->GetGroupImage(m_Segmentation->GetGroupIndexOfLabel(m_CurrentActiveLabelValue));
-    const auto segmentation3D = mitk::SelectImageByTimePoint(relevantGroupImage, m_TimePoint);
-
-    // Create an empty diff image for the undo operation
-    auto diffImage = mitk::Image::New();
-    diffImage->Initialize(segmentation3D);
-
-    // Create scope for ImageWriteAccessor so that the accessor is destroyed right after use
-    {
-      mitk::ImageWriteAccessor accessor(diffImage);
-
-      // Set all pixels to zero
-      auto pixelType = mitk::MakeScalarPixelType<mitk::Tool::DefaultSegmentationDataType>();
-
-      memset(accessor.GetData(), 0, pixelType.GetSize() * diffImage->GetDimension(0) * diffImage->GetDimension(1) * diffImage->GetDimension(2));
-    }
-
-    // Since we need to shift the plane it must be clone so that the original plane isn't altered
-    auto slicedGeometry = m_Segmentation->GetSlicedGeometry();
-    auto planeGeometry = slicer->GetCurrentPlaneGeometry()->Clone();
+    const auto* planeGeometry = slicer->GetCurrentPlaneGeometry();
     int sliceDimension = -1;
     int sliceIndex = -1;
 
-    mitk::SegTool2D::DetermineAffectedImageSlice(segmentation3D, planeGeometry, sliceDimension, sliceIndex);
+    mitk::SegTool2D::DetermineAffectedImageSlice(groupImage, planeGeometry, sliceDimension, sliceIndex);
 
     if (sliceIndex == -1 || sliceDimension == -1)
     {
@@ -926,112 +1035,72 @@ void QmitkSlicesInterpolator::AcceptAllInterpolations(mitk::SliceNavigationContr
       return;
     }
 
-    const auto numSlices = m_Segmentation->GetDimensions()[sliceDimension];
-    mitk::ProgressBar::GetInstance()->AddStepsToDo(numSlices);
+    const auto timeStep = m_Segmentation->GetTimeGeometry()->TimePointToTimeStep(m_TimePoint);
+    const auto labels = m_Segmentation->GetConstLabelsByValue(m_Segmentation->GetLabelValuesByGroup(groupIndex));
+    auto label = m_Segmentation->GetLabel(m_CurrentActiveLabelValue);
+    const auto undoName = "2D-interpolation - " + mitk::LabelSetImageHelper::CreateDisplayLabelName(m_Segmentation, label);
 
-    unsigned int totalChangedSlices = 0;
-    unsigned int completedSlices = 0;
+    mitk::ProgressTask task("Accepting interpolations", m_Segmentation->GetDimensions()[sliceDimension]);
 
-    // The try starts here (not at the loop) so that a throw from New() or
-    // TimePointToTimeStep() under memory pressure still rewinds the progress steps.
+    // However this is left, exceptions included: the preview may show a result that is written now.
+    const ScopeExit clearPreview([this]()
+      {
+        m_FeedbackNode->SetData(nullptr);
+        mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+      });
+
+    // Taken right before the first result is written, as the state to undo to.
+    std::optional<mitk::SegGroupModifyUndoRedoHelper> undoHelper;
+    bool written = false;
+
+    const auto registerUndo = [&]()
+      {
+        // Before RegisterUndoRedoOperationEvent so the redo snapshot captures the stamp (noLabels=false).
+        label->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, INTERPOLATION_PROVENANCE_NAME);
+        undoHelper->RegisterUndoRedoOperationEvent(undoName);
+      };
+
     try
     {
-      m_Interpolator->EnableSliceImageCache();
-
-      // Reuse interpolation algorithm instance for each slice to cache boundary calculations
-      auto algorithm = mitk::ShapeBasedInterpolationAlgorithm::New();
-
-      auto timeStep = m_Segmentation->GetTimeGeometry()->TimePointToTimeStep(m_TimePoint);
-
-      auto origin = planeGeometry->GetOrigin();
-
-      for (std::remove_const_t<decltype(numSlices)> sliceIndex = 0; sliceIndex < numSlices; ++sliceIndex)
-      {
-        slicedGeometry->WorldToIndex(origin, origin);
-        origin[sliceDimension] = sliceIndex;
-        slicedGeometry->IndexToWorld(origin, origin);
-        planeGeometry->SetOrigin(origin);
-
-        auto interpolation = m_Interpolator->Interpolate(sliceDimension, sliceIndex, planeGeometry, timeStep, algorithm);
-
-        if (interpolation.IsNotNull())
+      m_Interpolator->InterpolateAll(sliceDimension, planeGeometry, timeStep,
+        [&](unsigned int interpolatedSliceIndex, const mitk::Image* interpolation)
         {
-          // Setting up the reslicing pipeline which allows us to write the interpolation results back into the image volume
-          auto reslicer = vtkSmartPointer<mitkVtkImageOverwrite>::New();
+          if (!undoHelper.has_value())
+          {
+            // noLabels=false: include label-property snapshots so the "Interpolation" stamp is captured by undo/redo.
+            undoHelper.emplace(m_Segmentation, mitk::SegGroupModifyUndoRedoHelper::GroupIndexSetType{ groupIndex },
+              false, timeStep, false, false, true);
+          }
 
-          // Set overwrite mode to true to write back to the image volume
-          reslicer->SetInputSlice(interpolation->GetSliceData()->GetVtkImageAccessor(interpolation)->GetVtkImageData());
-          reslicer->SetOverwriteMode(true);
-          reslicer->Modified();
+          // Throws before writing anything, if at all.
+          mitk::TransferSliceContentAtTimeStep(interpolation, groupImage, labels, timeStep, 1, m_CurrentActiveLabelValue,
+            mitk::MultiLabelSegmentation::UNLABELED_VALUE, false, mitk::MultiLabelSegmentation::OverwriteStyle::RegardLocks);
+          written = true;
 
-          auto diffSliceWriter = mitk::ExtractSliceFilter::New(reslicer);
-
-          diffSliceWriter->SetInput(diffImage);
-          diffSliceWriter->SetTimeStep(0);
-          diffSliceWriter->SetWorldGeometry(planeGeometry);
-          diffSliceWriter->SetVtkOutputRequest(true);
-          diffSliceWriter->SetResliceTransformByGeometry(diffImage->GetTimeGeometry()->GetGeometryForTimeStep(0));
-          diffSliceWriter->Modified();
-          diffSliceWriter->Update();
-
-          ++totalChangedSlices;
-        }
-
-        mitk::ProgressBar::GetInstance()->Progress();
-        ++completedSlices;
-      }
-
-      m_Interpolator->DisableSliceImageCache();
-
-      if (totalChangedSlices > 0)
-      {
-        const auto activeLabel = m_Segmentation->GetActiveLabel();
-        if (nullptr == activeLabel)
-        {
-          MITK_ERROR << "AcceptAllInterpolations: no active label set.";
-          return;
-        }
-        auto newDestinationLabel = activeLabel->GetValue();
-        auto activeLabelName = mitk::LabelSetImageHelper::CreateDisplayLabelName(m_Segmentation, activeLabel);
-
-        // noLabels=false: include label-property snapshots so the "Interpolation" stamp below is captured by undo/redo.
-        mitk::SegGroupModifyUndoRedoHelper undoHelper(m_Segmentation, { m_Segmentation->GetActiveLayer() }, false, timeStep, false, false, true);
-
-        TransferLabelContentAtTimeStep(
-          diffImage,
-          m_Segmentation->GetGroupImage(m_Segmentation->GetActiveLayer()),
-          m_Segmentation->GetConstLabelsByValue(m_Segmentation->GetLabelValuesByGroup(m_Segmentation->GetActiveLayer())),
-          timeStep,
-          0,
-          0,
-          false,
-          { {1, newDestinationLabel} },
-          mitk::MultiLabelSegmentation::MergeStyle::Merge,
-          mitk::MultiLabelSegmentation::OverwriteStyle::RegardLocks);
-
-        // Before RegisterUndoRedoOperationEvent so the redo snapshot captures the stamp (noLabels=false).
-        activeLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, INTERPOLATION_PROVENANCE_NAME);
-
-        std::string name = "3D-interpolation - " + activeLabelName;
-
-        undoHelper.RegisterUndoRedoOperationEvent(name);
-      }
+          task.SetProgress(interpolatedSliceIndex + 1);
+        });
     }
     catch (...)
     {
-      // The slice cache must not outlive this method: it is keyed only by slice
-      // index and time step, so a later run would silently reuse stale slices.
-      m_Interpolator->DisableSliceImageCache();
+      if (written)
+      {
+        // Keeps what was written before the failure undoable. Failing at that as well must not replace the
+        // original exception, which is the one to report.
+        try
+        {
+          registerUndo();
+        }
+        catch (...)
+        {
+          MITK_ERROR << "Cannot register the interpolations accepted before the failure for undo.";
+        }
+      }
 
-      if (completedSlices < numSlices)
-        mitk::ProgressBar::GetInstance()->Progress(numSlices - completedSlices);
-
-      m_FeedbackNode->SetData(nullptr);
-      mitk::RenderingManager::GetInstance()->RequestUpdateAll();
       throw;
     }
 
-    m_FeedbackNode->SetData(nullptr);
+    if (written)
+      registerUndo();
   }
 
   mitk::RenderingManager::GetInstance()->RequestUpdateAll();
@@ -1046,13 +1115,13 @@ void QmitkSlicesInterpolator::AcceptAllInterpolationsWithErrorHandling(mitk::Sli
   catch (const std::bad_alloc&)
   {
     MITK_ERROR << "Not enough memory to accept all interpolations.";
-    ShowInterpolationError(this, "There is not enough memory.");
+    ShowInterpolationError(this->window(), "There is not enough memory.");
   }
   catch (const itk::MemoryAllocationError&)
   {
     // ITK reports allocation failures as this type instead of std::bad_alloc.
     MITK_ERROR << "Not enough memory to accept all interpolations.";
-    ShowInterpolationError(this, "There is not enough memory.");
+    ShowInterpolationError(this->window(), "There is not enough memory.");
   }
   catch (const itk::ExceptionObject& e)
   {
@@ -1060,17 +1129,17 @@ void QmitkSlicesInterpolator::AcceptAllInterpolationsWithErrorHandling(mitk::Sli
     // in the interpolation pipeline (e.g. distance-map computation).
     // GetDescription() is the plain message; what() would prepend source file and line.
     MITK_ERROR << "Error while accepting all interpolations: " << e.what();
-    ShowInterpolationError(this, QString::fromUtf8(e.GetDescription()));
+    ShowInterpolationError(this->window(), QString::fromUtf8(e.GetDescription()));
   }
   catch (const std::exception& e)
   {
     MITK_ERROR << "Error while accepting all interpolations: " << e.what();
-    ShowInterpolationError(this, QString::fromUtf8(e.what()));
+    ShowInterpolationError(this->window(), QString::fromUtf8(e.what()));
   }
   catch (...)
   {
     MITK_ERROR << "Unknown error while accepting all interpolations.";
-    ShowInterpolationError(this, "The cause could not be determined.");
+    ShowInterpolationError(this->window(), "The cause could not be determined.");
   }
 }
 
@@ -1126,45 +1195,62 @@ void QmitkSlicesInterpolator::OnAccept3DInterpolationClicked()
   if (interpolatedSurface.IsNull())
     return;
 
-  auto surfaceToImageFilter = mitk::SurfaceToImageFilter::New();
-
-  surfaceToImageFilter->SetImage(referenceImage);
-  surfaceToImageFilter->SetMakeOutputBinary(true);
-  surfaceToImageFilter->SetUShortBinaryPixelType(true);
-  surfaceToImageFilter->SetInput(interpolatedSurface);
-  surfaceToImageFilter->Update();
-
-  mitk::Image::Pointer interpolatedSegmentation = surfaceToImageFilter->GetOutput();
   auto timeStep = segmentationGeometry->TimePointToTimeStep(m_TimePoint);
   const mitk::Label::PixelType newDestinationLabel = activeLabel->GetValue();
+  auto* groupImage = segmentation->GetGroupImage(segmentation->GetActiveLayer());
 
   // noLabels=false: include label-property snapshots so the "Interpolation" stamp below is captured by undo/redo.
   mitk::SegGroupModifyUndoRedoHelper undoHelper(segmentation, { segmentation->GetActiveLayer() }, false, timeStep, false, false, true);
 
-  TransferLabelContentAtTimeStep(
-    interpolatedSegmentation,
-    segmentation->GetGroupImage(segmentation->GetActiveLayer()),
+  mitk::TransferSurfaceContentAtTimeStep(
+    interpolatedSurface,
+    groupImage,
     segmentation->GetConstLabelsByValue(segmentation->GetLabelValuesByGroup(segmentation->GetActiveLayer())),
     timeStep,
-    0,
-    0,
+    newDestinationLabel,
+    mitk::MultiLabelSegmentation::UNLABELED_VALUE,
     false,
-    {{1, newDestinationLabel}},
-    mitk::MultiLabelSegmentation::MergeStyle::Merge,
     mitk::MultiLabelSegmentation::OverwriteStyle::RegardLocks);
 
   // Before RegisterUndoRedoOperationEvent so the redo snapshot captures the stamp (noLabels=false).
   activeLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, INTERPOLATION_PROVENANCE_NAME);
 
-  this->Show3DInterpolationResult(false);
+  // The 3D rendering of the segmentation shows the result as well, so the surface is kept as
+  // a node of its own only on request.
+  const auto* preferences = GetSegmentationPreferences();
+  const bool addMesh = nullptr != preferences && preferences->GetBool("add 3D interpolation mesh", false);
+
+  m_BtnApply3D->setEnabled(false);
+
+  if (addMesh)
+  {
+    // The mesh node shows the result in 3D right away. Kept, the surface would be shown again
+    // whenever the interpolation controls are re-enabled.
+    m_InterpolatedSurfaceNode->SetData(nullptr);
+    this->Show3DInterpolationResult(false);
+  }
+  else
+  {
+    // The result is part of the label now, but the 3D windows show that only once they have
+    // extracted the label anew.
+    this->KeepConfirmedSurface(segmentationDataNode, groupImage);
+    mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+  }
 
   std::string name = "3D-interpolation - " + activeLabelName;
+
+  if (1 < interpolatedSurface->GetTimeSteps())
+    name += "_t" + std::to_string(timeStep);
+
+  undoHelper.RegisterUndoRedoOperationEvent(name);
+
+  if (!addMesh)
+    return;
+
   mitk::TimeBounds timeBounds;
 
   if (1 < interpolatedSurface->GetTimeSteps())
   {
-    name += "_t" + std::to_string(timeStep);
-
     auto* polyData = vtkPolyData::New();
     polyData->DeepCopy(interpolatedSurface->GetVtkPolyData(timeStep));
 
@@ -1179,19 +1265,11 @@ void QmitkSlicesInterpolator::OnAccept3DInterpolationClicked()
     timeBounds = segmentationGeometry->GetTimeBounds(0);
   }
 
-  undoHelper.RegisterUndoRedoOperationEvent(name);
-
   name = segmentationDataNode->GetName() + " " + name;
 
   auto* surfaceGeometry = static_cast<mitk::ProportionalTimeGeometry*>(interpolatedSurface->GetTimeGeometry());
   surfaceGeometry->SetFirstTimePoint(timeBounds[0]);
   surfaceGeometry->SetStepDuration(timeBounds[1] - timeBounds[0]);
-
-  // Typical file formats for surfaces do not save any time-related information. As a workaround at least for MITK scene files, we have the
-  // possibility to serialize this information as properties.
-
-  interpolatedSurface->SetProperty("ProportionalTimeGeometry.FirstTimePoint", mitk::FloatProperty::New(surfaceGeometry->GetFirstTimePoint()));
-  interpolatedSurface->SetProperty("ProportionalTimeGeometry.StepDuration", mitk::FloatProperty::New(surfaceGeometry->GetStepDuration()));
 
   auto interpolatedSurfaceDataNode = mitk::DataNode::New();
 
@@ -1230,7 +1308,8 @@ void QmitkSlicesInterpolator::OnReinit3DInterpolation()
         {
           auto contourNode = it->Value();
           auto labelID = dynamic_cast<mitk::UShortProperty *>(contourNode->GetProperty("labelID"))->GetValue();
-          auto timeStep = dynamic_cast<mitk::IntProperty *>(contourNode->GetProperty("timeStep"))->GetValue();
+          auto timeStep = static_cast<mitk::TimeStepType>(
+            dynamic_cast<mitk::IntProperty *>(contourNode->GetProperty("timeStep"))->GetValue());
 
           auto planeGeometry = dynamic_cast<mitk::PlanarFigure *>(contourNode->GetData())->GetPlaneGeometry();
           auto groupID = labelSetImage->GetGroupIndexOfLabel(labelID);
@@ -1258,7 +1337,7 @@ void QmitkSlicesInterpolator::OnReinit3DInterpolation()
   else
   {
     m_BtnApply3D->setEnabled(false);
-    QMessageBox errorInfo;
+    QMessageBox errorInfo(this->window());
     errorInfo.setWindowTitle("Reinitialize surface interpolation");
     errorInfo.setIcon(QMessageBox::Information);
     errorInfo.setText("No contours available for the selected segmentation!");
@@ -1276,6 +1355,12 @@ void QmitkSlicesInterpolator::OnAcceptAllPopupActivated(QAction *action)
 void QmitkSlicesInterpolator::OnInterpolationActivated(bool on)
 {
   m_2DInterpolationEnabled = on;
+
+  if (!on)
+  {
+    // Otherwise the controller would keep the group image alive, even after its segmentation is removed.
+    m_Interpolator->SetSegmentationVolume(nullptr, mitk::Label::UNLABELED_VALUE);
+  }
 
   try
   {
@@ -1316,24 +1401,33 @@ void QmitkSlicesInterpolator::OnInterpolationActivated(bool on)
         return;
       }
 
-      const auto* activeLabel = labelSetImage->GetActiveLabel();
-      if (nullptr != activeLabel)
+      try
       {
-        auto activeLabelImage = mitk::CreateLabelMask(labelSetImage, activeLabel->GetValue());
-        m_Interpolator->SetSegmentationVolume(activeLabelImage);
+        SetSegmentationToInterpolate(m_Interpolator, labelSetImage);
+      }
+      catch (const std::exception& e)
+      {
+        // Called from slots and tool manager callbacks, which must not throw.
+        MITK_ERROR << "Cannot interpolate the working segmentation: " << e.what();
+        m_Interpolator->SetSegmentationVolume(nullptr, mitk::Label::UNLABELED_VALUE);
       }
     }
   }
   this->UpdateVisibleSuggestion();
 }
 
-void QmitkSlicesInterpolator::Run3DInterpolation()
+void QmitkSlicesInterpolator::Start3DInterpolation()
 {
+  // Uninitialized while no render window part is open; Initialize() and the
+  // next change start it again.
+  if (m_ToolManager.IsNull())
+    return;
+
   auto workingNode = m_ToolManager->GetWorkingData(0);
 
   if (workingNode == nullptr)
   {
-    MITK_ERROR << "Run3DInterpolation triggered with no working data set.";
+    MITK_DEBUG << "3D interpolation requested with no working data set.";
     return;
   }
 
@@ -1341,55 +1435,180 @@ void QmitkSlicesInterpolator::Run3DInterpolation()
 
   if (segmentation == nullptr)
   {
-    MITK_ERROR << "Run3DInterpolation triggered with no MultiLabelSegmentation as working data.";
+    MITK_DEBUG << "3D interpolation requested with no MultiLabelSegmentation as working data.";
     return;
   }
 
   if (!segmentation->ExistLabel(m_CurrentActiveLabelValue))
   {
-    MITK_ERROR << "Run3DInterpolation triggered with no valid label selected. Currently selected invalid label: "<<m_CurrentActiveLabelValue;
+    MITK_DEBUG << "3D interpolation requested with no valid label selected. Currently selected invalid label: " << m_CurrentActiveLabelValue;
     return;
   }
 
-  m_SurfaceInterpolator->Interpolate(segmentation,m_CurrentActiveLabelValue,segmentation->GetTimeGeometry()->TimePointToTimeStep(m_TimePoint));
-}
+  // The surface of the previous run stays on display, pulsing, until this one has finished.
+  // A change of the label or the time point, to which it would not belong, has removed it.
+  if (m_InterpolatedSurfaceNode->GetData() != nullptr)
+    this->SetSurfacePending(true);
 
-void QmitkSlicesInterpolator::StartUpdateInterpolationTimer()
-{
-  m_Timer->start(500);
-}
+  // Accepting now would write the outdated surface.
+  m_BtnApply3D->setEnabled(false);
 
-void QmitkSlicesInterpolator::StopUpdateInterpolationTimer()
-{
-  if(m_ToolManager)
+  if (m_Watcher.isRunning())
   {
-    const auto* workingNode = m_ToolManager->GetWorkingData(0);
-    if (nullptr != workingNode)
-    {
-      auto* segmentation = dynamic_cast<mitk::MultiLabelSegmentation*>(workingNode->GetData());
-      if (nullptr != segmentation)
-      {
-        auto activeLabel = segmentation->GetActiveLabel();
-        if (nullptr != activeLabel)
-        {
-          m_InterpolatedSurfaceNode->SetProperty("color", mitk::ColorProperty::New(activeLabel->GetColor()));
-        }
-      }
-    }
+    m_Rerun3DInterpolation = true;
+    return;
   }
 
-  m_Timer->stop();
+  m_Rerun3DInterpolation = false;
+
+  // Resolved here, as the GUI thread keeps changing the label and the time point while the worker runs.
+  const auto labelValue = m_CurrentActiveLabelValue;
+  const auto timeStep = segmentation->GetTimeGeometry()->TimePointToTimeStep(m_TimePoint);
+  const auto surfaceInterpolator = m_SurfaceInterpolator;
+
+  m_InterpolatingSegmentation = segmentation;
+
+  m_Future = QtConcurrent::run([surfaceInterpolator, segmentation, labelValue, timeStep]()
+    {
+      // The label or the segmentation may be gone by the time the worker gets to them. Left in the
+      // future, the exception would be rethrown by whoever waits for it.
+      try
+      {
+        surfaceInterpolator->Interpolate(segmentation, labelValue, timeStep);
+      }
+      catch (const std::exception& e)
+      {
+        MITK_WARN << "3D interpolation aborted: " << e.what();
+      }
+    });
+
+  m_Watcher.setFuture(m_Future);
 }
 
-void QmitkSlicesInterpolator::ChangeSurfaceColor()
+void QmitkSlicesInterpolator::SetSurfacePending(bool pending)
 {
-  float currentColor[3];
-  m_InterpolatedSurfaceNode->GetColor(currentColor);
+  bool wasPending = false;
+  m_InterpolatedSurfaceNode->GetBoolProperty("animated.pulse", wasPending);
 
-    m_InterpolatedSurfaceNode->SetProperty("color", mitk::ColorProperty::New(SURFACE_COLOR_RGB));
-  m_InterpolatedSurfaceNode->Update();
+  if (pending == wasPending)
+    return;
 
+  m_InterpolatedSurfaceNode->SetBoolProperty("animated.pulse", pending);
+
+  // The first frame of the pulse, or the surface without it.
   mitk::RenderingManager::GetInstance()->RequestUpdateAll(mitk::RenderingManager::REQUEST_UPDATE_3DWINDOWS);
+}
+
+void QmitkSlicesInterpolator::UpdateLabelHiddenIn3D()
+{
+  const bool surfaceShown = m_InterpolatedSurfaceNode->GetData() != nullptr &&
+    m_InterpolatedSurfaceNode->IsVisible(nullptr) &&
+    m_DataStorage.IsNotNull() && m_DataStorage->Exists(m_InterpolatedSurfaceNode);
+
+  auto* workingNode = surfaceShown && m_ToolManager.IsNotNull()
+    ? m_ToolManager->GetWorkingData(0)
+    : nullptr;
+
+  if (m_NodeWithLabelHiddenIn3D != workingNode)
+    this->RevealLabelIn3D();
+
+  if (nullptr != workingNode)
+  {
+    SetLabelsHiddenIn3D(workingNode, { static_cast<int>(m_CurrentActiveLabelValue) });
+    m_NodeWithLabelHiddenIn3D = workingNode;
+  }
+}
+
+void QmitkSlicesInterpolator::RevealLabelIn3D()
+{
+  if (const auto node = m_NodeWithLabelHiddenIn3D.Lock(); node.IsNotNull())
+    SetLabelsHiddenIn3D(node, {});
+
+  m_NodeWithLabelHiddenIn3D = nullptr;
+}
+
+void QmitkSlicesInterpolator::KeepConfirmedSurface(const mitk::DataNode* segmentationNode, const mitk::Image* groupImage)
+{
+  ConfirmedSurface confirmedSurface{ segmentationNode, groupImage, groupImage->GetMTime(), {} };
+
+  for (const auto& [renderWindow, renderer] : mitk::BaseRenderer::GetAll2DRenderWindows())
+  {
+    m_InterpolatedSurfaceNode->SetVisibility(false, renderer);
+    confirmedSurface.m_HiddenIn.emplace_back(renderer->GetName());
+  }
+
+  m_ConfirmedSurface = std::move(confirmedSurface);
+
+  if (0 == m_ConfirmedSurfaceObserverTag)
+  {
+    m_ConfirmedSurfaceObserverTag = mitk::RenderingManager::GetInstance()->AddAnimationFrameObserver([this](double)
+      {
+        if (!this->IsSegmentationBehindConfirmedSurface())
+          this->DropConfirmedSurface();
+      });
+  }
+
+  this->SetSurfacePending(true);
+}
+
+bool QmitkSlicesInterpolator::IsSegmentationBehindConfirmedSurface() const
+{
+  if (!m_ConfirmedSurface.has_value())
+    return false;
+
+  const auto segmentationNode = m_ConfirmedSurface->m_SegmentationNode.Lock();
+  const auto groupImage = m_ConfirmedSurface->m_GroupImage.Lock();
+
+  // Nothing renders a segmentation or a group that is gone.
+  if (segmentationNode.IsNull() || groupImage.IsNull() || m_DataStorage.IsNull() || !m_DataStorage->Exists(segmentationNode))
+    return false;
+
+  auto* mapper = dynamic_cast<mitk::MultiLabelSegmentationVtkMapper3D*>(segmentationNode->GetMapper(mitk::BaseRenderer::Standard3D));
+
+  return nullptr != mapper && mapper->ShowsSurfaceOlderThan(groupImage, m_ConfirmedSurface->m_GroupImageMTime);
+}
+
+void QmitkSlicesInterpolator::DropConfirmedSurface()
+{
+  if (!m_ConfirmedSurface.has_value())
+    return;
+
+  mitk::RenderingManager::GetInstance()->RemoveAnimationFrameObserver(m_ConfirmedSurfaceObserverTag);
+  m_ConfirmedSurfaceObserverTag = 0;
+
+  for (const auto& rendererName : m_ConfirmedSurface->m_HiddenIn)
+    m_InterpolatedSurfaceNode->RemoveProperty("visible", rendererName);
+
+  m_ConfirmedSurface.reset();
+  m_InterpolatedSurfaceNode->SetData(nullptr);
+
+  // A running interpolation ends the pulse once it has finished.
+  if (!m_Watcher.isRunning())
+    this->SetSurfacePending(false);
+
+  this->UpdateLabelHiddenIn3D();
+}
+
+void QmitkSlicesInterpolator::OnLabelRemoved(const itk::EventObject& event)
+{
+  const auto* removedEvent = dynamic_cast<const mitk::LabelRemovedEvent*>(&event);
+
+  if (nullptr == removedEvent || removedEvent->GetLabelValue() != m_CurrentActiveLabelValue)
+    return;
+
+  m_CurrentActiveLabelValue = mitk::MultiLabelSegmentation::UNLABELED_VALUE;
+
+  // Otherwise the controller would keep the group image of the label alive, even after its group is removed.
+  m_Interpolator->SetSegmentationVolume(nullptr, mitk::Label::UNLABELED_VALUE);
+
+  this->DropConfirmedSurface();
+  m_FeedbackNode->SetData(nullptr);
+  m_InterpolatedSurfaceNode->SetData(nullptr);
+  m_BtnApply3D->setEnabled(false);
+  this->SetSurfacePending(false);
+  this->UpdateLabelHiddenIn3D();
+
+  mitk::RenderingManager::GetInstance()->RequestUpdateAll();
 }
 
 void QmitkSlicesInterpolator::On3DInterpolationActivated(bool on)
@@ -1432,45 +1651,10 @@ void QmitkSlicesInterpolator::OnInterpolationInfoChanged(const itk::EventObject 
   this->UpdateVisibleSuggestion();
 }
 
-void QmitkSlicesInterpolator::OnInterpolationAborted(const itk::EventObject& /*e*/)
-{
-  m_CmbInterpolation->setCurrentIndex(0);
-  m_FeedbackNode->SetData(nullptr);
-}
-
 void QmitkSlicesInterpolator::OnSurfaceInterpolationInfoChanged(const itk::EventObject & /*e*/)
 {
-  auto workingNode = m_ToolManager->GetWorkingData(0);
-
-  if (workingNode == nullptr)
-  {
-    MITK_DEBUG << "OnSurfaceInterpolationInfoChanged triggered with no working data set.";
-    return;
-  }
-
-  const auto segmentation = dynamic_cast<mitk::MultiLabelSegmentation*>(workingNode->GetData());
-
-  if (segmentation == nullptr)
-  {
-    MITK_DEBUG << "OnSurfaceInterpolationInfoChanged triggered with no MultiLabelSegmentation as working data.";
-    return;
-  }
-
-  if (!segmentation->ExistLabel(m_CurrentActiveLabelValue))
-  {
-    MITK_DEBUG << "OnSurfaceInterpolationInfoChanged triggered with no valid label selected. Currently selected invalid label: " << m_CurrentActiveLabelValue;
-    return;
-  }
-
-  if (m_Watcher.isRunning())
-    m_Watcher.waitForFinished();
-
   if (m_3DInterpolationEnabled)
-  {
-    m_InterpolatedSurfaceNode->SetData(nullptr);
-    m_Future = QtConcurrent::run(&QmitkSlicesInterpolator::Run3DInterpolation, this);
-    m_Watcher.setFuture(m_Future);
-  }
+    this->Start3DInterpolation();
 }
 
 void QmitkSlicesInterpolator::SetCurrentContourListID()
@@ -1506,19 +1690,24 @@ void QmitkSlicesInterpolator::SetCurrentContourListID()
 
 void QmitkSlicesInterpolator::Show3DInterpolationResult(bool status)
 {
+  if (!status)
+    this->DropConfirmedSurface();
+
   if (m_InterpolatedSurfaceNode.IsNotNull())
+  {
     m_InterpolatedSurfaceNode->SetVisibility(status);
+    this->UpdateLabelHiddenIn3D();
+  }
 
   mitk::RenderingManager::GetInstance()->RequestUpdateAll();
 }
 
 void QmitkSlicesInterpolator::OnActiveLabelChanged(mitk::Label::PixelType)
 {
+  this->DropConfirmedSurface();
   m_FeedbackNode->SetData(nullptr);
   m_InterpolatedSurfaceNode->SetData(nullptr);
-
-  if (m_Watcher.isRunning())
-    m_Watcher.waitForFinished();
+  this->UpdateLabelHiddenIn3D();
 
   if (m_3DInterpolationEnabled)
   {
@@ -1530,7 +1719,8 @@ void QmitkSlicesInterpolator::OnActiveLabelChanged(mitk::Label::PixelType)
     m_FeedbackNode->SetData(nullptr);
     this->OnInterpolationActivated(true);
 
-    m_LastSNC->SendSlice();
+    if (nullptr != m_LastSNC)
+      m_LastSNC->SendSlice();
   }
   mitk::RenderingManager::GetInstance()->RequestUpdateAll();
   this->UpdateVisibleSuggestion();
@@ -1544,7 +1734,7 @@ void QmitkSlicesInterpolator::CheckSupportedImageDimension()
 
     if (m_3DInterpolationEnabled && m_Segmentation && ((m_Segmentation->GetDimension() != 3) || (m_Segmentation->GetDimension() != 4)) )
     {
-      QMessageBox info;
+      QMessageBox info(this->window());
       info.setWindowTitle("3D Interpolation Process");
       info.setIcon(QMessageBox::Information);
       info.setText("3D Interpolation is only supported for 3D/4D images at the moment!");
@@ -1564,15 +1754,39 @@ void QmitkSlicesInterpolator::OnSliceNavigationControllerDeleted(const itk::Obje
   {
     m_ControllerToSliceObserverTag.remove(slicer);
     m_ControllerToDeleteObserverTag.remove(slicer);
+
+    // An editor may destroy its windows before it initializes this widget
+    // with the new ones, and time events still arrive in between.
+    if (m_LastSNC == slicer)
+    {
+      m_LastSNC = nullptr;
+    }
+    for (auto it = m_ActionToSlicerMap.begin(); it != m_ActionToSlicerMap.end();)
+    {
+      if (it->second == slicer)
+      {
+        delete it->first;
+        it = m_ActionToSlicerMap.erase(it);
+      }
+      else
+      {
+        ++it;
+      }
+    }
   }
 }
 
 void QmitkSlicesInterpolator::WaitForFutures()
 {
+  // Waiting means the data is about to go away, which makes a pending rerun pointless.
+  m_Rerun3DInterpolation = false;
+
   if (m_Watcher.isRunning())
   {
     m_Watcher.waitForFinished();
   }
+
+  m_InterpolatingSegmentation = nullptr;
 
   if (m_PlaneWatcher.isRunning())
   {
@@ -1582,6 +1796,11 @@ void QmitkSlicesInterpolator::WaitForFutures()
 
 void QmitkSlicesInterpolator::NodeRemoved(const mitk::DataNode* node)
 {
+  // Removed from outside, the surface would leave its label hidden in 3D with nothing in its
+  // place, and a removed segmentation could come back with the label hidden.
+  if (node == m_InterpolatedSurfaceNode || m_NodeWithLabelHiddenIn3D == node)
+    this->RevealLabelIn3D();
+
   if ((m_ToolManager && m_ToolManager->GetWorkingData(0) == node) ||
       node == m_FeedbackNode ||
       node == m_InterpolatedSurfaceNode)

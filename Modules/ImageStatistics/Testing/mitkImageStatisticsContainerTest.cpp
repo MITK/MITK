@@ -19,6 +19,8 @@ found in the LICENSE file.
 #include "mitkImageStatisticsContainerManager.h"
 #include "mitkImageStatisticsContainer.h"
 
+#include <variant>
+
 class mitkImageStatisticsContainerTestSuite : public mitk::TestFixture
 {
     CPPUNIT_TEST_SUITE(mitkImageStatisticsContainerTestSuite);
@@ -82,7 +84,8 @@ private:
         "Uniformity",
         "Entropy",
         "MPP",
-        "UPP"
+        "UPP",
+        "Variance"
     };
 
 public:
@@ -299,12 +302,12 @@ public:
         m_StatisticsContainer->SetStatistics(1,3, m_StatisticsObject);
         m_StatisticsContainer->SetStatistics(1,4, m_StatisticsObject);
 
-        CPPUNIT_ASSERT_EQUAL_MESSAGE("Statistic was not correctly added to StatisticsObject.", boost::get<double> (m_StatisticsContainer->GetStatistics(1,0).GetValueNonConverted("Test")), 4.2);
+        CPPUNIT_ASSERT_EQUAL_MESSAGE("Statistic was not correctly added to StatisticsObject.", std::get<double> (m_StatisticsContainer->GetStatistics(1,0).GetValueNonConverted("Test")), 4.2);
 
         // An existing statistic won't be updated by adding another statistic with same name to that object.
         m_StatisticsObject.AddStatistic("Test", 42.0);
 
-        CPPUNIT_ASSERT_EQUAL_MESSAGE("Statistic was overwritten.", boost::get<double>(m_StatisticsContainer->GetStatistics(1,0).GetValueNonConverted("Test")), 4.2);
+        CPPUNIT_ASSERT_EQUAL_MESSAGE("Statistic was overwritten.", std::get<double>(m_StatisticsContainer->GetStatistics(1,0).GetValueNonConverted("Test")), 4.2);
     }
 
     void AllStatisticNamesForContainer()
@@ -338,6 +341,11 @@ public:
         CPPUNIT_ASSERT_EQUAL_MESSAGE("Estimated statistics names are not correct.", mitk::GetAllStatisticNames(containers).size(), estimatedDefaultStatisticNames.size() + 2);
         CPPUNIT_ASSERT_EQUAL_MESSAGE("Custom statistic name was not saved correctly.", m_StatisticsContainer->GetStatistics(1,0).HasStatistic("Test"), true);
         CPPUNIT_ASSERT_EQUAL_MESSAGE("Custom statistic name was not saved correctly.", m_StatisticsContainer->GetStatistics(1,1).HasStatistic("Test2"), true);
+
+        // Custom statistics shared by several containers must be listed once.
+        containers.push_back(m_StatisticsContainer.GetPointer());
+
+        CPPUNIT_ASSERT_EQUAL_MESSAGE("Shared custom statistic names are listed more than once.", mitk::GetAllStatisticNames(containers).size(), estimatedDefaultStatisticNames.size() + 2);
     }
 
     void Reset()

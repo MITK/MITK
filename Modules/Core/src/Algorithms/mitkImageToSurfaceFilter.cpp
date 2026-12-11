@@ -12,7 +12,9 @@ found in the LICENSE file.
 
 #include <mitkException.h>
 #include <mitkImageToSurfaceFilter.h>
+#include <mitkImageVtkReadView.h>
 #include <vtkDecimatePro.h>
+#include <vtkFlyingEdges3D.h>
 #include <vtkImageChangeInformation.h>
 #include <vtkImageData.h>
 #include <vtkLinearTransform.h>
@@ -20,11 +22,11 @@ found in the LICENSE file.
 #include <vtkMatrix4x4.h>
 #include <vtkQuadricDecimation.h>
 
-#include <vtkCleanPolyData.h>
 #include <vtkPolyDataNormals.h>
 #include <vtkSmartPointer.h>
+#include <vtkStaticCleanPolyData.h>
 
-#include <mitkProgressBar.h>
+#include <mitkProgressTask.h>
 
 mitk::ImageToSurfaceFilter::ImageToSurfaceFilter()
   : m_Smooth(false),
@@ -32,7 +34,9 @@ mitk::ImageToSurfaceFilter::ImageToSurfaceFilter()
     m_Threshold(1.0),
     m_TargetReduction(0.95f),
     m_SmoothIteration(50),
-    m_SmoothRelaxation(0.1)
+    m_SmoothRelaxation(0.1),
+    m_MergeCoincidentPoints(true),
+    m_ProgressTask(nullptr)
 {
 }
 
@@ -40,7 +44,7 @@ mitk::ImageToSurfaceFilter::~ImageToSurfaceFilter()
 {
 }
 
-void mitk::ImageToSurfaceFilter::CreateSurface(int time,
+void mitk::ImageToSurfaceFilter::CreateSurface(TimeStepType time,
                                                vtkImageData *vtkimage,
                                                mitk::Surface *surface,
                                                const ScalarType threshold)
@@ -49,9 +53,11 @@ void mitk::ImageToSurfaceFilter::CreateSurface(int time,
   indexCoordinatesImageFilter->SetInputData(vtkimage);
   indexCoordinatesImageFilter->SetOutputOrigin(0.0, 0.0, 0.0);
 
-  // MarchingCube -->create Surface
-  vtkSmartPointer<vtkMarchingCubes> skinExtractor = vtkSmartPointer<vtkMarchingCubes>::New();
+  // The normals are computed at the end, after smoothing and decimation have moved the points.
+  vtkSmartPointer<vtkFlyingEdges3D> skinExtractor = vtkSmartPointer<vtkFlyingEdges3D>::New();
   skinExtractor->ComputeScalarsOff();
+  skinExtractor->ComputeNormalsOff();
+  skinExtractor->ComputeGradientsOff();
   skinExtractor->SetInputConnection(indexCoordinatesImageFilter->GetOutputPort()); // RC++
   indexCoordinatesImageFilter->Delete();
   skinExtractor->SetValue(0, threshold);
@@ -61,11 +67,25 @@ void mitk::ImageToSurfaceFilter::CreateSurface(int time,
   polydata = skinExtractor->GetOutput();
   polydata->Register(nullptr); // RC++
 
+  // Flying edges creates one point per crossed edge. Where the image takes exactly the threshold
+  // value, the points of all edges at a voxel coincide, so merge them before smoothing, decimation
+  // and normals work on the mesh.
+  if (m_MergeCoincidentPoints)
+  {
+    vtkSmartPointer<vtkStaticCleanPolyData> merger = vtkSmartPointer<vtkStaticCleanPolyData>::New();
+    merger->SetInputData(polydata);
+    merger->Update();
+
+    polydata->Delete(); // RC--
+    polydata = merger->GetOutput();
+    polydata->Register(nullptr); // RC++
+  }
+
   if (m_Smooth && polydata->GetNumberOfPoints() > 0 && polydata->GetNumberOfCells() > 0)
   {
     vtkSmoothPolyDataFilter *smoother = vtkSmoothPolyDataFilter::New();
     // read poly1 (poly1 can be the original polygon, or the decimated polygon)
-    smoother->SetInputConnection(skinExtractor->GetOutputPort()); // RC++
+    smoother->SetInputData(polydata); // RC++
     smoother->SetNumberOfIterations(m_SmoothIteration);
     smoother->SetRelaxationFactor(m_SmoothRelaxation);
     smoother->SetFeatureAngle(60);
@@ -79,7 +99,8 @@ void mitk::ImageToSurfaceFilter::CreateSurface(int time,
     polydata->Register(nullptr); // RC++
     smoother->Delete();
   }
-  ProgressBar::GetInstance()->Progress();
+  if (nullptr != m_ProgressTask)
+    m_ProgressTask->Progress();
 
   // decimate = to reduce number of polygons
   if (m_Decimate == DecimatePro)
@@ -115,7 +136,8 @@ void mitk::ImageToSurfaceFilter::CreateSurface(int time,
     decimate->Delete();
   }
 
-  ProgressBar::GetInstance()->Progress();
+  if (nullptr != m_ProgressTask)
+    m_ProgressTask->Progress();
 
   if (polydata->GetNumberOfPoints() > 0)
   {
@@ -142,23 +164,19 @@ void mitk::ImageToSurfaceFilter::CreateSurface(int time,
     }
     vtkmatrix->Delete();
   }
-  ProgressBar::GetInstance()->Progress();
+  if (nullptr != m_ProgressTask)
+    m_ProgressTask->Progress();
 
   // determine point_data normals for the poly data points.
   vtkSmartPointer<vtkPolyDataNormals> normalsGenerator = vtkSmartPointer<vtkPolyDataNormals>::New();
   normalsGenerator->SetInputData(polydata);
   normalsGenerator->FlipNormalsOn();
+  // Splitting would duplicate the points along sharp edges and leave the surface unwelded there.
+  normalsGenerator->SplittingOff();
+  normalsGenerator->Update();
 
-  vtkSmartPointer<vtkCleanPolyData> cleanPolyDataFilter = vtkSmartPointer<vtkCleanPolyData>::New();
-  cleanPolyDataFilter->SetInputConnection(normalsGenerator->GetOutputPort());
-  cleanPolyDataFilter->PieceInvariantOff();
-  cleanPolyDataFilter->ConvertLinesToPointsOff();
-  cleanPolyDataFilter->ConvertPolysToLinesOff();
-  cleanPolyDataFilter->ConvertStripsToPolysOff();
-  cleanPolyDataFilter->PointMergingOn();
-  cleanPolyDataFilter->Update();
+  surface->SetVtkPolyData(normalsGenerator->GetOutput(), time);
 
-  surface->SetVtkPolyData(cleanPolyDataFilter->GetOutput(), time);
   polydata->UnRegister(nullptr);
 }
 
@@ -171,21 +189,30 @@ void mitk::ImageToSurfaceFilter::GenerateData()
 
   mitk::Image::RegionType outputRegion = image->GetRequestedRegion();
 
-  int tstart = outputRegion.GetIndex(3);
-  int tmax = tstart + outputRegion.GetSize(3); // GetSize()==1 - will aber 0 haben, wenn nicht zeitaufgeloest
+  const auto tstart = static_cast<TimeStepType>(outputRegion.GetIndex(3));
+  // GetSize()==1 - will aber 0 haben, wenn nicht zeitaufgeloest
+  const TimeStepType tmax = tstart + outputRegion.GetSize(3);
 
-  if ((tmax - tstart) > 0)
+  if (nullptr != m_ProgressTask && (tmax - tstart) > 0)
   {
-    ProgressBar::GetInstance()->AddStepsToDo(4 * (tmax - tstart));
+    m_ProgressTask->AddStepsToDo(static_cast<unsigned int>(4 * (tmax - tstart)));
   }
 
-  int t;
-  for (t = tstart; t < tmax; ++t)
+  for (TimeStepType t = tstart; t < tmax; ++t)
   {
-    vtkImageData *vtkimagedata = image->GetVtkImageData(t);
-    CreateSurface(t, vtkimagedata, surface, m_Threshold);
-    ProgressBar::GetInstance()->Progress();
+    // A view of its own instead of the representation the mappers share, as this filter may
+    // run off the thread that owns the data storage.
+    const ImageVtkReadView view(image, t);
+    CreateSurface(t, view.GetVtkImageData(), surface, m_Threshold);
+
+    if (nullptr != m_ProgressTask)
+      m_ProgressTask->Progress();
   }
+}
+
+void mitk::ImageToSurfaceFilter::SetProgressTask(ProgressTask *task)
+{
+  m_ProgressTask = task;
 }
 
 void mitk::ImageToSurfaceFilter::SetSmoothIteration(int smoothIteration)

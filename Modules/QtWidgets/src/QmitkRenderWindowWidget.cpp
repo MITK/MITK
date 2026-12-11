@@ -12,31 +12,32 @@ found in the LICENSE file.
 
 #include <QmitkRenderWindowWidget.h>
 
+#include <QmitkRenderWindowProximity.h>
+
 // vtk
 #include <vtkCornerAnnotation.h>
 #include <vtkTextProperty.h>
 
+// qt
+#include <QGraphicsOpacityEffect>
+#include <QPropertyAnimation>
+#include <QStyle>
+
 QmitkRenderWindowWidget::QmitkRenderWindowWidget(QWidget* parent,
                                                  const QString& widgetName,
-                                                 mitk::DataStorage* dataStorage)
+                                                 mitk::DataStorage* dataStorage,
+                                                 mitk::AnatomicalPlane viewDirection)
   : QFrame(parent)
   , m_WidgetName(widgetName)
   , m_DataStorage(dataStorage)
   , m_RenderWindow(nullptr)
   , m_CrosshairManager(nullptr)
 {
-  this->InitializeGUI();
+  this->InitializeGUI(viewDirection);
 }
 
 QmitkRenderWindowWidget::~QmitkRenderWindowWidget()
 {
-  auto sliceNavigationController = this->GetSliceNavigationController();
-  if (nullptr != sliceNavigationController)
-  {
-    sliceNavigationController->SetCrosshairEvent.RemoveListener(
-      mitk::MessageDelegate1<QmitkRenderWindowWidget, const mitk::Point3D &>(
-        this, &QmitkRenderWindowWidget::SetCrosshairPosition));
-  }
   this->DisableCrosshair();
 }
 
@@ -69,30 +70,142 @@ void QmitkRenderWindowWidget::ForceImmediateUpdate()
   mitk::RenderingManager::GetInstance()->ForceImmediateUpdate(m_RenderWindow->renderWindow());
 }
 
+void QmitkRenderWindowWidget::SetDisplayName(const QString& displayName)
+{
+  if (displayName == m_DisplayName)
+  {
+    return;
+  }
+  m_DisplayName = displayName;
+  emit DisplayNameChanged(m_DisplayName);
+}
+
 void QmitkRenderWindowWidget::AddUtilityWidget(QWidget* utilityWidget)
 {
+  m_UtilityWidget = utilityWidget;
   m_Layout->insertWidget(0, utilityWidget);
 }
 
 QmitkRenderWindowUtilityWidget* QmitkRenderWindowWidget::GetUtilityWidget()
 {
-  auto layoutItem = m_Layout->itemAt(0)->widget();
-  auto utilityWidget = dynamic_cast<QmitkRenderWindowUtilityWidget*>(layoutItem);
-  if (utilityWidget != nullptr)
-  {
-    return utilityWidget;
-  }
-  return nullptr;
+  return dynamic_cast<QmitkRenderWindowUtilityWidget*>(m_UtilityWidget);
 }
 
 const QmitkRenderWindowUtilityWidget* QmitkRenderWindowWidget::GetUtilityWidget() const
 {
-  if (m_Layout == nullptr)
-    return nullptr;
-  auto* const item = m_Layout->itemAt(0);
-  if (item == nullptr)
-    return nullptr;
-  return dynamic_cast<const QmitkRenderWindowUtilityWidget*>(item->widget());
+  return dynamic_cast<const QmitkRenderWindowUtilityWidget*>(m_UtilityWidget);
+}
+
+void QmitkRenderWindowWidget::SetUtilityWidgetAutoHide(bool autoHide)
+{
+  if (nullptr == m_UtilityWidget || autoHide == m_UtilityWidgetAutoHide)
+  {
+    return;
+  }
+
+  m_UtilityWidgetAutoHide = autoHide;
+  if (autoHide)
+  {
+    // Overlay mode: the row's layout slot is given back to the render
+    // window (the reveal must never resize it); the widget floats on top.
+    m_Layout->removeWidget(m_UtilityWidget);
+
+    // Reveal/collapse as a fade, matching the painted viewport furniture (same
+    // easing budget): the strip is one element of that one coordinated frame.
+    if (nullptr == m_UtilityWidgetReveal)
+    {
+      m_UtilityWidgetOpacity = new QGraphicsOpacityEffect(m_UtilityWidget);
+      m_UtilityWidget->setGraphicsEffect(m_UtilityWidgetOpacity);
+
+      m_UtilityWidgetReveal = new QPropertyAnimation(m_UtilityWidgetOpacity, "opacity", this);
+      m_UtilityWidgetReveal->setDuration(QmitkRenderWindowProximity::RevealDurationMs);
+      // Hide only once fully faded out, so a collapsed strip neither paints nor
+      // takes input. A reveal arriving mid-collapse restarts the animation
+      // (which does not emit 'finished'), so this never hides a reappearing strip.
+      connect(m_UtilityWidgetReveal, &QPropertyAnimation::finished, this, [this]() {
+        if (qFuzzyIsNull(m_UtilityWidgetReveal->endValue().toReal()))
+        {
+          m_UtilityWidget->hide();
+        }
+      });
+    }
+    m_UtilityWidgetOpacity->setOpacity(0.0);
+
+    m_UtilityWidget->hide();
+    m_UtilityWidget->raise();
+    this->UpdateUtilityWidgetGeometry();
+  }
+  else
+  {
+    // Back to a docked row: the fade must not leave it dimmed in the layout,
+    // nor a collapse in flight hide it once it finishes.
+    if (nullptr != m_UtilityWidgetReveal)
+    {
+      m_UtilityWidgetReveal->stop();
+    }
+    if (nullptr != m_UtilityWidgetOpacity)
+    {
+      m_UtilityWidgetOpacity->setOpacity(1.0);
+    }
+    m_Layout->insertWidget(0, m_UtilityWidget);
+    m_UtilityWidget->show();
+  }
+}
+
+void QmitkRenderWindowWidget::ShowUtilityWidget(bool show)
+{
+  if (nullptr == m_UtilityWidget || !m_UtilityWidgetAutoHide)
+  {
+    return;
+  }
+
+  if (show)
+  {
+    // Place and raise before fading in; the fade starts from whatever opacity
+    // a still-running collapse left, so a reveal reverses it instead of jumping.
+    this->UpdateUtilityWidgetGeometry();
+    m_UtilityWidget->show();
+    m_UtilityWidget->raise();
+  }
+
+  // Settle instantly when there is no animation yet or the active style asks
+  // for no motion (SH_Widget_Animation_Duration == 0) - matching how the
+  // painted furniture drops its easing, so the two stay coordinated.
+  const bool animate = nullptr != m_UtilityWidgetReveal
+    && this->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, this) > 0;
+  if (!animate)
+  {
+    if (nullptr != m_UtilityWidgetOpacity)
+    {
+      m_UtilityWidgetOpacity->setOpacity(show ? 1.0 : 0.0);
+    }
+    if (!show)
+    {
+      m_UtilityWidget->hide();
+    }
+    return;
+  }
+
+  m_UtilityWidgetReveal->stop();
+  m_UtilityWidgetReveal->setStartValue(m_UtilityWidgetOpacity->opacity());
+  m_UtilityWidgetReveal->setEndValue(show ? 1.0 : 0.0);
+  m_UtilityWidgetReveal->start();
+}
+
+void QmitkRenderWindowWidget::UpdateUtilityWidgetGeometry()
+{
+  if (nullptr != m_UtilityWidget && m_UtilityWidgetAutoHide)
+  {
+    // Inside the frame, so the group-hue border is not dimmed under the strip.
+    const QRect area = this->contentsRect();
+    m_UtilityWidget->setGeometry(area.left(), area.top(), area.width(), m_UtilityWidget->sizeHint().height());
+  }
+}
+
+void QmitkRenderWindowWidget::resizeEvent(QResizeEvent* event)
+{
+  QFrame::resizeEvent(event);
+  this->UpdateUtilityWidgetGeometry();
 }
 
 void QmitkRenderWindowWidget::SetGradientBackgroundColors(const mitk::Color& upper, const mitk::Color& lower)
@@ -198,7 +311,7 @@ void QmitkRenderWindowWidget::DisableCrosshair()
   m_CrosshairManager->RemoveCrosshairNodeFromDataStorage(m_DataStorage);
 }
 
-void QmitkRenderWindowWidget::InitializeGUI()
+void QmitkRenderWindowWidget::InitializeGUI(mitk::AnatomicalPlane viewDirection)
 {
   m_Layout = new QVBoxLayout(this);
   m_Layout->setContentsMargins({});
@@ -215,27 +328,19 @@ void QmitkRenderWindowWidget::InitializeGUI()
 
   // create render window for this render window widget
   m_RenderWindow = new QmitkRenderWindow(this, m_WidgetName, nullptr);
-  m_RenderWindow->SetLayoutIndex(mitk::AnatomicalPlane::Sagittal);
+  m_RenderWindow->SetLayoutIndex(viewDirection);
   connect(m_RenderWindow, &QmitkRenderWindow::ResetGeometry,
     this, &QmitkRenderWindowWidget::OnResetGeometry);
 
   auto* sliceNavigationController = this->GetSliceNavigationController();
-  sliceNavigationController->SetDefaultViewDirection(mitk::AnatomicalPlane::Sagittal);
+  sliceNavigationController->SetDefaultViewDirection(viewDirection);
 
   m_Layout->addWidget(m_RenderWindow);
 
   // set colors and corner annotation
   InitializeDecorations();
 
-  // use crosshair manager
   m_CrosshairManager = mitk::CrosshairManager::New(m_RenderWindow->GetRenderer());
-  sliceNavigationController->SetCrosshairEvent.AddListener(
-    mitk::MessageDelegate1<QmitkRenderWindowWidget, const mitk::Point3D &>(
-      this, &QmitkRenderWindowWidget::SetCrosshairPosition));
-
-  // finally add observer, after all relevant objects have been created / initialized
-  sliceNavigationController->ConnectGeometrySendEvent(this);
-  sliceNavigationController->ConnectGeometrySliceEvent(this);
 
   mitk::TimeGeometry::ConstPointer timeGeometry = m_DataStorage->ComputeBoundingGeometry3D(m_DataStorage->GetAll());
   mitk::RenderingManager::GetInstance()->InitializeView(m_RenderWindow->GetVtkRenderWindow(), timeGeometry);
@@ -279,33 +384,6 @@ mitk::Point3D QmitkRenderWindowWidget::GetCrosshairPosition() const
   return m_CrosshairManager->GetCrosshairPosition();
 }
 
-void QmitkRenderWindowWidget::SetGeometry(const itk::EventObject& event)
-{
-  if (!mitk::SliceNavigationController::GeometrySendEvent(nullptr, 0).CheckEvent(&event))
-  {
-    return;
-  }
-
-  const auto* planeGeometry = this->GetSliceNavigationController()->GetCurrentPlaneGeometry();
-  if (nullptr == planeGeometry)
-  {
-    mitkThrow() << "No valid plane geometry set. Render window is in an invalid state.";
-  }
-
-  return SetCrosshairPosition(planeGeometry->GetCenter());
-}
-
-void QmitkRenderWindowWidget::SetGeometrySlice(const itk::EventObject& event)
-{
-  if (!mitk::SliceNavigationController::GeometrySliceEvent(nullptr, 0).CheckEvent(&event))
-  {
-    return;
-  }
-
-  const auto* sliceNavigationController = this->GetSliceNavigationController();
-  m_CrosshairManager->UpdateCrosshairPosition(sliceNavigationController);
-}
-
 void QmitkRenderWindowWidget::OnResetGeometry()
 {
   const auto* baseRenderer = mitk::BaseRenderer::GetInstance(m_RenderWindow->GetVtkRenderWindow());
@@ -323,10 +401,7 @@ void QmitkRenderWindowWidget::ResetGeometry(const mitk::TimeGeometry* referenceG
 
   mitk::TimeStepType imageTimeStep = 0;
 
-  // store the current position to set it again later, if the camera should not be reset
-  mitk::Point3D currentPosition = this->GetCrosshairPosition();
-
-  // store the current time step to set it again later, if the camera should not be reset
+  // The re-initialization resets the global time navigation; the time step selected before stays.
   auto* renderingManager = mitk::RenderingManager::GetInstance();
   const mitk::TimePointType currentTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
   if (referenceGeometry->IsValidTimePoint(currentTimePoint))
@@ -337,7 +412,5 @@ void QmitkRenderWindowWidget::ResetGeometry(const mitk::TimeGeometry* referenceG
   const auto* baseRenderer = mitk::BaseRenderer::GetInstance(m_RenderWindow->renderWindow());
   renderingManager->InitializeView(baseRenderer->GetRenderWindow(), referenceGeometry, false);
 
-  // reset position and time step
-  this->GetSliceNavigationController()->SelectSliceByPoint(currentPosition);
-  renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(imageTimeStep);
+  renderingManager->GetTimeNavigationController()->GetStepper()->SetPos(static_cast<unsigned int>(imageTimeStep));
 }

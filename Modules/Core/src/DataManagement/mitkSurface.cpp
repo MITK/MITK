@@ -11,10 +11,14 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <mitkSurface.h>
+#include <mitkGeometry3D.h>
 #include <mitkInteractionConst.h>
+#include <mitkProportionalTimeGeometry.h>
 #include <mitkSurfaceOperation.h>
+#include <mitkStorageThreadDispatcherBase.h>
 
 #include <algorithm>
+#include <vtkBoundingBox.h>
 #include <vtkPolyData.h>
 
 static vtkSmartPointer<vtkPolyData> DeepCopy(vtkPolyData *other)
@@ -100,14 +104,22 @@ void mitk::Surface::InitializeEmpty()
   if (!m_PolyDatas.empty())
     this->ClearData();
 
-  Superclass::InitializeTimeGeometry();
+  // Like an image with a single time step, the surface is valid at every time
+  // point until it gets more time steps.
+  auto timeGeometry = ProportionalTimeGeometry::New();
+  timeGeometry->Initialize(Geometry3D::New(), 1);
+  this->SetTimeGeometry(timeGeometry);
 
   m_PolyDatas.push_back(nullptr);
   m_Initialized = true;
 }
 
-void mitk::Surface::SetVtkPolyData(vtkPolyData *polyData, unsigned int t)
+void mitk::Surface::SetVtkPolyData(vtkPolyData *polyData, TimeStepType t)
 {
+  // Expand(t + 1) would wrap around to Expand(0) and leave t out of range.
+  if (t == TIMESTEP_INVALID)
+    mitkThrowException(mitk::InvalidTimeStepException) << "Cannot set poly data for an invalid time step.";
+
   this->Expand(t + 1);
 
   if (m_PolyDatas[t] != nullptr)
@@ -127,7 +139,7 @@ void mitk::Surface::SetVtkPolyData(vtkPolyData *polyData, unsigned int t)
   this->UpdateOutputInformation();
 }
 
-bool mitk::Surface::IsEmptyTimeStep(unsigned int t) const
+bool mitk::Surface::IsEmptyTimeStep(TimeStepType t) const
 {
   if (!IsInitialized())
     return false;
@@ -137,14 +149,16 @@ bool mitk::Surface::IsEmptyTimeStep(unsigned int t) const
   return polyData == nullptr;
 }
 
-vtkPolyData *mitk::Surface::GetVtkPolyData(unsigned int t) const
+vtkPolyData *mitk::Surface::GetVtkPolyData(TimeStepType t) const
 {
   if (t < m_PolyDatas.size())
   {
     if (m_PolyDatas[t] == nullptr && this->GetSource().IsNotNull())
     {
+      WarnIfOffStorageThread("Building the polygonal representation of a surface");
+
       RegionType requestedRegion;
-      requestedRegion.SetIndex(3, t);
+      requestedRegion.SetIndex(3, static_cast<RegionType::IndexValueType>(t));
       requestedRegion.SetSize(3, 1);
       this->m_RequestedRegion = requestedRegion;
       this->GetSource()->Update();
@@ -154,6 +168,14 @@ vtkPolyData *mitk::Surface::GetVtkPolyData(unsigned int t) const
   }
 
   return nullptr;
+}
+
+void mitk::Surface::PrebuildVtkRepresentation() const
+{
+  const auto timeSteps = this->GetTimeSteps();
+
+  for (TimeStepType t = 0; t < timeSteps; ++t)
+    static_cast<void>(this->GetVtkPolyData(t));
 }
 
 void mitk::Surface::UpdateOutputInformation()
@@ -174,16 +196,32 @@ void mitk::Surface::CalculateBoundingBox()
   if (timeGeometry->CountTimeSteps() != m_PolyDatas.size())
     mitkThrow() << "Number of geometry time steps is inconsistent with number of poly data pointers.";
 
-  for (unsigned int i = 0; i < m_PolyDatas.size(); ++i)
+  // Time steps without points, like those of a polygon model in which a
+  // label is absent, get the bounds of all other time steps. Bounds of their
+  // own would pull the bounding box of the surface to the origin.
+  vtkBoundingBox unionOfTimeSteps;
+
+  for (const auto &polyData : m_PolyDatas)
+  {
+    if (polyData != nullptr && polyData->GetNumberOfPoints() > 0)
+    {
+      polyData->ComputeBounds();
+      unionOfTimeSteps.AddBounds(polyData->GetBounds());
+    }
+  }
+
+  for (TimeStepType i = 0; i < m_PolyDatas.size(); ++i)
   {
     vtkPolyData *polyData = m_PolyDatas[i].GetPointer();
     double bounds[6] = {0};
 
     if (polyData != nullptr && polyData->GetNumberOfPoints() > 0)
     {
-      //      polyData->Update(); //VTK6_TODO vtk pipeline
-      polyData->ComputeBounds();
       polyData->GetBounds(bounds);
+    }
+    else if (unionOfTimeSteps.IsValid())
+    {
+      unionOfTimeSteps.GetBounds(bounds);
     }
 
     BaseGeometry::Pointer geometry = timeGeometry->GetGeometryForTimeStep(i);
@@ -268,7 +306,7 @@ void mitk::Surface::Update()
   Superclass::Update();
 }
 
-void mitk::Surface::Expand(unsigned int timeSteps)
+void mitk::Surface::Expand(TimeStepType timeSteps)
 {
   if (timeSteps > m_PolyDatas.size())
   {
@@ -290,7 +328,7 @@ void mitk::Surface::ExecuteOperation(Operation *operation)
       if (surfaceOperation == nullptr)
         break;
 
-      unsigned int timeStep = surfaceOperation->GetTimeStep();
+      const TimeStepType timeStep = surfaceOperation->GetTimeStep();
 
       if (m_PolyDatas[timeStep] != nullptr)
       {
@@ -312,7 +350,7 @@ void mitk::Surface::ExecuteOperation(Operation *operation)
   }
 }
 
-unsigned int mitk::Surface::GetSizeOfPolyDataSeries() const
+mitk::TimeStepType mitk::Surface::GetSizeOfPolyDataSeries() const
 {
   return m_PolyDatas.size();
 }
@@ -327,7 +365,7 @@ void mitk::Surface::Graft(const DataObject *data)
   this->CopyInformation(data);
   m_PolyDatas.clear();
 
-  for (unsigned int i = 0; i < surface->GetSizeOfPolyDataSeries(); ++i)
+  for (TimeStepType i = 0; i < surface->GetSizeOfPolyDataSeries(); ++i)
   {
     m_PolyDatas.push_back(vtkSmartPointer<vtkPolyData>::New());
     m_PolyDatas.back()->DeepCopy(surface->GetVtkPolyData(i));
@@ -340,7 +378,7 @@ void mitk::Surface::PrintSelf(std::ostream &os, itk::Indent indent) const
 
   os << indent << "\nNumber PolyDatas: " << m_PolyDatas.size() << "\n";
 
-  unsigned int count = 0;
+  TimeStepType count = 0;
 
   for (auto it = m_PolyDatas.begin(); it != m_PolyDatas.end(); ++it)
   {
@@ -368,59 +406,67 @@ bool mitk::Equal(vtkPolyData &leftHandSide, vtkPolyData &rightHandSide, mitk::Sc
 {
   bool noDifferenceFound = true;
 
-  if (!mitk::Equal(leftHandSide.GetNumberOfCells(), rightHandSide.GetNumberOfCells(), eps, verbose))
+  if (leftHandSide.GetNumberOfCells() != rightHandSide.GetNumberOfCells())
   {
     if (verbose)
-      MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of cells not equal";
+      MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of cells not equal: "
+                << leftHandSide.GetNumberOfCells() << " vs. " << rightHandSide.GetNumberOfCells() << ".";
     noDifferenceFound = false;
   }
 
-  if (!mitk::Equal(leftHandSide.GetNumberOfVerts(), rightHandSide.GetNumberOfVerts(), eps, verbose))
+  if (leftHandSide.GetNumberOfVerts() != rightHandSide.GetNumberOfVerts())
   {
     if (verbose)
-      MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of vertices not equal";
+      MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of vertices not equal: "
+                << leftHandSide.GetNumberOfVerts() << " vs. " << rightHandSide.GetNumberOfVerts() << ".";
     noDifferenceFound = false;
   }
 
-  if (!mitk::Equal(leftHandSide.GetNumberOfLines(), rightHandSide.GetNumberOfLines(), eps, verbose))
+  if (leftHandSide.GetNumberOfLines() != rightHandSide.GetNumberOfLines())
   {
     if (verbose)
-      MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of lines not equal";
+      MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of lines not equal: "
+                << leftHandSide.GetNumberOfLines() << " vs. " << rightHandSide.GetNumberOfLines() << ".";
     noDifferenceFound = false;
   }
 
-  if (!mitk::Equal(leftHandSide.GetNumberOfPolys(), rightHandSide.GetNumberOfPolys(), eps, verbose))
+  if (leftHandSide.GetNumberOfPolys() != rightHandSide.GetNumberOfPolys())
   {
     if (verbose)
-      MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of polys not equal";
+      MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of polys not equal: "
+                << leftHandSide.GetNumberOfPolys() << " vs. " << rightHandSide.GetNumberOfPolys() << ".";
     noDifferenceFound = false;
   }
 
-  if (!mitk::Equal(leftHandSide.GetNumberOfStrips(), rightHandSide.GetNumberOfStrips(), eps, verbose))
+  if (leftHandSide.GetNumberOfStrips() != rightHandSide.GetNumberOfStrips())
   {
     if (verbose)
-      MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of strips not equal";
+      MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of strips not equal: "
+                << leftHandSide.GetNumberOfStrips() << " vs. " << rightHandSide.GetNumberOfStrips() << ".";
     noDifferenceFound = false;
   }
 
   {
-    unsigned int numberOfPointsRight = rightHandSide.GetPoints()->GetNumberOfPoints();
-    unsigned int numberOfPointsLeft = leftHandSide.GetPoints()->GetNumberOfPoints();
-    if (!mitk::Equal(numberOfPointsLeft, numberOfPointsRight, eps, verbose))
+    const vtkPoints *pointsRight = rightHandSide.GetPoints();
+    const vtkPoints *pointsLeft = leftHandSide.GetPoints();
+    const vtkIdType numberOfPointsRight = nullptr != pointsRight ? pointsRight->GetNumberOfPoints() : 0;
+    const vtkIdType numberOfPointsLeft = nullptr != pointsLeft ? pointsLeft->GetNumberOfPoints() : 0;
+    if (numberOfPointsLeft != numberOfPointsRight)
     {
       if (verbose)
-        MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of points not equal";
+        MITK_INFO << "[Equal( vtkPolyData*, vtkPolyData* )] Number of points not equal: " << numberOfPointsLeft
+                  << " vs. " << numberOfPointsRight << ".";
       noDifferenceFound = false;
     }
     else
     {
-      for (unsigned int i(0); i < numberOfPointsRight; i++)
+      for (vtkIdType i(0); i < numberOfPointsRight; i++)
       {
         bool pointFound = false;
         double pointOne[3];
         rightHandSide.GetPoints()->GetPoint(i, pointOne);
 
-        for (unsigned int j(0); j < numberOfPointsLeft; j++)
+        for (vtkIdType j(0); j < numberOfPointsLeft; j++)
         {
           double pointTwo[3];
           leftHandSide.GetPoints()->GetPoint(j, pointTwo);
@@ -457,10 +503,11 @@ bool mitk::Equal(mitk::Surface &leftHandSide, mitk::Surface &rightHandSide, mitk
 {
   bool noDifferenceFound = true;
 
-  if (!mitk::Equal(leftHandSide.GetSizeOfPolyDataSeries(), rightHandSide.GetSizeOfPolyDataSeries(), eps, verbose))
+  if (leftHandSide.GetSizeOfPolyDataSeries() != rightHandSide.GetSizeOfPolyDataSeries())
   {
     if (verbose)
-      MITK_INFO << "[Equal( mitk::surface&, mitk::surface& )] Size of PolyData series not equal.";
+      MITK_INFO << "[Equal( mitk::surface&, mitk::surface& )] Size of PolyData series not equal: "
+                << leftHandSide.GetSizeOfPolyDataSeries() << " vs. " << rightHandSide.GetSizeOfPolyDataSeries() << ".";
     return false;
   }
 
@@ -472,9 +519,21 @@ bool mitk::Equal(mitk::Surface &leftHandSide, mitk::Surface &rightHandSide, mitk
   //  noDifferenceFound = false;
   //}
 
-  for (unsigned int i(0); i < rightHandSide.GetSizeOfPolyDataSeries(); i++)
+  for (TimeStepType i(0); i < rightHandSide.GetSizeOfPolyDataSeries(); i++)
   {
-    if (!mitk::Equal(*leftHandSide.GetVtkPolyData(i), *rightHandSide.GetVtkPolyData(i), eps, verbose))
+    vtkPolyData *const leftPolyData = leftHandSide.GetVtkPolyData(i);
+    vtkPolyData *const rightPolyData = rightHandSide.GetVtkPolyData(i);
+
+    if (leftPolyData == nullptr || rightPolyData == nullptr)
+    {
+      if (leftPolyData != rightPolyData)
+      {
+        if (verbose)
+          MITK_INFO << "[Equal( mitk::surface&, mitk::surface& )] Time step " << i << " is empty on one side only.";
+        noDifferenceFound = false;
+      }
+    }
+    else if (!mitk::Equal(*leftPolyData, *rightPolyData, eps, verbose))
     {
       if (verbose)
         MITK_INFO << "[Equal( mitk::surface&, mitk::surface& )] Poly datas not equal.";

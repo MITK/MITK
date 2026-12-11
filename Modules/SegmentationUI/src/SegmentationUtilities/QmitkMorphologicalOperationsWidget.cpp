@@ -14,10 +14,15 @@ found in the LICENSE file.
 #include <ui_QmitkMorphologicalOperationsWidgetControls.h>
 
 #include <mitkMultiLabelPredicateHelper.h>
-#include <mitkProgressBar.h>
+#include <mitkProgressTask.h>
 #include <mitkLabelSetImageConverter.h>
 #include <mitkLabelSetImageHelper.h>
 #include <mitkSegChangeOperationApplier.h>
+
+namespace
+{
+  constexpr int CROSS_RADIUS = 1;
+}
 
 QmitkMorphologicalOperationsWidget::QmitkMorphologicalOperationsWidget(mitk::DataStorage* dataStorage, QWidget* parent)
   : QWidget(parent)
@@ -76,10 +81,26 @@ void QmitkMorphologicalOperationsWidget::ConfigureButtons()
 
 void QmitkMorphologicalOperationsWidget::OnRadioButtonsClicked()
 {
-  bool enable = m_Controls->radioButtonMorphoBall->isChecked();
+  const bool isBall = m_Controls->radioButtonMorphoBall->isChecked();
 
-  m_Controls->sliderMorphFactor->setEnabled(enable);
-  m_Controls->spinBoxMorphFactor->setEnabled(enable);
+  // A cross is always applied with radius 1. Its disabled controls show that radius instead of the
+  // one of the ball, which is kept for the way back.
+  if (isBall)
+  {
+    if (m_BallRadius.has_value())
+    {
+      m_Controls->spinBoxMorphFactor->setValue(m_BallRadius.value());
+      m_BallRadius.reset();
+    }
+  }
+  else if (!m_BallRadius.has_value())
+  {
+    m_BallRadius = m_Controls->spinBoxMorphFactor->value();
+    m_Controls->spinBoxMorphFactor->setValue(CROSS_RADIUS);
+  }
+
+  m_Controls->sliderMorphFactor->setEnabled(isBall);
+  m_Controls->spinBoxMorphFactor->setEnabled(isBall);
 }
 
 void QmitkMorphologicalOperationsWidget::OnClosingButtonClicked()
@@ -110,7 +131,7 @@ void QmitkMorphologicalOperationsWidget::OnFillHolesButtonClicked()
       mitk::MorphologicalOperations::FillHoles(image);
     };
 
-  this->Processing(wrapper, "FillHoles");
+  this->Processing(wrapper, "FillHoles", false);
 }
 
 mitk::MorphologicalOperations::StructuralElementType QmitkMorphologicalOperationsWidget::CreateStructerElement_UI() const
@@ -162,7 +183,7 @@ void QmitkMorphologicalOperationsWidget::SaveResultLabelMask(
     newLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, provenanceOpName);
     seg->AddLabelWithContent(newLabel, resultMask, groupID, 1);
 
-    undoRedoGenerator.RegisterUndoRedoOperationEvent("Add morphologic operation result \n" + labelName + "\" in new group");
+    undoRedoGenerator.RegisterUndoRedoOperationEvent("Add morphologic operation result \"" + labelName + "\" in new group");
   }
   else
   {
@@ -178,7 +199,7 @@ void QmitkMorphologicalOperationsWidget::SaveResultLabelMask(
     if (auto affectedLabel = seg->GetLabel(labels.front()))
       affectedLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, provenanceOpName);
 
-    undoRedoGenerator.RegisterUndoRedoOperationEvent("Update \n" + labelName + "\" by morphologic operation result");
+    undoRedoGenerator.RegisterUndoRedoOperationEvent("Update \"" + labelName + "\" by morphologic operation result");
   }
 
   m_Controls->labelInspector->GetMultiLabelSegmentation()->Modified();
@@ -186,20 +207,21 @@ void QmitkMorphologicalOperationsWidget::SaveResultLabelMask(
   mitk::RenderingManager::GetInstance()->RequestUpdateAll();
 }
 
-void QmitkMorphologicalOperationsWidget::Processing(std::function<MorphFunctionType> morphFunction, const std::string& opsName) const
+void QmitkMorphologicalOperationsWidget::Processing(std::function<MorphFunctionType> morphFunction, const std::string& opsName,
+  bool usesStructuringElement) const
 {
   QApplication::setOverrideCursor(QCursor(Qt::BusyCursor));
-  mitk::ProgressBar::GetInstance()->Reset();
-  mitk::ProgressBar::GetInstance()->AddStepsToDo(3);
+
+  mitk::ProgressTask task("Morphological " + opsName, 3);
 
   mitk::Image::Pointer image = this->GetSelectedLabelMask();
-  mitk::ProgressBar::GetInstance()->Progress();
+  task.Progress();
 
   mitk::MorphologicalOperations::StructuralElementType structuralElement = CreateStructerElement_UI();
 
-  int factor = m_Controls->spinBoxMorphFactor->isEnabled()
+  const int factor = m_Controls->radioButtonMorphoBall->isChecked()
     ? m_Controls->spinBoxMorphFactor->value()
-    : 1;
+    : CROSS_RADIUS;
 
   try
   {
@@ -210,20 +232,21 @@ void QmitkMorphologicalOperationsWidget::Processing(std::function<MorphFunctionT
     MITK_WARN << "Exception caught: " << exception.GetDescription();
 
     QApplication::restoreOverrideCursor();
-    mitk::ProgressBar::GetInstance()->Reset();
     return;
   }
-  mitk::ProgressBar::GetInstance()->Progress();
+  task.Progress();
 
   auto seg = m_Controls->labelInspector->GetMultiLabelSegmentation();
   auto labels = m_Controls->labelInspector->GetSelectedLabels();
 
   std::stringstream labelName;
-  labelName << opsName << " " << " (r=" << factor << ") " << seg->GetLabel(labels.front())->GetName();
+  labelName << opsName;
+  if (usesStructuringElement)
+    labelName << " (r=" << factor << ")";
+  labelName << " " << seg->GetLabel(labels.front())->GetName();
 
   this->SaveResultLabelMask(image, labelName.str(), "Morphological " + opsName);
-  mitk::ProgressBar::GetInstance()->Progress();
+  task.Progress();
 
   QApplication::restoreOverrideCursor();
-  mitk::ProgressBar::GetInstance()->Reset();
 }

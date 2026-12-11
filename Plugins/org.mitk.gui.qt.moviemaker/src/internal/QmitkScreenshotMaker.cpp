@@ -14,21 +14,15 @@ found in the LICENSE file.
 #include <ui_QmitkScreenshotMakerControls.h>
 
 #include <QmitkRenderWindow.h>
+#include <QmitkRenderWindowScreenshot.h>
 #include <QmitkRenderWindowWidget.h>
 
+#include <mitkException.h>
 #include <mitkIRenderWindowPart.h>
-#include <mitkRenderingManager.h>
+#include <mitkLog.h>
 #include <mitkStatusBar.h>
-#include <mitkWorkbenchUtil.h>
 
-#include <vtkImageData.h>
-#include <vtkImageWriter.h>
-#include <vtkJPEGWriter.h>
-#include <vtkPNGWriter.h>
-#include <vtkRenderLargeImage.h>
-#include <vtkRenderWindow.h>
-#include <vtkRenderer.h>
-#include <vtkSmartPointer.h>
+#include <berryIWorkbenchPage.h>
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -38,7 +32,9 @@ found in the LICENSE file.
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QIcon>
+#include <QImage>
 #include <QKeyEvent>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
@@ -47,6 +43,7 @@ found in the LICENSE file.
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QShortcut>
+#include <QStringList>
 #include <QTimer>
 #include <QWidget>
 
@@ -186,6 +183,8 @@ void QmitkScreenshotMaker::CreateConnections()
     connect(m_Controls->btnBgTransparent, &QAbstractButton::clicked, this,
             [this] { this->ApplyBackgroundSelection(QColor(), true, m_Controls->btnBgTransparent); });
     connect(m_Controls->btnBgCustom, &QAbstractButton::clicked, this, &QmitkScreenshotMaker::OnSelectCustomBackground);
+
+    connect(m_Controls->checkCropToContent, &QCheckBox::toggled, m_Controls->spinCropPadding, &QWidget::setEnabled);
   }
 }
 
@@ -258,7 +257,7 @@ void QmitkScreenshotMaker::CreateQtPartControl(QWidget *parent)
     this->CreateConnections();
   }
 
-  m_Parent->setEnabled(nullptr != this->GetRenderWindowPart());
+  m_Parent->setEnabled(nullptr != this->GetLastUsedRenderWindowPart());
 }
 
 void QmitkScreenshotMaker::SetFocus()
@@ -274,9 +273,31 @@ void QmitkScreenshotMaker::OnScreenshotWindow()
     this->ArmPickMode();
 }
 
+mitk::IRenderWindowPart* QmitkScreenshotMaker::GetLastUsedRenderWindowPart() const
+{
+  return nullptr != m_RenderWindowPart
+    ? m_RenderWindowPart
+    : this->GetRenderWindowPart();
+}
+
+mitk::IRenderWindowPart* QmitkScreenshotMaker::ShowRenderWindowPart()
+{
+  auto* renderWindowPart = this->GetLastUsedRenderWindowPart();
+  if (nullptr == renderWindowPart)
+    return nullptr;
+
+  const auto page = this->GetSite()->GetPage();
+  const berry::IWorkbenchPart::Pointer part(dynamic_cast<berry::IWorkbenchPart*>(renderWindowPart));
+
+  if (page.IsNotNull() && part.IsNotNull() && !page->IsPartVisible(part))
+    page->BringToTop(part);
+
+  return renderWindowPart;
+}
+
 void QmitkScreenshotMaker::ArmPickMode()
 {
-  if (auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN))
+  if (auto* renderWindowPart = this->ShowRenderWindowPart())
   {
     const auto renderWindows = renderWindowPart->GetQmitkRenderWindows();
     for (auto* window : renderWindows)
@@ -393,20 +414,59 @@ void QmitkScreenshotMaker::CaptureSingleWindow(QmitkRenderWindow* window)
     ? QDir::currentPath()
     : QFileInfo(m_LastFile).absolutePath();
 
-  QString filter;
-  const QString fileName = QFileDialog::getSaveFileName(
-    nullptr, "Save screenshot to...", NextAvailableScreenshotName(directory, "screenshot"), m_PNGExtension + ";;" + m_JPGExtension, &filter);
+  // JPEG has no alpha channel, so a transparent screenshot can only be a PNG.
+  QStringList filters = { m_PNGExtension };
+  if (!m_TransparentBackground)
+    filters << m_JPGExtension;
 
-  if (fileName.isEmpty())
-    return;
+  // The dialog appends the default suffix itself, so its overwrite question
+  // sees the name that is actually written.
+  QFileDialog dialog(nullptr, "Save screenshot to...");
+  dialog.setAcceptMode(QFileDialog::AcceptSave);
+  dialog.setNameFilters(filters);
+  dialog.setDefaultSuffix("png");
+  dialog.selectFile(NextAvailableScreenshotName(directory, "screenshot"));
+  connect(&dialog, &QFileDialog::filterSelected, &dialog, [this, &dialog](const QString& filter) {
+    dialog.setDefaultSuffix(filter == m_JPGExtension ? "jpg" : "png");
+  });
+
+  QString fileName;
+
+  while (fileName.isEmpty())
+  {
+    if (QDialog::Accepted != dialog.exec() || dialog.selectedFiles().isEmpty())
+      return;
+
+    const QString candidate = dialog.selectedFiles().constFirst();
+    const QString suffix = QFileInfo(candidate).suffix().toLower();
+
+    if ("png" == suffix || (!m_TransparentBackground && ("jpg" == suffix || "jpeg" == suffix)))
+    {
+      fileName = candidate;
+    }
+    else
+    {
+      QMessageBox::warning(m_Parent, "Screenshot", m_TransparentBackground
+        ? "Screenshots with a transparent background can only be saved as PNG (*.png)."
+        : "Screenshots can only be saved as PNG (*.png) or JPEG (*.jpg, *.jpeg).");
+      dialog.selectFile(candidate);
+    }
+  }
 
   m_LastFile = fileName;
-  this->TakeScreenshot(window, static_cast<unsigned int>(m_Controls->m_MagFactor->value()), fileName, filter);
+
+  if (const auto problem = this->TakeScreenshot(window, static_cast<unsigned int>(m_Controls->m_MagFactor->value()), fileName);
+      !problem.isEmpty())
+  {
+    QMessageBox::warning(m_Parent, "Screenshot", problem);
+  }
 }
 
 void QmitkScreenshotMaker::OnScreenshotAll()
 {
-  auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
+  this->DisarmPickMode();
+
+  auto* renderWindowPart = this->ShowRenderWindowPart();
   if (nullptr == renderWindowPart)
     return;
 
@@ -421,6 +481,7 @@ void QmitkScreenshotMaker::OnScreenshotAll()
 
   const auto renderWindows = renderWindowPart->GetQmitkRenderWindows();
   const auto scale = static_cast<unsigned int>(m_Controls->m_MagFactor->value());
+  QStringList skipped;
 
   for (auto it = renderWindows.constBegin(); it != renderWindows.constEnd(); ++it)
   {
@@ -428,188 +489,84 @@ void QmitkScreenshotMaker::OnScreenshotAll()
     if (nullptr == window)
       continue;
 
-    QString baseName = it.key();
+    QString baseName;
     if (auto* renderWindowWidget = dynamic_cast<QmitkRenderWindowWidget*>(window->parentWidget()))
     {
-      const auto cornerAnnotation = renderWindowWidget->GetCornerAnnotationText();
-      if (!cornerAnnotation.empty())
-        baseName = QString::fromStdString(cornerAnnotation);
+      baseName = renderWindowWidget->GetDisplayName();
+      if (baseName.isEmpty())
+        baseName = QString::fromStdString(renderWindowWidget->GetCornerAnnotationText());
+    }
+    if (baseName.isEmpty())
+    {
+      // Window keys are "<editor>__<window>"; the editor prefix is the same for all of them.
+      const auto separator = it.key().indexOf("__");
+      baseName = separator >= 0 ? it.key().mid(separator + 2) : it.key();
     }
     baseName.replace(QRegularExpression("[^\\w.-]"), "_");
 
-    this->TakeScreenshot(window, scale, NextAvailableScreenshotName(directory, baseName), m_PNGExtension);
+    if (const auto problem = this->TakeScreenshot(window, scale, NextAvailableScreenshotName(directory, baseName));
+        !problem.isEmpty())
+    {
+      skipped << QString("%1: %2").arg(it.key(), problem);
+    }
   }
+
+  if (!skipped.isEmpty())
+    QMessageBox::warning(m_Parent, "Screenshot", "These windows were skipped:\n\n" + skipped.join("\n"));
 }
 
-void QmitkScreenshotMaker::TakeScreenshot(QmitkRenderWindow* window, unsigned int scale, const QString& fileName, const QString& filter)
+QString QmitkScreenshotMaker::TakeScreenshot(QmitkRenderWindow* window, unsigned int scale, const QString& fileName)
 {
   if (nullptr == window || scale < 1 || fileName.isEmpty())
-    return;
+    return "The window could not be captured.";
 
-  auto* baseRenderer = window->GetRenderer();
-  auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
-  if (nullptr == baseRenderer || nullptr == renderWindowPart)
-    return;
+  auto* renderWindowPart = this->GetLastUsedRenderWindowPart();
+  if (nullptr == renderWindowPart)
+    return "No display is open.";
 
-  auto* renderer = baseRenderer->GetVtkRenderer();
-  auto* renderWindow = baseRenderer->GetRenderWindow();
-  if (nullptr == renderer || nullptr == renderWindow)
-    return;
+  const QString suffix = QFileInfo(fileName).suffix().toLower();
+  const bool useJpeg = "jpg" == suffix || "jpeg" == suffix;
 
-  // Resolve the output file name and format. Transparency requires PNG (alpha).
-  QString outputFileName = fileName;
-  QString suffix = QFileInfo(outputFileName).suffix().toLower();
+  QmitkRenderWindowScreenshot::Options options;
+  options.Magnification = scale;
+  options.Decorations = false;
+  options.BackgroundMode = m_TransparentBackground
+    ? QmitkRenderWindowScreenshot::Background::Transparent
+    : QmitkRenderWindowScreenshot::Background::Color;
+  options.BackgroundColor = m_BackgroundColor;
+  options.CropToContent = m_Controls->checkCropToContent->isChecked();
+  options.Padding = static_cast<unsigned int>(m_Controls->spinCropPadding->value());
 
-  bool useJpeg = false;
-  if (!m_TransparentBackground)
+  QImage image;
+
+  try
   {
-    if ("jpg" == suffix || "jpeg" == suffix)
-      useJpeg = true;
-    else if ("png" != suffix && filter == m_JPGExtension)
-      useJpeg = true;
+    image = QmitkRenderWindowScreenshot::Take(renderWindowPart, window, options);
+  }
+  catch (const mitk::Exception& e)
+  {
+    MITK_ERROR << "Cannot take the screenshot " << fileName.toStdString() << ": " << e.GetDescription();
+    return "The window could not be captured.";
   }
 
-  if ("png" != suffix && "jpg" != suffix && "jpeg" != suffix)
+  if (image.isNull())
   {
-    suffix = useJpeg ? "jpg" : "png";
-    outputFileName += "." + suffix;
-  }
-  else if (m_TransparentBackground && "png" != suffix)
-  {
-    outputFileName.chop(suffix.length());
-    outputFileName += "png";
+    MITK_WARN << "Did not save the screenshot " << fileName.toStdString() << ": the window shows only background, there is nothing to crop to.";
+    return "The window shows only background, there is nothing to crop to.";
   }
 
-  // vtkRenderLargeImage magnifies one renderer by tiling its camera. Content that
-  // is view-independent (gradient background) or lives in a separate overlay
-  // (logo, corner annotation) would be repeated in every tile, so disable those
-  // decorations during capture and restore their prior state afterwards.
-  const QStringList decorations{
-    mitk::IRenderWindowPart::DECORATION_LOGO,
-    mitk::IRenderWindowPart::DECORATION_CORNER_ANNOTATION,
-    mitk::IRenderWindowPart::DECORATION_BORDER,
-    mitk::IRenderWindowPart::DECORATION_MENU,
-    mitk::IRenderWindowPart::DECORATION_BACKGROUND};
-
-  QStringList decorationsToRestore;
-  for (const auto& decoration : decorations)
+  if (!image.save(fileName, useJpeg ? "JPG" : "PNG", useJpeg ? 100 : -1))
   {
-    if (renderWindowPart->IsDecorationEnabled(decoration))
-      decorationsToRestore << decoration;
-  }
-  renderWindowPart->EnableDecorations(false, decorations);
-
-  const bool doubleBuffering = renderWindow->GetDoubleBuffer();
-  renderWindow->DoubleBufferOff();
-
-  double oldBackground[3];
-  renderer->GetBackground(oldBackground);
-
-  if (m_TransparentBackground)
-  {
-    this->WriteTransparentScreenshot(renderer, scale, outputFileName);
-  }
-  else
-  {
-    renderer->SetBackground(m_BackgroundColor.redF(), m_BackgroundColor.greenF(), m_BackgroundColor.blueF());
-
-    auto magnifier = vtkSmartPointer<vtkRenderLargeImage>::New();
-    magnifier->SetInput(renderer);
-    magnifier->SetMagnification(static_cast<int>(scale));
-
-    vtkSmartPointer<vtkImageWriter> fileWriter;
-    if (useJpeg)
-    {
-      auto jpegWriter = vtkSmartPointer<vtkJPEGWriter>::New();
-      jpegWriter->SetQuality(100);
-      jpegWriter->ProgressiveOff();
-      fileWriter = jpegWriter;
-    }
-    else
-    {
-      fileWriter = vtkSmartPointer<vtkPNGWriter>::New();
-    }
-
-    fileWriter->SetInputConnection(magnifier->GetOutputPort());
-    fileWriter->SetFileName(outputFileName.toLocal8Bit().constData());
-    fileWriter->Write();
+    MITK_ERROR << "Cannot save the screenshot " << fileName.toStdString();
+    return "The image could not be saved to " + QDir::toNativeSeparators(fileName) + ".";
   }
 
-  renderer->SetBackground(oldBackground);
-  renderWindow->SetDoubleBuffer(doubleBuffering);
-  if (!decorationsToRestore.isEmpty())
-    renderWindowPart->EnableDecorations(true, decorationsToRestore);
-
-  // Re-render so MITK restores the (2D) camera and the decorations reappear.
-  mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+  return QString();
 }
 
-void QmitkScreenshotMaker::WriteTransparentScreenshot(vtkRenderer* renderer, unsigned int scale, const QString& fileName)
+void QmitkScreenshotMaker::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
 {
-  auto capture = [renderer, scale](double r, double g, double b)
-  {
-    renderer->SetBackground(r, g, b);
-    auto magnifier = vtkSmartPointer<vtkRenderLargeImage>::New();
-    magnifier->SetInput(renderer);
-    magnifier->SetMagnification(static_cast<int>(scale));
-    magnifier->Update();
-
-    auto image = vtkSmartPointer<vtkImageData>::New();
-    image->DeepCopy(magnifier->GetOutput());
-    return image;
-  };
-
-  auto imageOverBlack = capture(0.0, 0.0, 0.0);
-  auto imageOverWhite = capture(1.0, 1.0, 1.0);
-
-  int dimensions[3];
-  imageOverBlack->GetDimensions(dimensions);
-
-  auto rgbaImage = vtkSmartPointer<vtkImageData>::New();
-  rgbaImage->SetDimensions(dimensions);
-  rgbaImage->AllocateScalars(VTK_UNSIGNED_CHAR, 4);
-
-  auto* blackPixels = static_cast<unsigned char*>(imageOverBlack->GetScalarPointer());
-  auto* whitePixels = static_cast<unsigned char*>(imageOverWhite->GetScalarPointer());
-  auto* rgbaPixels = static_cast<unsigned char*>(rgbaImage->GetScalarPointer());
-  if (nullptr == blackPixels || nullptr == whitePixels || nullptr == rgbaPixels)
-    return;
-
-  const vtkIdType pixelCount = static_cast<vtkIdType>(dimensions[0]) * dimensions[1] * dimensions[2];
-  for (vtkIdType i = 0; i < pixelCount; ++i)
-  {
-    const unsigned char* overBlack = blackPixels + 3 * i;
-    const unsigned char* overWhite = whitePixels + 3 * i;
-
-    // A pixel with opacity a over black is a*C; over white it is a*C + (1-a)*255.
-    // The difference averaged over the channels yields (1-a)*255.
-    const int backgroundContribution =
-      ((overWhite[0] - overBlack[0]) + (overWhite[1] - overBlack[1]) + (overWhite[2] - overBlack[2])) / 3;
-    const int alpha = std::clamp(255 - backgroundContribution, 0, 255);
-
-    unsigned char* out = rgbaPixels + 4 * i;
-    if (0 == alpha)
-    {
-      out[0] = out[1] = out[2] = out[3] = 0;
-    }
-    else
-    {
-      // Un-premultiply the color captured over the black background.
-      out[0] = static_cast<unsigned char>(std::min(255, overBlack[0] * 255 / alpha));
-      out[1] = static_cast<unsigned char>(std::min(255, overBlack[1] * 255 / alpha));
-      out[2] = static_cast<unsigned char>(std::min(255, overBlack[2] * 255 / alpha));
-      out[3] = static_cast<unsigned char>(alpha);
-    }
-  }
-
-  auto writer = vtkSmartPointer<vtkPNGWriter>::New();
-  writer->SetInputData(rgbaImage);
-  writer->SetFileName(fileName.toLocal8Bit().constData());
-  writer->Write();
-}
-
-void QmitkScreenshotMaker::RenderWindowPartActivated(mitk::IRenderWindowPart* /*renderWindowPart*/)
-{
+  m_RenderWindowPart = renderWindowPart;
   m_Parent->setEnabled(true);
 }
 
@@ -622,5 +579,6 @@ void QmitkScreenshotMaker::RenderWindowPartInputChanged(mitk::IRenderWindowPart*
 void QmitkScreenshotMaker::RenderWindowPartDeactivated(mitk::IRenderWindowPart* /*renderWindowPart*/)
 {
   this->DisarmPickMode();
+  m_RenderWindowPart = nullptr;
   m_Parent->setEnabled(false);
 }

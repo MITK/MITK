@@ -50,6 +50,25 @@ namespace mitk
   class MITKCORE_EXPORT IOUtil
   {
   public:
+    /**
+     * \brief Keeps Load() and Save() from raising notifications of their own.
+     *
+     * For a caller that reports on their behalf, such as saving a scene,
+     * where one notification for the scene is wanted rather than one per
+     * file it happens to write.
+     *
+     * Applies to the thread it was created on, for as long as it exists.
+     */
+    class MITKCORE_EXPORT QuietProgress final
+    {
+    public:
+      QuietProgress();
+      ~QuietProgress();
+
+      QuietProgress(const QuietProgress&) = delete;
+      QuietProgress& operator=(const QuietProgress&) = delete;
+    };
+
     /** \brief Contains information about the current loading process.
      *
      * Holds the path to be loaded, all found readers for the load path, and the resulting
@@ -500,7 +519,9 @@ namespace mitk
      * \param nodeResult Optional pointer to receive created DataNode objects.
      * \param ds Optional DataStorage to add loaded data to.
      * \param optionsCallback Optional callback for reader selection and options.
-     * \return Error message string (empty on success).
+     * \return Error message string, empty if no file failed. A cancel in the
+     *         callback is no error: it sets LoadInfo::m_Cancel and skips the
+     *         remaining files.
      */
     static std::string Load(std::vector<LoadInfo> &loadInfos,
                             DataStorage::SetOfObjects *nodeResult,
@@ -515,7 +536,8 @@ namespace mitk
      * \param optionsCallback Optional callback for writer selection and options.
      * \param addExtension Whether to add a file extension based on MIME type.
      * \param setPathProperty Whether to store the file path as a property on the data.
-     * \return Error message string (empty on success).
+     * \return Error message string, empty if writing did not fail. A cancel in
+     *         the callback is no error.
      */
     static std::string Save(const BaseData *data,
                             const std::string &mimeType,
@@ -529,7 +551,9 @@ namespace mitk
      * \param saveInfos Vector of SaveInfo objects describing data to save.
      * \param optionsCallback Optional callback for writer selection and options.
      * \param setPathProperty Whether to store the file path as a property on the data.
-     * \return Error message string (empty on success).
+     * \return Error message string, empty if no file failed. A cancel in the
+     *         callback is no error: it sets SaveInfo::m_Cancel and skips the
+     *         remaining data.
      */
     static std::string Save(std::vector<SaveInfo> &saveInfos,
                             WriterOptionsFunctorBase *optionsCallback,

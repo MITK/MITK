@@ -62,20 +62,42 @@ void QmitkMultiLabelSegWithPreviewToolGUIBase::InitializeUI(QBoxLayout* mainLayo
   Superclass::InitializeUI(mainLayout);
 }
 
+namespace
+{
+  mitk::SegWithPreviewTool::SelectedLabelVectorType ToLabelValues(const QmitkSimpleLabelSetListWidget::LabelVectorType& labels)
+  {
+    mitk::SegWithPreviewTool::SelectedLabelVectorType labelValues;
+
+    for (const auto& label : labels)
+      labelValues.push_back(label->GetValue());
+
+    return labelValues;
+  }
+}
+
+void QmitkMultiLabelSegWithPreviewToolGUIBase::ConnectNewTool(mitk::SegWithPreviewTool* newTool)
+{
+  // The tool outlives this GUI and would otherwise keep the labels selected in an earlier one.
+  // Before the superclass, whose EnableWidgets() decides about the Confirm button.
+  newTool->SetSelectedLabels(nullptr != m_LabelSelectionList
+    ? ToLabelValues(m_LabelSelectionList->SelectedLabels())
+    : mitk::SegWithPreviewTool::SelectedLabelVectorType());
+
+  Superclass::ConnectNewTool(newTool);
+}
+
 void QmitkMultiLabelSegWithPreviewToolGUIBase::OnLabelSelectionChanged(const QmitkSimpleLabelSetListWidget::LabelVectorType& selectedLabels)
 {
   auto tool = this->GetConnectedToolAs<mitk::SegWithPreviewTool>();
   if (nullptr != tool)
   {
-    mitk::SegWithPreviewTool::SelectedLabelVectorType labelIDs;
-    for (const auto& label : selectedLabels)
-    {
-      labelIDs.push_back(label->GetValue());
-    }
-
-    tool->SetSelectedLabels(labelIDs);
+    tool->SetSelectedLabels(ToLabelValues(selectedLabels));
     this->ActualizePreviewLabelVisibility();
-    this->EnableWidgets(true); //used to actualize the ConfirmSeg btn via the delegate;
+
+    // Re-evaluates the Confirm button through its delegate. The selection also
+    // changes while a tool whose update computes off the GUI thread replaces
+    // the labels of the preview; the controls must stay disabled then.
+    this->EnableWidgets(!tool->IsUpdating());
   }
 }
 
@@ -87,7 +109,9 @@ void QmitkMultiLabelSegWithPreviewToolGUIBase::ActualizePreviewLabelVisibility()
     auto preview = tool->GetPreviewSegmentation();
     if (nullptr != preview)
     {
-      auto labels = preview->GetLabelsByValue(preview->GetLabelValuesByGroup(preview->GetActiveLayer()));
+      auto labels = tool->GetTransfersAllPreviewGroups()
+        ? preview->GetLabels()
+        : preview->GetLabelsByValue(preview->GetLabelValuesByGroup(preview->GetActiveLayer()));
       auto selectedLabels = tool->GetSelectedLabels();
 
       for (auto label : labels)
@@ -145,6 +169,9 @@ void QmitkMultiLabelSegWithPreviewToolGUIBase::SetLabelSetPreview(const mitk::Mu
 {
   if (nullptr != m_LabelSelectionList)
   {
+    // Offers exactly the labels that "Transfer all labels" would transfer.
+    auto tool = this->GetConnectedToolAs<mitk::SegWithPreviewTool>();
+    m_LabelSelectionList->SetShowsAllLayers(nullptr != tool && tool->GetTransfersAllPreviewGroups());
     m_LabelSelectionList->SetLabelSetImage(preview);
   }
 }

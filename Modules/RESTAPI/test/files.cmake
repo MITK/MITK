@@ -10,4 +10,9 @@ set(MODULE_TESTS
   mitkInputValidationTest.cpp
   mitkRenderingControllerTest.cpp
   mitkRenderWindowBridgeTest.cpp
+  mitkRestRenderingTest.cpp
+  mitkRestRouteTest.cpp
+  mitkRestPaginationTest.cpp
+  mitkRestTimeTest.cpp
+  mitkRestWorkbenchTest.cpp
 )

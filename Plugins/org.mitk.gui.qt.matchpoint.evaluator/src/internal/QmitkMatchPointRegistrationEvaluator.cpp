@@ -17,15 +17,17 @@ found in the LICENSE file.
 
 // Mitk
 #include <mitkStatusBar.h>
-#include <mitkNodePredicateDataProperty.h>
+#include <mitkRelationDestinationResolver.h>
 #include <mitkMAPRegistrationWrapper.h>
+#include <mitkNodePredicateAnd.h>
 #include <mitkRegVisPropertyTags.h>
-#include <mitkMatchPointPropertyTags.h>
-#include <mitkRegEvaluationObject.h>
+#include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationHelper.h>
-#include <mitkRegEvaluationMapper2D.h>
-#include <mitkMAPAlgorithmHelper.h>
+#include <mitkResultNodeGenerationHelper.h>
 #include <mitkProperties.h>
+#include <mitkGlobalPosition.h>
+#include <mitkRenderingManager.h>
+#include <mitkTimeNavigationController.h>
 
 // Qmitk
 #include <QmitkRenderWindow.h>
@@ -54,9 +56,10 @@ QmitkMatchPointRegistrationEvaluator::QmitkMatchPointRegistrationEvaluator()
 
 QmitkMatchPointRegistrationEvaluator::~QmitkMatchPointRegistrationEvaluator()
 {
-  if (this->m_selectedEvalNode.IsNotNull() && this->GetDataStorage().IsNotNull())
+  if (this->m_selectedEvalNode.IsNotNull())
   {
-    this->GetDataStorage()->Remove(this->m_selectedEvalNode);
+    this->RemoveEvalNode();
+    mitk::RenderingManager::GetInstance()->RequestUpdateAll();
   }
 }
 
@@ -108,8 +111,8 @@ void QmitkMatchPointRegistrationEvaluator::CreateQtPartControl(QWidget* parent)
   connect(m_Controls->movingNodeSelector, &QmitkAbstractNodeSelectionWidget::CurrentSelectionChanged, this, &QmitkMatchPointRegistrationEvaluator::OnNodeSelectionChanged);
   connect(m_Controls->targetNodeSelector, &QmitkAbstractNodeSelectionWidget::CurrentSelectionChanged, this, &QmitkMatchPointRegistrationEvaluator::OnNodeSelectionChanged);
 
-  this->m_SliceChangeListener.RenderWindowPartActivated(this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN));
-  connect(&m_SliceChangeListener, SIGNAL(SliceChanged()), this, SLOT(OnSliceChanged()));
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedPositionChanged, this, &QmitkMatchPointRegistrationEvaluator::OnSliceChanged);
+  connect(&m_SliceChangeListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, &QmitkMatchPointRegistrationEvaluator::OnSliceChanged);
 
   m_selectedEvalNode = this->GetDataStorage()->GetNamedNode(HelperNodeName);
 
@@ -117,23 +120,15 @@ void QmitkMatchPointRegistrationEvaluator::CreateQtPartControl(QWidget* parent)
 	this->ConfigureControls();
 }
 
-void QmitkMatchPointRegistrationEvaluator::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceChangeListener.RenderWindowPartActivated(renderWindowPart);
-}
-
-void QmitkMatchPointRegistrationEvaluator::RenderWindowPartDeactivated(
-  mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceChangeListener.RenderWindowPartDeactivated(renderWindowPart);
-}
-
 void QmitkMatchPointRegistrationEvaluator::ConfigureNodePredicates()
 {
   this->m_Controls->registrationNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::RegNodePredicate());
 
-  this->m_Controls->movingNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::ImageNodePredicate());
-  this->m_Controls->targetNodeSelector->SetNodePredicate(mitk::MITKRegistrationHelper::ImageNodePredicate());
+  // Evaluations show 3D registrations only, so both slots take images with 3D time steps.
+  const auto imagePredicate = mitk::NodePredicateAnd::New(mitk::MITKRegistrationHelper::ImageNodePredicate(),
+    mitk::MITKRegistrationHelper::TimeStepDimensionNodePredicate(3));
+  this->m_Controls->movingNodeSelector->SetNodePredicate(imagePredicate);
+  this->m_Controls->targetNodeSelector->SetNodePredicate(imagePredicate);
 }
 
 void QmitkMatchPointRegistrationEvaluator::CheckInputs()
@@ -147,39 +142,28 @@ void QmitkMatchPointRegistrationEvaluator::CheckInputs()
 
     if (this->m_spSelectedRegNode.IsNotNull() && (this->m_spSelectedMovingNode.IsNull() || autoSelectInput))
     {
-      mitk::BaseProperty* uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgMovingData);
-
-      if (uidProp)
+      const auto moving = mitk::ResolveRelationDestination(*mitk::RegistrationMovingDataRelationRule::New(),
+        this->m_spSelectedRegNode, *this->GetDataStorage());
+      // A preselection the user can change, so an ambiguous relation preselects a candidate too.
+      mitk::DataNode::Pointer movingNode = mitk::RelationDestination::Status::Ambiguous == moving.status ? moving.candidates.front() : moving.node;
+      if (movingNode.IsNotNull())
       {
-        //search for the moving node
-        mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-          uidProp);
-        mitk::DataNode::Pointer movingNode = this->GetDataStorage()->GetNode(predicate);
-        if (movingNode.IsNotNull())
-        {
-          this->m_spSelectedMovingNode = movingNode;
-          QmitkSingleNodeSelectionWidget::NodeList selection({ movingNode });
-          this->m_Controls->movingNodeSelector->SetCurrentSelection(selection);
-        }
+        QmitkSingleNodeSelectionWidget::NodeList selection({ movingNode });
+        this->m_Controls->movingNodeSelector->SetCurrentSelection(selection);
+        this->m_spSelectedMovingNode = this->m_Controls->movingNodeSelector->GetSelectedNode();
       }
     }
 
     if (this->m_spSelectedRegNode.IsNotNull() && (this->m_spSelectedTargetNode.IsNull() || autoSelectInput))
     {
-      mitk::BaseProperty* uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgTargetData);
-
-      if (uidProp)
+      const auto target = mitk::ResolveRelationDestination(*mitk::RegistrationTargetDataRelationRule::New(),
+        this->m_spSelectedRegNode, *this->GetDataStorage());
+      mitk::DataNode::Pointer targetNode = mitk::RelationDestination::Status::Ambiguous == target.status ? target.candidates.front() : target.node;
+      if (targetNode.IsNotNull())
       {
-        //search for the target node
-        mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-          uidProp);
-        mitk::DataNode::Pointer targetNode = this->GetDataStorage()->GetNode(predicate);
-        if (targetNode.IsNotNull())
-        {
-          this->m_spSelectedTargetNode = targetNode;
-          QmitkSingleNodeSelectionWidget::NodeList selection({ targetNode });
-          this->m_Controls->targetNodeSelector->SetCurrentSelection(selection);
-        }
+        QmitkSingleNodeSelectionWidget::NodeList selection({ targetNode });
+        this->m_Controls->targetNodeSelector->SetCurrentSelection(selection);
+        this->m_spSelectedTargetNode = this->m_Controls->targetNodeSelector->GetSelectedNode();
       }
     }
   }
@@ -202,8 +186,11 @@ void QmitkMatchPointRegistrationEvaluator::NodeRemoved(const mitk::DataNode* nod
     {
       this->m_selectedEvalNode = nullptr;
     }
+    if (this->m_activeEvaluation)
+    {
+      MITK_INFO << "Stopped current MatchPoint evaluation session, because at least one relevant node was removed from storage.";
+    }
     this->OnStopBtnPushed();
-    MITK_INFO << "Stopped current MatchPoint evaluation session, because at least one relevant node was removed from storage.";
   }
 }
 
@@ -218,23 +205,20 @@ void QmitkMatchPointRegistrationEvaluator::ConfigureControls()
   this->m_Controls->registrationNodeSelector->setEnabled(!m_activeEvaluation);
   this->m_Controls->movingNodeSelector->setEnabled(!m_activeEvaluation);
   this->m_Controls->targetNodeSelector->setEnabled(!m_activeEvaluation);
+  this->m_Controls->checkAutoSelect->setEnabled(!m_activeEvaluation);
 }
 
 
 void QmitkMatchPointRegistrationEvaluator::OnSliceChanged()
 {
-  auto* renderWindowPart = this->GetRenderWindowPart(mitk::WorkbenchUtil::OPEN);
-  auto currentSelectedPosition = renderWindowPart->GetSelectedPosition(nullptr);
-  auto currentTimePoint = renderWindowPart->GetSelectedTimePoint();
+  const auto currentSelectedPosition = m_SliceChangeListener.GetCurrentSelectedPosition();
+  const auto currentTimePoint = m_SliceChangeListener.GetCurrentSelectedTimePoint();
 
   if (m_currentSelectedPosition != currentSelectedPosition
-    || m_currentSelectedTimePoint != currentTimePoint
-    || m_selectedNodeTime > m_currentPositionTime)
+    || m_currentSelectedTimePoint != currentTimePoint)
   {
-    //the current position has been changed or the selected node has been changed since the last position validation -> check position
     m_currentSelectedPosition = currentSelectedPosition;
     m_currentSelectedTimePoint = currentTimePoint;
-    m_currentPositionTime.Modified();
 
     if (this->m_selectedEvalNode.IsNotNull())
     {
@@ -253,42 +237,42 @@ void QmitkMatchPointRegistrationEvaluator::OnSettingsChanged(mitk::DataNode*)
 
 void QmitkMatchPointRegistrationEvaluator::OnEvalBtnPushed()
 {
+  // Without a selected registration, the data is compared without registration. The selection
+  // predicate admits only registration nodes, so the cast does not turn a selection into that.
+  auto* reg = m_spSelectedRegNode.IsNotNull()
+    ? dynamic_cast<mitk::MAPRegistrationWrapper*>(this->m_spSelectedRegNode->GetData())
+    : nullptr;
+
+  mitk::DataNode::Pointer evalNode;
+
+  try
+  {
+    evalNode = mitk::generateRegEvaluationNode(HelperNodeName, reg, this->m_spSelectedMovingNode, this->m_spSelectedTargetNode);
+  }
+  catch (const mitk::Exception& e)
+  {
+    QMessageBox::warning(m_Parent, "Cannot start evaluation", QString::fromStdString(e.GetDescription()));
+    return;
+  }
+
   //reinit view
   mitk::RenderingManager::GetInstance()->InitializeViews(m_spSelectedTargetNode->GetData()->GetTimeGeometry());
 
-  mitk::RegEvaluationObject::Pointer regEval = mitk::RegEvaluationObject::New();
+  this->RemoveEvalNode();
 
-  mitk::MAPRegistrationWrapper::Pointer reg;
-
-  if (m_spSelectedRegNode.IsNotNull())
-  {
-    reg = dynamic_cast<mitk::MAPRegistrationWrapper*>(this->m_spSelectedRegNode->GetData());
-  }
-  else
-  {
-    //generate a dymme reg to use
-    reg = mitk::GenerateIdentityRegistration3D();
-  }
-
-  regEval->SetRegistration(reg);
-  regEval->SetTargetNode(this->m_spSelectedTargetNode);
-  regEval->SetMovingNode(this->m_spSelectedMovingNode);
-
-  if (this->m_selectedEvalNode.IsNotNull())
-  {
-    this->GetDataStorage()->Remove(this->m_selectedEvalNode);
-  }
-
-  this->m_selectedEvalNode = mitk::DataNode::New();
-  this->m_selectedEvalNode->SetData(regEval);
-
-  mitk::RegEvaluationMapper2D::SetDefaultProperties(this->m_selectedEvalNode);
-  this->m_selectedEvalNode->SetName(HelperNodeName);
+  this->m_selectedEvalNode = evalNode;
   this->m_selectedEvalNode->SetBoolProperty("helper object", true);
   this->GetDataStorage()->Add(this->m_selectedEvalNode);
 
   this->m_Controls->evalSettings->SetNode(this->m_selectedEvalNode);
-  this->OnSliceChanged();
+
+  // Written unconditionally, as the new node starts at the origin. Not read from
+  // m_SliceChangeListener: it takes over a change one event-loop turn later, so right after
+  // InitializeViews() it can still hold the cursor from before.
+  const auto* renderingManager = mitk::RenderingManager::GetInstance();
+  m_currentSelectedPosition = renderingManager->GetGlobalPosition()->GetCursor();
+  m_currentSelectedTimePoint = renderingManager->GetTimeNavigationController()->GetSelectedTimePoint();
+  this->m_selectedEvalNode->SetProperty(mitk::nodeProp_RegEvalCurrentPosition, mitk::Point3dProperty::New(m_currentSelectedPosition));
 
   auto* renderWindowPart = this->GetRenderWindowPart();
 
@@ -304,11 +288,7 @@ void QmitkMatchPointRegistrationEvaluator::OnStopBtnPushed()
 {
   this->m_activeEvaluation = false;
 
-  if (this->m_selectedEvalNode.IsNotNull())
-  {
-    this->GetDataStorage()->Remove(this->m_selectedEvalNode);
-  }
-  this->m_selectedEvalNode = nullptr;
+  this->RemoveEvalNode();
 
   this->m_Controls->evalSettings->SetNode(this->m_selectedEvalNode);
 
@@ -317,5 +297,18 @@ void QmitkMatchPointRegistrationEvaluator::OnStopBtnPushed()
   if (nullptr != this->GetRenderWindowPart())
   {
     this->GetRenderWindowPart()->RequestUpdate();
+  }
+}
+
+void QmitkMatchPointRegistrationEvaluator::RemoveEvalNode()
+{
+  // Released before the removal, so that NodeRemoved() does not take the view's own removal for a
+  // node removed by the user.
+  const auto evalNode = this->m_selectedEvalNode;
+  this->m_selectedEvalNode = nullptr;
+
+  if (evalNode.IsNotNull() && this->GetDataStorage().IsNotNull())
+  {
+    this->GetDataStorage()->Remove(evalNode);
   }
 }

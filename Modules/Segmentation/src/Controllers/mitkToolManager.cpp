@@ -12,13 +12,14 @@ found in the LICENSE file.
 
 #include <mitkToolManager.h>
 #include <mitkToolManagerProvider.h>
-#include <mitkCoreObjectFactory.h>
 
 #include <itkCommand.h>
 #include <itkObjectFactoryBase.h>
 
 #include <list>
+#include <utility>
 
+#include <mitkExclusiveInteraction.h>
 #include <mitkInteractionEventObserver.h>
 #include <mitkSegTool2D.h>
 #include <mitkRenderingManager.h>
@@ -27,11 +28,17 @@ found in the LICENSE file.
 #include <usGetModuleContext.h>
 #include <usModuleContext.h>
 
+namespace
+{
+  // Shared by all tool managers, as ActivateTool() keeps a single active tool across them.
+  mitk::ExclusiveInteraction::Claim ExclusiveInteractionClaim;
+
+  bool IsActivatingTool = false;
+}
+
 mitk::ToolManager::ToolManager(DataStorage *storage)
   : m_ActiveTool(nullptr), m_ActiveToolID(-1), m_RegisteredClients(0), m_DataStorage(storage)
 {
-  CoreObjectFactory::GetInstance(); // to make sure a CoreObjectFactory was instantiated (and in turn, possible tools
-                                    // are registered) - bug 1029
 }
 
 void mitk::ToolManager::EnsureTimeObservation()
@@ -77,16 +84,10 @@ mitk::ToolManager::~ToolManager()
     this->GetDataStorage()->RemoveNodeEvent.RemoveListener(
       mitk::MessageDelegate1<ToolManager, const mitk::DataNode *>(this, &ToolManager::OnNodeRemoved));
 
-  if (m_ActiveTool)
-  {
-    m_ActiveTool->Deactivated();
-    m_ActiveToolRegistration.Unregister();
+  // Not left to the destruction of m_Tools: the destructors of tools call back
+  // into their tool manager, whose later declared members are gone by then.
+  this->ReleaseTools();
 
-    m_ActiveTool = nullptr;
-    m_ActiveToolID = -1; // no tool active
-
-    ActiveToolChanged.Send();
-  }
   for (auto observerTagMapIter = m_ReferenceDataObserverTags.begin();
        observerTagMapIter != m_ReferenceDataObserverTags.end();
        ++observerTagMapIter)
@@ -96,20 +97,30 @@ mitk::ToolManager::~ToolManager()
   this->StopTimeObservation();
 }
 
-void mitk::ToolManager::InitializeTools()
+void mitk::ToolManager::ReleaseTools()
 {
-  // clear all previous tool pointers (tools may be still activated from another recently used plugin)
   if (m_ActiveTool)
   {
     m_ActiveTool->Deactivated();
     m_ActiveToolRegistration.Unregister();
+
+    if (m_ActiveTool->GetClaimsExclusiveInteraction())
+      ExclusiveInteractionClaim.Reset();
 
     m_ActiveTool = nullptr;
     m_ActiveToolID = -1; // no tool active
 
     ActiveToolChanged.Send();
   }
+
   m_Tools.clear();
+}
+
+void mitk::ToolManager::InitializeTools()
+{
+  // clear all previous tool pointers (tools may be still activated from another recently used plugin)
+  this->ReleaseTools();
+
   // get a list of all known mitk::Tools
   std::list<itk::LightObject::Pointer> thingsThatClaimToBeATool = itk::ObjectFactoryBase::CreateAllInstance("mitkTool");
 
@@ -179,8 +190,13 @@ bool mitk::ToolManager::ActivateTool(int id)
     referenceData = referenceDataNode->GetData();
   }
 
-  if (id != -1 && !this->GetToolById(id)->CanHandle(referenceData, workingData))
-    return false;
+  if (id != -1)
+  {
+    const auto tool = this->GetToolById(id);
+
+    if (nullptr == tool || !tool->CanHandle(referenceData, workingData))
+      return false;
+  }
 
   if (this->GetDataStorage())
   {
@@ -191,15 +207,32 @@ bool mitk::ToolManager::ActivateTool(int id)
   if (GetToolById(id) == m_ActiveTool)
     return true; // no change needed
 
+  const auto* requestedTool = this->GetToolById(id);
+
+  if (nullptr != requestedTool && requestedTool->GetClaimsExclusiveInteraction() && !ExclusiveInteractionClaim.IsActive())
+  {
+    ExclusiveInteractionClaim = ExclusiveInteraction::Acquire(&ToolManager::RevokeExclusiveInteraction);
+
+    if (!ExclusiveInteractionClaim.IsActive())
+      return false;
+  }
+
   static int nextTool = -1;
   nextTool = id;
 
-  static bool inActivateTool = false;
-  if (inActivateTool)
+  if (IsActivatingTool)
   {
     return true;
   }
-  inActivateTool = true;
+
+  // Reset by the guard also when Tool::Activated() throws, otherwise every
+  // later activation would return early and no tool could be activated again.
+  struct ReentrancyGuard
+  {
+    bool& flag;
+    explicit ReentrancyGuard(bool& f) : flag(f) { flag = true; }
+    ~ReentrancyGuard() { flag = false; }
+  } guard(IsActivatingTool);
 
   while (nextTool != m_ActiveToolID)
   {
@@ -233,6 +266,13 @@ bool mitk::ToolManager::ActivateTool(int id)
       }
     }
 
+    // Released before a tool that does not claim gets activated, as it may
+    // still arm parts of its own that do, like prompt interactors.
+    const auto* nextActiveTool = this->GetToolById(nextTool);
+
+    if (nullptr == nextActiveTool || !nextActiveTool->GetClaimsExclusiveInteraction())
+      ExclusiveInteractionClaim.Reset();
+
     m_ActiveTool = GetToolById(nextTool);
     m_ActiveToolID = m_ActiveTool ? nextTool : -1; // current ID if tool is valid, otherwise -1
 
@@ -250,8 +290,40 @@ bool mitk::ToolManager::ActivateTool(int id)
     }
   }
 
-  inActivateTool = false;
   return (m_ActiveTool != nullptr);
+}
+
+void mitk::ToolManager::SetDeactivationConfirmation(DeactivationConfirmation confirmation)
+{
+  m_DeactivationConfirmation = std::move(confirmation);
+}
+
+bool mitk::ToolManager::RevokeExclusiveInteraction()
+{
+  // Deactivating from within ActivateTool() would take over its pending switch.
+  if (IsActivatingTool)
+    return false;
+
+  for (const auto& entry : ToolManagerProvider::GetInstance()->GetToolManagers())
+  {
+    auto* toolManager = entry.second.GetPointer();
+    auto* tool = toolManager->m_ActiveTool;
+
+    if (nullptr == tool)
+      continue;
+
+    if (tool->ConfirmBeforeDeactivation())
+    {
+      const auto& confirm = toolManager->m_DeactivationConfirmation;
+
+      if (!confirm || !confirm(*tool))
+        return false;
+    }
+
+    toolManager->ActivateTool(-1);
+  }
+
+  return true;
 }
 
 void mitk::ToolManager::SetReferenceData(DataVectorType data)

@@ -16,12 +16,12 @@ found in the LICENSE file.
 #include <QFile>
 #include <QTextStream>
 #include <QFileInfo>
-#include <QRegularExpression>
 #include <QStringList>
 #include <QDirIterator>
 #include <QFont>
 #include <QFontDatabase>
-#include <QIcon>
+#include <QPalette>
+#include <QStyleHints>
 
 #include <berryLog.h>
 #include "berryPlatformUI.h"
@@ -31,16 +31,21 @@ found in the LICENSE file.
 
 #include <mitkIPreferences.h>
 
+#include <QmitkIconTheme.h>
+
 namespace
 {
-  QString ParseColor(const QString& subject, const QString& pattern, const QString& fallback)
+  /* The color scheme is what Qt applies to title bars and native dialogs.
+   * Only a theme that declares the Window color of its palette implies one;
+   * Unknown lets both follow the operating system. */
+  Qt::ColorScheme GetColorScheme(const QPalette &palette)
   {
-    QRegularExpression re(pattern, QRegularExpression::CaseInsensitiveOption);
-    auto match = re.match(subject);
+    if (!palette.isBrushSet(QPalette::Active, QPalette::Window))
+      return Qt::ColorScheme::Unknown;
 
-    return match.hasMatch()
-      ? match.captured(1)
-      : fallback;
+    return palette.color(QPalette::Active, QPalette::Window).lightness() < 128
+      ? Qt::ColorScheme::Dark
+      : Qt::ColorScheme::Light;
   }
 }
 
@@ -49,44 +54,11 @@ namespace berry
 const QString QtStyleManager::DEFAULT_FONT = QStringLiteral("Roboto");
 const int QtStyleManager::DEFAULT_FONT_SIZE = 10;
 
-QIcon QtStyleManager::ThemeIcon(const QByteArray &originalSVG)
-{
-  auto styleSheet = qApp->styleSheet();
-
-  if (styleSheet.isEmpty())
-    return QPixmap::fromImage(QImage::fromData(originalSVG));
-
-  auto iconColor = ParseColor(styleSheet,
-    QStringLiteral("iconColor\\s*[=:]\\s*(#[0-9a-f]{6})"),
-    QStringLiteral("#000000"));
-
-  auto iconAccentColor = ParseColor(styleSheet,
-    QStringLiteral("iconAccentColor\\s*[=:]\\s*(#[0-9a-f]{6})"),
-    QStringLiteral("#ffffff"));
-
-  auto themedSVG = QString(originalSVG).replace(QStringLiteral("#00ff00"), iconColor, Qt::CaseInsensitive);
-  themedSVG = themedSVG.replace(QStringLiteral("#ff00ff"), iconAccentColor, Qt::CaseInsensitive);
-
-  return QPixmap::fromImage(QImage::fromData(themedSVG.toLatin1()));
-}
-
-QIcon QtStyleManager::ThemeIcon(const QString &resourcePath)
-{
-  QFile resourceFile(resourcePath);
-
-  if (resourceFile.open(QIODevice::ReadOnly))
-  {
-    auto originalSVG = resourceFile.readAll();
-    return ThemeIcon(originalSVG);
-  }
-
-  BERRY_WARN << "Could not read " << resourcePath;
-  return QIcon();
-}
-
 QtStyleManager::QtStyleManager()
   : m_currentFont(DEFAULT_FONT),
-    m_currentFontSize(DEFAULT_FONT_SIZE)
+    m_currentFontSize(DEFAULT_FONT_SIZE),
+    m_themedTitleBars(true),
+    m_themeColorScheme(Qt::ColorScheme::Unknown)
 {
   AddDefaultStyle();
   AddDefaultFonts();
@@ -104,6 +76,8 @@ void QtStyleManager::ReadPreferences()
   {
     AddStyles(it.next());
   }
+
+  m_themedTitleBars = stylePref->GetBool(QtPreferences::QT_THEMED_TITLE_BARS, true);
 
   QString styleName = QString::fromStdString(stylePref->Get(QtPreferences::QT_STYLE_NAME, ""));
   // if a style is contributed via the Qt resource mechanism, it may not be
@@ -375,7 +349,25 @@ void QtStyleManager::UpdateWorkbenchFont()
   PlatformUI::GetWorkbench()->UpdateTheme();
 }
 
-void QtStyleManager::UpdateWorkbenchStyleSheet() const
+void QtStyleManager::SetThemedTitleBars(bool themed)
+{
+  m_themedTitleBars = themed;
+  this->UpdateColorScheme();
+}
+
+bool QtStyleManager::CanThemeTitleBars() const
+{
+  return m_themeColorScheme != Qt::ColorScheme::Unknown;
+}
+
+void QtStyleManager::UpdateColorScheme() const
+{
+  QGuiApplication::styleHints()->setColorScheme(m_themedTitleBars
+    ? m_themeColorScheme
+    : Qt::ColorScheme::Unknown);
+}
+
+void QtStyleManager::UpdateWorkbenchStyleSheet()
 {
   auto fontFamily = m_currentFont;
   auto fontSize = m_currentFontSize;
@@ -392,7 +384,19 @@ void QtStyleManager::UpdateWorkbenchStyleSheet() const
     .arg(fontSize)
     .arg(currentStyle->stylesheet);
 
+  // The palette goes first, so that whatever reacts to the refresh below
+  // already sees the palette of the new theme.
+  const auto palette = QmitkIconTheme::ParsePalette(sheet);
+  QApplication::setPalette(palette);
+  m_themeColorScheme = GetColorScheme(palette);
+  this->UpdateColorScheme();
+
+  // The style sheet does not change the application font, which is the base of
+  // every QFont created without a widget (item models, off-screen painting, text
+  // documents, font metrics before a widget is polished).
+  qApp->setFont(QFont(fontFamily, fontSize));
   qApp->setStyleSheet(sheet);
+  QmitkIconTheme::Refresh();
 }
 
 QtStyleManager::Style QtStyleManager::GetDefaultStyle() const

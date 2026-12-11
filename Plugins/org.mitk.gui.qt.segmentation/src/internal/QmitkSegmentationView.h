@@ -23,6 +23,7 @@ found in the LICENSE file.
 #include <QmitkMultiLabelManager.h>
 
 #include <memory>
+#include <string>
 
 namespace mitk
 {
@@ -67,6 +68,16 @@ public:
   QmitkSegmentationView();
   ~QmitkSegmentationView() override;
 
+  /**
+   * \brief Tells why the segmentation tools cannot be used now, or nothing if they can.
+   *
+   * For whoever activates tools without the tool boxes of the view, like a
+   * program: while the boxes are disabled, as the view shows with its
+   * overlays, the tool manager has no client, so an activated tool would not
+   * be set up and would not work.
+   */
+  std::string GetToolsUnusableReason() const;
+
 private Q_SLOTS:
 
   // reaction to the selection of a new reference image in the selection widget
@@ -95,6 +106,7 @@ private Q_SLOTS:
 
   void OnLabelAdded(mitk::MultiLabelSegmentation::LabelValueType labelValue);
   void OnLabelRemoved(mitk::MultiLabelSegmentation::LabelValueType labelValue);
+  void OnGroupAdded(mitk::MultiLabelSegmentation::GroupIndexType groupIndex);
   void OnGroupRemoved(mitk::MultiLabelSegmentation::GroupIndexType groupIndex);
 
 private:
@@ -104,6 +116,7 @@ private:
   mitk::MultiLabelSegmentation* GetWorkingImage();
   void AddObserversToWorkingImage();
   void RemoveObserversFromWorkingImage();
+  void OnWorkingNodeModified();
 
   void CreateQtPartControl(QWidget* parent) override;
 
@@ -117,6 +130,14 @@ private:
   * to listen to 'SegmentationInteractionEvent's.
   */
   void OnActiveToolChanged();
+
+  /**
+  * \brief Shows the tab with the active tool and its GUI.
+  *
+  * A tool can become active without a click on its tab, for example through
+  * a shortcut or the REST API.
+  */
+  void ShowActiveToolTab();
 
   void OnActiveWorkingLabelSelectionChanged();
 
@@ -195,7 +216,12 @@ private:
 
   mitk::ITKEventObserverGuard m_LabelAddedObserver;
   mitk::ITKEventObserverGuard m_LabelRemovedObserver;
+  mitk::ITKEventObserverGuard m_GroupAddedObserver;
   mitk::ITKEventObserverGuard m_GroupRemovedObserver;
+
+  /** Detects the working node receiving another segmentation in place, which
+   *  the selection-based bookkeeping above does not see. */
+  mitk::ITKEventObserverGuard m_WorkingNodeObserver;
 
   mitk::LabelSuggestionHelper::Pointer m_LabelSuggestionHelper;
 

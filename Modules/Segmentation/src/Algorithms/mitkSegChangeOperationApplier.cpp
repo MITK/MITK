@@ -29,6 +29,72 @@ found in the LICENSE file.
 
 namespace
 {
+  /** Lock and visibility are view state and never undone on their own. A step that restores whole
+   * labels keeps them as they are now, so that e.g. undoing a color change does not unlock a label
+   * that was locked afterwards. Labels whose lock or visibility the step changed itself (e.g. by a
+   * label preset), and labels that do not exist anymore, get the stored state. */
+  mitk::MultiLabelSegmentation::ConstLabelVectorType KeepCurrentLockAndVisibility(
+    const mitk::MultiLabelSegmentation::ConstLabelVectorType& labels,
+    const mitk::SegGroupModifyOperation::LabelValueSetType& labelsWithChangedLockOrVisibility,
+    const mitk::MultiLabelSegmentation* segmentation)
+  {
+    mitk::MultiLabelSegmentation::ConstLabelVectorType result;
+    result.reserve(labels.size());
+
+    for (const auto& label : labels)
+    {
+      mitk::Label::ConstPointer currentLabel;
+
+      if (segmentation->ExistLabel(label->GetValue()) && 0 == labelsWithChangedLockOrVisibility.count(label->GetValue()))
+        currentLabel = segmentation->GetLabel(label->GetValue());
+
+      if (currentLabel.IsNull()
+        || (currentLabel->GetLocked() == label->GetLocked() && currentLabel->GetVisible() == label->GetVisible()))
+      {
+        result.push_back(label);
+        continue;
+      }
+
+      auto adaptedLabel = label->Clone();
+      adaptedLabel->SetLocked(currentLabel->GetLocked());
+      adaptedLabel->SetVisible(currentLabel->GetVisible());
+      result.push_back(adaptedLabel.GetPointer());
+    }
+
+    return result;
+  }
+
+  /** The labels whose lock or visibility differs between the snapshots before and after a step. */
+  mitk::SegGroupModifyOperation::LabelValueSetType GetLabelsWithChangedLockOrVisibility(
+    const mitk::SegGroupModifyOperation& before, const mitk::SegGroupModifyOperation& after)
+  {
+    std::map<mitk::MultiLabelSegmentation::LabelValueType, mitk::Label::ConstPointer> labelsAfter;
+
+    for (const auto groupID : after.GetLabelGroupIDs())
+    {
+      for (const auto& label : after.GetModifiedLabels(groupID))
+        labelsAfter.emplace(label->GetValue(), label);
+    }
+
+    mitk::SegGroupModifyOperation::LabelValueSetType result;
+
+    for (const auto groupID : before.GetLabelGroupIDs())
+    {
+      for (const auto& label : before.GetModifiedLabels(groupID))
+      {
+        const auto labelAfter = labelsAfter.find(label->GetValue());
+
+        if (labelAfter != labelsAfter.end()
+          && (labelAfter->second->GetLocked() != label->GetLocked() || labelAfter->second->GetVisible() != label->GetVisible()))
+        {
+          result.insert(label->GetValue());
+        }
+      }
+    }
+
+    return result;
+  }
+
   void ApplyGroupModification(mitk::SegGroupModifyOperation* modOperation, mitk::MultiLabelSegmentation* segmentation)
   {
     bool modified = false;
@@ -51,7 +117,8 @@ namespace
 
     for (auto modifiedGroupID : modOperation->GetLabelGroupIDs())
     {
-      replaceMap.insert(std::make_pair(modifiedGroupID, modOperation->GetModifiedLabels(modifiedGroupID)));
+      replaceMap.insert(std::make_pair(modifiedGroupID, KeepCurrentLockAndVisibility(modOperation->GetModifiedLabels(modifiedGroupID),
+        modOperation->GetLabelsWithChangedLockOrVisibility(), segmentation)));
     }
     segmentation->ReplaceGroupLabels(replaceMap);
 
@@ -79,9 +146,12 @@ namespace
 
   void ApplyGroupRemove(mitk::SegGroupRemoveOperation* removeOperation, mitk::MultiLabelSegmentation* segmentation)
   {
-    for (auto groupID : removeOperation->GetGroupIDs())
+    // Highest index first: removing a group moves the groups behind it forward.
+    const auto groupIDs = removeOperation->GetGroupIDs();
+
+    for (auto groupID = groupIDs.rbegin(); groupID != groupIDs.rend(); ++groupID)
     {
-      segmentation->RemoveGroup(groupID);
+      segmentation->RemoveGroup(*groupID);
     }
   }
 
@@ -94,7 +164,7 @@ namespace
 
   void ApplyPropertyModification(mitk::SegLabelPropModifyOperation* labelPropModOperation, mitk::MultiLabelSegmentation* segmentation)
   {
-    segmentation->ReplaceLabels(labelPropModOperation->GetModifiedLabels());
+    segmentation->ReplaceLabels(KeepCurrentLockAndVisibility(labelPropModOperation->GetModifiedLabels(), {}, segmentation));
   }
 }
 
@@ -160,17 +230,25 @@ mitk::SegGroupModifyUndoRedoHelper::~SegGroupModifyUndoRedoHelper()
   delete m_UndoOperation;
 };
 
-void mitk::SegGroupModifyUndoRedoHelper::RegisterUndoRedoOperationEvent(const std::string& description)
+void mitk::SegGroupModifyUndoRedoHelper::RegisterUndoRedoOperationEvent(const std::string& description, bool joinPreviousStep)
 {
   if (nullptr == m_UndoOperation)
     mitkThrow() << "Invalid usage of SegGroupModifyUndoRedoHelper. You can only call RegisterUndoRedoOperationEvent once.";
 
-  UndoStackItem::IncCurrGroupEventId();
-  UndoStackItem::IncCurrObjectEventId();
+  // The undo stack undoes all operations of an event ID in one step.
+  if (!joinPreviousStep)
+  {
+    UndoStackItem::IncCurrGroupEventId();
+    UndoStackItem::IncCurrObjectEventId();
+  }
 
   auto redoOperation =
     SegGroupModifyOperation::CreatFromSegmentation(m_Segmentation, m_RelevantGroupIDs, m_CoverAllTimeSteps, m_TimeStep,
       m_NoLabels, m_NoGroupImages, m_NoNames);
+
+  const auto labelsWithChangedLockOrVisibility = GetLabelsWithChangedLockOrVisibility(*m_UndoOperation, *redoOperation);
+  m_UndoOperation->SetLabelsWithChangedLockOrVisibility(labelsWithChangedLockOrVisibility);
+  redoOperation->SetLabelsWithChangedLockOrVisibility(labelsWithChangedLockOrVisibility);
 
   OperationEvent* undoStackItem =
     new OperationEvent(SegChangeOperationApplier::GetInstance(), redoOperation, m_UndoOperation, description);
@@ -192,13 +270,17 @@ mitk::SegGroupInsertUndoRedoHelper::~SegGroupInsertUndoRedoHelper()
   delete m_UndoOperation;
 };
 
-void mitk::SegGroupInsertUndoRedoHelper::RegisterUndoRedoOperationEvent(const std::string& description)
+void mitk::SegGroupInsertUndoRedoHelper::RegisterUndoRedoOperationEvent(const std::string& description, bool joinPreviousStep)
 {
   if (nullptr == m_UndoOperation)
     mitkThrow() << "Invalid usage of SegGroupInsertUndoRedoHelper. You can only call RegisterUndoRedoOperationEvent once.";
 
-  UndoStackItem::IncCurrGroupEventId();
-  UndoStackItem::IncCurrObjectEventId();
+  // The undo stack undoes all operations of an event ID in one step.
+  if (!joinPreviousStep)
+  {
+    UndoStackItem::IncCurrGroupEventId();
+    UndoStackItem::IncCurrObjectEventId();
+  }
 
   auto redoOperation =
     SegGroupInsertOperation::CreateFromSegmentation(m_Segmentation, m_RelevantGroupIDs, m_NoLabels, m_NoGroupImages);

@@ -120,10 +120,25 @@ mitk::TimePointType mitk::ProportionalTimeGeometry::TimeStepToTimePoint(TimeStep
 
 mitk::TimeStepType mitk::ProportionalTimeGeometry::TimePointToTimeStep(TimePointType timePoint) const
 {
-  if (m_FirstTimePoint <= timePoint)
-    return static_cast<TimeStepType>((timePoint - m_FirstTimePoint) / m_StepDuration);
-  else
+  if (timePoint < m_FirstTimePoint)
+  {
     return 0;
+  }
+
+  auto timeStep = static_cast<TimeStepType>((timePoint - m_FirstTimePoint) / m_StepDuration);
+
+  // The division is not the exact inverse of GetMinimumTimePoint(); the step
+  // starts decide, so that the start of a time step resolves to that step.
+  if (timePoint < this->GetMinimumTimePoint(timeStep))
+  {
+    --timeStep;
+  }
+  else if (this->GetMinimumTimePoint(timeStep + 1) <= timePoint)
+  {
+    ++timeStep;
+  }
+
+  return timeStep;
 }
 
 mitk::BaseGeometry::Pointer mitk::ProportionalTimeGeometry::GetGeometryForTimeStep(TimeStepType timeStep) const
@@ -178,6 +193,15 @@ void mitk::ProportionalTimeGeometry::ReserveSpaceForGeometries(TimeStepType numb
 
 void mitk::ProportionalTimeGeometry::Expand(mitk::TimeStepType size)
 {
+  // A single time step that is valid at every time point, as Initialize()
+  // makes it, leaves no time for further steps. Growing it starts the time
+  // steps that Initialize() makes for several time steps instead.
+  if (m_GeometryVector.size() == 1 && size > 1 && m_StepDuration == std::numeric_limits<TimePointType>::infinity())
+  {
+    m_FirstTimePoint = 0.0;
+    m_StepDuration = 1.0;
+  }
+
   m_GeometryVector.reserve(size);
   if (m_GeometryVector.size() == 0)
   {

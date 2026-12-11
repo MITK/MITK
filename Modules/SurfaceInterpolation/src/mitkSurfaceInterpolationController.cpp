@@ -19,6 +19,7 @@ found in the LICENSE file.
 #include <mitkImageAccessByItk.h>
 #include <mitkImageTimeSelector.h>
 #include <mitkImageToSurfaceFilter.h>
+#include <mitkProgressTask.h>
 #include <mitkNodePredicateAnd.h>
 #include <mitkNodePredicateData.h>
 #include <mitkNodePredicateProperty.h>
@@ -233,12 +234,10 @@ void mitk::SurfaceInterpolationController::AddPlaneGeometryNodeToDataStorage(con
     if (contourPlaneGeometryDataNode.IsNull())
     {
       auto planeGeometryData = mitk::PlanarCircle::New();
-      planeGeometryData->SetPlaneGeometry(planeGeometry->Clone());
+      planeGeometryData->SetPlaneGeometry(planeGeometry);
       mitk::Point2D p1;
       planeGeometry->Map(planeGeometry->GetCenter(), p1);
-      planeGeometryData->PlaceFigure(p1);
-      planeGeometryData->SetCurrentControlPoint(p1);
-      planeGeometryData->SetProperty("initiallyplaced", mitk::BoolProperty::New(true));
+      planeGeometryData->SetFromSpan(p1, p1);
 
       std::string contourName = "contourPlane L " + std::to_string(contourInfo.LabelValue) + " T " + std::to_string(contourInfo.TimeStep);
 
@@ -254,7 +253,8 @@ void mitk::SurfaceInterpolationController::AddPlaneGeometryNodeToDataStorage(con
       //  Need to change properties
       contourPlaneGeometryDataNode->SetProperty("name", mitk::StringProperty::New(contourName) );
       contourPlaneGeometryDataNode->SetProperty("labelID", mitk::UShortProperty::New(contourInfo.LabelValue));
-      contourPlaneGeometryDataNode->SetProperty("timeStep", mitk::IntProperty::New(contourInfo.TimeStep));
+      contourPlaneGeometryDataNode->SetProperty("timeStep",
+                                                mitk::IntProperty::New(static_cast<int>(contourInfo.TimeStep)));
       contourPlaneGeometryDataNode->SetProperty("segmentationRuntimeUID",
           mitk::StringProperty::New(selectedSegmentation->GetRuntimeUID()));
 
@@ -335,6 +335,9 @@ bool mitk::SurfaceInterpolationController::RemoveContour(ContourPositionInformat
 
   bool removedIt = false;
 
+  // Removed further down, once the lock below is released.
+  mitk::DataNode::Pointer planeNodeToRemove;
+
   {
     std::lock_guard<std::shared_mutex> cpiGuard(cpiMutex);
 
@@ -367,8 +370,6 @@ bool mitk::SurfaceInterpolationController::RemoveContour(ContourPositionInformat
 
         if (m_DataStorage.IsNotNull())
         {
-          mitk::DataNode::Pointer contourPlaneGeometryDataNode;
-
           auto contourNodes = this->GetPlaneGeometryNodeFromDataStorage(GetSegmentationImageNodeInternal(m_DataStorage, selectedSegmentation), currentLabel, currentTimeStep);
 
           //  Go through the nodes and check if the contour position matches them.
@@ -381,7 +382,7 @@ bool mitk::SurfaceInterpolationController::RemoveContour(ContourPositionInformat
 
             if (samePlane)
             {
-              m_DataStorage->Remove(it->Value());
+              planeNodeToRemove = it->Value();
               break;
             }
           }
@@ -392,83 +393,47 @@ bool mitk::SurfaceInterpolationController::RemoveContour(ContourPositionInformat
     }
   }
 
+  // Not under the lock above. Removing a node is handed over to the thread that
+  // owns the data storage and blocks until it has run there, and the observers
+  // it fires there reach back into this controller. Holding an exclusive lock
+  // across that hands the two threads a deadlock.
+  if (planeNodeToRemove.IsNotNull())
+    m_DataStorage->Remove(planeNodeToRemove);
+
   return removedIt;
 }
 
-void mitk::SurfaceInterpolationController::AddActiveLabelContoursForInterpolation(ReduceContourSetFilter* reduceFilter, const MultiLabelSegmentation* segmentationImage, MultiLabelSegmentation::LabelValueType labelValue, TimeStepType timeStep)
+/** Returns the cache of the contours of a label at a time step, or nullptr if there is none. */
+CPICache* FindCPICache(const mitk::MultiLabelSegmentation* segmentationImage, mitk::MultiLabelSegmentation::LabelValueType labelValue, mitk::TimeStepType timeStep)
 {
-  const auto& currentImageContours = cpiMap.at(segmentationImage);
+  auto segFinding = cpiMap.find(segmentationImage);
+  if (segFinding == cpiMap.end())
+    return nullptr;
 
-  auto finding = currentImageContours.find(labelValue);
-  if (finding == currentImageContours.end())
-  {
-    MITK_INFO << "Contours for label don't exist. Label value: " << labelValue;
-    return;
-  }
+  auto labelFinding = segFinding->second.find(labelValue);
+  if (labelFinding == segFinding->second.end())
+    return nullptr;
 
-  const auto& currentLabelContoursMap = finding->second;
+  auto timeStepFinding = labelFinding->second.find(timeStep);
+  if (timeStepFinding == labelFinding->second.end())
+    return nullptr;
 
-  auto tsfinding = currentLabelContoursMap.find(timeStep);
-  if (tsfinding == currentLabelContoursMap.end())
-  {
-    MITK_INFO << "Contours for current time step don't exist.";
-    return;
-  }
-
-  const auto& currentContours = tsfinding->second.cpis;
-
-  unsigned int index = 0;
-  for (const auto&  cpi : currentContours)
-  {
-    if (!cpi.IsPlaceHolder())
-    {
-      reduceFilter->SetInput(index, cpi.Contour);
-      ++index;
-    }
-  }
+  return &timeStepFinding->second;
 }
 
-bool CPICacheIsOutdated(const mitk::MultiLabelSegmentation* segmentationImage, mitk::MultiLabelSegmentation::LabelValueType labelValue, mitk::TimeStepType timeStep)
+bool CPICacheIsOutdated(const CPICache& cache)
 {
-  const auto& currentImageContours = cpiMap.at(segmentationImage);
-
-  auto finding = currentImageContours.find(labelValue);
-  if (finding == currentImageContours.end())
-  {
-    return false;
-  }
-
-  const auto& currentLabelContoursMap = finding->second;
-
-  auto tsfinding = currentLabelContoursMap.find(timeStep);
-  if (tsfinding == currentLabelContoursMap.end())
-  {
-    return false;
-  }
-
-  bool result = tsfinding->second.cachedSurface.IsNull() || tsfinding->second.cachedSurface->GetMTime() < tsfinding->second.cpiTimeStamp.GetMTime();
-  return result;
+  return cache.cachedSurface.IsNull() || cache.cachedSurface->GetMTime() < cache.cpiTimeStamp.GetMTime();
 }
 
-void SetCPICacheSurface(mitk::Surface* surface, const mitk::MultiLabelSegmentation* segmentationImage, mitk::MultiLabelSegmentation::LabelValueType labelValue, mitk::TimeStepType timeStep)
+/** Stores the result of an interpolation, unless the contours it was computed from have changed since. */
+void SetCPICacheSurface(mitk::Surface* surface, const mitk::MultiLabelSegmentation* segmentationImage,
+  mitk::MultiLabelSegmentation::LabelValueType labelValue, mitk::TimeStepType timeStep, itk::ModifiedTimeType contoursTime)
 {
-  const auto& currentImageContours = cpiMap.at(segmentationImage);
+  auto* cache = FindCPICache(segmentationImage, labelValue, timeStep);
 
-  auto finding = currentImageContours.find(labelValue);
-  if (finding == currentImageContours.end())
-  {
-    return;
-  }
-
-  const auto& currentLabelContoursMap = finding->second;
-
-  auto tsfinding = currentLabelContoursMap.find(timeStep);
-  if (tsfinding == currentLabelContoursMap.end())
-  {
-    return;
-  }
-
-  cpiMap[segmentationImage][labelValue][timeStep].cachedSurface = surface;
+  if (nullptr != cache && cache->cpiTimeStamp.GetMTime() == contoursTime)
+    cache->cachedSurface = surface;
 }
 
 void mitk::SurfaceInterpolationController::Interpolate(const MultiLabelSegmentation* segmentationImage, MultiLabelSegmentation::LabelValueType labelValue, TimeStepType timeStep)
@@ -478,24 +443,77 @@ void mitk::SurfaceInterpolationController::Interpolate(const MultiLabelSegmentat
     mitkThrow() << "Cannot interpolate contours. No valid segmentation passed.";
   }
 
-  std::lock_guard<std::shared_mutex> guard(cpiMutex);
-  auto it = cpiMap.find(segmentationImage);
-  if (it == cpiMap.end())
+  // The contours are copied under the lock and interpolated without it, so that
+  // drawing the next contour does not have to wait for this interpolation.
+  std::vector<Surface::ConstPointer> contours;
+  itk::ModifiedTimeType contoursTime = 0;
+
   {
-    mitkThrow() << "Cannot interpolate contours. Passed segmentation is not registered at controller.";
+    std::shared_lock<std::shared_mutex> guard(cpiMutex);
+
+    if (cpiMap.end() == cpiMap.find(segmentationImage))
+    {
+      mitkThrow() << "Cannot interpolate contours. Passed segmentation is not registered at controller.";
+    }
+
+    if (!segmentationImage->ExistLabel(labelValue))
+    {
+      mitkThrow() << "Cannot interpolate contours. None existent label request. Invalid label:" << labelValue;
+    }
+
+    if (!segmentationImage->GetTimeGeometry()->IsValidTimeStep(timeStep))
+    {
+      mitkThrow() << "Cannot interpolate contours. No valid time step requested. Invalid time step:" << timeStep;
+    }
+
+    const auto* cache = FindCPICache(segmentationImage, labelValue, timeStep);
+
+    if (nullptr == cache || !CPICacheIsOutdated(*cache))
+      return;
+
+    for (const auto& cpi : cache->cpis)
+    {
+      if (!cpi.IsPlaceHolder())
+        contours.push_back(cpi.Contour);
+    }
+
+    contoursTime = cache->cpiTimeStamp.GetMTime();
   }
 
-  if (!segmentationImage->ExistLabel(labelValue))
-  {
-    mitkThrow() << "Cannot interpolate contours. None existent label request. Invalid label:" << labelValue;
-  }
+  // Created after the early return, so that an up-to-date cache does not
+  // make a notification flash up for an interpolation that never runs.
+  //
+  // Each filter gets a fixed share rather than adding its own steps to the
+  // task: they announce themselves one after another as they start, which
+  // would move the bar backwards every time one of them did. The shares
+  // reflect how long each stage takes, the distance image dominating.
+  constexpr unsigned int NORMALS_SHARE = 10;
+  constexpr unsigned int DISTANCE_IMAGE_SHARE = 50;
+  constexpr unsigned int SURFACE_SHARE = 40;
 
-  if (!segmentationImage->GetTimeGeometry()->IsValidTimeStep(timeStep))
-  {
-    mitkThrow() << "Cannot interpolate contours. No valid time step requested. Invalid time step:" << timeStep;
-  }
+  mitk::ProgressTask task("Interpolating surface",
+    NORMALS_SHARE + DISTANCE_IMAGE_SHARE + SURFACE_SHARE);
 
-  if (!CPICacheIsOutdated(segmentationImage, labelValue, timeStep)) return;
+  // The three handles below are destroyed in reverse order of declaration, and
+  // ending a reporting task reports its own share as done, so on the way out
+  // each of them names a lower absolute value than the one before. The service
+  // never takes a task's progress backwards, so those trailing reports are
+  // ignored rather than walking the bar down through the earlier shares.
+  mitk::ProgressTask normalsProgress([&task](float progress)
+    {
+      task.SetProgress(static_cast<unsigned int>(NORMALS_SHARE * progress));
+    });
+
+  mitk::ProgressTask distanceImageProgress([&task](float progress)
+    {
+      task.SetProgress(NORMALS_SHARE + static_cast<unsigned int>(DISTANCE_IMAGE_SHARE * progress));
+    });
+
+  mitk::ProgressTask surfaceProgress([&task](float progress)
+    {
+      task.SetProgress(NORMALS_SHARE + DISTANCE_IMAGE_SHARE
+        + static_cast<unsigned int>(SURFACE_SHARE * progress));
+    });
 
   mitk::Surface::Pointer interpolationResult = nullptr;
 
@@ -522,11 +540,8 @@ void mitk::SurfaceInterpolationController::Interpolate(const MultiLabelSegmentat
   normalsFilter->SetMaxSpacing(maxSpacing);
   interpolateSurfaceFilter->SetDistanceImageVolume(m_DistanceImageVolume);
 
-  reduceFilter->SetUseProgressBar(false);
-  normalsFilter->SetUseProgressBar(true);
-  normalsFilter->SetProgressStepSize(1);
-  interpolateSurfaceFilter->SetUseProgressBar(true);
-  interpolateSurfaceFilter->SetProgressStepSize(7);
+  normalsFilter->SetProgressTask(&normalsProgress);
+  interpolateSurfaceFilter->SetProgressTask(&distanceImageProgress);
 
   //  Set reference image for interpolation surface filter
   itk::ImageBase<3>::Pointer itkImage = itk::ImageBase<3>::New();
@@ -541,7 +556,9 @@ void mitk::SurfaceInterpolationController::Interpolate(const MultiLabelSegmentat
 
   try
   {
-    this->AddActiveLabelContoursForInterpolation(reduceFilter, segmentationImage, labelValue, timeStep);
+    for (unsigned int i = 0; i < contours.size(); ++i)
+      reduceFilter->SetInput(i, contours[i]);
+
     reduceFilter->Update();
     auto currentNumberOfReducedContours = reduceFilter->GetNumberOfOutputs();
 
@@ -562,15 +579,14 @@ void mitk::SurfaceInterpolationController::Interpolate(const MultiLabelSegmentat
         interpolateSurfaceFilter->SetInput(i, normalsFilter->GetOutput(i));
       }
 
-      // Setting up progress bar
-      mitk::ProgressBar::GetInstance()->AddStepsToDo(10);
-
       // create a surface from the distance-image
       auto imageToSurfaceFilter = mitk::ImageToSurfaceFilter::New();
+      imageToSurfaceFilter->SetProgressTask(&surfaceProgress);
       imageToSurfaceFilter->SetInput(interpolateSurfaceFilter->GetOutput());
       imageToSurfaceFilter->SetThreshold(0);
       imageToSurfaceFilter->SetSmooth(true);
       imageToSurfaceFilter->SetSmoothIteration(1);
+      imageToSurfaceFilter->SetMergeCoincidentPoints(false);
       imageToSurfaceFilter->Update();
 
       interpolationResult = mitk::Surface::New();
@@ -583,9 +599,6 @@ void mitk::SurfaceInterpolationController::Interpolate(const MultiLabelSegmentat
       interpolationResult->SetVtkPolyData(imageToSurfaceFilter->GetOutput()->GetVtkPolyData(), timeStep);
       interpolationResult->DisconnectPipeline();
 
-      // Last progress step
-      mitk::ProgressBar::GetInstance()->Progress(20);
-
     }
   }
   catch (const Exception& e)
@@ -594,7 +607,8 @@ void mitk::SurfaceInterpolationController::Interpolate(const MultiLabelSegmentat
     interpolationResult = nullptr;
   }
 
-  SetCPICacheSurface(interpolationResult, segmentationImage, labelValue, timeStep);
+  std::lock_guard<std::shared_mutex> guard(cpiMutex);
+  SetCPICacheSurface(interpolationResult, segmentationImage, labelValue, timeStep, contoursTime);
 }
 
 mitk::Surface::Pointer mitk::SurfaceInterpolationController::GetInterpolationResult(const MultiLabelSegmentation* segmentationImage, MultiLabelSegmentation::LabelValueType labelValue, TimeStepType timeStep)

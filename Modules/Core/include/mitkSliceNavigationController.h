@@ -155,6 +155,18 @@ namespace mitk
     itkGetObjectMacro(CreatedWorldGeometry, TimeGeometry);
 
     /**
+     * \brief The time step geometry of the input world time geometry that the created
+     *        world geometry was sliced from.
+     *
+     * The created world geometry is sliced from the input time step selected at its
+     * creation and shared by all of its time steps. Changing the selected time point
+     * afterwards does not recreate it, so this geometry may differ from the input
+     * geometry at the currently selected time point. Nullptr until a world geometry
+     * was created.
+     */
+    itkGetConstObjectMacro(SlicedInputWorldGeometry, BaseGeometry);
+
+    /**
      * \brief Set the desired view directions
      *
      * \sa ViewDirection
@@ -297,24 +309,31 @@ namespace mitk
       m_ReceiverToObserverTagsMap.erase(i);
     }
 
-    /** \brief Signal emitted when the crosshair position changes. The parameter is the new position in world coordinates. */
-    Message1<const Point3D&> SetCrosshairEvent;
-
     /**
      * \brief Select the slice closest to the given 3D point.
      *
-     * Updates the stepper position, sends a geometry update event, and
-     * fires the SetCrosshairEvent.
+     * Updates the stepper position and sends a geometry update event. No crosshair moves: the
+     * editor that shows a crosshair sets its point itself.
      *
      * \param[in] point The 3D world coordinate to select the closest slice for.
      */
     void SelectSliceByPoint(const Point3D& point);
 
-    /** \brief Returns the BaseGeometry of the currently selected time step. */
+    /**
+     * \brief Returns the BaseGeometry of the created world geometry at its time step for
+     *        the time point the global time navigation selects, clamped to its valid time steps.
+     *
+     * \throws mitk::Exception if the global time navigation has a time step selected that
+     *         its own time geometry does not cover.
+     */
     const BaseGeometry* GetCurrentGeometry3D();
 
-    /** \brief Returns the currently selected Plane in the current
-     * BaseGeometry (if existent).
+    /**
+     * \brief Returns the currently selected Plane in the current
+     * BaseGeometry (if existent), see GetCurrentGeometry3D().
+     *
+     * \throws mitk::Exception if the global time navigation has a time step selected that
+     *         its own time geometry does not cover.
      */
     const PlaneGeometry* GetCurrentPlaneGeometry();
 
@@ -391,6 +410,7 @@ namespace mitk
 
     TimeGeometry::ConstPointer m_InputWorldTimeGeometry;
     TimeGeometry::Pointer m_CreatedWorldGeometry;
+    BaseGeometry::ConstPointer m_SlicedInputWorldGeometry;
 
     AnatomicalPlane m_ViewDirection;
     AnatomicalPlane m_DefaultViewDirection;

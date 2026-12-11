@@ -13,16 +13,54 @@ found in the LICENSE file.
 #include <QmitkBooleanOperationsWidget.h>
 #include <ui_QmitkBooleanOperationsWidgetControls.h>
 
+#include <QmitkIconTheme.h>
+
 #include <mitkDataStorage.h>
 #include <mitkException.h>
+#include <mitkImageReadAccessor.h>
 #include <mitkRenderingManager.h>
 #include <mitkMultiLabelPredicateHelper.h>
 #include <mitkBooleanOperation.h>
-#include <mitkProgressBar.h>
+#include <mitkProgressTask.h>
 #include <mitkLabelSetImageHelper.h>
 #include <mitkSegChangeOperationApplier.h>
 
+#include <QMessageBox>
 #include <QSignalBlocker>
+#include <QTimer>
+
+#include <algorithm>
+
+namespace
+{
+  /** Maps the fraction a boolean operation reports onto its task. */
+  std::function<void(float)> MakeProgressCallback(mitk::ProgressTask& task)
+  {
+    return [&task](float progress)
+      {
+        task.SetProgress(static_cast<unsigned int>(progress * task.GetStepsToDo()));
+      };
+  }
+
+  bool HasLabeledVoxels(const mitk::Image* mask)
+  {
+    const std::size_t voxelCount = static_cast<std::size_t>(mask->GetDimension(0)) * mask->GetDimension(1) * mask->GetDimension(2);
+
+    for (mitk::TimeStepType t = 0; t < mask->GetTimeSteps(); ++t)
+    {
+      mitk::ImageReadAccessor accessor(mask, mask->GetVolumeData(t));
+      const auto* voxels = static_cast<const mitk::MultiLabelSegmentation::LabelValueType*>(accessor.GetData());
+
+      const bool hasLabeledVoxel = std::any_of(voxels, voxels + voxelCount,
+        [](mitk::MultiLabelSegmentation::LabelValueType value) { return mitk::MultiLabelSegmentation::UNLABELED_VALUE != value; });
+
+      if (hasLabeledVoxel)
+        return true;
+    }
+
+    return false;
+  }
+}
 
 
 QmitkBooleanOperationsWidget::QmitkBooleanOperationsWidget(mitk::DataStorage* dataStorage, QWidget* parent)
@@ -50,11 +88,15 @@ QmitkBooleanOperationsWidget::QmitkBooleanOperationsWidget(mitk::DataStorage* da
 
   m_Controls->labelInspector->SetMultiSelectionMode(true);
 
+  m_Controls->clearSelectionButton->setIcon(QmitkIconTheme::GetIcon(QStringLiteral(":/Qmitk/times.svg")));
+
   connect(m_Controls->segNodeSelector, &QmitkAbstractNodeSelectionWidget::CurrentSelectionChanged,
     this, &QmitkBooleanOperationsWidget::OnSegSelectionChanged);
 
   connect(m_Controls->labelInspector, &QmitkMultiLabelInspector::CurrentSelectionChanged,
     this, &QmitkBooleanOperationsWidget::OnLabelSelectionChanged);
+
+  connect(m_Controls->clearSelectionButton, &QPushButton::clicked, this, &QmitkBooleanOperationsWidget::OnClearSelectionButtonClicked);
 
   connect(m_Controls->differenceButton, &QToolButton::clicked, this, &QmitkBooleanOperationsWidget::OnDifferenceButtonClicked);
   connect(m_Controls->intersectionButton, &QToolButton::clicked, this, &QmitkBooleanOperationsWidget::OnIntersectionButtonClicked);
@@ -115,27 +157,26 @@ void QmitkBooleanOperationsWidget::ConfigureWidgets()
     m_Controls->lineOtherLabels->SetSelectedLabels(otherLabelValues);
   }
 
+  m_Controls->clearSelectionButton->setEnabled(!selectedLabelValues.empty());
   m_Controls->differenceButton->setEnabled(selectedLabelValues.size()>1);
   m_Controls->intersectionButton->setEnabled(selectedLabelValues.size() > 1);
   m_Controls->unionButton->setEnabled(selectedLabelValues.size() > 1);
 }
 
+void QmitkBooleanOperationsWidget::OnClearSelectionButtonClicked()
+{
+  m_Controls->labelInspector->SetSelectedLabels({});
+  this->ConfigureWidgets();
+}
+
 void QmitkBooleanOperationsWidget::OnDifferenceButtonClicked()
 {
   QApplication::setOverrideCursor(QCursor(Qt::BusyCursor));
-  mitk::ProgressBar::GetInstance()->Reset();
-  mitk::ProgressBar::GetInstance()->AddStepsToDo(110);
-  unsigned int currentProgress = 0;
 
-  auto progressCallback = [&currentProgress](float filterProgress)
-    {
-      auto delta = (filterProgress * 100) - currentProgress;
-      if (delta > 0)
-      {
-        currentProgress += delta;
-        mitk::ProgressBar::GetInstance()->Progress(delta);
-      }
-    };
+  const std::string opsName = "Difference";
+
+  mitk::ProgressTask task("Boolean " + opsName, 100);
+  auto progressCallback = MakeProgressCallback(task);
 
   auto selectedLabelValues = m_Controls->labelInspector->GetSelectedLabels();
   auto minuend = selectedLabelValues.front();
@@ -145,7 +186,6 @@ void QmitkBooleanOperationsWidget::OnDifferenceButtonClicked()
 
   auto resultMask = mitk::BooleanOperation::GenerateDifference(seg, minuend, subtrahends, progressCallback);
 
-  const std::string opsName = "Difference";
   std::stringstream name;
   name << opsName << " " << seg->GetLabel(minuend)->GetName() << " -";
   for (auto label : subtrahends)
@@ -155,26 +195,17 @@ void QmitkBooleanOperationsWidget::OnDifferenceButtonClicked()
 
   this->SaveResultLabelMask(resultMask, name.str(), "Boolean " + opsName);
 
-  mitk::ProgressBar::GetInstance()->Reset();
   QApplication::restoreOverrideCursor();
 }
 
 void QmitkBooleanOperationsWidget::OnIntersectionButtonClicked()
 {
   QApplication::setOverrideCursor(QCursor(Qt::BusyCursor));
-  mitk::ProgressBar::GetInstance()->Reset();
-  mitk::ProgressBar::GetInstance()->AddStepsToDo(110);
-  unsigned int currentProgress = 0;
 
-  auto progressCallback = [&currentProgress](float filterProgress)
-    {
-      auto delta = (filterProgress * 100) - currentProgress;
-      if (delta > 0)
-      {
-        currentProgress += delta;
-        mitk::ProgressBar::GetInstance()->Progress(delta);
-      }
-    };
+  const std::string opsName = "Intersection";
+
+  mitk::ProgressTask task("Boolean " + opsName, 100);
+  auto progressCallback = MakeProgressCallback(task);
 
   auto selectedLabelValues = m_Controls->labelInspector->GetSelectedLabels();
 
@@ -182,7 +213,6 @@ void QmitkBooleanOperationsWidget::OnIntersectionButtonClicked()
 
   auto resultMask = mitk::BooleanOperation::GenerateIntersection(seg, selectedLabelValues, progressCallback);
 
-  const std::string opsName = "Intersection";
   std::stringstream name;
   name << opsName;
   for (auto label : selectedLabelValues)
@@ -191,26 +221,17 @@ void QmitkBooleanOperationsWidget::OnIntersectionButtonClicked()
   }
   this->SaveResultLabelMask(resultMask, name.str(), "Boolean " + opsName);
 
-  mitk::ProgressBar::GetInstance()->Reset();
   QApplication::restoreOverrideCursor();
 }
 
 void QmitkBooleanOperationsWidget::OnUnionButtonClicked()
 {
   QApplication::setOverrideCursor(QCursor(Qt::BusyCursor));
-  mitk::ProgressBar::GetInstance()->Reset();
-  mitk::ProgressBar::GetInstance()->AddStepsToDo(110);
-  unsigned int currentProgress = 0;
 
-  auto progressCallback = [&currentProgress](float filterProgress)
-    {
-      auto delta = (filterProgress * 100) - currentProgress;
-      if (delta > 0)
-      {
-        currentProgress += delta;
-        mitk::ProgressBar::GetInstance()->Progress(delta);
-      }
-    };
+  const std::string opsName = "Union";
+
+  mitk::ProgressTask task("Boolean " + opsName, 100);
+  auto progressCallback = MakeProgressCallback(task);
 
   auto selectedLabelValues = m_Controls->labelInspector->GetSelectedLabels();
 
@@ -218,7 +239,6 @@ void QmitkBooleanOperationsWidget::OnUnionButtonClicked()
 
   auto resultMask = mitk::BooleanOperation::GenerateUnion(seg, selectedLabelValues, progressCallback);
 
-  const std::string opsName = "Union";
   std::stringstream name;
   name << opsName;
   for (auto label : selectedLabelValues)
@@ -228,7 +248,6 @@ void QmitkBooleanOperationsWidget::OnUnionButtonClicked()
 
   this->SaveResultLabelMask(resultMask, name.str(), "Boolean " + opsName);
 
-  mitk::ProgressBar::GetInstance()->Reset();
   QApplication::restoreOverrideCursor();
 }
 
@@ -241,6 +260,17 @@ void QmitkBooleanOperationsWidget::SaveResultLabelMask(
   auto labels = m_Controls->labelInspector->GetSelectedLabels();
   if (labels.empty()) mitkThrow() << "Widget is in invalid state. Processing was triggered with no label selected.";
 
+  if (!HasLabeledVoxels(resultMask))
+  {
+    // Shown once the operation has returned, as it still holds the busy cursor and its progress task.
+    QTimer::singleShot(0, this, [this]()
+      {
+        QMessageBox::information(this->window(), QStringLiteral("Boolean Operations"),
+          QStringLiteral("The result is empty. No label was added."));
+      });
+    return;
+  }
+
   auto groupID = seg->AddGroup();
 
   mitk::SegGroupInsertUndoRedoHelper undoRedoGenerator(seg, { groupID });
@@ -251,7 +281,8 @@ void QmitkBooleanOperationsWidget::SaveResultLabelMask(
   newLabel->AddToolUse(mitk::Label::AlgorithmType::SEMIAUTOMATIC, provenanceOpName);
   seg->AddLabelWithContent(newLabel, resultMask, groupID, 1);
 
-  undoRedoGenerator.RegisterUndoRedoOperationEvent("Add boolean operation result as new group \"" + std::to_string(groupID) + "\".");
+  undoRedoGenerator.RegisterUndoRedoOperationEvent("Add boolean operation result as new group \""
+    + mitk::LabelSetImageHelper::CreateDisplayGroupName(seg, groupID) + "\".");
 
   m_Controls->labelInspector->GetMultiLabelSegmentation()->Modified();
   m_Controls->labelInspector->GetMultiLabelNode()->Modified();

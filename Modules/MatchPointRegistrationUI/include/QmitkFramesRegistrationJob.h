@@ -33,10 +33,11 @@ found in the LICENSE file.
 #include <mapRegistrationBase.h>
 
 // Map4CTK
-#include <mitkUIDHelper.h>
 #include <mitkTimeFramesRegistrationHelper.h>
 
 #include <MitkMatchPointRegistrationUIExports.h>
+
+#include <memory>
 
 /**
  * \class QmitkFramesRegistrationJob
@@ -50,6 +51,11 @@ found in the LICENSE file.
  * The job inherits mapping settings from QmitkMappingJobSettings (interpolation, padding,
  * error handling) and observes algorithm events to relay progress and status information
  * via Qt signals.
+ *
+ * The job shows itself as a mitk::ProgressTask with one step per frame that is registered onto
+ * frame 0, frames on the ignore list included, from construction to destruction; the task is not
+ * cancelable, because the frames cannot be stopped. Every live instance counts as a registration
+ * run (QmitkRegistrationJob::GetLiveRunCount()).
  *
  * \sa QmitkRegistrationJob, QmitkMappingJob, QmitkMappingJobSettings
  */
@@ -65,16 +71,26 @@ public:
   /**
    * \brief Constructs the frames registration job with the given algorithm.
    *
-   * Registers an ITK observer on the algorithm to receive algorithm events.
+   * Registers an ITK observer on the algorithm and starts the progress task that
+   * shows the job. The task handle belongs to the constructing thread until run()
+   * starts, then to the worker; the task ends when the job is deleted.
    *
    * \param[in] pAlgorithm Pointer to the MatchPoint registration algorithm to use.
    *   The job takes shared ownership via a smart pointer.
+   * \param[in] taskName What the task card shows, e.g. "Register frames of '4D PET'".
    * \pre pAlgorithm must not be \c nullptr.
    */
-  QmitkFramesRegistrationJob(map::algorithm::RegistrationAlgorithmBase *pAlgorithm);
+  QmitkFramesRegistrationJob(map::algorithm::RegistrationAlgorithmBase *pAlgorithm, const std::string &taskName);
 
   /**
-   * \brief Destructor. Removes the algorithm event observer.
+   * \brief The id of the job's progress task, or 0 without a progress service.
+   *
+   * Fixed at construction; safe to call from any thread.
+   */
+  mitk::ProgressTaskId GetTaskId() const;
+
+  /**
+   * \brief Destructor. Removes the algorithm event observer and ends the progress task.
    */
   ~QmitkFramesRegistrationJob() override;
 
@@ -161,12 +177,6 @@ public:
   /** \brief List of time frame indices to exclude from registration. */
   mitk::TimeFramesRegistrationHelper::IgnoreListType m_IgnoreList;
 
-  /** \brief UID of the target data node for provenance tracking. */
-  mitk::NodeUIDType m_TargetDataUID;
-
-  /** \brief UID of the target mask data node for provenance tracking. */
-  mitk::NodeUIDType m_TargetMaskDataUID;
-
   /**
    * \brief Returns the registration algorithm used by this job.
    * \return Const pointer to the loaded MatchPoint registration algorithm.
@@ -184,6 +194,9 @@ private:
   map::algorithm::RegistrationAlgorithmBase::Pointer m_spLoadedAlgorithm;
 
   mitk::TimeFramesRegistrationHelper::Pointer m_helper;
+
+  std::unique_ptr<mitk::ProgressTask> m_Task;
+  mitk::ProgressTaskId m_TaskId;
 
   // Helper functions
   const mitk::Image *GetTargetDataAsImage() const;

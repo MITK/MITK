@@ -22,6 +22,18 @@ found in the LICENSE file.
 #include <QmitkSafeApplication.h>
 #include <QmitkSingleApplication.h>
 
+#ifdef MITK_HAS_CRASHHANDLING
+#include <mitkCrashDumpFacility.h>
+#include <mitkCrashDumpSessionOptions.h>
+#include <mitkVersion.h>
+
+#include "mitkCrashDumpSessionOptionsRecord.h"
+
+#include <QmitkUiFreezeWatchdog.h>
+
+#include <chrono>
+#endif
+
 #include <Poco/Util/HelpFormatter.h>
 #include <Poco/Util/OptionException.h>
 
@@ -38,13 +50,15 @@ found in the LICENSE file.
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QLibrary>
 #include <QRunnable>
 #include <QSplashScreen>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTime>
-#include <QWebEngineUrlScheme>
-#include <QQuickWindow>
 
+#include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <sstream>
 
@@ -189,6 +203,78 @@ namespace
 
     rootPrefs->Flush();
   }
+
+  /**
+   * Appends the full paths of all keys below the given key that have no
+   * sub-keys. An empty key stands for the root of the configuration.
+   */
+  void CollectLeafKeys(const Poco::Util::AbstractConfiguration& configuration, const std::string& key,
+    Poco::Util::AbstractConfiguration::Keys& leafKeys)
+  {
+    Poco::Util::AbstractConfiguration::Keys subKeys;
+    configuration.keys(key, subKeys);
+
+    if (subKeys.empty())
+    {
+      if (!key.empty())
+        leafKeys.push_back(key);
+
+      return;
+    }
+
+    for (const auto& subKey : subKeys)
+      CollectLeafKeys(configuration, key.empty() ? subKey : key + '.' + subKey, leafKeys);
+  }
+
+  QString CreateTemporaryStorageDir()
+  {
+    auto baseName = QCoreApplication::applicationName();
+
+    if (baseName.isEmpty())
+      baseName = "mitk_temp";
+
+    QTemporaryDir storageDir(QDir::tempPath() + '/' + baseName + "-XXXXXX");
+    storageDir.setAutoRemove(false);
+
+    if (!storageDir.isValid())
+      mitkThrow() << "Could not create a temporary storage directory for the new application instance.";
+
+    return storageDir.path();
+  }
+
+  std::terminate_handler previousTerminateHandler = nullptr;
+
+  // An exception that leaves a slot passes Qt frames, which on some platforms (macOS arm64) carry
+  // no unwind information, so it terminates the process instead of reaching QmitkSafeNotify. The
+  // log is then the only place besides a crash dump that tells what happened.
+  [[noreturn]] void logUncaughtException()
+  {
+    if (const auto exception = std::current_exception(); nullptr != exception)
+    {
+      try
+      {
+        std::rethrow_exception(exception);
+      }
+      catch (const std::exception& e)
+      {
+        MITK_ERROR << "Terminating due to an uncaught exception: " << e.what();
+      }
+      catch (...)
+      {
+        MITK_ERROR << "Terminating due to an uncaught exception of unknown type.";
+      }
+    }
+    else
+    {
+      // Also when a foreign exception, like an Objective-C NSException, escapes.
+      MITK_ERROR << "Terminating without an active C++ exception.";
+    }
+
+    if (nullptr != previousTerminateHandler)
+      previousTerminateHandler();
+
+    std::abort();
+  }
 }
 
 namespace mitk
@@ -216,6 +302,8 @@ namespace mitk
   const QString BaseApplication::ARG_FULL_SCREEN_MODE = "MITK.fullscreen";
   const QString BaseApplication::ARG_PREFERENCES_OVERRIDE = "MITK.preferences-override";
   const QString BaseApplication::ARG_PREFERENCES_PATCH = "MITK.preferences-patch";
+  const QString BaseApplication::ARG_NO_CRASH_DUMPS = "MITK.no-crash-dumps";
+  const QString BaseApplication::ARG_UI_WATCHDOG = "MITK.ui-watchdog";
 
   const QString BaseApplication::PROP_APPLICATION = "blueberry.application";
   const QString BaseApplication::PROP_FORCE_PLUGIN_INSTALL = BaseApplication::ARG_FORCE_PLUGIN_INSTALL;
@@ -251,7 +339,7 @@ namespace mitk
     int m_Argc;
     char **m_Argv;
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
     std::vector<char*> m_Argv_macOS;
 #endif
 
@@ -265,6 +353,11 @@ namespace mitk
     QSplashScreen *m_Splashscreen;
     SplashCloserCallback *m_SplashscreenClosingCallback;
 
+#ifdef MITK_HAS_CRASHHANDLING
+    QmitkUiFreezeWatchdog *m_UiWatchdog = nullptr;
+    CrashDumpOptionOverrides m_CrashDumpOverrides;
+#endif
+
     bool m_LogQtMessages;
     bool m_FullScreenMode;
 
@@ -277,7 +370,7 @@ namespace mitk
       : m_QApp(nullptr),
         m_Argc(argc),
         m_Argv(argv),
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
         m_Argv_macOS(),
 #endif
         m_SingleMode(false),
@@ -287,7 +380,7 @@ namespace mitk
         m_LogQtMessages(false),
         m_FullScreenMode(false)
     {
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
       /* On macOS the process serial number is passed as an command line argument (-psn_<NUMBER>)
          in certain circumstances. This option causes a Poco exception. We remove it, if present. */
 
@@ -375,45 +468,7 @@ namespace mitk
     {
       // Add all configuration key/value pairs as framework properties
       Poco::Util::LayeredConfiguration::Keys keys;
-
-      Poco::Util::LayeredConfiguration::Keys keyStack;
-      configuration.keys(keyStack);
-
-      std::vector<std::string> keyChain;
-
-      while (!keyStack.empty())
-      {
-        const auto currSubKey = keyStack.back();
-
-        if (!keyChain.empty() && keyChain.back() == currSubKey)
-        {
-          keyChain.pop_back();
-          keyStack.pop_back();
-          continue;
-        }
-
-        Poco::Util::LayeredConfiguration::Keys subKeys;
-        configuration.keys(currSubKey, subKeys);
-
-        if (subKeys.empty())
-        {
-          std::string finalKey;
-          keyStack.pop_back();
-
-          for (const auto& key : keyChain)
-            finalKey += key + '.';
-
-          finalKey += currSubKey;
-          keys.push_back(finalKey);
-        }
-        else
-        {
-          keyChain.push_back(currSubKey);
-
-          for (const auto& key : subKeys)
-            keyStack.push_back(key);
-        }
-      }
+      CollectLeafKeys(configuration, "", keys);
 
       for (const auto& key : keys)
       {
@@ -618,7 +673,7 @@ namespace mitk
 
       QFileInfo provFile(basePath.absoluteFilePath(provFileName));
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
       /*
        * On macOS, if started from the build directory, the .provisioning file is located at:
        * <MITK-build/bin/MitkWorkbench.provisioning>
@@ -682,7 +737,9 @@ namespace mitk
     // macOS reports 72 logical DPI, so point-based font sizes render about
     // 25% smaller than on Windows and Linux (96 DPI). Pin the font DPI to 96
     // for a consistent cross-platform text size. Respect an explicit user
-    // override.
+    // override. Qt also derives its high-DPI scale factor from QT_FONT_DPI
+    // (QT_FONT_DPI / 72 on macOS), which would enlarge the whole UI; the
+    // rounding policy set in getQApplication() prevents that.
     if (qEnvironmentVariableIsEmpty("QT_FONT_DPI"))
       qputenv("QT_FONT_DPI", "96");
 
@@ -695,12 +752,14 @@ namespace mitk
       qputenv("QT_STYLE_OVERRIDE", "Fusion");
 #endif
 
-    // Prevent conflicts between native OpenGL applications and QWebEngine
-    if (qEnvironmentVariableIsEmpty("QSG_RHI_BACKEND"))
-#if (QT_VERSION >= QT_VERSION_CHECK(6, 7, 0))
-      QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
-#else
-      QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+#ifdef Q_OS_WIN
+    // Force the Windows Vista style. Qt's default windows11 style does not play
+    // well with our UI (for example, it miscalculates spin box size hints,
+    // QTBUG-124150, so the spin buttons occlude the value). windowsvista is
+    // built into Qt Widgets, so no style plugin has to be deployed. A -style
+    // command-line argument still takes precedence.
+    if (qEnvironmentVariableIsEmpty("QT_STYLE_OVERRIDE"))
+      qputenv("QT_STYLE_OVERRIDE", "windowsvista");
 #endif
 
     // If parameters have been set before, we have to store them to hand them
@@ -720,10 +779,6 @@ namespace mitk
     qInstallMessageHandler(!d->m_LogQtMessages
       ? outputImportantQtMessage
       : outputQtMessage);
-
-    QWebEngineUrlScheme qtHelpScheme("qthelp");
-    qtHelpScheme.setFlags(QWebEngineUrlScheme::LocalScheme | QWebEngineUrlScheme::LocalAccessAllowed);
-    QWebEngineUrlScheme::registerScheme(qtHelpScheme);
   }
 
   void BaseApplication::initialize(Poco::Util::Application &self)
@@ -795,12 +850,27 @@ namespace mitk
     //     correct framework properties.
     d->parseProvisioningFile(this->getProvisioningFilePath());
 
-    // 10. Set the CTK Plugin Framework properties
+    // 10. Never unload plug-in libraries. Static data of a plug-in can outlive
+    //     its library, most notably Qt's registry of static plugins: Qt Print
+    //     Support is registered once per plug-in that indirectly depends on it
+    //     and the registry keeps referencing the freed meta data.
+    d->m_FWProps[ctkPluginConstants::FRAMEWORK_PLUGIN_LOAD_HINTS] =
+      QVariant::fromValue<QLibrary::LoadHints>(QLibrary::PreventUnloadHint);
+
+    // 11. Set the CTK Plugin Framework properties
     ctkPluginFrameworkLauncher::setFrameworkProperties(d->m_FWProps);
   }
 
   void BaseApplication::uninitialize()
   {
+#ifdef MITK_HAS_CRASHHANDLING
+    // The UI thread stopped beating when the event loop ended, so from here on
+    // the monitor would read an ordinary teardown as a freeze. Retire it before
+    // the framework shutdown below, which on its own may take ten seconds.
+    delete d->m_UiWatchdog;
+    d->m_UiWatchdog = nullptr;
+#endif
+
     auto pfw = this->getFramework();
 
     if (pfw)
@@ -811,6 +881,10 @@ namespace mitk
     }
 
     Poco::Util::Application::uninitialize();
+
+#ifdef MITK_HAS_CRASHHANDLING
+    CrashDumpFacility::Shutdown();
+#endif
   }
 
   int BaseApplication::getArgc() const
@@ -825,19 +899,25 @@ namespace mitk
 
   QString BaseApplication::getCTKFrameworkStorageDir() const
   {
-    QString storageDir;
+    // If an instance is already running, this call does not return unless a new
+    // instance was forced with the BlueBerry.newInstance command line argument:
+    // the command line arguments are sent to the running instance instead.
+    const bool isAdditionalInstance = this->getSingleMode() && handleNewAppInstance(
+      static_cast<QtSingleApplication *>(d->m_QApp), d->m_Argc, d->m_Argv, ARG_NEWINSTANCE);
 
-    if (this->getSingleMode())
+    auto storageDir = this->getProperty(ctkPluginConstants::FRAMEWORK_STORAGE).toString();
+
+    if (!storageDir.isEmpty())
     {
-      // This function checks if an instance is already running and either sends a message to
-      // it containing the command line arguments or checks if a new instance was forced by
-      // providing the BlueBerry.newInstance command line argument. In the latter case, a path
-      // to a temporary directory for the new application's storage directory is returned.
-      storageDir = handleNewAppInstance(static_cast<QtSingleApplication *>(d->m_QApp),
-        d->m_Argc, d->m_Argv, ARG_NEWINSTANCE);
+      storageDir = QDir(storageDir).absolutePath();
     }
-
-    if (storageDir.isEmpty())
+    else if (isAdditionalInstance)
+    {
+      // The default storage directory is in use by the running instance.
+      MITK_WARN << "Forcing new application instance. The application data will be written to a temporary directory.";
+      storageDir = CreateTemporaryStorageDir();
+    }
+    else
     {
       // This is a new instance and no other instance is already running. We specify the
       // storage directory here (this is the same code as in berryInternalPlatform.cpp)
@@ -848,8 +928,12 @@ namespace mitk
       // This allows to start the same application from different build or install trees.
       storageDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/" +
                    this->getOrganizationName() + "/" + this->getApplicationName() + '_';
-      storageDir += QString::number(qHash(QCoreApplication::applicationDirPath())) + "/";
+      storageDir += QString::number(qHash(QCoreApplication::applicationDirPath()));
     }
+
+    // Sub-paths are appended to the directory without a separator.
+    if (!storageDir.endsWith('/'))
+      storageDir += '/';
 
     return storageDir;
   }
@@ -876,14 +960,69 @@ namespace mitk
 
 #ifdef Q_OS_MACOS
       QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+
+      // Round the scale factor of 96 / 72 that results from QT_FONT_DPI (see
+      // initializeQt()) down to 1. The UI keeps its native size and Qt applies
+      // the remainder to the font DPI only. Retina scaling is done by macOS
+      // itself and is not affected.
+      QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::Floor);
+#else
+      QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 #endif
 
-      QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
       QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
 
       d->m_QApp = this->getSingleMode()
         ? static_cast<QCoreApplication*>(new QmitkSingleApplication(d->m_Argc, d->m_Argv, this->getSafeMode()))
         : static_cast<QCoreApplication*>(new QmitkSafeApplication(d->m_Argc, d->m_Argv, this->getSafeMode()));
+
+#ifdef MITK_HAS_CRASHHANDLING
+      // UI-freeze watchdog. Options are already parsed at this point. It is
+      // created here rather than once preferences exist, which is why its
+      // persistent setting lives in the crash-dump settings file.
+      const auto watchdogArgValue =
+        QString::fromStdString(this->config().getString(ARG_UI_WATCHDOG.toStdString(), ""));
+
+      if (!watchdogArgValue.isEmpty())
+        d->m_CrashDumpOverrides.WatchdogFlagSeconds = watchdogArgValue.toInt();
+
+      if (!qEnvironmentVariableIsEmpty("MITK_UI_WATCHDOG"))
+        d->m_CrashDumpOverrides.WatchdogEnvironmentSeconds = qEnvironmentVariable("MITK_UI_WATCHDOG").toInt();
+
+      const auto crashDumpOptions =
+        ResolveCrashDumpSessionOptions(d->m_CrashDumpOverrides, CrashDumpFacility::GetSettings());
+      RecordCrashDumpSessionOptions(crashDumpOptions);
+
+      const auto watchdogSeconds = crashDumpOptions.WatchdogTimeoutSeconds;
+
+      if (watchdogSeconds > 0)
+      {
+        if (CrashDumpFacility::IsActive())
+        {
+          const char* watchdogSource = "crash-dump settings";
+          if (CrashDumpOptionSource::CommandLine == crashDumpOptions.WatchdogSource)
+            watchdogSource = "--MITK.ui-watchdog";
+          else if (CrashDumpOptionSource::EnvironmentVariable == crashDumpOptions.WatchdogSource)
+            watchdogSource = "MITK_UI_WATCHDOG";
+
+          // An armed watchdog is otherwise silent until it fires, which makes
+          // "did it even arm?" unanswerable from a session's output.
+          MITK_INFO << "UI-freeze watchdog armed with a timeout of " << watchdogSeconds
+                    << " s (from " << watchdogSource << ").";
+
+          // Parented to the application: it lives for the session and its
+          // QTimer runs on the UI thread once the event loop starts.
+          d->m_UiWatchdog = new QmitkUiFreezeWatchdog(std::chrono::seconds(watchdogSeconds), d->m_QApp);
+        }
+        else if (crashDumpOptions.Arm || CrashDumpOptionSource::Settings != crashDumpOptions.WatchdogSource)
+        {
+          // Not worth a warning when the settings disable crash dumps and the
+          // watchdog alike merely stays configured.
+          MITK_WARN << "UI-freeze watchdog not armed: the crash-dump facility is inactive, "
+                       "so a freeze could not be captured anyway.";
+        }
+      }
+#endif
     }
 
     return qApp;
@@ -906,7 +1045,7 @@ namespace mitk
   #endif
 #endif
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
     suffixes << "../../plugins";
 #endif
 
@@ -1032,6 +1171,18 @@ namespace mitk
       .callback(Poco::Util::OptionCallback<Impl>(d, &Impl::handlePreferencesPatchOption));
     options.addOption(preferencesPatchOption);
 
+    Poco::Util::Option noCrashDumpsOption(ARG_NO_CRASH_DUMPS.toStdString(), "",
+      "disable the crash-dump facility for this session");
+    noCrashDumpsOption.callback(Poco::Util::OptionCallback<Impl>(d, &Impl::handleBooleanOption));
+    options.addOption(noCrashDumpsOption);
+
+    // Registered unconditionally, like the option above: a build without crash
+    // handling ignores it rather than refusing to start on an unknown option.
+    Poco::Util::Option uiWatchdogOption(ARG_UI_WATCHDOG.toStdString(), "",
+      "enable the UI-freeze watchdog with the given timeout in seconds (opt-in)");
+    uiWatchdogOption.argument("<seconds>").binding(ARG_UI_WATCHDOG.toStdString());
+    options.addOption(uiWatchdogOption);
+
     // Make Poco aware of QGuiApplication command-line options, even though they are only parsed by
     // Qt. Otherwise, Poco would throw exceptions for unknown options.
     defineQtOptions(options);
@@ -1079,8 +1230,78 @@ namespace mitk
     return d->m_FWProps;
   }
 
+#ifdef MITK_HAS_CRASHHANDLING
+  namespace
+  {
+    bool hasNoCrashDumpsFlag(int argc, char** argv)
+    {
+      // Poco parses options later, during init(); the raw argv is all that
+      // is available this early. Consequently, an application .ini file
+      // cannot disable the facility.
+      const auto flag = "--" + BaseApplication::ARG_NO_CRASH_DUMPS;
+
+      for (int i = 1; i < argc; ++i)
+      {
+        if (flag == QLatin1String(argv[i]))
+          return true;
+      }
+
+      return false;
+    }
+
+    void initializeCrashDumpFacility(const QString& organizationName, const QString& applicationName, bool arm)
+    {
+      if (organizationName.isEmpty() || applicationName.isEmpty())
+      {
+        MITK_WARN << "Crash-dump facility not armed: organization and application name must be set.";
+        return;
+      }
+
+      const auto dataLocation = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+
+      if (dataLocation.isEmpty())
+      {
+        MITK_WARN << "Crash-dump facility not armed: no writable generic data location.";
+        return;
+      }
+
+      // Follows the getCTKFrameworkStorageDir() convention, minus its
+      // per-install hash: the hash needs QCoreApplication, which must not
+      // exist yet - arming before Qt is what covers startup crashes.
+      const auto databaseDirectory = dataLocation + "/" + organizationName + "/" + applicationName + "/CrashDumps";
+
+      CrashDumpFacility::Config config;
+      config.DatabaseDirectory = std::filesystem::path(databaseDirectory.toStdWString());
+      config.ApplicationName = applicationName.toStdString();
+      config.ApplicationVersion = MITK_REVISION_DESC;
+
+      if (config.ApplicationVersion.empty())
+        config.ApplicationVersion = MITK_VERSION_STRING;
+
+      // Initialized even when disabled for this session, so that the dumps
+      // already on disk stay manageable.
+      config.Arm = arm;
+
+      CrashDumpFacility::Initialize(config);
+    }
+  }
+#endif
+
   int BaseApplication::run()
   {
+    previousTerminateHandler = std::set_terminate(logUncaughtException);
+
+#ifdef MITK_HAS_CRASHHANDLING
+    d->m_CrashDumpOverrides.NoCrashDumpsFlag = hasNoCrashDumpsFlag(d->m_Argc, d->m_Argv);
+    d->m_CrashDumpOverrides.NoCrashDumpsEnvironment = qEnvironmentVariableIsSet("MITK_NO_CRASH_DUMPS");
+
+    initializeCrashDumpFacility(this->getOrganizationName(), this->getApplicationName(),
+      !d->m_CrashDumpOverrides.NoCrashDumpsFlag && !d->m_CrashDumpOverrides.NoCrashDumpsEnvironment);
+
+    RecordCrashDumpSessionOptions(
+      ResolveCrashDumpSessionOptions(d->m_CrashDumpOverrides, CrashDumpFacility::GetSettings()));
+#endif
+
     try
     {
       this->setUnixOptions(true);

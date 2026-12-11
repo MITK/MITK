@@ -26,7 +26,6 @@ mitk::RGBToRGBACastImageFilter::RGBToRGBACastImageFilter()
   this->SetNumberOfIndexedInputs(1);
   this->SetNumberOfRequiredInputs(1);
 
-  m_InputTimeSelector = mitk::ImageTimeSelector::New();
   m_OutputTimeSelector = mitk::ImageTimeSelector::New();
 }
 
@@ -120,7 +119,6 @@ void mitk::RGBToRGBACastImageFilter::GenerateData()
     return;
   }
 
-  m_InputTimeSelector->SetInput(input);
   m_OutputTimeSelector->SetInput(this->GetOutput());
 
   mitk::Image::RegionType outputRegion = output->GetRequestedRegion();
@@ -128,22 +126,19 @@ void mitk::RGBToRGBACastImageFilter::GenerateData()
   const mitk::TimeGeometry *inputTimeGeometry = input->GetTimeGeometry();
   TimePointType timeInMS;
 
-  int timestep = 0;
-  int tstart = outputRegion.GetIndex(3);
-  int tmax = tstart + outputRegion.GetSize(3);
+  TimeStepType timestep = 0;
+  const auto tstart = static_cast<TimeStepType>(outputRegion.GetIndex(3));
+  const TimeStepType tmax = tstart + outputRegion.GetSize(3);
 
-  int t;
-  for (t = tstart; t < tmax; ++t)
+  for (TimeStepType t = tstart; t < tmax; ++t)
   {
     timeInMS = outputTimeGeometry->TimeStepToTimePoint(t);
     timestep = inputTimeGeometry->TimePointToTimeStep(timeInMS);
 
-    m_InputTimeSelector->SetTimeNr(timestep);
-    m_InputTimeSelector->UpdateLargestPossibleRegion();
     m_OutputTimeSelector->SetTimeNr(t);
     m_OutputTimeSelector->UpdateLargestPossibleRegion();
 
-    mitk::Image *image = m_InputTimeSelector->GetOutput();
+    const mitk::Image::ConstPointer image = SelectImageByTimeStep(input, timestep);
 
     const mitk::PixelType &pixelType = image->GetPixelType();
 
@@ -176,7 +171,7 @@ void mitk::RGBToRGBACastImageFilter::GenerateData()
 }
 
 template <typename TPixel, unsigned int VImageDimension>
-void mitk::RGBToRGBACastImageFilter::InternalCast(itk::Image<TPixel, VImageDimension> *inputItkImage,
+void mitk::RGBToRGBACastImageFilter::InternalCast(const itk::Image<TPixel, VImageDimension> *inputItkImage,
                                                   mitk::RGBToRGBACastImageFilter *addComponentFilter,
                                                   typename TPixel::ComponentType defaultAlpha)
 {

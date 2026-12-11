@@ -16,6 +16,8 @@ found in the LICENSE file.
 #include <mitkApplicationCursor.h>
 #include <mitkBaseRenderer.h>
 #include <mitkDataStorage.h>
+#include <mitkInteractionKeyEvent.h>
+#include <mitkInteractionKeyReleaseEvent.h>
 #include <mitkPlaneGeometry.h>
 #include <mitkTimeNavigationController.h>
 #include <mitkImageAccessByItk.h>
@@ -31,7 +33,6 @@ found in the LICENSE file.
 #include <usModuleResourceStream.h>
 
 // Includes for 3DSurfaceInterpolation
-#include <mitkImageTimeSelector.h>
 #include <mitkImageToContourFilter.h>
 #include <mitkSurfaceInterpolationController.h>
 
@@ -54,7 +55,38 @@ found in the LICENSE file.
 #include <vtkAbstractArray.h>
 #include <vtkFieldData.h>
 
+#include <mitkImageReadAccessor.h>
+
+#include <cstring>
+
 #define ROUND(a) ((a) > 0 ? (int)((a) + 0.5) : -(int)(0.5 - (a)))
+
+namespace
+{
+  bool HaveEqualPixels(const mitk::Image* lhs, const mitk::Image* rhs)
+  {
+    if (nullptr == lhs || nullptr == rhs)
+      return false;
+
+    if (lhs->GetPixelType() != rhs->GetPixelType() || lhs->GetDimension() != rhs->GetDimension())
+      return false;
+
+    std::size_t numberOfBytes = lhs->GetPixelType().GetSize();
+
+    for (unsigned int i = 0; i < lhs->GetDimension(); ++i)
+    {
+      if (lhs->GetDimension(i) != rhs->GetDimension(i))
+        return false;
+
+      numberOfBytes *= lhs->GetDimension(i);
+    }
+
+    mitk::ImageReadAccessor lhsAccessor(lhs);
+    mitk::ImageReadAccessor rhsAccessor(rhs);
+
+    return 0 == std::memcmp(lhsAccessor.GetData(), rhsAccessor.GetData(), numberOfBytes);
+  }
+}
 
 bool mitk::SegTool2D::m_SurfaceInterpolationEnabled = true;
 
@@ -66,22 +98,46 @@ mitk::SegTool2D::SliceInformation::SliceInformation(const mitk::Image* aSlice, c
 mitk::SegTool2D::SegTool2D(const char *type, const us::Module *interactorModule)
   : Tool(type, interactorModule), m_Contourmarkername("Position")
 {
-  Tool::m_EventConfig = "DisplayConfigBlockLMB.xml";
+  this->BlocksDisplayLeftButtonOn();
+  this->ClaimsExclusiveInteractionOn();
 }
 
 mitk::SegTool2D::~SegTool2D()
 {
 }
 
+bool mitk::SegTool2D::CanHandle(const BaseData *referenceData, const BaseData *workingData) const
+{
+  if (!Superclass::CanHandle(referenceData, workingData))
+    return false;
+
+  auto* referenceImage = dynamic_cast<const Image*>(referenceData);
+  if (referenceImage == nullptr)
+    return false;
+
+  if (m_RequiresScalarReferenceSlice && !HasSingleComponentSlices(referenceImage))
+    return false;
+
+  auto* segmentation = dynamic_cast<const MultiLabelSegmentation*>(workingData);
+  if (segmentation == nullptr)
+    return false;
+
+  return segmentation->GetTotalNumberOfLabels() > 0;
+}
+
 bool mitk::SegTool2D::FilterEvents(InteractionEvent *interactionEvent, DataNode *)
 {
-  const auto *positionEvent = dynamic_cast<const InteractionPositionEvent *>(interactionEvent);
+  // 2D tools operate on the slice shown in a 2D render window. Internal events
+  // are broadcast without a sender.
+  const auto *sender = interactionEvent->GetSender();
 
-  bool isValidEvent =
-    (positionEvent && // Only events of type mitk::InteractionPositionEvent
-     interactionEvent->GetSender()->GetMapperID() == BaseRenderer::Standard2D // Only events from the 2D renderwindows
-     );
-  return isValidEvent;
+  if (nullptr == sender || sender->GetMapperID() != BaseRenderer::Standard2D)
+    return false;
+
+  // Besides positions, key events are needed, e.g. to invert a tool while a modifier key is held.
+  return nullptr != dynamic_cast<const InteractionPositionEvent *>(interactionEvent) ||
+         nullptr != dynamic_cast<const InteractionKeyEvent *>(interactionEvent) ||
+         nullptr != dynamic_cast<const InteractionKeyReleaseEvent *>(interactionEvent);
 }
 
 bool mitk::SegTool2D::DetermineAffectedImageSlice(const Image *image,
@@ -192,17 +248,9 @@ void mitk::SegTool2D::UpdateSurfaceInterpolation(const std::vector<SliceInformat
   if (!m_SurfaceInterpolationEnabled)
     return;
 
-  //Remark: the ImageTimeSelector is just needed to extract a timestep/channel of
-  //the image in order to get the image dimension (time dimension and channel dimension
-  //stripped away). Therefore it is OK to always use time step 0 and channel 0
-  mitk::ImageTimeSelector::Pointer timeSelector = mitk::ImageTimeSelector::New();
-  timeSelector->SetInput(workingImage);
-  timeSelector->SetTimeNr(0);
-  timeSelector->SetChannelNr(0);
-  timeSelector->Update();
-  const auto dimRefImg = timeSelector->GetOutput()->GetDimension();
-
-  if (dimRefImg != 3)
+  // Surface interpolation needs a 3D image. 3D+t images (dimension 4)
+  // are 3D in space as well, so only 2D images are skipped.
+  if (workingImage->GetDimension() < 3)
     return;
 
   std::vector<mitk::Surface::Pointer> contourList;
@@ -218,6 +266,9 @@ void mitk::SegTool2D::UpdateSurfaceInterpolation(const std::vector<SliceInformat
 
     for (const auto& sliceInfo : sliceInfos)
     {
+      if (nullptr == sliceInfo.plane || sliceInfo.slice.IsNull())
+        continue;
+
       // Test whether there is something to extract or whether the slice just contains intersections of others
 
       //Remark we cannot just erode the clone of sliceInfo.slice, because Erode currently only
@@ -254,6 +305,10 @@ void mitk::SegTool2D::UpdateSurfaceInterpolation(const std::vector<SliceInformat
   SurfaceInterpolationController::CPIVector cpis;
   for (const auto& sliceInfo : relevantSlices)
   {
+    // Past the end of the time range there is no slice; WriteBackSegmentationResults() skips it too.
+    if (nullptr == sliceInfo.plane || sliceInfo.slice.IsNull())
+      continue;
+
     contourExtractor->SetInput(sliceInfo.slice);
     contourExtractor->SetContourValue(activeLabelValue);
     contourExtractor->Update();
@@ -283,9 +338,10 @@ mitk::Image::Pointer mitk::SegTool2D::GetAffectedImageSliceAs2DImage(const Inter
   }
 
   assert(positionEvent->GetSender()); // sure, right?
-  const auto timeStep = positionEvent->GetSender()->GetTimeStep(image); // get the timestep of the visible part (time-wise) of the image
-
-  return GetAffectedImageSliceAs2DImage(positionEvent->GetSender()->GetCurrentWorldPlaneGeometry(), image, timeStep, component);
+  // Same conversion as the mappers, so that tools edit the time step the views show.
+  const auto timeStep = positionEvent->GetSender()->GetTimeStep(image);
+  return GetAffectedImageSliceAs2DImage(positionEvent->GetSender()->GetCurrentWorldPlaneGeometry(), image, timeStep,
+                                        component);
 }
 
 mitk::Image::Pointer mitk::SegTool2D::GetAffectedImageSliceAs2DImageByTimePoint(const PlaneGeometry* planeGeometry, const Image* image, TimePointType timePoint, unsigned int component /*= 0*/)
@@ -295,16 +351,13 @@ mitk::Image::Pointer mitk::SegTool2D::GetAffectedImageSliceAs2DImageByTimePoint(
     return nullptr;
   }
 
-  if (!image->GetTimeGeometry()->IsValidTimePoint(timePoint))
-    return nullptr;
-
   return SegTool2D::GetAffectedImageSliceAs2DImage(planeGeometry, image, image->GetTimeGeometry()->TimePointToTimeStep(timePoint), component);
 }
 
 
 mitk::Image::Pointer mitk::SegTool2D::GetAffectedImageSliceAs2DImage(const PlaneGeometry *planeGeometry, const Image *image, TimeStepType timeStep, unsigned int component /*= 0*/)
 {
-  if (!image || !planeGeometry)
+  if (!image || !planeGeometry || !image->GetTimeGeometry()->IsValidTimeStep(timeStep))
   {
     return nullptr;
   }
@@ -527,13 +580,13 @@ void mitk::SegTool2D::WriteBackSegmentationResult(const InteractionPositionEvent
   }
 }
 
-void mitk::SegTool2D::WriteBackSegmentationResult(const DataNode* workingNode, const PlaneGeometry* planeGeometry, const Image* segmentationResult, TimeStepType timeStep, const std::string& toolName)
+bool mitk::SegTool2D::WriteBackSegmentationResult(const DataNode* workingNode, const PlaneGeometry* planeGeometry, const Image* segmentationResult, TimeStepType timeStep, const std::string& toolName)
 {
   if (!planeGeometry || !segmentationResult)
-    return;
+    return false;
 
   SliceInformation sliceInfo(segmentationResult, const_cast<mitk::PlaneGeometry*>(planeGeometry), timeStep);
-  Self::WriteBackSegmentationResults(workingNode, { sliceInfo }, true, true, toolName);
+  return Self::WriteBackSegmentationResults(workingNode, { sliceInfo }, true, true, toolName);
 }
 
 void mitk::SegTool2D::WriteBackSegmentationResult(const PlaneGeometry *planeGeometry,
@@ -576,7 +629,8 @@ void mitk::SegTool2D::WriteBackSegmentationResults(const std::vector<SegTool2D::
       ->GetPlaneGeometry(0));
   const unsigned int slicePosition = m_LastEventSender->GetSliceNavigationController()->GetStepper()->GetPos();
 
-  mitk::SegTool2D::WriteBackSegmentationResults(workingNode, sliceList, writeSliceToVolume, m_UndoEnabled, this->GetName());
+  if (!mitk::SegTool2D::WriteBackSegmentationResults(workingNode, sliceList, writeSliceToVolume, m_UndoEnabled, this->GetName()))
+    return;
 
   if (writeSliceToVolume)
   {
@@ -609,11 +663,11 @@ mitk::MultiLabelSegmentation::LabelValueVectorType mitk::SegTool2D::GetAffectedL
   return {};
 }
 
-void mitk::SegTool2D::WriteBackSegmentationResults(const DataNode* workingNode, const std::vector<SliceInformation>& sliceList, bool writeSliceToVolume, bool allowUndo, const std::string& toolName)
+bool mitk::SegTool2D::WriteBackSegmentationResults(const DataNode* workingNode, const std::vector<SliceInformation>& sliceList, bool writeSliceToVolume, bool allowUndo, const std::string& toolName)
 {
   if (sliceList.empty())
   {
-    return;
+    return false;
   }
 
   if (nullptr == workingNode)
@@ -640,25 +694,34 @@ void mitk::SegTool2D::WriteBackSegmentationResults(const DataNode* workingNode, 
     mitkThrow() << "Cannot write slice to working node. Segmentation/tool are in an invalid/inconsistent state.";
   }
 
+  // Slices equal to what they would overwrite are left out: they would add an undo step
+  // without effect and feed an unchanged slice to the surface interpolation.
+  std::vector<SliceInformation> writtenSlices;
+
   if (writeSliceToVolume)
   {
-    if (allowUndo)
-    {
-      //ensure that all undo/redo items come in a new dedicated group
-      UndoStackItem::IncCurrGroupEventId();
-    }
-
     for (const auto& sliceInfo : sliceList)
     {
       if (nullptr != sliceInfo.plane && sliceInfo.slice.IsNotNull())
       {
+        const auto originalSlice = GetAffectedImageSliceAs2DImage(sliceInfo.plane, groupImage, sliceInfo.timestep);
+
+        if (HaveEqualPixels(originalSlice, sliceInfo.slice))
+          continue;
+
+        writtenSlices.push_back(sliceInfo);
         SegSliceOperation* undoOperation = nullptr;
 
         if (allowUndo)
         {
+          if (1 == writtenSlices.size())
+          {
+            //ensure that all undo/redo items come in a new dedicated group
+            UndoStackItem::IncCurrGroupEventId();
+          }
+
           /*============= BEGIN undo/redo feature block ========================*/
           // Create undo operation by caching the not yet modified slices
-          mitk::Image::Pointer originalSlice = GetAffectedImageSliceAs2DImage(sliceInfo.plane, groupImage, sliceInfo.timestep);
           undoOperation =
             new SegSliceOperation(segmentation, groupIndex, originalSlice, sliceInfo.timestep, sliceInfo.plane);
           /*============= END undo/redo feature block ========================*/
@@ -684,15 +747,20 @@ void mitk::SegTool2D::WriteBackSegmentationResults(const DataNode* workingNode, 
         }
       }
     }
+
+    if (writtenSlices.empty())
+      return false;
   }
 
-  SegTool2D::UpdateSurfaceInterpolation(sliceList, groupImage, false, activeLabelValue);
+  SegTool2D::UpdateSurfaceInterpolation(writeSliceToVolume ? writtenSlices : sliceList, groupImage, false, activeLabelValue);
 
   // also mark its node as modified (T27308). Can be removed if T27307
   // is properly solved
   if (workingNode != nullptr) workingNode->Modified();
 
   mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+
+  return true;
 }
 
 void mitk::SegTool2D::WriteSliceToVolume(Image* workingImage, const PlaneGeometry* planeGeometry, const Image* slice, TimeStepType timeStep)
@@ -778,10 +846,8 @@ int mitk::SegTool2D::AddContourmarker(const PlaneGeometry* planeGeometry, unsign
   mitk::PlanarCircle::Pointer contourMarker = mitk::PlanarCircle::New();
   mitk::Point2D p1;
   planeGeometry->Map(planeGeometry->GetCenter(), p1);
-  contourMarker->SetPlaneGeometry(planeGeometry->Clone());
-  contourMarker->PlaceFigure(p1);
-  contourMarker->SetCurrentControlPoint(p1);
-  contourMarker->SetProperty("initiallyplaced", mitk::BoolProperty::New(true));
+  contourMarker->SetPlaneGeometry(planeGeometry);
+  contourMarker->SetFromSpan(p1, p1);
 
   std::stringstream markerStream;
   auto workingNode = this->GetWorkingDataNode();
@@ -798,10 +864,6 @@ int mitk::SegTool2D::AddContourmarker(const PlaneGeometry* planeGeometry, unsign
   rotatedContourNode->SetBoolProperty("PlanarFigureInitializedWindow", true, m_LastEventSender);
   rotatedContourNode->SetProperty("includeInBoundingBox", BoolProperty::New(false));
   rotatedContourNode->SetProperty("helper object", mitk::BoolProperty::New(!m_ShowMarkerNodes));
-  rotatedContourNode->SetProperty("planarfigure.drawcontrolpoints", BoolProperty::New(false));
-  rotatedContourNode->SetProperty("planarfigure.drawname", BoolProperty::New(false));
-  rotatedContourNode->SetProperty("planarfigure.drawoutline", BoolProperty::New(false));
-  rotatedContourNode->SetProperty("planarfigure.drawshadow", BoolProperty::New(false));
 
   if (planeGeometry)
   {

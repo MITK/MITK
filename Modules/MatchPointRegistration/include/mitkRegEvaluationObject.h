@@ -112,6 +112,15 @@ namespace mitk
     itkGetConstObjectMacro(TargetNode, mitk::DataNode);
     itkGetConstObjectMacro(MovingNode, mitk::DataNode);
 
+    /**
+     * \brief Whether the evaluation shows the node: as its moving or target data, or as the node holding its registration.
+     *
+     * An evaluation keeps what it shows alive, so whoever removes such a node removes the evaluation as well.
+     *
+     * \param[in] node The node to check; nullptr refers to nothing.
+     */
+    bool RefersTo(const mitk::DataNode* node) const;
+
   protected:
     typedef ::itk::Image<unsigned char, 3> InternalImageType;
 

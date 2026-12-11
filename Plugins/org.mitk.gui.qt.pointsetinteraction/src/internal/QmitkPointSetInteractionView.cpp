@@ -14,6 +14,7 @@ found in the LICENSE file.
 
 #include <QInputDialog>
 
+#include <mitkIRenderWindowPart.h>
 #include <mitkNodePredicateAnd.h>
 #include <mitkNodePredicateDataType.h>
 #include <mitkNodePredicateNot.h>
@@ -21,7 +22,6 @@ found in the LICENSE file.
 #include <mitkNodePredicateProperty.h>
 
 #include <QmitkPointListWidget.h>
-#include <QmitkRenderWindow.h>
 
 #include <ui_QmitkPointSetInteractionViewControls.h>
 
@@ -58,10 +58,8 @@ void QmitkPointSetInteractionView::CreateQtPartControl(QWidget *parent)
   connect(m_Controls->addPointSetPushButton, &QPushButton::clicked,
     this, &QmitkPointSetInteractionView::OnAddPointSetClicked);
 
-  auto renderWindowPart = this->GetRenderWindowPart();
-
-  if (nullptr != renderWindowPart)
-    this->RenderWindowPartActivated(renderWindowPart);
+  connect(m_Controls->poinSetListWidget, &QmitkPointListWidget::PointSelectedInList,
+    this, &QmitkPointSetInteractionView::OnPointSelectedInList);
 
   this->OnCurrentSelectionChanged(m_Controls->selectedPointSetWidget->GetSelectedNodes());
 }
@@ -76,23 +74,18 @@ void QmitkPointSetInteractionView::OnCurrentSelectionChanged(QmitkSingleNodeSele
   m_Controls->poinSetListWidget->SetPointSetNode(m_Controls->selectedPointSetWidget->GetSelectedNode());
 }
 
-void QmitkPointSetInteractionView::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
+void QmitkPointSetInteractionView::OnPointSelectedInList(const mitk::Point3D& point)
 {
-  if (nullptr != m_Controls)
+  if (auto* renderWindowPart = this->GetRenderWindowPart(); nullptr != renderWindowPart)
   {
-    m_Controls->poinSetListWidget->AddSliceNavigationController(renderWindowPart->GetQmitkRenderWindow("axial")->GetSliceNavigationController());
-    m_Controls->poinSetListWidget->AddSliceNavigationController(renderWindowPart->GetQmitkRenderWindow("sagittal")->GetSliceNavigationController());
-    m_Controls->poinSetListWidget->AddSliceNavigationController(renderWindowPart->GetQmitkRenderWindow("coronal")->GetSliceNavigationController());
-  }
-}
-
-void QmitkPointSetInteractionView::RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  if (nullptr != m_Controls)
-  {
-    m_Controls->poinSetListWidget->RemoveSliceNavigationController(renderWindowPart->GetQmitkRenderWindow("axial")->GetSliceNavigationController());
-    m_Controls->poinSetListWidget->RemoveSliceNavigationController(renderWindowPart->GetQmitkRenderWindow("sagittal")->GetSliceNavigationController());
-    m_Controls->poinSetListWidget->RemoveSliceNavigationController(renderWindowPart->GetQmitkRenderWindow("coronal")->GetSliceNavigationController());
+    try
+    {
+      renderWindowPart->SetSelectedPosition(point, mitk::SelectedPositionScope::ActiveWindow);
+    }
+    catch (const mitk::NoRenderWindowException& e)
+    {
+      MITK_WARN << "Cannot go to the point: " << e.GetDescription();
+    }
   }
 }
 

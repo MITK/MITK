@@ -51,7 +51,7 @@
       <item>
        <widget class="QRadioButton" name="radioSelectedReg">
         <property name="toolTip">
-         <string>Use the selected registration as bsaeline. The manipulation will be &quot;on top&quot; of the given registration.</string>
+         <string>Use the selected registration as baseline. The manipulation will be &quot;on top&quot; of the given registration.</string>
         </property>
         <property name="text">
          <string>Selected registration</string>
@@ -195,7 +195,7 @@
        <item>
         <widget class="QPushButton" name="pbTranslateToNavigator">
          <property name="toolTip">
-          <string>Translates the registration so that the moving image center is placed at the current navigator (crosshair) position. Only the translation component of the transform is modified; rotation is preserved. Useful for a quick rough pre-alignment when the misregistration is very large.</string>
+          <string>Translates the registration so that the moving image center is placed at the current navigator position (the application's position, as in the Image Navigator). Only the translation component of the transform is modified; rotation is preserved. Useful for a quick rough pre-alignment when the misregistration is very large.</string>
          </property>
          <property name="text">
           <string>Translate moving center to navigator</string>

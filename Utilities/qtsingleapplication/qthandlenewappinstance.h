@@ -17,8 +17,14 @@ found in the LICENSE file.
 
 class QtSingleApplication;
 
-bool createTemporaryDir(QString &path);
-
-QString handleNewAppInstance(QtSingleApplication *singleApp, int argc, char **argv, const QString &newInstanceArg);
+/**
+ * Hands the command-line arguments over to an already running instance of the
+ * application and exits the process, unless the arguments contain
+ * newInstanceArg.
+ *
+ * @return true if this process runs next to an already running instance,
+ *         false if it is the only one.
+ */
+bool handleNewAppInstance(QtSingleApplication *singleApp, int argc, char **argv, const QString &newInstanceArg);
 
 #endif // QTHANDLENEWAPPINSTANCE_H

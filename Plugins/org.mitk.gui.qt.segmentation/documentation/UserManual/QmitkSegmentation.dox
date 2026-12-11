@@ -43,13 +43,14 @@ For an introduction to the Segmentation Utilities or Segmentation Task List, ref
 <tr><td rowspan="3"><b>Label Navigation</b></td><td>Select and center on label</td><td><tt>Double-click</tt> label</td></tr>
 <tr><td>Highlight label in views</td><td><tt>Hover</tt> over label</td></tr>
 <tr><td>Show invisible labels</td><td><tt>Shift+Hover</tt></td></tr>
-<tr><td><b>Tool Modifiers</b></td><td>Invert tool behavior (Add ↔ Subtract, Paint ↔ Wipe)</td><td><tt>Ctrl+Draw</tt></td></tr>
+<tr><td><b>Tool Modifiers</b></td><td>Invert tool behavior (Add ↔ Subtract, Paint ↔ Wipe)</td><td><tt>Hold Ctrl</tt></td></tr>
 <tr><td rowspan="4"><b>Lasso Tool</b></td><td>Start/end segmentation</td><td><tt>Double left-click</tt></td></tr>
 <tr><td>Add anchor point</td><td><tt>Ctrl+Left-Click</tt></td></tr>
 <tr><td>Delete anchor point</td><td><tt>Del</tt> (when selected)</td></tr>
 <tr><td>Move anchor point</td><td><tt>Click+Drag</tt> anchor</td></tr>
-<tr><td rowspan="2"><b>Region Growing</b></td><td>Widen/narrow gray value range</td><td>Mouse Up/Down while drawing</td></tr>
-<tr><td>Shift gray value range</td><td>Mouse Left/Right while drawing</td></tr>
+<tr><td rowspan="3"><b>Region Growing</b></td><td>Segment a structure</td><td>Press inside it, drag to its edge, release</td></tr>
+<tr><td>Cut off a leak</td><td><tt>Ctrl</tt> / <tt>Cmd</tt> + drag a line across it</td></tr>
+<tr><td>Cancel</td><td><tt>Esc</tt> or <tt>Right-Click</tt> while dragging</td></tr>
 <tr><td rowspan="2"><b>Selection Tool</b></td><td>Show label info popup</td><td><tt>Hover</tt> over label</td></tr>
 <tr><td>Select topmost label</td><td><tt>Left-Click</tt></td></tr>
 </table>
@@ -71,7 +72,9 @@ For an introduction to the Segmentation Utilities or Segmentation Task List, ref
 The Segmentation View has a few prerequisites regarding segmentations and their reference image:
 
 - Images must be two or three-dimensional and may be either static or dynamic, e.g., are time-resolved resp. have different pixel values for different time steps.
-- Images must be single-valued, i.e. CT, MRI or ultrasound. Images from color doppler or photographic (RGB) images are only partially supported (please be aware that some tools might not be compatible with this image type).
+- Images should be single-valued, i.e. CT, MRI or ultrasound. Tools that evaluate image intensities (Threshold, UL Threshold, Otsu, GrowCut, Region Growing, Live Wire and the AI-based tools) are not available for color (RGB) or other multi-component images. Tools that only modify the segmentation (e.g. Add, Subtract, Paint, Wipe, Fill, Erase, Close, Lasso, Picking) work on any image.
+- GrowCut and the AI-based tools require a three-dimensional (static or dynamic) image and are not available for two-dimensional images.
+- Tools that are not available for the selected image and segmentation are greyed out, and their tooltip says so.
 - Segmentations must be congruent to their reference images, e.g., their voxel grids must match.
 
 \section org_mitk_views_segmentationdataselection Image selection and creating new segmentations
@@ -90,17 +93,17 @@ If multiple segmentations exist for the reference image, verify the correct one 
 
 \section org_mitk_views_segmentationgroups Groups
 
-Segmentation images consist of at least a single group called "Group 0" in which the first default label is created.
+Segmentation images consist of at least a single group called "Group 1" in which the first default label is created.
 More groups can be added and removed but there will always be at least a single group.
 Labels of the same group cannot overlap each other.
 Labels of different groups may overlap each other.
 
-For example, you could segment the whole heart as "Heart" label in "Group 0", add "Group 1" and create multiple labels of the anatomical details of the heart in that group.
-Naturally, all these labels lie within the extents of the "Heart" label of "Group 0" but in principle they are completely independent of "Group 0".
+For example, you could segment the whole heart as "Heart" label in "Group 1", add "Group 2" and create multiple labels of the anatomical details of the heart in that group.
+Naturally, all these labels lie within the extents of the "Heart" label of "Group 1" but in principle they are completely independent of "Group 1".
 Some pixels are now labelled twice, e.g., as "Heart" and "Left ventricle".
-Since the labels of "Group 1" cannot overlap each other, it is impossible to accidentally label a pixel as both "Left ventricle" and "Right ventricle".
+Since the labels of "Group 2" cannot overlap each other, it is impossible to accidentally label a pixel as both "Left ventricle" and "Right ventricle".
 
-If you would like to segment even more details you could create "Group 2" to have up to three labels per pixel.
+If you would like to segment even more details you could create "Group 3" to have up to three labels per pixel.
 Nevertheless, groups are technically a flat data structure and cannot contain nested groups.
 It is all about possibly overlapping labels from distinct groups and spatially exclusive, non-overlapping labels within the same group.
 
@@ -119,6 +122,12 @@ It is important to understand that this number is not a separate, consecutive in
 It is just the plain pixel value of the label instance, which is unique across all label instances of the whole segmentation.
 
 \imageMacro{QmitkSegmentation_LabelInstances.png,"Label instances",16.00}
+
+Tools like TotalSegmentator or VoxTell put all findings of a kind, for example lung nodules, into a single label.
+To get one label instance per finding, choose <em>Split into instances</em> from the context menu of the label.
+The label keeps its largest separate part and every further part becomes a new instance, ordered by size.
+Voxels belong to the same part if they touch at a face, an edge or a corner.
+In a segmentation with several time steps, only the current time step is split.
 
 \section org_mitk_views_segmentationlock_color_visibility Unlocking, changing color of, and hiding label instances
 
@@ -186,13 +195,20 @@ When renaming a label (via CTRL+L CTRL+R, label context menu, or ALT+double left
 The dialog displays the current color and name of the label. Its behavior depends on whether name suggestions are enforced in the preferences:
 
 <b>Enforced suggestions mode:</b>
-- You must select a name from the suggestion list; direct name and color editing is disabled
+- You must select a name from the suggestion list; direct name editing is disabled
 - Use the filter field in the Label suggestion box to search for specific suggestions
 
 <b>Non-enforced mode:</b>
-- Type the label name directly and click on the color to change it
+- Type the label name directly
 - Optionally enable <b>Auto-filter suggestions</b> to filter the suggestion list based on the current name input
 - If auto-filter is disabled, use the filter field in the Label suggestion box to search suggestions
+
+In both modes, click on the color to change it.
+Selecting a suggestion takes over its name and coding, and its color only if <b>Use suggested color</b> is checked; otherwise the label keeps the color it has.
+The dialog remembers this setting.
+While a segmentation task list with its own label suggestions is active, suggested colors are always used.
+
+A label named like another label of the same group becomes an instance of that label class and takes over its color and coding, whatever color the dialog shows.
 
 <b>Hint:</b> Double-click any suggestion to select it and automatically close the dialog.
 
@@ -244,7 +260,7 @@ The Segmentation Plugin offers a number of preferences which can be set via the 
 
 - <b>Compact view:</b> Hide tool button texts and increase icon size to save screen space
 - <b>2D display:</b> Choose between drawing segmentations as outlines or transparent overlays
-- <b>Opacity factor:</b> Adjust the transparency of segmentation overlays (slider from 0-100%)
+- <b>Opacity factor:</b> Adjust the transparency of segmentation overlays (slider from 0-100%). The outline of the active label stays opaque at any opacity factor.
 - <b>3D display:</b> Activate 3D rendering of segmentations (requires GPU)
 - <b>Data node selection mode:</b> Show only selected nodes - ensures only the selected segmentation and its reference image are visible
 
@@ -262,6 +278,10 @@ The Segmentation Plugin offers a number of preferences which can be set via the 
 - <b>Replace standard label suggestions by external:</b> When checked, external suggestions replace built-in ones; when unchecked, they are combined
 - <b>Enforce suggestions:</b> Require label names to be valid suggestions - custom label names are not allowed
 - <b>Suggest once per segmentation:</b> Each suggestion is only offered once per segmentation to avoid duplicate labels. If this is active, occurrence constraints defined by the suggestions are ignored.
+
+\subsection org_mitk_views_segmentationpreferences_interpolation 3D interpolation
+
+- <b>Add the interpolated surface as a mesh on confirmation:</b> Besides writing the result into the active label, confirming a 3D interpolation also adds the interpolated surface as a mesh below the segmentation. Off by default, as the 3D display of the segmentation already shows the result.
 
 \section org_mitk_views_segmentationtooloverview Segmentation tool overview
 
@@ -309,11 +329,11 @@ This behavior is disabled as long as any of the manual segmentation tools are ac
 \imageMacro{QmitkSegmentation_IMGIconAddSubtract.png,"Add and subtract tools",2.00}
 
 Use the left mouse button to draw a closed contour. When releasing the mouse button, the contour will be added (Add tool) to or removed (Subtract tool) from the current segmentation.
-Adding and subtracting voxels can be iteratively repeated for the same segmentation. Holding CTRL / CMD while drawing will invert the current tool's behavior (i.e. instead of adding voxels, they will be subtracted).
+Adding and subtracting voxels can be iteratively repeated for the same segmentation. Holding CTRL / CMD inverts the current tool's behavior (i.e. instead of adding voxels, they will be subtracted). The cursor and the contour color reflect the inversion as soon as the key is pressed.
 
 <table>
 <tr><th>Category</th><th>Action</th><th>Shortcut</th></tr>
-<tr><td><b>Tool Modifiers</b></td><td>Invert tool behavior (Add ↔ Subtract, Paint ↔ Wipe)</td><td><tt>Ctrl+Draw</tt></td></tr>
+<tr><td><b>Tool Modifiers</b></td><td>Invert tool behavior (Add ↔ Subtract, Paint ↔ Wipe)</td><td><tt>Hold Ctrl</tt></td></tr>
 </table>
 
 \subsection org_mitk_views_segmentationlassotool Lasso tool
@@ -326,10 +346,10 @@ The tool is a more advanced version of the add/subtract tool. It offers you the 
 -# Freehand contouring (like the add tool; press left mouse button while moving the mouse)
 -# Move anchor points (select an anchor point, press left mouse button while moving the mouse)
 -# Add new anchor points (press CTRL while click left mouse to add an anchor to the contour)
--# Delete an anchor point (press Del while ancor point is selected)
+-# Delete an anchor point (press Del while anchor point is selected)
 -# Segmentation can be added to the label (Add mode) or subtracted (Subtract mode)
 
-To start a segmentation double left click where the first ancor point should be. To end the segmentation double left click where the last ancor point should be.
+To start a segmentation double left click where the first anchor point should be. To end the segmentation double left click where the last anchor point should be.
 Please note that:
 
 - Features 3-6 are only available, if auto confirm is <i>not</i> activated
@@ -348,30 +368,36 @@ Please note that:
 \imageMacro{QmitkSegmentation_IMGIconPaintWipe.png,"Paint and wipe tools",2.00}
 
 Use the <i>Size</i> slider to change the radius of the round paintbrush tool. Move the mouse in any 2D window and press the left button to draw or erase pixels.
-Holding CTRL / CMD while drawing will invert the current tool's behavior (i.e. instead of painting voxels, they will be wiped).
+Holding CTRL / CMD inverts the current tool's behavior (i.e. instead of painting voxels, they will be wiped). The cursor and the brush outline color reflect the inversion as soon as the key is pressed.
 
 <table>
 <tr><th>Category</th><th>Action</th><th>Shortcut</th></tr>
-<tr><td><b>Tool Modifiers</b></td><td>Invert tool behavior (Add ↔ Subtract, Paint ↔ Wipe)</td><td><tt>Ctrl+Draw</tt></td></tr>
+<tr><td><b>Tool Modifiers</b></td><td>Invert tool behavior (Add ↔ Subtract, Paint ↔ Wipe)</td><td><tt>Hold Ctrl</tt></td></tr>
 </table>
 
 \subsection org_mitk_views_segmentationregiongrowingtool Region growing tool
 
 \imageMacro{QmitkSegmentation_IMGIconRegionGrowing.png,"Region growing tool",2.00}
 
-Click at one point in a 2D slice widget to add an image region to the segmentation with the region growing tool.
-Region Growing selects all pixels around the mouse cursor that have a similar gray value as the pixel below the mouse cursor.
-This allows to quickly create segmentations of structures that have a good contrast to surrounding tissue.
-The tool operates based on the current level window, so changing the level window to optimize the contrast for the ROI is encouraged.
-Moving the mouse up / down is different from left / right:
-Moving up the cursor while holding the left mouse button widens the range for the included grey values; moving it down narrows it.
-Moving the mouse left and right will shift the range.
-The tool will select more or less pixels, corresponding to the changing gray value range.
+Press the mouse button inside a structure in a 2D slice widget and drag to its edge to segment it with the region growing tool.
+The region spreads from the pressed point through tissue of similar gray value, and its edge follows the cursor: it grows out to the cursor or shrinks back to it, following the tissue everywhere else.
+It learns the gray values of the tissue while it grows, so it follows slow changes in brightness within a structure.
+Crossing into tissue of a different gray value is expensive for the region, so a leak through a gap creeps in slowly instead of flooding everything behind it.
+To get rid of a leak while dragging, move the cursor back to where the leak enters the neighboring tissue.
+Pressing well inside a structure rather than close to its border gives the best result.
+
+Releasing the button adds the region to the active label; a click without dragging adds nothing.
+Press Escape or the right mouse button while still holding the left one to discard the region instead.
+
+To cut off a leak after the region was added, hold CTRL / CMD and draw a line across it, starting and ending outside the segmentation.
+Once the line separates a part, that part is shown in red and releasing the button removes it.
+The part containing the point you last pressed to grow a region of this label in this slice is always kept; without such a point, the largest part is kept.
 
 <table>
 <tr><th>Category</th><th>Action</th><th>Shortcut</th></tr>
-<tr><td rowspan="2"><b>Region Growing</b></td><td>Widen/narrow gray value range</td><td>Mouse Up/Down while drawing</td></tr>
-<tr><td>Shift gray value range</td><td>Mouse Left/Right while drawing</td></tr>
+<tr><td rowspan="3"><b>Region Growing</b></td><td>Segment a structure</td><td>Press inside it, drag to its edge, release</td></tr>
+<tr><td>Cut off a leak</td><td><tt>Ctrl</tt> / <tt>Cmd</tt> + drag a line across it</td></tr>
+<tr><td>Cancel</td><td><tt>Esc</tt> or <tt>Right-Click</tt> while dragging</td></tr>
 </table>
 
 \subsection org_mitk_views_segmentationfilltool Fill tool
@@ -433,6 +459,7 @@ oriented planes. The 3D interpolation is not meant to be used for parallel slice
 
 You can accept the interpolation result by clicking the <i>Confirm</i>-button below the tool buttons.
 In this case the 3D interpolation will be deactivated automatically so that the result can be post-processed without any interpolation running in the background.
+Confirming writes the result into the active label. To also keep the interpolated surface as a mesh, see \ref org_mitk_views_segmentationpreferences_interpolation.
 
 Additional to the surface, black contours are shown in the 3D render window, which mark all the drawn contours used for the interpolation.
 You can navigate between the drawn contours by clicking on the corresponding <i>position</i> nodes in the data manager which are stored as sub-nodes of the selected segmentation.
@@ -446,11 +473,19 @@ After restarting the application and load your project you can click on "Reinit 
 
 The 3D tools operate on the whole image and require usually a small amount of interaction like placing seed-points or specifying certain parameters. All 3D tools provide
 an immediate segmentation feedback, which is displayed as a transparent green overlay. For accepting a preview you have to press the <i>Confirm</i> button of the selected tool.
+Tools whose authors ask to be cited in a publication show a blue card above their controls, with links to the papers or to the citation guidelines of the tool. Closing the card hides it until you restart the application. The Citation sections of these tools below tell what to cite.
+Additionally, please cite MITK itself using its software DOI https://doi.org/10.5281/zenodo.1303375.
 The following 3D tools are available:
 
 \subsection org_mitk_views_segmentation3dnninteractive nnInteractive
 
 \imageMacro{QmitkSegmentation_IMGIconnnInteractive.png,"nnInteractive tool",2.00}
+
+\subsubsection org_mitk_views_segmentation3dnninteractive_citation Citation
+
+If you use nnInteractive in a publication, please cite: Isensee, F., Rokuss, M., Krämer, L., et al.: nnInteractive: Redefining 3D Promptable Segmentation. arXiv:2503.08373 (2025), https://doi.org/10.48550/arXiv.2503.08373
+
+\subsubsection org_mitk_views_segmentation3dnninteractive_overview Overview
 
 <table>
 <tr><th>Category</th><th>Action</th><th>Shortcut</th></tr>
@@ -503,6 +538,7 @@ For a remote session, MITK connects to the configured server instead.
 
 Once initialization completes successfully, you can begin using the nnInteractive tool.
 If you run locally and no supported GPU is detected, a warning informs you that nnInteractive will run slowly and recommends hardware that enables a fully interactive workflow.
+The warning appears once each time the application is started; selecting <b>CPU</b> under <b>Computation backend</b> in the nnInteractive preferences turns it off.
 
 \imageMacro{nnInteractive_CPU.png,"A warning when nnInteractive is running on CPU",16.00}
 
@@ -521,6 +557,7 @@ A client-only installation can only run remotely, so its inference mode is fixed
 Under <i>Model</i>, nnInteractive uses a recommended checkpoint that is downloaded from Hugging Face by default.
 You can select a different checkpoint from the list or point nnInteractive to a checkpoint folder already present on disk.
 When you run locally with a downloaded checkpoint and a newer recommended checkpoint becomes available, MITK offers to switch to it once per application run.
+Until you switch, nnInteractive keeps using the checkpoint you have.
 Once a session is running, the checkpoint's license is shown in the tool, directly below the <b>Initialize</b> button.
 
 Under <i>Computation backend</i> you can switch between <i>Auto</i> (default), <i>CPU</i>, and <i>GPU</i>.
@@ -544,42 +581,113 @@ While you work, the proposed segmentation is shown as a live preview in the colo
 The Confirm button names the label that the result will be written to and shows its color, for example <b>Confirm Liver</b>, so you always know where the segmentation will go.
 When you are satisfied with the result - often after only a single point or scribble - click it (or press <tt>C</tt>) to write the segmented pixels to that label.
 
+Each interaction is computed in the background, so the application stays responsive.
+Until the result is shown, the tool's controls are disabled and further interactions in the views are ignored.
+A progress notification offers to cancel a computation that takes too long; cancelling ends the session, so you initialize it again.
+
 The <b>Auto-zoom</b> option, enabled by default, lets the model widen the region it analyzes when a segment reaches the edge, so large structures are not cut off.
 It improves completeness at the cost of speed and is not available on the CPU.
 
 If the active label already contains a segmentation, nnInteractive uses it as a starting point, so you can refine an existing result instead of starting over.
+While the preview shows that content, the label itself is hidden, so it is not drawn twice; hiding the preview (V) or setting its opacity to 0 shows the label again for comparison.
 With <b>Auto-refine preexisting label content</b> enabled, the model refines that content immediately; with it disabled, the existing content is kept as-is until your next interaction.
+Changing the option before your first interaction applies it right away.
 Refining preexisting content requires a model or server that supports it.
 
 You can undo the most recent interaction with the <b>Undo</b> button (or press <tt>U</tt>).
-nnInteractive supports a single level of undo, so after undoing once nothing more can be undone until you add another interaction.
+Repeat it to step back further: nnInteractive keeps your last ten interactions for this.
+A remote server can be set up to keep a different number or none, and nnInteractive versions before 2.8 keep only the last one.
 To discard all current interactions and start over, use <b>Reset</b> (or press <tt>R</tt>).
 
 Within a single session, you can switch the active label at any time to segment multiple structures without reinitializing nnInteractive.
 Two automation options on the preferences page streamline this workflow: <i>Auto-create next label</i> prepares a new empty label as soon as you confirm one, so you can keep segmenting, and <i>Auto-confirm after single interaction</i> confirms automatically after your first interaction, which is convenient when a single interaction per label is enough.
 
+With <i>Auto-create next label</i>, confirming adds a new, empty label to the same group and selects it, so that your next interactions segment the next structure.
+It gets the default label name, which you can change at any time.
+If you uncheck <i>Ignore label naming preferences</i> on the preferences page, the label naming preferences of the Segmentation view apply instead, so that you may be asked for a name.
+If the label is still empty when you close nnInteractive or switch to another tool, it is removed again and the label you confirmed last becomes active.
+The label is kept if you select a different label or click <b>Reset</b> in the meantime, or once it has content.
+
 The tool's <b>Undo</b> and the application-wide undo work at different levels, and both stay available while the tool is active.
-The tool's <b>Undo</b> (<tt>U</tt>) reverts only your most recent interaction within the current, unconfirmed result; there is no further interaction history to step back through.
+The tool's <b>Undo</b> (<tt>U</tt>) steps back through your most recent interactions within the current, unconfirmed result.
 Confirming a segmentation is recorded as a single step on the application-wide undo stack, just like the other editing tools, so a confirmed label is reverted with the application-wide <b>Undo</b> in the toolbar (<tt>CTRL+Z</tt>) rather than with the tool's <b>Undo</b>.
 While you have an unconfirmed result in progress, the application-wide <b>Undo</b> does not affect your current interactions; it reverts a previously confirmed label or an earlier operation instead.
 In short, press <tt>U</tt> to take back your last interaction and <tt>CTRL+Z</tt> to take back a confirmed label.
 
+\subsection org_mitk_views_segmentationVoxTell VoxTell Tool
+
+\subsubsection org_mitk_views_segmentationVoxTellCitation Citation
+
+If you use VoxTell in a publication, please cite: Rokuss, M., Langenberg, M., et al.: VoxTell: Free-Text Promptable Universal 3D Medical Image Segmentation. In: Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), 2026. Preprint: https://doi.org/10.48550/arXiv.2511.11450
+
+\subsubsection org_mitk_views_segmentationVoxTellOverview Overview
+
+VoxTell segments anatomical structures in a 3D image from free-text descriptions, called prompts. Instead of placing points or choosing from a fixed list of structures, you type what you are looking for, for example <i>liver</i> or <i>left kidney</i>, and VoxTell outlines it. The tool works with CT and MR images of any format that MITK can load. For more information on the model, refer to https://github.com/MIC-DKFZ/VoxTell
+
+VoxTell runs in a Python virtual environment that MITK creates and manages for you using its own embedded Python; no separate system Python installation is required. The installation needs several gigabytes of disk space for PyTorch and the model. A CUDA-enabled GPU is strongly recommended; on a CPU, a run can take many minutes.
+
+The model that VoxTell downloads by default is licensed for non-commercial use only (CC BY-NC-SA 4.0). Please review the model card of VoxTell at https://huggingface.co/mrokuss/VoxTell before you use it.
+
+\subsubsection org_mitk_views_segmentationVoxTellWorkflow Workflow
+
+-# Select the VoxTell tool in the Segmentation View. If VoxTell is not installed yet, the first button reads "Install VoxTell". Click it, decide whether to download the text model for unknown prompts right away (see below), and confirm the installation dialog. This downloads PyTorch, VoxTell and its model, several gigabytes in total, and may take a while, but it is a one-time step.
+-# Click "Initialize" to load the model onto the compute device. This takes several seconds; a progress notification shows it and offers to cancel it. If the model has not been downloaded yet, a progress notification shows the download first and offers to cancel it. While the model is loaded, the button reads "Uninitialize"; click it to release the memory without leaving the tool. If no suitable GPU is found, a warning tells you that VoxTell runs on the CPU, which is significantly slower. The warning appears once each time the application is started; selecting the CPU as the device in the VoxTell settings turns it off.
+-# Type the structures you want to segment into the text field, one prompt per line, and click "Segment" (or press Ctrl+Enter). All prompts are computed in one run. A progress notification shows how far it has come and offers to cancel it. VoxTell stops between the steps of its computation. If it has not stopped ten seconds after you cancel, the tool ends it and loads the model again. On the CPU, where a step takes longer, this is the usual case.
+-# The result has one label per prompt, named like the prompt. With "Auto-confirm on success" checked, as it is by default, the labels are added to your segmentation as soon as the run succeeds; Undo (Ctrl+Z) removes them again. Otherwise the result is shown as a preview: choose whether to transfer all labels or only selected ones, then confirm the preview to add the labels to your segmentation. With "Transfer selected labels", the preview waits for your selection even if auto-confirm is checked. The tool stays active, so you can continue with other prompts.
+
+Prompts that VoxTell finds nothing for get no label in the preview, so they cannot end up in your segmentation as empty labels. The info card below the Segment button lists them after the run. The image may not show these structures; if it does, try a different wording.
+
+Results can overlap, for example <i>heart</i> and <i>left ventricle</i>, or <i>lung</i> and <i>left lung</i>. With "Create groups as needed" checked, as it is by default, each result goes into the first group in which it overlaps neither an existing label nor another result: the active group, another group of your segmentation, or a new group. Neighboring structures that share just a few voxels at their border do not count as overlapping; those voxels stay with the label that has them. Existing labels are never changed. Without the option, all results go into the active group, where a later prompt takes the voxels of an earlier one, and confirming overwrites existing labels that are not locked.
+
+\subsubsection org_mitk_views_segmentationVoxTellPrompts Prompts
+
+VoxTell understands free text. It ships with prepared descriptions of a large number of anatomical terms, and prompts that match one of them run right away. While you type a prompt, the tool suggests the terms VoxTell knows that contain what you typed; choose one with the arrow keys and Enter or Tab to complete the line and start the next one, or keep typing. Any other wording needs an additional text model of about 8 GB. Before a run that needs it, the tool lists the prompts that VoxTell does not know and asks whether to use the text model. You can also continue with the known prompts only, or cancel. Prompts are not case sensitive, and a prompt that appears twice is segmented once.
+
+The text model is downloaded during the installation if you ask for it there, or otherwise the first time it is needed, with a progress notification that offers to cancel the download. Loading it into memory for the first time in a session can take a minute; a progress notification shows it and offers to cancel it, which ends VoxTell and loads its model again. It needs about 8 GB of memory on the GPU, or about 16 GB on the CPU.
+
+\subsubsection org_mitk_views_segmentationVoxTellImages Image requirements
+
+- VoxTell relies on the orientation of the image to tell left from right, for example the left kidney from the right one. MITK derives the orientation from the geometry of the image, so the geometry has to be correct. If a simple prompt like <i>liver</i> segments parts of the spleen instead, the orientation of the image is probably wrong.
+- VoxTell does not resample the image. For images with a very uncommon voxel spacing, for example brain MR images of very high resolution, resample the image to a typical clinical spacing of about 1.5 mm before you segment it.
+- The image must be a three-dimensional scalar image. For a dynamic image, the currently selected time step is segmented. To segment all time steps, check "Process all time steps" before you confirm, or before you segment if auto-confirm is checked; the result of every time step is then computed, which can take long.
+- A region of interest is not supported.
+
+\subsubsection org_mitk_views_segmentationVoxTellSettings Settings
+
+Click "Settings" in the tool (or open Preferences (Ctrl+P) > Segmentation > VoxTell) to choose the compute device (automatic, a specific GPU, or the CPU), to use a model folder on your computer instead of the download, to check for a newer version of VoxTell, or to uninstall the managed environment. The device and the model are part of what is loaded, so changing one of them unloads the model; initialize it again to apply the change. The downloaded model stays in the cache of Hugging Face when you uninstall VoxTell.
+
 \subsection org_mitk_views_segmentationTotalSegmentator TotalSegmentator Tool
 
-\imageMacro{QmitkSegmentation_TotalsegmentatorTool.png,"TotalSegmentator tool",2.00}
+\subsubsection org_mitk_views_segmentationTotalSegmentatorCitation Citation
 
-This tool provides a GUI to the deep learning-based segmentation algorithm called TotalSegmentator. With it you can predict segmentation masks for a large number of anatomical structures in CT and MR images loaded in MITK. For the list of tasks and supported classes, refer to https://github.com/wasserth/TotalSegmentator
+If you use TotalSegmentator in a publication, please follow its general citation guidelines at https://github.com/wasserth/TotalSegmentator#reference and cite the task-specific publications listed at https://github.com/wasserth/TotalSegmentator#subtasks.
 
-TotalSegmentator runs in a Python virtual environment that MITK creates and manages for you using its own embedded Python; no separate system Python installation is required. For best performance, a CUDA-enabled GPU is recommended.
+\subsubsection org_mitk_views_segmentationTotalSegmentatorOverview Overview
+
+\imageMacroEx{QmitkSegmentation_TotalsegmentatorTool.png,"The TotalSegmentator tool with some of the structures of the task total checked",9.00,356}
+
+TotalSegmentator segments a large number of anatomical structures in CT and MR images in one run, from organs, bones and muscles to vessels. It offers several tasks: "total" segments the whole body, while other tasks cover particular regions or structures in more detail. For the tasks and their structures, refer to https://github.com/wasserth/TotalSegmentator
+
+TotalSegmentator runs in a Python virtual environment that MITK creates and manages for you using its own embedded Python; no separate system Python installation is required. A CUDA-enabled GPU is strongly recommended; on a CPU, a run can take many minutes.
 
 \subsubsection org_mitk_views_segmentationTotalSegmentatorWorkflow Workflow
 
--# Select the TotalSegmentator tool in the Segmentation View. If TotalSegmentator is not installed yet, click "Install TotalSegmentator". A dialog shows the installation progress; it downloads several packages and may take a while, but this is a one-time step.
--# Once installed, choose a task from the drop-down. The default "total" segments the whole body. For the "total" and "total_mr" tasks, faster lower-resolution variants ("fast", 3 mm, and "fastest", 6 mm) are offered as separate entries. Tasks that require a (free, non-commercial) TotalSegmentator license are marked "License required:" and cannot be run until a license is set (see below).
--# Click "Run TotalSegmentator" to compute a preview. On the first run of a task, the required model weights are downloaded automatically. The run executes in a background process, so the application stays responsive and can be cancelled.
--# Confirm the preview to transfer it into your segmentation.
+-# Select the TotalSegmentator tool in the Segmentation View. If TotalSegmentator is not installed yet, click "Install TotalSegmentator". A dialog shows the installation progress; it downloads PyTorch, TotalSegmentator and the packages they need, which may take a while, but this is a one-time step.
+-# When you select the tool, TotalSegmentator starts in the background and reads its tasks, which takes a few seconds. A progress notification shows it and offers to cancel it. If the installed release of TotalSegmentator is not the one this version of MITK needs, the tool says so; uninstall it in the settings and install it again.
+-# Choose a task from the drop-down. The whole-body tasks come first, then the other tasks, then the tasks that require a license. Tasks for MR images are marked "(MR)". A task that can also run at a lower resolution offers it as a separate entry, for example "total - fast (3 mm)" and "total - fastest (6 mm)", which are quicker but less detailed. Tasks that require a (free, non-commercial) TotalSegmentator license are marked "License required:" and cannot be run until a license is set (see below).
+-# For the whole-body tasks, you can choose which structures to segment (see below). By default, a task segments all of its structures.
+-# Click "Run TotalSegmentator" to compute a preview. On the first run of a task, its model weights are downloaded, which the progress notification says. The application stays responsive during the run, and the progress notification offers to cancel it, which stops TotalSegmentator at once.
+-# The preview has one label per structure that TotalSegmentator found, named like the structure. If it found none of them, the tool says so. Choose whether to transfer all labels or only selected ones, then confirm the preview to add the labels to your segmentation. The tool stays active, so you can run another task.
 
-Click "Settings" in the tool (or open Preferences (Ctrl+P) > TotalSegmentator) to choose the compute device (a specific GPU, or CPU), enter a TotalSegmentator license to unlock the licensed tasks, clear the downloaded model weights, or uninstall the managed environment.
+For a dynamic image, the currently selected time step is segmented. To segment all time steps, check "Process all time steps" before you confirm; the result of every time step is then computed, which can take long.
+
+\subsubsection org_mitk_views_segmentationTotalSegmentatorStructures Structures
+
+The tasks whose names start with "total" can segment a subset of their structures, which is quicker than segmenting all of them. For these tasks, the tool lists the structures of the task. Check the ones you want to segment; a click anywhere on an entry checks or unchecks it. To find a structure, type a part of its name into the filter field above the list. The line above the filter names the checked structures, as many as fit, and its tool tip names all of them. "Clear" unchecks all structures, so that the task segments all of them again, and so does choosing another task. For a subset, TotalSegmentator first locates the region of the chosen structures with an additional model, which it downloads on the first run that needs it.
+
+\subsubsection org_mitk_views_segmentationTotalSegmentatorSettings Settings
+
+Click "Settings" in the tool (or open Preferences (Ctrl+P) > Segmentation > TotalSegmentator) to choose the compute device (a GPU chosen automatically, a specific GPU, or the CPU), to enter a TotalSegmentator license that unlocks the licensed tasks, to clear the downloaded model weights, or to uninstall the managed environment. Clearing the weights or uninstalling stops TotalSegmentator first; weights that were cleared are downloaded again when a task needs them.
 
 \subsection org_mitk_views_segmentation3dthresholdtool 3D Threshold tool
 
@@ -629,9 +737,11 @@ Segmentations are never an end in themselves. Consequently, the segmentation vie
 
 \imageMacro{QmitkSegmentation_IMGDataManagerContextMenu.png,"Context menu items for segmentations",16.00}
 
-- <b>Create polygon model</b> applies the marching cubes algorithm to the segmentation. This polygon model can be used for visualization in 3D or other applications such as stereolithography (3D printing).
-- <b>Create smoothed polygon model</b> uses smoothing in addition to the marching cubes algorithm, which creates models that do not follow the exact outlines of the segmentation, but look smoother.
+- <b>Create polygon model</b> extracts a surface from the segmentation (surface nets), one polygon model per label. This polygon model can be used for visualization in 3D or other applications such as stereolithography (3D printing).
+- <b>Create smoothed polygon model</b> additionally smooths the surface, which creates models that do not follow the exact outlines of the segmentation, but look smoother.
 - <b>Autocrop</b> can save memory. Manual segmentations have the same extent as the patient image, even if the segmentation comprises only a small sub-volume. This invisible and meaningless margin is removed by autocropping.
+
+For a segmentation of a 3D+t image, the polygon models have the same time steps as the segmentation. Where a label is absent at a time step, its polygon model is empty there. Saved as VTKHDF, the default in the Save dialog, a polygon model keeps all its time steps and their times in one file; the other surface formats write one file per time step.
 
 \section org_mitk_views_segmentationof3dtimages Segmentation of 3D+t images
 

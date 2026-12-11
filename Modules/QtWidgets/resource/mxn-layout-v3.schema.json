@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mitk.org/schemas/mxn-layout-3.0.json",
+  "title": "MITK MxN Multi-Widget Layout (v3.0)",
+  "description": "Canonical layout description for QmitkMxNMultiWidgetEditor. The on-disk format of `mxnLayout_*.json` preset files and the document consumed by `QmitkMxNMultiWidget::ApplyLayout` / produced by `QmitkMxNMultiWidget::SerializeLayout`. Layout describes only the splitter tree, per-window placement state (view direction, synchronization links), and per-group state. It does NOT describe global rendering state (selected position, time, camera).\n\nThe loader accepts v2.0 and v3.0 in one code path, and writers emit \"3.0\". A v2.0 document loads as before (missing `links` keys default to unsynced per-cell singleton behavior) unless it names a group `global`, which v2.0 rejects as well; relabeled as \"3.0\", it additionally needs `links.time` in every window. There is no mandatory migration. The reverse does not hold - a v2-only loader refuses \"3.0\" documents at its version check, correctly, since it cannot honor the extra dimensions.\n\nWindow identity vs. display label: each window has a required `id` (the identity) and an optional `name` (a human-readable display label). The `id` is in fully-qualified form `<editor_name>__<bare_id>`, MUST be unique within the document, and is the canonical string used everywhere a window is addressed: as the engine-side render-window name, as the URL path segment in the REST `/rendering/editors/mxn/windows/{id}/...` sub-resources, as the per-renderer DataNode property context key, and in persisted state. The editor neither prepends nor strips a prefix at load or serialize time. The C++ loader enforces structural uniqueness at apply time and additionally enforces that the `<editor_name>` segment matches the loading editor's `multiWidgetName` (default `mxn`).\n\nSynchronization model: cells declare per-dimension links via `links.<dim>`. Cells with the same group for the same dimension are mutually linked and synchronized on that dimension only. Group names live in a single namespace shared across dimensions, in which the id `global` is reserved (see below); per-group persisted state lives in the top-level `groups` dict (v3.0 knows the selection bundle's `select_all` plus the optional cosmetic `color` and `name`).\n\nLink value forms: every dimension accepts the string shorthand (a bare group name). The object form `{\"target\": <group>, ...}` carries modifiers; v3.0 knows one modifier, `offset`, accepted only by `slice` (integer, in displayed slices), `zoom` (multiplicative factor > 0), and `pan` (2D in-plane world-mm vector `[x, y]`). A `slice`, `zoom` or `pan` group holds one value. When the layout is applied, a named group takes it from its seed (its pre-order first member: the value the seed would show without its own offset), while the slice group `global` keeps the application's position; every member shows the value combined with its own offset. A member that cannot show it - beyond the end of its slice range, or where its camera stops - shows the nearest it can, and the group's value stays. `orientation` relays plane changes and aligns a joining cell to its group's plane; `windowing` and `lut` relay changes to every member but do not converge a joining cell, which keeps its own value until the group's next change.\n\nDimension semantics worth knowing when authoring: grouped `pan` is world-mm-locked (the same gesture shifts every member the same world distance, so a more-zoomed cell moves more pixels); grouped `zoom` shares one visible extent, the view's half-height in mm, which each member shows divided by its offset factor - not the anatomical center, which is `pan`'s; a `slice` group shares a world cut point, and each member shows the slice of its own orientation through it, so orthogonal windows linked on slice show the planes through one point; a `crosshair` group shares a cursor, a world point that moves no slice - a click in a window sets its crosshair group's cursor and its slice group's cut point, nothing else (crosshair accepts no offset); a `slice` group never drives application-global time and time never drives a `slice` group (a single-slice member shows its one slice wherever the group's cut point lies, and a scroll on a single-slice cell steps the global time without moving its slice-linked peers).\n\nTime: every window follows the application's time, so `links.time` names the reserved group `global` (`\"time\": \"global\"` or `{\"target\": \"global\"}`, without modifiers). It is required in every window while `global` is the only time group. Once time groups ship it becomes optional, and a missing `time` then means independent on time, as a missing key does on every other dimension.\n\nThe reserved group `global`: its members follow the application's value instead of a value of their own. On `slice` and `crosshair` that value is the application's global position, shared with the StdMultiWidget, the windows of other editors, the Image Navigator and REST. It always exists, MUST NOT be a key of `groups`, and is accepted as the target of `links.time`, `links.slice` (with an `offset` too) and `links.crosshair`. The id is reserved in every spelling (`Global`, `GLOBAL`, ...), in v2.0 documents as well. As a link target it is written `global`, the only spelling this schema accepts there; the loader also reads any other spelling as `global`, and a save writes it canonically. Its display name is \"Global\"; its color is the gray `#c7c7c7` on the barcodes, plates and arrange-mode frames, which are dark in every style, and the current style's icon color on surfaces that follow the style. A group `color` at a CIE76 distance below 15 to `#c7c7c7` (the Dark style's icon color) or to `#424242` (the Light style's), in every style, is ignored on load; a group `name` \"Global\" (in any case, ignoring surrounding blanks) is refused by this schema and ignored by the loader.\n\nLazy vs. strict mode: the top-level `groups` dict is OPTIONAL. When present, it is authoritative - every label appearing in any cell's `links` (any dimension) MUST be a key in `groups`, except the reserved group `global`, which never is; otherwise the loader throws. When absent, every referenced label becomes an implicit group with property defaults. Tool-generated documents SHOULD always include `groups` explicitly.\n\nClosure scope by version: this schema is closed (`additionalProperties: false` everywhere, including inside `links` and link objects). The C++ loader runs no JSON-schema validator; closure is enforced at runtime by its validation pre-walk, and only for `\"3.0\"` documents - an unknown window key, an unknown link key, an unknown modifier, or an `offset` on a dimension that does not accept it (or of the wrong type) throws. `\"2.0\"` documents keep their historical lenient behavior: unknown window and link keys, a typo'd link key among them, are silently ignored. There are two exceptions. A `\"2.0\"` document with the v3.0 additions `render_mode` or `\"free\"` is rejected, since ignoring them would load a 3D window as 2D. And a `\"2.0\"` document that names a group `global`, as a `links.selection` target or a `groups` key, is rejected: `global` is meant to follow the application's value on selection as well, and a file that loaded it as an ordinary group would then silently change its meaning.\n\n3D windows: `render_mode: \"3d\"` makes a window a 3D view. Its `view_direction` keeps its meaning (the direction the camera looks from), so an orientation group may mix 2D and 3D windows. A 3D window synchronizes pan (relatively: it follows pan gestures but never takes or defines a pan group's value), zoom (by the visible half-height at the camera's focal point), orientation and selection, and follows the application's time like every window. Rules the loader enforces beyond this schema: the members of an orientation group share one direction, so a `\"free\"` window may share an orientation group only with other `\"free\"` windows - never with a 2D window or a window with a standard direction.",
+
+  "type": "object",
+  "required": ["version", "root"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": "3.0",
+      "description": "Schema version. Writers MUST emit \"3.0\". The C++ loader also accepts \"2.0\" documents, which mxn-layout-v2.schema.json describes; apart from its version, a 2.0 document is a 3.0 document that uses only the selection dimension and omits `links.time`, which 3.0 requires."
+    },
+    "name": {
+      "type": "string",
+      "description": "Optional human-readable preset name. Pure metadata - does not affect loading or rendering."
+    },
+    "groups": {
+      "$ref": "#/$defs/groups",
+      "description": "Synchronization groups referenced by cells via `links.<dim>`. Optional. When present, authoritative - every label appearing in any cell's `links` (any dimension) MUST be a key here, except the reserved group `global`, which MUST NOT be; missing labels throw at load time. When absent, every referenced label becomes an implicit group with property defaults. Tool-generated documents SHOULD always include this field.\n\nGroup seeding at load: each group's runtime state is seeded from the cell that appears first in document order whose `links.<dim>` names that group (pre-order traversal of the splitter tree). For `selection` this seeds the per-renderer node properties (visible, layer) of a select-all group, while a curated group starts with no node selected; for `slice` / `zoom` / `pan` the value the seed cell would show without its own offset becomes the group's value, which every other member shows combined with its declared offset. The slice group `global` takes no seed: it keeps the application's position. Hand-authors who want a specific cell to be the seed should list that cell first among the group's members."
+    },
+    "root": {
+      "$ref": "#/$defs/split",
+      "description": "Root of the layout tree. Always a split, even for a single-window layout (which is a split with one window child)."
+    }
+  },
+
+  "$defs": {
+    "groups": {
+      "type": "object",
+      "description": "Map from group name to group entry. Group names are arbitrary URL-segment-safe identifiers other than the reserved `global`; the same name MAY be referenced from multiple dimensions in cells' `links`.",
+      "additionalProperties": { "$ref": "#/$defs/group_entry" },
+      "propertyNames": { "$ref": "#/$defs/group_name" }
+    },
+
+    "group_entry": {
+      "type": "object",
+      "description": "Properties shared across cells linked to this group. `select_all` is the selection bundle's UX-mode; `color` and `name` are optional cosmetic fields for the sync furniture. A group that only navigation dimensions reference may use an empty entry; it then exists only while a cell links it. Schema is closed - unknown properties are rejected at authoring time (the C++ loader tolerates unknown entry keys for compatibility).",
+      "additionalProperties": false,
+      "properties": {
+        "select_all": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether cells in this group display all data nodes (true) or a curated subset (false). Persisted state for the selection bundle's UX-mode, shared by every cell whose `links.selection` names this group. Optional; defaults to true. A curated group selects no node when the layout is applied: the document cannot name the nodes it curates, so they are added explicitly. On a group that only navigation links reference, its presence keeps the group after its last link is removed; writers emit it for every group the editor holds as its own."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "description": "Optional group hue as a hex RGB string. Honored verbatim by the sync furniture (hardcoded, not themed), so a designed layout looks the same in dark and light styles. When absent, a session-stable default hue is assigned by group creation order. The loader ignores, with a warning, a malformed value and a value too close to the reserved group `global`'s colors - a CIE76 distance below 15 to #c7c7c7 or to #424242, in every style (default hue applies); it never rejects the document over it."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "not": { "pattern": "^\\s*[Gg][Ll][Oo][Bb][Aa][Ll]\\s*$" },
+          "description": "Optional human-readable display name, shown identically on every surface (layout editor, window plates, sync barcode tooltips). Free text, distinct from the URL-segment-safe group id used as the dict key. \"Global\" (in any case, ignoring surrounding blanks) is the reserved group's display name: this schema refuses it, and the loader ignores it with a warning so the group id applies. When absent, surfaces display the group id."
+        }
+      }
+    },
+
+    "group_name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+$",
+      "not": { "pattern": "^[Gg][Ll][Oo][Bb][Aa][Ll]$" },
+      "description": "URL-segment-safe group label; one namespace shared across all dimensions. The reserved group `global` is no group name in any spelling; `link_slice` and `link_crosshair` accept it through `position_target`, and `link_time` accepts only it."
+    },
+
+    "position_target": {
+      "description": "Target of a link on the application's position (slice, crosshair): a group name, or the reserved group `global`, whose members follow the application's global position, shared with the StdMultiWidget and other editors. `global` takes no entry in `groups`.",
+      "oneOf": [
+        { "$ref": "#/$defs/group_name" },
+        { "const": "global" }
+      ]
+    },
+
+    "link_time": {
+      "description": "Time link. Every window follows the application's time, which the reserved group `global` stands for, so `global` is the only target: the string shorthand or an object with only `target`. Required while `global` is the only time group.",
+      "oneOf": [
+        { "const": "global" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["target"],
+          "properties": {
+            "target": { "const": "global" }
+          }
+        }
+      ]
+    },
+
+    "link_plain": {
+      "description": "Link value for dimensions without modifiers (`selection`, `orientation`, `windowing`, `lut`): a bare group name, or an object with only `target` (reserved for future modifiers).",
+      "oneOf": [
+        { "$ref": "#/$defs/group_name" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["target"],
+          "properties": {
+            "target": { "$ref": "#/$defs/group_name" }
+          }
+        }
+      ]
+    },
+
+    "link_crosshair": {
+      "description": "Crosshair link: a group name or `global` (see `position_target`), or an object with only `target` (reserved for future modifiers).",
+      "oneOf": [
+        { "$ref": "#/$defs/position_target" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["target"],
+          "properties": {
+            "target": { "$ref": "#/$defs/position_target" }
+          }
+        }
+      ]
+    },
+
+    "link_slice": {
+      "description": "Slice link: group name shorthand, or object with an integer `offset` in displayed slices - the index the navigator shows, which follows the slice axis of the window's reference (slice navigation input) geometry and can run opposite to the slice stepper. Each member shows the group's cut point moved by its offset; a member whose stack does not reach that slice shows its edge slice and is flagged, while the group keeps its value - the movie-frame use case (-1 / 0 / +1).",
+      "oneOf": [
+        { "$ref": "#/$defs/position_target" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["target"],
+          "properties": {
+            "target": { "$ref": "#/$defs/position_target" },
+            "offset": { "type": "integer", "default": 0 }
+          }
+        }
+      ]
+    },
+
+    "link_zoom": {
+      "description": "Zoom link: group name shorthand, or object with a multiplicative factor `offset` (> 0). The group holds one visible half-height in mm, which each member shows divided by its factor: a member with offset 2.0 is zoomed in twice as far as one with 1.0, and members with equal factors show the same extent.",
+      "oneOf": [
+        { "$ref": "#/$defs/group_name" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["target"],
+          "properties": {
+            "target": { "$ref": "#/$defs/group_name" },
+            "offset": { "type": "number", "exclusiveMinimum": 0, "default": 1.0 }
+          }
+        }
+      ]
+    },
+
+    "link_pan": {
+      "description": "Pan link: group name shorthand, or object with a 2D in-plane world-mm `offset` `[x, y]`. The member stays centered a constant world distance from the group's position, also under zoom. The offset is interpreted in each member's own plane frame (unambiguous when members share orientation).",
+      "oneOf": [
+        { "$ref": "#/$defs/group_name" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["target"],
+          "properties": {
+            "target": { "$ref": "#/$defs/group_name" },
+            "offset": {
+              "type": "array",
+              "items": { "type": "number" },
+              "minItems": 2,
+              "maxItems": 2,
+              "default": [0, 0]
+            }
+          }
+        }
+      ]
+    },
+
+    "node": {
+      "description": "A layout-tree node. Either an interior split or a leaf window.",
+      "oneOf": [
+        { "$ref": "#/$defs/split" },
+        { "$ref": "#/$defs/window" }
+      ]
+    },
+
+    "split": {
+      "type": "object",
+      "description": "An interior splitter dividing its area among children along one axis. Maps to QSplitter.",
+      "required": ["type", "orientation", "children"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "split" },
+        "orientation": {
+          "enum": ["horizontal", "vertical"],
+          "description": "\"horizontal\" arranges children left-to-right (Qt::Horizontal); \"vertical\" arranges children top-to-bottom (Qt::Vertical)."
+        },
+        "size": {
+          "$ref": "#/$defs/size",
+          "description": "Splitter weight assigned by this node's parent. Optional inside another split's `children` (default weight 1 applies when omitted); absent on the document root (which has no parent)."
+        },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Ordered list of child nodes. `size` is optional on each child; omitted children take the default weight 1. Mixed siblings compute as ratios, e.g. `[size: 3, default, default]` yields 3:1:1.",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        }
+      }
+    },
+
+    "window": {
+      "type": "object",
+      "description": "A leaf render-window. Maps to QmitkRenderWindowWidget.",
+      "required": ["type", "id", "view_direction", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "window" },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9.-]*__[A-Za-z0-9_.-]+$",
+          "description": "Window identity, in fully-qualified form `<editor_name>__<bare_id>`. See the top-level description; unchanged from v2.0."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional human-readable display label. Free-form: no pattern constraint, not required to be unique within the document. Pure metadata. Omit when absent rather than emitting an empty string."
+        },
+        "view_direction": {
+          "enum": ["axial", "sagittal", "coronal", "original", "free"],
+          "description": "The direction the window looks from. A 2D window shows this anatomical plane. A 3D window looks along the normal of exactly the plane a 2D window with the same direction and reference geometry shows, with the same view-up. \"original\" preserves the data's native orientation (the reference geometry's own slicing, or axial when it has none). \"free\" (3D only) keeps whatever rotation the user gave the camera; the rotation itself is not persisted, a loaded \"free\" window starts from the anterior view. An orientation group whose windows are all \"free\" rotates together."
+        },
+        "render_mode": {
+          "enum": ["2d", "3d"],
+          "default": "2d",
+          "description": "Whether the window shows a 2D slice or a 3D view of the data's 3D representations (segmentations, surfaces, volume rendering). Optional; writers emit it only for \"3d\". A 3D window synchronizes `pan`, `zoom`, `orientation` and `selection`, and follows the application's time like every window; its links on `slice`, `crosshair`, `windowing` and `lut` are kept but have no effect while it renders 3D."
+        },
+        "links": {
+          "$ref": "#/$defs/links",
+          "description": "Per-dimension synchronization links for this window. Required: every window MUST declare `links.selection` and `links.time` explicitly. Any other key may be omitted - a missing key means the cell is unsynced (a per-cell singleton) on that dimension, reproducing v2.0 semantics."
+        },
+        "size": {
+          "$ref": "#/$defs/size",
+          "description": "Splitter weight assigned by this window's parent split. Optional; default weight 1 applies when omitted."
+        }
+      },
+      "if": {
+        "not": {
+          "required": ["render_mode"],
+          "properties": { "render_mode": { "const": "3d" } }
+        }
+      },
+      "then": {
+        "properties": { "view_direction": { "not": { "const": "free" } } }
+      }
+    },
+
+    "links": {
+      "type": "object",
+      "description": "Per-dimension synchronization links. Cells with the same group for the same dimension are mutually linked on exactly that dimension. The same group name MAY be referenced across multiple dimensions (one namespace). `time` accepts only the reserved group `global`; `slice` and `crosshair` accept it besides group names. Closed: unknown keys are rejected for \"3.0\" documents.",
+      "required": ["selection", "time"],
+      "additionalProperties": false,
+      "properties": {
+        "selection":   { "$ref": "#/$defs/link_plain" },
+        "time":        { "$ref": "#/$defs/link_time" },
+        "pan":         { "$ref": "#/$defs/link_pan" },
+        "zoom":        { "$ref": "#/$defs/link_zoom" },
+        "slice":       { "$ref": "#/$defs/link_slice" },
+        "crosshair":   { "$ref": "#/$defs/link_crosshair" },
+        "orientation": { "$ref": "#/$defs/link_plain" },
+        "windowing":   { "$ref": "#/$defs/link_plain" },
+        "lut":         { "$ref": "#/$defs/link_plain" }
+      }
+    },
+
+    "size": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Splitter-child weight. Only the ratio between siblings matters. Must be >= 1; 0 would collapse the pane in Qt, but the format has no documented 'hide this cell' semantics, so 0 is rejected by both the schema and the C++ loader."
+    }
+  },
+
+  "examples": [
+    {
+      "version": "3.0",
+      "name": "Movie frame: three axial cells at slice offsets -1 / 0 / +1",
+      "groups": {
+        "main": { "select_all": true },
+        "nav": {}
+      },
+      "root": {
+        "type": "split",
+        "orientation": "horizontal",
+        "children": [
+          { "type": "window", "id": "mxn__widget0", "view_direction": "axial",
+            "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": -1 }, "orientation": "nav" } },
+          { "type": "window", "id": "mxn__widget1", "view_direction": "axial",
+            "links": { "selection": "main", "time": "global", "slice": "nav", "orientation": "nav" } },
+          { "type": "window", "id": "mxn__widget2", "view_direction": "axial",
+            "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": 1 }, "orientation": "nav" } }
+        ]
+      }
+    },
+    {
+      "version": "3.0",
+      "name": "Overview + detail: coupled pan, slice and crosshair on the global position, detail cell twice as zoomed",
+      "groups": {
+        "main": { "select_all": true },
+        "nav": {}
+      },
+      "root": {
+        "type": "split",
+        "orientation": "horizontal",
+        "children": [
+          { "type": "window", "id": "mxn__overview", "view_direction": "axial", "size": 1,
+            "links": { "selection": "main", "time": "global", "pan": "nav", "slice": "global", "crosshair": "global", "zoom": "nav",
+                       "orientation": "nav" } },
+          { "type": "window", "id": "mxn__detail", "view_direction": "axial", "size": 2,
+            "links": { "selection": "main", "time": "global", "pan": "nav", "slice": "global", "crosshair": "global",
+                       "zoom": { "target": "nav", "offset": 2.0 }, "orientation": "nav" } }
+        ]
+      }
+    },
+    {
+      "version": "3.0",
+      "name": "Slice and 3D view: an axial slice beside a 3D view looking the same way, plus a freely rotated 3D view",
+      "groups": {
+        "main": { "select_all": true },
+        "planes": {}
+      },
+      "root": {
+        "type": "split",
+        "orientation": "horizontal",
+        "children": [
+          { "type": "window", "id": "mxn__slice", "view_direction": "axial",
+            "links": { "selection": "main", "time": "global", "orientation": "planes" } },
+          { "type": "window", "id": "mxn__volume", "view_direction": "axial", "render_mode": "3d",
+            "links": { "selection": "main", "time": "global", "orientation": "planes" } },
+          { "type": "window", "id": "mxn__overview", "view_direction": "free", "render_mode": "3d",
+            "links": { "selection": "main", "time": "global" } }
+        ]
+      }
+    }
+  ]
+}

@@ -19,6 +19,7 @@ found in the LICENSE file.
 
 // MITK includes
 #include <mitkCommon.h>
+#include <mitkException.h>
 #include <mitkNumericTypes.h>
 #include <mitkSurface.h>
 
@@ -43,8 +44,10 @@ class mitkSurfaceTestSuite : public mitk::TestFixture
 
   MITK_TEST(SetVtkPolyDataNotNullPointer_Failure);
   MITK_TEST(SetClonedVtkPolyDataNotNullPointer_Failure);
+  MITK_TEST(SetVtkPolyDataInvalidTimeStep_Throws);
 
   MITK_TEST(GetBoundingBox_Success);
+  MITK_TEST(GetBoundingBox_EmptyTimeStep_BoundsOfOtherTimeSteps);
 
   MITK_TEST(SurfaceExpandTimestepsAreFive_Success);
   MITK_TEST(Surface4DDataCreation_Success);
@@ -64,8 +67,8 @@ private:
   vtkSmartPointer<vtkSphereSource> m_SphereSource;
   const mitk::TimeGeometry *m_InputTimeGeometry;
 
-  int m_Time;
-  int m_Timestep;
+  mitk::TimePointType m_Time;
+  mitk::TimeStepType m_Timestep;
 
 public:
   void setUp() override
@@ -121,6 +124,12 @@ public:
     CPPUNIT_ASSERT_MESSAGE("Testing set vtkPolyData of cloned surface!", m_CloneSurface->GetVtkPolyData() != nullptr);
   }
 
+  void SetVtkPolyDataInvalidTimeStep_Throws()
+  {
+    vtkSmartPointer<vtkPolyData> polys = m_SphereSource->GetOutput();
+    CPPUNIT_ASSERT_THROW(m_Surface->SetVtkPolyData(polys, mitk::TIMESTEP_INVALID), mitk::InvalidTimeStepException);
+  }
+
   void GetBoundingBox_Success()
   {
     vtkSmartPointer<vtkPolyData> polys = m_SphereSource->GetOutput();
@@ -145,6 +154,27 @@ public:
     CPPUNIT_ASSERT_MESSAGE("Testing GetBoundingBox()", passed);
   }
 
+  void GetBoundingBox_EmptyTimeStep_BoundsOfOtherTimeSteps()
+  {
+    // Like a polygon model of a label that is absent at one time step.
+    auto sphere = vtkSmartPointer<vtkSphereSource>::New();
+    sphere->SetCenter(100.0, 100.0, 100.0);
+    sphere->SetRadius(5.0);
+    sphere->Update();
+
+    m_Surface->Expand(3);
+    m_Surface->SetVtkPolyData(sphere->GetOutput(), 0);
+    m_Surface->SetVtkPolyData(vtkSmartPointer<vtkPolyData>::New(), 1);
+    m_Surface->SetVtkPolyData(sphere->GetOutput(), 2);
+    m_Surface->UpdateOutputInformation();
+
+    const auto *sphereBounds = sphere->GetOutput()->GetBounds();
+    const auto bounds = m_Surface->GetTimeGeometry()->GetBoundingBoxInWorld()->GetBounds();
+
+    for (int i = 0; i < 6; ++i)
+      CPPUNIT_ASSERT_DOUBLES_EQUAL(sphereBounds[i], bounds[i], 1e-6);
+  }
+
   void SurfaceExpandTimestepsAreFive_Success()
   {
     m_Surface->Expand(5);
@@ -158,11 +188,11 @@ public:
   {
     double boundsMat[5][6];
 
-    for (int i = 0; i < 5; i++)
+    for (mitk::TimeStepType i = 0; i < 5; i++)
     {
       vtkNew<vtkSphereSource> sphereSource;
       sphereSource->SetCenter(0, 0, 0);
-      sphereSource->SetRadius(1.0 * (i + 1.0));
+      sphereSource->SetRadius(1.0 * (static_cast<double>(i) + 1.0));
       sphereSource->SetThetaResolution(10);
       sphereSource->SetPhiResolution(10);
       sphereSource->Update();
@@ -175,7 +205,7 @@ public:
     m_Surface->SetRequestedRegionToLargestPossibleRegion();
 
     bool passed = true;
-    for (int i = 0; i < 5; i++)
+    for (mitk::TimeStepType i = 0; i < 5; i++)
     {
       mitk::BoundingBox::BoundsArrayType surfBounds =
         (const_cast<mitk::BoundingBox *>(m_Surface->GetTimeGeometry()->GetGeometryForTimeStep(i)->GetBoundingBox()))
@@ -193,9 +223,13 @@ public:
 
   void TimeGeometrySurface_Success()
   {
+    // Like an image with a single time step, a new surface is valid at every time point.
+    CPPUNIT_ASSERT_MESSAGE("Testing that a new surface is valid at every time point",
+                           m_InputTimeGeometry->IsValidTimePoint(m_Time));
+
     m_Timestep = m_InputTimeGeometry->TimePointToTimeStep(m_Time);
-    CPPUNIT_ASSERT_MESSAGE("Testing correctness of geometry for surface->GetUpdatedTimeGeometry()",
-                           m_Time == m_Timestep);
+    CPPUNIT_ASSERT_MESSAGE("Testing that every time point maps to the single time step of a new surface",
+                           0 == m_Timestep);
   }
 
   void ChangingDataOfSpecificTimestepSurface_Success()
@@ -211,18 +245,18 @@ public:
     m_Timestep = m_InputTimeGeometry->TimePointToTimeStep(m_Time);
     CPPUNIT_ASSERT_MESSAGE(
       "Explicitly changing the data of timestep 3 and checking for timebounds correctness of surface's geometry again",
-      m_Time == m_Timestep);
+      m_Time == static_cast<mitk::TimePointType>(m_Timestep));
   }
 
   void SurfaceCopyWithGraft_Failure()
   {
     double boundsMat[5][6];
 
-    for (int i = 0; i < 5; i++)
+    for (mitk::TimeStepType i = 0; i < 5; i++)
     {
       vtkNew<vtkSphereSource> sphereSource;
       sphereSource->SetCenter(0, 0, 0);
-      sphereSource->SetRadius(1.0 * (i + 1.0));
+      sphereSource->SetRadius(1.0 * (static_cast<double>(i) + 1.0));
       sphereSource->SetThetaResolution(10);
       sphereSource->SetPhiResolution(10);
       sphereSource->Update();
@@ -243,11 +277,11 @@ public:
   {
     double boundsMat[5][6];
 
-    for (int i = 0; i < 5; i++)
+    for (mitk::TimeStepType i = 0; i < 5; i++)
     {
       vtkNew<vtkSphereSource> sphereSource;
       sphereSource->SetCenter(0, 0, 0);
-      sphereSource->SetRadius(1.0 * (i + 1.0));
+      sphereSource->SetRadius(1.0 * (static_cast<double>(i) + 1.0));
       sphereSource->SetThetaResolution(10);
       sphereSource->SetPhiResolution(10);
       sphereSource->Update();
@@ -259,7 +293,7 @@ public:
     m_Surface->UpdateOutputInformation();
     m_Surface->SetRequestedRegionToLargestPossibleRegion();
 
-    unsigned int numberoftimesteps = m_Surface->GetTimeSteps();
+    const mitk::TimeStepType numberoftimesteps = m_Surface->GetTimeSteps();
     mitk::Surface::Pointer dummy = mitk::Surface::New();
     dummy->Graft(m_Surface);
 

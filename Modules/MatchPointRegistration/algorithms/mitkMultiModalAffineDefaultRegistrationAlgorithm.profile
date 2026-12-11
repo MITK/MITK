@@ -2,7 +2,7 @@ SET(ALGORITHM_PROFILE_UID_Namespace "org.mitk")
 SET(ALGORITHM_PROFILE_UID_Name "MultiModal.affine.default")
 SET(ALGORITHM_PROFILE_UID_Version "1.0.0")
 
-SET(ALGORITHM_PROFILE_Description "Algorithm is used as default solution for multimodal affine 3D (translation, rotation, scaling, shearing) problem statements in DIPP. Uses 3 Resolution levels. By default initializes via image centers.")
+SET(ALGORITHM_PROFILE_Description "Algorithm is used as default solution for multimodal affine 3D (translation, rotation, scaling, shearing) problem statements. Uses 3 Resolution levels. By default initializes via image centers.")
 SET(ALGORITHM_PROFILE_Contact "Ralf Floca\; https://github.com/MITK/MITK/issues")
 
 SET(ALGORITHM_PROFILE_DataType "Image")

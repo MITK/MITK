@@ -14,29 +14,34 @@ found in the LICENSE file.
 
 #include <berryPlatformUI.h>
 #include <berryIEditorRegistry.h>
+#include <berryIViewRegistry.h>
 #include <berryCoreException.h>
 
 #include "mitkDataStorageEditorInput.h"
 #include <mitkRenderingManager.h>
 #include "mitkIRenderingManager.h"
+#include "mitkRecentData.h"
 
 #include <mitkProperties.h>
 #include <mitkNodePredicateData.h>
 #include <mitkNodePredicateNot.h>
 #include <mitkNodePredicateProperty.h>
-#include <mitkCoreObjectFactory.h>
 #include <mitkCoreServices.h>
 #include <mitkDataStorageReference.h>
 #include <mitkIDataStorageService.h>
 #include <mitkIPreferencesService.h>
 #include <mitkIPreferences.h>
 #include <mitkIOMimeTypes.h>
+#include <mitkUndoController.h>
 
 #include <QmitkIOUtil.h>
 
 #include <QMessageBox>
+#include <QPushButton>
 #include <QApplication>
 #include <QDateTime>
+
+#include <algorithm>
 
 #include "internal/org_mitk_gui_common_Activator.h"
 
@@ -104,23 +109,109 @@ namespace mitk {
       return dsService->GetActiveDataStorageReference();
     }
 
+    enum class CurrentProjectChoice
+    {
+      Close,
+      Add,
+      Cancel
+    };
+
+    static DataStorage::SetOfObjects::ConstPointer GetProjectNodes(const mitk::DataStorage& dataStorage)
+    {
+      auto isNoHelperObject = NodePredicateNot::New(NodePredicateProperty::New("helper object", BoolProperty::New(true)));
+      return dataStorage.GetSubset(isNoHelperObject);
+    }
+
+    /**
+     * Asks whether to close the current project before scenes are loaded into a data storage
+     * that already contains data other than helper objects. Without scenes or such data, the
+     * files are added without asking.
+     */
+    static CurrentProjectChoice AskToCloseCurrentProject(const QStringList& fileNames, const mitk::DataStorage& dataStorage)
+    {
+      if (!std::ranges::any_of(fileNames, WorkbenchUtil::IsSceneFile))
+        return CurrentProjectChoice::Add;
+
+      if (GetProjectNodes(dataStorage)->empty())
+        return CurrentProjectChoice::Add;
+
+      QMessageBox messageBox(QApplication::activeWindow());
+      messageBox.setIcon(QMessageBox::Question);
+      messageBox.setWindowTitle("Open Project");
+      messageBox.setText("Close the current project before opening another?");
+      messageBox.setInformativeText("Unsaved changes will be lost if you close it.");
+      auto* closeButton = messageBox.addButton(QMessageBox::Yes);
+      auto* addButton = messageBox.addButton("No, add to current project", QMessageBox::NoRole);
+      messageBox.addButton(QMessageBox::Cancel);
+      messageBox.setDefaultButton(addButton);
+      messageBox.exec();
+
+      if (messageBox.clickedButton() == closeButton)
+        return CurrentProjectChoice::Close;
+
+      if (messageBox.clickedButton() == addButton)
+        return CurrentProjectChoice::Add;
+
+      return CurrentProjectChoice::Cancel;
+    }
+
+    /**
+     * Removes the given nodes and all nodes derived from them, such as their helper objects.
+     */
+    static void RemoveNodesAndDerivations(mitk::DataStorage& dataStorage, const DataStorage::SetOfObjects& nodes)
+    {
+      auto nodesToRemove = DataStorage::SetOfObjects::New();
+
+      const auto addOnce = [&nodesToRemove](const DataNode::Pointer& node) {
+        if (std::ranges::find(*nodesToRemove, node) == nodesToRemove->end())
+          nodesToRemove->push_back(node);
+      };
+
+      for (const auto& node : nodes)
+      {
+        addOnce(node);
+
+        const auto derivations = dataStorage.GetDerivations(node, nullptr, false);
+
+        for (const auto& derivation : *derivations)
+          addOnce(derivation);
+      }
+
+      dataStorage.Remove(nodesToRemove);
+    }
+
   }; // end struct WorkbenchUtilPrivate
 
   //! [UtilLoadFiles]
-  void WorkbenchUtil::LoadFiles(const QStringList &fileNames, berry::IWorkbenchWindow::Pointer window, bool openEditor)
+  QStringList WorkbenchUtil::LoadFiles(const QStringList &fileNames, berry::IWorkbenchWindow::Pointer window, bool openEditor)
   //! [UtilLoadFiles]
   {
     if (fileNames.empty())
     {
-      return;
+      return {};
     }
 
     mitk::DataStorageReference dsRef = WorkbenchUtilPrivate::GetActiveDataStorageReference();
     if (!dsRef.IsValid())
     {
-      return;
+      return {};
     }
     mitk::DataStorage::Pointer dataStorage = dsRef.GetStorage();
+
+    const auto choice = WorkbenchUtilPrivate::AskToCloseCurrentProject(fileNames, *dataStorage);
+
+    if (choice == WorkbenchUtilPrivate::CurrentProjectChoice::Cancel)
+    {
+      return {};
+    }
+
+    // Taken before loading, so that the loaded files are not closed with the current project.
+    DataStorage::SetOfObjects::ConstPointer projectToClose;
+
+    if (choice == WorkbenchUtilPrivate::CurrentProjectChoice::Close)
+    {
+      projectToClose = WorkbenchUtilPrivate::GetProjectNodes(*dataStorage);
+    }
 
     // Turn off ASSERT
 #if defined(_MSC_VER) && !defined(NDEBUG) && defined(_DEBUG) && defined(_CRT_ERROR)
@@ -150,22 +241,57 @@ namespace mitk {
           "be loaded multiple times</b>.</p>"
           "<p>Hint: To load all DICOM series in a folder, simply select the folder. MITK will handle the rest for you.</p>"
           "<p>Do you want to continue?</p>", QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel))
-          return;
+          return {};
       }
     }
+
+    std::vector<IOUtil::LoadInfo> loadInfos;
+
+    for (const auto& fileName : fileNames)
+      loadInfos.push_back(IOUtil::LoadInfo(fileName.toLocal8Bit().constData()));
 
     // Do the actual work of loading the data into the data storage
     DataStorage::SetOfObjects::Pointer data;
     try
     {
-      data = QmitkIOUtil::Load(fileNames, *dataStorage);
+      data = QmitkIOUtil::Load(loadInfos, *dataStorage);
     }
     catch (const mitk::Exception& e)
     {
       MITK_INFO << e;
-      return;
+      return {};
     }
     const bool dsmodified = !data->empty();
+
+    QStringList loadedFileNames;
+    bool sceneLoaded = false;
+
+    for (int i = 0; i < fileNames.size(); ++i)
+    {
+      if (!loadInfos[i].m_Output.empty())
+      {
+        loadedFileNames.append(fileNames[i]);
+        sceneLoaded = sceneLoaded || IsSceneFile(fileNames[i]);
+      }
+    }
+
+    // Other files may have loaded although the scene failed, so dsmodified is not enough.
+    if (sceneLoaded && projectToClose.IsNotNull())
+    {
+      WorkbenchUtilPrivate::RemoveNodesAndDerivations(*dataStorage, *projectToClose);
+
+      // Explicitly trigger undo model again. It is also done in the data storage itself, but
+      // as long as projectToClose exists, it has no effect, as the smart pointer keeps the
+      // removed nodes alive.
+      projectToClose = nullptr;
+
+      if (auto undoModel = mitk::UndoController::GetCurrentUndoModel(); nullptr != undoModel)
+      {
+        undoModel->RemoveInvalidOperations();
+      }
+    }
+
+    RecentData::Add(loadedFileNames);
 
     // Set ASSERT status back to previous status.
 #if defined(_MSC_VER) && !defined(NDEBUG) && defined(_DEBUG) && defined(_CRT_ERROR)
@@ -212,6 +338,13 @@ namespace mitk {
           msg.arg(e.message()));
       }
     }
+
+    return loadedFileNames;
+  }
+
+  bool WorkbenchUtil::IsSceneFile(const QString& fileName)
+  {
+    return fileName.endsWith(".mitk", Qt::CaseInsensitive) || fileName.endsWith(".mitkscene.json", Qt::CaseInsensitive);
   }
 
   berry::IEditorPart::Pointer WorkbenchUtil::OpenEditor(berry::IWorkbenchPage::Pointer page, berry::IEditorInput::Pointer input, const QString &editorId, bool activate)
@@ -480,6 +613,27 @@ namespace mitk {
     }
 
     return true;
+  }
+
+  bool WorkbenchUtil::IsViewAvailable(const QString& viewId)
+  {
+    if (!berry::PlatformUI::IsWorkbenchRunning())
+      return false;
+
+    return berry::PlatformUI::GetWorkbench()->GetViewRegistry()->Find(viewId).IsNotNull();
+  }
+
+  QStringList WorkbenchUtil::FilterAvailableViewIds(const QStringList& viewIds)
+  {
+    QStringList availableViewIds;
+
+    for (const auto& viewId : viewIds)
+    {
+      if (IsViewAvailable(viewId))
+        availableViewIds.append(viewId);
+    }
+
+    return availableViewIds;
   }
 
 } // namespace mitk

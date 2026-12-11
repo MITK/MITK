@@ -11,20 +11,38 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include "QmitkPixelValueView.h"
-#include <QmitkStyleManager.h>
+#include <QmitkIconTheme.h>
 
 #include <mitkNodePredicateAnd.h>
 #include <mitkNodePredicateDataType.h>
 #include <mitkNodePredicateNot.h>
+#include <mitkNodePredicateOr.h>
 #include <mitkImage.h>
-#include <mitkCompositePixelValueToString.h>
-#include <mitkPixelTypeMultiplex.h>
-#include <mitkImagePixelReadAccessor.h>
+#include <mitkCoreServices.h>
+#include <mitkIPreferences.h>
+#include <mitkIPreferencesService.h>
+#include <mitkImagePixelComponents.h>
+#include <mitkLabelSetImage.h>
+#include <mitkLookupTableProperty.h>
+#include <mitkRenderingModeProperty.h>
+#include <mitkTransferFunctionProperty.h>
+
+#include <vtkLookupTable.h>
+#include <vtkSmartPointer.h>
 
 #include <QClipboard>
+#include <QFontMetrics>
+#include <QPainter>
+#include <QScreen>
+#include <QScrollBar>
+#include <QTimer>
+#include <QToolTip>
+#include <QTreeWidgetItem>
 
 #include <ui_QmitkPixelValueView.h>
 
+#include <algorithm>
+#include <optional>
 #include <regex>
 
 namespace
@@ -37,6 +55,302 @@ namespace
       text << zText;
 
     QApplication::clipboard()->setText(text.join(", "));
+  }
+
+  std::vector<const mitk::DataNode*> GetVisibleNodesAt(const mitk::DataStorage* dataStorage, const mitk::Point3D& position, mitk::TimePointType timePoint)
+  {
+    const auto predicate = mitk::NodePredicateOr::New(
+      mitk::TNodePredicateDataType<mitk::Image>::New(),
+      mitk::TNodePredicateDataType<mitk::MultiLabelSegmentation>::New());
+
+    const auto candidates = dataStorage->GetSubset(predicate);
+    std::vector<std::pair<int, const mitk::DataNode*>> layeredNodes;
+
+    for (const auto& node : *candidates)
+    {
+      bool isHelperObject = false;
+      node->GetBoolProperty("helper object", isHelperObject);
+
+      if (isHelperObject || !node->IsVisible(nullptr))
+        continue;
+
+      int layer = 0;
+
+      if (!node->GetIntProperty("layer", layer))
+        continue;
+
+      const auto* timeGeometry = node->GetData()->GetTimeGeometry();
+
+      if (nullptr == timeGeometry || !timeGeometry->IsValidTimePoint(timePoint))
+        continue;
+
+      if (!timeGeometry->GetGeometryForTimePoint(timePoint)->IsInside(position))
+        continue;
+
+      layeredNodes.emplace_back(layer, node);
+    }
+
+    // Stable, so that among equal layers the first node wins, like in mitk::FindTopmostVisibleNode().
+    std::stable_sort(layeredNodes.begin(), layeredNodes.end(), [](const auto& lhs, const auto& rhs) {
+      return lhs.first > rhs.first;
+    });
+
+    std::vector<const mitk::DataNode*> nodes;
+    nodes.reserve(layeredNodes.size());
+
+    for (const auto& [layer, node] : layeredNodes)
+      nodes.push_back(node);
+
+    return nodes;
+  }
+
+  bool IsInteger(const mitk::PixelType& pixelType)
+  {
+    const auto componentType = pixelType.GetComponentType();
+    return componentType != itk::IOComponentEnum::FLOAT && componentType != itk::IOComponentEnum::DOUBLE;
+  }
+
+  QString FormatValue(mitk::ScalarType value, bool isInteger)
+  {
+    // Below 2^53, a double holds a single integer. From 2^53 on, a 64-bit integer is approximate, and is shown as such.
+    constexpr double exactIntegerLimit = 9007199254740992.0;
+
+    if (isInteger && std::fabs(value) < exactIntegerLimit)
+      return QString::number(static_cast<qlonglong>(value));
+
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    stream.precision(2);
+
+    if (std::fabs(value) > 1000000 || std::fabs(value) < 0.01)
+    {
+      stream << std::scientific;
+    }
+    else
+    {
+      stream << std::fixed;
+    }
+
+    stream << value;
+
+    return QString::fromStdString(stream.str());
+  }
+
+  /** Mirrors the color mapping of mitk::ImageVtkMapper2D::ApplyRenderingMode() for a non-binary scalar value. */
+  std::optional<QColor> GetDisplayedColor(const mitk::DataNode* node, mitk::ScalarType value)
+  {
+    int renderingMode = mitk::RenderingModeProperty::LOOKUPTABLE_LEVELWINDOW_COLOR;
+
+    if (auto* renderingModeProperty = dynamic_cast<mitk::RenderingModeProperty*>(node->GetProperty("Image Rendering.Mode")); nullptr != renderingModeProperty)
+      renderingMode = renderingModeProperty->GetRenderingMode();
+
+    double rgba[4] = { 0.0, 0.0, 0.0, 1.0 };
+
+    switch (renderingMode)
+    {
+      case mitk::RenderingModeProperty::LOOKUPTABLE_LEVELWINDOW_COLOR:
+      case mitk::RenderingModeProperty::LOOKUPTABLE_COLOR:
+      {
+        const auto* lookupTableProperty = dynamic_cast<const mitk::LookupTableProperty*>(node->GetProperty("LookupTable"));
+
+        if (nullptr == lookupTableProperty)
+          return std::nullopt;
+
+        // The renderer sets the level window range on the shared table, so work on a copy.
+        auto lookupTable = vtkSmartPointer<vtkLookupTable>::New();
+        lookupTable->DeepCopy(lookupTableProperty->GetValue()->GetVtkLookupTable());
+
+        if (mitk::RenderingModeProperty::LOOKUPTABLE_LEVELWINDOW_COLOR == renderingMode)
+        {
+          mitk::LevelWindow levelWindow;
+
+          if (!node->GetLevelWindow(levelWindow))
+            return std::nullopt;
+
+          lookupTable->SetRange(levelWindow.GetLowerWindowBound(), levelWindow.GetUpperWindowBound());
+        }
+
+        const auto* mappedColor = lookupTable->MapValue(value);
+
+        for (int i = 0; i < 4; ++i)
+          rgba[i] = mappedColor[i] / 255.0;
+
+        break;
+      }
+
+      case mitk::RenderingModeProperty::COLORTRANSFERFUNCTION_LEVELWINDOW_COLOR:
+      case mitk::RenderingModeProperty::COLORTRANSFERFUNCTION_COLOR:
+      {
+        const auto* transferFunctionProperty = dynamic_cast<const mitk::TransferFunctionProperty*>(node->GetProperty("Image Rendering.Transfer Function"));
+
+        if (nullptr == transferFunctionProperty)
+          return std::nullopt;
+
+        const auto transferFunction = transferFunctionProperty->GetValue();
+        transferFunction->GetColorTransferFunction()->GetColor(value, rgba);
+
+        if (auto* opacityFunction = transferFunction->GetScalarOpacityFunction(); nullptr != opacityFunction)
+          rgba[3] = opacityFunction->GetValue(value);
+
+        break;
+      }
+
+      default:
+        return std::nullopt;
+    }
+
+    float nodeColor[3] = { 1.0f, 1.0f, 1.0f };
+    node->GetColor(nodeColor);
+
+    return QColor::fromRgbF(
+      static_cast<float>(rgba[0] * nodeColor[0]),
+      static_cast<float>(rgba[1] * nodeColor[1]),
+      static_cast<float>(rgba[2] * nodeColor[2]),
+      static_cast<float>(rgba[3]));
+  }
+
+  QIcon CreateSwatchIcon(const QColor& color)
+  {
+    constexpr int size = 16;
+    constexpr int cellSize = 4;
+
+    // A dark background resembles the typical render window, so blended colors look as they do on screen.
+    QPixmap pixmap(size, size);
+    pixmap.fill(Qt::black);
+
+    QPainter painter(&pixmap);
+
+    for (int y = 0; y < size; y += cellSize)
+    {
+      for (int x = 0; x < size; x += cellSize)
+      {
+        if ((x / cellSize + y / cellSize) % 2 != 0)
+          painter.fillRect(x, y, cellSize, cellSize, QColor(64, 64, 64));
+      }
+    }
+
+    painter.fillRect(pixmap.rect(), color);
+    painter.setPen(Qt::gray);
+    painter.drawRect(0, 0, size - 1, size - 1);
+    painter.end();
+
+    return QIcon(pixmap);
+  }
+
+  void AddRow(QTreeWidget* treeWidget, const mitk::DataNode* node, const QString& name, const QString& value, std::optional<QColor> color, const QString& valueToolTip = QString())
+  {
+    auto* item = new QTreeWidgetItem(treeWidget, { QString(), name, value });
+    item->setToolTip(2, valueToolTip);
+
+    if (!color.has_value())
+      return;
+
+    // Like the renderer, treat a missing opacity property as fully opaque.
+    float opacity = 1.0f;
+    node->GetOpacity(opacity, nullptr);
+    color->setAlphaF(color->alphaF() * opacity);
+
+    item->setIcon(0, CreateSwatchIcon(color.value()));
+  }
+
+  /** Like mitk::ImageVtkMapper2D, honors "Image.Displayed Component" only for images with more than one component.
+   *  \return The displayed component, or nothing if the image has a single component or the property is not set.
+   *  \throw mitk::Exception if the property names a component the image does not have.
+   */
+  std::optional<int> GetDisplayedComponent(const mitk::DataNode* node, const mitk::Image* image)
+  {
+    const auto numberOfComponents = image->GetChannelDescriptor().GetPixelType().GetNumberOfComponents();
+    int component = 0;
+
+    if (numberOfComponents <= 1 || !node->GetIntProperty("Image.Displayed Component", component))
+      return std::nullopt;
+
+    if (component < 0 || static_cast<std::size_t>(component) >= numberOfComponents)
+      mitkThrow() << "Displayed component " << component << " is out of range [0, " << numberOfComponents - 1 << "].";
+
+    return component;
+  }
+
+  /** A pixel of an image as the view shows it. */
+  struct PixelDescription
+  {
+    /** The value of a pixel with one component. Otherwise all components, e.g. "(255, 128, 0)", led by the displayed one
+     *  if the image is rendered by a single component, e.g. "812 (component 5) of (640, 655, ...)".
+     */
+    QString text;
+
+    bool hasSeveralComponents = false;
+
+    /** The value that the image is rendered by, if that is a single one. */
+    std::optional<mitk::ScalarType> renderedValue;
+
+    /** The color of an RGB(A) pixel with 8-bit components. */
+    std::optional<QColor> color;
+  };
+
+  /** \throw mitk::Exception if the pixel cannot be read or the displayed component is none of the image. */
+  PixelDescription DescribePixel(const mitk::DataNode* node, const mitk::Image* image, const itk::Index<3>& index, mitk::TimeStepType timeStep)
+  {
+    const auto pixelType = image->GetPixelType();
+    const bool isInteger = IsInteger(pixelType);
+    const auto components = mitk::ReadPixelComponents(image, index, timeStep);
+
+    if (1 == components.size())
+      return { FormatValue(components.front(), isInteger), false, components.front(), std::nullopt };
+
+    QStringList values;
+
+    for (const auto component : components)
+      values << FormatValue(component, isInteger);
+
+    const auto allValues = QStringLiteral("(%1)").arg(values.join(QStringLiteral(", ")));
+
+    // The displayed component leads, because the field, the list and the tooltips cut off long texts at their end.
+    if (const auto displayedComponent = GetDisplayedComponent(node, image); displayedComponent.has_value())
+    {
+      const auto text = QStringLiteral("%1 (component %2) of %3").arg(values[*displayedComponent], QString::number(*displayedComponent), allValues);
+      return { text, true, components[*displayedComponent], std::nullopt };
+    }
+
+    PixelDescription pixel = { allValues, true, std::nullopt, std::nullopt };
+
+    const bool isRGB = itk::IOPixelEnum::RGB == pixelType.GetPixelType() && 3 == components.size();
+    const bool isRGBA = itk::IOPixelEnum::RGBA == pixelType.GetPixelType() && 4 == components.size();
+
+    // The values of other component types have no common range that would make them a color.
+    if ((isRGB || isRGBA) && itk::IOComponentEnum::UCHAR == pixelType.GetComponentType())
+    {
+      pixel.color = QColor(
+        static_cast<int>(components[0]),
+        static_cast<int>(components[1]),
+        static_cast<int>(components[2]),
+        isRGBA ? static_cast<int>(components[3]) : 255);
+    }
+
+    return pixel;
+  }
+
+  /** The text of a pixel with several components for a tooltip, cut off so that the tooltip fits on the screen of the
+   *  widget, however many components there are. Nothing for a single value, which the widget shows completely.
+   */
+  QString GetToolTip(const PixelDescription& pixel, const QWidget* widget)
+  {
+    if (!pixel.hasSeveralComponents)
+      return QString();
+
+    // Room for the frame of the tooltip and some distance to the edges of the screen.
+    constexpr int margin = 64;
+
+    const auto width = widget->screen()->availableGeometry().width() - margin;
+    return QFontMetrics(QToolTip::font()).elidedText(pixel.text, Qt::ElideRight, std::max(0, width));
+  }
+
+  /** Shows a text from its start; after QLineEdit::setText(), the field shows the end of a text that is too long for it. */
+  void ShowText(QLineEdit* lineEdit, const QString& text, const QString& toolTip = QString())
+  {
+    lineEdit->setText(text);
+    lineEdit->setCursorPosition(0);
+    lineEdit->setToolTip(toolTip);
   }
 }
 
@@ -55,7 +369,7 @@ void QmitkPixelValueView::CreateQtPartControl(QWidget* parent)
 {
   m_Ui->setupUi(parent);
 
-  auto clipboardIcon = QmitkStyleManager::ThemeIcon(QLatin1String(":/Qmitk/clipboard.svg"));
+  auto clipboardIcon = QmitkIconTheme::GetIcon(QLatin1String(":/Qmitk/clipboard.svg"));
   m_Ui->copyIndexCoordButton->setIcon(clipboardIcon);
   m_Ui->copyWorldCoordButton->setIcon(clipboardIcon);
 
@@ -67,26 +381,15 @@ void QmitkPixelValueView::CreateQtPartControl(QWidget* parent)
     CopyCoordsToClipboard(m_Ui->worldXLineEdit, m_Ui->worldYLineEdit, m_Ui->worldZLineEdit);
   });
 
-  this->m_SliceNavigationListener.RenderWindowPartActivated(this->GetRenderWindowPart());
   connect(&m_SliceNavigationListener, &QmitkSliceNavigationListener::SelectedPositionChanged, this, &QmitkPixelValueView::OnSelectedPositionChanged);
   connect(&m_SliceNavigationListener, &QmitkSliceNavigationListener::SelectedTimePointChanged, this, &QmitkPixelValueView::OnSelectedTimePointChanged);
 
+  connect(m_Ui->allValuesGroupBox, &QGroupBox::toggled, this, [this](bool expanded) {
+    if (expanded)
+      this->Update();
+  });
+
   this->Update();
-}
-
-void QmitkPixelValueView::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceNavigationListener.RenderWindowPartActivated(renderWindowPart);
-}
-
-void QmitkPixelValueView::RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceNavigationListener.RenderWindowPartDeactivated(renderWindowPart);
-}
-
-void QmitkPixelValueView::RenderWindowPartInputChanged(mitk::IRenderWindowPart* renderWindowPart)
-{
-  this->m_SliceNavigationListener.RenderWindowPartInputChanged(renderWindowPart);
 }
 
 void QmitkPixelValueView::OnSelectedPositionChanged(const mitk::Point3D&)
@@ -99,16 +402,43 @@ void QmitkPixelValueView::OnSelectedTimePointChanged(const mitk::TimePointType&)
   this->Update();
 }
 
+void QmitkPixelValueView::NodeAdded(const mitk::DataNode*)
+{
+  this->RequestUpdate();
+}
+
 void QmitkPixelValueView::NodeChanged(const mitk::DataNode*)
 {
-  this->Update();
+  this->RequestUpdate();
+}
+
+void QmitkPixelValueView::NodeRemoved(const mitk::DataNode*)
+{
+  this->RequestUpdate();
+}
+
+void QmitkPixelValueView::RequestUpdate()
+{
+  if (m_IsUpdateRequested)
+    return;
+
+  m_IsUpdateRequested = true;
+
+  // Deferred, because DataStorage announces a removal before the node is removed, and
+  // because Update() replaces the data observers, one of which may be the caller.
+  QTimer::singleShot(0, this, [this]() {
+    m_IsUpdateRequested = false;
+    this->Update();
+  });
 }
 
 void QmitkPixelValueView::Update()
 {
   const auto position = m_SliceNavigationListener.GetCurrentSelectedPosition();
   const auto timePoint = m_SliceNavigationListener.GetCurrentSelectedTimePoint();
-  
+
+  this->UpdateAllPixelValues(position, timePoint);
+
   auto isImage = mitk::TNodePredicateDataType<mitk::Image>::New();
   auto isSegmentation = mitk::NodePredicateDataType::New("MultiLabelSegmentation");
 
@@ -124,11 +454,6 @@ void QmitkPixelValueView::Update()
     return;
   }
 
-  mitk::Image::Pointer image;
-  mitk::DataNode::Pointer topParentNode;
-
-  int component = 0;
-
   auto node = mitk::FindTopmostVisibleNode(nodes, position, timePoint, nullptr);
 
   if (node.IsNull())
@@ -137,79 +462,51 @@ void QmitkPixelValueView::Update()
     return;
   }
 
+  // The node whose image is read: a binary image shows the value of its parent image.
+  auto imageNode = node;
+
   bool isBinary = false;
   node->GetBoolProperty("binary", isBinary);
 
   if (isBinary)
   {
-    auto parentNodes = GetDataStorage()->GetSources(node, nullptr, true);
+    auto parentNodes = GetDataStorage()->GetSources(node, predicate, true);
 
     if (!parentNodes->empty())
-      topParentNode = FindTopmostVisibleNode(nodes, position, timePoint, nullptr);
+    {
+      if (auto topParentNode = FindTopmostVisibleNode(parentNodes, position, timePoint, nullptr); topParentNode.IsNotNull())
+        imageNode = topParentNode;
+    }
+  }
 
-    if (topParentNode.IsNotNull())
-    {
-      image = dynamic_cast<mitk::Image*>(topParentNode->GetData());
-      topParentNode->GetIntProperty("Image.Displayed Component", component);
-    }
-    else
-    {
-      image = dynamic_cast<mitk::Image*>(node->GetData());
-      node->GetIntProperty("Image.Displayed Component", component);
-    }
-  }
-  else
-  {
-    image = dynamic_cast<mitk::Image*>(node->GetData());
-    node->GetIntProperty("Image.Displayed Component", component);
-  }
+  const mitk::Image::Pointer image = dynamic_cast<mitk::Image*>(imageNode->GetData());
 
   if (image.IsNotNull())
   {
-    m_Ui->imageNameLineEdit->setText(QString::fromStdString(node->GetName()));
+    m_Ui->imageNameLineEdit->setText(QString::fromStdString(imageNode->GetName()));
+
+    const auto* timeGeometry = image->GetTimeGeometry();
+    const auto timeStep = timeGeometry->TimePointToTimeStep(timePoint);
+    const auto geometry = timeGeometry->GetGeometryForTimeStep(timeStep);
 
     itk::Index<3> index;
-    image->GetGeometry()->WorldToIndex(position, index);
+    geometry->WorldToIndex(position, index);
 
-    auto pixelType = image->GetChannelDescriptor().GetPixelType().GetPixelType();
-
-    if (pixelType == itk::IOPixelEnum::RGB || pixelType == itk::IOPixelEnum::RGBA)
+    if (!geometry->IsIndexInside(index))
     {
-      m_Ui->pixelValueLineEdit->setText(QString::fromStdString(mitk::ConvertCompositePixelValueToString(image, index)));
+      this->Clear();
+      return;
     }
-    else if (pixelType == itk::IOPixelEnum::DIFFUSIONTENSOR3D || pixelType == itk::IOPixelEnum::SYMMETRICSECONDRANKTENSOR)
+
+    try
     {
-      m_Ui->pixelValueLineEdit->setText(QStringLiteral("See ODF Details view."));
+      const auto pixel = DescribePixel(imageNode, image, index, timeStep);
+      ShowText(m_Ui->pixelValueLineEdit, pixel.text, GetToolTip(pixel, m_Ui->pixelValueLineEdit));
     }
-    else
+    catch (const std::exception& e)
     {
-      mitk::ScalarType pixelValue = 0.0;
-
-      mitkPixelTypeMultiplex5(
-        mitk::FastSinglePixelAccess,
-        image->GetChannelDescriptor().GetPixelType(),
-        image,
-        image->GetVolumeData(image->GetTimeGeometry()->TimePointToTimeStep(timePoint)),
-        index,
-        pixelValue,
-        component);
-
-      std::ostringstream stream;
-      stream.imbue(std::locale::classic());
-      stream.precision(2);
-
-      if (fabs(pixelValue) > 1000000 || fabs(pixelValue) < 0.01)
-      {
-        stream << std::scientific;
-      }
-      else
-      {
-        stream << std::fixed;
-      }
-
-      stream << pixelValue;
-
-      m_Ui->pixelValueLineEdit->setText(QString::fromStdString(stream.str()));
+      this->ReportReadError(imageNode, e);
+      ShowText(m_Ui->pixelValueLineEdit, QStringLiteral("Error"));
     }
 
     this->UpdateCoords(image, index, position);
@@ -217,6 +514,159 @@ void QmitkPixelValueView::Update()
   else
   {
     this->Clear();
+  }
+}
+
+void QmitkPixelValueView::ReportReadError(const mitk::DataNode* node, const std::exception& e)
+{
+  // Warn once per node and error, as reads are repeated on every refresh.
+  if (m_ReportedReadErrors.insert(node->GetName() + ": " + e.what()).second)
+    MITK_WARN << "Cannot read the pixel value of \"" << node->GetName() << "\": " << e.what();
+}
+
+void QmitkPixelValueView::UpdateAllPixelValues(const mitk::Point3D& position, mitk::TimePointType timePoint)
+{
+  m_DataObservers.clear();
+
+  // Nothing to show while collapsed; expanding the group box triggers a rebuild.
+  if (m_Ui->allValuesGroupBox->collapsed())
+    return;
+
+  auto* scrollBar = m_Ui->allValuesTreeWidget->verticalScrollBar();
+  const auto scrollPosition = scrollBar->value();
+
+  m_Ui->allValuesTreeWidget->clear();
+
+  for (const auto* node : GetVisibleNodesAt(this->GetDataStorage(), position, timePoint))
+  {
+    const auto requestUpdate = [this](const itk::EventObject&) {
+      this->RequestUpdate();
+    };
+
+    m_DataObservers.emplace_back(node->GetData(), itk::ModifiedEvent(), requestUpdate);
+
+    const auto* segmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(node->GetData());
+
+    // Undo and redo of a slice edit modify only the group image, not the segmentation.
+    if (nullptr != segmentation)
+    {
+      for (mitk::MultiLabelSegmentation::GroupIndexType i = 0; i < segmentation->GetNumberOfGroups(); ++i)
+        m_DataObservers.emplace_back(segmentation->GetGroupImage(i), itk::ModifiedEvent(), requestUpdate);
+    }
+
+    try
+    {
+      if (nullptr != segmentation)
+      {
+        this->AddSegmentationRows(node, position, timePoint);
+      }
+      else
+      {
+        this->AddImageRow(node, position, timePoint);
+      }
+    }
+    catch (const std::exception& e)
+    {
+      this->ReportReadError(node, e);
+      AddRow(m_Ui->allValuesTreeWidget, node, QString::fromStdString(node->GetName()), QStringLiteral("Error"), std::nullopt);
+    }
+  }
+
+  m_Ui->allValuesTreeWidget->resizeColumnToContents(0);
+  m_Ui->allValuesTreeWidget->resizeColumnToContents(1);
+  scrollBar->setValue(scrollPosition);
+}
+
+void QmitkPixelValueView::AddImageRow(const mitk::DataNode* node, const mitk::Point3D& position, mitk::TimePointType timePoint)
+{
+  const auto* image = dynamic_cast<const mitk::Image*>(node->GetData());
+
+  if (nullptr == image)
+    return;
+
+  const auto* timeGeometry = image->GetTimeGeometry();
+  const auto timeStep = timeGeometry->TimePointToTimeStep(timePoint);
+  const auto geometry = timeGeometry->GetGeometryForTimeStep(timeStep);
+
+  itk::Index<3> index;
+  geometry->WorldToIndex(position, index);
+
+  if (!geometry->IsIndexInside(index))
+    return;
+
+  const auto name = QString::fromStdString(node->GetName());
+  const auto pixel = DescribePixel(node, image, index, timeStep);
+
+  bool isBinary = false;
+  node->GetBoolProperty("binary", isBinary);
+
+  if (isBinary && pixel.renderedValue.has_value())
+  {
+    if (0 == pixel.renderedValue.value())
+      return;
+
+    bool isSelected = false;
+    node->GetBoolProperty("selected", isSelected);
+
+    bool isHovering = false;
+    node->GetBoolProperty("binaryimage.ishovering", isHovering);
+
+    const char* colorKey = isSelected ? "binaryimage.selectedcolor"
+                         : isHovering ? "binaryimage.hoveringcolor"
+                                      : "color";
+
+    float nodeColor[3] = { 1.0f, 1.0f, 1.0f };
+
+    if (!node->GetColor(nodeColor, nullptr, colorKey))
+      node->GetColor(nodeColor);
+
+    const auto color = QColor::fromRgbF(nodeColor[0], nodeColor[1], nodeColor[2]);
+
+    AddRow(m_Ui->allValuesTreeWidget, node, name, pixel.text, color);
+    return;
+  }
+
+  // Like the renderer: by the lookup table or transfer function where a single value is shown, directly otherwise.
+  const auto color = pixel.renderedValue.has_value()
+    ? GetDisplayedColor(node, pixel.renderedValue.value())
+    : pixel.color;
+
+  AddRow(m_Ui->allValuesTreeWidget, node, name, pixel.text, color, GetToolTip(pixel, m_Ui->allValuesTreeWidget));
+}
+
+void QmitkPixelValueView::AddSegmentationRows(const mitk::DataNode* node, const mitk::Point3D& position, mitk::TimePointType timePoint)
+{
+  const auto* segmentation = dynamic_cast<const mitk::MultiLabelSegmentation*>(node->GetData());
+
+  if (nullptr == segmentation)
+    return;
+
+  const auto timeStep = segmentation->GetTimeGeometry()->TimePointToTimeStep(timePoint);
+
+  // The default group argument selects only group 0, so request all groups explicitly.
+  auto labelValues = segmentation->GetLabelValuesByCoordinates(position, timeStep, std::nullopt);
+
+  // Groups with a higher index are drawn on top.
+  std::reverse(labelValues.begin(), labelValues.end());
+
+  const auto nodeName = QString::fromStdString(node->GetName());
+
+  // Like LabelSetImageVtkMapper2D, which scales all label opacities by this Segmentation view preference.
+  const auto* preferences = mitk::CoreServices::GetPreferencesService()->GetSystemPreferences()->Node("org.mitk.views.segmentation");
+  const auto opacityFactor = preferences->GetFloat("opacity factor", 1.0f);
+
+  for (const auto labelValue : labelValues)
+  {
+    const auto label = segmentation->GetLabel(labelValue);
+
+    if (label.IsNull() || !label->GetVisible())
+      continue;
+
+    const auto& color = label->GetColor();
+    const auto name = QStringLiteral("%1: %2").arg(nodeName, QString::fromStdString(label->GetName()));
+
+    AddRow(m_Ui->allValuesTreeWidget, node, name, QString::number(labelValue),
+      QColor::fromRgbF(color.GetRed(), color.GetGreen(), color.GetBlue(), label->GetOpacity() * opacityFactor));
   }
 }
 
@@ -293,7 +743,7 @@ void QmitkPixelValueView::ShowTimeStep(bool show)
 void QmitkPixelValueView::Clear()
 {
   m_Ui->imageNameLineEdit->clear();
-  m_Ui->pixelValueLineEdit->clear();
+  ShowText(m_Ui->pixelValueLineEdit, QString());
 
   this->ClearCoords();
 }

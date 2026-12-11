@@ -158,6 +158,16 @@ namespace mitk
       catch(...)
       { }
     };
+
+    std::vector<PropertyKeyPath> GetRelationPropertyPaths_DataLayer(const IPropertyProvider *source,
+      const RelationUIDType & /*relationUID*/) const override
+    {
+      if (source->GetConstProperty("referencedName").IsNotNull())
+      {
+        return { PropertyNameToPropertyKeyPath("referencedName") };
+      }
+      return {};
+    };
   };
 } // namespace mitk
 
@@ -182,9 +192,12 @@ class mitkPropertyRelationRuleBaseTestSuite : public mitk::TestFixture
   MITK_TEST(Disconnect);
   MITK_TEST(Disconnect_partial_ID);
   MITK_TEST(Disconnect_partial_Data);
+  MITK_TEST(Disconnect_keepsInstancesSharingThePrefix);
+  MITK_TEST(Disconnect_UnknownUIDChangesNothing);
   MITK_TEST(Connect_abstract);
   MITK_TEST(Disconnect_abstract);
   MITK_TEST(GetRIIPropertyKeyPath);
+  MITK_TEST(GetRelationPropertyPaths);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -1138,6 +1151,70 @@ public:
     path = mitk::PropertyRelationRuleBase::GetRIIDestinationUIDPropertyKeyPath("1");
     referencePath = { "MITK", "Relations", "1", "destinationUID" };
     CPPUNIT_ASSERT(referencePath == path);
+  }
+
+  void Disconnect_keepsInstancesSharingThePrefix()
+  {
+    auto source = mitk::DataNode::New();
+    source->AddProperty("MITK.Relations.1.relationUID", mitk::StringProperty::New("uid_instance1"));
+    source->AddProperty("MITK.Relations.1.destinationUID", mitk::StringProperty::New(dest_1_data->GetUID()));
+    source->AddProperty("MITK.Relations.1.ruleID", mitk::StringProperty::New(rule->GetRuleID()));
+    source->AddProperty("MITK.Relations.10.relationUID", mitk::StringProperty::New("uid_instance10"));
+    source->AddProperty("MITK.Relations.10.destinationUID", mitk::StringProperty::New(dest_2_data->GetUID()));
+    source->AddProperty("MITK.Relations.10.ruleID", mitk::StringProperty::New(rule->GetRuleID()));
+
+    rule->Disconnect(source, "uid_instance1");
+
+    CPPUNIT_ASSERT(!rule->HasRelation(source, dest_1));
+    CPPUNIT_ASSERT(rule->HasRelation(source, dest_2, mitk::PropertyRelationRuleBase::RelationType::ID));
+    CPPUNIT_ASSERT(this->hasRelationProperties(source, "10"));
+  }
+
+  void Disconnect_UnknownUIDChangesNothing()
+  {
+    rule->Disconnect(source_1, "unknownRelationUID");
+    CPPUNIT_ASSERT_MESSAGE("Data property was removed for a relation the source does not have.",
+                           source_1->GetProperty("referencedName"));
+
+    // uid9 is a relation of another rule type; the concrete rule must not treat it as its own.
+    rule->Disconnect(source_otherTypeRule, "uid9");
+    CPPUNIT_ASSERT_MESSAGE("Relation of another rule type was removed.",
+                           this->hasRelationProperties(source_otherTypeRule, "1"));
+  }
+
+  static std::vector<std::string> SortedNames(const std::vector<mitk::PropertyKeyPath>& paths)
+  {
+    std::vector<std::string> names;
+    for (const auto& path : paths)
+      names.push_back(mitk::PropertyKeyPathToPropertyName(path));
+    std::sort(names.begin(), names.end());
+    return names;
+  }
+
+  void GetRelationPropertyPaths()
+  {
+    using RelationType = mitk::PropertyRelationRuleBase::RelationType;
+
+    // Relation "uid3" of source_1 exists on both layers; its instance 2 belongs to another rule.
+    const std::vector<std::string> idLayer = { "MITK.Relations.1.dataHandle", "MITK.Relations.1.destinationUID",
+      "MITK.Relations.1.relationUID", "MITK.Relations.1.ruleID" };
+    const std::vector<std::string> dataLayer = { "referencedName" };
+    std::vector<std::string> complete = idLayer;
+    complete.insert(complete.end(), dataLayer.begin(), dataLayer.end());
+    std::sort(complete.begin(), complete.end());
+
+    CPPUNIT_ASSERT(idLayer == SortedNames(rule->GetRelationPropertyPaths(source_1, "uid3", RelationType::ID)));
+    CPPUNIT_ASSERT(dataLayer == SortedNames(rule->GetRelationPropertyPaths(source_1, "uid3")));
+    CPPUNIT_ASSERT(complete == SortedNames(rule->GetRelationPropertyPaths(source_1, "uid3", RelationType::Complete)));
+    CPPUNIT_ASSERT(complete == SortedNames(rule->GetRelationPropertyPaths(source_1, "uid3", RelationType::None)));
+
+    // A relation only on the data layer has no ID-layer properties.
+    CPPUNIT_ASSERT(rule->GetRelationPropertyPaths(source_implicit_1, "dest_1", RelationType::ID).empty());
+    CPPUNIT_ASSERT(dataLayer == SortedNames(rule->GetRelationPropertyPaths(source_implicit_1, "dest_1", RelationType::Complete)));
+
+    CPPUNIT_ASSERT_THROW(rule->GetRelationPropertyPaths(source_1, "uid8"), mitk::NoPropertyRelationException);
+    CPPUNIT_ASSERT_THROW(rule->GetRelationPropertyPaths(source_1, "unknown"), mitk::NoPropertyRelationException);
+    CPPUNIT_ASSERT_THROW(rule->GetRelationPropertyPaths(nullptr, "uid3"), mitk::Exception);
   }
 
 

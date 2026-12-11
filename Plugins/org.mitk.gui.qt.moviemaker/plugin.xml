@@ -7,7 +7,7 @@
           name="Movie Maker"
           class="QmitkMovieMakerView"
           icon="resources/video-camera.svg"
-          category="General" >
+          category="Visualization" >
           <description>Take movies of your data</description>
           <keywordReference id="org.mitk.views.moviemaker.Keyword"/>
         </view>
@@ -22,7 +22,7 @@
           name="Screenshot Maker"
           class="QmitkScreenshotMaker"
           icon="resources/camera.svg"
-          category="General" >
+          category="Visualization" >
       <description>Take screenshots of your data</description>
       <keywordReference id="org.mitk.views.screenshotmaker.Keyword"/>
     </view>
@@ -39,14 +39,5 @@
     <keyword label="clip" id="org.mitk.views.moviemaker.Keyword"/>
     <keyword label="capture" id="org.mitk.views.moviemaker.Keyword"/>
     <keyword label="avi" id="org.mitk.views.moviemaker.Keyword"/>
-  </extension>
-
-  <!--This extension points adds the screenshot and movie maker views to the
-  "Window->Show Views" menu if the visualization perspective is opened-->
-  <extension point="org.blueberry.ui.perspectiveExtensions">
-           <perspectiveExtension targetID="org.mitk.mitkworkbench.perspectives.visualization">
-                <viewShortcut id="org.mitk.views.screenshotmaker"/>
-                <viewShortcut id="org.mitk.views.moviemaker"/>
-           </perspectiveExtension>
   </extension>
 </plugin>

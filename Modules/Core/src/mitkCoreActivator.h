@@ -18,6 +18,8 @@ found in the LICENSE file.
 #include <mitkIFileReader.h>
 #include <mitkIFileWriter.h>
 
+#include <mitkIMapperProvider.h>
+
 #include "mitkMimeTypeProvider.h"
 #include "mitkNodeSelectionService.h"
 #include <mitkPlanePositionManager.h>
@@ -26,10 +28,12 @@ found in the LICENSE file.
 #include <mitkPropertyDeserialization.h>
 #include <mitkPropertyExtensions.h>
 #include <mitkPropertyFilters.h>
+#include <mitkPropertyMigration.h>
 #include <mitkPropertyPersistence.h>
 #include <mitkPropertyRelations.h>
 #include <mitkPropertyTransience.h>
 #include "mitkPreferencesService.h"
+#include "mitkProgressService.h"
 
 // Micro Services
 #include <usModuleActivator.h>
@@ -92,6 +96,9 @@ private:
   /** \brief Register VTK-based image and surface reader/writer services. */
   void RegisterVtkReaderWriter();
 
+  /** \brief Register the mapper providers for the core data types. */
+  void RegisterMapperProviders();
+
   // mitk::RenderingManager::Pointer m_RenderingManager;
   std::unique_ptr<mitk::NodeSelectionService> m_NodeSelectionService;
   std::unique_ptr<mitk::PlanePositionManagerService> m_PlanePositionManager;
@@ -100,16 +107,20 @@ private:
   std::unique_ptr<mitk::PropertyDeserialization> m_PropertyDeserialization;
   std::unique_ptr<mitk::PropertyExtensions> m_PropertyExtensions;
   std::unique_ptr<mitk::PropertyFilters> m_PropertyFilters;
+  std::unique_ptr<mitk::PropertyMigration> m_PropertyMigration;
   std::unique_ptr<mitk::PropertyPersistence> m_PropertyPersistence;
   std::unique_ptr<mitk::PropertyRelations> m_PropertyRelations;
   std::unique_ptr<mitk::PropertyTransience> m_PropertyTransience;
   std::unique_ptr<mitk::MimeTypeProvider> m_MimeTypeProvider;
   std::unique_ptr<mitk::PreferencesService> m_PreferencesService;
+  std::unique_ptr<mitk::ProgressService> m_ProgressService;
 
   // File IO
   std::vector<mitk::IFileReader *> m_FileReaders;
   std::vector<mitk::IFileWriter *> m_FileWriters;
   std::vector<mitk::AbstractFileIO *> m_FileIOs;
+
+  std::vector<std::unique_ptr<mitk::IMapperProvider>> m_MapperProviders;
 
   std::vector<mitk::CustomMimeType *> m_DefaultMimeTypes;
 

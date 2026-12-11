@@ -27,32 +27,50 @@ found in the LICENSE file.
 
 namespace
 {
+  // Segmentation task lists override this preference, as their label suggestions carry the colors of the task.
+  const std::string UseSuggestedColorKey = "use suggested color";
+
   struct Preferences
   {
     std::vector<std::byte> geometry;
     bool autoFilter;
+    bool useSuggestedColor;
   };
+
+  mitk::IPreferences* GetSegmentationPreferences()
+  {
+    return mitk::CoreServices::GetPreferencesService()->GetSystemPreferences()->Node("/org.mitk.views.segmentation");
+  }
 
   Preferences GetPreferences()
   {
-    auto* nodePrefs = mitk::CoreServices::GetPreferencesService()->GetSystemPreferences()->Node("/org.mitk.views.segmentation");
+    auto* nodePrefs = GetSegmentationPreferences();
 
     Preferences prefs;
     prefs.geometry = nodePrefs->GetByteArray("QmitkNewSegmentationDialog geometry", nullptr, 0);
     prefs.autoFilter = nodePrefs->GetBool("QmitkNewSegmentationDialog autoFilter", true);
+    prefs.useSuggestedColor = nodePrefs->GetBool(UseSuggestedColorKey, false);
 
     return prefs;
   }
 
-  void SavePreferences(const QByteArray& geometry, std::optional<bool> autoFilter)
+  bool IsUseSuggestedColorOverridden()
   {
-    auto* nodePrefs = mitk::CoreServices::GetPreferencesService()->GetSystemPreferences()->Node("/org.mitk.views.segmentation");
+    return GetSegmentationPreferences()->IsOverridden(UseSuggestedColorKey);
+  }
+
+  void SavePreferences(const QByteArray& geometry, std::optional<bool> autoFilter, std::optional<bool> useSuggestedColor)
+  {
+    auto* nodePrefs = GetSegmentationPreferences();
 
     nodePrefs->PutByteArray("QmitkNewSegmentationDialog geometry",
                            reinterpret_cast<const std::byte*>(geometry.data()),
                            geometry.size());
     if (autoFilter.has_value())
       nodePrefs->PutBool("QmitkNewSegmentationDialog autoFilter", autoFilter.value());
+
+    if (useSuggestedColor.has_value())
+      nodePrefs->PutBool(UseSuggestedColorKey, useSuggestedColor.value());
   }
 }
 
@@ -102,6 +120,7 @@ QmitkNewSegmentationDialog::QmitkNewSegmentationDialog(
       labelColor.GetBlue() * 255);
   }
 
+  m_OwnColor = m_Color;
   m_InitialName = m_Ui->nameLineEdit->text();
 
   InitializeDialog();
@@ -156,6 +175,8 @@ void QmitkNewSegmentationDialog::SetupConnections()
     this, &QmitkNewSegmentationDialog::OnFilterClearClicked);
   connect(m_Ui->autoFilterCheckBox, &QCheckBox::toggled,
     this, &QmitkNewSegmentationDialog::OnAutoFilterToggled);
+  connect(m_Ui->useSuggestedColorCheckBox, &QCheckBox::toggled,
+    this, &QmitkNewSegmentationDialog::OnUseSuggestedColorToggled);
   connect(m_Ui->suggestionList, &QListWidget::itemSelectionChanged,
     this, &QmitkNewSegmentationDialog::OnSuggestionSelected);
   connect(m_Ui->suggestionList, &QListWidget::itemDoubleClicked,
@@ -169,6 +190,9 @@ void QmitkNewSegmentationDialog::LoadAndApplyPreferences()
   auto prefs = GetPreferences();
 
   m_Ui->autoFilterCheckBox->setChecked(m_EnforceSuggestions? false : prefs.autoFilter);
+
+  m_Ui->useSuggestedColorCheckBox->setChecked(prefs.useSuggestedColor);
+  m_Ui->useSuggestedColorCheckBox->setEnabled(!IsUseSuggestedColorOverridden());
 
   if (!prefs.geometry.empty())
   {
@@ -263,9 +287,8 @@ void QmitkNewSegmentationDialog::UpdateSuggestionInfo()
 
 void QmitkNewSegmentationDialog::UpdateControlStates()
 {
-  // Enforce suggestions mode: disable name and color editing
+  // Enforced suggestions restrict the name only. The color stays free, like that of any label after its creation.
   m_Ui->nameLineEdit->setReadOnly(m_EnforceSuggestions);
-  m_Ui->colorButton->setEnabled(!m_EnforceSuggestions);
 
   // Auto filter: hide/show filter controls
   m_Ui->autoFilterCheckBox->setVisible(!m_EnforceSuggestions);
@@ -339,6 +362,7 @@ void QmitkNewSegmentationDialog::SelectSuggestionByName(const QString& name)
   // No match found - clear selection
   m_Ui->suggestionList->clearSelection();
   m_Suggestion = nullptr;
+  this->UpdateColor();
 }
 
 QString QmitkNewSegmentationDialog::GetName() const
@@ -383,6 +407,26 @@ bool QmitkNewSegmentationDialog::GetAutoFilter() const
   return m_Ui->autoFilterCheckBox->isChecked();
 }
 
+bool QmitkNewSegmentationDialog::GetUseSuggestedColor() const
+{
+  return m_Ui->useSuggestedColorCheckBox->isChecked();
+}
+
+void QmitkNewSegmentationDialog::UpdateColor()
+{
+  if (this->GetUseSuggestedColor() && m_Suggestion.IsNotNull())
+  {
+    const auto& labelColor = m_Suggestion->GetColor();
+    m_Color.setRgb(labelColor.GetRed() * 255, labelColor.GetGreen() * 255, labelColor.GetBlue() * 255);
+  }
+  else
+  {
+    m_Color = m_OwnColor;
+  }
+
+  this->UpdateColorButtonBackground();
+}
+
 void QmitkNewSegmentationDialog::OnAccept()
 {
   m_Name.clear();
@@ -407,7 +451,11 @@ void QmitkNewSegmentationDialog::OnFinished(int)
   if (!m_EnforceSuggestions)
     autoFilter = m_Ui->autoFilterCheckBox->isChecked();
 
-  ::SavePreferences(this->saveGeometry(), autoFilter);
+  std::optional<bool> useSuggestedColor;
+  if (!IsUseSuggestedColorOverridden())
+    useSuggestedColor = this->GetUseSuggestedColor();
+
+  ::SavePreferences(this->saveGeometry(), autoFilter, useSuggestedColor);
 }
 
 void QmitkNewSegmentationDialog::OnNameEdited(const QString& text)
@@ -424,6 +472,7 @@ void QmitkNewSegmentationDialog::OnNameEdited(const QString& text)
     this->SelectSuggestionByName(text);
   }
 
+  this->UpdateColor();
   this->UpdateOKButton();
   this->UpdateControlStates();
 }
@@ -434,6 +483,7 @@ void QmitkNewSegmentationDialog::OnColorButtonClicked()
 
   if (color.isValid())
   {
+    m_OwnColor = color;
     m_Color = color;
     this->UpdateColorButtonBackground();
   }
@@ -451,6 +501,7 @@ void QmitkNewSegmentationDialog::OnSuggestionSelected()
 
   if (nullptr == selectedItem)
   {
+    this->UpdateColor();
     UpdateOKButton();
     UpdateControlStates();
     return;
@@ -463,6 +514,7 @@ void QmitkNewSegmentationDialog::OnSuggestionSelected()
   if (!ok || suggestionIndex < 0 ||
     suggestionIndex >= static_cast<int>(m_Suggestions.size()))
   {
+    this->UpdateColor();
     UpdateOKButton();
     UpdateControlStates();
     return;
@@ -471,10 +523,8 @@ void QmitkNewSegmentationDialog::OnSuggestionSelected()
   m_Suggestion = m_Suggestions[suggestionIndex]->Clone();
 
   m_Ui->nameLineEdit->setText(QString::fromStdString(m_Suggestion->GetName()));
-  const auto& labelColor = m_Suggestion->GetColor();
-  m_Color.setRgb(labelColor.GetRed() * 255, labelColor.GetGreen() * 255, labelColor.GetBlue() * 255);
 
-  this->UpdateColorButtonBackground();
+  this->UpdateColor();
   this->UpdateOKButton();
   this->UpdateControlStates();
 }
@@ -515,6 +565,11 @@ void QmitkNewSegmentationDialog::OnAutoFilterToggled(bool /*checked*/)
   }
 
   this->UpdateControlStates();
+}
+
+void QmitkNewSegmentationDialog::OnUseSuggestedColorToggled(bool /*checked*/)
+{
+  this->UpdateColor();
 }
 
 bool QmitkNewSegmentationDialog::DoRenameLabel(mitk::Label* label, mitk::MultiLabelSegmentation* segmentation, QWidget* parent, Mode mode)

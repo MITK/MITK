@@ -12,7 +12,8 @@ found in the LICENSE file.
 
 #include "QmitkMitkWorkbenchIntroPlugin.h"
 #include "QmitkMitkWorkbenchIntroPart.h"
-#include "QmitkMitkWorkbenchIntroPreferencePage.h"
+
+#include <berryIQtStyleManager.h>
 
 #include <mitkVersion.h>
 #include <mitkLog.h>
@@ -30,6 +31,7 @@ US_INITIALIZE_MODULE
 QmitkMitkWorkbenchIntroPlugin* QmitkMitkWorkbenchIntroPlugin::inst = nullptr;
 
 QmitkMitkWorkbenchIntroPlugin::QmitkMitkWorkbenchIntroPlugin()
+  : context(nullptr)
 {
   inst = this;
 }
@@ -50,10 +52,18 @@ void QmitkMitkWorkbenchIntroPlugin::start(ctkPluginContext* context)
   this->context = context;
 
   BERRY_REGISTER_EXTENSION_CLASS(QmitkMitkWorkbenchIntroPart, context)
-  BERRY_REGISTER_EXTENSION_CLASS(QmitkMitkWorkbenchIntroPreferencePage, context)
 }
 
 ctkPluginContext* QmitkMitkWorkbenchIntroPlugin::GetPluginContext() const
 {
   return context;
+}
+
+berry::IQtStyleManager* QmitkMitkWorkbenchIntroPlugin::GetStyleManager() const
+{
+  const auto reference = context->getServiceReference<berry::IQtStyleManager>();
+
+  return reference
+    ? context->getService<berry::IQtStyleManager>(reference)
+    : nullptr;
 }

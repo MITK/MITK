@@ -18,26 +18,30 @@ found in the LICENSE file.
 
 #include <mapPointSetMappingTask.h>
 
-::map::core::continuous::Elements<3>::InternalPointSetType::Pointer mitk::PointSetMappingHelper::ConvertPointSetMITKtoMAP(const mitk::PointSet::DataType* mitkSet)
+::map::core::continuous::Elements<3>::InternalPointSetType::Pointer mitk::PointSetMappingHelper::ConvertPointSetMITKtoMAP(const mitk::PointSet* pointSet, TimeStepType timeStep)
 {
-  if (! mitkSet) mapDefaultExceptionStaticMacro(<< "Error, cannot convert point set. Passed mitk point set is null.");
+  if (!pointSet) mapDefaultExceptionStaticMacro(<< "Error, cannot convert point set. Passed mitk point set is null.");
+  if (timeStep >= pointSet->GetTimeSteps()) mapDefaultExceptionStaticMacro(<< "Error, cannot convert point set. It has no time step " << timeStep << ".");
 
-  ::map::core::continuous::Elements<3>::InternalPointSetType::Pointer mapSet = ::map::core::continuous::Elements<3>::InternalPointSetType::New();
-  ::map::core::continuous::Elements<3>::InternalPointSetType::PointsContainer::Pointer mapContainer = ::map::core::continuous::Elements<3>::InternalPointSetType::PointsContainer::New();
-  ::map::core::continuous::Elements<3>::InternalPointSetType::PointDataContainer::Pointer mapDataContainer = ::map::core::continuous::Elements<3>::InternalPointSetType::PointDataContainer::New();
-  mapSet->SetPoints(mapContainer);
-  mapSet->SetPointData(mapDataContainer);
+  using MAPPointSetType = ::map::core::continuous::Elements<3>::InternalPointSetType;
+  auto mapSet = MAPPointSetType::New();
+  mapSet->SetPoints(MAPPointSetType::PointsContainer::New());
+  mapSet->SetPointData(MAPPointSetType::PointDataContainer::New());
 
-  unsigned int pointCount = mitkSet->GetNumberOfPoints();
+  const auto mitkSet = pointSet->GetPointSet(timeStep);
+  const auto* points = mitkSet->GetPoints();
 
-  for (unsigned int pointId = 0; pointId < pointCount; ++pointId)
+  // MatchPoint's point container is a vector: an id gap would become extra points at the origin.
+  MAPPointSetType::PointIdentifier position = 0;
+  for (auto pos = points->Begin(); pos != points->End(); ++pos, ++position)
   {
-    mapSet->SetPoint(pointId, mitkSet->GetPoint(pointId));
+    const auto pointId = pos->Index();
+    mapSet->SetPoint(position, pointSet->GetPoint(pointId, timeStep));
 
     mitk::PointSet::PointDataType data;
-    if (mitkSet->GetPointData(pointId,&data))
+    if (mitkSet->GetPointData(pointId, &data))
     {
-      mapSet->SetPointData(pointId,data.id);
+      mapSet->SetPointData(position, data.id);
     }
   }
 
@@ -45,8 +49,8 @@ found in the LICENSE file.
 }
 
 ::mitk::PointSet::Pointer
-  mitk::PointSetMappingHelper::map(const ::mitk::PointSet* input, const mitk::PointSetMappingHelper::RegistrationType* registration, int timeStep,
-  bool throwOnMappingError, const ::mitk::PointSet::PointDataType& errorPointValue)
+  mitk::PointSetMappingHelper::map(const ::mitk::PointSet* input, const mitk::PointSetMappingHelper::RegistrationType* registration,
+  ::mitk::TimeStepType timeStep, bool throwOnMappingError, const ::mitk::PointSet::PointDataType& errorPointValue)
 {
   if (!registration)
   {
@@ -56,7 +60,7 @@ found in the LICENSE file.
   {
     mitkThrow() << "Cannot map point set. Passed point set pointer is nullptr.";
   }
-  if (static_cast<int>(input->GetTimeSteps())<=timeStep && timeStep>=0)
+  if (input->GetTimeSteps()<=timeStep && timeStep!=::mitk::TIMESTEP_INVALID)
   {
     mitkThrow() << "Cannot set point set. Selected time step is larger then mitk point set. MITK time step count: "<<input->GetTimeSteps()<<"; selected time step: "<<timeStep;
   }
@@ -78,9 +82,9 @@ found in the LICENSE file.
   spTask->setThrowOnMappingError(throwOnMappingError);
   spTask->setErrorPointValue(internalErrorValue);
 
-  unsigned int timePos = timeStep;
-  unsigned int timeEndPos = timeStep+1;
-  if (timeStep < 0)
+  ::mitk::TimeStepType timePos = timeStep;
+  ::mitk::TimeStepType timeEndPos = timeStep+1;
+  if (timeStep == ::mitk::TIMESTEP_INVALID)
   {
     timePos = 0;
     timeEndPos = input->GetTimeSteps();
@@ -88,20 +92,22 @@ found in the LICENSE file.
 
   while (timePos<timeEndPos)
   {
-    MAPPointSetType::Pointer inputTempSet = ConvertPointSetMITKtoMAP(input->GetPointSet(timePos));
+    MAPPointSetType::Pointer inputTempSet = ConvertPointSetMITKtoMAP(input, timePos);
     spTask->setInputPointSet(inputTempSet);
     spTask->execute();
 
     MAPPointSetType::Pointer mappedSet = spTask->getResultPointSet();
 
-    unsigned int pointCount = input->GetSize(timePos);
+    const auto* inputPoints = input->GetPointSet(timePos)->GetPoints();
 
-    for (unsigned int pointId = 0; pointId < pointCount; ++pointId)
+    MAPPointSetType::PointIdentifier position = 0;
+    for (auto pos = inputPoints->Begin(); pos != inputPoints->End(); ++pos, ++position)
     {
-      result->SetPoint(pointId, mappedSet->GetPoint(pointId), timePos);
+      const auto pointId = pos->Index();
+      result->SetPoint(pointId, mappedSet->GetPoint(position), timePos);
       bool invalid = true;
       MAPPointSetType::PixelType mappedData;
-      if (mappedSet->GetPointData(pointId,&mappedData))
+      if (mappedSet->GetPointData(position,&mappedData))
       {
         invalid = mappedData == internalErrorValue;
       }
@@ -123,8 +129,8 @@ found in the LICENSE file.
 }
 
 ::mitk::PointSet::Pointer
-  mitk::PointSetMappingHelper::map(const ::mitk::PointSet* input, const MITKRegistrationType* registration, int timeStep,
-  bool throwOnMappingError, const ::mitk::PointSet::PointDataType& errorPointValue)
+  mitk::PointSetMappingHelper::map(const ::mitk::PointSet* input, const MITKRegistrationType* registration,
+  ::mitk::TimeStepType timeStep, bool throwOnMappingError, const ::mitk::PointSet::PointDataType& errorPointValue)
 {
   if (!registration)
   {

@@ -57,9 +57,11 @@ cmake -S . -B ../MITK-superbuild -G "Ninja" -D CMAKE_BUILD_TYPE=Release
 cmake --build ../MITK-superbuild
 ```
 
-Subsequent rebuilds of just MITK happen in the inner build tree:
+Subsequent rebuilds of just MITK happen in the inner build tree (the
+`-- -m` is an MSBuild flag that parallelises across targets; omit it when
+building with Ninja):
 ```bash
-cmake --build ../MITK-superbuild/MITK-build --config Release
+cmake --build ../MITK-superbuild/MITK-build --config Release -- -m
 ```
 
 ### Build configurations
@@ -74,6 +76,15 @@ full list lives in `CMake/BuildConfigurations/`. Commonly used:
 | `All` | Everything, used by CI |
 | `PythonWheel` | Headless build, used by `Wrapping/Python/wheel/build_wheel.py`; not for general development |
 
+### Python versions
+
+`MITK_Python3_VERSION` (default `3.12`) is the CPython embedded in
+MITK; `MITK_Python3_WHEEL_VERSIONS` (default: all supported series)
+are the ones the `mitk` wheel is built for, honoured only by the
+`PythonWheel` configuration. Both are validated against the
+committed table in `CMakeExternals/Python3/Versions.cmake`. See
+`Documentation/Doxygen/3-DeveloperManual/Concepts/PythonInMITK.md`.
+
 ### Tests
 
 Always run tests through `ctest` from the inner build tree. Do not
@@ -87,6 +98,11 @@ ctest -C Release -R mitkImage    # tests matching a pattern
 ctest -C Release -N              # list without running
 ```
 
+On Windows, use `bin/mitk_ctest_<config>.bat` instead, e.g.
+`bin/mitk_ctest_release.bat -R mitkImage`. It runs ctest for this
+build tree from any working directory, with `-C <config>` set and the
+DLL directories on `PATH` (see "Running from the build tree").
+
 Many tests read input from the MITK-Data repository, which the
 superbuild checks out automatically; `MITK_DATA_DIR` in the inner
 build tree points to it. When a test cannot find its input, check
@@ -98,12 +114,29 @@ there first.
 cmake --build ../MITK-superbuild/MITK-build --target doc
 ```
 
-### Running applications
+### Running from the build tree
 
-On Windows, launch via the generated start script (it sets up
-`PATH`):
-`MITK-superbuild/MITK-build/bin/startMitkWorkbench_release.bat`.
 On Linux and macOS the binaries in the build tree run directly.
+
+On Windows they need the DLL directories of the dependencies on
+`PATH`. Start everything through `bin/mitk_env_<config>.bat`, one per
+configuration of the build tree (e.g. `mitk_env_release.bat`). It
+runs the given command with that `PATH`, or opens a command prompt
+with it when called without arguments. The scripts
+`bin/mitk_ctest_<config>.bat` and `bin/<Executable>_<config>.bat`
+(e.g. `MitkWorkbench_release.bat`, `MitkFileConverter_release.bat`)
+wrap it.
+
+Arguments pass through cmd.exe, which interprets `| & ^ < > %`
+(a bare `^` is silently dropped). From PowerShell, wrap such
+arguments in embedded double quotes:
+
+```powershell
+& bin\mitk_ctest_release.bat -R '"^mitkImageCastTest$|^mitkPointSetTest$"'
+```
+
+Git Bash cannot pass such arguments to a batch file; use PowerShell
+for them.
 
 ## Architecture
 
@@ -208,6 +241,35 @@ See also: #456, #789
 
 Sign-off (`git commit -s`) is required only for external
 contributors. See `CONTRIBUTING.md`.
+
+### Breaking changes
+
+A commit that breaks existing users must say so explicitly. This
+covers removed or renamed public API, changed signatures, changed
+observable behaviour, file formats, and command-line interfaces.
+Judge this against `develop`, not against earlier commits of the
+same feature branch: changing something the branch itself
+introduced is not a breaking change. Within the seven rules above:
+
+- Start the subject with `BREAKING: `. The prefix counts toward the
+  50 characters; the rest stays capitalized and imperative.
+- In the body, state what breaks and why.
+- Add a paragraph starting with `How to adapt:` that names the
+  replacement or migration step, and whether a deprecated alias
+  remains. If there is no adaptation path, say so there.
+- Issue references stay at the bottom, after that paragraph.
+
+```
+BREAKING: Remove MultiLabelSegmentation::MaskStamp
+
+MaskStamp() duplicates what TransferLabelContent() already does
+and has fallen out of date with the group-based label model.
+
+How to adapt: Call TransferLabelContent() to move the mask pixels
+into the target group image. No deprecated alias is kept.
+
+Resolves: #123
+```
 
 ## Pointers
 

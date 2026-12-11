@@ -14,6 +14,7 @@ found in the LICENSE file.
 #include "QmitkDataNodeSelectionProvider.h"
 #include "internal/QmitkCommonActivator.h"
 #include "internal/QmitkDataNodeItemModel.h"
+#include "internal/QmitkPartLockFollower.h"
 
 // mitk Includes
 #include <mitkLog.h>
@@ -39,6 +40,8 @@ found in the LICENSE file.
 #include <QScrollArea>
 #include <QVBoxLayout>
 
+#include <memory>
+
 class QmitkAbstractViewPrivate
 {
 public:
@@ -48,6 +51,7 @@ public:
     , m_Parent(nullptr)
     , m_DataNodeItemModel(new QmitkDataNodeItemModel)
     , m_DataNodeSelectionModel(new QItemSelectionModel(m_DataNodeItemModel))
+    , m_Preferences(nullptr)
     , m_InDataStorageChanged(false)
   {
   }
@@ -110,6 +114,22 @@ public:
   }
 
   /**
+   * Called when a DataStorage sources changed event was thrown. Sets
+   * m_InDataStorageChanged to true and calls NodeSourcesChanged afterwards.
+   * \see m_InDataStorageChanged
+   */
+  void NodeSourcesChangedProxy(const mitk::DataNode* node)
+  {
+    if(!m_InDataStorageChanged)
+    {
+      m_InDataStorageChanged = true;
+      q->NodeSourcesChanged(node);
+      q->DataStorageModified();
+      m_InDataStorageChanged = false;
+    }
+  }
+
+  /**
    * reactions to selection events from views
    */
   void BlueBerrySelectionChanged(const berry::IWorkbenchPart::Pointer& sourcepart,
@@ -163,10 +183,18 @@ public:
   QScopedPointer<berry::ISelectionListener> m_BlueBerrySelectionListener;
 
   /**
+   * The preferences the preferences listener is registered on. The destructor
+   * must not ask GetPreferences() again, as overrides are no longer called there.
+   */
+  mitk::IPreferences* m_Preferences;
+
+  /**
    * Saves if this class is currently working on DataStorage changes.
    * This is a protector variable to avoid recursive calls on event listener functions.
    */
   bool m_InDataStorageChanged;
+
+  std::unique_ptr<QmitkPartLockFollower> m_LockFollower;
 
 };
 
@@ -208,6 +236,11 @@ void QmitkAbstractView::CreatePartControl(QWidget* parent)
   // finally set the layout containing the scroll area to the parent widget (= show it)
   parentQWidget->setLayout(parentLayout);
 
+  d->m_LockFollower = std::make_unique<QmitkPartLockFollower>(this, scrollArea, [this](const QIcon& image, const QString& toolTip) {
+    this->SetTitleImage(image);
+    this->SetTitleToolTip(toolTip);
+  });
+
   this->AfterCreateQtPartControl();
 }
 
@@ -222,12 +255,14 @@ void QmitkAbstractView::AfterCreateQtPartControl()
                                                         ( d.data(), &QmitkAbstractViewPrivate::NodeChangedProxy ) );
   this->GetDataStorage()->RemoveNodeEvent.AddListener( mitk::MessageDelegate1<QmitkAbstractViewPrivate, const mitk::DataNode*>
                                                        ( d.data(), &QmitkAbstractViewPrivate::NodeRemovedProxy ) );
+  this->GetDataStorage()->SourcesChangedNodeEvent.AddListener( mitk::MessageDelegate1<QmitkAbstractViewPrivate, const mitk::DataNode*>
+                                                               ( d.data(), &QmitkAbstractViewPrivate::NodeSourcesChangedProxy ) );
 
   // REGISTER PREFERENCES LISTENER
-  auto* prefs = this->GetPreferences();
+  d->m_Preferences = this->GetPreferences();
 
-  if (prefs != nullptr)
-    prefs->OnChanged.AddListener(mitk::MessageDelegate1<QmitkAbstractView, const mitk::IPreferences*>(this, &QmitkAbstractView::OnPreferencesChanged));
+  if (d->m_Preferences != nullptr)
+    d->m_Preferences->OnChanged.AddListener(mitk::MessageDelegate1<QmitkAbstractView, const mitk::IPreferences*>(this, &QmitkAbstractView::OnPreferencesChanged));
 
   // REGISTER FOR WORKBENCH SELECTION EVENTS
   d->m_BlueBerrySelectionListener.reset(new berry::NullSelectionChangedAdapter<QmitkAbstractViewPrivate>(
@@ -257,11 +292,11 @@ QmitkAbstractView::~QmitkAbstractView()
                                                           ( d.data(), &QmitkAbstractViewPrivate::NodeRemovedProxy) );
   this->GetDataStorage()->ChangedNodeEvent.RemoveListener( mitk::MessageDelegate1<QmitkAbstractViewPrivate, const mitk::DataNode*>
                                                            ( d.data(), &QmitkAbstractViewPrivate::NodeChangedProxy ) );
+  this->GetDataStorage()->SourcesChangedNodeEvent.RemoveListener( mitk::MessageDelegate1<QmitkAbstractViewPrivate, const mitk::DataNode*>
+                                                                  ( d.data(), &QmitkAbstractViewPrivate::NodeSourcesChangedProxy ) );
 
-  auto* prefs = this->GetPreferences();
-
-  if(prefs != nullptr)
-    prefs->OnChanged.RemoveListener(mitk::MessageDelegate1<QmitkAbstractView, const mitk::IPreferences*>(this, &QmitkAbstractView::OnPreferencesChanged));
+  if (d->m_Preferences != nullptr)
+    d->m_Preferences->OnChanged.RemoveListener(mitk::MessageDelegate1<QmitkAbstractView, const mitk::IPreferences*>(this, &QmitkAbstractView::OnPreferencesChanged));
 
   // REMOVE SELECTION PROVIDER
   this->GetSite()->SetSelectionProvider(berry::ISelectionProvider::Pointer(nullptr));
@@ -471,6 +506,10 @@ void QmitkAbstractView::NodeRemoved( const mitk::DataNode*  /*node*/ )
 }
 
 void QmitkAbstractView::NodeChanged( const mitk::DataNode* /*node*/ )
+{
+}
+
+void QmitkAbstractView::NodeSourcesChanged( const mitk::DataNode* /*node*/ )
 {
 }
 

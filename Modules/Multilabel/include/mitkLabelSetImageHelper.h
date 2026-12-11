@@ -55,7 +55,8 @@ namespace mitk
     /**
      * \brief Apply the typical defaults for a segmentation derived from a
      *        source image: establish the source-image relation and inherit
-     *        the source's patient, study, and frame-of-reference identity.
+     *        the source's patient, study, and frame-of-reference identity
+     *        and its body part examined.
      *
      * Single source of truth for "what makes a freshly-created seg behave
      * as a typical derived seg" so the C++ factory (CreateNewSegmentationNode)
@@ -91,21 +92,47 @@ namespace mitk
     MITKMULTILABEL_EXPORT Label::Pointer CreateNewLabel(const MultiLabelSegmentation* labelSetImage, const std::string& namePrefix = "Label", bool hideIDIfUnique = false);
 
     /**
+     * \brief The color in which segmentation tools draw their previews.
+     */
+    MITKMULTILABEL_EXPORT mitk::Color GetPreviewColor();
+
+    /**
      * \brief Suggests the next color from the MULTILABEL color scheme, given the colors already in use.
      *
      *        This is the color-selection used by CreateNewLabel, exposed so the same scheme can be
      *        applied outside of a MultiLabelSegmentation (e.g. to assign distinct colors to several
      *        binary mask nodes). The first color of an otherwise empty set is palette index 0; every
      *        subsequent color is the candidate (curated palette first, then generated colors) whose
-     *        nearest distance in CIE Lab space to the in-use colors and the reserved black background
-     *        is the largest.
+     *        nearest distance in CIE Lab space to the in-use colors, the reserved black background
+     *        and the reserved preview color (see GetPreviewColor()) is the largest.
      *
-     * \param usedColors The colors already in use. The black background is always reserved implicitly
-     *                    and must not be included.
+     * \param usedColors The colors already in use. The black background and the preview color are
+     *                    always reserved implicitly and must not be included.
      *
      * \return           The suggested color.
      */
     MITKMULTILABEL_EXPORT mitk::Color SuggestNewLabelColor(const std::vector<mitk::Color>& usedColors);
+
+    /**
+     * \brief Gives a label the color and the coding of the label class it joins.
+     *
+     *        A label class consists of the labels with the same name in a group. The label takes the
+     *        color and the DICOM codes (anatomic region, primary anatomic structure, segmented property
+     *        category and type) of the class's label with the lowest value, so that all instances of a
+     *        class look and are coded alike. Everything else stays the label's own, e.g. visibility,
+     *        lock, opacity, description and tracking ID. The label itself does not have to be part of
+     *        the segmentation yet.
+     *
+     * \param label         The label that has got the name of the class.
+     * \param segmentation  The segmentation that contains the class.
+     * \param groupID       The group of the class.
+     * \param ignoredLabels Labels that do not count as members of the class, e.g. the ones renamed
+     *                      together with the label.
+     *
+     * \return True if the group has a class of that name and the label took over its properties.
+     */
+    MITKMULTILABEL_EXPORT bool ApplyLabelClassProperties(Label* label, const MultiLabelSegmentation* segmentation,
+      MultiLabelSegmentation::GroupIndexType groupID, const MultiLabelSegmentation::LabelValueVectorType& ignoredLabels = {});
 
     using GroupIDToLabelValueMapType = std::map<mitk::MultiLabelSegmentation::GroupIndexType, MultiLabelSegmentation::LabelValueVectorType>;
     MITKMULTILABEL_EXPORT GroupIDToLabelValueMapType SplitLabelValuesByGroup(const MultiLabelSegmentation* labelSetImage, const MultiLabelSegmentation::LabelValueVectorType& labelValues);
@@ -138,6 +165,30 @@ namespace mitk
     * contains the label.
     */
     MITKMULTILABEL_EXPORT std::string CreateHTMLLabelDetails(const mitk::Label* label, const MultiLabelSegmentation* segmentation = nullptr);
+
+    /**
+     * \brief Splits the content of a label into its connected components.
+     *
+     * The label keeps its largest component. Every further component moves to a new instance of the
+     * label in the same group: a clone with the same name and color, but without center of mass and
+     * without DICOM tracking ID and UID, because these identify a single finding. Voxels connect via
+     * faces, edges and corners (26-neighborhood). No voxel is added or removed. Locks are not regarded:
+     * a locked label is split as well, and the new instances are locked like it.
+     *
+     * \param segmentation The segmentation of the label.
+     * \param labelValue The value of the label that should be split.
+     * \param t The time step whose content is split; the content of other time steps stays with the
+     * label. A segmentation with a single time step serves every time step.
+     * \return The value of the label followed by the values of the new instances, ordered by voxel
+     * count, largest first; components of equal size keep the order of their first voxels in the
+     * image. Only the label value if it has at most one component at the time step.
+     * \pre segmentation must not be null.
+     * \pre labelValue must exist.
+     * \pre t must be a valid time step.
+     * \throw LabelValuesExhaustedException if the segmentation cannot hold the new instances.
+     */
+    MITKMULTILABEL_EXPORT MultiLabelSegmentation::LabelValueVectorType SplitLabelIntoConnectedComponents(MultiLabelSegmentation* segmentation,
+      MultiLabelSegmentation::LabelValueType labelValue, TimeStepType t);
 
   } // namespace LabelSetImageHelper
 } // namespace mitk

@@ -50,11 +50,12 @@ namespace mitk
      *
      * The planar figure can be a closed shape (polygon, circle, ellipse, etc.)
      * or an open shape (line, bezier curve). Closed shapes produce a filled
-     * 2D binary mask; open shapes produce a mask along the figure's polyline.
+     * 2D binary mask without their holes; open shapes produce a mask along
+     * their contours.
      *
      * \param[in] planarFigure Pointer to the PlanarFigure.
      */
-    void SetPlanarFigure(mitk::PlanarFigure* planarFigure);
+    void SetPlanarFigure(const mitk::PlanarFigure* planarFigure);
 
     /**
      * \brief Get the reference image for this mask.
@@ -104,11 +105,9 @@ namespace mitk
   private:
     void CalculateMask();
 
-    template <typename TPixel, unsigned int VImageDimension>
-    void InternalCalculateMaskFromClosedPlanarFigure(const itk::Image<TPixel, VImageDimension> *image, unsigned int axis);
+    void InternalCalculateMaskFromClosedPlanarFigure(const itk::ImageRegion<2>& sliceRegion, unsigned int axis);
 
-    template <typename TPixel, unsigned int VImageDimension>
-    void InternalCalculateMaskFromOpenPlanarFigure(const itk::Image<TPixel, VImageDimension> *image, unsigned int axis);
+    void InternalCalculateMaskFromOpenPlanarFigure(const itk::ImageRegion<2>& sliceRegion, unsigned int axis);
 
     mitk::Image::ConstPointer Extract2DImageSlice(const Image* input, unsigned int axis, unsigned int slice) const;
 
@@ -159,7 +158,7 @@ namespace mitk
 
     bool IsUpdateRequired() const;
 
-    mitk::PlanarFigure::Pointer m_PlanarFigure;
+    mitk::PlanarFigure::ConstPointer m_PlanarFigure;
     itk::Image<unsigned short, 2>::Pointer m_InternalITKImageMask2D;
     mitk::Image::ConstPointer m_ReferenceImage;
     unsigned int m_PlanarFigureAxis;

@@ -16,7 +16,6 @@ found in the LICENSE file.
 #include <MitkSurfaceInterpolationExports.h>
 
 #include <mitkImageSource.h>
-#include <mitkProgressBar.h>
 #include <mitkSurface.h>
 
 #include <vnl/vnl_vector_fixed.h>
@@ -27,6 +26,8 @@ found in the LICENSE file.
 
 namespace mitk
 {
+  class ProgressTask;
+
   /** \brief Filter that creates a distance image from contour surface points using Radial Basis Function interpolation.
    *
    * Given a set of contour edge points with associated normals (as mitk::Surface inputs),
@@ -42,7 +43,7 @@ namespace mitk
    * surface, which can be extracted using e.g. marching cubes.
    *
    * The distance image always has isotropic spacing. Its total number of pixels can
-   * be adjusted via SetDistanceImageVolume() (default: 500000).
+   * be adjusted via SetDistanceImageVolume() (default: 50000).
    *
    * \pre Each input surface must contain contour edge points with normals stored
    *      in the cell data.
@@ -83,7 +84,7 @@ namespace mitk
     /**
     \brief Set the size of the output distance image. The size is specified by the image's volume
            (i.e. in this case how many pixels are enclosed by the image)
-           If non is set, the volume will be 500000 pixels.
+           If none is set, the volume will be 50000 pixels.
     */
     itkSetMacro(DistanceImageVolume, unsigned int);
 
@@ -93,18 +94,11 @@ namespace mitk
     void Reset();
 
     /**
-      \brief Set whether the mitkProgressBar should be used
+      \brief Report progress into the given task, or nowhere if it is nullptr
 
-      \a Parameter true for using the progress bar, false otherwise
+      The filter contributes five steps to the task.
     */
-    void SetUseProgressBar(bool);
-
-    /**
-      \brief Set the stepsize which the progress bar should proceed
-
-      \a Parameter The stepsize for progressing
-    */
-    void SetProgressStepSize(unsigned int stepSize);
+    void SetProgressTask(ProgressTask* task);
 
     void SetReferenceImage(itk::ImageBase<3>::Pointer referenceImage);
 
@@ -116,7 +110,6 @@ namespace mitk
 
   private:
     void CreateSolutionMatrixAndFunctionValues();
-    double CalculateDistanceValue(PointType p);
 
     void FillDistanceImage();
 
@@ -157,8 +150,7 @@ namespace mitk
     double m_DistanceImageDefaultBufferValue;
     unsigned int m_DistanceImageVolume;
 
-    bool m_UseProgressBar;
-    unsigned int m_ProgressStepSize;
+    ProgressTask* m_ProgressTask;
   };
 
 } // namespace

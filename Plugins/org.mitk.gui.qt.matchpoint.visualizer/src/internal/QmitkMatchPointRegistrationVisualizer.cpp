@@ -17,23 +17,18 @@ found in the LICENSE file.
 #include <berryIWorkbenchWindow.h>
 
 // Mitk
-#include <mitkStatusBar.h>
-#include <mitkProperties.h>
-#include <mitkColorProperty.h>
 #include <mitkNodePredicateDataType.h>
 #include <mitkNodePredicateAnd.h>
-#include <mitkNodePredicateDataProperty.h>
+#include <mitkRelationDestinationResolver.h>
 #include <mitkNodePredicateFunction.h>
-#include <mitkRegVisDirectionProperty.h>
 #include <mitkRegVisStyleProperty.h>
-#include <mitkRegVisColorStyleProperty.h>
-#include <mitkRegVisPropertyTags.h>
 #include <mitkRegVisHelper.h>
-#include <mitkMatchPointPropertyTags.h>
+#include <mitkRegistrationRelationRules.h>
 #include <mitkRegistrationHelper.h>
 
 // Qmitk
 #include "QmitkMatchPointRegistrationVisualizer.h"
+#include <QmitkInfoCard.h>
 
 // Qt
 #include <QMessageBox>
@@ -93,7 +88,8 @@ void QmitkMatchPointRegistrationVisualizer::CreateConnections()
 
 void QmitkMatchPointRegistrationVisualizer::Error(QString msg)
 {
-    mitk::StatusBar::GetInstance()->DisplayErrorText(msg.toLatin1());
+    m_Controls->m_cardUpdateError->SetMessage(msg.toHtmlEscaped(), QmitkInfoCard::Severity::Error);
+    m_Controls->m_cardUpdateError->show();
     MITK_ERROR << msg.toStdString().c_str();
 }
 
@@ -103,6 +99,7 @@ void QmitkMatchPointRegistrationVisualizer::CreateQtPartControl(QWidget* parent)
 
     // create GUI widgets from the Qt Designer's .ui file
     m_Controls->setupUi(parent);
+    m_Controls->m_cardUpdateError->hide();
 
     m_Parent = parent;
 
@@ -177,25 +174,20 @@ mitk::DataNode::Pointer QmitkMatchPointRegistrationVisualizer::GetRefNodeOfReg(b
 
     if (this->m_spSelectedRegNode.IsNotNull() && m_spSelectedRegNode->GetData())
     {
-        std::string nodeName;
-        mitk::BaseProperty* uidProp;
+        mitk::PropertyRelationRuleBase::ConstPointer rule;
 
         if (target)
         {
-          uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgTargetData);
+          rule = mitk::RegistrationTargetDataRelationRule::New().GetPointer();
         }
         else
         {
-          uidProp = m_spSelectedRegNode->GetData()->GetProperty(mitk::Prop_RegAlgMovingData);
+          rule = mitk::RegistrationMovingDataRelationRule::New().GetPointer();
         }
 
-        if (uidProp)
-        {
-            //search for the target node
-            mitk::NodePredicateDataProperty::Pointer predicate = mitk::NodePredicateDataProperty::New(mitk::Prop_UID,
-                uidProp);
-            spResult = this->GetDataStorage()->GetNode(predicate);
-        }
+        const auto destination = mitk::ResolveRelationDestination(*rule, this->m_spSelectedRegNode, *this->GetDataStorage());
+        // A preselection the user can change, so an ambiguous relation preselects a candidate too.
+        spResult = mitk::RelationDestination::Status::Ambiguous == destination.status ? destination.candidates.front() : destination.node;
     }
 
     return spResult;
@@ -239,327 +231,138 @@ void QmitkMatchPointRegistrationVisualizer::ConfigureVisualizationControls()
     }
 }
 
-void QmitkMatchPointRegistrationVisualizer::StoreStateInNode()
+bool QmitkMatchPointRegistrationVisualizer::StoreStateInNode()
 {
-    if (this->m_spSelectedRegNode.IsNotNull())
+    if (this->m_spSelectedRegNode.IsNull())
     {
-        //general
-        this->m_spSelectedRegNode->SetProperty(mitk::nodeProp_RegVisDirection,
-            mitk::RegVisDirectionProperty::New(this->m_Controls->m_comboDirection->currentIndex()));
-
-        this->m_spSelectedRegNode->SetBoolProperty(mitk::nodeProp_RegVisGrid,
-            this->m_Controls->m_pbStyleGrid->isChecked());
-        this->m_spSelectedRegNode->SetBoolProperty(mitk::nodeProp_RegVisGlyph,
-            this->m_Controls->m_pbStyleGlyph->isChecked());
-        this->m_spSelectedRegNode->SetBoolProperty(mitk::nodeProp_RegVisPoints,
-            this->m_Controls->m_pbStylePoints->isChecked());
-
-        //Visualization
-        if (this->m_Controls->radioColorUni->isChecked())
-        {
-            this->m_spSelectedRegNode->SetProperty(mitk::nodeProp_RegVisColorStyle,
-                mitk::RegVisColorStyleProperty::New(0));
-        }
-        else
-        {
-            this->m_spSelectedRegNode->SetProperty(mitk::nodeProp_RegVisColorStyle,
-                mitk::RegVisColorStyleProperty::New(1));
-        }
-
-        float tmpColor[3];
-
-        tmpColor[0] = this->m_Controls->btnUniColor->color().redF();
-        tmpColor[1] = this->m_Controls->btnUniColor->color().greenF();
-        tmpColor[2] = this->m_Controls->btnUniColor->color().blueF();
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColorUni,
-            mitk::ColorProperty::New(tmpColor), nullptr, true);
-
-        tmpColor[0] = this->m_Controls->btnVecMagColorNeg->color().redF();
-        tmpColor[1] = this->m_Controls->btnVecMagColorNeg->color().greenF();
-        tmpColor[2] = this->m_Controls->btnVecMagColorNeg->color().blueF();
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor1Value,
-            mitk::ColorProperty::New(tmpColor), nullptr, true);
-
-        tmpColor[0] = this->m_Controls->btnVecMagColorSmall->color().redF();
-        tmpColor[1] = this->m_Controls->btnVecMagColorSmall->color().greenF();
-        tmpColor[2] = this->m_Controls->btnVecMagColorSmall->color().blueF();
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor2Value,
-            mitk::ColorProperty::New(tmpColor), nullptr, true);
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor2Magnitude,
-            mitk::DoubleProperty::New(this->m_Controls->sbVecMagSmall->value()), nullptr, true);
-
-        tmpColor[0] = this->m_Controls->btnVecMagColorMedium->color().redF();
-        tmpColor[1] = this->m_Controls->btnVecMagColorMedium->color().greenF();
-        tmpColor[2] = this->m_Controls->btnVecMagColorMedium->color().blueF();
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor3Value,
-            mitk::ColorProperty::New(tmpColor), nullptr, true);
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor3Magnitude,
-            mitk::DoubleProperty::New(this->m_Controls->sbVecMagMedium->value()), nullptr, true);
-
-        tmpColor[0] = this->m_Controls->btnVecMagColorLarge->color().redF();
-        tmpColor[1] = this->m_Controls->btnVecMagColorLarge->color().greenF();
-        tmpColor[2] = this->m_Controls->btnVecMagColorLarge->color().blueF();
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor4Value,
-            mitk::ColorProperty::New(tmpColor), nullptr, true);
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor4Magnitude,
-            mitk::DoubleProperty::New(this->m_Controls->sbVecMagLarge->value()), nullptr, true);
-
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColorInterpolate,
-            mitk::BoolProperty::New(this->m_Controls->cbVevMagInterlolate->isChecked()), nullptr, true);
-
-        //Grid Settings
-        this->m_spSelectedRegNode->SetIntProperty(mitk::nodeProp_RegVisGridFrequence,
-            this->m_Controls->m_sbGridFrequency->value());
-        this->m_spSelectedRegNode->SetBoolProperty(mitk::nodeProp_RegVisGridShowStart,
-            this->m_Controls->m_groupShowStartGrid->isChecked());
-        tmpColor[0] = this->m_Controls->btnStartGridColor->color().redF();
-        tmpColor[1] = this->m_Controls->btnStartGridColor->color().greenF();
-        tmpColor[2] = this->m_Controls->btnStartGridColor->color().blueF();
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisGridStartColor,
-            mitk::ColorProperty::New(tmpColor), nullptr, true);
-
-        //FOV
-        mitk::Vector3D value;
-        value[0] = this->m_Controls->m_sbFOVSizeX->value();
-        value[1] = this->m_Controls->m_sbFOVSizeY->value();
-        value[2] = this->m_Controls->m_sbFOVSizeZ->value();
-        this->m_spSelectedRegNode->SetProperty(mitk::nodeProp_RegVisFOVSize,
-            mitk::Vector3DProperty::New(value));
-
-        value[0] = this->m_Controls->m_sbGridSpX->value();
-        value[1] = this->m_Controls->m_sbGridSpY->value();
-        value[2] = this->m_Controls->m_sbGridSpZ->value();
-        this->m_spSelectedRegNode->SetProperty(mitk::nodeProp_RegVisFOVSpacing,
-            mitk::Vector3DProperty::New(value));
-
-        mitk::Point3D origin;
-        origin[0] = this->m_Controls->m_sbFOVOriginX->value();
-        origin[1] = this->m_Controls->m_sbFOVOriginY->value();
-        origin[2] = this->m_Controls->m_sbFOVOriginZ->value();
-        this->m_spSelectedRegNode->SetProperty(mitk::nodeProp_RegVisFOVOrigin,
-            mitk::Point3dProperty::New(origin));
-
-        mitk::Vector3D orientationRow1;
-        mitk::Vector3D orientationRow2;
-        mitk::Vector3D orientationRow3;
-        orientationRow1.SetVnlVector(m_FOVRefOrientation.GetVnlMatrix().get_row(0).as_ref());
-        orientationRow2.SetVnlVector(m_FOVRefOrientation.GetVnlMatrix().get_row(1).as_ref());
-        orientationRow3.SetVnlVector(m_FOVRefOrientation.GetVnlMatrix().get_row(2).as_ref());
-        this->m_spSelectedRegNode->SetProperty(mitk::nodeProp_RegVisFOVOrientation1,
-            mitk::Vector3DProperty::New(orientationRow1));
-        this->m_spSelectedRegNode->SetProperty(mitk::nodeProp_RegVisFOVOrientation2,
-            mitk::Vector3DProperty::New(orientationRow2));
-        this->m_spSelectedRegNode->SetProperty(mitk::nodeProp_RegVisFOVOrientation3,
-            mitk::Vector3DProperty::New(orientationRow3));
-
+        return true;
     }
+
+    const auto toColor = [](const QColor& color)
+    {
+        mitk::Color result;
+        result.Set(color.redF(), color.greenF(), color.blueF());
+        return result;
+    };
+
+    mitk::RegVisSettings settings;
+
+    if (this->m_Controls->m_pbStyleGrid->isChecked())
+    {
+        settings.m_Style = mitk::RegVisStyle::Grid;
+    }
+    else if (this->m_Controls->m_pbStyleGlyph->isChecked())
+    {
+        settings.m_Style = mitk::RegVisStyle::Glyph;
+    }
+
+    settings.m_Direction = 0 == this->m_Controls->m_comboDirection->currentIndex()
+        ? mitk::MappingDirection::Direct
+        : mitk::MappingDirection::Inverse;
+
+    settings.m_ColorStyle = this->m_Controls->radioColorUni->isChecked()
+        ? mitk::RegVisColorStyle::Uniform
+        : mitk::RegVisColorStyle::Magnitude;
+    settings.m_UniformColor = toColor(this->m_Controls->btnUniColor->color());
+    settings.m_MagnitudeColors[0] = { 0.0, toColor(this->m_Controls->btnVecMagColorNeg->color()) };
+    settings.m_MagnitudeColors[1] = { this->m_Controls->sbVecMagSmall->value(), toColor(this->m_Controls->btnVecMagColorSmall->color()) };
+    settings.m_MagnitudeColors[2] = { this->m_Controls->sbVecMagMedium->value(), toColor(this->m_Controls->btnVecMagColorMedium->color()) };
+    settings.m_MagnitudeColors[3] = { this->m_Controls->sbVecMagLarge->value(), toColor(this->m_Controls->btnVecMagColorLarge->color()) };
+    settings.m_InterpolateColors = this->m_Controls->cbVevMagInterlolate->isChecked();
+
+    settings.m_GridFrequency = this->m_Controls->m_sbGridFrequency->value();
+    settings.m_ShowStartGrid = this->m_Controls->m_groupShowStartGrid->isChecked();
+    settings.m_StartGridColor = toColor(this->m_Controls->btnStartGridColor->color());
+
+    auto& fov = settings.m_FieldOfView;
+    fov.m_Size[0] = this->m_Controls->m_sbFOVSizeX->value();
+    fov.m_Size[1] = this->m_Controls->m_sbFOVSizeY->value();
+    fov.m_Size[2] = this->m_Controls->m_sbFOVSizeZ->value();
+    fov.m_Spacing[0] = this->m_Controls->m_sbGridSpX->value();
+    fov.m_Spacing[1] = this->m_Controls->m_sbGridSpY->value();
+    fov.m_Spacing[2] = this->m_Controls->m_sbGridSpZ->value();
+    fov.m_Origin[0] = this->m_Controls->m_sbFOVOriginX->value();
+    fov.m_Origin[1] = this->m_Controls->m_sbFOVOriginY->value();
+    fov.m_Origin[2] = this->m_Controls->m_sbFOVOriginZ->value();
+    fov.m_Orientation = m_FOVRefOrientation;
+
+    try
+    {
+        mitk::SetRegVisSettings(this->m_spSelectedRegNode, settings);
+    }
+    catch (const mitk::InvalidRegVisSettingsException& e)
+    {
+        this->Error(QString::fromStdString(e.GetDescription()));
+        return false;
+    }
+
+    return true;
 }
 
 void QmitkMatchPointRegistrationVisualizer::LoadStateFromNode()
 {
-    if (this->m_spSelectedRegNode.IsNotNull())
+    // The controls get the settings of the node, so a refusal of other settings no longer applies.
+    m_Controls->m_cardUpdateError->hide();
+
+    if (this->m_spSelectedRegNode.IsNull())
     {
-        mitk::RegVisDirectionProperty* directionProp = nullptr;
-
-        if (this->m_spSelectedRegNode->GetProperty(directionProp, mitk::nodeProp_RegVisDirection))
-        {
-            this->m_Controls->m_comboDirection->setCurrentIndex(directionProp->GetValueAsId());
-        }
-        else
-        {
-            this->Error(QStringLiteral("Cannot configure plugin controls correctly. Node property ") + QString(
-                mitk::nodeProp_RegVisDirection) + QStringLiteral(" has not the assumed type."));
-        }
-
-        bool styleActive = false;
-
-        if (this->m_spSelectedRegNode->GetBoolProperty(mitk::nodeProp_RegVisGrid, styleActive))
-        {
-            this->m_Controls->m_pbStyleGrid->setChecked(styleActive);
-            this->m_Controls->tabGrid->setEnabled(styleActive);
-        }
-        else
-        {
-            this->Error(QStringLiteral("Cannot configure plugin controls correctly. Node property ") + QString(
-                mitk::nodeProp_RegVisGrid) + QStringLiteral(" has not the assumed type."));
-        }
-
-        if (this->m_spSelectedRegNode->GetBoolProperty(mitk::nodeProp_RegVisGlyph, styleActive))
-        {
-            this->m_Controls->m_pbStyleGlyph->setChecked(styleActive);
-        }
-        else
-        {
-            this->Error(QStringLiteral("Cannot configure plugin controls correctly. Node property ") + QString(
-                mitk::nodeProp_RegVisGlyph) + QStringLiteral(" has not the assumed type."));
-        }
-
-        if (this->m_spSelectedRegNode->GetBoolProperty(mitk::nodeProp_RegVisPoints, styleActive))
-        {
-            this->m_Controls->m_pbStylePoints->setChecked(styleActive);
-        }
-        else
-        {
-            this->Error(QStringLiteral("Cannot configure plugin controls correctly. Node property ") + QString(
-                mitk::nodeProp_RegVisPoints) + QStringLiteral(" has not the assumed type."));
-        }
-
-        ///////////////////////////////////////////////////////
-        //visualization
-        mitk::RegVisColorStyleProperty* colorStyleProp = nullptr;
-
-        if (this->m_spSelectedRegNode->GetProperty(colorStyleProp, mitk::nodeProp_RegVisColorStyle))
-        {
-            this->m_Controls->radioColorUni->setChecked(colorStyleProp->GetValueAsId() == 0);
-            this->m_Controls->radioColorVecMag->setChecked(colorStyleProp->GetValueAsId() == 1);
-        }
-        else
-        {
-            this->Error(QStringLiteral("Cannot configure plugin controls correctly. Node property ") + QString(
-                mitk::nodeProp_RegVisColorStyle) + QStringLiteral(" has not the assumed type."));
-        }
-
-        QColor tmpColor;
-        float colorUni[3] = { 0.0, 0.0, 0.0 };
-        this->m_spSelectedRegNode->GetColor(colorUni, nullptr, mitk::nodeProp_RegVisColorUni);
-        tmpColor.setRgbF(colorUni[0], colorUni[1], colorUni[2]);
-        this->m_Controls->btnUniColor->setColor(tmpColor);
-
-        float color1[3] = { 0.0, 0.0, 0.0 };
-        this->m_spSelectedRegNode->GetColor(color1, nullptr, mitk::nodeProp_RegVisColor1Value);
-        tmpColor.setRgbF(color1[0], color1[1], color1[2]);
-        this->m_Controls->btnVecMagColorNeg->setColor(tmpColor);
-
-        float color2[3] = { 0.25, 0.25, 0.25 };
-        this->m_spSelectedRegNode->GetColor(color2, nullptr, mitk::nodeProp_RegVisColor2Value);
-        tmpColor.setRgbF(color2[0], color2[1], color2[2]);
-        this->m_Controls->btnVecMagColorSmall->setColor(tmpColor);
-
-        float color3[3] = { 0.5, 0.5, 0.5 };
-        this->m_spSelectedRegNode->GetColor(color3, nullptr, mitk::nodeProp_RegVisColor3Value);
-        tmpColor.setRgbF(color3[0], color3[1], color3[2]);
-        this->m_Controls->btnVecMagColorMedium->setColor(tmpColor);
-
-        float color4[3] = { 1.0, 1.0, 1.0 };
-        this->m_spSelectedRegNode->GetColor(color4, nullptr, mitk::nodeProp_RegVisColor4Value);
-        tmpColor.setRgbF(color4[0], color4[1], color4[2]);
-        this->m_Controls->btnVecMagColorLarge->setColor(tmpColor);
-
-        double mag2 = 0;
-        this->m_spSelectedRegNode->GetPropertyValue(mitk::nodeProp_RegVisColor2Magnitude, mag2);
-        double mag3 = 0;
-        this->m_spSelectedRegNode->GetPropertyValue(mitk::nodeProp_RegVisColor3Magnitude, mag3);
-        double mag4 = 0;
-        this->m_spSelectedRegNode->GetPropertyValue(mitk::nodeProp_RegVisColor4Magnitude, mag4);
-
-        bool interpolate = true;
-        this->m_spSelectedRegNode->GetBoolProperty(mitk::nodeProp_RegVisColorInterpolate, interpolate);
-
-        this->m_Controls->sbVecMagSmall->setValue(mag2);
-        this->m_Controls->sbVecMagMedium->setValue(mag3);
-        this->m_Controls->sbVecMagLarge->setValue(mag4);
-
-        this->m_Controls->cbVevMagInterlolate->setChecked(interpolate);
-
-        ///////////////////////////////////////////////////////
-        //Grid general
-        bool showStart = false;
-
-        if (this->m_spSelectedRegNode->GetBoolProperty(mitk::nodeProp_RegVisGridShowStart, showStart))
-        {
-            this->m_Controls->m_groupShowStartGrid->setChecked(showStart);
-        }
-        else
-        {
-            this->Error(QStringLiteral("Cannot configure plugin controls correctly. Node property ") + QString(
-                mitk::nodeProp_RegVisGridShowStart) + QStringLiteral(" is not correctly defined."));
-        }
-
-        int gridFrequ = 5;
-
-        if (this->m_spSelectedRegNode->GetIntProperty(mitk::nodeProp_RegVisGridFrequence, gridFrequ))
-        {
-            this->m_Controls->m_sbGridFrequency->setValue(gridFrequ);
-        }
-        else
-        {
-            this->Error(QStringLiteral("Cannot configure plugin controls correctly. Node property ") + QString(
-                mitk::nodeProp_RegVisGridFrequence) + QStringLiteral(" is not correctly defined."));
-        }
-
-        float colorStart[3] = { 0.0, 0.0, 0.0 };
-        this->m_spSelectedRegNode->GetColor(colorStart, nullptr, mitk::nodeProp_RegVisGridStartColor);
-        tmpColor.setRgbF(colorStart[0], colorStart[1], colorStart[2]);
-        this->m_Controls->btnStartGridColor->setColor(tmpColor);
-
-        ///////////////////////////////////////////////////////
-        //FOV
-        mitk::Vector3DProperty* valueProp = nullptr;
-
-        if (this->m_spSelectedRegNode->GetProperty(valueProp, mitk::nodeProp_RegVisFOVSize))
-        {
-            this->m_Controls->m_sbFOVSizeX->setValue(valueProp->GetValue()[0]);
-            this->m_Controls->m_sbFOVSizeY->setValue(valueProp->GetValue()[1]);
-            this->m_Controls->m_sbFOVSizeZ->setValue(valueProp->GetValue()[2]);
-        }
-        else
-        {
-            this->Error(QStringLiteral("Cannot configure plugin controls correctly. Node property ") + QString(
-                mitk::nodeProp_RegVisFOVSize) + QStringLiteral(" is not correctly defined."));
-        }
-
-        if (this->m_spSelectedRegNode->GetProperty(valueProp, mitk::nodeProp_RegVisFOVSpacing))
-        {
-            this->m_Controls->m_sbGridSpX->setValue(valueProp->GetValue()[0]);
-            this->m_Controls->m_sbGridSpY->setValue(valueProp->GetValue()[1]);
-            this->m_Controls->m_sbGridSpZ->setValue(valueProp->GetValue()[2]);
-        }
-        else
-        {
-            this->Error(QStringLiteral("Cannot configure plugin controls correctly. Node property ") + QString(
-                mitk::nodeProp_RegVisFOVSpacing) + QStringLiteral(" is not correctly defined."));
-        }
-
-        mitk::Point3dProperty* originProp = nullptr;
-
-        if (this->m_spSelectedRegNode->GetProperty(originProp, mitk::nodeProp_RegVisFOVOrigin))
-        {
-            this->m_Controls->m_sbFOVOriginX->setValue(originProp->GetValue()[0]);
-            this->m_Controls->m_sbFOVOriginY->setValue(originProp->GetValue()[1]);
-            this->m_Controls->m_sbFOVOriginZ->setValue(originProp->GetValue()[2]);
-        }
-        else
-        {
-            this->Error(QStringLiteral("Cannot configure plugin controls correctly. Node property ") + QString(
-                mitk::nodeProp_RegVisFOVOrigin) + QStringLiteral(" is not correctly defined."));
-        }
-
-        mitk::Vector3DProperty* orientationProp1;
-        mitk::Vector3DProperty* orientationProp2;
-        mitk::Vector3DProperty* orientationProp3;
-
-        if (this->m_spSelectedRegNode->GetProperty(orientationProp1, mitk::nodeProp_RegVisFOVOrientation1) &&
-            this->m_spSelectedRegNode->GetProperty(orientationProp2, mitk::nodeProp_RegVisFOVOrientation2) &&
-            this->m_spSelectedRegNode->GetProperty(orientationProp3, mitk::nodeProp_RegVisFOVOrientation3))
-        {
-            this->m_Controls->m_sbFOVOriginX->setValue(originProp->GetValue()[0]);
-            this->m_Controls->m_sbFOVOriginY->setValue(originProp->GetValue()[1]);
-            this->m_Controls->m_sbFOVOriginZ->setValue(originProp->GetValue()[2]);
-            m_FOVRefOrientation.GetVnlMatrix().set_row(0, orientationProp1->GetValue().GetVnlVector());
-            m_FOVRefOrientation.GetVnlMatrix().set_row(1, orientationProp2->GetValue().GetVnlVector());
-            m_FOVRefOrientation.GetVnlMatrix().set_row(2, orientationProp3->GetValue().GetVnlVector());
-        }
-        else
-        {
-            m_FOVRefOrientation.SetIdentity();
-
-            this->Error(QStringLiteral("Cannot configure plugin controls correctly. One of the node propertiesy ") +
-                QString(mitk::nodeProp_RegVisFOVOrientation1) + QString(mitk::nodeProp_RegVisFOVOrientation2) +
-                QString(mitk::nodeProp_RegVisFOVOrientation3) + QStringLiteral(" is not correctly defined."));
-        }
-
-        this->UpdateOrientationMatrixWidget();
+        return;
     }
+
+    const auto settings = mitk::GetRegVisSettings(this->m_spSelectedRegNode);
+    const auto toQColor = [](const mitk::Color& color)
+    {
+        QColor result;
+        result.setRgbF(color[0], color[1], color[2]);
+        return result;
+    };
+
+    this->m_Controls->m_comboDirection->setCurrentIndex(mitk::MappingDirection::Direct == settings.m_Direction ? 0 : 1);
+
+    const bool gridActive = settings.m_Style.has_value() && mitk::RegVisStyle::Grid == *settings.m_Style;
+    this->m_Controls->m_pbStyleGrid->setChecked(gridActive);
+    this->m_Controls->tabGrid->setEnabled(gridActive);
+    this->m_Controls->m_pbStyleGlyph->setChecked(settings.m_Style.has_value() && mitk::RegVisStyle::Glyph == *settings.m_Style);
+    this->m_Controls->m_pbStylePoints->setChecked(false);
+
+    ///////////////////////////////////////////////////////
+    //visualization
+    this->m_Controls->radioColorUni->setChecked(mitk::RegVisColorStyle::Uniform == settings.m_ColorStyle);
+    this->m_Controls->radioColorVecMag->setChecked(mitk::RegVisColorStyle::Magnitude == settings.m_ColorStyle);
+
+    this->m_Controls->btnUniColor->setColor(toQColor(settings.m_UniformColor));
+    this->m_Controls->btnVecMagColorNeg->setColor(toQColor(settings.m_MagnitudeColors[0].m_Color));
+    this->m_Controls->btnVecMagColorSmall->setColor(toQColor(settings.m_MagnitudeColors[1].m_Color));
+    this->m_Controls->btnVecMagColorMedium->setColor(toQColor(settings.m_MagnitudeColors[2].m_Color));
+    this->m_Controls->btnVecMagColorLarge->setColor(toQColor(settings.m_MagnitudeColors[3].m_Color));
+
+    this->m_Controls->sbVecMagSmall->setValue(settings.m_MagnitudeColors[1].m_Magnitude);
+    this->m_Controls->sbVecMagMedium->setValue(settings.m_MagnitudeColors[2].m_Magnitude);
+    this->m_Controls->sbVecMagLarge->setValue(settings.m_MagnitudeColors[3].m_Magnitude);
+
+    this->m_Controls->cbVevMagInterlolate->setChecked(settings.m_InterpolateColors);
+
+    ///////////////////////////////////////////////////////
+    //Grid general
+    this->m_Controls->m_groupShowStartGrid->setChecked(settings.m_ShowStartGrid);
+    this->m_Controls->m_sbGridFrequency->setValue(settings.m_GridFrequency);
+    this->m_Controls->btnStartGridColor->setColor(toQColor(settings.m_StartGridColor));
+
+    ///////////////////////////////////////////////////////
+    //FOV
+    const auto& fov = settings.m_FieldOfView;
+    this->m_Controls->m_sbFOVSizeX->setValue(fov.m_Size[0]);
+    this->m_Controls->m_sbFOVSizeY->setValue(fov.m_Size[1]);
+    this->m_Controls->m_sbFOVSizeZ->setValue(fov.m_Size[2]);
+    this->m_Controls->m_sbGridSpX->setValue(fov.m_Spacing[0]);
+    this->m_Controls->m_sbGridSpY->setValue(fov.m_Spacing[1]);
+    this->m_Controls->m_sbGridSpZ->setValue(fov.m_Spacing[2]);
+    this->m_Controls->m_sbFOVOriginX->setValue(fov.m_Origin[0]);
+    this->m_Controls->m_sbFOVOriginY->setValue(fov.m_Origin[1]);
+    this->m_Controls->m_sbFOVOriginZ->setValue(fov.m_Origin[2]);
+    m_FOVRefOrientation = fov.m_Orientation;
+
+    this->UpdateOrientationMatrixWidget();
 }
 
 void QmitkMatchPointRegistrationVisualizer::CheckAndSetDefaultFOVRef()
@@ -640,14 +443,12 @@ void QmitkMatchPointRegistrationVisualizer::OnDirectionChanged(int)
 
 void QmitkMatchPointRegistrationVisualizer::OnUpdateBtnPushed()
 {
-    this->StoreStateInNode();
+    if (!this->StoreStateInNode())
+    {
+        return;
+    }
 
-    mitk::Geometry3D::Pointer gridDesc;
-    unsigned int gridFrequ = 5;
-
-    mitk::GetGridGeometryFromNode(this->m_spSelectedRegNode, gridDesc, gridFrequ);
-
-    this->GetCurrentRegistration()->SetGeometry(gridDesc);
+    m_Controls->m_cardUpdateError->hide();
     mitk::RenderingManager::GetInstance()->ForceImmediateUpdateAll();
 }
 
@@ -672,20 +473,6 @@ void QmitkMatchPointRegistrationVisualizer::OnColorInterpolationChecked(bool che
     }
 }
 
-mitk::ScalarType QmitkMatchPointRegistrationVisualizer::GetSaveSpacing(mitk::ScalarType gridRes,
-    mitk::ScalarType spacing, unsigned int maxGridRes) const
-{
-    mitk::ScalarType newSpacing = spacing;
-    mitk::ScalarType scaling = gridRes / maxGridRes;
-
-    if (scaling > 1.0)
-    {
-        newSpacing = spacing * scaling;
-    }
-
-    return newSpacing;
-}
-
 void QmitkMatchPointRegistrationVisualizer::TransferFOVRefGeometry()
 {
     if (this->m_spSelectedFOVRefNode.IsNotNull())
@@ -693,40 +480,32 @@ void QmitkMatchPointRegistrationVisualizer::TransferFOVRefGeometry()
         assert(this->m_spSelectedFOVRefNode->GetData());
         assert(this->m_spSelectedFOVRefNode->GetData()->GetGeometry());
 
-        mitk::BaseGeometry* gridRef = this->m_spSelectedFOVRefNode->GetData()->GetGeometry();
-
-        mitk::Vector3D spacing = gridRef->GetSpacing();
-        mitk::Point3D origin = gridRef->GetOrigin();
-        mitk::Geometry3D::BoundsArrayType bounds = gridRef->GetBounds();
-        mitk::AffineTransform3D::ConstPointer fovTransform = gridRef->GetIndexToWorldTransform();
-
+        const auto fov = mitk::DeriveRegVisFieldOfView(this->m_spSelectedFOVRefNode->GetData()->GetUpdatedGeometry());
 
         if (this->m_Controls->m_checkUseRefSize->isChecked())
         {
-            this->m_Controls->m_sbFOVSizeX->setValue((bounds[1] - bounds[0])*spacing[0]);
-            this->m_Controls->m_sbFOVSizeY->setValue((bounds[3] - bounds[2])*spacing[1]);
-            this->m_Controls->m_sbFOVSizeZ->setValue((bounds[5] - bounds[4])*spacing[2]);
+            this->m_Controls->m_sbFOVSizeX->setValue(fov.m_Size[0]);
+            this->m_Controls->m_sbFOVSizeY->setValue(fov.m_Size[1]);
+            this->m_Controls->m_sbFOVSizeZ->setValue(fov.m_Size[2]);
         }
 
         if (this->m_Controls->m_checkUseRefSpacing->isChecked())
         {
-
-            this->m_Controls->m_sbGridSpX->setValue(GetSaveSpacing((bounds[1] - bounds[0]), spacing[0], 20));
-            this->m_Controls->m_sbGridSpY->setValue(GetSaveSpacing((bounds[3] - bounds[2]), spacing[1], 20));
-            this->m_Controls->m_sbGridSpZ->setValue(GetSaveSpacing((bounds[5] - bounds[4]), spacing[2], 20));
-
+            this->m_Controls->m_sbGridSpX->setValue(fov.m_Spacing[0]);
+            this->m_Controls->m_sbGridSpY->setValue(fov.m_Spacing[1]);
+            this->m_Controls->m_sbGridSpZ->setValue(fov.m_Spacing[2]);
         }
 
         if (this->m_Controls->m_checkUseRefOrigin->isChecked())
         {
-            this->m_Controls->m_sbFOVOriginX->setValue(origin[0]);
-            this->m_Controls->m_sbFOVOriginY->setValue(origin[1]);
-            this->m_Controls->m_sbFOVOriginZ->setValue(origin[2]);
+            this->m_Controls->m_sbFOVOriginX->setValue(fov.m_Origin[0]);
+            this->m_Controls->m_sbFOVOriginY->setValue(fov.m_Origin[1]);
+            this->m_Controls->m_sbFOVOriginZ->setValue(fov.m_Origin[2]);
         }
 
         if (this->m_Controls->m_checkUseRefOrientation->isChecked())
         {
-            this->m_FOVRefOrientation = fovTransform->GetMatrix();
+            this->m_FOVRefOrientation = fov.m_Orientation;
             this->UpdateOrientationMatrixWidget();
         }
 
@@ -749,59 +528,6 @@ void QmitkMatchPointRegistrationVisualizer::InitRegNode()
 {
     if (this->m_spSelectedRegNode.IsNotNull())
     {
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisGrid, mitk::BoolProperty::New(true));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisGlyph, mitk::BoolProperty::New(false));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisPoints, mitk::BoolProperty::New(false));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisDirection,
-            mitk::RegVisDirectionProperty::New());
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColorStyle,
-            mitk::RegVisColorStyleProperty::New(1));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColorUni, mitk::ColorProperty::New(0,
-            0.5, 0));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisGridFrequence,
-            mitk::IntProperty::New(3));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisGridShowStart,
-            mitk::BoolProperty::New(false));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisGridStartColor,
-            mitk::ColorProperty::New(0.5, 0, 0));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisFOVSize,
-            mitk::Vector3DProperty::New(mitk::Vector3D(100.0)));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisFOVSpacing,
-            mitk::Vector3DProperty::New(mitk::Vector3D(5.0)));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor1Value, mitk::ColorProperty::New(0,
-            0, 0.5));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor2Value, mitk::ColorProperty::New(0,
-            0.7, 0));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor2Magnitude,
-            mitk::DoubleProperty::New(1));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor3Value, mitk::ColorProperty::New(1,
-            1, 0));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor3Magnitude,
-            mitk::DoubleProperty::New(5));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor4Value, mitk::ColorProperty::New(1,
-            0, 0));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColor4Magnitude,
-            mitk::DoubleProperty::New(15));
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisColorInterpolate,
-            mitk::BoolProperty::New(true));
-
-        mitk::Point3D origin;
-        origin.Fill(0.0);
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisFOVOrigin,
-            mitk::Point3dProperty::New(mitk::Point3D(origin)));
-
-        mitk::Vector3D vec(0.0);
-        vec.SetElement(0, 1.0);
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisFOVOrientation1,
-            mitk::Vector3DProperty::New(vec));
-        vec.Fill(0.0);
-        vec.SetElement(1, 1.0);
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisFOVOrientation2,
-            mitk::Vector3DProperty::New(vec));
-        vec.Fill(0.0);
-        vec.SetElement(2, 1.0);
-        this->m_spSelectedRegNode->AddProperty(mitk::nodeProp_RegVisFOVOrientation3,
-            mitk::Vector3DProperty::New(vec));
-
+        mitk::InitializeRegVisProperties(this->m_spSelectedRegNode);
     }
 }

@@ -1,0 +1,60 @@
+/**
+\page org_mitk_views_longitrack_exploration LongiTrack Exploration
+
+Both LongiTrack views have the same switch at their top right,
+<i>Tracking</i> and <i>Exploration</i>, with the current view's segment
+checked. <i>Exploration</i> in the LongiTrack view opens the
+<i>LongiTrack Exploration</i> view and its display, or brings them to the
+front. They show every timepoint of the active case and its lesions
+together; <i>Tracking</i> leads back to the LongiTrack view and the
+tracking display. While the exploration display is closed or behind another
+display, the view covers its table and chart; the button on the cover opens
+the display or brings it to the front.
+
+- The <b>exploration display</b> shows each timepoint's image and
+  segmentation in an axial window of its own, at most four in a row. Zoom is
+  linked: zooming one window zooms all. Window and level, slice and
+  orientation are each window's own: the colorbar at a window's right edge
+  and the W/L readout at its bottom right change only that window, as each
+  window shows another timepoint.
+  Its preferences are on the <i>LongiTrack > Exploration Display</i> page.
+- The <b>table</b> has a row per lesion and a column per timepoint. A column's
+  header names the timepoint and how many cells there still have work left.
+  A cell shows
+  - the volume in ml, with the change against the previous value below it;
+    dimmed while its mask waits for review;
+  - <tt>0</tt> for Absent, <tt>n/a</tt> for Not assessable;
+  - nothing, greyed, where the lesion's chain has ended or has not started;
+  - <tt>open: ...</tt> on amber where work is left: a proposal to verify, no
+    proposal, a mask not computed yet, something stale, or a timepoint the
+    lesion has not been propagated to yet. An open cell is never a value, so
+    a missing volume cannot be mistaken for remission.
+
+  The last column gives the change since the lesion's first value; "(open)"
+  marks it while work is left.
+- The <b>chart</b> plots each lesion's volume, or its change since the first
+  value, over the timepoints' dates, or over the timepoints if an image has
+  no date. Filled points are values; Absent is a point at 0; Not
+  assessable breaks the curve; a hollow point on a dashed line marks open
+  work and repeats the last value.
+- Selecting a lesion in the table, or clicking a point of its curve, focuses
+  it in both views and puts every window of both displays on that lesion's
+  point on its timepoint. Where the lesion has no point, a window goes to its
+  last earlier point, as in the tracking display. As there, the windows are
+  zoomed so that the lesion's masks on all timepoints fit.
+- A window that does not show the lesion at a point of its own says why in
+  its top-left corner:
+  - the lesion has not started yet;
+  - its chain has ended, Absent or Not assessable; where the LongiTrack view
+    offers <i>Un-skip</i> on that timepoint, the line names it as the way
+    back;
+  - it has not been propagated to the timepoint yet;
+  - the window shows an earlier timepoint's position;
+  - no position lies in this scan.
+
+  Where the lesion has no state on a timepoint at all, before its start or
+  after its chain ended, a grey veil lies over the window, strongest at its
+  edges. Scrolling,
+  panning, zooming, windowing and the crosshair work through the veil and
+  the line.
+*/

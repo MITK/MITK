@@ -11,8 +11,44 @@ found in the LICENSE file.
 ============================================================================*/
 
 /*
-  iconColor       = #c7c7c7 <- This line is parsed by MITK
-  iconAccentColor = #d4821e <- This line is parsed by MITK
+  MITK parses the color declarations below (see QmitkIconTheme). The
+  palette.* lines set the application palette; declaring all roles keeps
+  the operating system's palette, light or dark, out of the theme.
+
+  iconColor        = #c7c7c7
+  iconAccentColor  = #d4821e
+  iconErrorColor   = #ff6b6b
+  iconWarningColor = #ffb74d
+  selectionColor   = #1c97ea
+
+  palette.Window          = #2d2d30
+  palette.WindowText      = #f1f1f1
+  palette.Base            = #252526
+  palette.AlternateBase   = #1b1b1c
+  palette.ToolTipBase     = #3f3f46
+  palette.ToolTipText     = #f1f1f1
+  palette.PlaceholderText = #8c8c8c
+  palette.Text            = #f1f1f1
+  palette.Button          = #2d2d30
+  palette.ButtonText      = #f1f1f1
+  palette.BrightText      = #ffffff
+  palette.Light           = #4d4d52
+  palette.Midlight        = #3f3f46
+  palette.Mid             = #a0a0a0
+  palette.Dark            = #1b1b1c
+  palette.Shadow          = #000000
+  palette.Highlight       = #1c97ea
+  palette.HighlightedText = #ffffff
+  palette.Link            = #4aa8ff
+  palette.LinkVisited     = #4aa8ff
+  palette.Accent          = #1c97ea
+
+  palette.Disabled.WindowText      = #656565
+  palette.Disabled.Text            = #656565
+  palette.Disabled.ButtonText      = #656565
+  palette.Disabled.Base            = #1b1b1c
+  palette.Disabled.Highlight       = #434346
+  palette.Disabled.HighlightedText = #656565
 */
 
 font.warning {
@@ -87,10 +123,7 @@ QToolBar QToolButton {
 QToolButton#qt_toolbar_ext_button {
   background-color: transparent;
   border: none;
-  min-width: 12px;
-  max-width: 12px;
   padding: 0;
-  qproperty-icon: url(:/org.blueberry.ui.qt/dark/tight-right-arrow-textcolor.svg);
 }
 
 QToolBox::tab {
@@ -155,6 +188,17 @@ QHeaderView::section:vertical:checked {
 QHeaderView::section:vertical:pressed {
   background-color: #1c97ea;
   font-weight: bold;
+}
+
+/* A table's top-left corner is a QTableCornerButton, which the QHeaderView
+   rules above do not reach. Unstyled it falls back to the palette and reads as
+   a white block in the corner of every dark table, so it repeats the section
+   look here. */
+QTableCornerButton::section {
+  background-color: #2d2d30;
+  border: 1px solid transparent;
+  border-right: 1px solid #3f3f46;
+  border-bottom: 1px solid #3f3f46;
 }
 
 QHeaderView::down-arrow {
@@ -304,6 +348,18 @@ QCheckBox::indicator:checked:disabled {
   image: url(:/org.blueberry.ui.qt/dark/checkbox-checked-disabled.svg);
 }
 
+QCheckBox::indicator:indeterminate {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate.svg);
+}
+
+QCheckBox::indicator:indeterminate:hover {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate-hover.svg);
+}
+
+QCheckBox::indicator:indeterminate:disabled {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate-disabled.svg);
+}
+
 QRadioButton::indicator:unchecked {
   image: url(:/org.blueberry.ui.qt/dark/radiobutton-unchecked.svg);
 }
@@ -326,6 +382,10 @@ QRadioButton::indicator:checked:hover {
 
 QRadioButton::indicator:checked:disabled {
   image: url(:/org.blueberry.ui.qt/dark/radiobutton-checked-disabled.svg);
+}
+
+QSlider, QSlider:disabled {
+  background-color: none;
 }
 
 QSlider::groove {
@@ -370,8 +430,24 @@ QLineEdit:hover {
   border: 1px solid #2b7de1;
 }
 
+/* The native styles draw a dark clear button that does not fit the dark
+   theme. */
+QLineEdit {
+  lineedit-clear-button-icon: url(:/org.blueberry.ui.qt/dark/lineedit-clear.svg);
+}
+
 QLabel, QLabel:disabled {
   background-color: none;
+}
+
+/* Tooltips match no QWidget or QLabel rule. Without a rule of their own, the
+   native styles draw their light background under the palette's light text.
+   Lighter than the window, so they stand out above it. */
+QToolTip {
+  background-color: #3f3f46;
+  border: 1px solid #686868;
+  color: #f1f1f1;
+  padding: 2px;
 }
 
 QMenu {
@@ -630,26 +706,55 @@ QTreeView::branch:open:has-children:!has-siblings:hover {
   image: url(:/org.blueberry.ui.qt/dark/down-arrow-hover.svg);
 }
 
-QTreeView::indicator:unchecked {
+QTreeView::indicator:unchecked, QListView::indicator:unchecked {
   image: url(:/org.blueberry.ui.qt/dark/checkbox-unchecked.svg);
 }
 
-QTreeView::indicator:unchecked:selected {
+QTreeView::indicator:unchecked:selected, QListView::indicator:unchecked:selected {
   image: url(:/org.blueberry.ui.qt/dark/checkbox-unchecked-selected.svg);
 }
 
-QTreeView::indicator:checked, QTreeView::indicator:indeterminate {
+QTreeView::indicator:checked, QListView::indicator:checked {
   image: url(:/org.blueberry.ui.qt/dark/checkbox-checked.svg);
 }
 
-QTreeView::indicator:checked:selected, QTreeView::indicator:indeterminate:selected {
+QTreeView::indicator:checked:selected, QListView::indicator:checked:selected {
   image: url(:/org.blueberry.ui.qt/dark/checkbox-checked-selected.svg);
 }
 
-QSplitter#QmitkSegmentationViewSplitter::handle {
+QTreeView::indicator:indeterminate, QListView::indicator:indeterminate {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate.svg);
+}
+
+QTreeView::indicator:indeterminate:selected, QListView::indicator:indeterminate:selected {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate-selected.svg);
+}
+
+QTreeView::indicator:unchecked:disabled, QListView::indicator:unchecked:disabled {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-unchecked-disabled.svg);
+}
+
+QTreeView::indicator:checked:disabled, QListView::indicator:checked:disabled {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-checked-disabled.svg);
+}
+
+QTreeView::indicator:indeterminate:disabled, QListView::indicator:indeterminate:disabled {
+  image: url(:/org.blueberry.ui.qt/dark/checkbox-indeterminate-disabled.svg);
+}
+
+QSplitter#QmitkSegmentationViewSplitter::handle, QmitkAgentWidget QSplitter::handle {
     margin-top: 4px;
     margin-bottom: 4px;
     border-top: 1px dotted #9e9e9e;
     border-bottom: 1px dotted #9e9e9e;
     background-color: transparent;
+}
+
+QmitkRenderWindowMenuBar QToolButton {
+  background-color: transparent;
+  padding: 0;
+}
+
+QmitkRenderWindowMenuBar QToolButton:hover, QmitkRenderWindowMenuBar QToolButton:pressed {
+  border-radius: 4px;
 }

@@ -13,50 +13,84 @@ found in the LICENSE file.
 #include "QmitkImageNavigatorView.h"
 #include <ui_QmitkImageNavigatorView.h>
 
-#include <QmitkRenderWindow.h>
 #include <QmitkStepperAdapter.h>
 
+#include <mitkGlobalPosition.h>
 #include <mitkPlaneGeometry.h>
+#include <mitkRenderingManager.h>
+#include <mitkSliceNavigationHelper.h>
+#include <mitkStepper.h>
 #include <mitkTimeGeometry.h>
 #include <mitkTimeNavigationController.h>
 
 #include <berryConstants.h>
 
-#include <itkSpatialOrientationAdapter.h>
+#include <itkCommand.h>
+
+#include <vector>
 
 const std::string QmitkImageNavigatorView::VIEW_ID = "org.mitk.views.imagenavigator";
 
+namespace
+{
+  void SetBorderColor(QDoubleSpinBox* spinBox, const QString& hexColor)
+  {
+    spinBox->setStyleSheet(QString("border: 2px solid ") + hexColor + ";");
+  }
+}
+
 QmitkImageNavigatorView::QmitkImageNavigatorView()
   : m_Ui(std::make_unique<Ui::QmitkImageNavigatorView>()),
+    m_Sliders(),
+    m_CoordinateSpinBoxes(),
     m_TimeStepperAdapter(nullptr),
-    m_RenderWindowPart(nullptr),
-    m_Parent(nullptr)
+    m_Parent(nullptr),
+    m_Observing(false),
+    m_GlobalPositionObserverTag(0),
+    m_ViewGeometryObserverTag(0),
+    m_TimeObserverTag(0),
+    m_ShowingGlobalPosition(false)
 {
 }
 
 QmitkImageNavigatorView::~QmitkImageNavigatorView()
 {
+  this->StopObservingGlobalState();
 }
 
 void QmitkImageNavigatorView::CreateQtPartControl(QWidget *parent)
 {
-  using Self = QmitkImageNavigatorView;
-
   m_Parent = parent;
   m_Ui->setupUi(parent);
 
-  m_AxisUi = {{
-    { "coronal", m_Ui->xWorldCoordSpinBox, m_Ui->coronalLabel, m_Ui->coronalSliceNavWidget, nullptr },
-    { "sagittal", m_Ui->yWorldCoordSpinBox, m_Ui->sagittalLabel, m_Ui->sagittalSliceNavWidget, nullptr },
-    { "axial", m_Ui->zWorldCoordSpinBox, m_Ui->axialLabel, m_Ui->axialSliceNavWidget, nullptr }
+  m_Sliders = {{
+    { mitk::AnatomicalPlane::Axial, m_Ui->axialLabel, m_Ui->axialSliceNavWidget, nullptr, nullptr, 0 },
+    { mitk::AnatomicalPlane::Sagittal, m_Ui->sagittalLabel, m_Ui->sagittalSliceNavWidget, nullptr, nullptr, 0 },
+    { mitk::AnatomicalPlane::Coronal, m_Ui->coronalLabel, m_Ui->coronalSliceNavWidget, nullptr, nullptr, 0 }
   }};
 
-  for (const auto& axisControls : m_AxisUi)
-    connect(axisControls.SpinBox, &QDoubleSpinBox::valueChanged, this, &Self::OnCoordValueChanged);
+  // Each slider runs on a controller of its own, which creates the slices a default window of
+  // that orientation would show; no render window is involved.
+  for (auto& slider : m_Sliders)
+  {
+    slider.Controller = mitk::SliceNavigationController::New();
+    slider.Controller->SetDefaultViewDirection(slider.ViewDirection);
+    slider.StepperAdapter = new QmitkStepperAdapter(slider.SliceNavWidget, slider.Controller->GetStepper());
+  }
 
-  parent->setEnabled(false);
+  m_CoordinateSpinBoxes = { m_Ui->xWorldCoordSpinBox, m_Ui->yWorldCoordSpinBox, m_Ui->zWorldCoordSpinBox };
 
-  this->RenderWindowPartActivated(this->GetRenderWindowPart());
+  // The boxes carry the Standard Display's default colors of the planes they are normal to
+  // (sagittal, coronal, axial); the panel serves every display, so no display's own colors apply.
+  SetBorderColor(m_Ui->xWorldCoordSpinBox, "#00B000");
+  SetBorderColor(m_Ui->yWorldCoordSpinBox, "#0080FF");
+  SetBorderColor(m_Ui->zWorldCoordSpinBox, "#C00000");
+
+  for (std::size_t axis = 0; axis < m_CoordinateSpinBoxes.size(); ++axis)
+  {
+    connect(m_CoordinateSpinBoxes[axis], &QDoubleSpinBox::valueChanged, this,
+            [this, axis](double value) { this->OnCoordValueChanged(axis, value); });
+  }
 
   auto timeController = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
 
@@ -68,50 +102,13 @@ void QmitkImageNavigatorView::CreateQtPartControl(QWidget *parent)
   m_Ui->timeSliceNavWidget->setEnabled(true);
   m_Ui->timeLabel->setEnabled(true);
 
-  connect(m_TimeStepperAdapter, &QmitkStepperAdapter::Refetch, this, &Self::OnRefetch);
+  this->ObserveGlobalState();
+  this->OnGeometryChanged();
 }
 
 void QmitkImageNavigatorView::SetFocus()
 {
   m_Ui->xWorldCoordSpinBox->setFocus();
-}
-
-void QmitkImageNavigatorView::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  if (m_RenderWindowPart != renderWindowPart)
-  {
-    m_RenderWindowPart = renderWindowPart;
-    m_Parent->setEnabled(true);
-
-    for (size_t i = 0; i < 3; ++i)
-    {
-      auto renderWindow = renderWindowPart->GetQmitkRenderWindow(m_AxisUi[i].RenderWindowId);
-      const bool hasRenderWindow = renderWindow != nullptr;
-
-      if (hasRenderWindow)
-      {
-        if (m_AxisUi[i].StepperAdapter != nullptr)
-          m_AxisUi[i].StepperAdapter->deleteLater();
-
-        m_AxisUi[i].StepperAdapter = new QmitkStepperAdapter(
-          m_AxisUi[i].SliceNavWidget, renderWindow->GetSliceNavigationController()->GetStepper());
-
-        connect(m_AxisUi[i].StepperAdapter, &QmitkStepperAdapter::Refetch, this, &QmitkImageNavigatorView::OnRefetch);
-      }
-
-      m_AxisUi[i].SliceNavWidget->setEnabled(hasRenderWindow);
-      m_AxisUi[i].Label->setEnabled(hasRenderWindow);
-      m_AxisUi[i].SpinBox->setEnabled(hasRenderWindow);
-    }
-
-    this->OnRefetch();
-  }
-}
-
-void QmitkImageNavigatorView::RenderWindowPartDeactivated(mitk::IRenderWindowPart*)
-{
-  m_RenderWindowPart = nullptr;
-  m_Parent->setEnabled(false);
 }
 
 int QmitkImageNavigatorView::GetSizeFlags(bool width)
@@ -128,248 +125,149 @@ int QmitkImageNavigatorView::ComputePreferredSize(bool width, int, int, int pref
     : 200;
 }
 
-int QmitkImageNavigatorView::GetClosestAxisIndex(const mitk::Vector3D& normal)
+void QmitkImageNavigatorView::ObserveGlobalState()
 {
-  // cos(theta) = normal . axis
-  // cos(theta) = (a, b, c) . (d, e, f)
-  // cos(theta) = (a, b, c) . (1, 0, 0) = a
-  // cos(theta) = (a, b, c) . (0, 1, 0) = b
-  // cos(theta) = (a, b, c) . (0, 0, 1) = c
+  if (m_Observing)
+    return;
 
-  std::array<double, 3> absCosThetaWithAxis;
+  auto* renderingManager = mitk::RenderingManager::GetInstance();
 
-  for (int i = 0; i < 3; ++i)
-    absCosThetaWithAxis[i] = std::fabs(normal[i]);
+  auto positionCommand = itk::SimpleMemberCommand<QmitkImageNavigatorView>::New();
+  positionCommand->SetCallbackFunction(this, &QmitkImageNavigatorView::OnGlobalPositionChanged);
+  m_GlobalPositionObserverTag = renderingManager->GetGlobalPosition()->AddObserver(itk::ModifiedEvent(), positionCommand);
 
-  int largestIndex = 0;
-  double largestValue = absCosThetaWithAxis[0];
+  auto geometryCommand = itk::SimpleMemberCommand<QmitkImageNavigatorView>::New();
+  geometryCommand->SetCallbackFunction(this, &QmitkImageNavigatorView::OnGeometryChanged);
+  m_ViewGeometryObserverTag = renderingManager->AddObserver(mitk::ViewGeometryChangedEvent(), geometryCommand);
 
-  for (int i = 1; i < 3; ++i)
+  auto timeCommand = itk::SimpleMemberCommand<QmitkImageNavigatorView>::New();
+  timeCommand->SetCallbackFunction(this, &QmitkImageNavigatorView::OnGeometryChanged);
+  m_TimeObserverTag = renderingManager->GetTimeNavigationController()->AddObserver(
+    mitk::TimeNavigationController::TimeEvent(0), timeCommand);
+
+  for (std::size_t i = 0; i < m_Sliders.size(); ++i)
   {
-    if (absCosThetaWithAxis[i] > largestValue)
+    auto sliderCommand = itk::FunctionCommand::New();
+    sliderCommand->SetCallback([this, i](const itk::EventObject&) { this->OnSliderMoved(i); });
+    m_Sliders[i].StepperObserverTag =
+      m_Sliders[i].Controller->GetStepper()->AddObserver(itk::ModifiedEvent(), sliderCommand);
+  }
+
+  m_Observing = true;
+}
+
+void QmitkImageNavigatorView::StopObservingGlobalState()
+{
+  if (!m_Observing)
+    return;
+
+  auto* renderingManager = mitk::RenderingManager::GetInstance();
+  renderingManager->GetGlobalPosition()->RemoveObserver(m_GlobalPositionObserverTag);
+  renderingManager->RemoveObserver(m_ViewGeometryObserverTag);
+  renderingManager->GetTimeNavigationController()->RemoveObserver(m_TimeObserverTag);
+
+  for (auto& slider : m_Sliders)
+    slider.Controller->GetStepper()->RemoveObserver(slider.StepperObserverTag);
+
+  m_Observing = false;
+}
+
+void QmitkImageNavigatorView::OnGeometryChanged()
+{
+  const auto* timeNavigationController = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
+  this->SetVisibilityOfTimeSlider(timeNavigationController->GetStepper()->GetSteps());
+
+  const auto* timeGeometry = timeNavigationController->GetInputWorldTimeGeometry();
+  const bool hasGeometry = nullptr != timeGeometry && 0 != timeGeometry->CountTimeSteps();
+  m_Parent->setEnabled(hasGeometry);
+
+  if (!hasGeometry)
+    return;
+
+  const mitk::BaseGeometry::ConstPointer geometry = timeGeometry->GetGeometryForTimeStep(
+    timeGeometry->TimePointToClampedTimeStep(timeNavigationController->GetSelectedTimePoint()));
+
+  if (geometry.IsNull())
+    return;
+
+  const bool wasShowing = m_ShowingGlobalPosition;
+  m_ShowingGlobalPosition = true;
+
+  for (auto& slider : m_Sliders)
+  {
+    slider.Controller->SetInputWorldTimeGeometry(timeGeometry);
+    slider.Controller->SetViewDirectionToDefault();
+    slider.Controller->Update();
+
+    if (const auto* sliceGeometry = slider.Controller->GetCurrentGeometry3D(); nullptr != sliceGeometry)
     {
-      largestValue = absCosThetaWithAxis[i];
-      largestIndex = i;
+      slider.SliceNavWidget->SetInverseDirection(
+        mitk::SliceNavigationHelper::IsSliceIndexInverted(geometry, sliceGeometry, slider.ViewDirection));
     }
   }
 
-  return largestIndex;
+  m_ShowingGlobalPosition = wasShowing;
+
+  this->OnGlobalPositionChanged();
 }
 
-void QmitkImageNavigatorView::SetBorderColor(QmitkRenderWindow* renderWindow)
+void QmitkImageNavigatorView::OnGlobalPositionChanged()
 {
-  if (renderWindow == nullptr)
-    return;
+  const auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+  const auto cutPoint = globalPosition->GetCutPoint();
+  const auto cursor = globalPosition->GetCursor();
 
-  if (auto planeGeometry = renderWindow->GetSliceNavigationController()->GetCurrentPlaneGeometry(); planeGeometry != nullptr)
+  // Showing the cut point as a slider index must not write it back, which would snap the
+  // application's position to this panel's slices.
+  const bool wasShowing = m_ShowingGlobalPosition;
+  m_ShowingGlobalPosition = true;
+
+  for (auto& slider : m_Sliders)
   {
-    int axis = this->GetClosestAxisIndex(planeGeometry->GetNormal());
-    const auto hexColor = this->GetDecorationColorOfGeometry(renderWindow);
-
-    this->SetBorderColor(axis, hexColor);
+    if (nullptr != slider.Controller->GetCreatedWorldGeometry())
+      slider.Controller->GetStepper()->SetPos(mitk::SliceNavigationHelper::ProjectedSlice(slider.Controller, cutPoint));
   }
-}
-
-void QmitkImageNavigatorView::SetBorderColors()
-{
-  if (m_RenderWindowPart == nullptr)
-    return;
 
   for (size_t i = 0; i < 3; ++i)
-    this->SetBorderColor(m_RenderWindowPart->GetQmitkRenderWindow(m_AxisUi[i].RenderWindowId));
-}
-
-QString QmitkImageNavigatorView::GetDecorationColorOfGeometry(QmitkRenderWindow* renderWindow)
-{
-  std::array<float, 3> rgb = { 1.0f, 1.0f, 1.0f };
-  const float RGB_MAX = 255.0f;
-
-  auto baseRenderer = mitk::BaseRenderer::GetInstance(renderWindow->GetVtkRenderWindow());
-  baseRenderer->GetCurrentWorldPlaneGeometryNode()->GetColor(rgb.data());
-
-  QColor color(
-    static_cast<int>(rgb[0] * RGB_MAX + 0.5f),
-    static_cast<int>(rgb[1] * RGB_MAX + 0.5f),
-    static_cast<int>(rgb[2] * RGB_MAX + 0.5f));
-
-  return color.name();
-}
-
-void QmitkImageNavigatorView::SetBorderColor(int axis, const QString& hexColor)
-{
-  if (axis >= 0 && axis < 3)
-    this->SetBorderColor(m_AxisUi[axis].SpinBox, hexColor);
-}
-
-void QmitkImageNavigatorView::SetBorderColor(QDoubleSpinBox* spinBox, const QString& hexColor)
-{
-  if (spinBox != nullptr)
-    spinBox->setStyleSheet(QString("border: 2px solid ") + hexColor + ";");
-}
-
-void QmitkImageNavigatorView::OnCoordValueChanged()
-{
-  if (m_RenderWindowPart != nullptr)
   {
-    auto activeRenderWindow = m_RenderWindowPart->GetActiveQmitkRenderWindow();
-    auto sliceNavController = activeRenderWindow->GetSliceNavigationController();
-    mitk::TimeGeometry::ConstPointer geometry = sliceNavController->GetInputWorldTimeGeometry();
-
-    if (geometry.IsNotNull())
-    {
-      mitk::Point3D positionInWorldCoordinates;
-
-      for (size_t i = 0; i < 3; ++i)
-        positionInWorldCoordinates[i] = m_AxisUi[i].SpinBox->value();
-
-      m_RenderWindowPart->SetSelectedPosition(positionInWorldCoordinates);
-    }
-  }
-}
-
-void QmitkImageNavigatorView::OnRefetch()
-{
-  if (m_RenderWindowPart == nullptr)
-    return;
-
-  auto activeRenderWindow = m_RenderWindowPart->GetActiveQmitkRenderWindow();
-
-  // A render window part can legitimately exist without an active render
-  // window while its layout is being swapped: the previous active window has
-  // already been destroyed and a new one has not been designated yet.
-  // Stepper Refetch signals may still fire during that gap and reach us here.
-  // This is not just theoretical -- the MITK REST API's MxN layout endpoint
-  // (PUT /rendering/mxn/layout, see Modules/RESTAPI) replaces the entire
-  // window grid in one call and reliably exposes this window. Treat a missing
-  // active window / slice navigation controller as "nothing to refetch yet"
-  // rather than a programming error, mirroring the per-direction null check
-  // further down (see T22122).
-  if (activeRenderWindow == nullptr)
-    return;
-
-  auto sliceNavController = activeRenderWindow->GetSliceNavigationController();
-
-  if (sliceNavController == nullptr)
-    return;
-
-  auto timeGeometry = sliceNavController->GetInputWorldTimeGeometry();
-
-  if (timeGeometry == nullptr)
-    return;
-
-  const auto* timeNavController = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
-
-  this->SetVisibilityOfTimeSlider(timeNavController->GetStepper()->GetSteps());
-
-  const auto timeStep = timeNavController->GetSelectedTimeStep();
-  auto geometry = timeGeometry->GetGeometryForTimeStep(timeStep);
-
-  if (geometry.IsNotNull())
-  {
-    auto bounds = geometry->GetBounds();
-
-    auto indexCornerPts = std::make_pair(
-      mitk::Point3D(bounds[0], bounds[2], bounds[4]),
-      mitk::Point3D(bounds[1], bounds[3], bounds[5])
-    );
-
-    if (!geometry->GetImageGeometry())
-    {
-      indexCornerPts.first += mitk::Vector3D(0.5);
-      indexCornerPts.second -= mitk::Vector3D(0.5);
-    }
-
-    std::pair<mitk::Point3D, mitk::Point3D> worldCornerPts;
-    geometry->IndexToWorld(indexCornerPts.first, worldCornerPts.first);
-    geometry->IndexToWorld(indexCornerPts.second, worldCornerPts.second);
-
-    auto worldCrossPos = m_RenderWindowPart->GetSelectedPosition();
-
-    for (size_t i = 0; i < 3; ++i)
-    {
-      m_AxisUi[i].SpinBox->blockSignals(true);
-      m_AxisUi[i].SpinBox->setMinimum(std::min(worldCornerPts.first[i], worldCornerPts.second[i]));
-      m_AxisUi[i].SpinBox->setMaximum(std::max(worldCornerPts.first[i], worldCornerPts.second[i]));
-      m_AxisUi[i].SpinBox->setValue(worldCrossPos[i]);
-      m_AxisUi[i].SpinBox->blockSignals(false);
-    }
-
-    /// Calculating 'inverse direction' property.
-
-    auto matrix = geometry->GetIndexToWorldTransform()->GetMatrix();
-    matrix.GetVnlMatrix().normalize_columns();
-
-    auto invMatrix = matrix.GetInverse();
-
-    for (int axis = 0; axis < 3; ++axis)
-    {
-      auto renderWindow = axis == 0 ? m_RenderWindowPart->GetQmitkRenderWindow("sagittal") :
-                          axis == 1 ? m_RenderWindowPart->GetQmitkRenderWindow("coronal") :
-                                      m_RenderWindowPart->GetQmitkRenderWindow("axial");
-
-      if (renderWindow != nullptr)
-      {
-        auto rendererGeometry = renderWindow->GetRenderer()->GetCurrentWorldGeometry();
-
-        /// Because of some problems with the current way of event signalling,
-        /// 'Modified' events are sent out from the stepper while the renderer
-        /// does not have a geometry yet. Therefore, we do a nullptr check here.
-        /// See bug T22122. This check can be resolved after T22122 got fixed.
-        if (rendererGeometry != nullptr)
-        {
-          int dominantAxis = itk::Function::Max3(invMatrix[0][axis], invMatrix[1][axis], invMatrix[2][axis]);
-
-          bool referenceGeometryAxisInverted = invMatrix[dominantAxis][axis] < 0;
-          bool rendererZAxisInverted = rendererGeometry->GetAxisVector(2)[axis] < 0;
-
-          /// `referenceGeometryAxisInverted` tells if the direction of the corresponding axis
-          /// of the reference geometry is flipped compared to the 'world direction' or not.
-          ///
-          /// `rendererZAxisInverted` tells if direction of the renderer geometry z axis is
-          /// flipped compared to the 'world direction' or not. This is the same as the indexing
-          /// direction in the slice navigation controller and matches the 'top' property when
-          /// initialising the renderer planes. (If 'top' was true then the direction is
-          /// inverted.)
-          ///
-          /// The world direction can be +1 ('up') that means right, anterior or superior, or
-          /// it can be -1 ('down') that means left, posterior or inferior, respectively.
-          ///
-          /// If these two do not match, we have to invert the index between the slice navigation
-          /// controller and the slider navigator widget, so that the user can see and control
-          /// the index according to the reference geometry, rather than the slice navigation
-          /// controller. The index in the slice navigation controller depends on in which way
-          /// the reference geometry has been resliced for the renderer, and it does not necessarily
-          /// match neither the world direction, nor the direction of the corresponding axis of
-          /// the reference geometry. Hence, it is a merely internal information that should not
-          /// be exposed to the GUI.
-          ///
-          /// So that one can navigate in the same world direction by dragging the slider
-          /// right, regardless of the direction of the corresponding axis of the reference
-          /// geometry, we invert the direction of the controls if the reference geometry axis
-          /// is inverted but the direction is not ('inversDirection' is false) or the other
-          /// way around.
-
-          bool inverseDirection = referenceGeometryAxisInverted != rendererZAxisInverted;
-
-          auto sliceNavigationWidget =
-            axis == 0 ? m_Ui->sagittalSliceNavWidget :
-            axis == 1 ? m_Ui->coronalSliceNavWidget :
-                        m_Ui->axialSliceNavWidget;
-
-          sliceNavigationWidget->SetInverseDirection(inverseDirection);
-
-          // This should be a preference (see T22254)
-          // bool invertedControls = referenceGeometryAxisInverted != inverseDirection;
-          // navigatorWidget->SetInvertedControls(invertedControls);
-        }
-      }
-    }
+    m_CoordinateSpinBoxes[i]->blockSignals(true);
+    m_CoordinateSpinBoxes[i]->setValue(cursor[i]);
+    m_CoordinateSpinBoxes[i]->blockSignals(false);
   }
 
-  this->SetBorderColors();
+  m_ShowingGlobalPosition = wasShowing;
 }
 
-void QmitkImageNavigatorView::SetVisibilityOfTimeSlider(std::size_t timeSteps)
+void QmitkImageNavigatorView::OnSliderMoved(std::size_t sliderIndex)
+{
+  if (m_ShowingGlobalPosition)
+    return;
+
+  auto* controller = m_Sliders[sliderIndex].Controller.GetPointer();
+  std::vector<const mitk::PlaneGeometry*> unmovedPlanes;
+  for (const auto& other : m_Sliders)
+  {
+    if (other.Controller.GetPointer() != controller && nullptr != other.Controller->GetCurrentPlaneGeometry())
+      unmovedPlanes.push_back(other.Controller->GetCurrentPlaneGeometry());
+  }
+
+  auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+  const auto step = mitk::SliceNavigationHelper::StepCutPoint(
+    globalPosition->GetCutPoint(), globalPosition->GetCursor(), controller, unmovedPlanes);
+  if (step.has_value())
+    globalPosition->Set(step->cutPoint, step->cursor);
+}
+
+void QmitkImageNavigatorView::OnCoordValueChanged(std::size_t axis, double value)
+{
+  // Only the edited coordinate is the user's input; the boxes' rounding must not reach the others.
+  auto* globalPosition = mitk::RenderingManager::GetInstance()->GetGlobalPosition();
+  auto position = globalPosition->GetCursor();
+  position[axis] = value;
+  globalPosition->Set(position, position);
+}
+
+void QmitkImageNavigatorView::SetVisibilityOfTimeSlider(mitk::TimeStepType timeSteps)
 {
   bool isVisible = timeSteps > 1;
 

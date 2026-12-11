@@ -17,12 +17,23 @@ found in the LICENSE file.
 #include <mitkStatisticsToMaskRelationRule.h>
 #include <mitkNodePredicateFunction.h>
 #include <mitkNodePredicateAnd.h>
+#include <mitkNodePredicateDataType.h>
 #include <mitkNodePredicateNot.h>
+#include <mitkNodePredicateOr.h>
 #include <mitkNodePredicateDataProperty.h>
 #include <mitkProperties.h>
 #include <mitkImageStatisticsContainerManager.h>
 
 #include <QmitkImageStatisticsCalculationRunnable.h>
+
+namespace
+{
+  bool IsHeldByNode(const mitk::DataStorage* storage, const mitk::BaseData* data)
+  {
+    const auto predicate = mitk::NodePredicateFunction::New([data](const mitk::DataNode* node) { return node->GetData() == data; });
+    return nullptr != storage->GetNode(predicate);
+  }
+}
 
 void QmitkImageStatisticsDataGenerator::SetIgnoreZeroValueVoxel(bool _arg)
 {
@@ -153,8 +164,14 @@ std::pair<QmitkDataGenerationJobBase*, mitk::DataNode::Pointer> QmitkImageStatis
 {
   auto resultDataNode = this->GetLatestResult(imageNode, roiNode, true, false);
 
+  // The base class starts a job only together with its placeholder.
+  if (resultDataNode.IsNull())
+  {
+    return std::pair<QmitkDataGenerationJobBase*, mitk::DataNode::Pointer>(nullptr, nullptr);
+  }
+
   std::string status;
-  if (resultDataNode.IsNull() || (resultDataNode->GetStringProperty(mitk::STATS_GENERATION_STATUS_PROPERTY_NAME.c_str(), status) && status == mitk::STATS_GENERATION_STATUS_VALUE_PENDING))
+  if (resultDataNode->GetStringProperty(mitk::STATS_GENERATION_STATUS_PROPERTY_NAME.c_str(), status) && status == mitk::STATS_GENERATION_STATUS_VALUE_PENDING)
   {
     if (imageNode == nullptr || !imageNode->GetData())
     {
@@ -222,12 +239,45 @@ void QmitkImageStatisticsDataGenerator::RemoveObsoleteDataNodes(const mitk::Data
   }
 }
 
+void QmitkImageStatisticsDataGenerator::RemoveResultsOfSource(const mitk::BaseData* source) const
+{
+  // Statistics are never the source of other statistics.
+  if (dynamic_cast<const mitk::ImageStatisticsContainer*>(source) != nullptr)
+    return;
+
+  const auto storage = m_Storage.Lock();
+
+  // Other nodes can share the data, and the node can have been added again meanwhile.
+  if (storage.IsNull() || IsHeldByNode(storage, source))
+    return;
+
+  const auto imageRule = mitk::StatisticsToImageRelationRule::New();
+  const auto maskRule = mitk::StatisticsToMaskRelationRule::New();
+  const auto predicate = mitk::NodePredicateAnd::New(
+    mitk::TNodePredicateDataType<mitk::ImageStatisticsContainer>::New(),
+    mitk::NodePredicateOr::New(imageRule->GetSourcesDetector(source), maskRule->GetSourcesDetector(source)));
+
+  std::lock_guard<std::mutex> mutexguard(m_DataMutex);
+  storage->Remove(storage->GetSubset(predicate));
+}
+
 mitk::DataNode::Pointer QmitkImageStatisticsDataGenerator::PrepareResultForStorage(const std::string& /*label*/, mitk::BaseData* result, const QmitkDataGenerationJobBase* job) const
 {
   auto statsJob = dynamic_cast<const QmitkImageStatisticsCalculationRunnable*>(job);
 
   if (statsJob != nullptr)
   {
+    // The result is newer than any change made while the job ran, so it would pass as up to date.
+    if (statsJob->HaveInputsChanged())
+      return nullptr;
+
+    // An input removed while the job ran has taken its results along, see RemoveResultsOfSource().
+    const auto storage = m_Storage.Lock();
+    const auto* mask = statsJob->GetMaskData();
+
+    if (storage.IsNull() || !IsHeldByNode(storage, statsJob->GetStatisticsImage()) || (nullptr != mask && !IsHeldByNode(storage, mask)))
+      return nullptr;
+
     auto resultNode = mitk::DataNode::New();
     resultNode->SetProperty("helper object", mitk::BoolProperty::New(true));
     resultNode->SetVisibility(false);

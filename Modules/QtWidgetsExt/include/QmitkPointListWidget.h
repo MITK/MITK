@@ -19,6 +19,7 @@ found in the LICENSE file.
 
 #include <mitkDataInteractor.h>
 #include <mitkDataNode.h>
+#include <mitkExclusiveInteraction.h>
 #include <mitkPointSet.h>
 
 #include <QPushButton>
@@ -43,9 +44,11 @@ class QmitkAbstractMultiWidget;
  * into (a) DataStorage. This widget will not add/remove
  * point sets to DataStorage.
  *
- * If the render window crosshair should be moved to the
- * currently selected point, the widget user has to provide
- * a QmitkAbstractMultiWidget object.
+ * To navigate to a point selected in the list as a click
+ * would, connect PointSelectedInList to the editor's
+ * SetSelectedPosition; slice navigation controllers or a
+ * multi widget given to the widget only select the slice
+ * through the point, as a scroll would.
  */
 
 class MITKQTWIDGETSEXT_EXPORT QmitkPointListWidget : public QWidget
@@ -67,7 +70,8 @@ public:
   void SetupConnections();
 
   /**
-   * \brief Add a mitk::SliceNavigationController for point-based crosshair navigation.
+   * \brief Add a mitk::SliceNavigationController that selects the slice through points
+   *        selected in the list.
    * \param[in] snc The mitk::SliceNavigationController instance to add.
    */
   void AddSliceNavigationController(mitk::SliceNavigationController *snc);
@@ -103,7 +107,8 @@ public:
   mitk::DataNode *GetPointSetNode();
 
   /**
-   * \brief Set a multi widget for automatic crosshair navigation to selected points.
+   * \brief Set a multi widget whose render windows select the slice through points
+   *        selected in the list.
    * \param[in] multiWidget The QmitkAbstractMultiWidget, or nullptr to clear.
    */
   void SetMultiWidget(QmitkAbstractMultiWidget*multiWidget);
@@ -140,6 +145,13 @@ signals:
   /** \brief Emitted when the point selection changes in the point set. */
   void PointSelectionChanged();
 
+  /**
+   * \brief Emitted when a point is selected in the list itself, not when the list follows a
+   *        selection made elsewhere, e.g. in a render window.
+   * \param[in] point The selected point in world coordinates.
+   */
+  void PointSelectedInList(const mitk::Point3D& point);
+
   /** \brief Emitted when points are loaded, cleared, added, or removed. */
   void PointListChanged();
 
@@ -163,6 +175,7 @@ protected slots:
 protected:
   void SetupUi();
   void ObserveNewNode(mitk::DataNode *node);
+  void OnNodeInteractorChanged();
 
   QmitkPointListView *m_PointListView;
 
@@ -181,11 +194,15 @@ protected:
   QLabel *m_TimeStepLabel;
 
   mitk::DataInteractor::Pointer m_DataInteractor;
-  int m_TimeStep;
+  mitk::TimeStepType m_TimeStep;
   bool m_EditAllowed;
   unsigned long m_NodeObserverTag;
+  unsigned long m_InteractorObserverTag;
 
   QmitkPointListModel *m_PointListModel;
+
+  /** Active while points can be added. */
+  mitk::ExclusiveInteraction::Claim m_ExclusiveInteractionClaim;
 };
 
 #endif

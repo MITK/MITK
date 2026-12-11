@@ -25,7 +25,46 @@ found in the LICENSE file.
 
 #include <berryUIException.h>
 
+#include <QStyledItemDelegate>
+
 #include <ui_QmitkViewNavigatorView.h>
+
+namespace
+{
+  /** \brief Shows the category rows (the top level) in a larger font than the view rows.
+   *
+   * The size derives from the font of the tree view, which follows the workbench style
+   * sheet. The default font of a QStandardItem is the application font instead, which
+   * the style sheet does not change.
+   */
+  class QmitkCategoryFontDelegate : public QStyledItemDelegate
+  {
+  public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+  protected:
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
+    {
+      QStyledItemDelegate::initStyleOption(option, index);
+
+      if (index.parent().isValid())
+        return;
+
+      constexpr double scale = 1.25;
+
+      if (option->font.pixelSize() > 0)
+      {
+        option->font.setPixelSize(qRound(option->font.pixelSize() * scale));
+      }
+      else
+      {
+        option->font.setPointSizeF(option->font.pointSizeF() * scale);
+      }
+
+      option->fontMetrics = QFontMetrics(option->font);
+    }
+  };
+}
 
 QmitkViewNavigatorView::QmitkViewNavigatorView()
   : m_Ui(std::make_unique<Ui::QmitkViewNavigatorView>()),
@@ -47,8 +86,10 @@ void QmitkViewNavigatorView::CreateQtPartControl(QWidget* parent)
 
   m_ProxyModel = new QmitkViewProxyModel(parent);
   m_ProxyModel->setSourceModel(m_Model);
+  m_ProxyModel->sort(0);
 
   m_Ui->viewTreeView->setModel(m_ProxyModel);
+  m_Ui->viewTreeView->setItemDelegate(new QmitkCategoryFontDelegate(m_Ui->viewTreeView));
 
   connect(m_Ui->filterLineEdit, &QLineEdit::textChanged, this, &QmitkViewNavigatorView::OnFilterTextChanged);
   connect(m_Ui->viewTreeView, &QTreeView::doubleClicked, this, &QmitkViewNavigatorView::OnItemDoubleClicked);

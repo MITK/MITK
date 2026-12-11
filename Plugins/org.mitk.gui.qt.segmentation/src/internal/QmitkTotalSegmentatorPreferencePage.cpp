@@ -20,7 +20,7 @@ found in the LICENSE file.
 
 #include <QmitknnUNetGPU.h>
 #include <QmitkRun.h>
-#include <QmitkStyleManager.h>
+#include <QmitkIconTheme.h>
 
 #include <QComboBox>
 #include <QFrame>
@@ -29,7 +29,10 @@ found in the LICENSE file.
 #include <QPushButton>
 
 #if MITK_HAS_PYTHON
+#include <mitkToolManagerProvider.h>
 #include <mitkTotalSegmentatorInstall.h>
+#include <mitkTotalSegmentatorTool.h>
+#include <mitkLog.h>
 #include <mitkPythonHelper.h>
 
 #include <QmitkVenvProcess.h>
@@ -141,6 +144,41 @@ namespace
 
     return RunVenvExecutable(QmitkVenvProcess::ToQString(python), QStringList() << "-c" << CLEAR_WEIGHTS_CODE);
   }
+
+  // A run or an initialization uses the environment and the model weights from
+  // a process of its own, which no check for loaded modules can see. Tells the
+  // user and returns true while one is in progress.
+  bool RefuseDuringRun(QWidget* parent)
+  {
+    const auto* tool = dynamic_cast<const mitk::TotalSegmentatorTool*>(
+      mitk::ToolManagerProvider::GetInstance()->GetToolManager()->GetActiveTool());
+
+    if (tool == nullptr || (!tool->IsUpdating() && !tool->IsInitializing()))
+      return false;
+
+    QMessageBox::information(parent, "TotalSegmentator",
+      "TotalSegmentator is busy. Wait until it has finished or cancel it, then try again.");
+
+    return true;
+  }
+
+  // The worker of the tool keeps files of the environment and the weights
+  // open. Ends it; the tool is started again when it is needed.
+  void EndToolWorker()
+  {
+    auto* tool = dynamic_cast<mitk::TotalSegmentatorTool*>(
+      mitk::ToolManagerProvider::GetInstance()->GetToolManager()->GetActiveTool());
+
+    try
+    {
+      if (tool != nullptr)
+        tool->Uninitialize();
+    }
+    catch (const mitk::Exception& e)
+    {
+      MITK_WARN << "TotalSegmentator: " << e.GetDescription();
+    }
+  }
 #endif
 }
 
@@ -173,10 +211,10 @@ void QmitkTotalSegmentatorPreferencePage::CreateQtControl(QWidget *parent)
 
   // MITK has no themed-link helper, and the default anchor colour is a dark blue
   // that is hard to read on the dark theme. Colour the links from the active
-  // theme via QmitkStyleManager (its accent colour is parsed from the current
+  // theme via QmitkIconTheme (its accent colour is parsed from the current
   // light/dark stylesheet) and present the text as a bordered, padded info panel,
   // so it reads well in both themes without hardcoding a colour.
-  const QString linkColor = QmitkStyleManager::GetIconAccentColor();
+  const QString linkColor = QmitkIconTheme::GetAccentColor();
   m_Ui->licenseInfoLabel->setTextFormat(Qt::RichText);
   m_Ui->licenseInfoLabel->setOpenExternalLinks(true);
   m_Ui->licenseInfoLabel->setWordWrap(true);
@@ -247,12 +285,12 @@ void QmitkTotalSegmentatorPreferencePage::DetectLicense()
   // imports totalsegmentator (which pulls in torch), so running it directly on the
   // GUI thread froze the preferences dialog for seconds on every open.
   const auto license = QmitkRunAsyncBlocking<std::optional<QString>>(
-    "TotalSegmentator", "Reading the TotalSegmentator license...", [] { return ReadLicense(); });
+    m_Control, "TotalSegmentator", "Reading the TotalSegmentator license...", [] { return ReadLicense(); });
 
   // Leave the cached state untouched if the license could not be determined
-  // (e.g. a transient subprocess failure), rather than falsely clearing it. This
-  // is the single place that mirrors the authoritative venv config into the cached
-  // TotalSeg/hasLicense preference the tool GUI reads.
+  // (e.g. a transient subprocess failure), rather than falsely clearing it. The
+  // tool refreshes the cached TotalSeg/hasLicense preference as well, whenever
+  // it initializes.
   if (!license.has_value())
     return;
 
@@ -310,7 +348,7 @@ void QmitkTotalSegmentatorPreferencePage::OnApplyLicenseClicked()
   }
 
   const auto result = QmitkRunAsyncBlocking<std::pair<bool, QString>>(
-    "TotalSegmentator", "Applying license...", [key] { return ApplyLicense(key); });
+    m_Control, "TotalSegmentator", "Applying license...", [key] { return ApplyLicense(key); });
 
   GetPreferences()->PutBool("TotalSeg/hasLicense", result.first);
 
@@ -328,7 +366,7 @@ void QmitkTotalSegmentatorPreferencePage::OnRemoveLicenseClicked()
 {
 #if MITK_HAS_PYTHON
   const auto result = QmitkRunAsyncBlocking<std::pair<bool, QString>>(
-    "TotalSegmentator", "Removing license...", [] { return ClearLicense(); });
+    m_Control, "TotalSegmentator", "Removing license...", [] { return ClearLicense(); });
 
   GetPreferences()->PutBool("TotalSeg/hasLicense", false);
   m_Ui->licenseLineEdit->clear();
@@ -346,6 +384,9 @@ void QmitkTotalSegmentatorPreferencePage::OnRemoveLicenseClicked()
 void QmitkTotalSegmentatorPreferencePage::OnClearModelWeightsClicked()
 {
 #if MITK_HAS_PYTHON
+  if (RefuseDuringRun(m_Control))
+    return;
+
   const auto answer = QMessageBox::question(
     m_Control, "TotalSegmentator",
     "Delete all downloaded TotalSegmentator model weights? They are re-downloaded automatically "
@@ -355,8 +396,10 @@ void QmitkTotalSegmentatorPreferencePage::OnClearModelWeightsClicked()
   if (answer != QMessageBox::Yes)
     return;
 
+  EndToolWorker();
+
   const auto result = QmitkRunAsyncBlocking<std::pair<bool, QString>>(
-    "TotalSegmentator", "Clearing model weights...", [] { return ClearModelWeights(); });
+    m_Control, "TotalSegmentator", "Clearing model weights...", [] { return ClearModelWeights(); });
 
   if (result.first)
     QMessageBox::information(m_Control, "TotalSegmentator", "Model weights cleared.");
@@ -369,6 +412,9 @@ void QmitkTotalSegmentatorPreferencePage::OnClearModelWeightsClicked()
 void QmitkTotalSegmentatorPreferencePage::OnUninstallButtonClicked()
 {
 #if MITK_HAS_PYTHON
+  if (RefuseDuringRun(m_Control))
+    return;
+
   const auto answer = QMessageBox::warning(
     m_Control, "Uninstall TotalSegmentator",
     "Are you sure you want to remove the TotalSegmentator virtual environment?", QMessageBox::Yes | QMessageBox::No,
@@ -377,8 +423,10 @@ void QmitkTotalSegmentatorPreferencePage::OnUninstallButtonClicked()
   if (answer != QMessageBox::Yes)
     return;
 
+  EndToolWorker();
+
   const bool removed = QmitkRunAsyncBlocking<bool>(
-    "Uninstall TotalSegmentator", "Removing the TotalSegmentator virtual environment...",
+    m_Control, "Uninstall TotalSegmentator", "Removing the TotalSegmentator virtual environment...",
     [] { return mitk::PythonHelper::RemoveVirtualEnv(mitk::TotalSegmentator::VENV_NAME); });
 
   if (removed)

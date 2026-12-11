@@ -24,6 +24,8 @@ found in the LICENSE file.
 
 namespace mitk
 {
+  class ProgressTask;
+
   /**
    * \brief Common base class for file reader and writer implementations.
    *
@@ -67,6 +69,22 @@ namespace mitk
      * \return The option value, or an empty us::Any if not found.
      */
     us::Any GetOption(const std::string &name) const;
+
+    /**
+     * \brief Get the selected entry of an option registered with a \c std::vector<std::string> of
+     *        choices as default value.
+     *
+     * Unset, the option resolves to its first choice, which the option dialogs preselect. The list
+     * itself counts as unset too: GetOptions() reports an unset choice that way, and callers may
+     * hand those options back through SetOptions().
+     *
+     * \param[in] name The option name.
+     * \return The chosen entry, or the first one.
+     * \throw mitk::Exception if no option of that name is registered with a non-empty list of
+     *        choices, or if its value is neither one of the choices nor the list itself. The
+     *        message names the choices.
+     */
+    std::string GetChoiceOption(const std::string &name) const;
 
     /**
      * \brief Set multiple options at once.
@@ -187,6 +205,18 @@ namespace mitk
     void RemoveProgressCallback(const ProgressCallback &callback);
 
     /**
+     * \brief Report progress to the registered callbacks.
+     * \param[in] progress How much of the work is done, from 0 to 1.
+     */
+    void ReportProgress(float progress);
+
+    /** \brief Set the task to report into, or nullptr for none. */
+    void SetProgressTask(ProgressTask *task);
+
+    /** \brief Get the task to report into, or nullptr. */
+    ProgressTask *GetProgressTask() const;
+
+    /**
      * \brief Register the MIME type as a CppMicroServices service.
      *
      * If the MIME type name is empty, a synthetic name is generated from the
@@ -221,6 +251,7 @@ namespace mitk
     // us::PrototypeServiceFactory* m_PrototypeFactory;
 
     Message1<float> m_ProgressMessage;
+    ProgressTask *m_ProgressTask = nullptr;
 
     std::unique_ptr<CustomMimeType> m_CustomMimeType;
     us::ServiceRegistration<CustomMimeType> m_MimeTypeReg;

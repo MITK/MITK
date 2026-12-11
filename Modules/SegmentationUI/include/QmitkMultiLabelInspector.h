@@ -23,6 +23,7 @@ found in the LICENSE file.
 #include <QWidget>
 #include <QItemSelectionModel>
 #include <memory>
+#include <optional>
 
 class QmitkMultiLabelTreeModel;
 class QStyledItemDelegate;
@@ -100,6 +101,14 @@ public:
    */
   LabelValueVectorType GetCurrentlyAffactedLabelInstances() const;
 
+  /** \brief Returns the group that RemoveGroup() would delete, or std::nullopt if there is none.
+   *
+   * It is the group of the first selected label. Only if no label is selected, which can only be
+   * the case if the segmentation contains no labels at all, the group of the item that currently
+   * has the focus in the tree view is used.
+   */
+  std::optional<mitk::MultiLabelSegmentation::GroupIndexType> GetGroupIDForRemoval() const;
+
   /** \brief Returns the values of all label instances that are of the same label (class) like the first selected label instance.
    *
    * If no label is selected an empty vector will be returned.
@@ -140,6 +149,13 @@ Q_SIGNALS:
 
   /** \brief Signal is emitted, if the segmentation is changed that is observed by the inspector.*/
   void SegmentationChanged() const;
+
+  /** \brief Signal that is emitted, if the item that has the focus in the tree view changed.
+  *
+  * In contrast to CurrentSelectionChanged, this also covers items that cannot be selected at
+  * all, like groups (see GetCurrentLabel() for the notion of focus).
+  */
+  void CurrentItemChanged() const;
 
 public Q_SLOTS:
 
@@ -279,8 +295,9 @@ protected:
   */
   mitk::Label* GetFirstSelectedLabelObject() const;
 
+  /** \param registerUndoStep False if the caller registers an undo step that covers the new label. */
   mitk::Label* AddNewLabelInternal(const mitk::MultiLabelSegmentation::GroupIndexType& containingGroup,
-    bool skipNamingPrompt = false);
+    bool skipNamingPrompt = false, bool registerUndoStep = true);
 
   /**\brief Adds an instance of the same label/class like the passed label value
   */
@@ -308,6 +325,7 @@ private Q_SLOTS:
 
   void OnAddLabel();
   void OnAddLabelInstance();
+  void OnSplitLabel();
   void OnDeleteGroup();
   void OnDeleteAffectedLabel();
   void OnDeleteLabels(bool);
@@ -335,13 +353,26 @@ private Q_SLOTS:
 
   void OnEntered(const QModelIndex& index);
   void OnMouseLeave();
+  void OnContextMenuHidden();
 
   void OnSearchLabel();
+  void OnCompleterActivated(const QModelIndex& index);
   void RefreshCompleter();
 
-  QWidgetAction* CreateOpacityAction();
+  QWidgetAction* CreateOpacityAction(QObject* parent);
 
 private:
+  /** \brief Returns the group of the item that currently has the focus in the tree view
+   * (see GetCurrentLabel()), or std::nullopt if no item has the focus.
+   */
+  std::optional<mitk::MultiLabelSegmentation::GroupIndexType> GetCurrentGroupID() const;
+
+  /** \brief Asks the user for confirmation and removes the passed group on approval.*/
+  void RemoveGroupWithConfirmation(mitk::MultiLabelSegmentation::GroupIndexType groupID);
+
+  /** \brief Selects the label found by the label search, goes to it and clears the search box.*/
+  void SelectSearchedLabel(LabelValueType labelValue);
+
   bool m_ShowVisibility = true;
   bool m_ShowLock = true;
   bool m_ShowOther = false;
@@ -364,7 +395,8 @@ private:
 
   bool m_ModelManipulationOngoing = false;
 
-  bool m_AboutToShowContextMenu = false;
+  /** \brief While the context menu is open, the labels it acts on stay highlighted, although the mouse leaves the tree. */
+  bool m_ContextMenuOpen = false;
 
   bool m_CheckSelectionDueToExternalModelChange = true;
 

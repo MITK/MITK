@@ -24,7 +24,6 @@ found in the LICENSE file.
 class vtkImageData;
 class vtkMatrix4x4;
 class vtkPolyData;
-class vtkPolyDataNormals;
 class vtkSurfaceNets3D;
 
 namespace mitk
@@ -39,13 +38,13 @@ namespace mitk
    * vtkSurfaceNets3D extracts all labels in a single threaded pass and shares cells
    * between adjacent regions, producing gap-free, label-aware meshes.
    *
-   * Output cells carry a 2-component "BoundaryLabels" cell-data array that
-   * vtkSurfaceNets3D writes; component 0 holds the foreground label of each face
-   * (background or higher labels go to component 1).
+   * The cells of Extract() carry a 2-component "BoundaryLabels" cell-data array
+   * that vtkSurfaceNets3D writes; component 0 holds the foreground label of each
+   * face (background or higher labels go to component 1).
    *
-   * The class also encapsulates a workaround for a vtkSurfaceNets3D bug in VTK 9.5.2,
-   * where the boundary cache may be reused without populating the local newScalars,
-   * causing TransformMeshType to dereference null in the smoothed path.
+   * The class also encapsulates a workaround for a vtkSurfaceNets3D caching hazard
+   * (present up to at least VTK 9.7): label or input changes alone do not invalidate
+   * its boundary cache, and the reused cache crashes the smoothed triangle path.
    */
   class MITKMULTILABEL_EXPORT MultiLabelSurfaceNetsExtractor
   {
@@ -70,6 +69,10 @@ namespace mitk
     /**
      * \brief Extract the boundary surface for the given labels of a single group image.
      *
+     * The point normals are meant for rendering with two-sided lighting: they follow the
+     * winding of each triangle, which depends on the labels on its sides, so they do not
+     * consistently point out of a label.
+     *
      * \param groupImage  vtkImageData of one group of a MultiLabelSegmentation
      *                    (typically obtained via Image::GetVtkImageData(timeStep)).
      * \param labelValues The labels to include. An empty list returns an empty mesh.
@@ -80,11 +83,13 @@ namespace mitk
       const std::vector<LabelValueType>& labelValues);
 
     /**
-     * \brief Per-label variant. Returns one polydata per label, restricted to that
-     * label's exterior faces (vtkSurfaceNets3D OUTPUT_STYLE_SELECTED).
+     * \brief Per-label variant. Returns one polydata per label, restricted to the
+     * cells bounding that label (both towards background and towards other labels).
      *
-     * Smoothing is applied across all labels in the input list, so the per-label
-     * output keeps consistent boundaries with adjacent labels. Labels with no
+     * The surface net is extracted once for all labels in the input list and split
+     * per label by vtkSurfaceNetsAtlas, so the per-label output keeps consistent
+     * boundaries with adjacent labels. Unlike the output of Extract(), it carries
+     * no cell data, only point normals, which point outward. Labels with no
      * boundary in the group are absent from the returned map.
      */
     std::map<LabelValueType, vtkSmartPointer<vtkPolyData>> ExtractPerLabel(
@@ -99,15 +104,14 @@ namespace mitk
      * 4x4 matrix is the [direction | origin] transform that places those coordinates back
      * into world space. The live 3D mapper applies it as the actor's UserMatrix; consumers
      * of the polydata that bypass the rendering pipeline (e.g. the convert-to-surface action)
-     * should bake it into the polydata via vtkTransformPolyDataFilter.
+     * should bake it into the polydata via vtkTransformFilter.
      */
     static vtkSmartPointer<vtkMatrix4x4> GetImageToWorldMatrix(const BaseGeometry* geometry);
 
   private:
-    void ConfigureLabels(const std::vector<LabelValueType>& labelValues);
+    void UpdateSurfaceNets(vtkImageData* groupImage, const std::vector<LabelValueType>& labelValues);
 
     vtkSmartPointer<vtkSurfaceNets3D> m_SurfaceNets;
-    vtkSmartPointer<vtkPolyDataNormals> m_NormalsFilter;
     bool m_Smoothing;
   };
 

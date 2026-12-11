@@ -170,6 +170,9 @@
        </widget>
       </item>
       <item>
+       <widget class="QmitkInfoCard" name="m_cardUpdateError"/>
+      </item>
+      <item>
        <widget class="QLabel" name="label_13">
         <property name="text">
          <string>Show mapping direction:</string>
@@ -724,7 +727,7 @@
              </font>
             </property>
             <property name="toolTip">
-             <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Allows that pixels may not be defined in the mapped image because they are outside of the field of view of the used input image.&lt;/p&gt;&lt;p&gt;The pixels will be marked with the given padding value.&lt;/p&gt;&lt;p&gt;If unchecked the mapping will be aborted in a case of undefined pixels.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+             <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Also shows the start grid of the registration for the chosen direction, in the chosen color.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
             </property>
             <property name="title">
              <string>Show start grid</string>
@@ -1536,6 +1539,11 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>QmitkInfoCard</class>
+   <extends>QFrame</extends>
+   <header location="global">QmitkInfoCard.h</header>
+  </customwidget>
   <customwidget>
    <class>QmitkSingleNodeSelectionWidget</class>
    <extends>QWidget</extends>

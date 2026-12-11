@@ -37,15 +37,60 @@ namespace mitk
   class MITKCORE_EXPORT DisplayActionEventBroadcast : public EventStateMachine, public InteractionEventObserver
   {
   public:
+    /**
+     * \brief Keeps left mouse button presses away from all broadcasts while it is active.
+     *
+     * Obtained from BlockLeftButton(). A default-constructed block is inactive,
+     * moving transfers it, and destruction or Reset() releases it.
+     */
+    class MITKCORE_EXPORT LeftButtonBlock
+    {
+    public:
+      LeftButtonBlock() = default;
+      LeftButtonBlock(LeftButtonBlock&& other) noexcept;
+      LeftButtonBlock& operator=(LeftButtonBlock&& other) noexcept;
+      ~LeftButtonBlock();
+
+      LeftButtonBlock(const LeftButtonBlock&) = delete;
+      LeftButtonBlock& operator=(const LeftButtonBlock&) = delete;
+
+      /** \brief Releases the block. Does nothing if it is inactive. */
+      void Reset();
+
+    private:
+      friend class DisplayActionEventBroadcast;
+
+      bool m_IsActive = false;
+    };
+
     mitkClassMacro(DisplayActionEventBroadcast, EventStateMachine);
     itkFactorylessNewMacro(Self);
     itkCloneMacro(Self);
 
     /**
+     * \brief Suppresses display actions triggered by pressing the left mouse button.
+     *
+     * Meant for tools that react to the left mouse button as interaction event
+     * observers. They are notified about the same unhandled events as the
+     * broadcasts, so without a block a single click would also, for example,
+     * move the crosshair.
+     *
+     * The block applies to every broadcast, including broadcasts created while
+     * it is held, and is independent of their event configuration, so switching
+     * the interaction scheme does not lift it. Blocks are counted: presses are
+     * suppressed until the last active block is released, regardless of the
+     * order in which they are released. All other events, including mouse moves
+     * with the left button held, still reach the broadcasts.
+     */
+    [[nodiscard]] static LeftButtonBlock BlockLeftButton();
+
+    /**
      * \brief Called for every InteractionEvent observed through the InteractionEventObserver interface.
      *
      * The interaction event is passed to the state machine in order to use
-     * its infrastructure for action dispatch.
+     * its infrastructure for action dispatch. Events that were already handled
+     * are skipped unless the configuration sets alwaysReact, and left mouse
+     * button presses are skipped while blocked (see BlockLeftButton()).
      *
      * \param interactionEvent The event that was observed and triggered this notification.
      * \param isHandled        Flag indicating whether a DataInteractor has already handled the event.
@@ -53,6 +98,19 @@ namespace mitk
      * \sa InteractionEventObserver
      */
     void Notify(InteractionEvent* interactionEvent, bool isHandled) override;
+
+    /**
+     * \brief Restricts the broadcast to the render windows of one editor.
+     *
+     * With a prefix, the broadcast reacts only to events of renderers whose name starts with it:
+     * a key or gesture in another editor's window neither steps the time nor reaches the
+     * observers, and a rotation offers lines of, takes its centre from and turns only these
+     * renderers' planes. Every editor has a broadcast of its own and all receive each event, so
+     * without the restriction an action the broadcast carries out itself, such as a time step,
+     * would run once per editor. An empty prefix, the default, serves every 2D renderer.
+     * DisplayActionEventHandler::InitActions() sets the prefix its actions filter by.
+     */
+    void SetPrefixFilter(const std::string& prefixFilter);
 
   protected:
 
@@ -79,7 +137,8 @@ namespace mitk
      *
      * \param interactionEvent The event whose sender is checked.
      * \param dataNode         Ignored in this implementation.
-     * \return \c true if the sender is valid and uses a 2D renderer, \c false otherwise.
+     * \return \c true if the sender is valid, uses a 2D renderer and its name starts with the
+     *         prefix filter (see SetPrefixFilter()), \c false otherwise.
      */
     bool FilterEvents(InteractionEvent* interactionEvent, DataNode* dataNode) override;
 
@@ -100,13 +159,6 @@ namespace mitk
      * \return \c true if rotation can be performed.
      */
     bool CheckRotationPossible(const InteractionEvent* interactionEvent);
-
-    /**
-     * \brief Check if swivel is possible given the current interaction state.
-     * \param interactionEvent The current interaction event.
-     * \return \c true if swivel can be performed.
-     */
-    bool CheckSwivelPossible(const InteractionEvent* interactionEvent);
 
     /** \brief Initialize interaction coordinates at the start of a gesture. */
     void Init(StateMachineAction* stateMachineAction, InteractionEvent* interactionEvent);
@@ -140,9 +192,6 @@ namespace mitk
 
     /** \brief Perform a plane rotation based on mouse movement. */
     void Rotate(StateMachineAction* stateMachineAction, InteractionEvent* interactionEvent);
-
-    /** \brief Perform a plane swivel based on mouse movement. */
-    void Swivel(StateMachineAction* stateMachineAction, InteractionEvent* interactionEvent);
 
     /** \brief Increase the current time step by one. */
     void IncreaseTimeStep(StateMachineAction* stateMachineAction, InteractionEvent* interactionEvent);
@@ -208,14 +257,8 @@ namespace mitk
     Point3D m_LastCursorPosition;
     Point3D m_CenterOfRotation;
 
-    Point2D m_ReferenceCursor;
-
-    Vector3D m_RotationPlaneNormal;
-    Vector3D m_RotationPlaneXVector;
-    Vector3D m_RotationPlaneYVector;
-
-    Vector3D m_PreviousRotationAxis;
-    ScalarType m_PreviousRotationAngle;
+    /** \brief The start of the names of the renderers the broadcast is restricted to; empty for all. */
+    std::string m_PrefixFilter;
   };
 } // end namespace
 

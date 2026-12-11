@@ -52,6 +52,11 @@ namespace
     BenchmarkAdaptationRefused = 8,
     InputReadError             = 9,
     OutputWriteError           = 10,
+    UnsupportedPETUnits        = 11,
+    MissingPhilipsPETScale     = 12,
+    EnhancedPETPerFrameVariation = 13,
+    EnhancedPETMappingNotApplied = 14,
+    EnhancedPETFramesUnresolved  = 15,
   };
 
   int AsInt(ExitCode c) { return static_cast<int>(c); }
@@ -130,9 +135,9 @@ namespace
     parser.setCategory("PET Tools");
     parser.setTitle("PET SUV Calculation");
     parser.setDescription(
-      "CLI app that converts a PET image (in [Bq/mL]) into a SUV image. "
-      "Supports body-weight (SUVbw), lean-body-mass (SUVlbm, Janmahasatian), "
-      "and body-surface-area (SUVbsa, DuBois) normalization. Acquisition "
+      "Converts a PET image (in [Bq/mL]) into a SUV image. "
+      "Supports body-weight (SUVbw), lean-body-mass (SUVlbm, Janmahasatian or James), "
+      "ideal-body-weight (SUVibw, Sugawara) and body-surface-area (SUVbsa, DuBois) normalization. Acquisition "
       "parameters (injected dose, half-life, decay timing, patient body "
       "weight / height / sex) are taken from the input's DICOM properties "
       "by default and can be overridden via dedicated flags.");
@@ -154,8 +159,10 @@ namespace
       "SUV variant",
       "One of: bw (body weight, default), lbm-janma (lean body mass, "
       "Janmahasatian 2005, IBSI-SUV recommended), lbm-james128 (lean body "
-      "mass, James 1976), ibw (ideal body weight, Sugawara 1999), "
-      "bsa (body surface area, DuBois).",
+      "mass, James 1976), ibw (ideal body weight, Sugawara 1999), bsa "
+      "(body surface area, DuBois). Morgan 1994, which DICOM labels SUV "
+      "Type LBM, is read as an input variant but cannot be produced: the "
+      "IBSI-SUV manual calls it obsolete.",
       us::Any(std::string("bw")));
     parser.endGroup();
 
@@ -168,10 +175,10 @@ namespace
       "Override DICOM (0010,1030) Patient Weight.");
     parser.addArgument("patient-height", "", mitkCommandLineParser::Float,
       "Patient height [m]",
-      "Override DICOM (0010,1020) Patient Size. Required for variant lbm/bsa.");
+      "Override DICOM (0010,1020) Patient Size. Required for the variants lbm-janma, lbm-james128, ibw and bsa.");
     parser.addArgument("patient-sex", "", mitkCommandLineParser::String,
       "Patient sex (M|F|O)",
-      "Override DICOM (0010,0040) Patient Sex. Required for variant lbm. "
+      "Override DICOM (0010,0040) Patient Sex. Required for the variants lbm-janma, lbm-james128 and ibw. "
       "Value 'O' (Other) follows the IBSI-SUV benchmark convention: the "
       "mean of the male- and female-specific normalization factors.");
     parser.addArgument("half-life", "", mitkCommandLineParser::Float,
@@ -203,13 +210,16 @@ namespace
       "Strict DICOM input policy",
       "Refuse IBSI-SUV-recommended empirical adaptations of borderline / "
       "ambiguous DICOM input. Currently affects: (a) reinterpreting "
-      "Radionuclide Total Dose (0018,1074) below 1e4 as MBq, and "
-      "(b) DC=START vendor-specific decay-timing fallbacks (Siemens / "
-      "Philips T_ave - FrameReferenceTime, GE -FrameReferenceTime). "
-      "Without this flag the tool applies the recommendations and emits "
-      "a WARN log entry. With this flag, supply unambiguous timing "
-      "(vendor private datetime, AcquisitionTime == SeriesTime) or use "
-      "--decay-time.");
+      "Radionuclide Total Dose (0018,1074) below 1e4 as MBq; "
+      "(b) the DC=START empirical decay-timing fallbacks, i.e. "
+      "AcquisitionTime + T_ave - FrameReferenceTime for any manufacturer "
+      "other than GE, and AcquisitionTime - FrameReferenceTime for GE; "
+      "and (c) resolving an absent or ambiguous Patient Sex (0010,0040) "
+      "as the mean of the male- and female-specific normalizations. "
+      "Without this flag the tool applies the recommendations, emits a "
+      "WARN log entry, and records each one on the output image. With "
+      "this flag, supply unambiguous timing (vendor private datetime, "
+      "AcquisitionTime == SeriesTime) or use --decay-time.");
     parser.addArgument("tracer-index", "", mitkCommandLineParser::Int,
       "Radiopharmaceutical sequence item index",
       "Explicit selection for multi-item Radiopharmaceutical Information "
@@ -219,7 +229,6 @@ namespace
 
     parser.beginGroup("Optional");
     parser.addArgument("verbose", "v", mitkCommandLineParser::Bool, "Verbose", "Verbose output.");
-    parser.addArgument("help",    "h", mitkCommandLineParser::Bool, "Help",    "Show this help text.");
     parser.endGroup();
   }
 
@@ -244,7 +253,8 @@ namespace
       if (!v.has_value())
       {
         MITK_ERROR << "Invalid --variant value '" << raw
-                   << "'. Expected one of bw, lbm-janma, lbm-james128, ibw, bsa.";
+                   << "'. Expected one of bw, lbm-janma, lbm-james128, "
+                      "ibw, bsa.";
         return false;
       }
       s.variant = v.value();
@@ -320,11 +330,6 @@ int main(int argc, char* argv[])
   setupParser(parser);
 
   const auto parsedArgs = parser.parseArguments(argc, argv);
-  if (parsedArgs.count("help"))
-  {
-    std::cout << parser.helpText();
-    return AsInt(ExitCode::Success);
-  }
 
   Settings s;
   if (!configureSettings(parsedArgs, s))
@@ -399,6 +404,35 @@ int main(int argc, char* argv[])
 
     auto output = filter->GetOutput();
 
+    // Consolidated, after the per-rule warnings the pipeline emitted while
+    // it worked. Those are interleaved with everything else the run logs;
+    // this is the block an operator can actually read, and the one place
+    // the whole set of reinterpretations appears together. Not gated on
+    // --verbose: an input that had to be reinterpreted to be usable is not
+    // a detail the caller opts in to.
+    const std::string adaptationSummary =
+      mitk::FormatAdaptationSummary(filter->GetAdaptations());
+    if (!adaptationSummary.empty())
+    {
+      MITK_WARN << adaptationSummary
+                << "\nRerun with --strict-dicom to refuse these instead.";
+    }
+
+    // Reported next to the adaptations because an operator reads them the
+    // same way -- something about this input is worth a second look -- even
+    // though these changed nothing and --strict-dicom does not refuse them.
+    const auto& rescaleFindings = filter->GetRescaleFindings();
+    if (!rescaleFindings.empty())
+    {
+      std::string rescaleSummary = "Rescale values worth checking ("
+                                 + std::to_string(rescaleFindings.size()) + "):";
+      for (const auto& finding : rescaleFindings)
+      {
+        rescaleSummary += "\n  - " + finding;
+      }
+      MITK_WARN << rescaleSummary;
+    }
+
     // ---- Save -----------------------------------------------------------
     //
     // Wrapped separately so an output-write failure is distinguishable
@@ -449,6 +483,31 @@ int main(int argc, char* argv[])
   {
     MITK_ERROR << "Missing SUV input: " << e.GetDescription();
     return AsInt(ExitCode::MissingSUVInput);
+  }
+  catch (const mitk::EnhancedPETPerFrameVariationException& e)
+  {
+    MITK_ERROR << "Enhanced PET per-frame variation: " << e.GetDescription();
+    return AsInt(ExitCode::EnhancedPETPerFrameVariation);
+  }
+  catch (const mitk::EnhancedPETMappingNotAppliedException& e)
+  {
+    MITK_ERROR << "Enhanced PET mapping not applied: " << e.GetDescription();
+    return AsInt(ExitCode::EnhancedPETMappingNotApplied);
+  }
+  catch (const mitk::EnhancedPETFramesUnresolvedException& e)
+  {
+    MITK_ERROR << "Enhanced PET frames unresolved: " << e.GetDescription();
+    return AsInt(ExitCode::EnhancedPETFramesUnresolved);
+  }
+  catch (const mitk::UnsupportedPETUnitsException& e)
+  {
+    MITK_ERROR << "Unsupported PET units: " << e.GetDescription();
+    return AsInt(ExitCode::UnsupportedPETUnits);
+  }
+  catch (const mitk::MissingPhilipsPETScaleException& e)
+  {
+    MITK_ERROR << "Missing Philips PET scale factor: " << e.GetDescription();
+    return AsInt(ExitCode::MissingPhilipsPETScale);
   }
   catch (const mitk::SUVHelperException& e)
   {

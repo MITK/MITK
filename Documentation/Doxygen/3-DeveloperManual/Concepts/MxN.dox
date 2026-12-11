@@ -7,39 +7,46 @@
 \section MxNConceptPage_Introduction Introduction to the MxN View
 
 The MxN MultiWidget View allows users to freely arrange as many render windows as they
-like in arbitrary arrangements. These windows are linked with each other in so-called
-"Synchronization Groups" (short: "Sync Groups") that share node-selections and -properties
-such as visibility and layer (i.e. the ordering which node is in front of which).
+like in arbitrary arrangements. The windows are linked per synchronization axis: on each
+of nine axes - orientation, pan, zoom, slice, time, crosshair, data selection, windowing and
+LUT - a window can be linked to a named "Synchronization Group" (short: "Sync Group"), and
+windows linked to the same group on an axis are kept in step on that axis only. The reserved
+group `global` stands for the application's time and position (see
+\ref MxNConceptPage_Navigation).
 For more detailed information on how to use it, take a look at \ref org_mitk_editors_mxnmultiwidget help page.
 Here, we will give an overview of the most relevant classes for the MxN View.
 
+The diagram shows the classes of the data-selection synchronization: which nodes a window
+shows, with their visibility and layer (i.e. the ordering which node is in front of which).
 
-\image html MxNClassesOverview.png "Overview of MxN related classes" width=60%
-\image latex MxNClassesOverview.png "Overview of MxN related classes" width=60%
+\imageMacroEx{MxNClassesOverview.png, "Classes of the MxN data-selection synchronization", 16, 720px}
 
 
 \section MxNConceptPage_MxNWidget MxN Multi-Widget
 
-The \ref QmitkMxNMultiWidget is the main class for the MxN View, taking care of organizing
-the render windows and sync groups. It creates new render windows when necessary and extends
-them with a \ref QmitkRenderWindowUtilityWidget, which it connects to for signals if the
-window's sync group changes.
-To offload the synchronization of different windows, it uses \ref QmitkSynchronizedWidgetConnector,
-one for each sync group.
+The \ref QmitkMxNMultiWidget is the main class for the MxN View. It organizes the render
+windows, creates new ones when necessary and extends each with a
+\ref QmitkRenderWindowUtilityWidget and a \ref QmitkMxNCellOverlay. It holds every window's
+synchronization links and the values of the navigation groups (see
+\ref MxNConceptPage_Navigation). The data selection has an engine of its own: one
+\ref QmitkSynchronizedWidgetConnector per selection group.
 
 
 \section MxNConceptPage_UtilityWidget Utility Widget
 
 Unlike in the standard 4-window-view, in the MxN View each \ref QmitkRenderWindowWidget is
-extended with a \ref QmitkRenderWindowUtilityWidget. This widget takes the form of a bar
-at the top of the render window, with features including:
- - Selecting a view direction (i.e. "sagittal", "axial", "coronal")
- - Navigating along the current view axis via a \ref QmitkSliceNavigationWidget
- - Selecting a synchronization group
- - A \ref QmitkSynchronizedNodeSelectionWidget to change the shown selection of nodes, as well as their properties
+extended with a \ref QmitkRenderWindowUtilityWidget, the strip that reveals along the top
+edge of the render window. It carries the window's controls - the data selection button,
+the navigator, crosshair, clean-view and maximize buttons, and the sync barcode, which opens
+the MxN Layout Editor - and a \ref QmitkSynchronizedNodeSelectionWidget to change the shown
+selection of nodes, as well as their properties.
 
-When the sync group of a render window is changed, this signal will inform the \ref MxNConceptPage_MxNWidget
-of the change to handle the synchronization.
+Slice navigation is not part of the strip: the per-cell navigator, the readouts and the plane
+label are painted by the \ref QmitkMxNCellOverlay. A cell's view direction and its render mode
+(a 2D slice or a 3D view) are chosen from the plane label the overlay paints bottom-left, which
+opens the direction picker. The groups of a window are assigned in the MxN Layout Editor view
+(`QmitkMxNMultiWidget::SetSyncLink`, `QmitkMxNMultiWidget::SetCellSelectionGroup`), not in the
+strip.
 
 
 \section MxNConceptPage_SynchronizedNodeSelectionWidget Synchronized Node Selection Widget
@@ -47,7 +54,7 @@ of the change to handle the synchronization.
 To select and modify the data shown in each render window, their \ref MxNConceptPage_UtilityWidget contains
 a \ref QmitkSynchronizedNodeSelectionWidget. In it, one can change the current selection of nodes,
 as well as their visibility and ordering. This state is synchronized with every other render window
-that is part of the same sync group, as specified in their utility widgets.
+that is part of the same selection group.
 Changes in the selection of nodes or their visibility are directly signalled from the \ref QmitkSynchronizedNodeSelectionWidget,
 while changes in the node order (i.e. their layers) are emitted by the contained \ref QmitkRenderWindowDataNodeTableModel.
 Each Synchronized Node Selection widget has exactly <i>one</i> data model that takes care of its
@@ -66,6 +73,37 @@ node selections and their visibility / ordering. To get newly connected widgets 
 \ref QmitkSynchronizedWidgetConnector internally saves the current selection and selection mode.
 
 
+\section MxNConceptPage_Navigation Navigation group state
+
+Navigation is held as group state in the \ref QmitkMxNMultiWidget, not in the windows:
+ - A slice group holds a cut point, a crosshair group a cursor, both world points. Every 2D
+   member shows the slice nearest to the cut point, plus its offset, and the cursor as its
+   crosshair point. A member whose stack does not reach the cut point stays at its edge slice;
+   the group keeps its value.
+ - A zoom group holds a visible half-height, a pan group a camera position on the plane;
+   members show them with their offsets, as far as their camera limits allow.
+ - Gestures and other writers set a group's value; the projections onto the members only read
+   it, so linked windows cannot drift apart. A window without a link on an axis is a group of
+   one.
+ - What a window cannot show of its groups, such as a slice beyond its stack or a crosshair
+   out of view, is reported by `QmitkMxNMultiWidget::GetOutOfRange` and marked by the cell
+   overlay (red marks; a veil, `QmitkPaintVeil`, over a parked slice).
+ - A slice or orientation link to a named group also ties geometry: the windows connected
+   through such links share one reference geometry (`QmitkMxNMultiWidget::ReinitSyncGroupGeometry`).
+ - The reserved group `global` is the application's position on slice and crosshair, and the
+   application's time on time. The position lives in Core's mitk::GlobalPosition
+   (`mitk::RenderingManager::GetGlobalPosition()`), the time in the rendering manager's
+   mitk::TimeNavigationController. The position is shared with the StdMultiWidget, the other
+   MxN editors, the Image Navigator, the REST API and the views that read the selected position
+   through QmitkSliceNavigationListener. It shares a world point, not a grid, so it ties no
+   geometry. A new window starts in `global` on slice and crosshair.
+
+Code that reads or moves a position states whose position it means:
+`mitk::IRenderWindowPart::GetSelectedPosition` and `SetSelectedPosition` take a
+mitk::SelectedPositionScope - the active window and its groups, a named window, the global
+position, or every window of the editor.
+
+
 \section MxNConceptPage_LayoutFormat Layout file format
 
 The on-disk layout files (`mxnLayout_*.json`), the documents accepted by
@@ -73,6 +111,144 @@ The on-disk layout files (`mxnLayout_*.json`), the documents accepted by
 `QmitkMxNMultiWidget::SerializeLayout` all share a single JSON format. The
 human-friendly walkthrough lives on a dedicated page:
 \ref MxNLayoutFormatPage. The closed, normative reference is the JSON Schema
-`Modules/QtWidgets/resource/mxn-layout-v2.schema.json`.
+`Modules/QtWidgets/resource/mxn-layout-v3.schema.json` (for "2.0" documents:
+`Modules/QtWidgets/resource/mxn-layout-v2.schema.json`).
+
+
+\section MxNConceptPage_PluginEditors Plugin-owned MxN editors
+
+A plugin can ship its own MxN editor, running next to the stock MxN display without the
+generic MxN tooling taking it over. It does not
+subclass anything: it declares a new editor ID for the stock editor class
+`QmitkMxNMultiWidgetEditor` and drives the editor's \ref QmitkMxNMultiWidget from its
+own view. The example plugin `org.mitk.example.gui.mxneditor`
+(\ref BlueBerryExampleMxNEditor) is the complete, compiled reference. Start it from the
+`BlueBerryExampleLauncher` with the `MxNEditor` configuration.
+
+\subsection MxNConceptPage_PluginEditors_Declaration Declaration
+
+\code{.xml}
+<extension point="org.blueberry.ui.editors">
+  <editor id="org.mitk.example.editors.mxndemo" name="MxN Demo Display">
+    <class class="QmitkMxNMultiWidgetEditor">
+      <parameter name="layoutLock" value="structure,direction,proportions,content"/>
+      <parameter name="initialLayout" value="resources/MxNDemoLayout.json"/>
+    </class>
+  </editor>
+</extension>
+\endcode
+
+The declaring plugin lists `org.mitk.gui.qt.mxnmultiwidgeteditor` in its `Require-Plugin`.
+All parameters are optional:
+ - `widgetName`: the prefix of the editor's render-window IDs, `<widgetName>__<cellId>`.
+   It defaults to the editor ID, which keeps the names of different editors unique
+   without a naming rule. It must match `^[A-Za-z][A-Za-z0-9.-]*$`. An override must
+   be unique among the MxN editors open at the same time. The stock editor sets `mxn`.
+   The prefix also keeps the editor's display interaction to itself: its
+   mitk::DisplayActionEventBroadcast reacts only to render windows with this prefix
+   (`mitk::DisplayActionEventBroadcast::SetPrefixFilter`), so a gesture, a plane rotation or a
+   time-step key in one editor is not carried out by another.
+ - `layoutLock`: a comma-separated list of the aspects users cannot change
+   (see \ref MxNConceptPage_PluginEditors_Locks).
+ - `initialLayout`: a layout file (\ref MxNLayoutFormatPage) embedded in the declaring
+   plugin through `CACHED_RESOURCE_FILES`, with a path relative to that plugin, like the
+   `icon` attribute. Its window IDs must carry the editor's widget name. It is applied
+   before the editor is first shown, so the first frame already shows it.
+
+Do not declare `extensions`: an editor declaring them can become the default editor for
+those files.
+
+A broken declaration does not fail silently. This covers an unknown parameter, an
+invalid name or lock token, and an initial layout that is missing, not valid JSON, or
+rejected by `ApplyLayout`. The editor opens with an error panel that names the plugin,
+the parameter and the problem, and logs the same message. No MxN widget of that editor
+stays alive.
+
+The same panel appears when another open MxN editor already uses the widget name. This
+is checked when the display opens, not when the plugin loads, so it also hits a second
+open instance of the same editor, for example in a second workbench window.
+
+\subsection MxNConceptPage_PluginEditors_Code Declaration and code
+
+The declared locks and layout are starting values. `QmitkMxNMultiWidget::SetLayoutLocks`
+and `QmitkMxNMultiWidget::ApplyLayout` change them at any time, and `LayoutLocksChanged`
+reports lock changes. Declare what is static, so the first frame is right, and use code
+for what depends on the data or on the workflow, for example a layout that depends on the
+number of time points.
+
+The view finds the editor's widget by editor ID (`FindEditors` with `MATCH_ID`). It holds
+the widget only as a guarded pointer and looks it up again on part events, because every
+reopened editor builds a new widget. Open the editor with `MATCH_ID` too: an editor input
+of the data storage alone would also match an open stock MxN editor. For the same reason,
+opening data while the plugin's editor is the active one shows the data there instead of
+raising the stock MxN editor.
+
+\subsection MxNConceptPage_PluginEditors_Locks Layout locks
+
+A lock withdraws one aspect from users:
+ - `structure`: the grid, the synchronization and selection groups, the sync links and
+   layout loading. The cells' sync barcodes do not open the MxN Layout Editor, and the view
+   does not bind to the editor; it says that the plugin manages the layout instead.
+ - `direction`: a cell's view direction, from the cell's own context menu and plane label.
+ - `proportions`: the splitter handles between cells.
+ - `content`: the data a cell shows through its own Data button and "Data..." entry, which
+   would also change the cell's selection group.
+
+Only `structure` keeps the MxN Layout Editor view away. The other three locks cover the
+cell's own controls; while `structure` is unlocked, the view's grid changes, dynamic
+layouts and layout loads still replace directions, proportions and content. Lock
+`structure` as well when these must stay fixed.
+
+Locks never block programmatic calls: `ApplyLayout`, `SetSyncLink`, `SetCellSelectionGroup`,
+`SetViewDirection`, `SetMaximizedCell` and a cell's node selection all keep working, so the
+owning plugin keeps full control. Maximizing a cell stays available to users.
+Views that act on whichever editor is active are not covered: the Render Window Manager
+can still change per-window visibility and layers, and the Data Manager changes node
+properties globally.
+
+\subsection MxNConceptPage_PluginEditors_Preferences Preferences
+
+Each MxN editor reads the preference node named after its own editor ID, so a plugin
+editor starts from defaults and does not follow the user's stock MxN settings. To expose
+its display preferences, a plugin declares a page with the stock page class and an
+`editorId`:
+
+\code{.xml}
+<extension point="org.blueberry.ui.preferencePages">
+  <page id="org.mitk.example.MxNDemoDisplayPreferencePage" name="MxN Demo Display"
+        category="org.mitk.EditorsPreferencePage">
+    <class class="QmitkMxNMultiWidgetEditorPreferencePage">
+      <parameter name="editorId" value="org.mitk.example.editors.mxndemo"/>
+    </class>
+    <keywordreference id="org.mitk.MxNMultiWidgetEditorPreferencePageKeywords"/>
+  </page>
+</extension>
+\endcode
+
+The page's Reset clears every key at the root of the editor's node. Keep a plugin's own
+settings in a child node of the editor node (e.g.
+`org.mitk.example.editors.mxndemo/backend`) or in the plugin's own node, never as root
+keys of the editor node.
+
+\subsection MxNConceptPage_PluginEditors_Tooling Generic tooling
+
+ - The MxN Layout Editor view binds to an MxN editor when it becomes visible, not when it
+   is activated. With two editors side by side, clicking from one into the other does not
+   rebind the view.
+ - MovieMaker disables itself for every MxN editor, as for the stock one.
+ - Views that follow the active editor, such as Segmentation and the Render Window Manager,
+   work on the plugin's editor like on any other.
+ - The REST API does not see a second MxN editor: its editor list and the
+   `/rendering/editors/mxn/...` endpoints address the stock editor only. Only
+   `PUT /rendering/selected-position` reaches it, through the global position, which moves
+   the editor's windows in Global.
+ - All MxN editors share the application's time and, for their windows in Global on slice
+   and crosshair, the global position (slice position and cursor), as the Standard Display
+   does. New windows start in Global, so a scroll or click there moves the other editor's
+   windows in Global too. Groups other than Global, with their data selection, level/window
+   and colormap, stay per editor, and so does each window's camera. A layout that links its
+   windows to its own groups, or to none, navigates on its own, as the example's does.
+   The views that read the selected position (Pixel Value, the DICOM inspector, MatchPoint
+   and others) follow the global position only, so they do not follow such windows.
 
 */

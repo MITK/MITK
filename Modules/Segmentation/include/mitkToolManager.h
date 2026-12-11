@@ -28,6 +28,7 @@ found in the LICENSE file.
 #pragma GCC visibility pop
 #endif
 
+#include <functional>
 #include <vector>
 
 namespace mitk
@@ -53,9 +54,8 @@ namespace mitk
     itk::ObjectFactoryBase that is registered
         to the top-level itk::ObjectFactory. For an example, see mitkContourToolFactory.h. (this limitation of
     one-class-one-factory is due
-        to the implementation of itk::ObjectFactory).
-        In MITK, the right place to register the factories to itk::ObjectFactory is the mitk::QMCoreObjectFactory or
-    mitk::SBCoreObjectFactory.
+        to the implementation of itk::ObjectFactory). The factories register themselves with
+    itk::ObjectFactory when their module is loaded, usually via the MITK_TOOL_MACRO.
 
      \li ToolManager knows a set of "reference" DataNodes and a set of "working" DataNodes. The first application are
     segmentation tools, where the
@@ -129,8 +129,31 @@ namespace mitk
       \param id The tool to activate. Provide -1 for disabling any tools.
       Counting starts with 0.
       Registers a listener for NodeRemoved event at DataStorage (see mitk::ToolManager::OnNodeRemoved).
+      \return True if a tool is active afterwards. A tool that claims the exclusive
+      interaction (see Tool::GetClaimsExclusiveInteraction()) is not activated if
+      the armed tool of another view refuses to be disarmed. An id that names no
+      tool, such as one held across ReleaseTools(), activates nothing and returns
+      false.
     */
     bool ActivateTool(int id);
+
+    /**
+      \brief Asks the user whether an active tool may discard its unconfirmed results.
+
+      \sa SetDeactivationConfirmation()
+    */
+    using DeactivationConfirmation = std::function<bool(const Tool&)>;
+
+    /**
+      \brief Sets the function that is asked before another view disarms the active tool.
+
+      Consulted when a component of another view acquires the exclusive
+      interaction (see ExclusiveInteraction) while the active tool requests a
+      confirmation (see Tool::ConfirmBeforeDeactivation()). If the function
+      returns false or none is set, the tool stays active and the other component
+      does not arm.
+    */
+    void SetDeactivationConfirmation(DeactivationConfirmation confirmation);
 
     /**
      * \brief Returns the ID (index) of the first tool matching the given type.
@@ -261,6 +284,15 @@ namespace mitk
     /** \brief Initialize all classes derived from mitk::Tool by itkObjectFactoy */
     void InitializeTools();
 
+    /**
+      \brief Deactivate the active tool and release all tools.
+
+      GetTools() is empty afterwards until InitializeTools() is called again. Whoever initialized the tools
+      should release them once they are no longer needed: the ToolManagerProvider keeps its tool managers
+      until static destruction, when the services the tools depend on are gone already.
+     */
+    void ReleaseTools();
+
     void OnOneOfTheReferenceDataDeletedConst(const itk::Object *caller, const itk::EventObject &e);
     void OnOneOfTheReferenceDataDeleted(itk::Object *caller, const itk::EventObject &e);
 
@@ -322,6 +354,11 @@ namespace mitk
     void StopTimeObservation();
 
   private:
+    /** Revoke function of the exclusive interaction claimed for the active tool. */
+    static bool RevokeExclusiveInteraction();
+
+    DeactivationConfirmation m_DeactivationConfirmation;
+
     /** Time point of last detected change*/
     TimePointType m_LastTimePoint = 0;
     /** Tag of the observer that listens to time changes*/

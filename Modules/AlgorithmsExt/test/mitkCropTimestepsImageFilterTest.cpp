@@ -29,6 +29,8 @@ class mitkCropTimestepsImageFilterTestSuite : public mitk::TestFixture
   MITK_TEST(Filter_OnlyUpperBoundary);
   MITK_TEST(Filter_BothBoundaries);
   MITK_TEST(Filter_BothBoundaries2Dt);
+  MITK_TEST(Filter_ReusedWithLongerInput_KeepsAllTimesteps);
+  MITK_TEST(Filter_InvalidRange_Throws);
 	CPPUNIT_TEST_SUITE_END();
 private:
     std::string m_ImageFilename2D, m_ImageFilename3D, m_ImageFilename2Dt, m_ImageFilename3Dt;
@@ -68,8 +70,8 @@ public:
     //check for Exception if UpperBoundaryTimestep < LowerBoundaryTimestep
     auto refImage2Dt = mitk::IOUtil::Load<mitk::Image>(m_ImageFilename2Dt);
     m_cropTimestepsFilter->SetInput(refImage2Dt);
-    unsigned int lowerTimeStep = 5;
-    unsigned int upperTimeStep = 4;
+    mitk::TimeStepType lowerTimeStep = 5;
+    mitk::TimeStepType upperTimeStep = 4;
     m_cropTimestepsFilter->SetLowerBoundaryTimestep(lowerTimeStep);
     m_cropTimestepsFilter->SetUpperBoundaryTimestep(upperTimeStep);
     CPPUNIT_ASSERT_EQUAL(m_cropTimestepsFilter->GetLowerBoundaryTimestep(), lowerTimeStep);
@@ -82,11 +84,12 @@ public:
     //check for correction if UpperBoundaryTimestep > image->GetTimestep()
     auto refImage2Dt = mitk::IOUtil::Load<mitk::Image>(m_ImageFilename2Dt);
     m_cropTimestepsFilter->SetInput(refImage2Dt);
-    unsigned int upperTimeStep = 11;
+    mitk::TimeStepType upperTimeStep = 11;
     m_cropTimestepsFilter->SetUpperBoundaryTimestep(upperTimeStep);
     CPPUNIT_ASSERT_EQUAL(m_cropTimestepsFilter->GetUpperBoundaryTimestep(), upperTimeStep);
     CPPUNIT_ASSERT_NO_THROW(m_cropTimestepsFilter->Update());
-    CPPUNIT_ASSERT_EQUAL(m_cropTimestepsFilter->GetUpperBoundaryTimestep(), refImage2Dt->GetTimeSteps());
+    CPPUNIT_ASSERT_EQUAL(m_cropTimestepsFilter->GetUpperBoundaryTimestep(), upperTimeStep);
+    CPPUNIT_ASSERT_EQUAL(m_cropTimestepsFilter->GetOutput()->GetTimeSteps(), refImage2Dt->GetTimeSteps());
   }
 
   void Filter_Default()
@@ -95,13 +98,13 @@ public:
     auto refImage3Dt = mitk::IOUtil::Load<mitk::Image>(m_ImageFilename3Dt);
     auto timeGeometryBefore = refImage3Dt->GetTimeGeometry()->Clone();
     m_cropTimestepsFilter->SetInput(refImage3Dt);
-    unsigned int expectedLowerTimestep = 0;
-    unsigned int expectedUpperTimestep = std::numeric_limits<unsigned int>::max();
+    mitk::TimeStepType expectedLowerTimestep = 0;
+    mitk::TimeStepType expectedUpperTimestep = std::numeric_limits<mitk::TimeStepType>::max();
     CPPUNIT_ASSERT_EQUAL(m_cropTimestepsFilter->GetLowerBoundaryTimestep(), expectedLowerTimestep);
     CPPUNIT_ASSERT_EQUAL(m_cropTimestepsFilter->GetUpperBoundaryTimestep(), expectedUpperTimestep);
     CPPUNIT_ASSERT_NO_THROW(m_cropTimestepsFilter->Update());
     CPPUNIT_ASSERT_EQUAL(m_cropTimestepsFilter->GetLowerBoundaryTimestep(), expectedLowerTimestep);
-    CPPUNIT_ASSERT_EQUAL(m_cropTimestepsFilter->GetUpperBoundaryTimestep(), refImage3Dt->GetTimeSteps());
+    CPPUNIT_ASSERT_EQUAL(m_cropTimestepsFilter->GetUpperBoundaryTimestep(), expectedUpperTimestep);
     auto result = m_cropTimestepsFilter->GetOutput();
     auto timeGeometry = result->GetTimeGeometry();
     CPPUNIT_ASSERT_EQUAL(timeGeometryBefore->GetMinimumTimePoint(), timeGeometry->GetMinimumTimePoint());
@@ -117,7 +120,7 @@ public:
     MITK_WARN << "before: " << *refImage3Dt;
     auto timeGeometryBefore = refImage3Dt->GetTimeGeometry()->Clone();
     m_cropTimestepsFilter->SetInput(refImage3Dt);
-    unsigned int lowerTimestep = 2;
+    mitk::TimeStepType lowerTimestep = 2;
     m_cropTimestepsFilter->SetLowerBoundaryTimestep(lowerTimestep);
     CPPUNIT_ASSERT_NO_THROW(m_cropTimestepsFilter->Update());
     auto result = m_cropTimestepsFilter->GetOutput();
@@ -133,7 +136,7 @@ public:
     auto refImage3Dt = mitk::IOUtil::Load<mitk::Image>(m_ImageFilename3Dt);
     auto timeGeometryBefore = refImage3Dt->GetTimeGeometry()->Clone();
     m_cropTimestepsFilter->SetInput(refImage3Dt);
-    unsigned int upperTimestep = 7;
+    mitk::TimeStepType upperTimestep = 7;
     m_cropTimestepsFilter->SetUpperBoundaryTimestep(upperTimestep);
     CPPUNIT_ASSERT_NO_THROW(m_cropTimestepsFilter->Update());
     auto result = m_cropTimestepsFilter->GetOutput();
@@ -149,8 +152,8 @@ public:
     auto refImage3Dt = mitk::IOUtil::Load<mitk::Image>(m_ImageFilename3Dt);
     m_cropTimestepsFilter->SetInput(refImage3Dt);
     auto timeGeometryBefore = refImage3Dt->GetTimeGeometry()->Clone();
-    unsigned int lowerTimestep = 1;
-    unsigned int upperTimestep = 7;
+    mitk::TimeStepType lowerTimestep = 1;
+    mitk::TimeStepType upperTimestep = 7;
     m_cropTimestepsFilter->SetLowerBoundaryTimestep(lowerTimestep);
     m_cropTimestepsFilter->SetUpperBoundaryTimestep(upperTimestep);
     CPPUNIT_ASSERT_NO_THROW(m_cropTimestepsFilter->Update());
@@ -166,8 +169,8 @@ public:
     //Crop lower 1 and upper 1 timestep, resulting in 1 remaining timestep (2D+t input)
     auto refImage2Dt = mitk::IOUtil::Load<mitk::Image>(m_ImageFilename2Dt);
     m_cropTimestepsFilter->SetInput(refImage2Dt);
-    unsigned int lowerTimestep = 1;
-    unsigned int upperTimestep = 2;
+    mitk::TimeStepType lowerTimestep = 1;
+    mitk::TimeStepType upperTimestep = 2;
     m_cropTimestepsFilter->SetLowerBoundaryTimestep(lowerTimestep);
     m_cropTimestepsFilter->SetUpperBoundaryTimestep(upperTimestep);
     CPPUNIT_ASSERT_NO_THROW(m_cropTimestepsFilter->Update());
@@ -176,6 +179,37 @@ public:
     CPPUNIT_ASSERT_EQUAL(mitk::TimePointType(upperTimestep), timeGeometry->GetMaximumTimePoint());
     CPPUNIT_ASSERT_EQUAL(mitk::TimePointType(lowerTimestep), timeGeometry->GetMinimumTimePoint());
     CPPUNIT_ASSERT_EQUAL(upperTimestep - lowerTimestep, result->GetTimeSteps());
+  }
+
+  void Filter_ReusedWithLongerInput_KeepsAllTimesteps()
+  {
+    // Upper boundary not set: each input keeps all of its own timesteps.
+    auto refImage2Dt = mitk::IOUtil::Load<mitk::Image>(m_ImageFilename2Dt);
+    auto refImage3Dt = mitk::IOUtil::Load<mitk::Image>(m_ImageFilename3Dt);
+
+    m_cropTimestepsFilter->SetInput(refImage2Dt);
+    m_cropTimestepsFilter->Update();
+    m_cropTimestepsFilter->SetInput(refImage3Dt);
+    m_cropTimestepsFilter->Update();
+
+    CPPUNIT_ASSERT_EQUAL(refImage3Dt->GetTimeSteps(), m_cropTimestepsFilter->GetOutput()->GetTimeSteps());
+  }
+
+  void Filter_InvalidRange_Throws()
+  {
+    // 3 timesteps: a lower boundary at or behind the clamped upper boundary leaves nothing to keep.
+    auto refImage2Dt = mitk::IOUtil::Load<mitk::Image>(m_ImageFilename2Dt);
+    m_cropTimestepsFilter->SetInput(refImage2Dt);
+
+    m_cropTimestepsFilter->SetLowerBoundaryTimestep(5);
+    CPPUNIT_ASSERT_THROW(m_cropTimestepsFilter->Update(), mitk::Exception);
+
+    m_cropTimestepsFilter->SetUpperBoundaryTimestep(10);
+    CPPUNIT_ASSERT_THROW(m_cropTimestepsFilter->Update(), mitk::Exception);
+
+    m_cropTimestepsFilter->SetLowerBoundaryTimestep(1);
+    m_cropTimestepsFilter->SetUpperBoundaryTimestep(1);
+    CPPUNIT_ASSERT_THROW(m_cropTimestepsFilter->Update(), mitk::Exception);
   }
 
 };

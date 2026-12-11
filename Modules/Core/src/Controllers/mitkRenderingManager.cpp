@@ -14,6 +14,10 @@ found in the LICENSE file.
 #include <mitkRenderingManagerFactory.h>
 #include <mitkBaseRenderer.h>
 #include <mitkCameraController.h>
+#include <mitkGlobalPosition.h>
+#include <mitkSliceNavigationController.h>
+#include <mitkSliceNavigationHelper.h>
+#include <mitkStepper.h>
 #include <mitkTimeNavigationController.h>
 #include <mitkNodePredicateNot.h>
 #include <mitkNodePredicateProperty.h>
@@ -26,6 +30,10 @@ found in the LICENSE file.
 
 #include <itkCommand.h>
 #include <mitkVtkPropRenderer.h>
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
 
 namespace mitk
 {
@@ -43,10 +51,17 @@ namespace mitk
       m_LODAbortMechanismEnabled(false),
       m_ClippingPlaneEnabled(false),
       m_TimeNavigationController(TimeNavigationController::New()),
+      m_GlobalPosition(GlobalPosition::New()),
       m_DataStorage(nullptr),
       m_ConstrainedPanningZooming(true),
+      m_ViewGeometryChangeDepth(0),
       m_FocusedRenderWindow(nullptr),
-      m_AntiAliasing(AntiAliasing::FastApproximate)
+      m_AntiAliasing(AntiAliasing::FastApproximate),
+      m_AnimationEpoch(std::chrono::steady_clock::now()),
+      m_AnimationFrameRate(60),
+      m_AnimationClockRunning(false),
+      m_LastAnimationFrameObserverTag(0),
+      m_Interacting(false)
   {
     m_ShadingEnabled.assign(3, false);
     m_ShadingValues.assign(4, 0.0);
@@ -162,6 +177,12 @@ namespace mitk
   {
     if (m_RenderWindowList.erase(renderWindow))
     {
+      m_SuspendedRenderWindows.erase(renderWindow);
+      m_AnimationFrameRequests.erase(renderWindow);
+      m_ScheduledAnimationFrames.erase(renderWindow);
+      m_RenderedBetweenAnimationFrames.erase(renderWindow);
+      m_UpdateAfterInteraction.erase(renderWindow);
+
       auto callbacks_it = this->m_RenderWindowCallbacksList.find(renderWindow);
       if (callbacks_it != this->m_RenderWindowCallbacksList.end())
       {
@@ -204,11 +225,71 @@ namespace mitk
 
     m_RenderWindowList[renderWindow] = RENDERING_REQUESTED;
 
+    if (m_SuspendedRenderWindows.contains(renderWindow))
+    {
+      return;
+    }
+
     if (!m_UpdatePending)
     {
       m_UpdatePending = true;
       this->GenerateRenderingRequestEvent();
     }
+  }
+
+  void RenderingManager::SetRenderingSuspended(vtkRenderWindow *renderWindow, bool suspended)
+  {
+    const auto it = m_RenderWindowList.find(renderWindow);
+    if (it == m_RenderWindowList.cend())
+    {
+      return;
+    }
+
+    if (suspended)
+    {
+      m_SuspendedRenderWindows.insert(renderWindow);
+    }
+    else if (0 != m_SuspendedRenderWindows.erase(renderWindow) && RENDERING_REQUESTED == it->second)
+    {
+      this->RequestUpdate(renderWindow);
+    }
+  }
+
+  bool RenderingManager::IsRenderingSuspended(vtkRenderWindow *renderWindow) const
+  {
+    return m_SuspendedRenderWindows.contains(renderWindow);
+  }
+
+  bool RenderingManager::IsUpdateRequested(vtkRenderWindow *renderWindow) const
+  {
+    const auto it = m_RenderWindowList.find(renderWindow);
+    return it != m_RenderWindowList.end() && it->second == RENDERING_REQUESTED;
+  }
+
+  void RenderingManager::ContinueInteraction()
+  {
+    m_Interacting = this->RestartInteractionTimer();
+  }
+
+  bool RenderingManager::IsInteracting() const
+  {
+    return m_Interacting;
+  }
+
+  void RenderingManager::RequestUpdateAfterInteraction(vtkRenderWindow *renderWindow)
+  {
+    if (m_Interacting && m_RenderWindowList.contains(renderWindow))
+      m_UpdateAfterInteraction.insert(renderWindow);
+  }
+
+  void RenderingManager::EndInteraction()
+  {
+    m_Interacting = false;
+
+    for (auto *renderWindow : m_UpdateAfterInteraction)
+      this->RequestUpdate(renderWindow);
+
+    m_UpdateAfterInteraction.clear();
   }
 
   void RenderingManager::ForceImmediateUpdate(vtkRenderWindow *renderWindow)
@@ -276,6 +357,120 @@ namespace mitk
     }
   }
 
+  void RenderingManager::RequestAnimationFrame(vtkRenderWindow *renderWindow)
+  {
+    if (!m_RenderWindowList.contains(renderWindow))
+      return;
+
+    m_AnimationFrameRequests.insert(renderWindow);
+    this->StartAnimationClock();
+  }
+
+  double RenderingManager::GetAnimationTime() const
+  {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - m_AnimationEpoch).count();
+  }
+
+  unsigned long RenderingManager::AddAnimationFrameObserver(AnimationFrameObserver observer)
+  {
+    const auto tag = ++m_LastAnimationFrameObserverTag;
+    m_AnimationFrameObservers.emplace(tag, std::move(observer));
+    this->StartAnimationClock();
+
+    return tag;
+  }
+
+  void RenderingManager::RemoveAnimationFrameObserver(unsigned long tag)
+  {
+    m_AnimationFrameObservers.erase(tag);
+  }
+
+  void RenderingManager::SetAnimationFrameRate(unsigned int framesPerSecond)
+  {
+    if (0 == framesPerSecond)
+      mitkThrow() << "The animation frame rate must be positive.";
+
+    if (framesPerSecond == m_AnimationFrameRate)
+      return;
+
+    m_AnimationFrameRate = framesPerSecond;
+
+    if (m_AnimationClockRunning)
+      this->StartAnimationTimer(this->GetAnimationFrameInterval());
+  }
+
+  void RenderingManager::ExecuteAnimationFrame()
+  {
+    if (!m_AnimationClockRunning)
+      return;
+
+    const auto now = std::chrono::steady_clock::now();
+    const double secondsSincePreviousFrame = std::chrono::duration<double>(now - m_LastAnimationFrame).count();
+    m_LastAnimationFrame = now;
+
+    // A copy keeps each observer alive while it is called, even if it removes itself.
+    const auto observers = m_AnimationFrameObservers;
+
+    for (const auto& [tag, observer] : observers)
+    {
+      if (m_AnimationFrameObservers.contains(tag))
+        observer(secondsSincePreviousFrame);
+    }
+
+    // The renders requested below renew the requests of the animations that go on. Stopping
+    // right after them would restart the clock with each render, at the pace of the renders
+    // instead of the timer. So the clock stops on the first frame without anything to do.
+    if (m_AnimationFrameRequests.empty() && m_AnimationFrameObservers.empty())
+    {
+      m_AnimationClockRunning = false;
+      this->StopAnimationTimer();
+      return;
+    }
+
+    for (auto it = m_AnimationFrameRequests.begin(); it != m_AnimationFrameRequests.end();)
+    {
+      // Its last render already showed the animation at a time within this frame.
+      if (m_RenderedBetweenAnimationFrames.contains(*it))
+      {
+        ++it;
+        continue;
+      }
+
+      m_ScheduledAnimationFrames.insert(*it);
+      this->RequestUpdate(*it);
+      it = m_AnimationFrameRequests.erase(it);
+    }
+
+    m_RenderedBetweenAnimationFrames.clear();
+  }
+
+  void RenderingManager::OnRenderWindowRendered(vtkRenderWindow *renderWindow)
+  {
+    if (0 == m_ScheduledAnimationFrames.erase(renderWindow))
+      m_RenderedBetweenAnimationFrames.insert(renderWindow);
+  }
+
+  void RenderingManager::StartAnimationClock()
+  {
+    if (m_AnimationClockRunning)
+      return;
+
+    m_AnimationClockRunning = true;
+
+    // The first frame then measures from now rather than from the end of the previous animation.
+    m_LastAnimationFrame = std::chrono::steady_clock::now();
+
+    // Renders before the clock ran do not belong to any of its frames.
+    m_RenderedBetweenAnimationFrames.clear();
+
+    this->StartAnimationTimer(this->GetAnimationFrameInterval());
+  }
+
+  std::chrono::milliseconds RenderingManager::GetAnimationFrameInterval() const
+  {
+    return std::chrono::milliseconds(std::lround(1000.0 / m_AnimationFrameRate));
+  }
+
   void RenderingManager::InitializeViewsByBoundingObjects(const DataStorage* dataStorage)
   {
     if (nullptr == dataStorage)
@@ -330,6 +525,8 @@ namespace mitk
 
   bool RenderingManager::InitializeViews(const TimeGeometry* geometry, RequestType type, bool resetCamera)
   {
+    ViewGeometryChangeScope viewGeometryChange(*this);
+
     bool boundingBoxInitialized = false;
 
     TimeGeometry::Pointer modifiedGeometry = nullptr;
@@ -348,6 +545,9 @@ namespace mitk
     }
     this->GetTimeNavigationController()->Update();
 
+    const bool fitted = boundingBoxInitialized && resetCamera;
+    std::vector<BaseRenderer*> fittedTwoDWindows;
+
     RenderWindowVector allRenderWindows = this->GetAllRegisteredRenderWindows();
     RenderWindowVector::const_iterator it;
     for (it = allRenderWindows.cbegin(); it != allRenderWindows.cend(); ++it)
@@ -361,7 +561,17 @@ namespace mitk
         ((type == REQUEST_UPDATE_3DWINDOWS) && (id == 2)))
       {
         this->InternalViewInitialization(baseRenderer, modifiedGeometry, boundingBoxInitialized, id, resetCamera);
+
+        if (fitted && BaseRenderer::Standard2D == id)
+        {
+          fittedTwoDWindows.push_back(baseRenderer);
+        }
       }
+    }
+
+    if (REQUEST_UPDATE_3DWINDOWS != type || !this->IsGlobalPositionChosen())
+    {
+      this->UpdatePendingGlobalCutPoint(fitted, fittedTwoDWindows);
     }
 
     this->RequestUpdateAll(type);
@@ -374,6 +584,8 @@ namespace mitk
 
   bool RenderingManager::InitializeViews(RequestType type)
   {
+    ViewGeometryChangeScope viewGeometryChange(*this);
+
     const RenderWindowVector allRenderWindows = this->GetAllRegisteredRenderWindows();
     RenderWindowVector::const_iterator it;
     for (it = allRenderWindows.cbegin(); it != allRenderWindows.cend(); ++it)
@@ -386,6 +598,11 @@ namespace mitk
       {
         this->InternalViewInitialization(baseRenderer, nullptr, false, id, false);
       }
+    }
+
+    if (REQUEST_UPDATE_3DWINDOWS != type)
+    {
+      this->UpdatePendingGlobalCutPoint(false, {});
     }
 
     this->RequestUpdateAll(type);
@@ -405,6 +622,8 @@ namespace mitk
 
   bool RenderingManager::InitializeView(vtkRenderWindow* renderWindow, const TimeGeometry* geometry, bool resetCamera)
   {
+    ViewGeometryChangeScope viewGeometryChange(*this);
+
     bool boundingBoxInitialized = false;
 
     TimeGeometry::Pointer modifiedGeometry = nullptr;
@@ -429,6 +648,12 @@ namespace mitk
     const int id = baseRenderer->GetMapperID();
     this->InternalViewInitialization(baseRenderer, modifiedGeometry, boundingBoxInitialized, id, resetCamera);
 
+    // A single window never moves a chosen position; one nobody chose starts here.
+    if (boundingBoxInitialized && !this->IsGlobalPositionChosen())
+    {
+      this->UpdatePendingGlobalCutPoint(true, {});
+    }
+
     this->RequestUpdate(renderWindow);
 
     // inform listeners that views have been initialized
@@ -439,6 +664,8 @@ namespace mitk
 
   bool RenderingManager::InitializeView(vtkRenderWindow *renderWindow)
   {
+    ViewGeometryChangeScope viewGeometryChange(*this);
+
     BaseRenderer *baseRenderer = BaseRenderer::GetInstance(renderWindow);
     int id = baseRenderer->GetMapperID();
     this->InternalViewInitialization(baseRenderer, nullptr, false, id, false);
@@ -454,6 +681,10 @@ namespace mitk
   void RenderingManager::InternalViewInitialization(BaseRenderer *baseRenderer, const TimeGeometry *geometry,
                                                     bool boundingBoxInitialized, int mapperID, bool resetCamera)
   {
+    this->AddViewGeometryChange(baseRenderer->GetRenderWindow(), boundingBoxInitialized && resetCamera
+                                                                   ? ViewGeometryChange::Kind::Fitted
+                                                                   : ViewGeometryChange::Kind::Kept);
+
     SliceNavigationController *nc = baseRenderer->GetSliceNavigationController();
     nc->SetViewDirectionToDefault();
 
@@ -539,6 +770,136 @@ namespace mitk
     return m_TimeNavigationController.GetPointer();
   }
 
+  GlobalPosition* RenderingManager::GetGlobalPosition()
+  {
+    return m_GlobalPosition.GetPointer();
+  }
+
+  const GlobalPosition* RenderingManager::GetGlobalPosition() const
+  {
+    return m_GlobalPosition.GetPointer();
+  }
+
+  bool RenderingManager::IsChangingViewGeometry() const
+  {
+    return 0 < m_ViewGeometryChangeDepth;
+  }
+
+  void RenderingManager::BeginViewGeometryChange()
+  {
+    ++m_ViewGeometryChangeDepth;
+  }
+
+  void RenderingManager::EndViewGeometryChange(bool notify)
+  {
+    if (0 < --m_ViewGeometryChangeDepth)
+    {
+      return;
+    }
+
+    // Taken out before notifying: observers may start the next view geometry change.
+    auto changes = std::move(m_ViewGeometryChanges);
+    m_ViewGeometryChanges.clear();
+    const auto pendingGlobalCutPoint = m_PendingGlobalCutPoint;
+    m_PendingGlobalCutPoint.reset();
+
+    if (!notify)
+    {
+      return;
+    }
+
+    if (pendingGlobalCutPoint.has_value())
+    {
+      // A cursor nobody has chosen yet (the origin) starts where the views cut.
+      const auto cursor = m_GlobalPosition->IsSet() ? m_GlobalPosition->GetCursor() : *pendingGlobalCutPoint;
+      m_GlobalPosition->Set(*pendingGlobalCutPoint, cursor);
+    }
+
+    this->InvokeEvent(ViewGeometryChangedEvent(std::move(changes)));
+  }
+
+  void RenderingManager::AddViewGeometryChange(const vtkRenderWindow* renderWindow, ViewGeometryChange::Kind kind)
+  {
+    auto change = std::find_if(m_ViewGeometryChanges.begin(), m_ViewGeometryChanges.end(),
+      [renderWindow](const ViewGeometryChange& candidate) { return candidate.renderWindow == renderWindow; });
+
+    if (m_ViewGeometryChanges.end() == change)
+    {
+      m_ViewGeometryChanges.push_back({ renderWindow, kind });
+    }
+    else if (ViewGeometryChange::Kind::Fitted == kind || ViewGeometryChange::Kind::Turned == change->kind)
+    {
+      change->kind = kind;
+    }
+  }
+
+  bool RenderingManager::IsGlobalPositionChosen() const
+  {
+    return m_GlobalPosition->IsSet() || m_PendingGlobalCutPoint.has_value();
+  }
+
+  void RenderingManager::UpdatePendingGlobalCutPoint(bool fitted, const std::vector<BaseRenderer*>& fittedTwoDWindows)
+  {
+    const auto* timeGeometry = m_TimeNavigationController->GetInputWorldTimeGeometry();
+    if (nullptr == timeGeometry || 0 == timeGeometry->CountTimeSteps())
+    {
+      return;
+    }
+
+    const auto timeStep = timeGeometry->TimePointToClampedTimeStep(m_TimeNavigationController->GetSelectedTimePoint());
+    const BaseGeometry::ConstPointer geometry = timeGeometry->GetGeometryForTimeStep(timeStep);
+    if (geometry.IsNull())
+    {
+      return;
+    }
+
+    // A position nobody chose has nothing to keep: it starts where a fit would put it.
+    if (!fitted && this->IsGlobalPositionChosen())
+    {
+      m_PendingGlobalCutPoint = SliceNavigationHelper::MoveOutsideCoordinatesToMiddle(
+        geometry, m_PendingGlobalCutPoint.value_or(m_GlobalPosition->GetCutPoint()));
+      return;
+    }
+
+    // The cut point is the point the centered windows show: the geometry's center, moved onto
+    // each centered plane. With an even slice count the center lies between two slices; the
+    // snap makes a slice selection by this point pick exactly the centered slice.
+    Point3D cutPoint = geometry->GetCenter();
+
+    auto snapToPlane = [&cutPoint](SliceNavigationController* controller) {
+      const auto* plane = controller->GetCurrentPlaneGeometry();
+      if (nullptr != plane)
+      {
+        cutPoint = plane->ProjectPointOntoPlane(cutPoint);
+      }
+    };
+
+    if (!fittedTwoDWindows.empty())
+    {
+      for (auto* renderer : fittedTwoDWindows)
+      {
+        snapToPlane(renderer->GetSliceNavigationController());
+      }
+    }
+    else
+    {
+      // No 2D window shows it: snap as default axial, sagittal and coronal windows would center,
+      // so that an editor opened later shows the same slices. A throwaway controller creates
+      // their planes exactly as a window's controller does.
+      for (const auto viewDirection : { AnatomicalPlane::Axial, AnatomicalPlane::Sagittal, AnatomicalPlane::Coronal })
+      {
+        auto controller = SliceNavigationController::New();
+        controller->SetInputWorldTimeGeometry(timeGeometry);
+        controller->SetViewDirection(viewDirection);
+        controller->Update();
+        controller->GetStepper()->SetPos(controller->GetStepper()->GetSteps() / 2);
+        snapToPlane(controller);
+      }
+    }
+
+    m_PendingGlobalCutPoint = cutPoint;
+  }
+
   void RenderingManager::ExecutePendingRequests()
   {
     m_UpdatePending = false;
@@ -548,7 +909,7 @@ namespace mitk
     int i = 0;
     for (it = m_RenderWindowList.cbegin(); it != m_RenderWindowList.cend(); ++it, ++i)
     {
-      if (it->second == RENDERING_REQUESTED)
+      if (it->second == RENDERING_REQUESTED && !m_SuspendedRenderWindows.contains(it->first))
       {
         this->ForceImmediateUpdate(it->first);
       }
@@ -592,13 +953,15 @@ namespace mitk
       return;
     }
 
+    auto renderingManager = RenderingManager::GetInstance();
+    renderingManager->OnRenderWindowRendered(renderWindow);
+
     auto renderer = BaseRenderer::GetInstance(renderWindow);
     if (nullptr == renderer)
     {
       return;
     }
 
-    auto renderingManager = RenderingManager::GetInstance();
     renderingManager->m_RenderWindowList[renderer->GetRenderWindow()] = RENDERING_INACTIVE;
 
     if (0 < renderer->GetNumberOfVisibleLODEnabledMappers())
@@ -800,6 +1163,59 @@ namespace mitk
 
       this->Modified();
     }
+  }
+
+  ViewGeometryChangedEvent::ViewGeometryChangedEvent(std::vector<Change> changes)
+    : m_Changes(std::move(changes))
+  {
+  }
+
+  ViewGeometryChangedEvent::ViewGeometryChangedEvent(const Self& other)
+    : Superclass(other), m_Changes(other.m_Changes)
+  {
+  }
+
+  const std::vector<ViewGeometryChangedEvent::Change>& ViewGeometryChangedEvent::GetChanges() const
+  {
+    return m_Changes;
+  }
+
+  const char* ViewGeometryChangedEvent::GetEventName() const
+  {
+    return "ViewGeometryChangedEvent";
+  }
+
+  bool ViewGeometryChangedEvent::CheckEvent(const itk::EventObject* e) const
+  {
+    return nullptr != dynamic_cast<const Self*>(e);
+  }
+
+  itk::EventObject* ViewGeometryChangedEvent::MakeObject() const
+  {
+    return new Self(*this);
+  }
+
+  ViewGeometryChangeScope::ViewGeometryChangeScope()
+    : ViewGeometryChangeScope(*RenderingManager::GetInstance())
+  {
+  }
+
+  ViewGeometryChangeScope::ViewGeometryChangeScope(RenderingManager& renderingManager)
+    : m_RenderingManager(&renderingManager), m_UncaughtExceptions(std::uncaught_exceptions())
+  {
+    m_RenderingManager->BeginViewGeometryChange();
+  }
+
+  ViewGeometryChangeScope::~ViewGeometryChangeScope() noexcept(false)
+  {
+    // The observers run only on a normal close, so an exception they throw reaches the caller of
+    // the change. While unwinding they must not run: a second exception would terminate.
+    m_RenderingManager->EndViewGeometryChange(std::uncaught_exceptions() <= m_UncaughtExceptions);
+  }
+
+  void ViewGeometryChangeScope::AddWindow(const vtkRenderWindow* renderWindow, ViewGeometryChange::Kind kind)
+  {
+    m_RenderingManager->AddViewGeometryChange(renderWindow, kind);
   }
 
   // Create and register generic RenderingManagerFactory.

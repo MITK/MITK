@@ -13,23 +13,32 @@ found in the LICENSE file.
 #include <mitkLabelSetImage.h>
 
 #include <mitkImageAccessByItk.h>
-#include <mitkImageCast.h>
 #include <mitkImagePixelReadAccessor.h>
 #include <mitkImagePixelWriteAccessor.h>
-#include <mitkPadImageFilter.h>
+#include <mitkImageReadAccessor.h>
 #include <mitkDICOMSegmentationPropertyHelper.h>
 #include <mitkDICOMQIPropertyHelper.h>
 #include <mitkNodePredicateGeometry.h>
 #include <mitkLabelSetImageHelper.h>
 #include <mitkImageTimeSelector.h>
+#include <mitkImageWriteAccessor.h>
+#include <mitkSurfaceToImageFilter.h>
 
 #include <mitkPixelTypeMultiplex.h>
 #include <mitkImagePixelReadAccessor.h>
 
-#include <itkLabelImageToShapeLabelMapFilter.h>
 #include <itkCommand.h>
-#include <itkBinaryFunctorImageFilter.h>
+#include <itkMultiThreaderBase.h>
 
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <mutex>
+#include <optional>
+#include <vector>
 
 namespace mitk
 {
@@ -55,6 +64,101 @@ namespace mitk
   }
 }
 
+namespace
+{
+  /** Calls action(begin, end) for consecutive blocks of [0, count) in parallel. For scans and replacements over a
+   * whole buffer, which need no image indices. */
+  template <typename TAction>
+  void ParallelizeBlocks(std::size_t count, TAction action)
+  {
+    constexpr std::size_t blockSize = std::size_t(1) << 20;
+    const auto blockCount = (count + blockSize - 1) / blockSize;
+
+    itk::MultiThreaderBase::New()->ParallelizeArray(0, blockCount, [&](itk::SizeValueType block)
+      {
+        const auto begin = static_cast<std::size_t>(block) * blockSize;
+        action(begin, std::min(count, begin + blockSize));
+      }, nullptr);
+  }
+
+  struct CentroidSums
+  {
+    std::uint64_t Count = 0;
+    std::uint64_t X = 0;
+    std::uint64_t Y = 0;
+    std::uint64_t Z = 0;
+  };
+
+  /** Returns the continuous index of the centroid of all pixels with the given value, or nothing if there are none. */
+  std::optional<mitk::Point3D> ComputeCentroidIndex(const mitk::Image* image, mitk::MultiLabelSegmentation::LabelValueType pixelValue)
+  {
+    mitk::ImagePixelReadAccessor<mitk::MultiLabelSegmentation::LabelValueType, 3> accessor(image);
+    const auto* pixels = accessor.GetData();
+
+    const std::size_t sizeX = image->GetDimension(0);
+    const std::size_t sizeY = image->GetDimension(1);
+
+    itk::ImageRegion<3>::SizeType size;
+    for (unsigned int i = 0; i < 3; ++i)
+      size[i] = image->GetDimension(i);
+
+    CentroidSums sums;
+    std::mutex sumsMutex;
+
+    itk::MultiThreaderBase::New()->ParallelizeImageRegion<3>(itk::ImageRegion<3>(size), [&](const itk::ImageRegion<3>& chunk)
+      {
+        const auto xBegin = static_cast<std::size_t>(chunk.GetIndex(0));
+        const auto xEnd = xBegin + chunk.GetSize(0);
+        const auto yBegin = static_cast<std::size_t>(chunk.GetIndex(1));
+        const auto yEnd = yBegin + chunk.GetSize(1);
+        const auto zBegin = static_cast<std::size_t>(chunk.GetIndex(2));
+        const auto zEnd = zBegin + chunk.GetSize(2);
+
+        CentroidSums chunkSums;
+
+        for (auto z = zBegin; z < zEnd; ++z)
+        {
+          for (auto y = yBegin; y < yEnd; ++y)
+          {
+            const auto* row = pixels + (z * sizeY + y) * sizeX;
+            std::uint64_t rowCount = 0;
+            std::uint64_t rowX = 0;
+
+            for (auto x = xBegin; x < xEnd; ++x)
+            {
+              const std::uint64_t hit = row[x] == pixelValue;
+              rowCount += hit;
+              rowX += hit * x;
+            }
+
+            chunkSums.Count += rowCount;
+            chunkSums.X += rowX;
+            chunkSums.Y += rowCount * y;
+            chunkSums.Z += rowCount * z;
+          }
+        }
+
+        const std::lock_guard<std::mutex> lock(sumsMutex);
+        sums.Count += chunkSums.Count;
+        sums.X += chunkSums.X;
+        sums.Y += chunkSums.Y;
+        sums.Z += chunkSums.Z;
+      }, nullptr);
+
+    if (0 == sums.Count)
+      return std::nullopt;
+
+    const auto count = static_cast<double>(sums.Count);
+
+    mitk::Point3D centroid;
+    centroid[0] = static_cast<double>(sums.X) / count;
+    centroid[1] = static_cast<double>(sums.Y) / count;
+    centroid[2] = static_cast<double>(sums.Z) / count;
+
+    return centroid;
+  }
+}
+
 const mitk::MultiLabelSegmentation::LabelValueType mitk::MultiLabelSegmentation::UNLABELED_VALUE = 0;
 
 mitk::PixelType mitk::MultiLabelSegmentation::GetPixelType()
@@ -63,7 +167,7 @@ mitk::PixelType mitk::MultiLabelSegmentation::GetPixelType()
 };
 
 
-bool mitk::MultiLabelSegmentation::IsSliceSet(int s, int t, int n) const
+bool mitk::MultiLabelSegmentation::IsSliceSet(int s, TimeStepType t, int n) const
 {
   for (const auto& image : m_GroupContainer)
   {
@@ -72,7 +176,7 @@ bool mitk::MultiLabelSegmentation::IsSliceSet(int s, int t, int n) const
   return true;
 }
 
-bool mitk::MultiLabelSegmentation::IsVolumeSet(int t, int n) const
+bool mitk::MultiLabelSegmentation::IsVolumeSet(TimeStepType t, int n) const
 {
   for (const auto& image : m_GroupContainer)
   {
@@ -186,6 +290,7 @@ void mitk::MultiLabelSegmentation::Initialize(const mitk::Image * templateImage,
 
   // Transfer some general DICOM properties from the source image to derived image (e.g. Patient information,...)
   DICOMQIPropertyHelper::DeriveDICOMSourceProperties(templateImage, this);
+  DICOMSegmentationPropertyHelper::InheritBodyPartExaminedFromSource(this, templateImage, /*overwrite=*/false);
 
   // Add an initial LabelSet and corresponding image data to the stack
   if (ensure1stGroup && this->GetNumberOfGroups() == 0)
@@ -269,7 +374,7 @@ void mitk::MultiLabelSegmentation::RemoveGroup(GroupIndexType indexToDelete)
 {
   if (!this->ExistGroup(indexToDelete)) mitkThrow() << "Cannot remove group. Group does not exist. Invalid group index: "<<indexToDelete;
 
-  auto relevantLabels = m_GroupToLabelMap[indexToDelete];
+  const auto relevantLabels = m_GroupToLabelMap[indexToDelete];
 
   {
     std::lock_guard<std::shared_mutex> guard(m_LabelNGroupMapsMutex);
@@ -280,7 +385,6 @@ void mitk::MultiLabelSegmentation::RemoveGroup(GroupIndexType indexToDelete)
       this->ReleaseLabel(label);
       m_LabelToGroupMap.erase(labelValue);
       m_LabelMap.erase(labelValue);
-      this->InvokeEvent(LabelRemovedEvent(labelValue));
     }
 
     // remove the group entries in the maps and the image.
@@ -307,6 +411,13 @@ void mitk::MultiLabelSegmentation::RemoveGroup(GroupIndexType indexToDelete)
     {
       m_ActiveLabelValue = MultiLabelSegmentation::UNLABELED_VALUE;
     }
+  }
+
+  // Observers query the segmentation while they handle an event, and an exception out of
+  // an observer ends this function. So all events are sent after the group is gone completely.
+  for (auto labelValue : relevantLabels)
+  {
+    this->InvokeEvent(LabelRemovedEvent(labelValue));
   }
 
   this->InvokeEvent(LabelsChangedEvent(relevantLabels));
@@ -614,6 +725,12 @@ const mitk::Image* mitk::MultiLabelSegmentation::GetGroupImage(GroupIndexType gr
   return m_GroupContainer.at(groupID).GetPointer();
 }
 
+void mitk::MultiLabelSegmentation::PrebuildVtkRepresentation() const
+{
+  for (const auto &groupImage : m_GroupContainer)
+    groupImage->PrebuildVtkRepresentation();
+}
+
 void mitk::MultiLabelSegmentation::UpdateGroupImage(GroupIndexType groupID, const mitk::Image* sourceImage, TimeStepType timestep, TimeStepType sourceTimestep, int sourceAccessOptions)
 {
   if (!this->ExistGroup(groupID)) mitkThrow() << "Error, cannot update group image. Group ID is invalid. Invalid ID: " << groupID;
@@ -896,14 +1013,21 @@ void mitk::MultiLabelSegmentation::EraseLabel(LabelValueType pixelValue)
 
     mitk::Image* groupImage = this->GetGroupImage(groupID);
 
-    if (4 == this->GetDimension())
+    std::size_t numPixels = 1;
+
+    for (int i = 0; i < 4; ++i)
+      numPixels *= static_cast<std::size_t>(groupImage->GetDimension(i));
+
     {
-      AccessFixedDimensionByItk_1(groupImage, EraseLabelProcessing, 4, pixelValue);
+      ImageWriteAccessor accessor(groupImage);
+      auto* pixels = static_cast<LabelValueType*>(accessor.GetData());
+
+      ParallelizeBlocks(numPixels, [&](std::size_t begin, std::size_t end)
+        {
+          std::replace(pixels + begin, pixels + end, pixelValue, UNLABELED_VALUE);
+        });
     }
-    else
-    {
-      AccessByItk_1(groupImage, EraseLabelProcessing, pixelValue);
-    }
+
     groupImage->Modified();
   }
   catch (const itk::ExceptionObject& e)
@@ -926,8 +1050,28 @@ void mitk::MultiLabelSegmentation::EraseLabels(const LabelValueVectorType& label
 
 mitk::MultiLabelSegmentation::LabelValueType mitk::MultiLabelSegmentation::GetUnusedLabelValue() const
 {
-  auto usedValues = this->GetUsedLabelValues();
-  return usedValues.back() + 1;
+  // Ascending, starting with the unlabeled value.
+  const auto usedValues = this->GetUsedLabelValues();
+
+  // The value after the highest one keeps new labels in the order they were added.
+  if (usedValues.back() < Label::MAX_LABEL_VALUE)
+    return usedValues.back() + 1;
+
+  // Beyond the highest value, the value type would wrap to the unlabeled value.
+  LabelValueType candidate = UNLABELED_VALUE + 1;
+
+  for (const auto value : usedValues)
+  {
+    if (value == UNLABELED_VALUE)
+      continue;
+
+    if (value != candidate)
+      return candidate;
+
+    ++candidate;
+  }
+
+  mitkThrowException(LabelValuesExhaustedException) << "The segmentation has no unused label value.";
 }
 
 mitk::Label* mitk::MultiLabelSegmentation::AddLabel(mitk::Label* label, GroupIndexType groupID, bool addAsClone, bool correctLabelValue)
@@ -1039,45 +1183,66 @@ const mitk::Label* mitk::MultiLabelSegmentation::GetActiveLabel() const
   return finding == m_LabelMap.end() ? nullptr : finding->second;
 }
 
-void mitk::MultiLabelSegmentation::UpdateCenterOfMass(LabelValueType pixelValue)
+void mitk::MultiLabelSegmentation::UpdateCenterOfMass(LabelValueType pixelValue, TimeStepType timeStep)
 {
   auto label = this->GetLabel(pixelValue);
   if (label.IsNull())
     return;
 
-  if (label->GetCenterOfMassMTime()<this->GetGroupImage(this->GetGroupIndexOfLabel(pixelValue))->GetMTime())
-  { //the mtime of the center of mass prop is smaller then the group image -> recalculate to be on the safe side.
-    if (4 == this->GetDimension())
-    {
-      AccessFixedDimensionByItk_1(this->GetGroupImage(this->GetGroupIndexOfLabel(pixelValue)), CalculateCenterOfMassProcessing, 4, pixelValue);
-    }
-    else
-    {
-      AccessByItk_1(this->GetGroupImage(this->GetGroupIndexOfLabel(pixelValue)), CalculateCenterOfMassProcessing, pixelValue);
-    }
+  if (!this->GetTimeGeometry()->IsValidTimeStep(timeStep))
+    mitkThrow() << "Cannot update center of mass of label " << pixelValue << ". Time step " << timeStep << " is invalid.";
+
+  const auto groupImage = this->GetGroupImage(this->GetGroupIndexOfLabel(pixelValue));
+
+  // The stored center of mass does not know its time step, so only static segmentations can reuse it.
+  if (1 == this->GetTimeSteps() && label->GetCenterOfMassMTime() >= groupImage->GetMTime())
+    return;
+
+  const auto image = SelectImageByTimeStep(groupImage, timeStep);
+  const auto centroidIndex = ComputeCentroidIndex(image, pixelValue);
+
+  if (!centroidIndex.has_value())
+  {
+    label->ResetCenterOfMass();
+    return;
   }
+
+  Point3D centroid;
+  this->GetGeometry(timeStep)->IndexToWorld(*centroidIndex, centroid);
+
+  label->UpdateCenterOfMass(*centroidIndex, centroid);
 }
 
 bool mitk::MultiLabelSegmentation::IsEmpty(LabelValueType pixelValue, TimeStepType t) const
 {
-  Image::ConstPointer image = this->GetGroupImage(this->GetGroupIndexOfLabel(pixelValue));
-  image = SelectImageByTimeStep(image, t);
+  // A static segmentation serves every time step, like in TransferLabelContentAtTimeStep().
+  const auto timeStep = 1 == this->GetTimeSteps() ? TimeStepType(0) : t;
 
-  size_t numPixels = 1;
+  if (!this->GetTimeGeometry()->IsValidTimeStep(timeStep))
+    mitkThrow() << "Cannot check if label is empty. Invalid time step: " << t;
+
+  const auto* image = this->GetGroupImage(this->GetGroupIndexOfLabel(pixelValue));
+
+  std::size_t numPixels = 1;
 
   for (int i = 0; i < 3; ++i)
-    numPixels *= static_cast<size_t>(image->GetDimension(i));
+    numPixels *= static_cast<std::size_t>(image->GetDimension(i));
 
-  ImagePixelReadAccessor<LabelValueType, 3> accessor(image);
-  auto pixels = accessor.GetData();
+  ImageReadAccessor accessor(image, image->GetVolumeData(timeStep));
+  const auto* pixels = static_cast<const LabelValueType*>(accessor.GetData());
 
-  for (size_t i = 0; i < numPixels; ++i)
-  {
-    if (pixels[i] == pixelValue)
-      return false;
-  }
+  std::atomic<bool> found = false;
 
-  return true;
+  ParallelizeBlocks(numPixels, [&](std::size_t begin, std::size_t end)
+    {
+      if (found.load(std::memory_order_relaxed))
+        return;
+
+      if (std::find(pixels + begin, pixels + end, pixelValue) != pixels + end)
+        found = true;
+    });
+
+  return !found;
 }
 
 bool mitk::MultiLabelSegmentation::IsEmpty(const Label* label, TimeStepType t) const
@@ -1086,6 +1251,104 @@ bool mitk::MultiLabelSegmentation::IsEmpty(const Label* label, TimeStepType t) c
     mitkThrow() << "Cannot check if label is empty. Label is null.";
 
   return this->IsEmpty(label->GetValue(), t);
+}
+
+mitk::MultiLabelSegmentation::LabelMeasureMapType mitk::MultiLabelSegmentation::MeasureLabels(GroupIndexType groupIndex, TimeStepType timeStep) const
+{
+  if (!this->GetTimeGeometry()->IsValidTimeStep(timeStep))
+    mitkThrow() << "Cannot measure labels. Invalid time step: " << timeStep;
+
+  const auto* image = this->GetGroupImage(groupIndex);
+  const auto labelValues = this->GetLabelValuesByGroup(groupIndex);
+
+  // Maps a pixel value to its position in labelValues, so that the pass needs no table of all pixel values per block.
+  std::vector<std::int32_t> slotOfValue(std::size_t(std::numeric_limits<LabelValueType>::max()) + 1, -1);
+
+  for (std::size_t slot = 0; slot < labelValues.size(); ++slot)
+    slotOfValue[labelValues[slot]] = static_cast<std::int32_t>(slot);
+
+  const std::size_t sizeX = image->GetDimension(0);
+  const std::size_t sizeY = image->GetDimension(1);
+  const std::size_t numPixels = sizeX * sizeY * image->GetDimension(2);
+
+  ImageReadAccessor accessor(Image::ConstPointer(image), image->GetVolumeData(timeStep), ImageAccessorBase::ExceptionIfLocked);
+  const auto* pixels = static_cast<const LabelValueType*>(accessor.GetData());
+
+  std::vector<CentroidSums> totals(labelValues.size());
+  std::mutex totalsMutex;
+
+  ParallelizeBlocks(numPixels, [&](std::size_t begin, std::size_t end)
+    {
+      std::vector<CentroidSums> blockSums(labelValues.size());
+
+      auto x = begin % sizeX;
+      auto y = (begin / sizeX) % sizeY;
+      auto z = begin / (sizeX * sizeY);
+
+      for (auto i = begin; i < end; ++i)
+      {
+        if (const auto slot = slotOfValue[pixels[i]]; slot >= 0)
+        {
+          auto& sums = blockSums[slot];
+          ++sums.Count;
+          sums.X += x;
+          sums.Y += y;
+          sums.Z += z;
+        }
+
+        if (++x == sizeX)
+        {
+          x = 0;
+
+          if (++y == sizeY)
+          {
+            y = 0;
+            ++z;
+          }
+        }
+      }
+
+      const std::lock_guard<std::mutex> lock(totalsMutex);
+
+      for (std::size_t slot = 0; slot < totals.size(); ++slot)
+      {
+        totals[slot].Count += blockSums[slot].Count;
+        totals[slot].X += blockSums[slot].X;
+        totals[slot].Y += blockSums[slot].Y;
+        totals[slot].Z += blockSums[slot].Z;
+      }
+    });
+
+  LabelMeasureMapType measures;
+
+  for (std::size_t slot = 0; slot < totals.size(); ++slot)
+  {
+    const auto& sums = totals[slot];
+
+    if (0 == sums.Count)
+      continue;
+
+    const auto count = static_cast<double>(sums.Count);
+
+    LabelMeasure measure;
+    measure.VoxelCount = sums.Count;
+    measure.CentroidIndex[0] = static_cast<double>(sums.X) / count;
+    measure.CentroidIndex[1] = static_cast<double>(sums.Y) / count;
+    measure.CentroidIndex[2] = static_cast<double>(sums.Z) / count;
+
+    measures[labelValues[slot]] = measure;
+  }
+
+  return measures;
+}
+
+double mitk::MultiLabelSegmentation::GetVoxelVolume(TimeStepType timeStep) const
+{
+  if (!this->GetTimeGeometry()->IsValidTimeStep(timeStep))
+    mitkThrow() << "Cannot compute the voxel volume. Invalid time step: " << timeStep;
+
+  const auto spacing = this->GetGeometry(timeStep)->GetSpacing();
+  return spacing[0] * spacing[1] * spacing[2];
 }
 
 void mitk::MultiLabelSegmentation::SetLookupTable(mitk::LookupTable* lut)
@@ -1255,61 +1518,6 @@ itk::ModifiedTimeType mitk::MultiLabelSegmentation::GetMTime() const
   }
 
   return result;
-}
-
-template <typename ImageType>
-void mitk::MultiLabelSegmentation::CalculateCenterOfMassProcessing(ImageType *itkImage, LabelValueType pixelValue)
-{
-  if (ImageType::GetImageDimension() != 3)
-  {
-    return;
-  }
-
-  auto label = this->GetLabel(pixelValue);
-  if (label.IsNotNull())
-  {
-    using ShapeLabelMapFilterType = itk::LabelImageToShapeLabelMapFilter<ImageType>;
-    auto shapeLabelMapFilter = ShapeLabelMapFilterType::New();
-    shapeLabelMapFilter->SetInput(itkImage);
-    shapeLabelMapFilter->Update();
-    const auto *labelMap = shapeLabelMapFilter->GetOutput();
-
-    if (labelMap->HasLabel(pixelValue))
-    {
-      const auto *labelObject = labelMap->GetLabelObject(pixelValue);
-      const auto &physicalCentroid = labelObject->GetCentroid();
-
-      mitk::Point3D coordinates;
-      coordinates[0] = physicalCentroid[0];
-      coordinates[1] = physicalCentroid[1];
-      coordinates[2] = physicalCentroid[2];
-
-      mitk::Point3D pos;
-      this->GetSlicedGeometry()->WorldToIndex(coordinates, pos);
-
-      label->UpdateCenterOfMass(pos, coordinates);
-    }
-  }
-}
-
-template <typename ImageType>
-void mitk::MultiLabelSegmentation::EraseLabelProcessing(ImageType *itkImage, LabelValueType pixelValue)
-{
-  typedef itk::ImageRegionIterator<ImageType> IteratorType;
-
-  IteratorType iter(itkImage, itkImage->GetLargestPossibleRegion());
-  iter.GoToBegin();
-
-  while (!iter.IsAtEnd())
-  {
-    LabelValueType value = iter.Get();
-
-    if (value == pixelValue)
-    {
-      iter.Set(0);
-    }
-    ++iter;
-  }
 }
 
 void mitk::MultiLabelSegmentation::AddLabelToMap(LabelValueType labelValue, mitk::Label* label, GroupIndexType groupID)
@@ -1785,143 +1993,114 @@ ConstLabelMapType ConvertLabelVectorToMap(const mitk::ConstLabelVector& labelV)
   return result;
 }
 
-
-/** Functor class that implements the label transfer and is used in conjunction with the itk::BinaryFunctorImageFilter.
-* For details regarding the usage of the filter and the functor patterns, please see info of itk::BinaryFunctorImageFilter.
-*/
-template <class TDestinationPixel, class TSourcePixel, class TOutputpixel>
-class LabelTransferFunctor
+namespace
 {
-
-public:
-  LabelTransferFunctor() {};
-
-  LabelTransferFunctor(const ConstLabelMapType& destinationLabels, mitk::Label::PixelType sourceBackground,
+  /** Tells for every pixel value whether a transfer may overwrite it in the destination, which spares a label lookup
+   * per voxel. Values of unknown labels count as unlocked, and the background takes precedence over a label with the
+   * same value. */
+  std::vector<bool> CreateOverwritableLookupTable(const ConstLabelMapType& destinationLabels,
     mitk::Label::PixelType destinationBackground, bool destinationBackgroundLocked,
-    mitk::Label::PixelType sourceLabel, mitk::Label::PixelType newDestinationLabel, mitk::MultiLabelSegmentation::MergeStyle mergeStyle,
-    mitk::MultiLabelSegmentation::OverwriteStyle overwriteStyle) :
-    m_DestinationLabels(destinationLabels), m_SourceBackground(sourceBackground),
-    m_DestinationBackground(destinationBackground), m_DestinationBackgroundLocked(destinationBackgroundLocked),
-    m_SourceLabel(sourceLabel), m_NewDestinationLabel(newDestinationLabel), m_MergeStyle(mergeStyle), m_OverwriteStyle(overwriteStyle)
+    mitk::MultiLabelSegmentation::OverwriteStyle overwriteStyle)
   {
+    static_assert(sizeof(mitk::Label::PixelType) <= 2, "The lookup table must cover every pixel value.");
+
+    std::vector<bool> overwritable(std::numeric_limits<mitk::Label::PixelType>::max() + 1, true);
+
+    if (mitk::MultiLabelSegmentation::OverwriteStyle::IgnoreLocks == overwriteStyle)
+      return overwritable;
+
+    for (const auto& [value, label] : destinationLabels)
+      overwritable[value] = !label->GetLocked();
+
+    overwritable[destinationBackground] = !destinationBackgroundLocked;
+    return overwritable;
+  }
+
+  /** Throws if labelMapping maps a source label to more than one target. Repeating a mapping is harmless. */
+  void CheckForConflictingMappings(const mitk::LabelValueMappingVector& labelMapping)
+  {
+    std::map<mitk::Label::PixelType, mitk::Label::PixelType> targets;
+
+    for (const auto& [sourceLabel, targetLabel] : labelMapping)
+    {
+      const auto [position, inserted] = targets.emplace(sourceLabel, targetLabel);
+
+      if (!inserted && position->second != targetLabel)
+        mitkThrow() << "Invalid call of TransferLabelContentAtTimeStep; labelMapping maps the source label " << sourceLabel << " to more than one target.";
+    }
+  }
+
+  /** The rules of a label transfer resolved into lookup tables, so that the voxel loops do no label lookups and
+   * all mappings are applied in one pass: a mapped source value assigns its target wherever the original destination
+   * value is overwritable; otherwise, with MergeStyle::Replace, the source background clears the target labels where
+   * the destination background is not locked. */
+  struct LabelTransferRules
+  {
+    static_assert(sizeof(mitk::Label::PixelType) <= 2, "The lookup tables must cover every pixel value.");
+
+    static constexpr int NoTarget = -1;
+    static constexpr std::size_t TableSize = std::numeric_limits<mitk::Label::PixelType>::max() + 1;
+
+    std::vector<int> Target = std::vector<int>(TableSize, NoTarget); // by source value
+    std::vector<bool> Overwritable; // by destination value
+    std::vector<bool> Clear = std::vector<bool>(TableSize, false); // by destination value
+    mitk::Label::PixelType SourceBackground = mitk::MultiLabelSegmentation::UNLABELED_VALUE;
+    mitk::Label::PixelType DestinationBackground = mitk::MultiLabelSegmentation::UNLABELED_VALUE;
+
+    void Apply(const mitk::Label::PixelType* source, mitk::Label::PixelType* destination, std::size_t count) const
+    {
+      for (std::size_t i = 0; i < count; ++i)
+      {
+        const auto sourceValue = source[i];
+        auto& value = destination[i];
+        const auto target = Target[sourceValue];
+
+        if (NoTarget != target)
+        {
+          if (Overwritable[value])
+            value = static_cast<mitk::Label::PixelType>(target);
+        }
+        else if (sourceValue == SourceBackground && Clear[value])
+        {
+          value = DestinationBackground;
+        }
+      }
+    }
+
+    /** Apply() for destination voxels that the source does not cover. They count as unlabeled in the source, as if
+     * the source had been padded to the size of the destination. */
+    void ApplyOutside(mitk::Label::PixelType* destination, std::size_t count) const
+    {
+      const auto target = Target[mitk::MultiLabelSegmentation::UNLABELED_VALUE];
+
+      if (NoTarget != target)
+      {
+        for (std::size_t i = 0; i < count; ++i)
+        {
+          if (Overwritable[destination[i]])
+            destination[i] = static_cast<mitk::Label::PixelType>(target);
+        }
+      }
+      else if (mitk::MultiLabelSegmentation::UNLABELED_VALUE == SourceBackground)
+      {
+        for (std::size_t i = 0; i < count; ++i)
+        {
+          if (Clear[destination[i]])
+            destination[i] = DestinationBackground;
+        }
+      }
+    }
+
+    /** Whether ApplyOutside() can change anything, i.e. whether the destination beyond the source needs a pass. */
+    bool ChangesOutside() const
+    {
+      if (NoTarget != Target[mitk::MultiLabelSegmentation::UNLABELED_VALUE])
+        return true;
+
+      return mitk::MultiLabelSegmentation::UNLABELED_VALUE == SourceBackground &&
+        std::find(Clear.begin(), Clear.end(), true) != Clear.end();
+    }
   };
-
-  ~LabelTransferFunctor() {};
-
-  bool operator!=(const LabelTransferFunctor& other)const
-  {
-    return !(*this == other);
-  }
-  bool operator==(const LabelTransferFunctor& other) const
-  {
-    return this->m_SourceBackground == other.m_SourceBackground &&
-      this->m_DestinationBackground == other.m_DestinationBackground &&
-      this->m_DestinationBackgroundLocked == other.m_DestinationBackgroundLocked &&
-      this->m_SourceLabel == other.m_SourceLabel &&
-      this->m_NewDestinationLabel == other.m_NewDestinationLabel &&
-      this->m_MergeStyle == other.m_MergeStyle &&
-      this->m_OverwriteStyle == other.m_OverwriteStyle &&
-      this->m_DestinationLabels == other.m_DestinationLabels;
-  }
-
-  LabelTransferFunctor& operator=(const LabelTransferFunctor& other)
-  {
-    this->m_DestinationLabels = other.m_DestinationLabels;
-    this->m_SourceBackground = other.m_SourceBackground;
-    this->m_DestinationBackground = other.m_DestinationBackground;
-    this->m_DestinationBackgroundLocked = other.m_DestinationBackgroundLocked;
-    this->m_SourceLabel = other.m_SourceLabel;
-    this->m_NewDestinationLabel = other.m_NewDestinationLabel;
-    this->m_MergeStyle = other.m_MergeStyle;
-    this->m_OverwriteStyle = other.m_OverwriteStyle;
-
-    return *this;
-  }
-
-  inline TOutputpixel operator()(const TDestinationPixel& existingDestinationValue, const TSourcePixel& existingSourceValue)
-  {
-    if (existingSourceValue == this->m_SourceLabel)
-    {
-      if (mitk::MultiLabelSegmentation::OverwriteStyle::IgnoreLocks == this->m_OverwriteStyle)
-      {
-        return this->m_NewDestinationLabel;
-      }
-      else
-      {
-        if (existingDestinationValue == m_DestinationBackground)
-        {
-          if (!m_DestinationBackgroundLocked)
-          {
-            return this->m_NewDestinationLabel;
-          }
-        }
-        else
-        {
-          auto labelFinding = this->m_DestinationLabels.find(existingDestinationValue);
-          if (labelFinding==this->m_DestinationLabels.end() || !labelFinding->second->GetLocked())
-          {
-            return this->m_NewDestinationLabel;
-          }
-        }
-      }
-    }
-    else if (mitk::MultiLabelSegmentation::MergeStyle::Replace == this->m_MergeStyle
-      && existingSourceValue == this->m_SourceBackground
-      && existingDestinationValue == this->m_NewDestinationLabel
-      && (mitk::MultiLabelSegmentation::OverwriteStyle::IgnoreLocks == this->m_OverwriteStyle
-          || !this->m_DestinationBackgroundLocked))
-    {
-      return this->m_DestinationBackground;
-    }
-
-    return existingDestinationValue;
-  }
-
-private:
-  ConstLabelMapType m_DestinationLabels;
-  mitk::Label::PixelType m_SourceBackground = 0;
-  mitk::Label::PixelType m_DestinationBackground = 0;
-  bool m_DestinationBackgroundLocked = false;
-  mitk::Label::PixelType m_SourceLabel = 1;
-  mitk::Label::PixelType m_NewDestinationLabel = 1;
-  mitk::MultiLabelSegmentation::MergeStyle m_MergeStyle = mitk::MultiLabelSegmentation::MergeStyle::Replace;
-  mitk::MultiLabelSegmentation::OverwriteStyle m_OverwriteStyle = mitk::MultiLabelSegmentation::OverwriteStyle::RegardLocks;
-};
-
-/**Helper function used by TransferLabelContentAtTimeStep to allow the templating over different image dimensions in conjunction of AccessFixedPixelTypeByItk_n.*/
-template<unsigned int VImageDimension>
-void TransferLabelContentAtTimeStepHelper(const itk::Image<mitk::Label::PixelType, VImageDimension>* itkSourceImage, mitk::Image* destinationImage,
-  const mitk::ConstLabelVector& destinationLabels, mitk::Label::PixelType sourceBackground, mitk::Label::PixelType destinationBackground,
-  bool destinationBackgroundLocked, mitk::Label::PixelType sourceLabel, mitk::Label::PixelType newDestinationLabel, mitk::MultiLabelSegmentation::MergeStyle mergeStyle, mitk::MultiLabelSegmentation::OverwriteStyle overwriteStyle)
-{
-  typedef itk::Image<mitk::Label::PixelType, VImageDimension> ContentImageType;
-  typename ContentImageType::Pointer itkDestinationImage;
-  mitk::CastToItkImage(destinationImage, itkDestinationImage);
-
-  auto sourceRegion = itkSourceImage->GetLargestPossibleRegion();
-  auto relevantRegion = itkDestinationImage->GetLargestPossibleRegion();
-  bool overlapping = relevantRegion.Crop(sourceRegion);
-
-  if (!overlapping)
-  {
-    mitkThrow() << "Invalid call of TransferLabelContentAtTimeStep; sourceImage and destinationImage seem to have no overlapping image region.";
-  }
-
-  typedef LabelTransferFunctor <mitk::Label::PixelType, mitk::Label::PixelType, mitk::Label::PixelType> LabelTransferFunctorType;
-  typedef itk::BinaryFunctorImageFilter<ContentImageType, ContentImageType, ContentImageType, LabelTransferFunctorType> FilterType;
-
-  LabelTransferFunctorType transferFunctor(ConvertLabelVectorToMap(destinationLabels), sourceBackground, destinationBackground,
-    destinationBackgroundLocked, sourceLabel, newDestinationLabel, mergeStyle, overwriteStyle);
-
-  auto transferFilter = FilterType::New();
-
-  transferFilter->SetFunctor(transferFunctor);
-  transferFilter->InPlaceOn();
-  transferFilter->SetInput1(itkDestinationImage);
-  transferFilter->SetInput2(itkSourceImage);
-  transferFilter->GetOutput()->SetRequestedRegion(relevantRegion);
-
-  transferFilter->Update();
 }
 
 void mitk::TransferLabelContentAtTimeStep(
@@ -1938,57 +2117,162 @@ void mitk::TransferLabelContentAtTimeStep(
     mitkThrow() << "Invalid call of TransferLabelContentAtTimeStep; destinationImage must not be null.";
   }
 
-  if (sourceImage == destinationImage && labelMapping.size() > 1)
+  if (sourceImage->GetPixelType() != MakeScalarPixelType<Label::PixelType>())
   {
-    MITK_DEBUG << "Warning. Using TransferLabelContentAtTimeStep or TransferLabelContent with equal source and destination and more then on label to transfer, can lead to wrong results. Please see documentation and verify that the usage is OK.";
+    mitkThrow() << "Invalid call of TransferLabelContentAtTimeStep; sourceImage does not have the pixel type of labels.";
+  }
+  if (destinationImage->GetPixelType() != MakeScalarPixelType<Label::PixelType>())
+  {
+    mitkThrow() << "Invalid call of TransferLabelContentAtTimeStep; destinationImage does not have the pixel type of labels.";
   }
 
-  Image::ConstPointer sourceImageAtTimeStep = SelectImageByTimeStep(sourceImage, timeStep);
-  Image::Pointer destinationImageAtTimeStep = SelectImageByTimeStep(destinationImage, timeStep);
+  // An image with a single time step, like a slice, serves every time step.
+  const auto volumeTimeStep = [timeStep](const Image* image) { return 1 == image->GetTimeSteps() ? TimeStepType(0) : timeStep; };
+  const auto sourceTimeStep = volumeTimeStep(sourceImage);
+  const auto destinationTimeStep = volumeTimeStep(destinationImage);
 
-  if (nullptr == sourceImageAtTimeStep)
+  if (!sourceImage->GetTimeGeometry()->IsValidTimeStep(sourceTimeStep))
   {
     mitkThrow() << "Invalid call of TransferLabelContentAtTimeStep; sourceImage does not have the requested time step: " << timeStep;
   }
-
-  if (nullptr == destinationImageAtTimeStep)
+  if (!destinationImage->GetTimeGeometry()->IsValidTimeStep(destinationTimeStep))
   {
     mitkThrow() << "Invalid call of TransferLabelContentAtTimeStep; destinationImage does not have the requested time step: " << timeStep;
   }
 
-  if (!Equal(*(sourceImageAtTimeStep->GetGeometry()), *(destinationImageAtTimeStep->GetGeometry()), mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION))
+  const auto* sourceGeometry = sourceImage->GetGeometry(sourceTimeStep);
+  const auto* destinationGeometry = destinationImage->GetGeometry(destinationTimeStep);
+
+  using VoxelIndex = std::array<long long, 3>;
+
+  // The destination index of the first source voxel; zero unless the source is a sub geometry.
+  VoxelIndex offset = { 0, 0, 0 };
+
+  if (!Equal(*sourceGeometry, *destinationGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION))
   {
-    if (IsSubGeometry(*(sourceImageAtTimeStep->GetGeometry()), *(destinationImageAtTimeStep->GetGeometry()), mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION, true))
-    {
-      //we have to pad the source image
-      //because ImageToImageFilters always check for origin matching even if
-      //the requested output region is fitting :(
-      auto padFilter = mitk::PadImageFilter::New();
-      padFilter->SetInput(0, sourceImageAtTimeStep);
-      padFilter->SetInput(1, destinationImageAtTimeStep);
-      padFilter->SetPadConstant(Label::UNLABELED_VALUE);
-      padFilter->SetBinaryFilter(false);
-
-      padFilter->Update();
-
-      sourceImageAtTimeStep = padFilter->GetOutput();
-    }
-    else
+    if (!IsSubGeometry(*sourceGeometry, *destinationGeometry, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_COORDINATE_PRECISION, mitk::NODE_PREDICATE_GEOMETRY_DEFAULT_CHECK_DIRECTION_PRECISION, true))
     {
       mitkThrow() << "Invalid call of TransferLabelContentAtTimeStep; source image has neither the same geometry than destination image nor has the source image a sub geometry.";
     }
+
+    Point3D sourceFirstIndex;
+    sourceFirstIndex.Fill(0.0);
+    Point3D world;
+    sourceGeometry->IndexToWorld(sourceFirstIndex, world);
+    Point3D destinationIndex;
+    destinationGeometry->WorldToIndex(world, destinationIndex);
+
+    for (unsigned int d = 0; d < 3; ++d)
+      offset[d] = std::llround(destinationIndex[d]);
   }
 
-  auto destLabelMap = ConvertLabelVectorToMap(destinationLabels);
+  CheckForConflictingMappings(labelMapping);
+
+  const auto destinationLabelMap = ConvertLabelVectorToMap(destinationLabels);
+  const bool backgroundWritable = MultiLabelSegmentation::OverwriteStyle::IgnoreLocks == overwriteStlye || !destinationBackgroundLocked;
+
+  LabelTransferRules rules;
+  rules.Overwritable = CreateOverwritableLookupTable(destinationLabelMap, destinationBackground, destinationBackgroundLocked, overwriteStlye);
+  rules.SourceBackground = sourceBackground;
+  rules.DestinationBackground = destinationBackground;
+
   for (const auto& [sourceLabel, newDestinationLabel] : labelMapping)
   {
-    if (MultiLabelSegmentation::UNLABELED_VALUE!=newDestinationLabel && destLabelMap.end() == destLabelMap.find(newDestinationLabel))
+    if (MultiLabelSegmentation::UNLABELED_VALUE != newDestinationLabel && destinationLabelMap.end() == destinationLabelMap.find(newDestinationLabel))
     {
       mitkThrow() << "Invalid call of TransferLabelContentAtTimeStep. Defined destination label does not exist in destinationImage. newDestinationLabel: " << newDestinationLabel;
     }
 
-    AccessFixedPixelTypeByItk_n(sourceImageAtTimeStep, TransferLabelContentAtTimeStepHelper, (Label::PixelType), (destinationImageAtTimeStep, destinationLabels, sourceBackground, destinationBackground, destinationBackgroundLocked, sourceLabel, newDestinationLabel, mergeStyle, overwriteStlye));
+    rules.Target[sourceLabel] = newDestinationLabel;
+
+    // Clearing the background would change nothing, but would force a pass over the destination beyond the source.
+    if (MultiLabelSegmentation::MergeStyle::Replace == mergeStyle && backgroundWritable && destinationBackground != newDestinationLabel)
+      rules.Clear[newDestinationLabel] = true;
   }
+
+  const auto sizeOf = [](const Image* image) {
+    return VoxelIndex{ image->GetDimension(0), image->GetDimension(1), image->GetDimension(2) };
+  };
+  const auto sourceSize = sizeOf(sourceImage);
+  const auto destinationSize = sizeOf(destinationImage);
+
+  // The part of the destination that the source covers, in destination indices.
+  VoxelIndex coveredBegin;
+  VoxelIndex coveredEnd;
+
+  for (unsigned int d = 0; d < 3; ++d)
+  {
+    coveredBegin[d] = std::max(0LL, offset[d]);
+    coveredEnd[d] = std::min(destinationSize[d], offset[d] + sourceSize[d]);
+
+    if (coveredEnd[d] <= coveredBegin[d])
+    {
+      mitkThrow() << "Invalid call of TransferLabelContentAtTimeStep; sourceImage and destinationImage seem to have no overlapping image region.";
+    }
+  }
+
+  // Merging touches only the covered part. Replacing has to clear the target labels everywhere else, too.
+  const bool changesOutside = rules.ChangesOutside();
+  const VoxelIndex processBegin = changesOutside ? VoxelIndex{ 0, 0, 0 } : coveredBegin;
+  const VoxelIndex processEnd = changesOutside ? destinationSize : coveredEnd;
+
+  {
+    ImageWriteAccessor destinationAccessor(destinationImage, destinationImage->GetVolumeData(destinationTimeStep));
+    auto* destination = static_cast<Label::PixelType*>(destinationAccessor.GetData());
+
+    // A read accessor on the destination itself would wait for the write accessor forever.
+    std::optional<ImageReadAccessor> sourceAccessor;
+    const Label::PixelType* source = destination;
+
+    if (sourceImage != destinationImage)
+    {
+      sourceAccessor.emplace(sourceImage, sourceImage->GetVolumeData(sourceTimeStep));
+      source = static_cast<const Label::PixelType*>(sourceAccessor->GetData());
+    }
+
+    itk::ImageRegion<3> region;
+
+    for (unsigned int d = 0; d < 3; ++d)
+    {
+      region.SetIndex(d, processBegin[d]);
+      region.SetSize(d, processEnd[d] - processBegin[d]);
+    }
+
+    itk::MultiThreaderBase::New()->ParallelizeImageRegion<3>(region, [&](const itk::ImageRegion<3>& chunk)
+      {
+        const auto xBegin = static_cast<long long>(chunk.GetIndex(0));
+        const auto xEnd = xBegin + static_cast<long long>(chunk.GetSize(0));
+        const auto yBegin = static_cast<long long>(chunk.GetIndex(1));
+        const auto yEnd = yBegin + static_cast<long long>(chunk.GetSize(1));
+        const auto zBegin = static_cast<long long>(chunk.GetIndex(2));
+        const auto zEnd = zBegin + static_cast<long long>(chunk.GetSize(2));
+
+        for (auto z = zBegin; z < zEnd; ++z)
+        {
+          for (auto y = yBegin; y < yEnd; ++y)
+          {
+            auto* row = destination + (z * destinationSize[1] + y) * destinationSize[0];
+
+            const bool covered = coveredBegin[1] <= y && y < coveredEnd[1] && coveredBegin[2] <= z && z < coveredEnd[2];
+
+            if (!covered)
+            {
+              rules.ApplyOutside(row + xBegin, static_cast<std::size_t>(xEnd - xBegin));
+              continue;
+            }
+
+            const auto insideBegin = std::clamp(coveredBegin[0], xBegin, xEnd);
+            const auto insideEnd = std::clamp(coveredEnd[0], xBegin, xEnd);
+            const auto* sourceRow = source + ((z - offset[2]) * sourceSize[1] + (y - offset[1])) * sourceSize[0] + (insideBegin - offset[0]);
+
+            rules.ApplyOutside(row + xBegin, static_cast<std::size_t>(insideBegin - xBegin));
+            rules.Apply(sourceRow, row + insideBegin, static_cast<std::size_t>(insideEnd - insideBegin));
+            rules.ApplyOutside(row + insideEnd, static_cast<std::size_t>(xEnd - insideEnd));
+          }
+        }
+      }, nullptr);
+  }
+
   destinationImage->Modified();
 }
 
@@ -2019,6 +2303,203 @@ void mitk::TransferLabelContent(
   }
 }
 
+void mitk::TransferSurfaceContentAtTimeStep(const Surface* surface, Image* destinationImage,
+  const mitk::ConstLabelVector& destinationLabelVector, const TimeStepType timeStep, Label::PixelType newDestinationLabel,
+  Label::PixelType destinationBackground, bool destinationBackgroundLocked,
+  MultiLabelSegmentation::OverwriteStyle overwriteStyle)
+{
+  if (nullptr == surface)
+  {
+    mitkThrow() << "Invalid call of TransferSurfaceContentAtTimeStep; surface must not be null.";
+  }
+  if (nullptr == destinationImage)
+  {
+    mitkThrow() << "Invalid call of TransferSurfaceContentAtTimeStep; destinationImage must not be null.";
+  }
+  if (destinationImage->GetPixelType() != MakeScalarPixelType<Label::PixelType>())
+  {
+    mitkThrow() << "Invalid call of TransferSurfaceContentAtTimeStep; destinationImage does not have the pixel type of labels.";
+  }
+  if (!destinationImage->GetTimeGeometry()->IsValidTimeStep(timeStep))
+  {
+    mitkThrow() << "Invalid call of TransferSurfaceContentAtTimeStep; destinationImage does not have the requested time step: " << timeStep;
+  }
+
+  const auto destinationLabels = ConvertLabelVectorToMap(destinationLabelVector);
+
+  if (MultiLabelSegmentation::UNLABELED_VALUE != newDestinationLabel && destinationLabels.end() == destinationLabels.find(newDestinationLabel))
+  {
+    mitkThrow() << "Invalid call of TransferSurfaceContentAtTimeStep. Defined destination label does not exist in destinationImage. newDestinationLabel: " << newDestinationLabel;
+  }
+
+  const auto overwritable = CreateOverwritableLookupTable(destinationLabels, destinationBackground,
+    destinationBackgroundLocked, overwriteStyle);
+
+  const auto timePoint = destinationImage->GetTimeGeometry()->TimeStepToTimePoint(timeStep);
+  const auto surfaceTimeStep = surface->GetTimeGeometry()->TimePointToTimeStep(timePoint);
+
+  {
+    ImageWriteAccessor accessor(destinationImage, destinationImage->GetVolumeData(timeStep));
+    auto* pixels = static_cast<Label::PixelType*>(accessor.GetData());
+
+    const std::size_t sizeX = destinationImage->GetDimension(0);
+    const std::size_t sizeY = destinationImage->GetDimension(1);
+
+    ForEachVoxelRunInsideSurface(surface, surfaceTimeStep, destinationImage, timeStep, 0.0,
+      [&](std::size_t x, std::size_t y, std::size_t z, std::size_t count)
+      {
+        auto* run = pixels + (z * sizeY + y) * sizeX + x;
+
+        for (std::size_t i = 0; i < count; ++i)
+        {
+          if (overwritable[run[i]])
+            run[i] = newDestinationLabel;
+        }
+      });
+  }
+
+  destinationImage->Modified();
+}
+
+void mitk::TransferSliceContentAtTimeStep(const Image* slice, Image* destinationImage,
+  const mitk::ConstLabelVector& destinationLabelVector, const TimeStepType timeStep, Label::PixelType sourceLabel,
+  Label::PixelType newDestinationLabel, Label::PixelType destinationBackground, bool destinationBackgroundLocked,
+  MultiLabelSegmentation::OverwriteStyle overwriteStyle)
+{
+  if (nullptr == slice)
+  {
+    mitkThrow() << "Invalid call of TransferSliceContentAtTimeStep; slice must not be null.";
+  }
+  if (nullptr == destinationImage)
+  {
+    mitkThrow() << "Invalid call of TransferSliceContentAtTimeStep; destinationImage must not be null.";
+  }
+  if (2 != slice->GetDimension() || slice->GetPixelType() != MakeScalarPixelType<Label::PixelType>())
+  {
+    mitkThrow() << "Invalid call of TransferSliceContentAtTimeStep; slice is not a 2D image with the pixel type of labels.";
+  }
+  if (destinationImage->GetPixelType() != MakeScalarPixelType<Label::PixelType>())
+  {
+    mitkThrow() << "Invalid call of TransferSliceContentAtTimeStep; destinationImage does not have the pixel type of labels.";
+  }
+  if (!destinationImage->GetTimeGeometry()->IsValidTimeStep(timeStep))
+  {
+    mitkThrow() << "Invalid call of TransferSliceContentAtTimeStep; destinationImage does not have the requested time step: " << timeStep;
+  }
+
+  const auto destinationLabels = ConvertLabelVectorToMap(destinationLabelVector);
+
+  if (MultiLabelSegmentation::UNLABELED_VALUE != newDestinationLabel && destinationLabels.end() == destinationLabels.find(newDestinationLabel))
+  {
+    mitkThrow() << "Invalid call of TransferSliceContentAtTimeStep. Defined destination label does not exist in destinationImage. newDestinationLabel: " << newDestinationLabel;
+  }
+
+  using VoxelIndex = std::array<long long, 3>;
+
+  const auto* sliceGeometry = slice->GetGeometry();
+  const auto* destinationGeometry = destinationImage->GetGeometry(timeStep);
+
+  const auto toVoxel = [&](std::size_t i, std::size_t j) {
+    Point3D sliceIndex;
+    sliceIndex[0] = static_cast<ScalarType>(i);
+    sliceIndex[1] = static_cast<ScalarType>(j);
+    sliceIndex[2] = 0.0;
+
+    Point3D world;
+    sliceGeometry->IndexToWorld(sliceIndex, world);
+
+    Point3D voxelIndex;
+    destinationGeometry->WorldToIndex(world, voxelIndex);
+
+    VoxelIndex voxel;
+
+    for (unsigned int d = 0; d < 3; ++d)
+    {
+      voxel[d] = std::llround(voxelIndex[d]);
+
+      if (std::abs(voxelIndex[d] - static_cast<ScalarType>(voxel[d])) > 1e-3)
+        mitkThrow() << "Invalid call of TransferSliceContentAtTimeStep; the pixels of the slice do not lie on voxel centers of destinationImage.";
+    }
+
+    return voxel;
+  };
+
+  // The slice pixel (i, j) is the voxel firstVoxel + i * columnStep + j * rowStep.
+  const std::size_t sliceSizeX = slice->GetDimension(0);
+  const std::size_t sliceSizeY = slice->GetDimension(1);
+  const auto firstVoxel = toVoxel(0, 0);
+  const auto nextColumnVoxel = toVoxel(1, 0);
+  const auto nextRowVoxel = toVoxel(0, 1);
+  const auto lastVoxel = toVoxel(sliceSizeX - 1, sliceSizeY - 1);
+
+  VoxelIndex columnStep;
+  VoxelIndex rowStep;
+  long long stepProduct = 0;
+  long long columnStepLength = 0;
+  long long rowStepLength = 0;
+  bool lastVoxelMatches = true;
+
+  for (unsigned int d = 0; d < 3; ++d)
+  {
+    columnStep[d] = nextColumnVoxel[d] - firstVoxel[d];
+    rowStep[d] = nextRowVoxel[d] - firstVoxel[d];
+    stepProduct += columnStep[d] * rowStep[d];
+    columnStepLength += std::abs(columnStep[d]);
+    rowStepLength += std::abs(rowStep[d]);
+
+    const auto expectedLastVoxel = firstVoxel[d] + static_cast<long long>(sliceSizeX - 1) * columnStep[d] +
+      static_cast<long long>(sliceSizeY - 1) * rowStep[d];
+    lastVoxelMatches = lastVoxelMatches && expectedLastVoxel == lastVoxel[d];
+  }
+
+  if (1 != columnStepLength || 1 != rowStepLength || 0 != stepProduct || !lastVoxelMatches)
+  {
+    mitkThrow() << "Invalid call of TransferSliceContentAtTimeStep; the pixels of the slice do not map one to one onto voxels of destinationImage.";
+  }
+
+  const auto overwritable = CreateOverwritableLookupTable(destinationLabels, destinationBackground,
+    destinationBackgroundLocked, overwriteStyle);
+
+  const VoxelIndex size = { destinationImage->GetDimension(0), destinationImage->GetDimension(1), destinationImage->GetDimension(2) };
+
+  {
+    ImagePixelReadAccessor<Label::PixelType, 2> sliceAccessor(slice);
+    ImageWriteAccessor accessor(destinationImage, destinationImage->GetVolumeData(timeStep));
+    auto* voxels = static_cast<Label::PixelType*>(accessor.GetData());
+
+    for (std::size_t j = 0; j < sliceSizeY; ++j)
+    {
+      const auto* rowBegin = sliceAccessor.GetData() + j * sliceSizeX;
+      const auto* rowEnd = rowBegin + sliceSizeX;
+
+      // Usually few pixels are marked, and std::find skips the others vectorized.
+      for (auto* pixel = std::find(rowBegin, rowEnd, sourceLabel); pixel != rowEnd; pixel = std::find(pixel + 1, rowEnd, sourceLabel))
+      {
+        const auto i = static_cast<std::size_t>(pixel - rowBegin);
+
+        VoxelIndex voxel;
+        bool inside = true;
+
+        for (unsigned int d = 0; d < 3; ++d)
+        {
+          voxel[d] = firstVoxel[d] + static_cast<long long>(i) * columnStep[d] + static_cast<long long>(j) * rowStep[d];
+          inside = inside && 0 <= voxel[d] && voxel[d] < size[d];
+        }
+
+        if (!inside)
+          continue;
+
+        auto& value = voxels[(voxel[2] * size[1] + voxel[1]) * size[0] + voxel[0]];
+
+        if (overwritable[value])
+          value = newDestinationLabel;
+      }
+    }
+  }
+
+  destinationImage->Modified();
+}
+
 void mitk::TransferLabelContentAtTimeStep(
   const MultiLabelSegmentation* sourceImage, MultiLabelSegmentation* destinationImage, const TimeStepType timeStep,
   LabelValueMappingVector labelMapping,
@@ -2035,6 +2516,13 @@ void mitk::TransferLabelContentAtTimeStep(
 
   //split all label mappings by source group id
   auto groupLabelValueMappingSplits = LabelSetImageHelper::SplitLabelValueMappingBySourceAndTargetGroup(sourceImage, destinationImage, labelMapping);
+
+  // Each pair of groups is transferred separately, so reject an invalid mapping before the first one is written.
+  for (const auto& [sourceGroupID, destGroupLabelMapping] : groupLabelValueMappingSplits)
+  {
+    for (const auto& [destGroupID, relevantLabelMapping] : destGroupLabelMapping)
+      CheckForConflictingMappings(relevantLabelMapping);
+  }
 
   //start transfer by iterating over relevant source groups
   for (const auto& [sourceGroupID, destGroupLabelMapping] : groupLabelValueMappingSplits)

@@ -17,6 +17,7 @@ found in the LICENSE file.
 #include <itkVersion.h>
 #include <mitkCommon.h>
 #include <mitkDataNode.h>
+#include <mitkDisplayActionEventBroadcast.h>
 #include <mitkEventStateMachine.h>
 #include <mitkInteractionEventObserver.h>
 #include <mitkLabelSetImage.h>
@@ -30,6 +31,7 @@ found in the LICENSE file.
 #include <iostream>
 #include <map>
 #include <string>
+#include <vector>
 
 #include <itkObject.h>
 
@@ -55,9 +57,7 @@ namespace mitk
 
   Every tool is a mitk::EventStateMachine, which can follow any transition pattern that it likes.
   Every derived tool should always call SuperClass::Deactivated() at the end of its own implementation of Deactivated,
-  because mitk::Tool resets the interaction configuration in this method.
-  Only if you are very sure that you covered all possible things that might happen to your own tool,
-  you should consider not to reset the configuration.
+  because mitk::Tool releases its block of the display interaction in this method.
 
   To learn about the MITK implementation of state machines in general, have a look at \ref InteractionPage.
 
@@ -80,11 +80,6 @@ namespace mitk
   {
   public:
     typedef mitk::Label::PixelType DefaultSegmentationDataType;
-
-    /**
-     * \brief To let GUI process new events (e.g. qApp->processEvents() )
-     */
-    Message<> GUIProcessEventsMessage;
 
     /**
      * \brief To send error messages (to be shown by some GUI)
@@ -149,6 +144,29 @@ namespace mitk
     */
     virtual const char *GetGroup() const;
 
+    /** \brief A publication that users of a tool are asked to cite. */
+    struct Citation
+    {
+      /** \brief Short form of the reference, like "Isensee et al., 2025". */
+      std::string Reference;
+
+      /** \brief Where the publication is found, preferably a DOI URL. */
+      std::string URL;
+    };
+
+    /** \brief Returns the publications that users of this tool are asked to cite. Empty by default. */
+    virtual std::vector<Citation> GetCitations() const;
+
+    /**
+    \brief Returns a request to cite this tool, for requirements that a list of publications cannot express.
+
+    A complete sentence in rich text, so it can contain links, like "If you use the tool in a
+    publication, please ...". The citation guidelines of MITK are appended to it.
+
+    Empty by default. If set, it is shown instead of GetCitations().
+    */
+    virtual std::string GetCustomCitationGuideline() const;
+
     /**
     \brief Returns whether this tool is eligible for auto-initialization by ToolManager.
 
@@ -192,6 +210,13 @@ namespace mitk
     /**
      * \brief Checks if a tool can handle the given reference data and optional working data.
      *
+     * The answer may depend on the current state of the data, not only on their
+     * types. For example, tools that operate on existing labels return false for
+     * a MultiLabelSegmentation without labels, while tools that only add their
+     * own result labels accept it. Since the state can change while the data
+     * objects stay the same, hosts re-evaluate on such changes (e.g. when labels
+     * are added or removed) and not only when the data objects are replaced.
+     *
      * \param[in] referenceData Pointer to the data that should be checked as valid reference for the tool.
      * \param[in] workingData Pointer to the data that should be checked as valid working data for this tool.
      *            This parameter can be null if no working data is specified so far.
@@ -221,6 +246,23 @@ namespace mitk
      ToolManager is not set).*/
     mitk::DataStorage* GetDataStorage() const;
 
+    /** \brief True if the image has exactly one scalar component per pixel.
+     *
+     * This is what the ITK access macros can process. RGB, RGBA and vector pixel
+     * types fail there, as do images that are typed as scalar but carry several
+     * components (e.g. imported from VTK).
+     */
+    static bool IsSingleComponentScalarImage(const Image* image);
+
+    /** \brief True if a 2D slice of the image reduces to one meaningful component.
+     *
+     * Single-component images qualify. Vector images qualify because the slice
+     * extraction picks the displayed component. Composite RGB and RGBA images do
+     * not, as they have no displayed component and their first component (red)
+     * does not represent what the user sees.
+     */
+    static bool HasSingleComponentSlices(const Image* image);
+
     void ConnectActionsAndFunctions() override;
 
     /**
@@ -237,10 +279,26 @@ namespace mitk
     */
     virtual void Deactivated();
 
-    /**
-    \brief Let subclasses change their event configuration.
-    */
-    std::string m_EventConfig;
+    /** \brief If true, display actions ignore left mouse button presses while the tool is active.
+     *
+     * Default is false. Tools that react to the left mouse button switch it on,
+     * so that a click does not also trigger a display action like moving the
+     * crosshair. See DisplayActionEventBroadcast::BlockLeftButton().
+     */
+    itkSetMacro(BlocksDisplayLeftButton, bool);
+    itkGetConstMacro(BlocksDisplayLeftButton, bool);
+    itkBooleanMacro(BlocksDisplayLeftButton);
+
+    /** \brief If true, the tool is armed exclusively while it is active.
+     *
+     * Default is false. Tools that take input in the render windows switch it
+     * on. Activating such a tool disarms the armed tools of other views, and
+     * arming a tool in another view deactivates it (see ExclusiveInteraction
+     * and ToolManager::SetDeactivationConfirmation()).
+     */
+    itkSetMacro(ClaimsExclusiveInteraction, bool);
+    itkGetConstMacro(ClaimsExclusiveInteraction, bool);
+    itkBooleanMacro(ClaimsExclusiveInteraction);
 
     Tool(const char *, const us::Module *interactorModule = nullptr); // purposely hidden
     ~Tool() override;
@@ -254,7 +312,10 @@ namespace mitk
 
     std::string m_InteractorType;
 
-    std::map<us::ServiceReferenceU, EventConfig> m_DisplayInteractionConfigs;
+    bool m_BlocksDisplayLeftButton = false;
+    DisplayActionEventBroadcast::LeftButtonBlock m_DisplayLeftButtonBlock;
+
+    bool m_ClaimsExclusiveInteraction = false;
 
     const us::Module *m_InteractorModule;
   };

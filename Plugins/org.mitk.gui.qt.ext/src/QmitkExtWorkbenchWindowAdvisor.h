@@ -50,6 +50,14 @@ public:
 
     void PreWindowOpen() override;
 
+    /**
+     * \brief Shows the intro, if the application has one, on every start.
+     *
+     * The base class shows it on the first start only, unless the intro
+     * re-enables a preference for the next start.
+     */
+    void OpenIntro() override;
+
     void PostWindowOpen() override;
 
     void PostWindowClose() override;
@@ -57,8 +65,6 @@ public:
     void ShowViewToolbar(bool show);
 
     void ShowPerspectiveToolbar(bool show);
-
-    void ShowVersionInfo(bool show);
 
     void ShowMitkVersionInfo(bool show);
 
@@ -88,7 +94,7 @@ protected slots:
 
     virtual void onIntro();
     virtual void onHelp();
-    virtual void onHelpOpenHelpPerspective();
+    virtual void onHelpOpenHelpView();
     virtual void onAbout();
 
 private:
@@ -117,6 +123,9 @@ private:
 
   void OnUndoStackChanged();
 
+  /** \brief Disables Undo, Redo and Close Project while QmitkPartLock is held. */
+  void OnPartLockChanged();
+
   static QString QT_SETTINGS_FILENAME;
 
   QScopedPointer<berry::IPartListener> titlePartListener;
@@ -141,7 +150,6 @@ private:
   berry::WorkbenchAdvisor* wbAdvisor;
   bool showViewToolbar;
   bool showPerspectiveToolbar;
-  bool showVersionInfo;
   bool showMitkVersionInfo;
   bool showViewMenuItem;
   bool showNewWindowMenuItem;
@@ -165,17 +173,19 @@ private:
 
   // actions which will be enabled/disabled depending on the application state
   QList<QAction*> viewActions;
-  QAction* fileSaveProjectAction;
-  QAction* closeProjectAction;
-  QAction* undoAction;
-  QAction* redoAction;
-  QAction* imageNavigatorAction;
-  QAction* viewNavigatorAction;
-  QAction* resetPerspAction;
-  QAction* closePerspAction;
-  QAction* openDicomEditorAction;
-  QAction* openStdMultiWidgetEditorAction;
-  QAction* openMxNMultiWidgetEditorAction;
+  QAction* fileSaveProjectAction = nullptr;
+  QAction* closeProjectAction = nullptr;
+  QAction* undoAction = nullptr;
+  QAction* redoAction = nullptr;
+  QAction* imageNavigatorAction = nullptr;
+  QAction* viewNavigatorAction = nullptr;
+  QAction* resetPerspAction = nullptr;
+  QAction* closePerspAction = nullptr;
+  QAction* openDicomEditorAction = nullptr;
+  QAction* openStdMultiWidgetEditorAction = nullptr;
+  QAction* openMxNMultiWidgetEditorAction = nullptr;
+
+  bool hasMultiplePerspectives = false;
 
   mitk::ITKEventObserverGuard m_UndoStackObserverGuard;
 };

@@ -12,6 +12,11 @@ found in the LICENSE file.
 
 #include "QmitkImageStatisticsTreeItem.h"
 
+#include <QStringList>
+
+#include <sstream>
+#include <variant>
+
 QmitkImageStatisticsTreeItem::QmitkImageStatisticsTreeItem(
   const ImageStatisticsObject& statisticsData,
   const StatisticNameVector& statisticNames,
@@ -60,8 +65,10 @@ int QmitkImageStatisticsTreeItem::columnCount() const
   return m_statisticNames.size() + 1;
 }
 
-struct StatValueVisitor : boost::static_visitor<QVariant>
+struct StatValueVisitor
 {
+  QmitkImageStatisticsTreeItem::ValueFormat format;
+
   QVariant operator()(const mitk::ImageStatisticsContainer::RealType& val) const
   {
     return QVariant(val);
@@ -74,14 +81,25 @@ struct StatValueVisitor : boost::static_visitor<QVariant>
 
   QVariant operator()(const mitk::ImageStatisticsContainer::IndexType& val) const
   {
-    std::stringstream ss;
-    ss << val;
-    return QVariant(QString::fromStdString(ss.str()));
+    if (QmitkImageStatisticsTreeItem::ValueFormat::Raw == format)
+    {
+      std::stringstream stream;
+      stream << val;
+
+      return QVariant(QString::fromStdString(stream.str()));
+    }
+
+    QStringList components;
+
+    for (unsigned int i = 0; i < val.size(); ++i)
+      components.append(QString::number(val[i]));
+
+    return QVariant(QStringLiteral("[") + components.join(QStringLiteral(", ")) + QStringLiteral("]"));
   }
 
 };
 
-QVariant QmitkImageStatisticsTreeItem::data(int column) const
+QVariant QmitkImageStatisticsTreeItem::data(int column, ValueFormat format) const
 {
   QVariant result;
   if (column > 0 && !m_statisticNames.empty())
@@ -101,7 +119,7 @@ QVariant QmitkImageStatisticsTreeItem::data(int column) const
         auto statisticKey = m_statisticNames.at(column - 1);
         if (m_statistics.HasStatistic(statisticKey))
         {
-          return boost::apply_visitor(StatValueVisitor(), m_statistics.GetValueNonConverted(statisticKey));
+          return std::visit(StatValueVisitor{ format }, m_statistics.GetValueNonConverted(statisticKey));
         }
         else
         {
@@ -137,6 +155,22 @@ int QmitkImageStatisticsTreeItem::row() const
 bool QmitkImageStatisticsTreeItem::isWIP() const
 {
   return m_IsWIP;
+}
+
+void QmitkImageStatisticsTreeItem::SetFailed(const QString& reason)
+{
+  m_IsFailed = true;
+  m_FailureReason = reason;
+}
+
+bool QmitkImageStatisticsTreeItem::isFailed() const
+{
+  return m_IsFailed;
+}
+
+QString QmitkImageStatisticsTreeItem::GetFailureReason() const
+{
+  return m_FailureReason;
 }
 
 mitk::Label::ConstPointer QmitkImageStatisticsTreeItem::GetLabelInstance() const

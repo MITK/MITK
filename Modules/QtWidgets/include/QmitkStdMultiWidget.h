@@ -17,9 +17,35 @@ found in the LICENSE file.
 #include <MitkQtWidgetsExports.h>
 #include <QmitkAbstractMultiWidget.h>
 
+#include <array>
+
+namespace itk
+{
+  class EventObject;
+}
+
+namespace mitk
+{
+  class SliceNavigationController;
+}
+
 /**
 * \brief The 'QmitkStdMultiWidget' is a 'QmitkAbstractMultiWidget' that is used to display multiple render windows at once.
 *        Render windows are predefined in a 2x2 design with 3 different 2D view planes and a 3D render window.
+*
+* Its three 2D windows always show the application's global cut point (mitk::GlobalPosition, owned
+* by mitk::RenderingManager), so they move together with every other window that follows it. A
+* click sets the global position, cursor and cut point alike; a slice change of one of its windows,
+* by scrolling or by any other code that moves a slice stepper, moves the cut point along that
+* window's normal. After a geometry change the windows show the cut point on their new geometry.
+* Initializations without fit keep it, except that an initialization of all windows moves its
+* coordinates outside the new geometry to the middle; a fit moves it to the fitted center, unless
+* the fitted windows already show it. A rotation in its rotation modes turns its own windows only,
+* around where its three planes cross; other editors' windows keep their planes and follow the cut
+* point like after any other gesture. The rotation is a gesture in the turned windows: each keeps
+* the slice through that crossing, and when a window no longer shows the cut point, the cut point
+* moves to the crossing. The cursor moves along if it showed as the cut point and stays otherwise
+* (mitk::SliceNavigationHelper::CursorAfterTurn).
 */
 class MITKQTWIDGETS_EXPORT QmitkStdMultiWidget : public QmitkAbstractMultiWidget
 {
@@ -44,9 +70,10 @@ public:
   *
   * \param geometry       The geometry to be used to initialize / update all
   *                       render window's time and slice navigation controller.
-  * \param resetCamera    If true, the camera and crosshair will be reset to the default view (centered, no zoom).
-  *                       If false, the current crosshair position and the camera zoom will be stored and reset
-  *                       after the reference geometry has been updated.
+  * \param resetCamera    If true, the slices are centered and the cameras fitted; the global cut point moves to
+  *                       the center, the cursor stays (one nobody has set yet starts at the cut point). If false,
+  *                       the slice position (the global cut point), the camera zoom and the selected time step are
+  *                       kept; coordinates of the cut point outside the new geometry move to its middle.
   */
   void InitializeViews(const mitk::TimeGeometry* geometry, bool resetCamera) override;
 
@@ -63,8 +90,23 @@ public:
   */
   bool HasCoupledRenderWindows() const override;
 
-  virtual void SetSelectedPosition(const mitk::Point3D& newPosition, const QString& widgetName) override;
-  virtual const mitk::Point3D GetSelectedPosition(const QString& widgetName) const override;
+  /**
+   * \brief Sets the application's global position, cursor and cut point, to 'newPosition'.
+   *
+   * All windows of the widget are in the global group, so every scope moves the global position.
+   * A window name is still checked.
+   */
+  void SetSelectedPosition(const mitk::Point3D& newPosition,
+                           mitk::SelectedPositionScope scope,
+                           const QString& widgetName = QString()) override;
+  /**
+   * \brief The application's global cursor, for every scope but AllWindows.
+   *
+   * The cursor can lie off the cut point the windows show, after a scroll in another editor's
+   * window, for example.
+   */
+  mitk::Point3D GetSelectedPosition(mitk::SelectedPositionScope scope,
+                                    const QString& widgetName = QString()) const override;
 
   virtual void SetCrosshairVisibility(bool) override;
   virtual bool GetCrosshairVisibility() const override;
@@ -82,7 +124,7 @@ public:
 
   virtual void ResetCrosshair() override;
 
-  virtual void SetWidgetPlaneMode(int mode) override;
+  virtual void SetWidgetPlaneMode(QmitkCrosshairRotationMode mode) override;
 
 
   void AddPlanesToDataStorage();
@@ -146,7 +188,6 @@ Q_SIGNALS:
 
   void NotifyCrosshairVisibilityChanged(bool visible);
   void NotifyCrosshair3DVisibilityChanged(bool visible);
-  void NotifyCrosshairRotationModeChanged(int mode);
 
   void WheelMoved(QWheelEvent *);
   void Moved();
@@ -154,9 +195,29 @@ Q_SIGNALS:
 private:
 
   virtual void SetLayoutImpl() override;
-  virtual void SetInteractionSchemeImpl() override { }
 
   void CreateRenderWindowWidgets();
+
+  std::array<mitk::SliceNavigationController*, 3> TwoDControllers() const;
+
+  void ObserveGlobalPosition();
+  void StopObservingGlobalPosition();
+
+  void OnGlobalPositionModified();
+  void OnViewGeometryChanged(const itk::EventObject& event);
+  void OnSliceChanged(std::size_t windowIndex);
+
+  /** Selects in every 2D window the slice through the global cut point. */
+  void FollowGlobalPosition();
+
+  bool m_ObservingGlobalPosition = false;
+  unsigned long m_GlobalPositionObserverTag = 0;
+  unsigned long m_ViewGeometryObserverTag = 0;
+  std::array<unsigned long, 3> m_SliceObserverTags = {};
+
+  /** Depth of the widget's own slice writes; slice changes inside them are not gestures. */
+  unsigned int m_OwnWriteDepth = 0;
+  bool m_GlobalPositionChangedDuringOwnWrite = false;
 
   /**
   * \brief The 3 helper objects which contain the plane geometry.

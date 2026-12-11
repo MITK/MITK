@@ -21,13 +21,15 @@ set(MODULE_TESTS
 
   ################# RUNNING TESTS ###################################################
   mitkAccessByItkTest.cpp
-  mitkCoreObjectFactoryTest.cpp
   mitkDataNodeTest.cpp
+  mitkDataStorageSourcesTest.cpp
   mitkMaterialTest.cpp
   mitkActionTest.cpp
   mitkDispatcherTest.cpp
+  mitkDisplayActionEventFunctionsTest.cpp
   mitkEnumerationPropertyTest.cpp
   mitkFileReaderRegistryTest.cpp
+  mitkFileReaderWriterChoiceOptionTest.cpp
   #mitkFileWriterRegistryTest.cpp
   mitkFloatToStringTest.cpp
   mitkGenericPropertyTest.cpp
@@ -39,13 +41,22 @@ set(MODULE_TESTS
   mitkImageDataItemTest.cpp
   mitkImageDescriptorTest.cpp
   mitkImageGeneratorTest.cpp
+  mitkImageIsRotatedTest.cpp
+  mitkImageVtkMapper2DApplyLookupTableTest.cpp
   mitkIOUtilTest.cpp
   mitkITKEventObserverGuardTest.cpp
   mitkBaseDataTest.cpp
+  mitkBaseRendererTest.cpp
+  mitkCameraControllerTest.cpp
+  mitkMapperOwnTimeStepTest.cpp
+  mitkImagePixelComponentsTest.cpp
   mitkImportItkImageTest.cpp
   mitkGrabItkImageMemoryTest.cpp
+  mitkMemoryUtilitiesTest.cpp
   mitkInstantiateAccessFunctionTest.cpp
   mitkLevelWindowTest.cpp
+  mitkLevelWindowTimeStepsTest.cpp
+  mitkMapperProviderRegistryTest.cpp
   mitkMessageTest.cpp
   mitkPixelTypeTest.cpp
   mitkPlaneGeometryTest.cpp
@@ -56,9 +67,10 @@ set(MODULE_TESTS
   mitkPointSetLocaleTest.cpp
   mitkPointSetWriterTest.cpp
   mitkPointSetPointOperationsTest.cpp
-  mitkProgressBarTest.cpp
+  mitkProgressTaskTest.cpp
   mitkPropertyTest.cpp
   mitkPropertyListTest.cpp
+  mitkPropertyMigrationTest.cpp
   mitkPropertyPersistenceTest.cpp
   mitkPropertyPersistenceInfoTest.cpp
   mitkPropertyRelationRuleBaseTest.cpp
@@ -66,9 +78,12 @@ set(MODULE_TESTS
   mitkPropertyTransienceTest.cpp
   mitkSlicedGeometry3DTest.cpp
   mitkSliceNavigationControllerTest.cpp
+  mitkStorageThreadDispatcherTest.cpp
   mitkSurfaceTest.cpp
   mitkSurfaceEqualTest.cpp
   mitkSurfaceToSurfaceFilterTest.cpp
+  mitkSurfaceVtkHdfIOTest.cpp
+  mitkSurfaceVtkIOTest.cpp
   mitkTimeGeometryTest.cpp
   mitkProportionalTimeGeometryTest.cpp
   mitkUndoControllerTest.cpp
@@ -77,7 +92,15 @@ set(MODULE_TESTS
   mitkWeakPointerTest.cpp
   mitkTransferFunctionTest.cpp
   mitkStepperTest.cpp
+  mitkTimeNavigationControllerTest.cpp
   mitkRenderingManagerTest.cpp
+  mitkRenderingManagerSuspendTest.cpp
+  mitkRenderingManagerAnimationTest.cpp
+  mitkRenderingManagerInteractionTest.cpp
+  mitkRenderingManagerViewGeometryChangeTest.cpp
+  mitkGlobalPositionTest.cpp
+  mitkSliceNavigationHelperTest.cpp
+  mitkCrosshairDisplayTest.cpp
   mitkCompositePixelValueToStringTest.cpp
   vtkMitkThickSlicesFilterTest.cpp
   vtkMitkLevelWindowFilterTest.cpp
@@ -89,7 +112,11 @@ set(MODULE_TESTS
   mitkExtractSliceFilterTest.cpp
   mitkLogTest.cpp
   mitkImageDimensionConverterTest.cpp
+  mitkImageVtkReadViewTest.cpp
+  mitkImageStatisticsHolderTest.cpp
+  mitkHistogramGeneratorTest.cpp
   mitkLoggingAdapterTest.cpp
+  mitkITKThreadingHelperTest.cpp
   mitkUIDGeneratorTest.cpp
   mitkPlanePositionManagerTest.cpp
   mitkAffineTransformBaseTest.cpp
@@ -130,12 +157,19 @@ set(MODULE_TESTS
   mitkPropertyJsonSerializationTest.cpp
   mitkDataStorageServiceTest.cpp
   mitkStringUtilTest.cpp
+  mitkBase64Test.cpp
+  mitkInteractionSchemeSwitcherTest.cpp
+  mitkDisplayActionEventBroadcastTest.cpp
+  mitkExclusiveInteractionTest.cpp
+  mitkRotatedSlice4DTest.cpp
 )
 
 set(MODULE_RENDERING_TESTS
   mitkPointSetDataInteractorTest.cpp
   mitkSurfaceVtkMapper2DTest.cpp
   mitkSurfaceVtkMapper2D3DTest.cpp
+  mitkSurfaceVtkMapper3DAnimationTest.cpp
+  mitkPlaneGeometryDataVtkMapper3DTest.cpp
 )
 
 # test with image filename as an extra command line parameter
@@ -178,7 +212,6 @@ set(MODULE_CUSTOM_TESTS
     mitkImageVtkMapper2DLookupTableTest.cpp
     mitkSurfaceVtkMapper3DTest.cpp
     mitkVolumeCalculatorTest.cpp
-    mitkLevelWindowManagerTest.cpp
     mitkPointSetVtkMapper2DTest.cpp
     mitkPointSetVtkMapper2DImageTest.cpp
     mitkPointSetVtkMapper2DGlyphTypeTest.cpp
@@ -189,7 +222,6 @@ set(MODULE_CUSTOM_TESTS
     mitkImageSliceSelectorTest.cpp
     mitkPointSetReaderTest.cpp
     mitkImageEqualTest.cpp
-    mitkRotatedSlice4DTest.cpp
     mitkPlaneGeometryDataMapper2DTest.cpp
 )
 

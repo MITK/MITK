@@ -13,6 +13,12 @@ found in the LICENSE file.
 #include <mitkDICOMTag.h>
 #include <mitkDICOMTagPath.h>
 #include <mitkDICOMTagsOfInterestHelper.h>
+#include <mitkIDICOMTagsOfInterest.h>
+#include <mitkIPropertyDescriptions.h>
+#include <mitkIPropertyPersistence.h>
+
+#include <usGetModuleContext.h>
+#include <usModuleContext.h>
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
@@ -34,10 +40,13 @@ class mitkDICOMTagsOfInterestHelperTestSuite : public mitk::TestFixture
   MITK_TEST(RTDoseSequenceTags);
   MITK_TEST(PETSequenceTags);
   MITK_TEST(PETTopLevelTags);
+  MITK_TEST(PETFunctionalGroupMacroTags);
   MITK_TEST(PatientPhysicalTags);
   MITK_TEST(AcquisitionInformationTags);
   MITK_TEST(SOPTags);
   MITK_TEST(SourceImageReferenceTags);
+
+  MITK_TEST(TagOfInterestRegistersOnlyItsOwnPath);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -59,6 +68,53 @@ private:
       m_Tags.find(path) != m_Tags.end());
   }
 
+  mitk::IDICOMTagsOfInterest* m_TagsOfInterest = nullptr;
+  mitk::IPropertyPersistence* m_Persistence = nullptr;
+  mitk::IPropertyDescriptions* m_Descriptions = nullptr;
+  std::vector<mitk::DICOMTagPath> m_Registered;
+
+  void Register(const mitk::DICOMTagPath& path)
+  {
+    m_TagsOfInterest->AddTagOfInterest(path);
+    m_Registered.push_back(path);
+  }
+
+  /** Asserted rather than skipped: a case that quietly returns when a service
+      is missing would pass without testing anything. */
+  void ResolveServices()
+  {
+    auto* context = us::GetModuleContext();
+
+    const auto toiRefs = context->GetServiceReferences<mitk::IDICOMTagsOfInterest>();
+    CPPUNIT_ASSERT_MESSAGE("Test precondition: the DICOM tags-of-interest service is registered",
+                           !toiRefs.empty());
+    const auto persistenceRefs = context->GetServiceReferences<mitk::IPropertyPersistence>();
+    CPPUNIT_ASSERT_MESSAGE("Test precondition: the property persistence service is registered",
+                           !persistenceRefs.empty());
+    const auto descriptionRefs = context->GetServiceReferences<mitk::IPropertyDescriptions>();
+    CPPUNIT_ASSERT_MESSAGE("Test precondition: the property descriptions service is registered",
+                           !descriptionRefs.empty());
+
+    m_TagsOfInterest = context->GetService<mitk::IDICOMTagsOfInterest>(toiRefs.front());
+    m_Persistence = context->GetService<mitk::IPropertyPersistence>(persistenceRefs.front());
+    m_Descriptions = context->GetService<mitk::IPropertyDescriptions>(descriptionRefs.front());
+
+    CPPUNIT_ASSERT_MESSAGE("Test precondition: all three services resolve",
+                           nullptr != m_TagsOfInterest && nullptr != m_Persistence && nullptr != m_Descriptions);
+  }
+
+  void ReleaseRegistrations()
+  {
+    if (nullptr != m_TagsOfInterest)
+    {
+      for (const auto& path : m_Registered)
+      {
+        m_TagsOfInterest->RemoveTag(path);
+      }
+    }
+    m_Registered.clear();
+  }
+
 public:
   void setUp() override
   {
@@ -70,6 +126,10 @@ public:
 
   void tearDown() override
   {
+    this->ReleaseRegistrations();
+    m_TagsOfInterest = nullptr;
+    m_Persistence = nullptr;
+    m_Descriptions = nullptr;
     m_Tags.clear();
   }
 
@@ -258,6 +318,58 @@ public:
     RequireTopLevel(0x0018, 0x1242, "(0018,1242) ActualFrameDuration");
   }
 
+  /** The Enhanced PET attributes are registered relative to the
+      functional-group item, never rooted in (5200,9229) or (5200,9230): the
+      reader searches such a path in both groups from the one registration,
+      and a rooted one publishes nothing for a frame-model file. */
+  void PETFunctionalGroupMacroTags()
+  {
+    RequireTopLevel(0x0018, 0x9758, "(0018,9758) DecayCorrected");
+    RequireTopLevel(0x0018, 0x9701, "(0018,9701) DecayCorrectionDateTime");
+    RequireTopLevel(0x0028, 0x0008, "(0028,0008) NumberOfFrames");
+
+    mitk::DICOMTagPath mapping;
+    mapping.AddAnySelection(0x0040, 0x9096);
+    mitk::DICOMTagPath unitsCode(mapping);
+    unitsCode.AddAnySelection(0x0040, 0x08EA);
+    RequirePath(mitk::DICOMTagPath(unitsCode).AddElement(0x0008, 0x0100),
+                "RealWorldValueMapping/MeasurementUnitsCode/(0008,0100) CodeValue");
+    RequirePath(mitk::DICOMTagPath(unitsCode).AddElement(0x0008, 0x0119),
+                "RealWorldValueMapping/MeasurementUnitsCode/(0008,0119) LongCodeValue");
+    RequirePath(mitk::DICOMTagPath(unitsCode).AddElement(0x0008, 0x0120),
+                "RealWorldValueMapping/MeasurementUnitsCode/(0008,0120) URNCodeValue");
+    RequirePath(mitk::DICOMTagPath(unitsCode).AddElement(0x0008, 0x0102),
+                "RealWorldValueMapping/MeasurementUnitsCode/(0008,0102) CodingSchemeDesignator");
+    RequirePath(mitk::DICOMTagPath(mapping).AddElement(0x0040, 0x9225),
+                "RealWorldValueMapping/(0040,9225) RealWorldValueSlope");
+    RequirePath(mitk::DICOMTagPath(mapping).AddElement(0x0040, 0x9224),
+                "RealWorldValueMapping/(0040,9224) RealWorldValueIntercept");
+
+    mitk::DICOMTagPath transformation;
+    transformation.AddAnySelection(0x0028, 0x9145);
+    RequirePath(mitk::DICOMTagPath(transformation).AddElement(0x0028, 0x1053),
+                "PixelValueTransformation/(0028,1053) RescaleSlope");
+    RequirePath(mitk::DICOMTagPath(transformation).AddElement(0x0028, 0x1052),
+                "PixelValueTransformation/(0028,1052) RescaleIntercept");
+    RequirePath(mitk::DICOMTagPath(transformation).AddElement(0x0028, 0x1054),
+                "PixelValueTransformation/(0028,1054) RescaleType");
+
+    mitk::DICOMTagPath frameContent;
+    frameContent.AddAnySelection(0x0020, 0x9111);
+    RequirePath(mitk::DICOMTagPath(frameContent).AddElement(0x0018, 0x9151),
+                "FrameContent/(0018,9151) FrameReferenceDateTime");
+    RequirePath(mitk::DICOMTagPath(frameContent).AddElement(0x0018, 0x9074),
+                "FrameContent/(0018,9074) FrameAcquisitionDateTime");
+    RequirePath(mitk::DICOMTagPath(frameContent).AddElement(0x0018, 0x9220),
+                "FrameContent/(0018,9220) FrameAcquisitionDuration");
+
+    for (const auto& entry : m_Tags)
+    {
+      CPPUNIT_ASSERT_MESSAGE("No default tag of interest is rooted in a functional group: " + entry.first.ToStr(),
+                             !mitk::IsFunctionalGroupRooted(entry.first));
+    }
+  }
+
   void PatientPhysicalTags()
   {
     RequireTopLevel(0x0010, 0x1030, "(0010,1030) PatientWeight");
@@ -281,6 +393,7 @@ public:
   void SOPTags()
   {
     RequireTopLevel(0x0008, 0x0018, "(0008,0018) SOPInstanceUID");
+    RequireTopLevel(0x0008, 0x0016, "(0008,0016) SOPClassUID");
     RequireTopLevel(0x0020, 0x0013, "(0020,0013) InstanceNumber");
     RequireTopLevel(0x0020, 0x1041, "(0020,1041) SliceLocation");
   }
@@ -303,6 +416,42 @@ public:
                 "SourceImage Purpose/(0008,0100) CodeValue");
     RequirePath(mitk::DICOMTagPath(sourceImageRefPurposeRoot).AddElement(0x0008, 0x0102),
                 "SourceImage Purpose/(0008,0102) CodeSchemeDesignator");
+  }
+
+  /**
+   * The service registers exactly the path it is given, whatever its shape.
+   *
+   * A functional-group-rooted path is the input that discriminates: it is the
+   * one shape for which a second registration under the frame-relative key
+   * could look useful, and that key must stay unregistered. The reader, not the
+   * service, decides where in a file an attribute is searched.
+   */
+  void TagOfInterestRegistersOnlyItsOwnPath()
+  {
+    this->ResolveServices();
+
+    // In-Stack Position Number: a Frame Content attribute no default
+    // registration covers, so the frame-relative key is provably free.
+    const std::string ownName = "DICOM.5200.9230.[0].0020.9111.[0].0020.9057";
+    const std::string frameRelativeName = "DICOM.0020.9111.[0].0020.9057";
+
+    CPPUNIT_ASSERT_MESSAGE("Test precondition: the frame-relative key is not registered yet",
+                           !m_Persistence->HasInfo(frameRelativeName, true)
+                             && !m_Descriptions->HasDescription(frameRelativeName));
+
+    mitk::DICOMTagPath rooted;
+    rooted.AddAnySelection(0x5200, 0x9230).AddAnySelection(0x0020, 0x9111).AddElement(0x0020, 0x9057);
+    this->Register(rooted);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("One persistence info for the registered path",
+                                 std::size_t(1), m_Persistence->GetInfo(ownName, true).size());
+    CPPUNIT_ASSERT_MESSAGE("A description for the registered path",
+                           m_Descriptions->HasDescription(ownName));
+
+    CPPUNIT_ASSERT_MESSAGE("No persistence info under a derived key",
+                           !m_Persistence->HasInfo(frameRelativeName, true));
+    CPPUNIT_ASSERT_MESSAGE("No description under a derived key",
+                           !m_Descriptions->HasDescription(frameRelativeName));
   }
 };
 

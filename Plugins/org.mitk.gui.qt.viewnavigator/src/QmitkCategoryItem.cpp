@@ -18,10 +18,6 @@ found in the LICENSE file.
 QmitkCategoryItem::QmitkCategoryItem(const QString& category)
   : QStandardItem(category)
 {
-  auto font = this->font();
-  font.setPointSizeF(font.pointSizeF() * 1.25);
-  this->setFont(font);
-
   this->SetVisible(true);
 }
 

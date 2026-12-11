@@ -104,6 +104,8 @@ namespace mitk
     static const QString ARG_FULL_SCREEN_MODE;     ///< \brief Argument key to start the application in full screen mode ("MITK.fullscreen").
     static const QString ARG_PREFERENCES_OVERRIDE; ///< \brief Argument key for temporarily overriding preferences for this session ("MITK.preferences-override").
     static const QString ARG_PREFERENCES_PATCH;    ///< \brief Argument key for permanently patching preferences before session start ("MITK.preferences-patch").
+    static const QString ARG_NO_CRASH_DUMPS;       /**< \brief Argument key to disable the crash-dump facility ("MITK.no-crash-dumps"). Evaluated from the raw argv before option parsing. */
+    static const QString ARG_UI_WATCHDOG;          /**< \brief Argument key for the UI-freeze watchdog timeout in seconds ("MITK.ui-watchdog"); 0 or unset disables it. */
     //\}
 
     /** \name BlueBerry Plugin Framework Property Constants
@@ -400,7 +402,12 @@ namespace mitk
      * framework. This method is called in the initialize(Poco::Util::Application&)
      * method. It must not be called without a QCoreApplications instance.
      *
-     * @return The CTK Plugin Framework storage directory.
+     * A directory given with ARG_STORAGE_DIR wins. Without one, an instance
+     * forced with ARG_NEWINSTANCE next to a running one gets a temporary
+     * directory, and every other instance the directory of its executable's
+     * location.
+     *
+     * @return The CTK Plugin Framework storage directory, ending with a slash.
      */
     virtual QString getCTKFrameworkStorageDir() const;
 

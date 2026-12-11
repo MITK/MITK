@@ -3,7 +3,7 @@
   "info": {
     "title": "MITK Workbench REST API",
     "version": "1.2.0",
-    "description": "REST API for MITK Workbench external process integration.\nEnables Python scripts, web applications, and external tools\nto interact with MITK Workbench via standard HTTP.\n\n## Transfer Modes\n\nData endpoints support two transfer modes:\n- **direct**: Binary data in HTTP body (`application/octet-stream`)\n- **file-reference**: JSON with server file path (`application/json`)\n\nThe `X-MITK-Transfer-Mode` header takes precedence over the `Accept` header\nwhen determining the response format for data endpoints.\n\n## Property Scopes\n\nProperty endpoints support three scopes:\n- **all**: Both node and data properties (default for GET)\n- **node**: Only properties from the DataNode's property list (default for PUT/PATCH/DELETE)\n- **data**: Only properties from the BaseData's property list\n\n## Error Format\n\nAll errors follow RFC 9457 Problem Details format.\n",
+    "description": "REST API for MITK Workbench external process integration.\nEnables Python scripts, web applications, and external tools\nto interact with MITK Workbench via standard HTTP.\n\nThe API is experimental in this release of MITK: endpoints, answers and error codes\nmay change from one MITK release to the next without a new major version.\n\n## Transfer Modes\n\nData endpoints support two transfer modes:\n- **direct**: Binary data in HTTP body (`application/octet-stream`)\n- **file-reference**: JSON with server file path (`application/json`)\n\nThe `X-MITK-Transfer-Mode` header takes precedence over the `Accept` header\nwhen determining the response format for data endpoints.\n\n## Property Scopes\n\nProperty endpoints support three scopes:\n- **all**: Both node and data properties (default for GET)\n- **node**: Only properties from the DataNode's property list (default for PUT/PATCH/DELETE)\n- **data**: Only properties from the BaseData's property list\n\n## Error Format\n\nAll errors follow RFC 9457 Problem Details format.\n",
     "license": {
       "name": "BSD-3-Clause",
       "url": "https://opensource.org/licenses/BSD-3-Clause"
@@ -46,7 +46,7 @@
     },
     {
       "name": "Rendering",
-      "description": "Render window update and reinit operations"
+      "description": "Render window update and view fitting operations"
     }
   ],
   "paths": {
@@ -113,8 +113,8 @@
                   "data": {
                     "name": "MITK Workbench REST API",
                     "api_version": "v1",
-                    "mitk_version": "2026.06.0",
-                    "documentation_url": "https://docs.mitk.org/2026.06/MITKRESTAPISpec.html",
+                    "mitk_version": "2026.12.0",
+                    "documentation_url": "https://docs.mitk.org/2026.12/MITKRESTAPISpec.html",
                     "capabilities": {
                       "transfer_modes": [
                         "direct",
@@ -930,7 +930,7 @@
           "Data"
         ],
         "summary": "Download node data",
-        "description": "Downloads the data attached to a node (e.g., image, surface, point set).\n\nTransfer mode is determined by:\n1. `X-MITK-Transfer-Mode` header (takes precedence)\n2. `Accept` header\n3. Default: `direct` mode\n\n**Direct mode**: Returns binary data with `application/octet-stream` content type.\n**File-reference mode**: Returns JSON with a server file path.\n",
+        "description": "Downloads the data attached to a node (e.g., image, surface, point set).\n\nTransfer mode is determined by:\n1. `X-MITK-Transfer-Mode` header (takes precedence)\n2. `Accept` header\n3. Default: `direct` mode\n\n**Direct mode**: Returns binary data with `application/octet-stream` content type.\n**File-reference mode**: Returns JSON with a server file path.\n\nData that this route cannot write answers 415 UNSUPPORTED_FORMAT with the data type in the message: data types without a serializer, and data types that cannot be copied, since the route writes a copy of the data (e.g. registrations).\n",
         "operationId": "getNodeData",
         "parameters": [
           {
@@ -978,7 +978,9 @@
                       0.0,
                       0.0
                     ],
-                    "pixel_type": "short"
+                    "pixel_type": "scalar",
+                    "component_type": "short",
+                    "number_of_components": 1
                   }
                 }
               }
@@ -1023,7 +1025,24 @@
             }
           },
           "415": {
-            "$ref": "#/components/responses/UnsupportedFormat"
+            "description": "The data cannot be written: its type has no serializer, or it cannot be copied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "type": "https://rest-api.mitk.org/errors/UNSUPPORTED_FORMAT",
+                    "code": "UNSUPPORTED_FORMAT",
+                    "title": "Unsupported Format",
+                    "message": "Data of type MAPRegistrationWrapper cannot be downloaded: this route writes a copy of the data, and data of this type cannot be copied.",
+                    "status": 415,
+                    "instance": "/api/v1/datastorage/nodes/node_1/data"
+                  }
+                }
+              }
+            }
           },
           "500": {
             "description": "Internal server error or serialization failure",
@@ -1378,7 +1397,7 @@
           "Properties"
         ],
         "summary": "Replace all properties",
-        "description": "Replaces all properties on a node (PUT semantics).\nExisting properties not in the request are removed (except protected properties).\nDefault scope is `node`.\n",
+        "description": "Replaces all properties on a node (PUT semantics).\nExisting properties not in the request are removed (except protected properties).\nAll or nothing: if a value is refused (it does not fit the type of the property it changes, or cannot be converted), the answer is 400 with the key and the reason, and nothing is changed.\nA `context` that is neither an existing render window nor one that the node has properties for answers 400 and lists the known ones.\nDefault scope is `node`.\n",
         "operationId": "replaceNodeProperties",
         "parameters": [
           {
@@ -1506,7 +1525,7 @@
           "Properties"
         ],
         "summary": "Update properties (merge)",
-        "description": "Updates multiple properties on a node (merge semantics).\nOnly specified properties are modified; others remain unchanged.\nDefault scope is `node`.\n",
+        "description": "Updates multiple properties on a node (merge semantics).\nOnly specified properties are modified; others remain unchanged.\nA refused value is listed in `failed` with the reason in `error`; the other values are applied.\nA `context` that is neither an existing render window nor one that the node has properties for is refused the same way, with the known ones listed.\nDefault scope is `node`.\n",
         "operationId": "updateNodeProperties",
         "parameters": [
           {
@@ -1757,7 +1776,7 @@
           "Properties"
         ],
         "summary": "Set a single property",
-        "description": "Sets a single property value. Creates the property if it doesn't exist.\nDefault scope is `node`.\n",
+        "description": "Sets a single property value. Creates the property if it doesn't exist.\nA refused value answers 400 with the reason in the message. A `context` that is neither an existing render window nor one that the node has properties for answers 400 and lists the known ones.\nDefault scope is `node`.\n",
         "operationId": "setNodeProperty",
         "parameters": [
           {
@@ -1867,7 +1886,7 @@
           "Properties"
         ],
         "summary": "Delete a property",
-        "description": "Deletes a property from a node.\nThe `name` property is protected and cannot be deleted in node scope.\nDefault scope is `node`.\n",
+        "description": "Deletes a property from a node.\nThe `name` property is protected and cannot be deleted in node scope.\nA `context` that is neither an existing render window nor one that the node has properties for answers 400 and lists the known ones.\nDefault scope is `node`.\n",
         "operationId": "deleteNodeProperty",
         "parameters": [
           {
@@ -2058,8 +2077,8 @@
         "tags": [
           "Rendering"
         ],
-        "summary": "Reinit -- fit all views to visible data or specific nodes",
-        "description": "Three operating modes: (1) No body -- global reinit, fits all render windows to the bounding box of all currently visible data nodes via `RenderingManager::InitializeViewsByBoundingObjects()`. (2) Body with `uids` containing one UID -- single-node reinit, fits render windows to the geometry of that node. (3) Body with `uids` containing multiple UIDs -- multi-node reinit, fits render windows to the combined bounding geometry of all listed nodes. Both node cases use `RenderingManager::InitializeViews()`. Equivalent to clicking the global reinit button in the Workbench.",
+        "summary": "Fit all views to visible data or specific nodes",
+        "description": "Three operating modes: (1) No body -- fits all render windows to the bounding box of all currently visible data nodes via `RenderingManager::InitializeViewsByBoundingObjects()`. (2) Body with `uids` containing one UID -- fits render windows to the geometry of that node. If the node's data is image-like (sliced data), the views adopt its own time geometry, as the Data Manager does, which rectifies askew geometries; for other data the bounding geometry of the node is used. (3) Body with `uids` containing multiple UIDs -- fits render windows to the combined bounding geometry of all listed nodes. Both node cases use `RenderingManager::InitializeViews()`. Equivalent to 'Fit views to all data' (no body) and 'Fit views to selection' (with UIDs) in the Data Manager context menu of the Workbench.",
         "operationId": "postRenderingReinit",
         "requestBody": {
           "required": false,
@@ -2072,24 +2091,24 @@
                     "type": "array",
                     "items": { "type": "string" },
                     "minItems": 1,
-                    "description": "When provided, fit views to the bounding geometry of the specified nodes. Use one UID for single-node reinit, multiple UIDs for multi-node reinit. Every listed node must exist and have a usable geometry.",
+                    "description": "When provided, fit views to the bounding geometry of the specified nodes. Every listed node must exist and have a usable geometry.",
                     "example": ["node_1", "node_2"]
                   }
                 }
               },
               "examples": {
                 "global": {
-                  "summary": "Global reinit (no body)",
+                  "summary": "Fit views to all visible data (no body)",
                   "value": {}
                 },
                 "node-scoped": {
-                  "summary": "Single-node reinit",
+                  "summary": "Fit views to a single node",
                   "value": {
                     "uids": ["node_1"]
                   }
                 },
                 "multi-node-scoped": {
-                  "summary": "Multi-node reinit",
+                  "summary": "Fit views to multiple nodes",
                   "value": {
                     "uids": ["node_1", "node_2"]
                   }
@@ -2100,7 +2119,7 @@
         },
         "responses": {
           "204": {
-            "description": "Reinit performed successfully"
+            "description": "Views fitted successfully"
           },
           "400": {
             "$ref": "#/components/responses/InvalidRequest"
@@ -2177,12 +2196,12 @@
     "/rendering/selected-position": {
       "get": {
         "tags": ["Rendering"],
-        "summary": "Get crosshair position and scene bounds",
-        "description": "Returns the current crosshair position in world coordinates via IRenderWindowPart::GetSelectedPosition() on the StdMultiWidgetEditor, and the world-space AABB from the reinit geometry (TimeNavigationController input world time geometry). If no input geometry is available, bounds.min_position and bounds.max_position are null. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise) and the StdMultiWidgetEditor to be open (503 EDITOR_NOT_ACTIVE otherwise).",
+        "summary": "Get the global cursor and scene bounds",
+        "description": "Returns the application's global cursor (the point the user picked) in world coordinates, and the world-space AABB of the geometry the views are currently fitted to (TimeNavigationController input world time geometry). The global position is shared by the StdMultiWidget and every MxN window linked to the reserved group global on slice or crosshair; no editor needs to be open. If no input geometry is available, bounds.min_position and bounds.max_position are null. Until the global position is first set (the first initialization of views to data, a click, or a PUT), position is [0, 0, 0] and bounds are null. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
         "operationId": "getRenderingSelectedPosition",
         "responses": {
           "200": {
-            "description": "Current crosshair position and scene bounds",
+            "description": "The global cursor and scene bounds",
             "content": {
               "application/json": {
                 "schema": {
@@ -2194,7 +2213,7 @@
                       "items": { "type": "number" },
                       "minItems": 3,
                       "maxItems": 3,
-                      "description": "Crosshair position in world coordinates [x, y, z]",
+                      "description": "The global cursor in world coordinates [x, y, z]",
                       "example": [10.0, 20.0, 30.0]
                     },
                     "bounds": {
@@ -2227,7 +2246,7 @@
             }
           },
           "500": { "$ref": "#/components/responses/InternalError" },
-          "503": { "$ref": "#/components/responses/EditorOrBridgeUnavailable" },
+          "503": { "$ref": "#/components/responses/RenderWindowNotAvailable" },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -2241,8 +2260,8 @@
       },
       "put": {
         "tags": ["Rendering"],
-        "summary": "Set crosshair position",
-        "description": "Moves the crosshair to the given 3D world position via IRenderWindowPart::SetSelectedPosition() on the StdMultiWidgetEditor. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise) and the StdMultiWidgetEditor to be open (503 EDITOR_NOT_ACTIVE otherwise).",
+        "summary": "Move the global position (cursor and slice position)",
+        "description": "Moves the application's global position (the cursor and the slice position) to the given 3D world position, as a click there would. The StdMultiWidget and every MxN window linked to the reserved group global on slice or crosshair, in every editor, follow; no editor needs to be open. No range checking: the global position keeps the point as given; a window whose stack does not reach it shows its edge slice instead. Requires the Qt workbench plugin to be running (503 RENDER_WINDOW_NOT_AVAILABLE otherwise).",
         "operationId": "putRenderingSelectedPosition",
         "requestBody": {
           "required": true,
@@ -2257,7 +2276,7 @@
                     "items": { "type": "number" },
                     "minItems": 3,
                     "maxItems": 3,
-                    "description": "New crosshair position in world coordinates [x, y, z]"
+                    "description": "The point to move the global position (cursor and slice position) to, in world coordinates [x, y, z]"
                   }
                 }
               },
@@ -2266,10 +2285,10 @@
           }
         },
         "responses": {
-          "204": { "description": "Crosshair position updated" },
+          "204": { "description": "Global position moved" },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "500": { "$ref": "#/components/responses/InternalError" },
-          "503": { "$ref": "#/components/responses/EditorOrBridgeUnavailable" },
+          "503": { "$ref": "#/components/responses/RenderWindowNotAvailable" },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -2357,7 +2376,7 @@
       "get": {
         "tags": ["Rendering"],
         "summary": "List StdMultiWidget render windows",
-        "description": "Returns the StdMultiWidget editor's render windows. Each item carries the window id (URL segment for sub-resources), its kind (2D or 3D), and (for 2D windows) the persisted `view_direction`. No `plane` field is reported -- under swivel mode the live plane is not guaranteed to match an anatomical one; read orientation from the window's /camera if needed.",
+        "description": "Returns the StdMultiWidget editor's render windows. Each item carries the window id (URL segment for sub-resources), its kind (2D or 3D), and (for 2D windows) the persisted `view_direction`. No `plane` field is reported -- under crosshair rotation the live plane is not guaranteed to match an anatomical one; read orientation from the window's /camera if needed.",
         "operationId": "getRenderingStdmultiWindows",
         "responses": {
           "200": {
@@ -2546,7 +2565,7 @@
       "get": {
         "tags": ["Rendering"],
         "summary": "Get selected slice of a StdMultiWidget 2D window",
-        "description": "Returns the currently selected step, the world position of the slice center, and the scene navigation bounds. Not applicable to the 3D window (returns 404 UNSUPPORTED_OPERATION). No `plane` field is reported -- under swivel mode or node-initialised geometry the live plane is not guaranteed to match an anatomical plane; read orientation from the window's /camera if needed. When no geometry is loaded, `bounds.min_position` and `bounds.max_position` serialize as `null`.",
+        "description": "Returns the currently selected step, the world position of the slice center, and the scene navigation bounds. The 3D window has no slices: the request is answered with 400. No `plane` field is reported -- under crosshair rotation or node-initialised geometry the live plane is not guaranteed to match an anatomical plane; read orientation from the window's /camera if needed. When no geometry is loaded, `bounds.min_position` and `bounds.max_position` serialize as `null`.",
         "operationId": "getRenderingStdmultiSelectedSlice",
         "parameters": [
           { "$ref": "#/components/parameters/StdMultiWindowId" }
@@ -2569,7 +2588,11 @@
               }
             }
           },
-          "404": { "$ref": "#/components/responses/WindowNotFoundOrUnsupported" },
+          "400": {
+            "description": "The window is the 3D window, which has no slices.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "404": { "$ref": "#/components/responses/RenderWindowNotFound" },
           "500": { "$ref": "#/components/responses/InternalError" },
           "503": { "$ref": "#/components/responses/EditorOrBridgeUnavailable" },
           "401": {
@@ -2586,7 +2609,7 @@
       "put": {
         "tags": ["Rendering"],
         "summary": "Set selected slice of a StdMultiWidget 2D window",
-        "description": "Accepts only `{\"step\": N}`. To move by world coordinates, use PUT /rendering/selected-position (StdMulti slices are coupled). Sending a `position` field returns 400 with a hint. Not applicable to the 3D window (returns 404 UNSUPPORTED_OPERATION). `step` is not range-checked -- out-of-range values are clamped/snapped by MITK.",
+        "description": "Accepts only `{\"step\": N}`. To move by world coordinates, use PUT /rendering/selected-position (StdMulti slices are coupled). The step moves the global slice position along that window's normal, so every window that follows the global position moves too. Sending a `position` field returns 400 with a hint. The 3D window has no slices: the request is answered with 400. `step` is not range-checked -- out-of-range values are clamped/snapped by MITK.",
         "operationId": "putRenderingStdmultiSelectedSlice",
         "parameters": [
           { "$ref": "#/components/parameters/StdMultiWindowId" }
@@ -2610,7 +2633,7 @@
         "responses": {
           "204": { "description": "Slice updated" },
           "400": {
-            "description": "Invalid body, missing/negative/non-integer step, unknown field, or a `position` field was supplied (not accepted for StdMulti -- use /rendering/selected-position).",
+            "description": "Invalid body, missing/negative/non-integer step, unknown field, a `position` field was supplied (not accepted for StdMulti -- use /rendering/selected-position), or the window is the 3D window.",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/Error" },
@@ -2626,7 +2649,7 @@
               }
             }
           },
-          "404": { "$ref": "#/components/responses/WindowNotFoundOrUnsupported" },
+          "404": { "$ref": "#/components/responses/RenderWindowNotFound" },
           "422": {
             "description": "MITK rendering framework raised an error while applying the step.",
             "content": {
@@ -2864,7 +2887,7 @@
       "get": {
         "tags": ["Rendering"],
         "summary": "Get MxN multi-widget editor info",
-        "description": "Returns metadata about the MxN multi-widget editor, including its current cell ids when the editor is open. Cell ids are in the canonical fully-qualified form `<editor_name>__<bare>` (e.g. `mxn__widget0`), match the `id` field of each `window` leaf in the v2 layout document, and are used verbatim as the URL segment for sub-resources; no prefix translation happens at any boundary.",
+        "description": "Returns metadata about the MxN multi-widget editor, including its current cell ids when the editor is open. Cell ids are in the canonical fully-qualified form `<editor_name>__<bare>` (e.g. `mxn__widget0`), match the `id` field of each `window` leaf in the layout document, and are used verbatim as the URL segment for sub-resources; no prefix translation happens at any boundary.",
         "operationId": "getRenderingMxnInfo",
         "responses": {
           "200": {
@@ -2899,7 +2922,7 @@
       "get": {
         "tags": ["Rendering"],
         "summary": "List MxN render windows",
-        "description": "Returns the MxN editor's cells in pre-order traversal of the current layout. Each entry carries the cell `id` in the canonical fully-qualified form `<editor_name>__<bare>` (the same string used as the URL segment for sub-resources and as the layout document's `id` field), an optional human-readable `name` (display label, omitted when the cell has no display name set), the kind (always `2d` under v2; `3d` reserved for forward-compat), the persisted `view_direction` from the layout document, and the cell's `links` object. v2 has one link dimension (`selection`); v3 will add more dimension keys here additively without breaking v2 clients.",
+        "description": "Returns the MxN editor's cells in pre-order traversal of the current layout. Each entry carries the cell `id` in the canonical fully-qualified form `<editor_name>__<bare>` (the same string used as the URL segment for sub-resources and as the layout document's `id` field), an optional human-readable `name` (display label, omitted when the cell has no display name set), the kind (always `2d` today; `3d` reserved for forward-compat), the persisted `view_direction` from the layout document, and the cell's `links` object. `links` carries only the data-selection link (`selection`); the per-dimension synchronization links are in the layout document (`GET /rendering/editors/mxn/layout`).",
         "operationId": "getRenderingMxnWindows",
         "responses": {
           "200": {
@@ -2994,29 +3017,32 @@
       "get": {
         "tags": ["Rendering"],
         "summary": "Get the current MxN layout document",
-        "description": "Returns the v2.0 layout document the editor would persist if asked to save right now. Always strict-mode: every group referenced by a cell appears in the top-level `groups` dict. The response body is byte-equivalent (modulo whitespace) to an in-tree `mxnLayout_*.json` preset file -- same schema, same shape (see `mxn-layout-v2.schema.json`).",
+        "description": "Returns the version 3.0 layout document the editor would persist if asked to save right now, of the same shape as a layout file the editor saves (see `mxn-layout-v3.schema.json`). Always strict-mode: every group referenced by a cell appears in the top-level `groups` dict.",
         "operationId": "getRenderingMxnLayout",
         "responses": {
           "200": {
-            "description": "MxN layout document (v2.0).",
+            "description": "MxN layout document (version 3.0).",
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "v2.0 layout document. Validated against `mxn-layout-v2.schema.json` (https://mitk.org/schemas/mxn-layout-2.0.json) -- see that file for the full field-level spec.",
+                  "description": "Version 3.0 layout document. Validated by `mxn-layout-v3.schema.json` (https://mitk.org/schemas/mxn-layout-3.0.json) -- see that file for the full field-level spec.",
                   "type": "object",
                   "required": ["version", "root"]
                 },
                 "example": {
-                  "version": "2.0",
+                  "version": "3.0",
                   "name": "Three Views",
-                  "groups": { "main": { "select_all": true } },
+                  "groups": { "main": { "select_all": true }, "nav": {} },
                   "root": {
                     "type": "split",
                     "orientation": "horizontal",
                     "children": [
-                      { "type": "window", "id": "mxn__widget0", "name": "Tumor axial", "view_direction": "axial",    "links": { "selection": "main" }, "size": 100 },
-                      { "type": "window", "id": "mxn__widget1", "view_direction": "sagittal", "links": { "selection": "main" }, "size": 100 },
-                      { "type": "window", "id": "mxn__widget2", "view_direction": "coronal",  "links": { "selection": "main" }, "size": 100 }
+                      { "type": "window", "id": "mxn__widget0", "name": "Tumor axial", "view_direction": "axial",
+                        "links": { "selection": "main", "time": "global", "slice": "nav", "orientation": "nav", "windowing": "main", "lut": "main" }, "size": 210 },
+                      { "type": "window", "id": "mxn__widget1", "view_direction": "axial",
+                        "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": 1 }, "orientation": "nav", "windowing": "main", "lut": "main" }, "size": 210 },
+                      { "type": "window", "id": "mxn__widget2", "view_direction": "coronal",
+                        "links": { "selection": "main", "time": "global", "windowing": "main", "lut": "main" }, "size": 210 }
                     ]
                   }
                 }
@@ -3038,26 +3064,28 @@
       },
       "put": {
         "tags": ["Rendering"],
-        "summary": "Apply a v2.0 layout document to the MxN editor",
-        "description": "Applies the supplied v2.0 layout document. **All existing cells are torn down and rebuilt from the document** (no positional reuse) -- any cell id a client cached prior to the PUT is invalid afterwards. The 200 response body is the freshly serialized layout (same shape as GET), so callers can refresh their cell list from the response without a follow-up GET. Schema and structural failures (version != 2.0, duplicate window ids, unknown view direction, missing group reference, type errors, ...) surface as `400 INVALID_REQUEST` with a precise `detail` message. The body is validated against `mxn-layout-v2.schema.json`.",
+        "summary": "Apply a layout document (version 3.0 or 2.0) to the MxN editor",
+        "description": "Applies the supplied layout document of version 3.0 or 2.0. **All existing cells are torn down and rebuilt from the document** (no positional reuse) -- any cell id a client cached prior to the PUT is invalid afterwards. The 200 response body is the freshly serialized layout (same shape as GET, version 3.0 whatever version the request had), so callers can refresh their cell list from the response without a follow-up GET. To change the current hanging, GET the layout, change the document and PUT it back whole. `size` weighs a child against its siblings (an omitted one weighs 1), and GET answers it in pixels: in a split you change, give every child a `size` or none.\n\nRules of a 3.0 document: each window links, per dimension, to a group; windows with the same group on a dimension are synchronized on it. The dimensions are `selection` (the window's data, which a document cannot name), `orientation` (its view direction; the windows of one group show the same), `pan`, `zoom`, `slice` (the point its slice goes through), `crosshair` (the cursor), `windowing` (the contrast), `lut` (the color map) and `time`. Every window links `selection` and `time`, and `time` always targets `global`. The reserved group `global` follows the application: its time, and on `slice` and `crosshair` its position, which the StdMultiWidget shares; only these three dimensions take it, and it is never a key of `groups`. When `groups` is present, as in every document GET returns, every other group a link names is a key of it: `{\"select_all\": true}` for a selection group, `{}` for a group only other dimensions use. After a PUT every window of a `select_all` group shows all data, and a window of any other selection group none; a PUT keeps no choice of data per window, made by the user or a data-based layout. A window shows the nodes whose `visible` property is true in its context, the window id: list them with `GET /datastorage/nodes?filter.visible=true&context=<id>` before the PUT, and PATCH `visible` (`/datastorage/nodes/{uid}/properties`) with that `context` after it. A link is a group name or an object `{\"target\": group, \"offset\": value}`; only `slice` (integer, in whole slices, also on `global`), `zoom` (a factor above 0; 2.0 is zoomed in twice as far as 1.0) and `pan` (`[x, y]` in mm, in the window's plane) take an offset. 2D windows share a `pan` group, or show one view direction at different offsets of one `slice` group (`global` included), only within one `orientation` group: pans and slice offsets apply in each window's own plane, so turning one of them alone would send a shared pan another way or break the stack. A 2D window that links `crosshair` links `slice` to the same group, or a click in it moves its partners' cursors without showing the point in their slices. A `slice`, `zoom` or `pan` group takes its value from its first window in document order: the value that window would show without its offset; the slice group `global` keeps the application's position. `windowing` and `lut` groups take no value: every window starts at its data's own level/window and color map, and the group relays later changes.\n\nSchema and structural failures (e.g. version other than 2.0 or 3.0, duplicate window ids, unknown view direction, missing group reference, a 3.0 window whose `links.time` is missing or targets anything but `global`, the reserved group `global` in any spelling as a `groups` key or as the target of a link other than `time`, `slice` and `crosshair` (also in 2.0 documents, which read only `links.selection`), a 3.0 window with an unknown key, an unknown `links` key or an unknown link modifier, type errors) surface as `400 INVALID_REQUEST` with a message that names the problem. The body is described by `mxn-layout-v3.schema.json`, or by `mxn-layout-v2.schema.json` for a version 2.0 document; their descriptions hold the details.",
         "operationId": "putRenderingMxnLayout",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "description": "v2.0 layout document. Validated against `mxn-layout-v2.schema.json` (https://mitk.org/schemas/mxn-layout-2.0.json).",
+                "description": "Layout document of version 3.0 (`mxn-layout-v3.schema.json`, https://mitk.org/schemas/mxn-layout-3.0.json) or 2.0 (`mxn-layout-v2.schema.json`, https://mitk.org/schemas/mxn-layout-2.0.json).",
                 "type": "object",
                 "required": ["version", "root"]
               },
               "example": {
-                "version": "2.0",
-                "groups": { "main": { "select_all": true } },
+                "version": "3.0",
+                "name": "Movie frame: three axial cells at slice offsets -1 / 0 / +1",
+                "groups": { "main": { "select_all": true }, "nav": {} },
                 "root": {
                   "type": "split", "orientation": "horizontal",
                   "children": [
-                    { "type": "window", "id": "mxn__widget0", "name": "Tumor axial", "view_direction": "axial",    "links": { "selection": "main" }, "size": 1 },
-                    { "type": "window", "id": "mxn__widget1", "view_direction": "sagittal", "links": { "selection": "main" }, "size": 1 }
+                    { "type": "window", "id": "mxn__widget0", "view_direction": "axial", "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": -1 }, "orientation": "nav" } },
+                    { "type": "window", "id": "mxn__widget1", "view_direction": "axial", "links": { "selection": "main", "time": "global", "slice": "nav", "orientation": "nav" } },
+                    { "type": "window", "id": "mxn__widget2", "view_direction": "axial", "links": { "selection": "main", "time": "global", "slice": { "target": "nav", "offset": 1 }, "orientation": "nav" } }
                   ]
                 }
               }
@@ -3095,7 +3123,7 @@
       "get": {
         "tags": ["Rendering"],
         "summary": "Get camera state of an MxN cell",
-        "description": "Returns the camera state of the addressed MxN cell. Under v2 every MxN cell is 2D, so the response carries `parallel_scale` and omits `perspective_angle` (mirrors the StdMulti 2D-window shape). When v3 introduces a 3D MxN cell type the response will switch to the 3D shape (`perspective_angle`); the schema is unchanged.",
+        "description": "Returns the camera state of the addressed MxN cell. Every MxN cell is 2D, so the response carries `parallel_scale` and omits `perspective_angle` (mirrors the StdMulti 2D-window shape). If a future version introduces a 3D MxN cell type the response will switch to the 3D shape (`perspective_angle`); the schema is unchanged.",
         "operationId": "getRenderingMxnCamera",
         "parameters": [
           { "$ref": "#/components/parameters/MxNWindowName" }
@@ -3132,7 +3160,7 @@
       "put": {
         "tags": ["Rendering"],
         "summary": "Update camera state of an MxN cell",
-        "description": "Partial update -- at least one camera field must be present. `standard_view` is applied first; explicit pose fields override its effect (cannot combine `standard_view` with `position`/`focal_point`/`view_up`). Under v2 every MxN cell is 2D, so `perspective_angle` is rejected with 400; `parallel_scale` is accepted. Field validation, unknown-field rejection, and the rest of the contract mirror the StdMulti camera PUT.",
+        "description": "Partial update -- at least one camera field must be present. `standard_view` is applied first; explicit pose fields override its effect (cannot combine `standard_view` with `position`/`focal_point`/`view_up`). Every MxN cell is 2D, so `perspective_angle` is rejected with 400; `parallel_scale` is accepted. Field validation, unknown-field rejection, and the rest of the contract mirror the StdMulti camera PUT.",
         "operationId": "putRenderingMxnCamera",
         "parameters": [
           { "$ref": "#/components/parameters/MxNWindowName" }
@@ -3200,7 +3228,7 @@
       "put": {
         "tags": ["Rendering"],
         "summary": "Step the cell's slice navigator to a target index",
-        "description": "Body: `{\"step\": N}` only. World-anchor moves on a single MxN cell live at the per-cell selected-position resource (`PUT .../selected-position`); global anchor moves at `PUT /rendering/selected-position`. Sending `position` here returns 400 with a hint pointing to both primitives. No range checking -- out-of-range step values are clamped/snapped by the navigator (D15).",
+        "description": "Body: `{\"step\": N}` only. The step is a slice step of that window: its slice group follows, as on a scroll. World-position moves on a single MxN cell live at the per-cell selected-position resource (`PUT .../selected-position`); global ones at `PUT /rendering/selected-position`. Sending `position` here returns 400 with a hint pointing to both primitives. No range checking -- out-of-range step values are clamped/snapped by the navigator (D15).",
         "operationId": "putRenderingMxnSelectedSlice",
         "parameters": [
           { "$ref": "#/components/parameters/MxNWindowName" }
@@ -3241,15 +3269,15 @@
     "/rendering/editors/mxn/windows/{id}/selected-position": {
       "get": {
         "tags": ["Rendering"],
-        "summary": "Get the per-cell 3D world anchor of an MxN cell",
-        "description": "Returns the cell's selected position (3D world anchor) plus scene bounds. Same shape as `GET /rendering/selected-position` but per-cell-scoped -- distinct resource from the global one (D8). An unsynced MxN cell may legitimately have a different anchor than the global one. `bounds.min_position` / `bounds.max_position` are `null` when no geometry is loaded.",
+        "summary": "Get the cursor of an MxN cell's crosshair group",
+        "description": "Returns the cursor of the cell's crosshair group (the point the user picked there) plus scene bounds. Same shape as `GET /rendering/selected-position` but per-cell-scoped: for a window linked to the reserved group `global` on crosshair both report the global cursor; a window in a named crosshair group, or in none, may hold a different one; a window on `global` reports `[0, 0, 0]` with null bounds until the global position is first set. `bounds.min_position` / `bounds.max_position` are `null` when no geometry is loaded.",
         "operationId": "getRenderingMxnSelectedPosition",
         "parameters": [
           { "$ref": "#/components/parameters/MxNWindowName" }
         ],
         "responses": {
           "200": {
-            "description": "Per-cell selected position + scene bounds",
+            "description": "The cursor of the cell's crosshair group + scene bounds",
             "content": {
               "application/json": {
                 "schema": {
@@ -3290,8 +3318,8 @@
       },
       "put": {
         "tags": ["Rendering"],
-        "summary": "Set the per-cell 3D world anchor of an MxN cell",
-        "description": "Sets the cell's selected position. Distinct from the global `/rendering/selected-position` resource: this targets a single cell's anchor via `QmitkAbstractMultiWidget::SetSelectedPosition(point, widgetName)`. Whether the change visibly propagates to other cells (or to the global anchor) depends on the workbench's interactive coupling toolbar state -- that state is intentionally not exposed via REST. Clients that need a deterministic per-cell observation read each cell's `selected-position` after their PUT. No range checking -- out-of-range values are clamped/snapped by MITK (D15).",
+        "summary": "Move an MxN cell as a click at a world point would",
+        "description": "Moves the cell as a click at the given point would: the cursor of its crosshair group goes to the point, and the cut point of its slice group moves so that the cell shows the point, its offset kept; the other windows of both groups follow. When a group is the reserved `global`, the global position (`/rendering/selected-position`) moves, and with it the StdMultiWidget and every window that follows it, in every editor. A 3D cell moves only the cursor of its crosshair group. No range checking: a window whose stack does not reach the point shows its edge slice instead, and its group keeps the point.",
         "operationId": "putRenderingMxnSelectedPosition",
         "parameters": [
           { "$ref": "#/components/parameters/MxNWindowName" }
@@ -3312,7 +3340,7 @@
           }
         },
         "responses": {
-          "204": { "description": "Per-cell anchor updated." },
+          "204": { "description": "Cell moved as a click would." },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "404": { "$ref": "#/components/responses/RenderWindowNotFound" },
           "422": { "$ref": "#/components/responses/RenderingError" },
@@ -3334,7 +3362,7 @@
       "get": {
         "tags": ["Rendering"],
         "summary": "Get MxN window summary",
-        "description": "Per-cell summary. `view_direction` and `links` come from the layout document (persisted state, not live orientation). The optional `name` mirrors the layout document's display label and is omitted when the cell has no display name. Sub-resources: `/camera`, `/selected-slice` (2D cells), `/selected-position`, `/screenshot`. v2 has no 3D MxN cell type, so `has_selected_slice` is always `true`; the field is kept for forward-compat with future v3 cell types.",
+        "description": "Per-cell summary. `view_direction` and `links` come from the layout document (persisted state, not live orientation). The optional `name` mirrors the layout document's display label and is omitted when the cell has no display name. Sub-resources: `/camera`, `/selected-slice` (2D cells), `/selected-position`, `/screenshot`. There is no 3D MxN cell type, so `has_selected_slice` is always `true`; the field is kept for forward-compat with future 3D cell types.",
         "operationId": "getRenderingMxnWindow",
         "parameters": [
           { "$ref": "#/components/parameters/MxNWindowName" }
@@ -3445,13 +3473,13 @@
           },
           "mitk_version": {
             "type": "string",
-            "example": "2026.06.0"
+            "example": "2026.12.0"
           },
           "documentation_url": {
             "type": "string",
             "format": "uri",
             "description": "URL of the REST API specification for the running MITK version. Released builds point to a version-specific path (e.g. /2026.06/); development builds (patch level 99) point to /nightly/.",
-            "example": "https://docs.mitk.org/2026.06/MITKRESTAPISpec.html"
+            "example": "https://docs.mitk.org/2026.12/MITKRESTAPISpec.html"
           },
           "capabilities": {
             "type": "object",
@@ -3600,7 +3628,7 @@
         }
       },
       "PropertyValue": {
-        "description": "Property value. Simple types are returned as-is (boolean, number, string).\nComplex types are returned as `{type, value}` objects.\n",
+        "description": "Property value. Simple types are returned as-is (boolean, number, string).\nComplex types are returned as `{type, value}` objects.\n\nIn requests, a simple value takes the type of the property it changes, so `3` sets a FloatProperty to 3.0, and a `{type, value}` object has to name that type. A new property gets its type from the value: a whole number makes an IntProperty, any other number a FloatProperty, and other types need a `{type, value}` object.\n",
         "oneOf": [
           {
             "type": "boolean"
@@ -3717,7 +3745,15 @@
               },
               "pixel_type": {
                 "type": "string",
-                "description": "Pixel type (Image data only)"
+                "description": "Kind of the pixels, by ITK's name: scalar, rgb, rgba, vector, covariant_vector, diffusion_tensor_3D, symmetric_second_rank_tensor, complex, matrix, ... or unknown (Image data only)"
+              },
+              "component_type": {
+                "type": "string",
+                "description": "Type of each component of a pixel, by ITK's name: unsigned_char, short, int, float, double, ... (Image data only)"
+              },
+              "number_of_components": {
+                "type": "integer",
+                "description": "Number of components of a pixel: 1 for a gray value image, 3 for rgb (Image data only)"
               },
               "points_count": {
                 "type": "integer",
@@ -3837,7 +3873,7 @@
           "alias":     { "type": "string", "example": "stdmulti" },
           "plugin_id": { "type": "string", "example": "org.mitk.editors.stdmultiwidget" },
           "active":    { "type": "boolean" },
-          "windows":   { "type": "array", "items": { "type": "string" }, "description": "Current window identifiers (URL segments for sub-resources). For the MxN editor each entry matches the `id` field of the corresponding `window` leaf in the v2 layout document verbatim, i.e. the canonical fully-qualified form `<editor_name>__<bare>`. For StdMulti, the engine-fixed names (`axial`, `sagittal`, `coronal`, `3d`)." }
+          "windows":   { "type": "array", "items": { "type": "string" }, "description": "Current window identifiers (URL segments for sub-resources). For the MxN editor each entry matches the `id` field of the corresponding `window` leaf in the layout document verbatim, i.e. the canonical fully-qualified form `<editor_name>__<bare>`. For StdMulti, the engine-fixed names (`axial`, `sagittal`, `coronal`, `3d`)." }
         }
       },
       "WindowListItem": {
@@ -3864,7 +3900,7 @@
       },
       "MxNLinks": {
         "type": "object",
-        "description": "Per-cell synchronisation links from the layout document. v2.0 knows only the `selection` dimension; v3 will add more dimensions here additively (zoom, time, crosshair, ...). Tooling that reads the v2 shape continues to work in v3 unchanged.",
+        "description": "The cell's data-selection link from the layout document. Carries only the `selection` key; the other links (time, pan, zoom, slice, crosshair, orientation, windowing, LUT) are in the layout document (`GET /rendering/editors/mxn/layout`), where `time` always targets the reserved group `global` (the application's time), and `slice` and `crosshair` may target it too (the application's position). No user group is named `global`.",
         "required": ["selection"],
         "properties": {
           "selection": {
@@ -3875,19 +3911,19 @@
       },
       "MxNWindowListItem": {
         "type": "object",
-        "description": "Window list entry returned by GET /rendering/editors/mxn/windows. Carries the per-cell layout-document fields so REST clients don't need to fetch the full layout to know which cells exist. Convention: `view_direction` is present iff `kind == \"2d\"`. Under v2 only 2D cells exist, so `view_direction` is required; v3 will relax this when 3D cells are introduced.",
+        "description": "Window list entry returned by GET /rendering/editors/mxn/windows. Carries the per-cell layout-document fields so REST clients don't need to fetch the full layout to know which cells exist. Convention: `view_direction` is present iff `kind == \"2d\"`. Only 2D cells exist, so `view_direction` is required; a future version may relax this when 3D cells are introduced.",
         "required": ["id", "kind", "view_direction", "links"],
         "properties": {
           "id":             { "type": "string", "description": "Canonical fully-qualified MxN cell id (URL segment for sub-resources). Matches the `id` field of the corresponding `window` leaf in the layout document. URL-segment-safe and unique within the layout." },
           "name":           { "type": "string", "minLength": 1, "description": "Optional human-readable display label. Mirrors the optional `name` field of the corresponding `window` leaf in the layout document. Free-form, not unique. Omitted when the cell has no display name set." },
-          "kind":           { "type": "string", "enum": ["2d", "3d"], "description": "Cell kind; always `2d` under v2 (the schema's `view_direction` enum has no `3d` value). `3d` is reserved for v3 forward-compat." },
+          "kind":           { "type": "string", "enum": ["2d", "3d"], "description": "Cell kind; always `2d` today (the layout schema's `view_direction` enum has no `3d` value). `3d` is reserved for forward-compat." },
           "view_direction": { "type": "string", "enum": ["axial", "sagittal", "coronal", "original"], "description": "Persisted view direction from the layout document. Authoring intent, not live orientation -- read live orientation from /camera if needed." },
           "links":          { "$ref": "#/components/schemas/MxNLinks" }
         }
       },
       "MxNWindowInfo": {
         "type": "object",
-        "description": "Per-cell summary returned by GET /rendering/editors/mxn/windows/{id}. Adds capability flags (`has_camera`, `has_selected_slice`, `has_selected_position`) on top of the list-entry fields. Convention: `view_direction` is present iff `kind == \"2d\"`. Under v2 only 2D cells exist, so `view_direction` is required; v3 will relax this when 3D cells are introduced.",
+        "description": "Per-cell summary returned by GET /rendering/editors/mxn/windows/{id}. Adds capability flags (`has_camera`, `has_selected_slice`, `has_selected_position`) on top of the list-entry fields. Convention: `view_direction` is present iff `kind == \"2d\"`. Only 2D cells exist, so `view_direction` is required; a future version may relax this when 3D cells are introduced.",
         "required": ["id", "kind", "view_direction", "links", "has_camera", "has_selected_slice", "has_selected_position"],
         "properties": {
           "id":             { "type": "string", "description": "Canonical fully-qualified MxN cell id. Matches the `id` field of the corresponding `window` leaf in the layout document." },
@@ -3896,8 +3932,8 @@
           "view_direction": { "type": "string", "enum": ["axial", "sagittal", "coronal", "original"] },
           "links":          { "$ref": "#/components/schemas/MxNLinks" },
           "has_camera":            { "type": "boolean" },
-          "has_selected_slice":    { "type": "boolean", "description": "True for 2D cells; reserved for v3 3D cells." },
-          "has_selected_position": { "type": "boolean", "description": "True for every MxN cell -- per-cell selected position is a v2 capability (distinct from the global /rendering/selected-position resource)." }
+          "has_selected_slice":    { "type": "boolean", "description": "True for 2D cells; reserved for future 3D cells." },
+          "has_selected_position": { "type": "boolean", "description": "True for every MxN cell -- per-cell selected position is available on every MxN cell (distinct from the global /rendering/selected-position resource)." }
         }
       },
       "CameraState": {
@@ -4049,7 +4085,7 @@
       "Context": {
         "name": "context",
         "in": "query",
-        "description": "Renderer context for property lookup (e.g., a specific render window name).",
+        "description": "Renderer context for property lookup (e.g., a specific render window name). Property writes refuse a name that is neither an existing render window nor a context that the node has properties for.",
         "schema": {
           "type": "string"
         }
@@ -4066,7 +4102,7 @@
       "DataFormat": {
         "name": "X-MITK-Data-Format",
         "in": "header",
-        "description": "File format extension (without leading dot) for binary uploads.\nAlternative to providing a filename via Content-Disposition.\nExamples: `nrrd`, `nii.gz`, `stl`, `vtp`\n",
+        "description": "File format extension (without leading dot) for binary uploads.\nAlternative to providing a filename via Content-Disposition.\nExamples: `nrrd`, `nii.gz`, `stl`, `vtp`\nAnything that is no file extension answers 400.\n",
         "schema": {
           "type": "string"
         },
@@ -4290,7 +4326,7 @@
         }
       },
       "AccessDenied": {
-        "description": "Client IP is not allowed to access the server. Applied by pre-routing middleware to all endpoints when clientAccessMode is LocalhostOnly or Whitelist.",
+        "description": "Client IP is not allowed to access the server. Applied by pre-routing middleware to all endpoints when clientAccessMode is LocalhostOnly or Whitelist. The endpoints that plugins add also answer it to a request that a web page could send (an Origin header, a cross-site Sec-Fetch-Site header, or a Host header that names no accepted host). The data endpoints answer 403 with the code FILE_ACCESS_DENIED as well, see the response FileAccessDenied.",
         "content": {
           "application/json": {
             "schema": {
@@ -4351,7 +4387,7 @@
         }
       },
       "FileAccessDenied": {
-        "description": "File path is outside allowed directories. Applied by middleware when fileAccessMode=AllowedDirectories and the requested path is not under an allowed directory.",
+        "description": "The client may not use files this way: a referenced file path is outside the allowed directories (fileAccessMode=AllowedDirectories), the client's token has no file access, or a direct upload refers to other files (an NRRD or MetaImage header with a detached data file, .pvti, .pvtp, .mitk, .mitkscene.json) without unrestricted file access. Checked before the file is looked for.",
         "content": {
           "application/json": {
             "schema": {
@@ -4389,7 +4425,7 @@
         }
       },
       "EditorOrBridgeUnavailable": {
-        "description": "The addressed editor surface is unavailable. Returned in three cases: (1) RENDER_WINDOW_NOT_AVAILABLE — no bridge callback is registered (headless / Qt plugin not loaded); (2) RENDER_WINDOW_NOT_AVAILABLE — the editor list provider is registered but does not expose the addressed editor alias (e.g. `mxn`) in this workbench build; (3) EDITOR_NOT_ACTIVE — the editor is known but not currently open.",
+        "description": "The addressed editor surface is unavailable. Returned in four cases: (1) RENDER_WINDOW_NOT_AVAILABLE: no bridge callback is registered (headless / Qt plugin not loaded); (2) RENDER_WINDOW_NOT_AVAILABLE: the editor list provider is registered but does not expose the addressed editor alias (e.g. `mxn`) in this workbench build; (3) EDITOR_NOT_ACTIVE: the editor is known but not currently open; (4) EDITOR_BUSY: the editor is open but temporarily cannot serve requests. Every `/rendering/editors/mxn` endpoint, `PUT /rendering/editors/mxn/layout` included, returns it while the workbench GUI applies a layout (a preset, a file or a dynamic layout) or changes the grid, and while the editor, once shown, fits the windows built while it was hidden; the condition is transient, typically 1-2 s for a rebuild, and a retry after it has cleared succeeds. Requests that arrive while a REST layout PUT is being applied are not rejected: they wait and are served once it has finished.",
         "content": {
           "application/json": {
             "schema": { "$ref": "#/components/schemas/Error" },
@@ -4432,6 +4468,19 @@
                     "instance": "/api/v1/rendering/editors/stdmulti/screenshot"
                   }
                 }
+              },
+              "editorBusy": {
+                "summary": "Editor is busy",
+                "value": {
+                  "error": {
+                    "type": "https://rest-api.mitk.org/errors/EDITOR_BUSY",
+                    "code": "EDITOR_BUSY",
+                    "title": "Editor Busy",
+                    "message": "MxN editor is busy rebuilding or laying out its windows; retry once it has finished",
+                    "status": 503,
+                    "instance": "/api/v1/rendering/editors/mxn/layout"
+                  }
+                }
               }
             }
           }
@@ -4463,7 +4512,7 @@
         }
       },
       "WindowNotFoundOrUnsupported": {
-        "description": "Either the window name is unknown (RENDER_WINDOW_NOT_FOUND) or the sub-resource does not apply to the addressed window -- e.g. selected-slice on the 3D window (UNSUPPORTED_OPERATION).",
+        "description": "Either the window name is unknown (RENDER_WINDOW_NOT_FOUND) or the sub-resource does not apply to the addressed editor, for example because it shows no render window canvas (UNSUPPORTED_OPERATION).",
         "content": {
           "application/json": {
             "schema": { "$ref": "#/components/schemas/Error" },
@@ -4488,9 +4537,9 @@
                     "type": "https://rest-api.mitk.org/errors/UNSUPPORTED_OPERATION",
                     "code": "UNSUPPORTED_OPERATION",
                     "title": "Unsupported Operation",
-                    "message": "selected-slice is not applicable to the 3D window.",
+                    "message": "Active editor does not expose a QmitkAbstractMultiWidget canvas",
                     "status": 404,
-                    "instance": "/api/v1/rendering/editors/stdmulti/windows/3d/selected-slice"
+                    "instance": "/api/v1/rendering/editors/stdmulti/screenshot"
                   }
                 }
               }

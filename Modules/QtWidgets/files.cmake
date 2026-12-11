@@ -1,7 +1,9 @@
 set(H_FILES
+  QmitkCrosshairRotationMode.h
   QmitkCustomVariants.h
   QmitkDataStorageInspectorProviderBase.h
   QmitkEnums.h
+  QmitkMxNSyncDimension.h
 )
 
 set(CPP_FILES
@@ -9,7 +11,7 @@ set(CPP_FILES
   QmitkAbstractMultiWidget.cpp
   QmitkAbstractNodeSelectionWidget.cpp
   QmitkApplicationCursor.cpp
-  QmitkAutomatedLayoutWidget.cpp
+  QmitkCitationCard.cpp
   QmitkDataStorageComboBox.cpp
   QmitkDataStorageDefaultListModel.cpp
   QmitkDataStorageHistoryModel.cpp
@@ -23,17 +25,19 @@ set(CPP_FILES
   QmitkFileReaderWriterOptionsWidget.cpp
   QmitkFileWriterOptionsDialog.cpp
   QmitkFloatingTextPopup.cpp
+  QmitkInfoCard.cpp
   QmitkInteractionSchemeToolBar.cpp
   QmitkIOUtil.cpp
   QmitkLevelWindowPresetDefinitionDialog.cpp
   QmitkLevelWindowRangeChangeDialog.cpp
   QmitkLevelWindowWidgetContextMenu.cpp
   QmitkLevelWindowWidget.cpp
+  QmitkLineCompletionTextEdit.cpp
   QmitkLineEditLevelWindowWidget.cpp
+  QmitkLinkHandler.cpp
   QmitkMemoryUsageIndicatorView.cpp
   QmitkMimeTypes.cpp
   QmitkMultiNodeSelectionWidget.cpp
-  QmitkMultiWidgetConfigurationToolBar.cpp
   QmitkMultiWidgetLayoutManager.cpp
   QmitkMultiWidgetLayoutSelectionWidget.cpp
   QmitkNodeDescriptor.cpp
@@ -42,10 +46,11 @@ set(CPP_FILES
   QmitkNodeSelectionDialog.cpp
   QmitkNodeSelectionListItemWidget.cpp
   QmitkNodeSelectionPreferenceHelper.cpp
-  QmitkNodeDescriptor.cpp
   QmitkColoredNodeDescriptor.cpp
   QmitkNodeDescriptorManager.cpp
-  QmitkProgressBar.cpp
+  QmitkPartLock.cpp
+  QmitkProgressNotification.cpp
+  QmitkProgressNotificationOverlay.cpp
   QmitkPropertiesTableEditor.cpp
   QmitkPropertiesTableModel.cpp
   QmitkPropertyDelegate.cpp
@@ -55,25 +60,39 @@ set(CPP_FILES
   QmitkRenderingManagerFactory.cpp
   QmitkRenderWindow.cpp
   QmitkRenderWindowMenu.cpp
+  QmitkRenderWindowMenuBar.cpp
+  QmitkRenderWindowProximity.cpp
   QmitkRenderWindowUtilityWidget.cpp
   QmitkRenderWindowWidget.cpp
   QmitkRenderWindowContextDataStorageInspector.cpp
   mitkRenderWindowLayerController.cpp
   mitkRenderWindowLayerUtilities.cpp
   mitkRenderWindowViewDirectionController.cpp
+  mitkMxNSliceAxis.cpp
   QmitkServiceListWidget.cpp
   QmitkSingleNodeSelectionWidget.cpp
   QmitkSliceNavigationWidget.cpp
   QmitkSliderLevelWindowWidget.cpp
+  QmitkSpeechBubbleFrame.cpp
   QmitkStdMultiWidget.cpp
   QmitkStepperAdapter.cpp
+  QmitkMxN3DCamera.cpp
+  QmitkMxNArrangeMode.cpp
+  QmitkMxNAxisGlyph.cpp
+  QmitkMxNCellOverlay.cpp
+  QmitkMxNDynamicLayout.cpp
+  QmitkMxNDynamicLayoutDialog.cpp
+  QmitkMxNGroupJoinMode.cpp
+  QmitkMxNLayoutEditorWidget.cpp
   QmitkMxNMultiWidget.cpp
+  QmitkMxNPresets.cpp
+  QmitkMxNSyncBarcodeWidget.cpp
+  QmitkVeil.cpp
   QmitkDataStorageComboBoxWithSelectNone.cpp
   QmitkDataStorageFilterProxyModel.cpp
   QmitkPropertyItem.cpp
   QmitkPropertyItemDelegate.cpp
   QmitkPropertyItemModel.cpp
-  QmitkStyleManager.cpp
   QmitkAbstractDataStorageInspector.cpp
   QmitkDataStorageFavoriteNodesInspector.cpp
   QmitkDataStorageListInspector.cpp
@@ -94,7 +113,6 @@ set(CPP_FILES
 )
 
 set(UI_FILES
-  QmitkAutomatedLayoutWidget.ui
   QmitkFileReaderOptionsDialog.ui
   QmitkFileWriterOptionsDialog.ui
   QmitkLevelWindowPresetDefinition.ui
@@ -105,6 +123,7 @@ set(UI_FILES
   QmitkMultiWidgetLayoutSelectionWidget.ui
   QmitkNodeSelectionDialog.ui
   QmitkNodeSelectionListItemWidget.ui
+  QmitkProgressNotification.ui
   QmitkRenderWindowContextDataStorageInspector.ui
   QmitkServiceListWidgetControls.ui
   QmitkSingleNodeSelectionWidget.ui
@@ -117,7 +136,14 @@ set(UI_FILES
 )
 
 set(RESOURCE_FILES
-  mxnLayout_twoRowsEachDirection.json
+  mxnLayout_01_mprAnd3d.json
+  mxnLayout_02_focusContext.json
+  mxnLayout_03_twoLooks.json
+  mxnLayout_04_lightbox.json
+  mxnLayout_05_sliceContext.json
+  mxnLayout_06_2dAnd3d.json
+  mxnLayout_07_3dThreeSides.json
+  mxnLayout_08_overviewDetail.json
 )
 
 set(QRC_FILES

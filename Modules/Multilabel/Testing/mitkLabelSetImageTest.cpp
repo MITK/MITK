@@ -11,13 +11,23 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <mitkIOUtil.h>
+#include <mitkImageReadAccessor.h>
 #include <mitkImageStatisticsHolder.h>
+#include <mitkImageWriteAccessor.h>
 #include <mitkLabelSetImage.h>
 #include <mitkLabelSetImageConverter.h>
+#include <mitkLabelSetImageHelper.h>
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
 #include <mitkAutoCropImageFilter.h>
+#include <mitkLookupTable.h>
+
+#include <vtkMath.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
 
 namespace CppUnit
 {
@@ -75,10 +85,31 @@ class mitkLabelSetImageTestSuite : public mitk::TestFixture
   MITK_TEST(TestRemoveGroup_StaleActiveLabelReselection_Ignored);
   MITK_TEST(TestSetActiveLabel_StaleValueIgnored_ActiveLayerStaysValid);
   MITK_TEST(TestGetActiveLayer_StaleActiveDuringLabelRemovedEvent_FallsBack);
+  MITK_TEST(TestRemoveGroup_GroupsQueriedDuringLabelRemovedEvent_AreConsistent);
   MITK_TEST(TestRemoveLabels);
   MITK_TEST(TestEraseLabels);
+  MITK_TEST(TestEraseLabel_Dynamic);
+  MITK_TEST(TestIsEmpty);
+  MITK_TEST(TestIsEmpty_Static);
   MITK_TEST(TestMergeLabels);
+  MITK_TEST(TestSplitLabelIntoConnectedComponents);
+  MITK_TEST(TestSplitLabelIntoConnectedComponents_SingleComponent);
+  MITK_TEST(TestSplitLabelIntoConnectedComponents_Dynamic);
+  MITK_TEST(TestSplitLabelIntoConnectedComponents_Static);
+  MITK_TEST(TestSplitLabelIntoConnectedComponents_OtherGroup);
+  MITK_TEST(TestSplitLabelIntoConnectedComponents_HighestLabelValue);
+  MITK_TEST(TestGetUnusedLabelValue_AfterHighestLabelValue);
   MITK_TEST(TestCreateLabelMask);
+  MITK_TEST(TestUpdateCenterOfMass);
+  MITK_TEST(TestUpdateCenterOfMass_ReusedUntilGroupImageChanges);
+  MITK_TEST(TestUpdateCenterOfMass_EmptyLabel_ResetsCenter);
+  MITK_TEST(TestUpdateCenterOfMass_Dynamic);
+  MITK_TEST(TestMeasureLabels);
+  MITK_TEST(TestGetVoxelVolume);
+  MITK_TEST(TestSuggestNewLabelColor_FirstColorIsFirstPaletteColor);
+  MITK_TEST(TestSuggestNewLabelColor_KeepsAwayFromPreviewColor);
+  MITK_TEST(TestApplyLabelClassProperties_JoinsClassLikeItsLowestValue);
+  MITK_TEST(TestApplyLabelClassProperties_NoOtherMemberInGroup_KeepsLabel);
   CPPUNIT_TEST_SUITE_END();
 
 private:
@@ -571,9 +602,8 @@ public:
     m_LabelSetImage->AddGroup({ label2 });
     m_LabelSetImage->SetActiveLabel(2); // active label lives in the group to be removed
 
-    // During RemoveGroup, LabelRemovedEvent for value 2 fires after the value is
-    // erased from the maps but before m_ActiveLabelValue is reset: GetActiveLayer
-    // is queried on a transiently-stale active value and must not throw.
+    // Observers of LabelRemovedEvent query the active layer while the group of the
+    // active label is removed. GetActiveLayer must not throw for them.
     bool observerThrew = false;
     std::string description;
     auto tag = m_LabelSetImage->AddObserver(mitk::LabelRemovedEvent(),
@@ -585,8 +615,30 @@ public:
 
     CPPUNIT_ASSERT_NO_THROW(m_LabelSetImage->RemoveGroup(1));
     m_LabelSetImage->RemoveObserver(tag);
-    CPPUNIT_ASSERT_MESSAGE("GetActiveLayer must not throw on a transiently-stale active value: " + description,
+    CPPUNIT_ASSERT_MESSAGE("GetActiveLayer must not throw while the group of the active label is removed: " + description,
                            !observerThrew);
+  }
+
+  /** Observers query the segmentation while they handle an event, e.g. for the labels of a group.
+   * An exception out of an observer ends RemoveGroup() where it is, so a group that still lists
+   * an already removed label at that time would stay behind half removed. */
+  void TestRemoveGroup_GroupsQueriedDuringLabelRemovedEvent_AreConsistent()
+  {
+    m_LabelSetImage->AddLabel(mitk::Label::New(1, "Label1"), 0);
+    m_LabelSetImage->AddGroup({ mitk::Label::New(2, "Label2"), mitk::Label::New(3, "Label3") });
+
+    auto tag = m_LabelSetImage->AddObserver(mitk::LabelRemovedEvent(),
+      [this](const itk::EventObject&)
+      {
+        for (mitk::MultiLabelSegmentation::GroupIndexType group = 0; group < m_LabelSetImage->GetNumberOfGroups(); ++group)
+          m_LabelSetImage->GetConstLabelsByValue(m_LabelSetImage->GetLabelValuesByGroup(group));
+      });
+
+    CPPUNIT_ASSERT_NO_THROW(m_LabelSetImage->RemoveGroup(1));
+    m_LabelSetImage->RemoveObserver(tag);
+
+    CPPUNIT_ASSERT_EQUAL(1u, m_LabelSetImage->GetNumberOfGroups());
+    CPPUNIT_ASSERT(mitk::MultiLabelSegmentation::LabelValueVectorType({ 1 }) == m_LabelSetImage->GetAllLabelValues());
   }
 
   void TestRemoveLabels()
@@ -719,6 +771,517 @@ public:
 
     // Count all pixels with value 6 = 507
     CPPUNIT_ASSERT_MESSAGE("Label mask not correctly created", maskImage->GetStatistics()->GetCountOfMaxValuedVoxels() == 507);
+  }
+
+  static mitk::MultiLabelSegmentation::Pointer CreateCenterOfMassTestSegmentation(mitk::TimeStepType timeSteps)
+  {
+    auto referenceImage = mitk::Image::New();
+    unsigned int dimensions[4] = { 96, 128, 52, static_cast<unsigned int>(timeSteps) };
+    referenceImage->Initialize(mitk::MakeScalarPixelType<char>(), 1 < timeSteps ? 4 : 3, dimensions);
+
+    mitk::Vector3D spacing;
+    mitk::FillVector3D(spacing, 0.5, 2.0, 3.0);
+    referenceImage->SetSpacing(spacing);
+
+    mitk::Point3D origin;
+    mitk::FillVector3D(origin, 10.0, -20.0, 30.0);
+    referenceImage->SetOrigin(origin);
+
+    auto segmentation = mitk::MultiLabelSegmentation::New();
+    segmentation->Initialize(referenceImage);
+    segmentation->AddLabel(mitk::Label::New(5, "Target"), 0);
+    segmentation->AddLabel(mitk::Label::New(6, "Other"), 0);
+
+    return segmentation;
+  }
+
+  /** Sets all voxels of the inclusive index box [first, last] at the time step to the value. */
+  static void PaintBox(mitk::Image* groupImage, mitk::TimeStepType timeStep,
+    const std::array<std::size_t, 3>& first, const std::array<std::size_t, 3>& last, mitk::Label::PixelType value)
+  {
+    {
+      mitk::ImageWriteAccessor accessor(groupImage);
+      auto* pixels = static_cast<mitk::Label::PixelType*>(accessor.GetData());
+
+      const std::size_t sizeX = groupImage->GetDimension(0);
+      const std::size_t sizeY = groupImage->GetDimension(1);
+      const std::size_t sizeZ = groupImage->GetDimension(2);
+
+      for (auto z = first[2]; z <= last[2]; ++z)
+      {
+        for (auto y = first[1]; y <= last[1]; ++y)
+        {
+          for (auto x = first[0]; x <= last[0]; ++x)
+            pixels[((timeStep * sizeZ + z) * sizeY + y) * sizeX + x] = value;
+        }
+      }
+    }
+
+    groupImage->Modified();
+  }
+
+  /** Converts without BaseGeometry::IndexToWorld() to check it independently. Assumes no rotation. */
+  static mitk::Point3D IndexToWorld(const mitk::BaseGeometry* geometry, const mitk::Point3D& index)
+  {
+    const auto origin = geometry->GetOrigin();
+    const auto spacing = geometry->GetSpacing();
+
+    mitk::Point3D world;
+    for (unsigned int i = 0; i < 3; ++i)
+      world[i] = origin[i] + spacing[i] * index[i];
+
+    return world;
+  }
+
+  void TestUpdateCenterOfMass()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(1);
+    auto* groupImage = segmentation->GetGroupImage(0);
+
+    // Two boxes of different size far apart in z, so that the sums of several chunks are combined.
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, 5);  // 2000 voxels around (14.5, 24.5, 14.5)
+    PaintBox(groupImage, 0, { 60, 20, 35 }, { 69, 29, 44 }, 5); // 1000 voxels around (64.5, 24.5, 39.5)
+    PaintBox(groupImage, 0, { 80, 100, 0 }, { 95, 127, 51 }, 6);
+
+    segmentation->UpdateCenterOfMass(5, 0);
+
+    mitk::Point3D expectedIndex;
+    mitk::FillVector3D(expectedIndex, (2000 * 14.5 + 1000 * 64.5) / 3000, 24.5, (2000 * 14.5 + 1000 * 39.5) / 3000);
+
+    const auto label = segmentation->GetLabel(5);
+    CPPUNIT_ASSERT_MESSAGE("Wrong center of mass index",
+      mitk::Equal(label->GetCenterOfMassIndex(), expectedIndex, mitk::eps, true));
+    CPPUNIT_ASSERT_MESSAGE("Wrong center of mass coordinates",
+      mitk::Equal(label->GetCenterOfMassCoordinates(), IndexToWorld(segmentation->GetGeometry(), expectedIndex), mitk::eps, true));
+  }
+
+  void TestUpdateCenterOfMass_ReusedUntilGroupImageChanges()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(1);
+    auto* groupImage = segmentation->GetGroupImage(0);
+    const auto label = segmentation->GetLabel(5);
+
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, 5);
+    segmentation->UpdateCenterOfMass(5, 0);
+    const auto centerOfMassMTime = label->GetCenterOfMassMTime();
+
+    segmentation->UpdateCenterOfMass(5, 0);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Center of mass was recomputed although the group image did not change",
+      centerOfMassMTime, label->GetCenterOfMassMTime());
+
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, 0);
+    PaintBox(groupImage, 0, { 60, 20, 35 }, { 69, 29, 44 }, 5);
+    segmentation->UpdateCenterOfMass(5, 0);
+
+    mitk::Point3D expectedIndex;
+    mitk::FillVector3D(expectedIndex, 64.5, 24.5, 39.5);
+    CPPUNIT_ASSERT_MESSAGE("Center of mass was not recomputed after the group image changed",
+      mitk::Equal(label->GetCenterOfMassIndex(), expectedIndex, mitk::eps, true));
+  }
+
+  void TestUpdateCenterOfMass_EmptyLabel_ResetsCenter()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(1);
+    auto* groupImage = segmentation->GetGroupImage(0);
+    const auto label = segmentation->GetLabel(5);
+
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, 5);
+    segmentation->UpdateCenterOfMass(5, 0);
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, 0);
+    segmentation->UpdateCenterOfMass(5, 0);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Center of mass of an empty label was not reset",
+      itk::ModifiedTimeType(0), label->GetCenterOfMassMTime());
+  }
+
+  void TestUpdateCenterOfMass_Dynamic()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(2);
+    auto* groupImage = segmentation->GetGroupImage(0);
+    const auto label = segmentation->GetLabel(5);
+
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, 5);
+    PaintBox(groupImage, 1, { 60, 20, 35 }, { 69, 29, 44 }, 5);
+
+    mitk::Point3D expectedIndex0;
+    mitk::FillVector3D(expectedIndex0, 14.5, 24.5, 14.5);
+    mitk::Point3D expectedIndex1;
+    mitk::FillVector3D(expectedIndex1, 64.5, 24.5, 39.5);
+
+    segmentation->UpdateCenterOfMass(5, 0);
+    CPPUNIT_ASSERT_MESSAGE("Wrong center of mass index at time step 0",
+      mitk::Equal(label->GetCenterOfMassIndex(), expectedIndex0, mitk::eps, true));
+
+    segmentation->UpdateCenterOfMass(5, 1);
+    CPPUNIT_ASSERT_MESSAGE("Wrong center of mass index at time step 1",
+      mitk::Equal(label->GetCenterOfMassIndex(), expectedIndex1, mitk::eps, true));
+    CPPUNIT_ASSERT_MESSAGE("Wrong center of mass coordinates at time step 1",
+      mitk::Equal(label->GetCenterOfMassCoordinates(), IndexToWorld(segmentation->GetGeometry(1), expectedIndex1), mitk::eps, true));
+
+    segmentation->UpdateCenterOfMass(5, 0);
+    CPPUNIT_ASSERT_MESSAGE("Center of mass of time step 1 was reused for time step 0",
+      mitk::Equal(label->GetCenterOfMassIndex(), expectedIndex0, mitk::eps, true));
+
+    CPPUNIT_ASSERT_THROW(segmentation->UpdateCenterOfMass(5, 2), mitk::Exception);
+  }
+
+  void TestMeasureLabels()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(2);
+    auto* groupImage = segmentation->GetGroupImage(0);
+
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, 5);  // 2000 voxels around (14.5, 24.5, 14.5)
+    PaintBox(groupImage, 0, { 60, 20, 35 }, { 69, 29, 44 }, 6); // 1000 voxels around (64.5, 24.5, 39.5)
+    PaintBox(groupImage, 0, { 1, 1, 1 }, { 1, 1, 1 }, 7);       // a value without a label
+    PaintBox(groupImage, 1, { 95, 127, 51 }, { 95, 127, 51 }, 5);
+
+    const auto first = segmentation->MeasureLabels(0, 0);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Only labels with pixels are measured", std::size_t(2), first.size());
+    CPPUNIT_ASSERT_EQUAL(std::uint64_t(2000), first.at(5).VoxelCount);
+    CPPUNIT_ASSERT_EQUAL(std::uint64_t(1000), first.at(6).VoxelCount);
+
+    mitk::Point3D expected;
+    mitk::FillVector3D(expected, 14.5, 24.5, 14.5);
+    CPPUNIT_ASSERT_MESSAGE("Wrong centroid of label 5", mitk::Equal(first.at(5).CentroidIndex, expected, mitk::eps, true));
+    mitk::FillVector3D(expected, 64.5, 24.5, 39.5);
+    CPPUNIT_ASSERT_MESSAGE("Wrong centroid of label 6", mitk::Equal(first.at(6).CentroidIndex, expected, mitk::eps, true));
+
+    const auto second = segmentation->MeasureLabels(0, 1);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Wrong labels at time step 1", std::size_t(1), second.size());
+    CPPUNIT_ASSERT_EQUAL(std::uint64_t(1), second.at(5).VoxelCount);
+    mitk::FillVector3D(expected, 95.0, 127.0, 51.0);
+    CPPUNIT_ASSERT_MESSAGE("Wrong centroid of the last voxel", mitk::Equal(second.at(5).CentroidIndex, expected, mitk::eps, true));
+
+    CPPUNIT_ASSERT_THROW(segmentation->MeasureLabels(0, 2), mitk::Exception);
+    CPPUNIT_ASSERT_THROW(segmentation->MeasureLabels(1, 0), mitk::Exception);
+
+    mitk::ImageWriteAccessor writer(groupImage);
+    CPPUNIT_ASSERT_THROW(segmentation->MeasureLabels(0, 0), mitk::MemoryIsLockedException);
+  }
+
+  void TestGetVoxelVolume()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(2);
+    PaintBox(segmentation->GetGroupImage(0), 0, { 10, 20, 5 }, { 19, 29, 24 }, 5); // 2000 voxels
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(3.0, segmentation->GetVoxelVolume(0), mitk::eps);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(3.0, segmentation->GetVoxelVolume(1), mitk::eps);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(6000.0,
+      static_cast<double>(segmentation->MeasureLabels(0, 0).at(5).VoxelCount) * segmentation->GetVoxelVolume(0), mitk::eps);
+
+    CPPUNIT_ASSERT_THROW(segmentation->GetVoxelVolume(2), mitk::Exception);
+  }
+
+  void TestEraseLabel_Dynamic()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(2);
+    auto* groupImage = segmentation->GetGroupImage(0);
+
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, 5);
+    PaintBox(groupImage, 1, { 60, 20, 35 }, { 69, 29, 44 }, 5);
+    PaintBox(groupImage, 1, { 1, 1, 1 }, { 1, 1, 1 }, 6);
+
+    segmentation->EraseLabel(5);
+
+    CPPUNIT_ASSERT_MESSAGE("Label was not erased at time step 0", segmentation->IsEmpty(5, 0));
+    CPPUNIT_ASSERT_MESSAGE("Label was not erased at time step 1", segmentation->IsEmpty(5, 1));
+    CPPUNIT_ASSERT_MESSAGE("Another label was erased", !segmentation->IsEmpty(6, 1));
+  }
+
+  void TestIsEmpty()
+  {
+    // 128 * 128 * 100 voxels per time step, so that the scan is split into a block of 2^20 voxels and a shorter one.
+    auto referenceImage = mitk::Image::New();
+    unsigned int dimensions[4] = { 128, 128, 100, 2 };
+    referenceImage->Initialize(mitk::MakeScalarPixelType<char>(), 4, dimensions);
+
+    auto segmentation = mitk::MultiLabelSegmentation::New();
+    segmentation->Initialize(referenceImage);
+    segmentation->AddLabel(mitk::Label::New(5, "Target"), 0);
+    auto* groupImage = segmentation->GetGroupImage(0);
+
+    CPPUNIT_ASSERT_MESSAGE("Label without pixels is not empty", segmentation->IsEmpty(5, 0));
+    CPPUNIT_ASSERT_MESSAGE("Label without pixels is not empty at time step 1", segmentation->IsEmpty(5, 1));
+
+    // The last voxel of the first block, the first voxel of the second block, and the last voxel of the time step.
+    const std::array<std::array<std::size_t, 3>, 3> voxels = { { { 127, 127, 63 }, { 0, 0, 64 }, { 127, 127, 99 } } };
+
+    for (const auto& voxel : voxels)
+    {
+      PaintBox(groupImage, 1, voxel, voxel, 5);
+
+      CPPUNIT_ASSERT_MESSAGE("Label is not empty at time step 0 although only time step 1 was painted", segmentation->IsEmpty(5, 0));
+      CPPUNIT_ASSERT_MESSAGE("Label with a pixel is empty", !segmentation->IsEmpty(5, 1));
+      CPPUNIT_ASSERT_MESSAGE("Label overload disagrees with the value overload", !segmentation->IsEmpty(segmentation->GetLabel(5), 1));
+
+      PaintBox(groupImage, 1, voxel, voxel, mitk::MultiLabelSegmentation::UNLABELED_VALUE);
+    }
+
+    CPPUNIT_ASSERT_THROW(segmentation->IsEmpty(5, 2), mitk::Exception);
+  }
+
+  void TestIsEmpty_Static()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(1);
+    PaintBox(segmentation->GetGroupImage(0), 0, { 1, 1, 1 }, { 1, 1, 1 }, 5);
+
+    CPPUNIT_ASSERT_MESSAGE("Static segmentation was not checked for a later time step", !segmentation->IsEmpty(5, 3));
+  }
+
+  static std::size_t CountVoxels(const mitk::Image* groupImage, mitk::TimeStepType timeStep, mitk::Label::PixelType value)
+  {
+    mitk::ImageReadAccessor accessor(groupImage, groupImage->GetVolumeData(timeStep));
+    const auto* pixels = static_cast<const mitk::Label::PixelType*>(accessor.GetData());
+    const std::size_t numPixels = std::size_t(1) * groupImage->GetDimension(0) * groupImage->GetDimension(1) * groupImage->GetDimension(2);
+
+    return static_cast<std::size_t>(std::count(pixels, pixels + numPixels, value));
+  }
+
+  void TestSplitLabelIntoConnectedComponents()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(1);
+    auto* groupImage = segmentation->GetGroupImage(0);
+    const auto label = segmentation->GetLabel(5);
+    label->SetTrackingID("Nodule");
+    label->SetTrackingUID("1.2.3");
+
+    // In raster order the smallest component comes first and the largest last, so the result order comes from sorting.
+    PaintBox(groupImage, 0, { 90, 5, 0 }, { 90, 5, 0 }, 5);
+    PaintBox(groupImage, 0, { 60, 20, 10 }, { 69, 29, 19 }, 5);
+    PaintBox(groupImage, 0, { 10, 20, 25 }, { 19, 29, 44 }, 5);
+    PaintBox(groupImage, 0, { 70, 20, 10 }, { 75, 29, 19 }, 6); // Touches the medium component, but belongs to another label.
+
+    const auto result = mitk::LabelSetImageHelper::SplitLabelIntoConnectedComponents(segmentation,5, 0);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Wrong number of instances", std::size_t(3), result.size());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The split label does not come first", mitk::Label::PixelType(5), result[0]);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The label does not keep the largest component", std::size_t(2000), CountVoxels(groupImage, 0, 5));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Wrong second instance", std::size_t(1000), CountVoxels(groupImage, 0, result[1]));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Wrong third instance", std::size_t(1), CountVoxels(groupImage, 0, result[2]));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Another label was changed", std::size_t(600), CountVoxels(groupImage, 0, 6));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Instances were not added", 4u, segmentation->GetNumberOfLabels(0));
+    CPPUNIT_ASSERT_MESSAGE("The label lost its tracking ID", label->HasTrackingID() && label->HasTrackingUID());
+
+    for (std::size_t i = 1; i < result.size(); ++i)
+    {
+      const auto instance = segmentation->GetLabel(result[i]);
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Instance is in another group", mitk::MultiLabelSegmentation::GroupIndexType(0), segmentation->GetGroupIndexOfLabel(result[i]));
+      CPPUNIT_ASSERT_EQUAL_MESSAGE("Instance has another name", label->GetName(), instance->GetName());
+      CPPUNIT_ASSERT_MESSAGE("Instance has another color", label->GetColor() == instance->GetColor());
+      CPPUNIT_ASSERT_MESSAGE("Instance kept the tracking ID of the label", !instance->HasTrackingID() && !instance->HasTrackingUID());
+    }
+  }
+
+  void TestSplitLabelIntoConnectedComponents_SingleComponent()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(1);
+    auto* groupImage = segmentation->GetGroupImage(0);
+
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, 5);
+    PaintBox(groupImage, 0, { 20, 30, 25 }, { 20, 30, 25 }, 5); // Touches the box at a corner only.
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("A label connected at a corner was split",
+      mitk::MultiLabelSegmentation::LabelValueVectorType({ 5 }), mitk::LabelSetImageHelper::SplitLabelIntoConnectedComponents(segmentation,5, 0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("An empty label was split",
+      mitk::MultiLabelSegmentation::LabelValueVectorType({ 6 }), mitk::LabelSetImageHelper::SplitLabelIntoConnectedComponents(segmentation,6, 0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Labels were added", 2u, segmentation->GetNumberOfLabels(0));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The label content changed", std::size_t(2001), CountVoxels(groupImage, 0, 5));
+    CPPUNIT_ASSERT_THROW(mitk::LabelSetImageHelper::SplitLabelIntoConnectedComponents(segmentation,7, 0), mitk::Exception);
+  }
+
+  void TestSplitLabelIntoConnectedComponents_Dynamic()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(2);
+    auto* groupImage = segmentation->GetGroupImage(0);
+
+    for (mitk::TimeStepType timeStep = 0; timeStep < 2; ++timeStep)
+    {
+      PaintBox(groupImage, timeStep, { 10, 20, 5 }, { 19, 29, 24 }, 5);
+      PaintBox(groupImage, timeStep, { 60, 20, 35 }, { 69, 29, 44 }, 5);
+    }
+
+    const auto result = mitk::LabelSetImageHelper::SplitLabelIntoConnectedComponents(segmentation,5, 1);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Wrong number of instances", std::size_t(2), result.size());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Time step 0 was split", std::size_t(3000), CountVoxels(groupImage, 0, 5));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Instance has content at time step 0", std::size_t(0), CountVoxels(groupImage, 0, result[1]));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The label does not keep the largest component", std::size_t(2000), CountVoxels(groupImage, 1, 5));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Wrong instance at time step 1", std::size_t(1000), CountVoxels(groupImage, 1, result[1]));
+    CPPUNIT_ASSERT_THROW(mitk::LabelSetImageHelper::SplitLabelIntoConnectedComponents(segmentation,5, 2), mitk::Exception);
+  }
+
+  void TestSplitLabelIntoConnectedComponents_Static()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(1);
+    auto* groupImage = segmentation->GetGroupImage(0);
+
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, 5);
+    PaintBox(groupImage, 0, { 60, 20, 35 }, { 69, 29, 44 }, 5);
+
+    // As for an image of several time steps, which the single time step serves.
+    const auto result = mitk::LabelSetImageHelper::SplitLabelIntoConnectedComponents(segmentation,5, 3);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Wrong number of instances", std::size_t(2), result.size());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The label does not keep the largest component", std::size_t(2000), CountVoxels(groupImage, 0, 5));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Wrong instance", std::size_t(1000), CountVoxels(groupImage, 0, result[1]));
+  }
+
+  void TestSplitLabelIntoConnectedComponents_OtherGroup()
+  {
+    auto segmentation = CreateCenterOfMassTestSegmentation(1);
+    const auto group = segmentation->AddGroup();
+    segmentation->AddLabel(mitk::Label::New(7, "Second group"), group);
+    auto* groupImage = segmentation->GetGroupImage(group);
+
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, 7);
+    PaintBox(groupImage, 0, { 60, 20, 35 }, { 69, 29, 44 }, 7);
+
+    const auto result = mitk::LabelSetImageHelper::SplitLabelIntoConnectedComponents(segmentation,7, 0);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Wrong number of instances", std::size_t(2), result.size());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Instance is in another group", group, segmentation->GetGroupIndexOfLabel(result[1]));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The label does not keep the largest component", std::size_t(2000), CountVoxels(groupImage, 0, 7));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Wrong instance", std::size_t(1000), CountVoxels(groupImage, 0, result[1]));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The first group was changed", std::size_t(0), CountVoxels(segmentation->GetGroupImage(0), 0, result[1]));
+  }
+
+  void TestSplitLabelIntoConnectedComponents_HighestLabelValue()
+  {
+    // As a segmentation converted from a 16 bit mask whose foreground is the highest value.
+    auto segmentation = CreateCenterOfMassTestSegmentation(1);
+    segmentation->AddLabel(mitk::Label::New(mitk::Label::MAX_LABEL_VALUE, "Highest"), 0);
+    auto* groupImage = segmentation->GetGroupImage(0);
+
+    PaintBox(groupImage, 0, { 10, 20, 5 }, { 19, 29, 24 }, mitk::Label::MAX_LABEL_VALUE);
+    PaintBox(groupImage, 0, { 60, 20, 35 }, { 69, 29, 44 }, mitk::Label::MAX_LABEL_VALUE);
+
+    const auto result = mitk::LabelSetImageHelper::SplitLabelIntoConnectedComponents(segmentation,mitk::Label::MAX_LABEL_VALUE, 0);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Wrong number of instances", std::size_t(2), result.size());
+    CPPUNIT_ASSERT_MESSAGE("The instance got the unlabeled value", mitk::MultiLabelSegmentation::UNLABELED_VALUE != result[1]);
+    CPPUNIT_ASSERT_MESSAGE("A label with the unlabeled value exists", !segmentation->ExistLabel(mitk::MultiLabelSegmentation::UNLABELED_VALUE));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The label does not keep the largest component", std::size_t(2000), CountVoxels(groupImage, 0, mitk::Label::MAX_LABEL_VALUE));
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Voxels of the instance were lost", std::size_t(1000), CountVoxels(groupImage, 0, result[1]));
+  }
+
+  void TestGetUnusedLabelValue_AfterHighestLabelValue()
+  {
+    // Labels 5 and 6, and the highest value.
+    auto segmentation = CreateCenterOfMassTestSegmentation(1);
+    segmentation->AddLabel(mitk::Label::New(mitk::Label::MAX_LABEL_VALUE, "Highest"), 0);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The value after the highest one wrapped to an unusable value",
+      mitk::MultiLabelSegmentation::LabelValueType(1), segmentation->GetUnusedLabelValue());
+
+    segmentation->AddLabel(mitk::Label::New(1, "One"), 0);
+
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The lowest unused value was not found",
+      mitk::MultiLabelSegmentation::LabelValueType(2), segmentation->GetUnusedLabelValue());
+  }
+
+  void TestSuggestNewLabelColor_FirstColorIsFirstPaletteColor()
+  {
+    double paletteColor[3];
+    mitk::LookupTable::GetMultiLabelColor(0, paletteColor);
+
+    const auto color = mitk::LabelSetImageHelper::SuggestNewLabelColor({});
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Red differs from the first palette color", paletteColor[0], color.GetRed(), 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Green differs from the first palette color", paletteColor[1], color.GetGreen(), 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("Blue differs from the first palette color", paletteColor[2], color.GetBlue(), 1e-6);
+  }
+
+  void TestSuggestNewLabelColor_KeepsAwayFromPreviewColor()
+  {
+    const auto toLab = [](const mitk::Color& color) {
+      const double rgb[3] = { color.GetRed(), color.GetGreen(), color.GetBlue() };
+      std::array<double, 3> lab{};
+      vtkMath::RGBToLab(rgb, lab.data());
+      return lab;
+    };
+
+    const auto previewLab = toLab(mitk::LabelSetImageHelper::GetPreviewColor());
+    std::vector<mitk::Color> usedColors;
+
+    // As many colors as the palette holds, which once included a green next to the preview color.
+    for (int i = 0; i < mitk::LookupTable::GetMultiLabelColorCount(); ++i)
+    {
+      const auto color = mitk::LabelSetImageHelper::SuggestNewLabelColor(usedColors);
+      const auto lab = toLab(color);
+      const auto distance = std::sqrt(std::pow(lab[0] - previewLab[0], 2) + std::pow(lab[1] - previewLab[1], 2) + std::pow(lab[2] - previewLab[2], 2));
+
+      CPPUNIT_ASSERT_MESSAGE("Color " + std::to_string(i) + " looks like the preview color", distance > 20.0);
+      usedColors.push_back(color);
+    }
+  }
+
+  /** Group 0 holds the class "Liver" with the values 5 (red, coded) and 3 (green, coded differently),
+   * group 1 a "Liver" of its own. */
+  static mitk::MultiLabelSegmentation::Pointer CreateLabelClassTestSegmentation()
+  {
+    auto referenceImage = mitk::Image::New();
+    unsigned int dimensions[3] = { 4, 4, 4 };
+    referenceImage->Initialize(mitk::MakeScalarPixelType<char>(), 3, dimensions);
+
+    auto segmentation = mitk::MultiLabelSegmentation::New();
+    segmentation->Initialize(referenceImage);
+    segmentation->AddGroup();
+
+    auto red = mitk::Label::New(5, "Liver");
+    red->SetColor(mitk::MakeColor(1.0f, 0.0f, 0.0f));
+    red->SetSegmentedPropertyType(mitk::DICOMCodeSequenceWithModifiers("10200004", "SCT", "Liver"));
+    segmentation->AddLabel(red, 0);
+
+    auto green = mitk::Label::New(3, "Liver");
+    green->SetColor(mitk::MakeColor(0.0f, 1.0f, 0.0f));
+    green->SetSegmentedPropertyType(mitk::DICOMCodeSequenceWithModifiers("1", "TEST", "Other"));
+    segmentation->AddLabel(green, 0);
+
+    auto otherGroup = mitk::Label::New(9, "Liver");
+    otherGroup->SetColor(mitk::MakeColor(0.0f, 0.0f, 1.0f));
+    segmentation->AddLabel(otherGroup, 1);
+
+    return segmentation;
+  }
+
+  void TestApplyLabelClassProperties_JoinsClassLikeItsLowestValue()
+  {
+    auto segmentation = CreateLabelClassTestSegmentation();
+
+    auto label = mitk::Label::New(7, "Liver");
+    label->SetColor(mitk::MakeColor(1.0f, 1.0f, 0.0f));
+    label->SetVisible(false);
+    label->SetDescription("Own description");
+    label->SetSegmentedPropertyCategory(mitk::DICOMCodeSequence("2", "TEST", "Stale category"));
+
+    CPPUNIT_ASSERT_MESSAGE("The label did not join the class.",
+      mitk::LabelSetImageHelper::ApplyLabelClassProperties(label, segmentation, 0));
+
+    CPPUNIT_ASSERT_DOUBLES_EQUAL_MESSAGE("The color is not the one of the lowest value.", 1.0, label->GetColor().GetGreen(), 1e-6);
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(0.0, label->GetColor().GetRed(), 1e-6);
+    CPPUNIT_ASSERT_MESSAGE("The type code is not the one of the lowest value.",
+      label->GetSegmentedPropertyType().has_value() && "1" == label->GetSegmentedPropertyType()->GetValue());
+    CPPUNIT_ASSERT_MESSAGE("A code the class does not have survived.", !label->GetSegmentedPropertyCategory().has_value());
+    CPPUNIT_ASSERT_MESSAGE("The visibility was taken from the class.", !label->GetVisible());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("The description was taken from the class.", std::string("Own description"), label->GetDescription());
+  }
+
+  void TestApplyLabelClassProperties_NoOtherMemberInGroup_KeepsLabel()
+  {
+    auto segmentation = CreateLabelClassTestSegmentation();
+
+    auto unknownClass = mitk::Label::New(7, "Spleen");
+    unknownClass->SetColor(mitk::MakeColor(1.0f, 1.0f, 0.0f));
+    CPPUNIT_ASSERT(!mitk::LabelSetImageHelper::ApplyLabelClassProperties(unknownClass, segmentation, 0));
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(1.0, unknownClass->GetColor().GetRed(), 1e-6);
+
+    // Renamed together, the members of group 0 do not count. Group 1 has a class of that name, but
+    // classes do not reach beyond their group.
+    auto renamed = segmentation->GetLabel(3);
+    CPPUNIT_ASSERT(!mitk::LabelSetImageHelper::ApplyLabelClassProperties(renamed, segmentation, 0, { 3, 5 }));
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(1.0, renamed->GetColor().GetGreen(), 1e-6);
   }
 };
 

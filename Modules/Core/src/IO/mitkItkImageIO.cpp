@@ -15,6 +15,7 @@ found in the LICENSE file.
 #include <mitkArbitraryTimeGeometry.h>
 #include <mitkCoreServices.h>
 #include <mitkCustomMimeType.h>
+#include <mitkIOMetaInformationPropertyConstants.h>
 #include <mitkIOMimeTypes.h>
 #include <mitkIPropertyPersistence.h>
 #include <mitkImage.h>
@@ -559,10 +560,10 @@ namespace mitk
     return m_ImageIO->CanReadFile(GetLocalFileName().c_str()) ? IFileReader::Supported : IFileReader::Unsupported;
   }
 
-  void ItkImageIO::PreparImageIOToWriteImage(itk::ImageIOBase* imageIO, const Image* image)
+  void ItkImageIO::PrepareImageIOToWriteImage(itk::ImageIOBase* imageIO, const Image* image)
   {
-    // Switch the current locale to "C"
-    LocaleSwitch localeSwitch("C");
+    if (image->GetDimension() > 4)
+      mitkThrow() << "Cannot write an image with " << image->GetDimension() << " dimensions; at most 4 are supported.";
 
     // Clone the image geometry, because we might have to change it
     // for writing purposes
@@ -624,7 +625,10 @@ namespace mitk
       imageIO->SetOrigin(i, origin4D[i]);
 
       mitk::Vector3D mitkDirection(0.0);
-      mitkDirection.SetVnlVector(geometry->GetIndexToWorldTransform()->GetMatrix().GetVnlMatrix().get_column(i).as_ref());
+      if (i < 3)
+      {
+        mitkDirection.SetVnlVector(geometry->GetIndexToWorldTransform()->GetMatrix().GetVnlMatrix().get_column(i).as_ref());
+      }
       itk::Vector<double, 4u> direction4D;
       direction4D[0] = mitkDirection[0];
       direction4D[1] = mitkDirection[1];
@@ -715,7 +719,7 @@ namespace mitk
       mitkThrow() << "Cannot write non-image data";
     }
 
-    PreparImageIOToWriteImage(m_ImageIO, image);
+    PrepareImageIOToWriteImage(m_ImageIO, image);
 
     LocalFile localFile(this);
     const std::string path = localFile.GetFileName();
@@ -779,5 +783,20 @@ namespace mitk
     this->m_DefaultMetaDataKeys.push_back(PROPERTY_NAME_TIMEGEOMETRY_TYPE);
     this->m_DefaultMetaDataKeys.push_back(PROPERTY_NAME_TIMEGEOMETRY_TIMEPOINTS);
     this->m_DefaultMetaDataKeys.push_back("ITK.InputFilterName");
+
+    // Files written by older MITK versions still carry the reader annotations of
+    // AbstractFileReader::Read(). They are read like any other meta data, but one
+    // such file must not re-register them for writing for the rest of the session.
+    // The option root covers the whole option family as the keys are matched by
+    // prefix.
+    for (const auto &annotation : {IOMetaInformationPropertyConstants::READER_DESCRIPTION(),
+                                   IOMetaInformationPropertyConstants::READER_VERSION(),
+                                   IOMetaInformationPropertyConstants::READER_MIME_NAME(),
+                                   IOMetaInformationPropertyConstants::READER_MIME_CATEGORY(),
+                                   IOMetaInformationPropertyConstants::READER_INPUTLOCATION(),
+                                   IOMetaInformationPropertyConstants::READER_OPTION_ROOT()})
+    {
+      this->m_DefaultMetaDataKeys.push_back(PropertyKeyPathToPropertyName(annotation));
+    }
   }
 }

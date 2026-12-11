@@ -34,16 +34,16 @@ class QButtonGroup;
 class QEvent;
 class QObject;
 class QShortcut;
-class vtkRenderer;
 
 /**
  * \brief View for taking screenshots of render windows.
  *
  * Works with any editor that provides render windows via mitk::IRenderWindowPart
  * (Standard Display and MxN Display). Screenshots can be taken of a single render
- * window picked by clicking it, or of all render windows of the active editor at
- * once. An optional upsampling factor produces higher-resolution screenshots and
- * the background color of the screenshot can be chosen (including transparent).
+ * window picked by clicking it, or of all render windows of the display used last
+ * at once. An optional upsampling factor produces higher-resolution screenshots,
+ * the background color of the screenshot can be chosen (including transparent),
+ * and screenshots can be cropped to the part of the scene that is not background.
  */
 class QmitkScreenshotMaker : public QmitkAbstractView, public mitk::IRenderWindowPartListener
 {
@@ -77,6 +77,19 @@ private:
   /** \brief Leave pick mode and restore cursor, button and status bar. */
   void DisarmPickMode();
 
+  /**
+   * \brief The display used last: the display the view coordinator reported last, else the one
+   *        GetRenderWindowPart() finds now.
+   * \return The display, or nullptr if no display is open.
+   */
+  mitk::IRenderWindowPart* GetLastUsedRenderWindowPart() const;
+
+  /**
+   * \brief Bring the display used last to the front, e.g. from behind the Welcome page.
+   * \return The display, or nullptr if no display is open.
+   */
+  mitk::IRenderWindowPart* ShowRenderWindowPart();
+
   /** \brief Ask for a file name and take a screenshot of the given render window. */
   void CaptureSingleWindow(QmitkRenderWindow* window);
 
@@ -93,21 +106,20 @@ private:
   \brief Take a screenshot of the given render window on the chosen background.
   \param window the render window to capture
   \param scale upsampling factor (1 = on-screen resolution)
-  \param fileName file location and name where the screenshot is saved
-  \param filter selected file-type filter, used to derive the suffix when missing
+  \param fileName file location and name where the screenshot is saved; a .jpg or .jpeg suffix saves a JPEG,
+         anything else a PNG
+  \return Why no file was saved (no display is open, the window could not be captured, the file could not be
+          written, a crop found only background), or an empty string if the screenshot was saved.
   */
-  void TakeScreenshot(QmitkRenderWindow* window, unsigned int scale, const QString& fileName, const QString& filter = QString());
-
-  /*!
-  \brief Write a screenshot with a transparent background.
-
-  vtkRenderLargeImage produces opaque RGB and MITK's render windows have no alpha
-  buffer, so alpha is recovered by rendering the scene over black and over white
-  and computing the per-pixel opacity from the difference.
-  */
-  void WriteTransparentScreenshot(vtkRenderer* renderer, unsigned int scale, const QString& fileName);
+  QString TakeScreenshot(QmitkRenderWindow* window, unsigned int scale, const QString& fileName);
 
   QWidget* m_Parent = nullptr;
+
+  /** The display the view coordinator reported last. It stays set while the Welcome page covers it,
+      whereas GetRenderWindowPart() would fall back to the default editor then. Only the coordinator
+      sets it, because only the coordinator reliably clears it when that display is closed. */
+  mitk::IRenderWindowPart* m_RenderWindowPart = nullptr;
+
   std::unique_ptr<Ui::QmitkScreenshotMakerControls> m_Controls;
 
   bool m_PickArmed = false;

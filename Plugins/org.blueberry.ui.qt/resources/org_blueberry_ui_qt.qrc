@@ -14,6 +14,58 @@
     <file>lightstyle-activetab.qss</file>
     <file>lightstyle-tab.qss</file>
 
+    <file>light/checkbox-checked-disabled.svg</file>
+    <file>light/checkbox-checked-hover.svg</file>
+    <file>light/checkbox-checked-selected.svg</file>
+    <file>light/checkbox-checked.svg</file>
+    <file>light/checkbox-indeterminate-disabled.svg</file>
+    <file>light/checkbox-indeterminate-hover.svg</file>
+    <file>light/checkbox-indeterminate-selected.svg</file>
+    <file>light/checkbox-indeterminate.svg</file>
+    <file>light/checkbox-unchecked-disabled.svg</file>
+    <file>light/checkbox-unchecked-hover.svg</file>
+    <file>light/checkbox-unchecked-selected.svg</file>
+    <file>light/checkbox-unchecked.svg</file>
+    <file>light/down-arrow-disabled.svg</file>
+    <file>light/down-arrow-hover.svg</file>
+    <file>light/down-arrow-pressed.svg</file>
+    <file>light/down-arrow.svg</file>
+    <file>light/left-arrow-disabled.svg</file>
+    <file>light/left-arrow-hover.svg</file>
+    <file>light/left-arrow-pressed.svg</file>
+    <file>light/left-arrow.svg</file>
+    <file>light/lineedit-clear.svg</file>
+    <file>light/radiobutton-checked-disabled.svg</file>
+    <file>light/radiobutton-checked-hover.svg</file>
+    <file>light/radiobutton-checked.svg</file>
+    <file>light/radiobutton-unchecked-disabled.svg</file>
+    <file>light/radiobutton-unchecked-hover.svg</file>
+    <file>light/radiobutton-unchecked.svg</file>
+    <file>light/right-arrow-disabled.svg</file>
+    <file>light/right-arrow-hover.svg</file>
+    <file>light/right-arrow-pressed.svg</file>
+    <file>light/right-arrow.svg</file>
+    <file>light/tight-down-arrow-disabled.svg</file>
+    <file>light/tight-down-arrow-hover.svg</file>
+    <file>light/tight-down-arrow-pressed.svg</file>
+    <file>light/tight-down-arrow.svg</file>
+    <file>light/tight-left-arrow-disabled.svg</file>
+    <file>light/tight-left-arrow-hover.svg</file>
+    <file>light/tight-left-arrow-pressed.svg</file>
+    <file>light/tight-left-arrow.svg</file>
+    <file>light/tight-right-arrow-disabled.svg</file>
+    <file>light/tight-right-arrow-hover.svg</file>
+    <file>light/tight-right-arrow-pressed.svg</file>
+    <file>light/tight-right-arrow.svg</file>
+    <file>light/tight-up-arrow-disabled.svg</file>
+    <file>light/tight-up-arrow-hover.svg</file>
+    <file>light/tight-up-arrow-pressed.svg</file>
+    <file>light/tight-up-arrow.svg</file>
+    <file>light/up-arrow-disabled.svg</file>
+    <file>light/up-arrow-hover.svg</file>
+    <file>light/up-arrow-pressed.svg</file>
+    <file>light/up-arrow.svg</file>
+
     <file>dark/Hmovetoolbar.png</file>
     <file>dark/stylesheet-branch-end.png</file>
     <file>dark/branch_closed-on.png</file>
@@ -66,8 +118,6 @@
     <file>dark/tight-up-arrow-hover.svg</file>
     <file>dark/tight-up-arrow-pressed.svg</file>
 
-    <file>dark/tight-right-arrow-textcolor.svg</file>
-
     <file>dark/checkbox-unchecked.svg</file>
     <file>dark/checkbox-unchecked-hover.svg</file>
     <file>dark/checkbox-unchecked-disabled.svg</file>
@@ -76,6 +126,10 @@
     <file>dark/checkbox-checked-hover.svg</file>
     <file>dark/checkbox-checked-disabled.svg</file>
     <file>dark/checkbox-checked-selected.svg</file>
+    <file>dark/checkbox-indeterminate.svg</file>
+    <file>dark/checkbox-indeterminate-hover.svg</file>
+    <file>dark/checkbox-indeterminate-disabled.svg</file>
+    <file>dark/checkbox-indeterminate-selected.svg</file>
 
     <file>dark/radiobutton-unchecked.svg</file>
     <file>dark/radiobutton-unchecked-hover.svg</file>
@@ -83,6 +137,8 @@
     <file>dark/radiobutton-checked.svg</file>
     <file>dark/radiobutton-checked-hover.svg</file>
     <file>dark/radiobutton-checked-disabled.svg</file>
+
+    <file>dark/lineedit-clear.svg</file>
 
     <file>darkstyle.qss</file>
     <file>darkstyle-tab.qss</file>

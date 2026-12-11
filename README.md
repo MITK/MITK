@@ -37,7 +37,7 @@ MITK is available as free open-source software under a [3-clause BSD license][li
 Download
 --------
 
-The *MitkWorkbench* application and a bunch of command-line apps are released twice per year on our [Download][download] page and the [GitHub Releases][releases] page.
+The *MitkWorkbench* application and a set of [command-line apps][cmdapps] are released twice per year on our [Download][download] page and the [GitHub Releases][releases] page.
 
 The official MITK source code is available in the [MITK Git repository][git_repo]. The Git clone command is
 
@@ -78,16 +78,17 @@ Useful links
 [mitk]: https://www.mitk.org
 [itk]: https://itk.org
 [vtk]: https://vtk.org
-[mitk-overview]: https://docs.mitk.org/2026.06/
-[mitk-usermanual]: https://docs.mitk.org/2026.06/UserManualPortal.html
-[mitk-devmanual]: https://docs.mitk.org/2026.06/DeveloperManualPortal.html
-[mitk-apiref]: https://docs.mitk.org/2026.06/usergroup0.html
-[platforms]: https://docs.mitk.org/2026.06/SupportedPlatformsPage.html
-[prerequisites]: https://docs.mitk.org/2026.06/BuildInstructionsPage.html#BuildInstructions_Prerequisites
-[build]: https://docs.mitk.org/2026.06/BuildInstructionsPage.html
+[mitk-overview]: https://docs.mitk.org/2026.12/
+[mitk-usermanual]: https://docs.mitk.org/2026.12/UserManualPortal.html
+[mitk-devmanual]: https://docs.mitk.org/2026.12/DeveloperManualPortal.html
+[mitk-apiref]: https://docs.mitk.org/2026.12/usergroup0.html
+[platforms]: https://docs.mitk.org/2026.12/SupportedPlatformsPage.html
+[prerequisites]: https://docs.mitk.org/2026.12/BuildInstructionsPage.html#BuildInstructions_Prerequisites
+[build]: https://docs.mitk.org/2026.12/BuildInstructionsPage.html
 [dkfz]: https://www.dkfz.de
 [license]: https://github.com/MITK/MITK/blob/master/LICENSE
-[download]: https://www.mitk.org/Download
+[download]: https://www.mitk.org/#downloads
+[cmdapps]: https://docs.mitk.org/2026.12/MITKCmdAppsPage.html
 [releases]: https://github.com/MITK/MITK/releases
 [git_repo]: https://github.com/MITK/MITK
 [contribute]: https://github.com/MITK/MITK/blob/master/CONTRIBUTING.md

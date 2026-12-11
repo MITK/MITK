@@ -103,6 +103,7 @@ namespace mitk
     static const std::string KeyEnter;      ///< "Enter" key constant.
     static const std::string KeyReturn;     ///< "Return" key constant.
     static const std::string KeyDelete;     ///< "Delete" key constant.
+    static const std::string KeyBackspace;  /**< "Backspace" key constant (the "delete" key of macOS keyboards). */
     static const std::string KeyArrowUp;    ///< "ArrowUp" key constant.
     static const std::string KeyArrowDown;  ///< "ArrowDown" key constant.
     static const std::string KeyArrowLeft;  ///< "ArrowLeft" key constant.
@@ -127,6 +128,10 @@ namespace mitk
     static const std::string KeyPageUp;   ///< "PageUp" key constant.
     static const std::string KeyPageDown; ///< "PageDown" key constant.
     static const std::string KeySpace;    ///< "Space" key constant.
+
+    static const std::string KeyControl;  /**< "Control" key constant (modifier key). */
+    static const std::string KeyShift;    /**< "Shift" key constant (modifier key). */
+    static const std::string KeyAlt;      /**< "Alt" key constant (modifier key). */
     ///@}
 
   protected:

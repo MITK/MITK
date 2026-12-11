@@ -11,11 +11,14 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <mitkRenderingController.h>
+#include "mitkRestStopGate.h"
 #include <mitkRenderWindowBridge.h>
 #include <mitkErrorResponse.h>
 #include <mitkDataStorage.h>
 #include <mitkException.h>
 #include <mitkRenderingManager.h>
+#include <mitkRestRoute.h>
+#include <mitkSlicedData.h>
 #include <mitkStepper.h>
 #include <mitkTimeNavigationController.h>
 
@@ -178,7 +181,7 @@ void RenderingController::HandlePOST_reinit(const httplib::Request& req, httplib
     return;
   }
 
-  // Parse optional body for node-scoped reinit.
+  // Parse optional body for node-scoped fitting.
   std::vector<std::string> uids;
 
   if (!req.body.empty())
@@ -219,29 +222,30 @@ void RenderingController::HandlePOST_reinit(const httplib::Request& req, httplib
 
   if (!uids.empty())
   {
-    // Node-scoped reinit: fit views to the bounding geometry of the specified nodes.
-    // Pre-dispatch: validate all UIDs and capture node pointers (no cloning).
-    std::vector<DataNode::ConstPointer> nodes;
-    nodes.reserve(uids.size());
-    for (const auto& uid : uids)
-    {
-      const auto node = m_Bridge.FindDataNode(uid);
-      if (node == nullptr)
-      {
-        this->SendErrorResponse(res, 404, ErrorResponse::NodeNotFound(uid, req.path));
-        return;
-      }
-      nodes.push_back(node);
-    }
-
-    // Dispatch: validate geometry and compute bounding box on the UI thread.
+    // Node-scoped: fit views to the bounding geometry of the specified nodes.
+    // The nodes are looked up and released on the UI thread: a node removed
+    // meanwhile must not be destroyed on this thread.
     const auto dataStorage = m_Bridge.GetDataStorage();
     std::optional<std::pair<int, nlohmann::json>> dispatchError;
 
     try
     {
-      this->Dispatch([dataStorage, nodes, uids, &req, &dispatchError]()
+      this->Dispatch([this, dataStorage, &uids, &req, &dispatchError]()
       {
+        std::vector<DataNode::ConstPointer> nodes;
+        nodes.reserve(uids.size());
+
+        for (const auto& uid : uids)
+        {
+          auto node = m_Bridge.FindNode(uid);
+          if (node.IsNull())
+          {
+            dispatchError = {404, ErrorResponse::NodeNotFound(uid, req.path)};
+            return;
+          }
+          nodes.push_back(node.GetPointer());
+        }
+
         auto nodeSet = DataStorage::ConstSetOfObjects::New();
         for (std::size_t i = 0; i < nodes.size(); ++i)
         {
@@ -257,6 +261,18 @@ void RenderingController::HandlePOST_reinit(const httplib::Request& req, httplib
             return;
           }
           nodeSet->InsertElement(nodeSet->Size(), nodes[i]);
+        }
+
+        // As the Data Manager does it: the views adopt the geometry of a single image-like
+        // node, which rectifies askew geometries.
+        if (nodes.size() == 1)
+        {
+          if (const auto* const slicedData = dynamic_cast<const SlicedData*>(nodes[0]->GetData()))
+          {
+            RenderingManager::GetInstance()->InitializeViews(
+              slicedData->GetTimeGeometry(), RenderingManager::REQUEST_UPDATE_ALL, true);
+            return;
+          }
         }
 
         const auto geometry = dataStorage->ComputeBoundingGeometry3D(nodeSet);
@@ -295,7 +311,7 @@ void RenderingController::HandlePOST_reinit(const httplib::Request& req, httplib
   }
   else
   {
-    // Global reinit: fit all views to the bounding box of all visible data.
+    // Fit all views to the bounding box of all visible data.
     const auto dataStorage = m_Bridge.GetDataStorage();
 
     try
@@ -335,22 +351,16 @@ void RenderingController::HandleGET_selectedPosition(const httplib::Request& req
   {
     posInfo = m_RenderWindowBridge->GetSelectedPosition();
   }
-  catch (const RenderWindowBridgeNoEditorException& e)
-  {
-    const auto error = ErrorResponse::EditorNotActive(e.what(), req.path);
-    this->SendErrorResponse(res, 503, error);
-    return;
-  }
   catch (const std::exception& e)
   {
     const auto error = ErrorResponse::InternalError(
-      std::string("Failed to read crosshair position: ") + e.what(), req.path);
+      std::string("Failed to read the global position: ") + e.what(), req.path);
     this->SendErrorResponse(res, 500, error);
     return;
   }
 
   res.status = 200;
-  res.set_content(SerializeSelectedPositionInfoToJson(posInfo).dump(), "application/json");
+  res.set_content(DumpRestJson(SerializeSelectedPositionInfoToJson(posInfo)), "application/json");
 }
 
 void RenderingController::HandlePUT_selectedPosition(const httplib::Request& req, httplib::Response& res) const
@@ -394,15 +404,10 @@ void RenderingController::HandlePUT_selectedPosition(const httplib::Request& req
     m_RenderWindowBridge->SetSelectedPosition(newPos);
     res.status = 204;
   }
-  catch (const RenderWindowBridgeNoEditorException& e)
-  {
-    const auto error = ErrorResponse::EditorNotActive(e.what(), req.path);
-    this->SendErrorResponse(res, 503, error);
-  }
   catch (const std::exception& e)
   {
     const auto error = ErrorResponse::InternalError(
-      std::string("Failed to set crosshair position: ") + e.what(), req.path);
+      std::string("Failed to set the global position: ") + e.what(), req.path);
     this->SendErrorResponse(res, 500, error);
   }
 }
@@ -410,9 +415,9 @@ void RenderingController::HandlePUT_selectedPosition(const httplib::Request& req
 void RenderingController::HandleGET_selectedTime(const httplib::Request& req, httplib::Response& res) const
 {
   TimeStepType timestep = 0;
-  double timepointMs = 0.0;
-  double minTimepointMs = 0.0;
-  double maxTimepointMs = 0.0;
+  TimePointType timepointMs = 0.0;
+  TimePointType minTimepointMs = 0.0;
+  TimePointType maxTimepointMs = 0.0;
   TimeStepType steps = 0;
 
   bool tncNull = false;
@@ -470,7 +475,7 @@ void RenderingController::HandleGET_selectedTime(const httplib::Request& req, ht
   response["bounds"]["steps"] = steps;
 
   res.status = 200;
-  res.set_content(response.dump(), "application/json");
+  res.set_content(DumpRestJson(response), "application/json");
 }
 
 void RenderingController::HandlePUT_selectedTime(const httplib::Request& req, httplib::Response& res) const
@@ -547,7 +552,7 @@ void RenderingController::HandlePUT_selectedTime(const httplib::Request& req, ht
     }
     else
     {
-      const double tp = body["timepoint_ms"].get<double>();
+      const TimePointType tp = body["timepoint_ms"].get<double>();
       computeStep = [tp](TimeNavigationController* tnc)
       {
         const auto tg = tnc->GetInputWorldTimeGeometry();
@@ -575,7 +580,7 @@ void RenderingController::HandlePUT_selectedTime(const httplib::Request& req, ht
     // "out of range [0, 0)" wording.
     bool noTimeGeometry = false;
     TimeStepType resolvedStep = 0;
-    unsigned int totalSteps = 0;
+    TimeStepType totalSteps = 0;
     this->Dispatch([&computeStep, &tncNull, &stepperNull,
                     &stepOutOfRange, &noTimeGeometry, &resolvedStep, &totalSteps]()
     {
@@ -1014,7 +1019,7 @@ void RenderingController::HandleGET_editors(const httplib::Request& req, httplib
     arr.push_back(EditorInfoToJson(ed, /*includeWindowList=*/false));
 
   res.status = 200;
-  res.set_content(arr.dump(), "application/json");
+  res.set_content(DumpRestJson(arr), "application/json");
 }
 
 void RenderingController::HandleGET_stdmultiInfo(const httplib::Request& req, httplib::Response& res) const
@@ -1051,7 +1056,7 @@ void RenderingController::HandleGET_stdmultiInfo(const httplib::Request& req, ht
       }
       const auto j = EditorInfoToJson(ed, /*includeWindowList=*/true);
       res.status = 200;
-      res.set_content(j.dump(), "application/json");
+      res.set_content(DumpRestJson(j), "application/json");
       return;
     }
   }
@@ -1095,7 +1100,7 @@ void RenderingController::HandleGET_stdmultiWindows(const httplib::Request& req,
   }
 
   res.status = 200;
-  res.set_content(arr.dump(), "application/json");
+  res.set_content(DumpRestJson(arr), "application/json");
 }
 
 void RenderingController::HandleGET_stdmultiWindow(const httplib::Request& req, httplib::Response& res) const
@@ -1157,7 +1162,7 @@ void RenderingController::HandleGET_stdmultiWindow(const httplib::Request& req, 
   j["has_selected_slice"] = !is3d;
 
   res.status = 200;
-  res.set_content(j.dump(), "application/json");
+  res.set_content(DumpRestJson(j), "application/json");
 }
 
 void RenderingController::HandleGET_stdmultiCamera(const httplib::Request& req, httplib::Response& res) const
@@ -1192,7 +1197,7 @@ void RenderingController::HandleGET_stdmultiCamera(const httplib::Request& req, 
 
   const auto j = CameraStateToJson(state);
   res.status = 200;
-  res.set_content(j.dump(), "application/json");
+  res.set_content(DumpRestJson(j), "application/json");
 }
 
 void RenderingController::HandlePUT_stdmultiCamera(const httplib::Request& req, httplib::Response& res) const
@@ -1271,9 +1276,9 @@ void RenderingController::HandleGET_stdmultiSelectedSlice(const httplib::Request
 
   if (IsStdMulti3dWindow(id))
   {
-    const auto error = ErrorResponse::UnsupportedOperation(
-      "selected-slice is not applicable to the 3D window.", req.path);
-    this->SendErrorResponse(res, 404, error);
+    const auto error = ErrorResponse::InvalidRequest(
+      "The 3D window has no slices. selected-slice needs a 2D window (axial, sagittal or coronal).", req.path);
+    this->SendErrorResponse(res, 400, error);
     return;
   }
 
@@ -1298,7 +1303,7 @@ void RenderingController::HandleGET_stdmultiSelectedSlice(const httplib::Request
 
   const auto j = SliceStateToJson(state);
   res.status = 200;
-  res.set_content(j.dump(), "application/json");
+  res.set_content(DumpRestJson(j), "application/json");
 }
 
 void RenderingController::HandlePUT_stdmultiSelectedSlice(const httplib::Request& req, httplib::Response& res) const
@@ -1314,9 +1319,9 @@ void RenderingController::HandlePUT_stdmultiSelectedSlice(const httplib::Request
 
   if (IsStdMulti3dWindow(id))
   {
-    const auto error = ErrorResponse::UnsupportedOperation(
-      "selected-slice is not applicable to the 3D window.", req.path);
-    this->SendErrorResponse(res, 404, error);
+    const auto error = ErrorResponse::InvalidRequest(
+      "The 3D window has no slices. selected-slice needs a 2D window (axial, sagittal or coronal).", req.path);
+    this->SendErrorResponse(res, 400, error);
     return;
   }
 
@@ -1342,7 +1347,7 @@ void RenderingController::HandlePUT_stdmultiSelectedSlice(const httplib::Request
   unsigned int step = 0;
   if (const auto err = ParseSliceStepBody(body,
         "StdMulti selected-slice",
-        "Use PUT /rendering/selected-position to move the global crosshair by world coordinates.",
+        "Use PUT /rendering/selected-position to move the global position by world coordinates.",
         step))
   {
     const auto error = ErrorResponse::InvalidRequest(*err, req.path);
@@ -1562,8 +1567,8 @@ namespace
         // carries one.
         wj["view_direction"] = AnatomicalPlaneToV2String(*w.viewDirection);
       }
-      // links is always emitted; v2 has just one dimension (selection), v3
-      // will add more keys here additively without breaking v2 clients.
+      // links is always emitted. The window resources carry only the
+      // selection link; the layout document holds the other dimensions.
       wj["links"] = { { "selection", w.selectionGroup } };
       arr.push_back(wj);
     }
@@ -1574,8 +1579,9 @@ namespace
 void RenderingController::HandleGET_mxnInfo(const httplib::Request& req, httplib::Response& res) const
 {
   // Mirrors the stdmulti editor-info handler: walk the editor list, locate
-  // the mxn entry, 503 EDITOR_NOT_ACTIVE if the editor is not open, 200 with
-  // the windows list otherwise.
+  // the mxn entry, 503 EDITOR_NOT_ACTIVE if the editor is not open, 503
+  // EDITOR_BUSY while it cannot serve requests, 200 with the windows list
+  // otherwise.
   if (m_RenderWindowBridge == nullptr || !m_RenderWindowBridge->HasEditorListProvider())
   {
     const auto error = ErrorResponse::RenderWindowNotAvailable(req.path);
@@ -1619,9 +1625,16 @@ void RenderingController::HandleGET_mxnInfo(const httplib::Request& req, httplib
         this->SendErrorResponse(res, 503, error);
         return;
       }
+      if (ed.busy)
+      {
+        const auto error = ErrorResponse::EditorBusy(
+          "MxN editor is busy rebuilding or laying out its windows; retry once it has finished", req.path);
+        this->SendErrorResponse(res, 503, error);
+        return;
+      }
       const auto j = EditorInfoToJson(ed, /*includeWindowList=*/true);
       res.status = 200;
-      res.set_content(j.dump(), "application/json");
+      res.set_content(DumpRestJson(j), "application/json");
       return;
     }
   }
@@ -1670,7 +1683,7 @@ void RenderingController::HandleGET_mxnWindows(const httplib::Request& req, http
   }
 
   res.status = 200;
-  res.set_content(MxNWindowInfoToWindowsListJson(windows).dump(), "application/json");
+  res.set_content(DumpRestJson(MxNWindowInfoToWindowsListJson(windows)), "application/json");
 }
 
 void RenderingController::HandleGET_mxnWindow(const httplib::Request& req, httplib::Response& res) const
@@ -1766,7 +1779,7 @@ void RenderingController::HandleGET_mxnWindow(const httplib::Request& req, httpl
   j["has_selected_position"] = true;
 
   res.status = 200;
-  res.set_content(j.dump(), "application/json");
+  res.set_content(DumpRestJson(j), "application/json");
 }
 
 // ----------------------------------------------------------------------
@@ -1803,7 +1816,7 @@ void RenderingController::HandlePUT_mxnLayout(const httplib::Request& req, httpl
   if (req.body.empty())
   {
     const auto error = ErrorResponse::InvalidRequest(
-      "Request body must be a v2.0 layout document.", req.path);
+      "Request body must be an MxN layout document (version 2.0 or 3.0).", req.path);
     this->SendErrorResponse(res, 400, error);
     return;
   }
@@ -1838,8 +1851,10 @@ void RenderingController::HandlePUT_mxnLayout(const httplib::Request& req, httpl
   // Layout-specific catch: every mitk::Exception from ApplyLayout is treated
   // as a document-shape failure. Caught BEFORE the generic std::exception so
   // we don't fall through to MapBridgeException, which would map it to 422.
-  // If the engine broadens ApplyLayout's failure model in the future, narrow
-  // this catch.
+  // The typed bridge exceptions (e.g. EDITOR_BUSY while a layout is already
+  // being applied) are std::runtime_error, not mitk::Exception, so they pass
+  // this catch and reach MapBridgeException. If the engine broadens
+  // ApplyLayout's failure model in the future, narrow this catch.
   catch (const mitk::Exception& e)
   {
     const auto error = ErrorResponse::InvalidRequest(
@@ -1897,7 +1912,7 @@ void RenderingController::HandleGET_mxnCamera(const httplib::Request& req, httpl
   }
 
   res.status = 200;
-  res.set_content(CameraStateToJson(state).dump(), "application/json");
+  res.set_content(DumpRestJson(CameraStateToJson(state)), "application/json");
 }
 
 void RenderingController::HandlePUT_mxnCamera(const httplib::Request& req, httplib::Response& res) const
@@ -2009,7 +2024,7 @@ void RenderingController::HandleGET_mxnSelectedSlice(const httplib::Request& req
   }
 
   res.status = 200;
-  res.set_content(SliceStateToJson(state).dump(), "application/json");
+  res.set_content(DumpRestJson(SliceStateToJson(state)), "application/json");
 }
 
 void RenderingController::HandlePUT_mxnSelectedSlice(const httplib::Request& req, httplib::Response& res) const
@@ -2044,14 +2059,14 @@ void RenderingController::HandlePUT_mxnSelectedSlice(const httplib::Request& req
     return;
   }
 
-  // MxN slice PUT is step-only. World-anchor moves on a single cell live at
-  // the per-cell selected-position resource; global anchor moves at
+  // MxN slice PUT is step-only. Moving a cell to a world point lives at the
+  // per-cell selected-position resource; moving the global position at
   // /rendering/selected-position.
   unsigned int step = 0;
   if (const auto err = ParseSliceStepBody(body,
         "MxN selected-slice",
-        "Use PUT /rendering/editors/mxn/windows/{id}/selected-position for a per-cell "
-        "world anchor, or PUT /rendering/selected-position for the global anchor.",
+        "Use PUT /rendering/editors/mxn/windows/{id}/selected-position to move a cell to a world "
+        "point, or PUT /rendering/selected-position to move the global position.",
         step))
   {
     const auto error = ErrorResponse::InvalidRequest(*err, req.path);
@@ -2088,9 +2103,9 @@ void RenderingController::HandlePUT_mxnSelectedSlice(const httplib::Request& req
 // Per-cell selected-position
 //
 // Distinct from the global /rendering/selected-position resource, which
-// targets the StdMulti anchor. Per-cell anchors may legitimately diverge;
-// the response/body shape is identical to the global resource's, just
-// window-id-keyed.
+// targets the application's global position. A cell that is not linked to
+// it may show another position; the response/body shape is identical to the
+// global resource's, just window-id-keyed.
 // ----------------------------------------------------------------------
 
 void RenderingController::HandleGET_mxnSelectedPosition(const httplib::Request& req, httplib::Response& res) const
@@ -2126,7 +2141,7 @@ void RenderingController::HandleGET_mxnSelectedPosition(const httplib::Request& 
   }
 
   res.status = 200;
-  res.set_content(SerializeSelectedPositionInfoToJson(info).dump(), "application/json");
+  res.set_content(DumpRestJson(SerializeSelectedPositionInfoToJson(info)), "application/json");
 }
 
 void RenderingController::HandlePUT_mxnSelectedPosition(const httplib::Request& req, httplib::Response& res) const
@@ -2288,20 +2303,18 @@ void RenderingController::Dispatch(std::function<void()> task) const
     std::lock_guard<std::mutex> lock(m_DispatcherMutex);
     dispatcher = m_Dispatcher.Lock();
   }
-  if (dispatcher.IsNull())
-  {
-    task();
-  }
-  else
-  {
-    dispatcher->Execute(std::move(task));
-  }
+  RestStopGate::Run(m_StopGate, dispatcher, task);
+}
+
+void RenderingController::SetStopGate(std::shared_ptr<RestStopGate> gate)
+{
+  m_StopGate = std::move(gate);
 }
 
 void RenderingController::SendErrorResponse(httplib::Response& res, int status, const nlohmann::json& error) const
 {
   res.status = status;
-  res.set_content(error.dump(), "application/json");
+  res.set_content(DumpRestJson(error), "application/json");
 }
 
 bool RenderingController::IsValidStdMultiWindowId(const std::string& id)
@@ -2326,6 +2339,9 @@ std::pair<int, nlohmann::json> RenderingController::MapBridgeException(
 {
   if (const auto* ne = dynamic_cast<const RenderWindowBridgeNoEditorException*>(&e))
     return {503, ErrorResponse::EditorNotActive(ne->what(), instance)};
+
+  if (const auto* eb = dynamic_cast<const RenderWindowBridgeEditorBusyException*>(&e))
+    return {503, ErrorResponse::EditorBusy(eb->what(), instance)};
 
   if (const auto* uw = dynamic_cast<const RenderWindowBridgeUnknownWindowException*>(&e))
     return {404, ErrorResponse::RenderWindowNotFound(uw->what(), instance)};

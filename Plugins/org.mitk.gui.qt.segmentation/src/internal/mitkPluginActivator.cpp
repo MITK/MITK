@@ -15,6 +15,7 @@ found in the LICENSE file.
 #include "QmitkSegmentationPreferencePage.h"
 #include "QmitkTotalSegmentatorPreferencePage.h"
 #include "QmitknnInteractivePreferencePage.h"
+#include "QmitkVoxTellPreferencePage.h"
 #include "QmitkSegmentationUtilitiesView.h"
 #include "QmitkSegmentationTaskListView.h"
 
@@ -28,7 +29,15 @@ found in the LICENSE file.
 #include "QmitkConvertSurfaceToLabelAction.h"
 #include "QmitkConvertToMultiLabelSegmentationAction.h"
 #include "QmitkCreateMultiLabelSegmentationAction.h"
-#include <mitkBoundingShapeObjectFactory.h>
+
+#include <mitkSegmentationPluginConfig.h>
+
+#if MITK_HAS_RESTAPI
+#include "QmitkSegmentationRestRoutes.h"
+
+#include <mitkLog.h>
+#include <mitkRestHelpers.h>
+#endif
 
 #include <usModuleInitialization.h>
 
@@ -55,6 +64,7 @@ void PluginActivator::start(ctkPluginContext *context)
   BERRY_REGISTER_EXTENSION_CLASS(QmitkSegmentationPreferencePage, context)
   BERRY_REGISTER_EXTENSION_CLASS(QmitkTotalSegmentatorPreferencePage, context)
   BERRY_REGISTER_EXTENSION_CLASS(QmitknnInteractivePreferencePage, context)
+  BERRY_REGISTER_EXTENSION_CLASS(QmitkVoxTellPreferencePage, context)
   BERRY_REGISTER_EXTENSION_CLASS(QmitkSegmentationUtilitiesView, context)
   BERRY_REGISTER_EXTENSION_CLASS(QmitkSegmentationTaskListView, context)
   BERRY_REGISTER_EXTENSION_CLASS(QmitkAssignDistinctColorsAction, context)
@@ -67,13 +77,31 @@ void PluginActivator::start(ctkPluginContext *context)
   BERRY_REGISTER_EXTENSION_CLASS(QmitkConvertSurfaceToLabelAction, context)
   BERRY_REGISTER_EXTENSION_CLASS(QmitkConvertToMultiLabelSegmentationAction, context)
   BERRY_REGISTER_EXTENSION_CLASS(QmitkCreateMultiLabelSegmentationAction, context)
-  
-  RegisterBoundingShapeObjectFactory();
   this->m_context = context;
+
+#if MITK_HAS_RESTAPI
+  m_RestRoutes = std::make_unique<RestRouteRegistration>();
+
+  if (m_RestRoutes->GetServer() != nullptr)
+  {
+    try
+    {
+      m_RestRoutes->Add(CreateSegmentationRoutes(m_RestRoutes->GetServer()));
+    }
+    catch (const mitk::Exception& e)
+    {
+      MITK_ERROR << "Cannot offer the segmentation's REST endpoints: " << e.GetDescription();
+    }
+  }
+#endif
 }
 
 void PluginActivator::stop(ctkPluginContext *)
 {
+#if MITK_HAS_RESTAPI
+  m_RestRoutes.reset();
+#endif
+
   this->m_context = nullptr;
 }
 

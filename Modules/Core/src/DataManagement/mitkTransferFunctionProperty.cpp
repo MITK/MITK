@@ -72,8 +72,11 @@ namespace mitk
 
     j = nlohmann::json{
       {"ScalarOpacity", scalarOpacity},
+      {"ScalarOpacityClamping", tf->GetScalarOpacityFunction()->GetClamping() != 0},
       {"GradientOpacity", gradientOpacity},
-      {"Color", color}};
+      {"GradientOpacityClamping", tf->GetGradientOpacityFunction()->GetClamping() != 0},
+      {"Color", color},
+      {"ColorSpace", TransferFunctionColorSpaceToString(tf->GetColorSpace())}};
 
     return true;
   }
@@ -83,17 +86,23 @@ namespace mitk
     auto tf = TransferFunction::New();
     TransferFunction::ControlPoints::value_type point; 
 
-    tf->ClearScalarOpacityPoints();
+    // Clamping and color space are absent from JSON written before they were serialized.
+    // Those transfer functions were rendered with the VTK clamping default and the HSV
+    // constructor default, so that is what they must read as.
 
-    for (const auto& opacity : j["ScalarOpacity"])
+    tf->ClearScalarOpacityPoints();
+    tf->GetScalarOpacityFunction()->SetClamping(j.value("ScalarOpacityClamping", true));
+
+    for (const auto& opacity : j.at("ScalarOpacity"))
     {
       opacity.get_to(point);
       tf->AddScalarOpacityPoint(point.first, point.second);
     }
 
     tf->ClearGradientOpacityPoints();
+    tf->GetGradientOpacityFunction()->SetClamping(j.value("GradientOpacityClamping", true));
 
-    for (const auto& opacity : j["GradientOpacity"])
+    for (const auto& opacity : j.at("GradientOpacity"))
     {
       opacity.get_to(point);
       tf->AddGradientOpacityPoint(point.first, point.second);
@@ -102,9 +111,27 @@ namespace mitk
     auto* ctf = tf->GetColorTransferFunction();
     ctf->RemoveAllPoints();
 
+    auto colorSpace = TransferFunctionColorSpace::HSV;
+
+    if (j.contains("ColorSpace"))
+    {
+      const auto colorSpaceName = j.at("ColorSpace").get<std::string>();
+
+      if (const auto parsedColorSpace = TransferFunctionColorSpaceFromString(colorSpaceName))
+      {
+        colorSpace = *parsedColorSpace;
+      }
+      else
+      {
+        MITK_WARN << "Unknown transfer function color space \"" << colorSpaceName << "\"; falling back to HSV.";
+      }
+    }
+
+    tf->SetColorSpace(colorSpace);
+
     std::array<double, 6> value;
 
-    for (const auto& color : j["Color"])
+    for (const auto& color : j.at("Color"))
     {
       color.get_to(value);
       ctf->AddRGBPoint(value[0], value[1], value[2], value[3], value[4], value[5]);

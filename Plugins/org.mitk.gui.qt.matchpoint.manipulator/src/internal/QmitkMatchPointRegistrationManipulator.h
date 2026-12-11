@@ -15,9 +15,9 @@ found in the LICENSE file.
 #define QmitkMatchPointRegistrationManipulator_h
 
 #include <QmitkAbstractView.h>
-#include <mitkIRenderWindowPartListener.h>
 #include <QmitkSliceNavigationListener.h>
 #include <mitkMAPRegistrationWrapper.h>
+#include <mitkExclusiveInteraction.h>
 #include <mitkRegistrationManipulationInteractor.h>
 #include <itkEuler3DTransform.h>
 
@@ -56,7 +56,7 @@ class QmitkMappingJob;
  *
  * \ingroup ${plugin_target}_internal
  */
-class QmitkMatchPointRegistrationManipulator : public QmitkAbstractView, public mitk::IRenderWindowPartListener
+class QmitkMatchPointRegistrationManipulator : public QmitkAbstractView
 {
   // this is needed for all Qt objects that should have a Qt meta-object
   // (everything that derives from QObject and wants to have signal/slots)
@@ -101,8 +101,9 @@ public:
   /** Reacts to a change of the center-of-rotation mode combo box. */
   void OnCenterTypeChanged(int);
 
-  /** Reacts to a slice/time change in the active render window part; relevant for
-   *  the "navigator position" center mode and for the evaluation node position. */
+  /** Re-reads the application's selected position (the global cursor) and time point from the
+   *  listener; runs on their change signals. Relevant for the
+   *  "navigator position" center mode and for the evaluation node position. */
   void OnSliceChanged();
 
   /** Toggles the mouse interaction tool: activates it if \p checked and a session
@@ -126,9 +127,6 @@ protected:
   void NodeRemoved(const mitk::DataNode* node) override;
 
   void SetFocus() override;
-
-  void RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart) override;
 
   std::unique_ptr<Ui::MatchPointRegistrationManipulatorControls> m_Controls;
 
@@ -163,21 +161,22 @@ private:
 
   void ConfigureTransformCenter(int centerType);
 
-  /** Activates the mouse interaction tool: creates the interactor, suppresses the
-   *  conflicting default display interactions, connects observers, and pushes the
-   *  manipulation cursor. */
+  /** Activates the mouse interaction tool: creates the interactor, connects
+   *  observers, and pushes the manipulation cursor. */
   void ActivateInteractionTool();
 
   /** Deactivates the mouse interaction tool: pops the manipulation cursor, removes
-   *  observers, restores the default display interactions, and releases the
-   *  interactor. */
+   *  observers, and releases the interactor. */
   void DeactivateInteractionTool();
 
-  /** Creates or updates the on-screen center-of-rotation indicator (a yellow
-   *  diamond-shaped point glyph). The indicator position depends on the active
-   *  center-of-rotation mode and, in "moving image center" mode, follows the
-   *  current registration transform. */
-  void UpdateCenterOfRotationIndicator();
+  /** Sets the center of rotation of the active center-of-rotation mode on the
+   *  interactor, if there is one, and creates or updates the on-screen indicator
+   *  (a yellow diamond-shaped point glyph) at it. In "moving image center" mode with
+   *  a new registration the center follows the current registration transform; with
+   *  a selected registration it stays at the moving image center, as the interim
+   *  registration then holds a composite transform without an affine decomposition.
+   *  Does nothing without an active session. */
+  void UpdateCenterOfRotation();
 
   /** Called by ITK observer when the interactor emits a translation delta. */
   void OnInteractorTranslation();
@@ -200,9 +199,6 @@ private:
   mitk::DataNode::Pointer m_EvalNode;
 
   QmitkSliceNavigationListener m_SliceChangeListener;
-
-  itk::TimeStamp m_selectedNodeTime;
-  itk::TimeStamp m_currentPositionTime;
 
   bool m_activeManipulation;
 
@@ -229,6 +225,7 @@ private:
   mitk::RegistrationManipulationInteractor::Pointer m_Interactor;
   mitk::DataNode::Pointer m_CenterOfRotationIndicatorNode;
   bool m_InteractionToolActive = false;
+  mitk::ExclusiveInteraction::Claim m_ExclusiveInteractionClaim;
 
   // 3D preview members
   mitk::DataNode::Pointer m_3DPreviewCloneNode;

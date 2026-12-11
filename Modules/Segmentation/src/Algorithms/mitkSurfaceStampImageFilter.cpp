@@ -21,7 +21,7 @@ found in the LICENSE file.
 #include <vtkPolyData.h>
 #include <vtkSmartPointer.h>
 #include <vtkTransform.h>
-#include <vtkTransformPolyDataFilter.h>
+#include <vtkTransformFilter.h>
 
 #include <itkTriangleMeshToBinaryImageFilter.h>
 
@@ -82,13 +82,12 @@ void mitk::SurfaceStampImageFilter::GenerateData()
 
   mitk::Image::RegionType outputRegion = outputImage->GetRequestedRegion();
 
-  int tstart = outputRegion.GetIndex(3);
-  int tmax = tstart + outputRegion.GetSize(3);
+  const auto tstart = static_cast<TimeStepType>(outputRegion.GetIndex(3));
+  const TimeStepType tmax = tstart + outputRegion.GetSize(3);
 
   if (tmax > 0)
   {
-    int t;
-    for (t = tstart; t < tmax; ++t)
+    for (TimeStepType t = tstart; t < tmax; ++t)
     {
       this->SurfaceStamp(t);
     }
@@ -99,7 +98,7 @@ void mitk::SurfaceStampImageFilter::GenerateData()
   }
 }
 
-void mitk::SurfaceStampImageFilter::SurfaceStamp(int time)
+void mitk::SurfaceStampImageFilter::SurfaceStamp(TimeStepType time)
 {
   mitk::Image::Pointer inputImage = this->GetInput();
 
@@ -114,7 +113,7 @@ void mitk::SurfaceStampImageFilter::SurfaceStamp(int time)
   if (!polydata)
     mitkThrow() << "Polydata is null.";
 
-  vtkSmartPointer<vtkTransformPolyDataFilter> transformFilter = vtkSmartPointer<vtkTransformPolyDataFilter>::New();
+  vtkSmartPointer<vtkTransformFilter> transformFilter = vtkSmartPointer<vtkTransformFilter>::New();
   transformFilter->SetInputData(polydata);
   //  transformFilter->ReleaseDataFlagOn();
 
@@ -130,7 +129,7 @@ void mitk::SurfaceStampImageFilter::SurfaceStamp(int time)
   transformFilter->SetTransform(transform);
   transformFilter->Update();
 
-  polydata = transformFilter->GetOutput();
+  polydata = transformFilter->GetPolyDataOutput();
 
   if (!polydata || !polydata->GetNumberOfPoints())
     mitkThrow() << "Polydata retrieved from transformation is null or has no points.";

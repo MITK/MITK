@@ -11,7 +11,7 @@ found in the LICENSE file.
 ============================================================================*/
 
 #include <mitkExtractSliceFilter.h>
-#include <mitkIOUtil.h>
+#include <mitkImageGenerator.h>
 #include <mitkImagePixelReadAccessor.h>
 #include <mitkImageTimeSelector.h>
 #include <mitkInteractionConst.h>
@@ -20,32 +20,18 @@ found in the LICENSE file.
 #include <ctime>
 
 /*
-* The mitkRotatedSlice4DTest loads a 4D image and extracts a specifically rotated slice in each time step's volume.
+* The mitkRotatedSlice4DTest extracts a specifically rotated slice in each time step's volume of a 4D image.
 */
-int mitkRotatedSlice4DTest(int, char *argv[])
+int mitkRotatedSlice4DTest(int, char *[])
 {
   MITK_TEST_BEGIN("mitkRotatedSlice4DTest");
 
-  std::string filename = argv[1];
+  mitk::Image::Pointer image4D = mitk::ImageGenerator::GenerateRandomImage<unsigned char>(16, 16, 16, 2);
+  const auto numTimeSteps = image4D->GetTimeSteps();
 
-  // load 4D image
-  mitk::Image::Pointer image4D = mitk::IOUtil::Load<mitk::Image>(filename);
-  // check inputs
-  if (image4D.IsNull())
+  for (mitk::TimeStepType ts = 0; ts < numTimeSteps; ++ts)
   {
-    MITK_INFO << "Could not load the file";
-    return false;
-  }
-
-  auto numTimeSteps = std::min(2, static_cast<int>(image4D->GetTimeSteps()));
-
-  for (int ts = 0; ts < numTimeSteps; ++ts)
-  {
-    mitk::ImageTimeSelector::Pointer timeSelector = mitk::ImageTimeSelector::New();
-    timeSelector->SetInput(image4D);
-    timeSelector->SetTimeNr(ts);
-    timeSelector->Update();
-    mitk::Image::Pointer image3D = timeSelector->GetOutput();
+    mitk::Image::Pointer image3D = mitk::SelectImageByTimeStep(image4D, ts);
 
     int sliceNumber = std::min(5, static_cast<int>(image3D->GetSlicedGeometry()->GetSlices()));
 

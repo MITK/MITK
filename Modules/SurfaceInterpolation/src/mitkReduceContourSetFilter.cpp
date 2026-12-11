@@ -20,8 +20,6 @@ mitk::ReduceContourSetFilter::ReduceContourSetFilter()
   m_ReductionType = DOUGLAS_PEUCKER;
   m_MaxSpacing = -1;
   m_MinSpacing = -1;
-  this->m_UseProgressBar = false;
-  this->m_ProgressStepSize = 1;
   m_NumberOfPointsAfterReduction = 0;
 
   mitk::Surface::Pointer output = mitk::Surface::New();
@@ -128,9 +126,6 @@ void mitk::ReduceContourSetFilter::GenerateData()
     tmp_output->SetVtkPolyData(vtkPolyData::New());
     this->SetNthOutput(0, tmp_output.GetPointer());
   }
-  // Setting progressbar
-  if (this->m_UseProgressBar)
-    mitk::ProgressBar::GetInstance()->Progress(this->m_ProgressStepSize);
 }
 
 void mitk::ReduceContourSetFilter::ReduceNumberOfPointsByNthPoint(
@@ -326,7 +321,10 @@ void mitk::ReduceContourSetFilter::ReduceNumberOfPointsByDouglasPeucker(
         unsigned int divisions = abs(segmentLenght) / newLenght;
         //          MITK_INFO<<"Divisions: "<<divisions;
 
-        for (unsigned int i = 1; i <= divisions; ++i)
+        // Only the inner cut points: divisions * newLenght reaches the segment end or stops
+        // a few points short of it, so a last cut point would duplicate or crowd the end
+        // point inserted below.
+        for (unsigned int i = 1; i < divisions; ++i)
         {
           //                MITK_INFO<<"Inserting MIDDLE: "<<(currentSegment.StartIndex + newLenght*i);
           pointId = reducedPoints->InsertNextPoint(points->GetPoint(currentSegment.StartIndex + newLenght * i));
@@ -506,14 +504,4 @@ void mitk::ReduceContourSetFilter::Reset()
   this->SetNthOutput(0, output.GetPointer());
 
   m_NumberOfPointsAfterReduction = 0;
-}
-
-void mitk::ReduceContourSetFilter::SetUseProgressBar(bool status)
-{
-  this->m_UseProgressBar = status;
-}
-
-void mitk::ReduceContourSetFilter::SetProgressStepSize(unsigned int stepSize)
-{
-  this->m_ProgressStepSize = stepSize;
 }

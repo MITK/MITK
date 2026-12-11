@@ -12,11 +12,12 @@
 
 """Fixtures for the `mitk.mxn.layout` test suite.
 
-The fixtures resolve the schema and in-tree preset paths from the source
-tree by walking up from this file. They fail soft when running in a
-wheel-test environment where the source tree is not on disk: the fixture
-returns ``None`` and the depending test should skip itself with a clear
-reason.
+The schema fixtures resolve their paths from the source tree by walking
+up from this file; there is one per schema version, so every consumer
+names the version it means. The preset fixture reads a 2.0 two-rows
+document kept beside this file. All fail soft when their file is not on disk (a
+wheel-test environment, for example): the fixture returns ``None`` and
+the depending test should skip itself with a clear reason.
 
 Source-tree CI runs cover the schema integration; wheel-test CI runs
 cover everything else. Snapshotting the schema into ``Wrapping/Python``
@@ -43,24 +44,41 @@ def _find_repo_root() -> Path | None:
 
 
 @pytest.fixture(scope="session")
-def schema_path() -> Path | None:
-    """Path to `mxn-layout-v2.schema.json`, or None when unavailable."""
+def repo_root() -> Path | None:
+    """The MITK source tree, or None when running outside it."""
+    return _find_repo_root()
+
+
+def _schema(file_name: str) -> Path | None:
     root = _find_repo_root()
     if root is None:
         return None
-    candidate = root / "Modules" / "QtWidgets" / "resource" / "mxn-layout-v2.schema.json"
+    candidate = root / "Modules" / "QtWidgets" / "resource" / file_name
     return candidate if candidate.is_file() else None
 
 
 @pytest.fixture(scope="session")
+def v2_schema_path() -> Path | None:
+    """Path to `mxn-layout-v2.schema.json`, which describes the 2.0 input
+    the DSL reads, or None when unavailable."""
+    return _schema("mxn-layout-v2.schema.json")
+
+
+@pytest.fixture(scope="session")
+def v3_schema_path() -> Path | None:
+    """Path to `mxn-layout-v3.schema.json`, which describes what the DSL
+    writes, or None when unavailable."""
+    return _schema("mxn-layout-v3.schema.json")
+
+
+@pytest.fixture(scope="session")
 def two_rows_preset_path() -> Path | None:
-    """Path to the in-tree preset emitted by the C++ engine, or None."""
-    root = _find_repo_root()
-    if root is None:
-        return None
-    candidate = (
-        root / "Modules" / "QtWidgets" / "resource" / "mxnLayout_twoRowsEachDirection.json"
-    )
+    """Path to a 2.0 layout document with two rows of three directions, or None.
+
+    The suite keeps it beside this file to test the upgrade of a 2.0
+    document. It is independent of the presets MITK ships.
+    """
+    candidate = Path(__file__).resolve().parent / "mxnLayout_twoRowsEachDirection_v2.json"
     return candidate if candidate.is_file() else None
 
 

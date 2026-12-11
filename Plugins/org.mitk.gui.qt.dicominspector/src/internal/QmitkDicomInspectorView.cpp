@@ -62,8 +62,7 @@ namespace
 }
 
 QmitkDicomInspectorView::QmitkDicomInspectorView()
-  : m_RenderWindowPart(nullptr)
-  , m_SelectedNode(nullptr)
+  : m_SelectedNode(nullptr)
   , m_ValidSelectedPosition(false)
   , m_SelectedTimePoint(0.)
   , m_CurrentSelectedZSlice(0)
@@ -74,22 +73,6 @@ QmitkDicomInspectorView::QmitkDicomInspectorView()
 
 QmitkDicomInspectorView::~QmitkDicomInspectorView()
 {
-}
-
-void QmitkDicomInspectorView::RenderWindowPartActivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  if (m_RenderWindowPart != renderWindowPart)
-  {
-    m_RenderWindowPart = renderWindowPart;
-
-    this->m_SliceNavigationListener.RenderWindowPartActivated(renderWindowPart);
-  }
-}
-
-void QmitkDicomInspectorView::RenderWindowPartDeactivated(mitk::IRenderWindowPart* renderWindowPart)
-{
-  m_RenderWindowPart = nullptr;
-  this->m_SliceNavigationListener.RenderWindowPartDeactivated(renderWindowPart);
 }
 
 void QmitkDicomInspectorView::CreateQtPartControl(QWidget* parent)
@@ -116,9 +99,6 @@ void QmitkDicomInspectorView::CreateQtPartControl(QWidget* parent)
   connect(m_Controls->singleSlot, &QmitkSingleNodeSelectionWidget::CurrentSelectionChanged,
     this, &QmitkDicomInspectorView::OnCurrentSelectionChanged);
 
-  mitk::IRenderWindowPart* renderWindowPart = GetRenderWindowPart();
-  RenderWindowPartActivated(renderWindowPart);
-  this->m_SliceNavigationListener.RenderWindowPartActivated(this->GetRenderWindowPart());
   connect(&m_SliceNavigationListener, &QmitkSliceNavigationListener::SliceChanged, this, &QmitkDicomInspectorView::OnSliceChanged);
 
   auto selection = this->GetSite()->GetWorkbenchWindow()->GetSelectionService()->GetSelection();
@@ -152,9 +132,9 @@ void QmitkDicomInspectorView::OnCurrentSelectionChanged(QList<mitk::DataNode::Po
 
 void QmitkDicomInspectorView::ValidateAndSetCurrentPosition()
 {
-  const auto currentSelectedPosition = m_RenderWindowPart->GetSelectedPosition();
+  const auto currentSelectedPosition = m_SliceNavigationListener.GetCurrentCutPoint();
   const auto* timeNavigationController = mitk::RenderingManager::GetInstance()->GetTimeNavigationController();
-  const mitk::TimeStepType currentSelectedTimePoint = timeNavigationController->GetSelectedTimePoint();
+  const mitk::TimePointType currentSelectedTimePoint = timeNavigationController->GetSelectedTimePoint();
 
   if (m_SelectedPosition != currentSelectedPosition
     || m_SelectedTimePoint != currentSelectedTimePoint
@@ -207,8 +187,6 @@ void QmitkDicomInspectorView::OnSliceChanged()
 
 void QmitkDicomInspectorView::RenderTable()
 {
-  assert(nullptr != m_RenderWindowPart);
-
   const auto timeStep = (m_SelectedData.IsNull()) ? 0 : m_SelectedData->GetTimeGeometry()->TimePointToTimeStep(m_SelectedTimePoint);
 
   unsigned int rowIndex = 0;

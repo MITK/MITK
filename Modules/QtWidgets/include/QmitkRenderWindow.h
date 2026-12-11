@@ -29,6 +29,7 @@ found in the LICENSE file.
 class QDragEnterEvent;
 class QDropEvent;
 class QInputEvent;
+class QMenu;
 class QMouseEvent;
 
 /**
@@ -95,7 +96,7 @@ public:
    * \brief Updates the crosshair rotation mode in the menu widget.
    * \param[in] mode The new rotation mode.
    */
-  void UpdateCrosshairRotationMode(int mode);
+  void UpdateCrosshairRotationMode(QmitkCrosshairRotationMode mode);
 
   /**
    * \brief Activates or deactivates the render window menu widget.
@@ -105,6 +106,31 @@ public:
 
   /** \brief Returns whether the menu widget is activated. */
   bool GetActivateMenuWidgetFlag() { return m_MenuWidgetActivated; }
+
+  /** \brief Returns the lighting rig last selected from this window's menu. */
+  mitk::VtkPropRenderer::LightingMode GetPreferredLightingMode() const;
+
+  /**
+   * \brief Whether the window is shown alone, as the full screen button of its menu toggles it.
+   *
+   * This is the state of that button. A layout chosen in the layout menu (for
+   * example "This big") is not seen by it, and only displays that connect
+   * LayoutDesignChanged support the pair of IsFullScreen() and SetFullScreen().
+   */
+  bool IsFullScreen() const;
+
+  /**
+   * \brief Shows the window alone, or brings back the layout it was shown in
+   *        before, as the full screen button of its menu does.
+   *
+   * Sets the state of that button; a layout chosen in the layout menu (for
+   * example "This big") is not seen by it, and only displays that connect
+   * LayoutDesignChanged support it.
+   *
+   * \throw mitk::Exception if the window has no menu or the menu is
+   *        deactivated, as while the window's editor is hidden.
+   */
+  void SetFullScreen(bool fullScreen);
 
   /**
    * \brief Shows or hides the geometry violation warning overlay.
@@ -126,6 +152,8 @@ protected:
   void moveEvent(QMoveEvent *event) override;
   // overloaded show handler
   void showEvent(QShowEvent *event) override;
+  // overloaded hide handler
+  void hideEvent(QHideEvent *event) override;
   // overloaded enter handler
   void enterEvent(QEnterEvent *) override;
   // overloaded leave handler
@@ -150,11 +178,15 @@ Q_SIGNALS:
 
   void ResetGeometry();
 
-  void CrosshairRotationModeChanged(int);
+  void CrosshairRotationModeChanged(QmitkCrosshairRotationMode);
 
   void CrosshairVisibilityChanged(bool);
 
   void Crosshair3DVisibilityChanged(bool);
+
+  void LightingModeChanged(mitk::VtkPropRenderer::LightingMode);
+
+  void LightingMenuAboutToShow(QMenu* menu);
 
   void moved();
 
@@ -173,6 +205,7 @@ private:
   mitk::InteractionEvent::MouseButtons GetEventButton(QMouseEvent *me) const;
   mitk::InteractionEvent::MouseButtons GetButtonState(QMouseEvent *me) const;
   mitk::InteractionEvent::ModifierKeys GetModifiers(QInputEvent *me) const;
+  mitk::InteractionEvent::ModifierKeys GetModifiers(QKeyEvent *ke) const;
   mitk::InteractionEvent::MouseButtons GetButtonState(QWheelEvent *we) const;
   std::string GetKeyLetter(QKeyEvent *ke) const;
   int GetDelta(QWheelEvent *we) const;

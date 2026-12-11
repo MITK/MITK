@@ -14,7 +14,7 @@ found in the LICENSE file.
 
 #include "berryNativeTabFolder.h"
 #include "berryQCTabBar.h"
-#include "berryQtStyleManager.h"
+#include <QmitkIconTheme.h>
 
 #include "berryConstants.h"
 
@@ -61,9 +61,15 @@ void NativeTabItem::SetInfo(const PartInfo& info)
   QTabBar* widget = parent->GetTabFolder();
 
   int index = parent->IndexOf(this);
-  if (widget->tabText(index) != info.name)
+  // QTabBar takes a single "&" as the mnemonic marker.
+  const QString tabText = QString(info.name).replace(QLatin1Char('&'), QStringLiteral("&&"));
+
+  if (widget->tabText(index) != tabText)
   {
-    widget->setTabText(index, info.name);
+    widget->setTabText(index, tabText);
+
+    if (closeButton != nullptr)
+      closeButton->setAccessibleName(QString("Close %1").arg(info.name));
   }
 
   if (widget->tabToolTip(index) != info.toolTip)
@@ -91,7 +97,7 @@ QWidget* NativeTabItem::GetCloseButton()
 {
   if (!closeButton)
   {
-    QIcon iconCloseTab = QtStyleManager::ThemeIcon(QStringLiteral(":/org.blueberry.ui.qt/tab_close.svg"));
+    QIcon iconCloseTab = QmitkIconTheme::GetIcon(QStringLiteral(":/org.blueberry.ui.qt/tab_close.svg"));
     closeButton = new QToolButton(parent->GetControl());
     closeButton->setObjectName("TabCloseButton");
     closeButton->setContentsMargins(0, 0, 0, 0);

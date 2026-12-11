@@ -22,6 +22,7 @@ found in the LICENSE file.
 
 #include <QCheckBox>
 #include <QColor>
+#include <QComboBox>
 #include <QFont>
 #include <QFrame>
 #include <QGridLayout>
@@ -38,6 +39,9 @@ found in the LICENSE file.
 
 namespace
 {
+  // Index of "Selected image" in the m_LevelWindowImageMode combo box
+  constexpr int SelectedImageModeIndex = 1;
+
   mitk::IPreferences* GetPreferences()
   {
     auto* preferencesService = mitk::CoreServices::GetPreferencesService();
@@ -143,7 +147,9 @@ void QmitkStdMultiWidgetEditorPreferencePage::CreateQtControl(QWidget* parent)
   colorGroupPolicy.setHeightForWidth(true);
   m_Ui->m_ColorGroup->setSizePolicy(colorGroupPolicy);
 
-  connect(m_Ui->m_ResetButton, &QPushButton::clicked, this, &QmitkStdMultiWidgetEditorPreferencePage::ResetPreferencesAndGUI);
+  connect(m_Ui->m_ResetButton, &QPushButton::clicked, this, &QmitkStdMultiWidgetEditorPreferencePage::RestoreDefaults);
+  connect(m_Ui->m_ShowLevelWindowWidget, &QCheckBox::toggled, this, &QmitkStdMultiWidgetEditorPreferencePage::UpdateLevelWindowControls);
+  connect(m_Ui->m_LevelWindowImageMode, &QComboBox::currentIndexChanged, this, &QmitkStdMultiWidgetEditorPreferencePage::UpdateLevelWindowControls);
 
   this->Update();
 }
@@ -184,6 +190,9 @@ bool QmitkStdMultiWidgetEditorPreferencePage::PerformOk()
 
   prefs->PutInt("crosshair gap size", m_Ui->m_CrosshairGapSize->value());
   prefs->PutBool("Show level/window widget", m_Ui->m_ShowLevelWindowWidget->isChecked());
+  prefs->Put("Level/window image mode", m_Ui->m_LevelWindowImageMode->currentIndex() == SelectedImageModeIndex ? "selected" : "topmost");
+  prefs->PutBool("Apply level/window to all selected images", m_Ui->m_ApplyToAllSelectedImages->isChecked());
+  prefs->PutBool("Show level/window image name", m_Ui->m_ShowLevelWindowImageName->isChecked());
   prefs->PutBool("PACS like mouse interaction", m_Ui->m_PACSLikeMouseMode->isChecked());
   prefs->PutBool("sync 2D background colors", m_SyncCheckBox->isChecked());
 
@@ -212,11 +221,30 @@ bool QmitkStdMultiWidgetEditorPreferencePage::PerformOk()
 
 void QmitkStdMultiWidgetEditorPreferencePage::Update()
 {
-  auto* prefs = GetPreferences();
+  this->UpdateControls(false);
+}
+
+void QmitkStdMultiWidgetEditorPreferencePage::RestoreDefaults()
+{
+  this->UpdateControls(true);
+}
+
+void QmitkStdMultiWidgetEditorPreferencePage::UpdateControls(bool defaults)
+{
+  const auto* prefs = GetPreferences();
+
+  const auto get = [prefs, defaults](const std::string& key, const std::string& defaultValue) {
+    return defaults ? defaultValue : prefs->Get(key, defaultValue);
+  };
+  const auto getBool = [prefs, defaults](const std::string& key, bool defaultValue) {
+    return defaults ? defaultValue : prefs->GetBool(key, defaultValue);
+  };
+  const auto getInt = [prefs, defaults](const std::string& key, int defaultValue) {
+    return defaults ? defaultValue : prefs->GetInt(key, defaultValue);
+  };
 
   // Defaults mirror QmitkStdMultiWidgetEditor: the three 2D windows are flat
-  // black, the 3D window has a dark-gray gradient. They only take effect when
-  // the editor has not yet seeded the preferences node.
+  // black, the 3D window has a dark-gray gradient.
   static const std::array<const char*, 4> defaultFirstBackground = {"#000000", "#000000", "#000000", "#191919"};
   static const std::array<const char*, 4> defaultSecondBackground = {"#000000", "#000000", "#000000", "#7f7f7f"};
   static const std::array<const char*, 4> defaultDecoration = {"#c00000", "#00b000", "#0080ff", "#ffff00"};
@@ -227,10 +255,10 @@ void QmitkStdMultiWidgetEditorPreferencePage::Update()
     auto* colorWidget = m_ColorWidgets[i];
     const std::string widgetName = "stdmulti.widget" + std::to_string(i);
 
-    const QColor upper(QString::fromStdString(prefs->Get(widgetName + " first background color", defaultFirstBackground[i])));
-    const QColor lower(QString::fromStdString(prefs->Get(widgetName + " second background color", defaultSecondBackground[i])));
-    const QColor decoration(QString::fromStdString(prefs->Get(widgetName + " decoration color", defaultDecoration[i])));
-    const QString annotation = QString::fromStdString(prefs->Get(widgetName + " corner annotation", defaultAnnotation[i]));
+    const QColor upper(QString::fromStdString(get(widgetName + " first background color", defaultFirstBackground[i])));
+    const QColor lower(QString::fromStdString(get(widgetName + " second background color", defaultSecondBackground[i])));
+    const QColor decoration(QString::fromStdString(get(widgetName + " decoration color", defaultDecoration[i])));
+    const QString annotation = QString::fromStdString(get(widgetName + " corner annotation", defaultAnnotation[i]));
 
     colorWidget->SetUpperColor(upper);
     colorWidget->SetLowerColor(lower);
@@ -239,21 +267,29 @@ void QmitkStdMultiWidgetEditorPreferencePage::Update()
     colorWidget->SetGradientEnabled(upper != lower);
   }
 
-  m_ColorWidgets[3]->SetLogoVisible(IsDepartmentLogoVisible(prefs));
+  // The default logo is the one of a parent node, which a deployment may configure.
+  m_ColorWidgets[3]->SetLogoVisible(IsDepartmentLogoVisible(defaults ? prefs->Parent() : prefs));
 
-  m_Ui->m_ShowLevelWindowWidget->setChecked(prefs->GetBool("Show level/window widget", true));
-  m_Ui->m_PACSLikeMouseMode->setChecked(prefs->GetBool("PACS like mouse interaction", false));
-  m_Ui->m_CrosshairGapSize->setValue(prefs->GetInt("crosshair gap size", 32));
-  m_SyncCheckBox->setChecked(prefs->GetBool("sync 2D background colors", true));
+  m_Ui->m_ShowLevelWindowWidget->setChecked(getBool("Show level/window widget", true));
+  m_Ui->m_LevelWindowImageMode->setCurrentIndex(get("Level/window image mode", "topmost") == "selected" ? SelectedImageModeIndex : 0);
+  m_Ui->m_ApplyToAllSelectedImages->setChecked(getBool("Apply level/window to all selected images", false));
+  m_Ui->m_ShowLevelWindowImageName->setChecked(getBool("Show level/window image name", true));
+  m_Ui->m_PACSLikeMouseMode->setChecked(getBool("PACS like mouse interaction", false));
+  m_Ui->m_CrosshairGapSize->setValue(getInt("crosshair gap size", 32));
+  m_SyncCheckBox->setChecked(getBool("sync 2D background colors", true));
+
+  this->UpdateLevelWindowControls();
 }
 
-void QmitkStdMultiWidgetEditorPreferencePage::ResetPreferencesAndGUI()
+void QmitkStdMultiWidgetEditorPreferencePage::UpdateLevelWindowControls()
 {
-  auto* prefs = GetPreferences();
-  prefs->Clear();
+  const bool widgetShown = m_Ui->m_ShowLevelWindowWidget->isChecked();
+  const bool selectedImageMode = m_Ui->m_LevelWindowImageMode->currentIndex() == SelectedImageModeIndex;
 
-  this->Update();
-  this->PerformOk();
+  m_Ui->m_LevelWindowImageModeLabel->setEnabled(widgetShown);
+  m_Ui->m_LevelWindowImageMode->setEnabled(widgetShown);
+  m_Ui->m_ApplyToAllSelectedImages->setEnabled(widgetShown && selectedImageMode);
+  m_Ui->m_ShowLevelWindowImageName->setEnabled(widgetShown);
 }
 
 void QmitkStdMultiWidgetEditorPreferencePage::OnBackgroundChanged(int sourceIndex)

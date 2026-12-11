@@ -19,9 +19,23 @@ found in the LICENSE file.
 #include <mitkSceneIO.h>
 #include <mitkSceneIOTestScenarioProvider.h>
 
+#include <mitkCoreServices.h>
 #include <mitkDataNode.h>
+#include <mitkIPropertyMigration.h>
 #include <mitkPointSet.h>
+#include <mitkProperties.h>
+#include <mitkProportionalTimeGeometry.h>
 #include <mitkStandaloneDataStorage.h>
+#include <mitkSurface.h>
+
+#include <vtkCellArray.h>
+#include <vtkPoints.h>
+#include <vtkPolyData.h>
+#include <vtkSmartPointer.h>
+
+#include <itksys/SystemTools.hxx>
+
+#include <limits>
 
 /**
   \brief Test cases for SceneIO.
@@ -84,15 +98,130 @@ class mitkSceneIOTest2Suite : public mitk::TestFixture
   MITK_TEST(Test_ReconstructionOfScenes);
   MITK_TEST(Test_SelectedPropertyNotPersisted);
   MITK_TEST(Test_SelectedPropertyNotPersistedForDataLessNode);
+  MITK_TEST(Test_LegacyPropertiesMigratedOnLoad);
+  MITK_TEST(Test_SurfaceTimeKept);
+  MITK_TEST(Test_StaticSurfaceWithTimePropertiesStaysStatic);
+  MITK_TEST(Test_RemovedParentKeepsGrandchildBelowGrandparent);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::SceneIOTestScenarioProvider m_TestCaseProvider;
+  std::string m_Directory;
+
+  static mitk::DataNode::Pointer CreateSurfaceNode(const std::string &name)
+  {
+    auto points = vtkSmartPointer<vtkPoints>::New();
+    points->InsertNextPoint(0.0, 0.0, 0.0);
+    points->InsertNextPoint(1.0, 0.0, 0.0);
+    points->InsertNextPoint(0.0, 1.0, 0.0);
+
+    const vtkIdType ids[] = { 0, 1, 2 };
+    auto polys = vtkSmartPointer<vtkCellArray>::New();
+    polys->InsertNextCell(3, ids);
+
+    auto polyData = vtkSmartPointer<vtkPolyData>::New();
+    polyData->SetPoints(points);
+    polyData->SetPolys(polys);
+
+    auto surface = mitk::Surface::New();
+    surface->SetVtkPolyData(polyData);
+
+    auto node = mitk::DataNode::New();
+    node->SetName(name);
+    node->SetData(surface);
+    return node;
+  }
 
 public:
+  void setUp() override
+  {
+    m_Directory = mitk::IOUtil::CreateTemporaryDirectory("SceneIOTest_XXXXXX");
+  }
+
+  void tearDown() override
+  {
+    itksys::SystemTools::RemoveADirectory(m_Directory);
+  }
+
+  // The scene comparison does not compare time geometries.
+  void Test_SurfaceTimeKept()
+  {
+    std::string archiveFilename = mitk::IOUtil::CreateTemporaryFile("scene_XXXXXX.mitk", m_Directory);
+
+    auto timelessNode = CreateSurfaceNode("timeless");
+
+    // Not representable as floats, like the time points of DICOM series.
+    auto timedNode = CreateSurfaceNode("timed");
+    auto *timeGeometry = dynamic_cast<mitk::ProportionalTimeGeometry *>(timedNode->GetData()->GetTimeGeometry());
+    timeGeometry->SetFirstTimePoint(1234.567);
+    timeGeometry->SetStepDuration(1234.567);
+
+    auto originalStorage = mitk::StandaloneDataStorage::New();
+    originalStorage->Add(timelessNode);
+    originalStorage->Add(timedNode);
+
+    mitk::SceneIO::Pointer writer = mitk::SceneIO::New();
+    CPPUNIT_ASSERT(writer->SaveScene(originalStorage->GetAll(), originalStorage, archiveFilename));
+
+    mitk::SceneIO::Pointer reader = mitk::SceneIO::New();
+    mitk::DataStorage::Pointer restoredStorage;
+    CPPUNIT_ASSERT_NO_THROW(restoredStorage = reader->LoadScene(archiveFilename));
+
+    const auto *restoredTimeless = restoredStorage->GetNamedNode("timeless")->GetData();
+    CPPUNIT_ASSERT(restoredTimeless->GetTimeGeometry()->IsValidAtEveryTimePoint());
+
+    const auto timeBounds = restoredStorage->GetNamedNode("timed")->GetData()->GetTimeGeometry()->GetTimeBounds(0);
+    CPPUNIT_ASSERT_EQUAL(1234.567, timeBounds[0]);
+    CPPUNIT_ASSERT_EQUAL(1234.567 + 1234.567, timeBounds[1]);
+  }
+
+  void Test_RemovedParentKeepsGrandchildBelowGrandparent()
+  {
+    // Like a polygon model of a label whose segmentation was removed.
+    auto image = CreateSurfaceNode("image");
+    auto segmentation = CreateSurfaceNode("segmentation");
+    auto polygonModel = CreateSurfaceNode("polygon model");
+
+    auto originalStorage = mitk::StandaloneDataStorage::New();
+    originalStorage->Add(image);
+    originalStorage->Add(segmentation, image);
+    originalStorage->Add(polygonModel, segmentation);
+    originalStorage->Remove(segmentation);
+
+    const auto archiveFilename = mitk::IOUtil::CreateTemporaryFile("scene_XXXXXX.mitk", m_Directory);
+    CPPUNIT_ASSERT(mitk::SceneIO::New()->SaveScene(originalStorage->GetAll(), originalStorage, archiveFilename));
+
+    mitk::DataStorage::Pointer restoredStorage;
+    CPPUNIT_ASSERT_NO_THROW(restoredStorage = mitk::SceneIO::New()->LoadScene(archiveFilename));
+
+    const auto sources = restoredStorage->GetSources(restoredStorage->GetNamedNode("polygon model"));
+    CPPUNIT_ASSERT_EQUAL(1u, sources->Size());
+    CPPUNIT_ASSERT(sources->GetElement(0) == restoredStorage->GetNamedNode("image"));
+  }
+  void Test_StaticSurfaceWithTimePropertiesStaysStatic()
+  {
+    // Older versions of MITK stamped the time of some surfaces, like those of
+    // the 3D interpolation, as float properties, in which the first time point
+    // of a surface that is valid at every time point is -inf.
+    auto node = CreateSurfaceNode("static");
+    node->GetData()->SetProperty("ProportionalTimeGeometry.FirstTimePoint",
+                                 mitk::FloatProperty::New(-std::numeric_limits<float>::infinity()));
+    node->GetData()->SetProperty("ProportionalTimeGeometry.StepDuration",
+                                 mitk::FloatProperty::New(std::numeric_limits<float>::infinity()));
+
+    auto originalStorage = mitk::StandaloneDataStorage::New();
+    originalStorage->Add(node);
+
+    const auto archiveFilename = mitk::IOUtil::CreateTemporaryFile("scene_XXXXXX.mitk", m_Directory);
+    CPPUNIT_ASSERT(mitk::SceneIO::New()->SaveScene(originalStorage->GetAll(), originalStorage, archiveFilename));
+
+    mitk::DataStorage::Pointer restoredStorage;
+    CPPUNIT_ASSERT_NO_THROW(restoredStorage = mitk::SceneIO::New()->LoadScene(archiveFilename));
+    CPPUNIT_ASSERT(restoredStorage->GetNamedNode("static")->GetData()->GetTimeGeometry()->IsValidAtEveryTimePoint());
+  }
+
   void Test_SceneIOInterfaces() { CPPUNIT_ASSERT_MESSAGE("Not urgent", true); }
   void Test_ReconstructionOfScenes()
   {
-    std::string tempDir = mitk::IOUtil::CreateTemporaryDirectory("SceneIOTest_XXXXXX");
 
     mitk::SceneIOTestScenarioProvider::ScenarioList scenarios = m_TestCaseProvider.GetAllScenarios();
     MITK_TEST_OUTPUT(<< "Executing " << scenarios.size() << " test scenarios");
@@ -100,7 +229,7 @@ public:
     {
       MITK_TEST_OUTPUT(<< "\n===== Test_ReconstructionOfScenes, scenario '" << scenario.key << "' =====");
 
-      std::string archiveFilename = mitk::IOUtil::CreateTemporaryFile("scene_XXXXXX.mitk", tempDir);
+      std::string archiveFilename = mitk::IOUtil::CreateTemporaryFile("scene_XXXXXX.mitk", m_Directory);
       mitk::SceneIO::Pointer writer = mitk::SceneIO::New();
       mitk::DataStorage::Pointer originalStorage = scenario.BuildDataStorage();
       CPPUNIT_ASSERT_MESSAGE(
@@ -133,8 +262,7 @@ public:
 
   void Test_SelectedPropertyNotPersisted()
   {
-    std::string tempDir = mitk::IOUtil::CreateTemporaryDirectory("SceneIOTransientTest_XXXXXX");
-    std::string archiveFilename = mitk::IOUtil::CreateTemporaryFile("scene_XXXXXX.mitk", tempDir);
+    std::string archiveFilename = mitk::IOUtil::CreateTemporaryFile("scene_XXXXXX.mitk", m_Directory);
 
     auto originalStorage = mitk::StandaloneDataStorage::New();
     auto node = mitk::DataNode::New();
@@ -165,8 +293,7 @@ public:
     // "selected" is registered transient for any BaseData type, including
     // data-less nodes (GetData() == nullptr). Filtering must not be skipped
     // just because the node carries no data.
-    std::string tempDir = mitk::IOUtil::CreateTemporaryDirectory("SceneIOTransientTest_XXXXXX");
-    std::string archiveFilename = mitk::IOUtil::CreateTemporaryFile("scene_XXXXXX.mitk", tempDir);
+    std::string archiveFilename = mitk::IOUtil::CreateTemporaryFile("scene_XXXXXX.mitk", m_Directory);
 
     auto originalStorage = mitk::StandaloneDataStorage::New();
     auto node = mitk::DataNode::New(); // no SetData: a data-less node
@@ -190,6 +317,57 @@ public:
     CPPUNIT_ASSERT_MESSAGE("Transient 'selected' must not be persisted for a data-less node",
                            !hasSelected || !selected);
     CPPUNIT_ASSERT_MESSAGE("Non-transient 'name' must survive", restoredNode->GetName() == "group");
+  }
+
+  void Test_LegacyPropertiesMigratedOnLoad()
+  {
+    // The keys are unique to this test, since migrations stay registered for
+    // the lifetime of the process.
+    mitk::CoreServicePointer<mitk::IPropertyMigration> migration(mitk::CoreServices::GetPropertyMigration());
+    migration->AddMigration<mitk::PointSet>("sceneiotest.legacy width",
+      [](const mitk::BaseData *, const mitk::BaseProperty &legacyProperty, mitk::PropertyList &properties) {
+        properties.SetProperty("sceneiotest.width", legacyProperty.Clone());
+      });
+    migration->AddRemoval<mitk::PointSet>("sceneiotest.legacy flag");
+
+    std::string archiveFilename = mitk::IOUtil::CreateTemporaryFile("scene_XXXXXX.mitk", m_Directory);
+
+    auto originalStorage = mitk::StandaloneDataStorage::New();
+    auto node = mitk::DataNode::New();
+    auto pointSet = mitk::PointSet::New();
+    mitk::Point3D point;
+    point.Fill(1.0);
+    pointSet->InsertPoint(0, point); // empty point sets are not saved
+    pointSet->GetPropertyList()->SetBoolProperty("sceneiotest.legacy flag", true);
+    node->SetData(pointSet);
+    node->SetName("legacy");
+    node->SetFloatProperty("sceneiotest.legacy width", 4.0f);
+    node->GetPropertyList("stdmulti.widget0")->SetFloatProperty("sceneiotest.legacy width", 5.0f);
+    originalStorage->Add(node);
+
+    mitk::SceneIO::Pointer writer = mitk::SceneIO::New();
+    CPPUNIT_ASSERT_MESSAGE("Saving scene with legacy properties",
+                           writer->SaveScene(originalStorage->GetAll(), originalStorage, archiveFilename));
+
+    mitk::SceneIO::Pointer reader = mitk::SceneIO::New();
+    mitk::DataStorage::Pointer restoredStorage;
+    CPPUNIT_ASSERT_NO_THROW(restoredStorage = reader->LoadScene(archiveFilename));
+
+    mitk::DataNode::Pointer restoredNode = restoredStorage->GetNamedNode("legacy");
+    CPPUNIT_ASSERT_MESSAGE("Reloaded node must exist", restoredNode.IsNotNull());
+
+    float width = 0.0f;
+    CPPUNIT_ASSERT_MESSAGE("Node property is migrated", restoredNode->GetFloatProperty("sceneiotest.width", width));
+    CPPUNIT_ASSERT_EQUAL(4.0f, width);
+    CPPUNIT_ASSERT_MESSAGE("Legacy node property is gone", restoredNode->GetProperty("sceneiotest.legacy width") == nullptr);
+
+    auto *rendererList = restoredNode->GetPropertyList("stdmulti.widget0");
+    CPPUNIT_ASSERT_MESSAGE("Render-window property is migrated", rendererList->GetFloatProperty("sceneiotest.width", width));
+    CPPUNIT_ASSERT_EQUAL(5.0f, width);
+    CPPUNIT_ASSERT_MESSAGE("Legacy render-window property is gone", rendererList->GetProperty("sceneiotest.legacy width") == nullptr);
+
+    CPPUNIT_ASSERT_MESSAGE("Legacy data property is gone",
+                           restoredNode->GetData()->GetProperty("sceneiotest.legacy flag").IsNull());
   }
 
 }; // class

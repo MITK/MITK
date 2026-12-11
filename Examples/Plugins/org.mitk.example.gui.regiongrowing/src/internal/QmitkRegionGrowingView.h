@@ -18,7 +18,6 @@ found in the LICENSE file.
 #include <QmitkAbstractView.h>
 
 //! [includes]
-#include <mitkIRenderWindowPartListener.h>
 #include <mitkPointSet.h>
 #include <itkImage.h>
 #include <memory>
@@ -39,7 +38,7 @@ namespace Ui
   \sa QmitkAbstractView
   \ingroup ${plugin_target}_internal
 */
-class QmitkRegionGrowingView : public QmitkAbstractView, public mitk::IRenderWindowPartListener
+class QmitkRegionGrowingView : public QmitkAbstractView
 {
   // this is needed for all Qt objects that should have a Qt meta-object
   // (everything that derives from QObject and wants to have signal/slots)
@@ -63,11 +62,6 @@ protected:
 
   void OnSelectionChanged(berry::IWorkbenchPart::Pointer source,
                                   const QList<mitk::DataNode::Pointer> &nodes) override;
-
-  //! [render-window-part-listener]
-  void RenderWindowPartActivated(mitk::IRenderWindowPart *renderWindowPart) override;
-  void RenderWindowPartDeactivated(mitk::IRenderWindowPart *renderWindowPart) override;
-  //! [render-window-part-listener]
 
   std::unique_ptr<Ui::QmitkRegionGrowingViewControls> m_Controls;
 

@@ -18,12 +18,38 @@ found in the LICENSE file.
 // mitk core
 #include <mitkDataStorage.h>
 #include <mitkDisplayActionEventBroadcast.h>
+#include <mitkExceptionMacro.h>
 
 // qt
 #include <QMouseEvent>
 
 // c++
 #include <iomanip>
+
+namespace
+{
+  // Exhaustive rather than defaulted, so that a scheme added later is flagged here.
+  QmitkCrosshairRotationMode CrosshairRotationMode(mitk::InteractionSchemeSwitcher::InteractionScheme scheme)
+  {
+    switch (scheme)
+    {
+      case mitk::InteractionSchemeSwitcher::MITKRotationUncoupled:
+        return QmitkCrosshairRotationMode::Single;
+      case mitk::InteractionSchemeSwitcher::MITKRotationCoupled:
+        return QmitkCrosshairRotationMode::Coupled;
+      case mitk::InteractionSchemeSwitcher::MITKStandard:
+      case mitk::InteractionSchemeSwitcher::PACSBase:
+      case mitk::InteractionSchemeSwitcher::PACSStandard:
+      case mitk::InteractionSchemeSwitcher::PACSLevelWindow:
+      case mitk::InteractionSchemeSwitcher::PACSPan:
+      case mitk::InteractionSchemeSwitcher::PACSScroll:
+      case mitk::InteractionSchemeSwitcher::PACSZoom:
+        break;
+    }
+
+    return QmitkCrosshairRotationMode::None;
+  }
+}
 
 struct QmitkAbstractMultiWidget::Impl final
 {
@@ -49,6 +75,10 @@ struct QmitkAbstractMultiWidget::Impl final
   {
     m_DisplayActionEventBroadcast = mitk::DisplayActionEventBroadcast::New();
     m_DisplayActionEventBroadcast->LoadStateMachine("DisplayInteraction.xml");
+
+    // Apply the default scheme right away, so that the handler never runs
+    // without an event configuration.
+    mitk::InteractionSchemeSwitcher::SetInteractionScheme(m_DisplayActionEventBroadcast.GetPointer(), m_InteractionScheme);
   }
 
   mitk::DataStorage::Pointer m_DataStorage;
@@ -73,6 +103,7 @@ struct QmitkAbstractMultiWidget::Impl final
 
   // interaction
   unsigned long m_RenderWindowFocusObserverTag;
+  mitk::InteractionSchemeSwitcher::InteractionScheme m_InteractionScheme;
   mitk::DisplayActionEventBroadcast::Pointer m_DisplayActionEventBroadcast;
   std::unique_ptr<mitk::DisplayActionEventHandler> m_DisplayActionEventHandler;
   QmitkMultiWidgetLayoutManager* m_LayoutManager;
@@ -84,6 +115,7 @@ QmitkAbstractMultiWidget::Impl::Impl(QmitkAbstractMultiWidget* multiWidget, cons
   , m_MultiWidgetRows(0)
   , m_MultiWidgetColumns(0)
   , m_RenderWindowFocusObserverTag(0)
+  , m_InteractionScheme(mitk::InteractionSchemeSwitcher::MITKStandard)
   , m_DisplayActionEventBroadcast(nullptr)
   , m_DisplayActionEventHandler(nullptr)
   , m_LayoutManager(new QmitkMultiWidgetLayoutManager(multiWidget))
@@ -141,18 +173,50 @@ void QmitkAbstractMultiWidget::SetLayout(int row, int column)
 
 void QmitkAbstractMultiWidget::SetInteractionScheme(mitk::InteractionSchemeSwitcher::InteractionScheme scheme)
 {
-  auto interactionSchemeSwitcher = mitk::InteractionSchemeSwitcher::New();
-  auto interactionEventHandler = GetInteractionEventHandler();
+  if (scheme == m_Impl->m_InteractionScheme)
+  {
+    return;
+  }
+
   try
   {
-    interactionSchemeSwitcher->SetInteractionScheme(interactionEventHandler, scheme);
+    mitk::InteractionSchemeSwitcher::SetInteractionScheme(this->GetInteractionEventHandler(), scheme);
   }
   catch (const mitk::Exception&)
   {
     return;
   }
 
-  SetInteractionSchemeImpl();
+  m_Impl->m_InteractionScheme = scheme;
+
+  emit InteractionSchemeChanged(scheme);
+  emit NotifyCrosshairRotationModeChanged(CrosshairRotationMode(scheme));
+}
+
+mitk::InteractionSchemeSwitcher::InteractionScheme QmitkAbstractMultiWidget::GetInteractionScheme() const
+{
+  return m_Impl->m_InteractionScheme;
+}
+
+// Exhaustive rather than defaulted, so that a scheme added later is flagged here.
+bool QmitkAbstractMultiWidget::IsPACSScheme(mitk::InteractionSchemeSwitcher::InteractionScheme scheme)
+{
+  switch (scheme)
+  {
+    case mitk::InteractionSchemeSwitcher::PACSBase:
+    case mitk::InteractionSchemeSwitcher::PACSStandard:
+    case mitk::InteractionSchemeSwitcher::PACSLevelWindow:
+    case mitk::InteractionSchemeSwitcher::PACSPan:
+    case mitk::InteractionSchemeSwitcher::PACSScroll:
+    case mitk::InteractionSchemeSwitcher::PACSZoom:
+      return true;
+    case mitk::InteractionSchemeSwitcher::MITKStandard:
+    case mitk::InteractionSchemeSwitcher::MITKRotationUncoupled:
+    case mitk::InteractionSchemeSwitcher::MITKRotationCoupled:
+      break;
+  }
+
+  return false;
 }
 
 mitk::InteractionEventHandler* QmitkAbstractMultiWidget::GetInteractionEventHandler()
@@ -267,6 +331,22 @@ QmitkRenderWindow* QmitkAbstractMultiWidget::GetRenderWindow(const QString& widg
   }
 
   return nullptr;
+}
+
+void QmitkAbstractMultiWidget::CheckSelectedPositionArguments(mitk::SelectedPositionScope scope,
+                                                              const QString& widgetName) const
+{
+  mitk::CheckSelectedPositionWindowId(scope, widgetName.toStdString());
+  if (mitk::SelectedPositionScope::Window != scope)
+  {
+    return;
+  }
+
+  if (nullptr == this->GetRenderWindow(widgetName))
+  {
+    mitkThrowException(mitk::UnknownRenderWindowException)
+      << "The selected position names the unknown render window '" << widgetName.toStdString() << "'.";
+  }
 }
 
 void QmitkAbstractMultiWidget::SetActiveRenderWindowWidget(RenderWindowWidgetPointer activeRenderWindowWidget)
@@ -434,6 +514,12 @@ void QmitkAbstractMultiWidget::ResetGridState()
   m_Impl->m_ActiveRenderWindowWidget = nullptr;
 }
 
+void QmitkAbstractMultiWidget::SetGridDimensions(int rows, int columns)
+{
+  m_Impl->m_MultiWidgetRows = rows;
+  m_Impl->m_MultiWidgetColumns = columns;
+}
+
 void QmitkAbstractMultiWidget::RemoveRenderWindowWidget()
 {
   // Walk the map in reverse and remove the lexicographically last entry.
@@ -445,10 +531,7 @@ void QmitkAbstractMultiWidget::RemoveRenderWindowWidget()
     return;
   }
 
-  auto last = std::prev(m_Impl->m_RenderWindowWidgets.end());
-  RenderWindowWidgetPointer renderWindowWidgetToRemove = last->second;
-  disconnect(renderWindowWidgetToRemove.get(), 0, 0, 0);
-  m_Impl->m_RenderWindowWidgets.erase(last);
+  m_Impl->m_RenderWindowWidgets.erase(std::prev(m_Impl->m_RenderWindowWidgets.end()));
 }
 
 void QmitkAbstractMultiWidget::RemoveRenderWindowWidget(const QString& widgetName)
@@ -459,7 +542,5 @@ void QmitkAbstractMultiWidget::RemoveRenderWindowWidget(const QString& widgetNam
     return;
   }
 
-  RenderWindowWidgetPointer renderWindowWidgetToRemove = iterator->second;
-  disconnect(renderWindowWidgetToRemove.get(), 0, 0, 0);
   m_Impl->m_RenderWindowWidgets.erase(iterator);
 }

@@ -143,6 +143,10 @@ protected:
 
   QPushButton* m_FavoriteNodesButton;
   std::unique_ptr<Ui::QmitkNodeSelectionDialog> m_Controls;
+
+private:
+  /** True while SetCurrentSelection() passes the selection to the panels. */
+  bool m_DistributingSelection = false;
 };
 
 #endif

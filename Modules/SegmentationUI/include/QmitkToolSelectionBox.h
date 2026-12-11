@@ -20,10 +20,12 @@ found in the LICENSE file.
 
 #include <QButtonGroup>
 #include <QGridLayout>
+#include <QPointer>
 #include <QWidget>
 
 #include <map>
 
+class QmitkInfoCard;
 class QmitkMultiLabelInspector;
 class QmitkToolGUI;
 
@@ -78,8 +80,6 @@ public:
   /** \brief Called when working data is modified. Public for itk::Command callbacks. */
   void OnToolManagerWorkingDataModified();
 
-  /** \brief Called to process pending GUI events from a tool. Public for itk::Command callbacks. */
-  void OnToolGUIProcessEventsMessage();
   /** \brief Called when a tool reports an error message. Public for itk::Command callbacks. */
   void OnToolErrorMessage(std::string s);
   /** \brief Called when a tool reports a general status message. Public for itk::Command callbacks. */
@@ -87,6 +87,9 @@ public:
 
   /** \brief Destroys and recreates all tool buttons based on the current ToolManager state. */
   void RecreateButtons();
+
+  /** \brief Whether the box has a button for the tool with the id \p toolId of its ToolManager. */
+  bool HasTool(int toolId) const;
 
 signals:
 
@@ -121,10 +124,19 @@ public slots:
    */
   void SetMultiLabelInspector(QmitkMultiLabelInspector *inspector);
 
+  /** \brief Re-evaluates mitk::Tool::CanHandle() for every tool button.
+   *
+   * Runs automatically when the reference or working data of the tool manager
+   * are replaced. Hosts call it when the state of the working data changes in a
+   * way that affects CanHandle() without the data object itself changing, e.g.
+   * when labels are added to or removed from a segmentation. Disabled buttons
+   * get a tooltip that says the tool is not available for the selected data.
+   */
+  void UpdateButtonsEnabledState();
+
 protected slots:
 
   void toolButtonClicked(int id);
-  void UpdateButtonsEnabledState();
 
 protected:
 
@@ -147,11 +159,28 @@ protected:
 
   QWidget *m_ToolGUIWidget;
   QmitkToolGUI *m_LastToolGUI;
+  QPointer<QmitkInfoCard> m_CitationCard;
   QmitkMultiLabelInspector *m_MultiLabelInspector = nullptr;
 
   // store buttons in this group
   QButtonGroup *m_ToolButtonGroup;
   QGridLayout *m_ButtonLayout;
+
+private:
+  /** Asks to cite a tool and MITK above the GUI of the tool, unless the user closed this card before. */
+  void AddCitationCard(const mitk::Tool *tool, QLayout *layout);
+
+  /** Tracks whether a tool of the manager is computing, to keep it from being switched away. */
+  void OnToolBusyStateChanged(bool isBusy);
+
+  /** Stops listening to the busy state of the tools observed so far and, if observe is true, starts listening to
+      all current tools of the manager. */
+  void ObserveToolBusyState(bool observe);
+
+  bool m_IsToolBusy = false;
+
+  /** Kept, not looked up at the manager, to stop observing tools the manager has released since. */
+  mitk::ToolManager::ToolVectorTypeConst m_BusyObservedTools;
 };
 
 #endif

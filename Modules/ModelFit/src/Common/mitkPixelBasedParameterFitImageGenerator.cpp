@@ -17,6 +17,7 @@ found in the LICENSE file.
 #include <mitkImageTimeSelector.h>
 #include <mitkImageAccessByItk.h>
 #include <mitkImageCast.h>
+#include <mitkITKThreadingHelper.h>
 #include <mitkModelFitFunctorPolicy.h>
 
 #include <mitkExtractTimeGrid.h>
@@ -93,19 +94,14 @@ void
   fitFilter->AddObserver(::itk::ProgressEvent(), spProgressCommand);
 
   //add the time frames to the fit filter
-  mitk::ImageTimeSelector::Pointer imageTimeSelector = mitk::ImageTimeSelector::New();
-  imageTimeSelector->SetInput(this->m_DynamicImage);
-  std::vector<Image::Pointer> frameCache;
-  for (unsigned int i = 0; i < this->m_DynamicImage->GetTimeSteps(); ++i)
+  std::vector<Image::ConstPointer> frameCache;
+  for (TimeStepType i = 0; i < this->m_DynamicImage->GetTimeSteps(); ++i)
   {
     typename InputFrameImageType::Pointer frameImage;
-    imageTimeSelector->SetTimeNr(i);
-    imageTimeSelector->UpdateLargestPossibleRegion();
-
-    Image::Pointer frameMITKImage = imageTimeSelector->GetOutput();
+    Image::ConstPointer frameMITKImage = mitk::SelectImageByTimeStep(this->m_DynamicImage, i);
     frameCache.push_back(frameMITKImage);
     mitk::CastToItkImage(frameMITKImage, frameImage);
-    fitFilter->SetInput(i,frameImage);
+    fitFilter->SetInput(static_cast<unsigned int>(i), frameImage);
   }
 
   ModelBaseType::TimeGridType timeGrid = ExtractTimeGrid(m_DynamicImage);
@@ -131,6 +127,8 @@ void
   {
     fitFilter->SetMask(this->m_InternalMask);
   }
+
+  UseAllLogicalProcessors(fitFilter);
 
   //generate the fits
   fitFilter->Update();

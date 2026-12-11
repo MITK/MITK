@@ -1,16 +1,25 @@
 set(H_FILES
   itkStitchImageFilter.h
+  mitkMappingDirection.h
   mitkMatchPointPropertyTags.h
 )
 
 set(CPP_FILES
   mitkMAPRegistrationWrapper.cpp
-  mitkMAPRegistrationWrapperObjectFactory.cpp
-  mitkRegEvaluationObjectFactory.cpp
+  mitkMatchPointRegistrationActivator.cpp
   mitkRegEvaluationObject.cpp
   mitkRegistrationManipulationInteractor.cpp
   Helper/mitkUIDHelper.cpp
   Helper/mitkMAPAlgorithmHelper.cpp
+  Helper/mitkMAPAlgorithmLoader.cpp
+  Helper/mitkMAPAlgorithmParameterHelper.cpp
+  Helper/mitkMAPAlgorithmProfile.cpp
+  Helper/mitkDataMappingHelper.cpp
+  Helper/mitkRegistrationTimeSelection.cpp
+  Helper/mitkRigidRegistrationHelper.cpp
+  Helper/mitkRegistrationKernelHelper.cpp
+  Helper/mitkRegistrationRelationRules.cpp
+  Helper/mitkRelationDestinationResolver.cpp
   Helper/mitkMaskedAlgorithmHelper.cpp
   Helper/mitkRegistrationHelper.cpp
   Helper/mitkImageMappingHelper.cpp
@@ -30,6 +39,7 @@ set(CPP_FILES
   Rendering/mitkRegVisHelper.cpp
   Rendering/mitkRegEvalStyleProperty.cpp
   Rendering/mitkRegEvalWipeStyleProperty.cpp
+  Rendering/mitkRegPropertySerializers.cpp
 )
 
 set(RESOURCE_FILES

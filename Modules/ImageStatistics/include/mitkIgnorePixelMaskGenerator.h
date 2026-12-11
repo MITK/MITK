@@ -17,7 +17,6 @@ found in the LICENSE file.
 #include <MitkImageStatisticsExports.h>
 #include <mitkMaskGenerator.h>
 #include <limits>
-#include <itkImage.h>
 
 
 namespace mitk
@@ -30,9 +29,15 @@ namespace mitk
  * value, which are set to 0. This is commonly used to exclude background
  * or zero-valued voxels from statistics calculations.
  *
+ * To exclude such voxels from a region of interest, use it as the secondary
+ * generator of an AndMaskGenerator with selected label value 1. Used directly
+ * as the mask of an ImageStatisticsCalculator, the statistics of all remaining
+ * voxels are reported under label value 1.
+ *
  * \pre An input image must be set via SetInputImage() before calling GetMask().
  *
  * \sa MaskGenerator
+ * \sa AndMaskGenerator
  * \sa ImageStatisticsCalculator
  */
 class MITKIMAGESTATISTICS_EXPORT IgnorePixelMaskGenerator: public MaskGenerator
@@ -54,7 +59,9 @@ public:
      * \brief Set the pixel value to be excluded from the mask.
      *
      * Pixels in the input image with this value will be set to 0 in the
-     * generated mask; all other pixels will be set to 1.
+     * generated mask; all other pixels will be set to 1. A pixel with several
+     * components is excluded if all of its components have this value. The
+     * alpha of an RGBA pixel is not compared, only its color components are.
      *
      * \param[in] pixelValue The intensity value to ignore.
      */
@@ -75,9 +82,6 @@ protected:
     ~IgnorePixelMaskGenerator() = default;
 
     mitk::Image::ConstPointer DoGetMask(unsigned int maskID) override;
-
-    template <typename TPixel, unsigned int VImageDimension>
-    void InternalCalculateMask(const itk::Image<TPixel, VImageDimension>* image);
 
 private:
     bool IsUpdateRequired() const;

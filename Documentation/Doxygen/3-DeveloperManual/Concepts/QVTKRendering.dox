@@ -53,6 +53,14 @@ that interface to the graphics library (e.g. via OpenGL, vtk). The mapper archit
 mitk::Mapper::Update() calls the time step of the input data for the specified renderer and checks whether the time step is valid and calls method mitk::Mapper::GenerateDataForRenderer(), which is reimplemented in the individual mappers and should be used to generate primitives.
 mitk::Mapper::SetDefaultProperties() should be used to define mapper-specific properties.
 
+A renderer shows the time point of the global time navigation (mitk::BaseRenderer::GetTime()); mitk::Mapper::Update()
+turns it into the time step of the mapper's data (mitk::Mapper::GetTimestep()). Data and render windows can have
+different time grids, so a mapper that caches its output must regenerate when that time step changes: keep the time
+step of the last update in the local storage and compare it, or check mitk::BaseRenderer::GetTimePointUpdateTime().
+When the time step is invalid for the data, reset the stored time step too, so that coming back to the same time step
+regenerates. The renderer's current world geometry (mitk::BaseRenderer::GetCurrentWorldGeometry()), the update time
+and the MTime of the current world plane geometry tell about the plane, not about the time.
+
 \section QVTKRendering_programmerGuide User Guide: Programming hints for rendering related stuff (in plugins)
 
 \li The QmitkRenderWindow can be accessed like this: this->GetRenderWindowPart()->GetRenderWindow("axial");
@@ -124,5 +132,52 @@ necessary to generate them again in case the scene has just been translated or r
 The VtkProp is picked up in one of the four render passes and thus integrated into the VTK render pipeline.
 
 \li SetDefaultProperties() should be used to define mapper-specific properties.
+
+\subsection QVTKRendering_registerMapper How to register your Mapper
+
+Writing the mapper class alone is not enough: MITK must know about it to lazily create
+mappers for data nodes. Mappers are registered as mitk::IMapperProvider micro services,
+keyed by the data class and the mapper slot they serve. The convenience template
+mitk::MapperProviderBase provides a complete provider implementation; instantiate it in
+your module activator:
+
+\code
+#include <mitkMapperProviderBase.h>
+
+void Load(us::ModuleContext*) override
+{
+  m_MapperProviders.push_back(
+    std::make_unique<mitk::MapperProviderBase<ExampleMapper2D, ExampleData>>(
+      mitk::BaseRenderer::Standard2D));
+  m_MapperProviders.push_back(
+    std::make_unique<mitk::MapperProviderBase<ExampleMapper3D, ExampleData>>(
+      mitk::BaseRenderer::Standard3D));
+}
+
+void Unload(us::ModuleContext*) override
+{
+  m_MapperProviders.clear();
+}
+
+std::vector<std::unique_ptr<mitk::IMapperProvider>> m_MapperProviders;
+\endcode
+
+Provider selection walks the class hierarchy of a node's data from the most derived class
+to the base class, so a provider registered for a subclass always wins over one registered
+for a base class, regardless of ranking. The service ranking only breaks ties between
+providers registered for the same data class and slot: register with a ranking greater
+than zero to replace a mapper that MITK registers by default for the same data class.
+
+The mapper's static SetDefaultProperties() is applied to a node whenever data of a
+matching type is assigned to it. Only the providers that win selection for the node's
+data contribute defaults, per mapper slot: a provider registered for a base class is
+skipped as soon as a subclass registration serves the slot, since its mapper never
+renders the node. Within one data class, providers are applied by ascending ranking, so
+the highest ranked mapper writes last. Claim a property against a lower ranked provider
+by writing it unconditionally, via SetProperty() or AddProperty() with overwrite; with
+AddProperty() alone the mapper defers to the value already present.
+
+For adapting code that still registers mappers through the removed
+mitk::CoreObjectFactory, see \ref MapperRegistrationMigration.
 
 */

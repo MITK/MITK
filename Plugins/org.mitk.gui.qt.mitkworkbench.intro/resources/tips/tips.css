@@ -1,0 +1,46 @@
+/* Style sheet shared by the workbench welcome tips. It is linked from each
+   tip HTML document in this folder and rendered by QmitkHtmlWidget.
+
+   Colors are left to tips/theme.css, which each tip links as well. It is
+   generated from the palette of the current theme by QmitkWelcomeTipsPage. */
+
+body {
+  font-family: "Roboto", "Open Sans", sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+h2 {
+  font-size: 24px;
+  margin: 0 0 8px 0;
+}
+
+h3 {
+  font-size: 18px;
+  text-align: center;
+  margin: 4px 0;
+}
+
+p {
+  margin: 8px 0;
+}
+
+.tip-content {
+  overflow: hidden;
+}
+
+.center {
+  display: block;
+  margin: 0 auto;
+}
+
+.cell {
+  padding: 8px 16px;
+  vertical-align: top;
+}
+
+.float-left {
+  float: left;
+  margin-right: 32px;
+}

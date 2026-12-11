@@ -13,6 +13,7 @@ found in the LICENSE file.
 // MITK
 #include <mitkAbstractTransformGeometry.h>
 #include <mitkDataNode.h>
+#include <mitkExceptionMacro.h>
 #include <mitkImageSliceSelector.h>
 #include <mitkLevelWindowProperty.h>
 #include <mitkLookupTableProperty.h>
@@ -32,7 +33,7 @@ found in the LICENSE file.
 #include <mitkImageVtkMapper2D.h>
 #include <vtkMitkLevelWindowFilter.h>
 #include <vtkMitkThickSlicesFilter.h>
-#include <vtkNeverTranslucentTexture.h>
+#include <vtkTexture.h>
 
 // VTK
 #include <vtkCamera.h>
@@ -97,6 +98,11 @@ namespace
 
     return false;
   }
+
+  int DefaultResliceInterpolation(const mitk::Image* image)
+  {
+    return image->IsRotated() ? VTK_RESLICE_CUBIC : VTK_RESLICE_NEAREST;
+  }
 }
 
 mitk::ImageVtkMapper2D::ImageVtkMapper2D()
@@ -117,7 +123,7 @@ void mitk::ImageVtkMapper2D::GeneratePlane(mitk::BaseRenderer *renderer, double 
 
   float depth = this->CalculateLayerDepth(renderer);
   // Set the origin to (xMin; yMin; depth) of the plane. This is necessary for obtaining the correct
-  // plane size in crosshair rotation and swivel mode.
+  // plane size in crosshair rotation.
   localStorage->m_Plane->SetOrigin(planeBounds[0], planeBounds[2], depth);
   // These two points define the axes of the plane in combination with the origin.
   // Point 1 is the x-axis and point 2 the y-axis.
@@ -348,10 +354,10 @@ void mitk::ImageVtkMapper2D::GenerateDataForRenderer(mitk::BaseRenderer *rendere
     // correct position during 3D mapping.
     mitk::PlaneClipping::CalculateClippedPlaneBounds(image->GetGeometry(), planeGeometry, textureClippingBounds);
 
-    textureClippingBounds[0] = static_cast<int>(textureClippingBounds[0] / localStorage->m_mmPerPixel[0] + 0.5);
-    textureClippingBounds[1] = static_cast<int>(textureClippingBounds[1] / localStorage->m_mmPerPixel[0] + 0.5);
-    textureClippingBounds[2] = static_cast<int>(textureClippingBounds[2] / localStorage->m_mmPerPixel[1] + 0.5);
-    textureClippingBounds[3] = static_cast<int>(textureClippingBounds[3] / localStorage->m_mmPerPixel[1] + 0.5);
+    textureClippingBounds[0] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[0], localStorage->m_mmPerPixel[0]);
+    textureClippingBounds[1] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[1], localStorage->m_mmPerPixel[0]);
+    textureClippingBounds[2] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[2], localStorage->m_mmPerPixel[1]);
+    textureClippingBounds[3] = mitk::PlaneClipping::RoundToPixelIndex(textureClippingBounds[3], localStorage->m_mmPerPixel[1]);
 
     // clipping bounds for cutting the image
     localStorage->m_LevelWindowFilter->SetClippingBounds(textureClippingBounds);
@@ -563,7 +569,7 @@ void mitk::ImageVtkMapper2D::ApplyOpacity(mitk::BaseRenderer *renderer)
   // check for opacity prop and use it for rendering if it exists
   GetDataNode()->GetOpacity(opacity, renderer, "opacity");
   // set the opacity according to the properties
-  localStorage->m_ImageActor->GetProperty()->SetOpacity(opacity);
+  SetOpacityAndRenderPass(localStorage->m_ImageActor, opacity);
   localStorage->m_ShadowOutlineActor->GetProperty()->SetOpacity(opacity);
 }
 
@@ -697,6 +703,7 @@ void mitk::ImageVtkMapper2D::Update(mitk::BaseRenderer *renderer)
   if ((dataTimeGeometry == nullptr) || (dataTimeGeometry->CountTimeSteps() == 0) ||
       (!dataTimeGeometry->IsValidTimeStep(this->GetTimestep())))
   {
+    localStorage->m_LastUpdateTimeStep = TIMESTEP_INVALID;
     this->SetToInvalidState(localStorage);
     return;
   }
@@ -711,7 +718,8 @@ void mitk::ImageVtkMapper2D::Update(mitk::BaseRenderer *renderer)
       (localStorage->m_LastUpdateTime < renderer->GetCurrentWorldPlaneGeometry()->GetMTime()) ||
       (localStorage->m_LastUpdateTime < node->GetPropertyList()->GetMTime()) ||
       (localStorage->m_LastUpdateTime < node->GetPropertyList(renderer)->GetMTime()) ||
-      (localStorage->m_LastUpdateTime < data->GetPropertyList()->GetMTime()))
+      (localStorage->m_LastUpdateTime < data->GetPropertyList()->GetMTime()) ||
+      (localStorage->m_LastUpdateTimeStep != this->GetTimestep()))
   {
     this->GenerateDataForRenderer(renderer);
   }
@@ -719,11 +727,15 @@ void mitk::ImageVtkMapper2D::Update(mitk::BaseRenderer *renderer)
   // since we have checked that nothing important has changed, we can set
   // m_LastUpdateTime to the current time
   localStorage->m_LastUpdateTime.Modified();
+  localStorage->m_LastUpdateTimeStep = this->GetTimestep();
 }
 
 void mitk::ImageVtkMapper2D::SetDefaultProperties(mitk::DataNode *node, mitk::BaseRenderer *renderer, bool overwrite)
 {
   mitk::Image::Pointer image = dynamic_cast<mitk::Image *>(node->GetData());
+
+  if (image.IsNull() || !image->IsInitialized())
+    return;
 
   // Properties common for both images and segmentations
   node->AddProperty("depthOffset", mitk::FloatProperty::New(0.0), renderer, overwrite);
@@ -732,10 +744,7 @@ void mitk::ImageVtkMapper2D::SetDefaultProperties(mitk::DataNode *node, mitk::Ba
   node->AddProperty("outline binary shadow", mitk::BoolProperty::New(false), renderer, overwrite);
   node->AddProperty("outline binary shadow color", ColorProperty::New(0.0, 0.0, 0.0), renderer, overwrite);
   node->AddProperty("outline shadow width", mitk::FloatProperty::New(1.5), renderer, overwrite);
-  if (image->IsRotated())
-    node->AddProperty("reslice interpolation", mitk::VtkResliceInterpolationProperty::New(VTK_RESLICE_CUBIC));
-  else
-    node->AddProperty("reslice interpolation", mitk::VtkResliceInterpolationProperty::New());
+  node->AddProperty("reslice interpolation", mitk::VtkResliceInterpolationProperty::New(DefaultResliceInterpolation(image)));
   node->AddProperty("texture interpolation", mitk::BoolProperty::New(false));
   node->AddProperty("in plane resample extent by geometry", mitk::BoolProperty::New(false));
   node->AddProperty("bounding box", mitk::BoolProperty::New(false));
@@ -882,6 +891,39 @@ void mitk::ImageVtkMapper2D::SetDefaultProperties(mitk::DataNode *node, mitk::Ba
     }
   }
   Superclass::SetDefaultProperties(node, renderer, overwrite);
+}
+
+void mitk::ImageVtkMapper2D::ApplyLookupTable(mitk::DataNode *node, mitk::LookupTable *lookupTable, const mitk::BaseRenderer *renderer)
+{
+  if (nullptr == node)
+    mitkThrow() << "ApplyLookupTable: node must not be null.";
+
+  if (nullptr == lookupTable)
+    mitkThrow() << "ApplyLookupTable: lookupTable must not be null.";
+
+  const auto previousProperty = dynamic_cast<const mitk::LookupTableProperty *>(node->GetProperty("LookupTable", renderer));
+  const auto previousLookupTable = nullptr != previousProperty ? previousProperty->GetValue() : nullptr;
+  const bool wasMultilabel = previousLookupTable.IsNotNull() && mitk::LookupTable::MULTILABEL == previousLookupTable->GetActiveType();
+
+  node->SetProperty("LookupTable", mitk::LookupTableProperty::New(lookupTable), renderer);
+
+  const auto image = dynamic_cast<const mitk::Image *>(node->GetData());
+
+  if (nullptr == image)
+    return;
+
+  if (mitk::LookupTable::MULTILABEL == lookupTable->GetActiveType())
+  {
+    node->SetProperty("Image Rendering.Mode", mitk::RenderingModeProperty::New(mitk::RenderingModeProperty::LOOKUPTABLE_COLOR), renderer);
+    node->SetProperty("reslice interpolation", mitk::VtkResliceInterpolationProperty::New(VTK_RESLICE_NEAREST), renderer);
+  }
+  else
+  {
+    node->SetProperty("Image Rendering.Mode", mitk::RenderingModeProperty::New(mitk::RenderingModeProperty::LOOKUPTABLE_LEVELWINDOW_COLOR), renderer);
+
+    if (wasMultilabel)
+      node->SetProperty("reslice interpolation", mitk::VtkResliceInterpolationProperty::New(DefaultResliceInterpolation(image)), renderer);
+  }
 }
 
 mitk::ImageVtkMapper2D::LocalStorage *mitk::ImageVtkMapper2D::GetLocalStorage(mitk::BaseRenderer *renderer)
@@ -1109,7 +1151,7 @@ mitk::ImageVtkMapper2D::LocalStorage::LocalStorage()
 
   // Do as much actions as possible in here to avoid double executions.
   m_Plane = vtkSmartPointer<vtkPlaneSource>::New();
-  m_Texture = vtkSmartPointer<vtkNeverTranslucentTexture>::New().GetPointer();
+  m_Texture = vtkSmartPointer<vtkTexture>::New();
   m_DefaultLookupTable = vtkSmartPointer<vtkLookupTable>::New();
   m_BinaryLookupTable = vtkSmartPointer<vtkLookupTable>::New();
   m_ColorLookupTable = vtkSmartPointer<vtkLookupTable>::New();
@@ -1119,6 +1161,7 @@ mitk::ImageVtkMapper2D::LocalStorage::LocalStorage()
   m_Actors = vtkSmartPointer<vtkPropAssembly>::New();
   m_EmptyActors = vtkSmartPointer<vtkPropAssembly>::New();
   m_Reslicer = mitk::ExtractSliceFilter::New();
+  m_Reslicer->SetClipToInputGeometry(true);
   m_TSFilter = vtkSmartPointer<vtkMitkThickSlicesFilter>::New();
   m_OutlinePolyData = vtkSmartPointer<vtkPolyData>::New();
   m_ReslicedImage = vtkSmartPointer<vtkImageData>::New();

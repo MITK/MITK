@@ -231,6 +231,7 @@ set(mitk_cmake_boolean_args
   MITK_USE_SYSTEM_Boost
   MITK_USE_BLUEBERRY
   MITK_USE_OpenMP
+  MITK_RELEASE_DEBUG_SYMBOLS
   )
 
 #-----------------------------------------------------------------------------
@@ -307,6 +308,18 @@ if(Python3_ROOT_DIR)
   list(APPEND mitk_optional_cache_args
     "-DPython3_ROOT_DIR:PATH=${Python3_ROOT_DIR}"
     "-DPython3_EXECUTABLE:FILEPATH=${_mitk_python3_executable}"
+    # Not used to find anything; the inner build compares it against the version
+    # its cached Python3 artifacts belong to, so that switching the embedded
+    # CPython invalidates them instead of leaving the cache inconsistent.
+    "-DMITK_Python3_VERSION:STRING=${MITK_Python3_VERSION}"
+  )
+
+  # The inner build compiles one extension module per requested CPython version
+  # and derives the additional interpreter locations from this list by
+  # convention (MITK-build/python-<version>, staged by CMakeExternals/Python3).
+  string(REPLACE ";" "${sep}" _mitk_wheel_versions "${MITK_Python3_WHEEL_VERSIONS}")
+  list(APPEND mitk_optional_cache_args
+    "-DMITK_Python3_WHEEL_VERSIONS:STRING=${_mitk_wheel_versions}"
   )
 endif()
 
@@ -348,6 +361,10 @@ if(MITK_WHEEL_VERSION)
     "-DMITK_WHEEL_VERSION:STRING=${MITK_WHEEL_VERSION}"
   )
 endif()
+
+# Encode list values for transport to the inner build (LIST_SEPARATOR below).
+string(REPLACE ";" "^^" _boost_header_libraries_arg "${MITK_USE_Boost_HEADER_LIBRARIES}")
+string(REPLACE ";" "^^" _boost_compiled_libraries_arg "${MITK_USE_Boost_COMPILED_LIBRARIES}")
 
 set(proj MITK-Configure)
 
@@ -396,7 +413,6 @@ ExternalProject_Add(${proj}
     ${mitk_optional_cache_args}
     -DMITK_USE_SUPERBUILD:BOOL=OFF
     -DMITK_PCH:BOOL=${MITK_PCH}
-    -DMITK_FAST_TESTING:BOOL=${MITK_FAST_TESTING}
     -DMITK_XVFB_TESTING:BOOL=${MITK_XVFB_TESTING}
     # ----------------- Miscellaneous ---------------
     -DCMAKE_LIBRARY_PATH:PATH=${CMAKE_LIBRARY_PATH}
@@ -417,11 +433,11 @@ ExternalProject_Add(${proj}
     # --------------- External project options ---------------
     -DMITK_DATA_DIR:PATH=${MITK_DATA_DIR}
     -DMITK_EXTERNAL_PROJECT_PREFIX:PATH=${ep_prefix}
-    -DCppMicroServices_DIR:PATH=${CppMicroServices_DIR}
     -DDCMTK_CMAKE_DEBUG_POSTFIX:STRING=${DCMTK_CMAKE_DEBUG_POSTFIX}
     -DBoost_ROOT:PATH=${Boost_ROOT}
     -DBOOST_LIBRARYDIR:PATH=${BOOST_LIBRARYDIR}
-    -DMITK_USE_Boost_LIBRARIES:STRING=${MITK_USE_Boost_LIBRARIES}
+    -DMITK_USE_Boost_HEADER_LIBRARIES:STRING=${_boost_header_libraries_arg}
+    -DMITK_USE_Boost_COMPILED_LIBRARIES:STRING=${_boost_compiled_libraries_arg}
     -DQt6_DIR:PATH=${Qt6_DIR}
   CMAKE_ARGS
     ${mitk_initial_cache_arg}

@@ -20,11 +20,16 @@ found in the LICENSE file.
 #include "QmitkMultiWidgetDecorationManager.h"
 
 #include <mitkCoreServices.h>
+#include <mitkExceptionMacro.h>
+#include <mitkGlobalPosition.h>
 #include <mitkIPreferencesService.h>
 #include <mitkIPreferences.h>
+#include <mitkRenderingManager.h>
 
 // berry
 #include <berryIWorkbenchPartConstants.h>
+
+#include <algorithm>
 
 namespace
 {
@@ -39,6 +44,16 @@ namespace
     const auto* prefs = ::GetPreferences();
     const bool constrain = prefs->GetBool("Use constrained zooming and panning", true);
     mitk::RenderingManager::GetInstance()->SetConstrainedPanningZooming(constrain);
+  }
+
+  void ApplyAnimationFrameRate()
+  {
+    const auto* prefs = ::GetPreferences();
+    // Only a hand-edited preference can be out of range: the preference page offers at most 60.
+    const int framesPerSecond = std::min(prefs->GetInt("animation frame rate", 60), 60);
+
+    if (0 < framesPerSecond)
+      mitk::RenderingManager::GetInstance()->SetAnimationFrameRate(static_cast<unsigned int>(framesPerSecond));
   }
 }
 
@@ -64,6 +79,7 @@ QmitkAbstractMultiWidgetEditor::Impl::Impl()
   {
     prefs->OnChanged.AddListener(mitk::MessageDelegate1<Impl, const mitk::IPreferences*>(this, &Impl::OnPreferencesChanged));
     ApplyConstrainedPanningZooming();
+    ApplyAnimationFrameRate();
   }
 }
 
@@ -78,6 +94,7 @@ QmitkAbstractMultiWidgetEditor::Impl::~Impl()
 void QmitkAbstractMultiWidgetEditor::Impl::OnPreferencesChanged(const mitk::IPreferences* /*preferences*/)
 {
   ApplyConstrainedPanningZooming();
+  ApplyAnimationFrameRate();
   mitk::RenderingManager::GetInstance()->RequestUpdateAll(mitk::RenderingManager::REQUEST_UPDATE_2DWINDOWS);
 }
 
@@ -171,39 +188,64 @@ bool QmitkAbstractMultiWidgetEditor::HasCoupledRenderWindows() const
   return multiWidget->HasCoupledRenderWindows();
 }
 
-mitk::Point3D QmitkAbstractMultiWidgetEditor::GetSelectedPosition(const QString& id/* = QString()*/) const
+mitk::Point3D QmitkAbstractMultiWidgetEditor::GetSelectedPosition(mitk::SelectedPositionScope scope,
+                                                                 const QString& id) const
 {
   const auto& multiWidget = GetMultiWidget();
   if (nullptr == multiWidget)
   {
-    return mitk::Point3D();
+    mitk::CheckSelectedPositionWindowId(scope, id.toStdString());
+    // The global position needs no window, so the editor serves it before its widget exists.
+    if (mitk::SelectedPositionScope::Global == scope)
+    {
+      return mitk::RenderingManager::GetInstance()->GetGlobalPosition()->GetCursor();
+    }
+    mitkThrowException(mitk::NoRenderWindowException) << "The editor has no multi widget to read a selected position from.";
   }
 
-  return multiWidget->GetSelectedPosition(id);
+  return multiWidget->GetSelectedPosition(scope, id);
 }
 
-void QmitkAbstractMultiWidgetEditor::SetSelectedPosition(const mitk::Point3D& pos, const QString& id/* = QString()*/)
+void QmitkAbstractMultiWidgetEditor::SetSelectedPosition(const mitk::Point3D& pos,
+                                                         mitk::SelectedPositionScope scope,
+                                                         const QString& id)
 {
   const auto& multiWidget = GetMultiWidget();
-  if (nullptr != multiWidget)
+  if (nullptr == multiWidget)
   {
-    return multiWidget->SetSelectedPosition(pos, id);
+    mitk::CheckSelectedPositionWindowId(scope, id.toStdString());
+    if (mitk::SelectedPositionScope::Global == scope)
+    {
+      mitk::RenderingManager::GetInstance()->GetGlobalPosition()->Set(pos, pos);
+      return;
+    }
+    mitkThrowException(mitk::NoRenderWindowException) << "The editor has no multi widget to set a selected position in.";
   }
+
+  multiWidget->SetSelectedPosition(pos, scope, id);
 }
 
 void QmitkAbstractMultiWidgetEditor::EnableDecorations(bool enable, const QStringList& decorations)
 {
-  m_Impl->m_MultiWidgetDecorationManager->ShowDecorations(enable, decorations);
+  // The manager exists only once a multi widget has been set; an editor can
+  // fail to create its widget and stay without one.
+  if (nullptr != m_Impl->m_MultiWidgetDecorationManager)
+  {
+    m_Impl->m_MultiWidgetDecorationManager->ShowDecorations(enable, decorations);
+  }
 }
 
 bool QmitkAbstractMultiWidgetEditor::IsDecorationEnabled(const QString& decoration) const
 {
-  return m_Impl->m_MultiWidgetDecorationManager->IsDecorationVisible(decoration);
+  return nullptr != m_Impl->m_MultiWidgetDecorationManager
+    && m_Impl->m_MultiWidgetDecorationManager->IsDecorationVisible(decoration);
 }
 
 QStringList QmitkAbstractMultiWidgetEditor::GetDecorations() const
 {
-  return m_Impl->m_MultiWidgetDecorationManager->GetDecorations();
+  return nullptr != m_Impl->m_MultiWidgetDecorationManager
+    ? m_Impl->m_MultiWidgetDecorationManager->GetDecorations()
+    : QStringList();
 }
 
 QmitkRenderWindow* QmitkAbstractMultiWidgetEditor::GetQmitkRenderWindowByIndex(int index) const

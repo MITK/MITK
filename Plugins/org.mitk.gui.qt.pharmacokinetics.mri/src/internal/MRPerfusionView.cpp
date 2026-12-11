@@ -13,11 +13,12 @@ found in the LICENSE file.
 #include "MRPerfusionView.h"
 #include <ui_MRPerfusionViewControls.h>
 
-#include <boost/tokenizer.hpp>
-#include <boost/math/constants/constants.hpp>
+#include <numbers>
 #include <iostream>
+#include <optional>
 
 #include <mitkWorkbenchUtil.h>
+#include <mitkStringUtil.h>
 
 #include <mitkAterialInputFunctionGenerator.h>
 #include <mitkConcentrationCurveGenerator.h>
@@ -72,15 +73,15 @@ found in the LICENSE file.
 
 const std::string MRPerfusionView::VIEW_ID = "org.mitk.views.pharmacokinetics.mri";
 
-inline double convertToDouble(const std::string& data)
+inline std::optional<double> convertToDouble(const std::string& data)
 {
   std::istringstream stepStream(data);
   stepStream.imbue(std::locale("C"));
   double value = 0.0;
 
-  if (!(stepStream >> value) || !(stepStream.eof()))
+  if (!(stepStream >> value) || !(stepStream >> std::ws).eof())
   {
-    mitkThrow() << "Cannot convert string to double. String: " << data;
+    return std::nullopt;
   }
   return value;
 }
@@ -162,6 +163,7 @@ void MRPerfusionView::CreateQtPartControl(QWidget* parent)
   connect(m_Controls->radioAIFImage, SIGNAL(toggled(bool)), m_Controls->checkDedicatedAIFImage, SLOT(setEnabled(bool)));
   connect(m_Controls->checkDedicatedAIFImage, SIGNAL(toggled(bool)), m_Controls->AIFImageNodeSelector, SLOT(setEnabled(bool)));
   connect(m_Controls->checkDedicatedAIFImage, SIGNAL(toggled(bool)), m_Controls->AIFImageNodeSelector, SLOT(setVisible(bool)));
+  connect(m_Controls->checkDedicatedAIFImage, SIGNAL(toggled(bool)), this, SLOT(UpdateGUIControls()));
   connect(m_Controls->radioAIFFile, SIGNAL(toggled(bool)), m_Controls->btnAIFFile, SLOT(setEnabled(bool)));
   connect(m_Controls->radioAIFFile, SIGNAL(toggled(bool)), m_Controls->btnAIFFile, SLOT(setVisible(bool)));
   connect(m_Controls->radioAIFFile, SIGNAL(toggled(bool)), m_Controls->aifFilePath, SLOT(setEnabled(bool)));
@@ -290,6 +292,22 @@ void MRPerfusionView::UpdateGUIControls()
                                       && (m_selectedMaskNode.IsNull() || (m_selectedMaskNode.IsNotNull() && !m_Controls->maskLabelSelector->GetSelectedLabels().empty()))
                                       && m_selectedModelFactory.IsNotNull()
                                       && !m_FittingInProgress && CheckModelSettings());
+
+  if (m_selectedImage.IsNotNull())
+  {
+    // A dedicated AIF image is converted with the same baseline, so the baseline
+    // has to fit the shorter of both images.
+    auto timeSteps = m_selectedImage->GetDimension(3);
+    if (m_Controls->radioAIFImage->isChecked() && m_Controls->checkDedicatedAIFImage->isChecked())
+    {
+      const auto aifNode = m_Controls->AIFImageNodeSelector->GetSelectedNode();
+      const auto *aifImage = aifNode.IsNotNull() ? dynamic_cast<const mitk::Image *>(aifNode->GetData()) : nullptr;
+      if (aifImage != nullptr)
+        timeSteps = std::min(timeSteps, aifImage->GetDimension(3));
+    }
+    m_Controls->spinBox_baselineStartTimeStep->setMaximum(timeSteps - 1);
+    m_Controls->spinBox_baselineEndTimeStep->setMaximum(timeSteps - 1);
+  }
 
   m_Controls->spinBox_baselineStartTimeStep->setEnabled( m_Controls->radioButton_absoluteEnhancement->isChecked() || m_Controls->radioButton_relativeEnchancement->isChecked() || m_Controls->radioButtonUsingT1viaVFA->isChecked());
   m_Controls->spinBox_baselineEndTimeStep->setEnabled(m_Controls->radioButton_absoluteEnhancement->isChecked() || m_Controls->radioButton_relativeEnchancement->isChecked() || m_Controls->radioButtonUsingT1viaVFA->isChecked());
@@ -490,12 +508,6 @@ void MRPerfusionView::OnImageNodeSelectionChanged(QList<mitk::DataNode::Pointer>
     this->m_Controls->initialValuesManager->setReferenceImageGeometry(nullptr);
   }
 
-  if (this->m_selectedImage.IsNotNull())
-  {
-    m_Controls->spinBox_baselineStartTimeStep->setMaximum((this->m_selectedImage->GetDimension(3)) - 1);
-    m_Controls->spinBox_baselineEndTimeStep->setMaximum((this->m_selectedImage->GetDimension(3)) - 1);
-  }
-
   UpdateGUIControls();
   this->UpdateMaskStatusInfo();
 }
@@ -689,13 +701,8 @@ void MRPerfusionView::GenerateDescriptiveBrixModel_PixelBased(mitk::modelFit::Mo
   //Model configuration (static parameters) can be done now
   modelParameterizer->SetTau(m_Controls->injectiontime->value());
 
-  mitk::ImageTimeSelector::Pointer imageTimeSelector =	mitk::ImageTimeSelector::New();
-  imageTimeSelector->SetInput(this->m_selectedImage);
-  imageTimeSelector->SetTimeNr(0);
-  imageTimeSelector->UpdateLargestPossibleRegion();
-
   mitk::DescriptivePharmacokineticBrixModelParameterizer::BaseImageType::Pointer baseImage;
-  mitk::CastToItkImage(imageTimeSelector->GetOutput(), baseImage);
+  mitk::CastToItkImage(mitk::SelectImageByTimeStep(this->m_selectedImage, 0), baseImage);
 
   modelParameterizer->SetBaseImage(baseImage);
   this->ConfigureInitialParametersOfParameterizer(modelParameterizer);
@@ -1097,20 +1104,24 @@ mitk::Image::Pointer MRPerfusionView::ConvertConcentrationImage(bool AIFMode)
       concentrationGen->SetRepetitionTime(m_Controls->TRSpinBox->value());
       concentrationGen->SetRelaxivity(m_Controls->RelaxivitySpinBox->value());
       concentrationGen->SetPDWImage(dynamic_cast<mitk::Image*>(m_Controls->PDWImageNodeSelector->GetSelectedNode()->GetData()));
-      concentrationGen->SetBaselineStartTimeStep(m_Controls->spinBox_baselineStartTimeStep->value());
-      concentrationGen->SetBaselineEndTimeStep(m_Controls->spinBox_baselineEndTimeStep->value());
+      concentrationGen->SetBaselineStartTimeStep(
+        static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineStartTimeStep->value()));
+      concentrationGen->SetBaselineEndTimeStep(
+        static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineEndTimeStep->value()));
       //Convert Flipangle from degree to radiant
-      double alpha = m_Controls->FlipangleSpinBox->value()/360*2* boost::math::constants::pi<double>();
+      double alpha = m_Controls->FlipangleSpinBox->value()/360*2* std::numbers::pi;
       concentrationGen->SetFlipAngle(alpha);
-      double alphaPDW = m_Controls->FlipanglePDWSpinBox->value() / 360 * 2 * boost::math::constants::pi<double>();
+      double alphaPDW = m_Controls->FlipanglePDWSpinBox->value() / 360 * 2 * std::numbers::pi;
       concentrationGen->SetFlipAnglePDW(alphaPDW);
 
   }
   else
   {
     concentrationGen->SetFactor(m_Controls->factorSpinBox->value());
-    concentrationGen->SetBaselineStartTimeStep(m_Controls->spinBox_baselineStartTimeStep->value());
-    concentrationGen->SetBaselineEndTimeStep(m_Controls->spinBox_baselineEndTimeStep->value());
+    concentrationGen->SetBaselineStartTimeStep(
+      static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineStartTimeStep->value()));
+    concentrationGen->SetBaselineEndTimeStep(
+      static_cast<mitk::TimeStepType>(m_Controls->spinBox_baselineEndTimeStep->value()));
   }
 
 
@@ -1217,10 +1228,11 @@ void MRPerfusionView::LoadAIFfromFile()
   }
 
   m_Controls->aifFilePath->setText(fileName);
+  this->AIFinputGrid.clear();
+  this->AIFinputFunction.clear();
 
   std::string m_aifFilePath = fileName.toStdString();
   //Read Input
-  typedef boost::tokenizer< boost::escaped_list_separator<char> > Tokenizer;
   /////////////////////////////////////////////////////////////////////////////////////////////////
   //AIF Data
 
@@ -1229,6 +1241,7 @@ void MRPerfusionView::LoadAIFfromFile()
   if (!in1.is_open())
   {
     this->m_Controls->infoBox->append(QString("Could not open AIF File!"));
+    this->UpdateGUIControls();
     return;
   }
 
@@ -1237,22 +1250,26 @@ void MRPerfusionView::LoadAIFfromFile()
 
   while (getline(in1, line1))
   {
-    Tokenizer tok(line1);
-    vec1.assign(tok.begin(), tok.end());
+    vec1 = mitk::Split(line1, ',');
 
-    if (vec1.size() < 2)
+    const auto gridValue = vec1.size() < 2 ? std::nullopt : convertToDouble(vec1[0]);
+    const auto functionValue = vec1.size() < 2 ? std::nullopt : convertToDouble(vec1[1]);
+
+    if (!gridValue.has_value() || !functionValue.has_value())
     {
       this->m_Controls->infoBox->append(QString("Invalid content in AIF File: %1").arg(QString::fromStdString(line1)));
       this->AIFinputGrid.clear();
       this->AIFinputFunction.clear();
+      this->UpdateGUIControls();
       return;
     }
 
-    this->AIFinputGrid.push_back(convertToDouble(vec1[0]));
-    this->AIFinputFunction.push_back(convertToDouble(vec1[1]));
+    this->AIFinputGrid.push_back(*gridValue);
+    this->AIFinputFunction.push_back(*functionValue);
   }
   in1.close();
   this->m_Controls->infoBox->append(QString("AIF File successfully loaded!"));
+  this->UpdateGUIControls();
 }
 
 void MRPerfusionView::PrepareConcentrationImage()

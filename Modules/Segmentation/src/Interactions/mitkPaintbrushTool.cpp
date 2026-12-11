@@ -23,6 +23,7 @@ found in the LICENSE file.
 mitk::PaintbrushTool::PaintbrushTool(bool startWithFillMode)
   : FeedbackContourTool("PressMoveReleaseWithCTRLInversionAllMouseMoves"),
     m_FillMode(startWithFillMode),
+    m_InitialFillMode(startWithFillMode),
     m_Size(10),
     m_LastContourSize(0) // other than initial mitk::PaintbrushTool::m_Size (around l. 28)
 {
@@ -52,6 +53,12 @@ int mitk::PaintbrushTool::GetFillValue() const
 void mitk::PaintbrushTool::Activated()
 {
   Superclass::Activated();
+
+  // State machine state and fill mode outlive a deactivation. A tool left
+  // inverted, e.g. by switching tools while CTRL is held, would otherwise come
+  // back inverted while its cursor, pushed anew on activation, would not.
+  this->ResetToStartState();
+  m_FillMode = m_InitialFillMode;
 
   SizeChanged.Send(m_Size);
   this->GetToolManager()->WorkingDataChanged +=
@@ -275,14 +282,13 @@ void mitk::PaintbrushTool::UpdateContour(const InteractionPositionEvent *positio
 
 void mitk::PaintbrushTool::OnMousePressed(StateMachineAction *, InteractionEvent *interactionEvent)
 {
-  if (m_WorkingSlice.IsNull())
-    return;
-
   auto* positionEvent = dynamic_cast<mitk::InteractionPositionEvent*>(interactionEvent);
   if (!positionEvent)
     return;
 
   this->ResetWorkingSlice(positionEvent);
+  if (m_WorkingSlice.IsNull())
+    return;
 
   m_WorkingSlice->GetGeometry()->WorldToIndex(positionEvent->GetPositionInWorld(), m_LastPosition);
   this->m_PaintingNode->SetVisibility(true);
@@ -315,6 +321,8 @@ void mitk::PaintbrushTool::MouseMoved(mitk::InteractionEvent *interactionEvent, 
   {
     this->ResetWorkingSlice(positionEvent);
   }
+  if (m_WorkingSlice.IsNull())
+    return;
 
   if (m_LastContourSize != m_Size)
   {
@@ -411,7 +419,7 @@ void mitk::PaintbrushTool::OnMouseReleased(StateMachineAction *, InteractionEven
 {
   // When mouse is released write segmentation result back into image
   auto *positionEvent = dynamic_cast<mitk::InteractionPositionEvent *>(interactionEvent);
-  if (!positionEvent)
+  if (!positionEvent || m_WorkingSlice.IsNull())
     return;
 
   auto workingSeg = this->GetWorkingData();
@@ -481,7 +489,8 @@ void mitk::PaintbrushTool::OnInvertLogic(StateMachineAction *, InteractionEvent 
   m_FillMode = !m_FillMode;
   UpdateFeedbackColor();
 
-  mitk::RenderingManager::GetInstance()->RequestUpdateAll();
+  // The brush outline and the painting node are 2D only.
+  mitk::RenderingManager::GetInstance()->RequestUpdateAll(mitk::RenderingManager::REQUEST_UPDATE_2DWINDOWS);
 }
 
 bool mitk::PaintbrushTool::CheckIfCurrentSliceHasChanged(const InteractionPositionEvent *event)

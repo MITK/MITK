@@ -16,6 +16,7 @@ namespace berry {
 
 const std::string QtPreferences::QT_STYLES_NODE = "qtstyles";
 const std::string QtPreferences::QT_STYLE_NAME = "stylename";
+const std::string QtPreferences::QT_THEMED_TITLE_BARS = "themedtitlebars";
 const std::string QtPreferences::QT_STYLE_SEARCHPATHS = "searchpaths";
 const std::string QtPreferences::QT_FONT_NAME = "fontname";
 const std::string QtPreferences::QT_FONT_SIZE = "fontsize";

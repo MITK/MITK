@@ -18,6 +18,11 @@ found in the LICENSE file.
 
 #include <QString>
 
+namespace berry
+{
+  struct IQtStyleManager;
+}
+
 class QmitkMitkWorkbenchIntroPlugin : public berry::AbstractUICTKPlugin
 {
   Q_OBJECT
@@ -32,6 +37,11 @@ public:
   static QmitkMitkWorkbenchIntroPlugin* GetDefault();
 
   ctkPluginContext* GetPluginContext() const;
+
+  /**
+   * \brief Returns the workbench style manager, or nullptr if it is not available.
+   */
+  berry::IQtStyleManager* GetStyleManager() const;
 
   void start(ctkPluginContext*) override;
 

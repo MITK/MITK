@@ -142,12 +142,6 @@
         categoryId="org.blueberry.ui.category.edit"
         id="org.blueberry.ui.edit.delete" />
 
-     <command
-       name="Help Contents"
-       description="Open the help contents"
-       categoryId="org.blueberry.ui.category.help"
-       defaultHandler="berry::HelpContentsHandler"
-       id="org.blueberry.ui.help.helpContents" />
      <!--
      <command
        name="Help Search"
@@ -355,20 +349,6 @@
        </enabledWhen>
      </handler>
      <handler
-       class="berry::HelpContentsHandler"
-       commandId="org.blueberry.ui.help.helpContents">
-       <enabledWhen>
-         <or>
-           <with variable="org.blueberry.core.runtime.Platform">
-             <test property="org.blueberry.core.runtime.pluginState" args="org.blueberry.ui.qt.help" value="STARTING"/>
-           </with>
-           <with variable="org.blueberry.core.runtime.Platform">
-             <test property="org.blueberry.core.runtime.pluginState" args="org.blueberry.ui.qt.help" value="ACTIVE"/>
-           </with>
-         </or>
-       </enabledWhen>
-     </handler>
-     <handler
        class="berry::DynamicHelpHandler"
        commandId="org.blueberry.ui.help.dynamicHelp">
        <enabledWhen>
@@ -460,7 +440,7 @@
    </extension>
 
    <extension point="org.blueberry.ui.keywords">
-     <keyword id="org.blueberry.ui.style" label="themes skins styles appearance icons search path "/>
-     <keyword id="org.blueberry.ui.perspectives" label="open view switch perspectives same window new help research available viewer visualization"/>
+     <keyword id="org.blueberry.ui.style" label="themes skins styles appearance icons search path title bars dark mode "/>
+     <keyword id="org.blueberry.ui.perspectives" label="open view switch perspectives same window new help"/>
    </extension>
 </plugin>

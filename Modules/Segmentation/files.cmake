@@ -1,6 +1,4 @@
 set(H_FILES
-  itkAdaptiveThresholdIterator.h
-  itkConnectedAdaptiveThresholdImageFilter.h
   itkContourExtractor2DImageFilter.h
   itkImageToPathFilter.h
   mitkSegmentationInterpolationAlgorithm.h
@@ -16,6 +14,7 @@ set(CPP_FILES
   Algorithms/mitkGrowCutSegmentationFilter.cpp
   Algorithms/mitkImageLiveWireContourModelFilter.cpp
   Algorithms/mitkImageToContourFilter.cpp
+  Algorithms/mitkLabelGroupPlacer.cpp
   Algorithms/mitkManualSegmentationToSurfaceFilter.cpp
   Algorithms/mitkOtsuSegmentationFilter.cpp
   Algorithms/mitkSegmentationHelper.cpp
@@ -27,8 +26,6 @@ set(CPP_FILES
   Algorithms/mitkSegLabelPropModifyOperation.cpp
   Algorithms/mitkSegSliceOperation.cpp
   Algorithms/mitkShapeBasedInterpolationAlgorithm.cpp
-  Algorithms/mitkShowSegmentationAsSmoothedSurface.cpp
-  Algorithms/mitkShowSegmentationAsSurface.cpp
   Algorithms/mitkSurfaceStampImageFilter.cpp
   Algorithms/mitkVtkImageOverwrite.cpp
   Controllers/mitkSegmentationInterpolationController.cpp
@@ -37,7 +34,6 @@ set(CPP_FILES
   Controllers/mitkToolManagerProvider.cpp
   DataManagement/mitkSegmentationTaskList.cpp
   Interactions/mitkAddContourTool.cpp
-  Interactions/mitkAutoCropTool.cpp
   Interactions/mitkBinaryThresholdBaseTool.cpp
   Interactions/mitkBinaryThresholdTool.cpp
   Interactions/mitkBinaryThresholdULTool.cpp
@@ -61,13 +57,11 @@ set(CPP_FILES
   Interactions/mitkPickingTool.cpp
   Interactions/mitkProcessExecutor.cpp
   Interactions/mitkRegionGrowingTool.cpp
-  Interactions/mitkSegmentationsProcessingTool.cpp
   Interactions/mitkSegTool2D.cpp
   Interactions/mitkSegWithPreviewTool.cpp
   Interactions/mitkSubtractContourTool.cpp
   Interactions/mitkTool.cpp
   Interactions/mitkToolCommand.cpp
-  Interactions/mitkLabelSelectionTool.cpp
   SegmentationUtilities/BooleanOperations/mitkBooleanOperation.cpp
   SegmentationUtilities/MorphologicalOperations/mitkMorphologicalOperations.cpp
 )
@@ -79,6 +73,7 @@ set(RESOURCE_FILES
   AI_Cursor.svg
   Close.svg
   Close_Cursor.svg
+  Cut_Cursor.svg
   Erase.svg
   Erase_Cursor.svg
   Fill.svg
@@ -115,6 +110,7 @@ set(RESOURCE_FILES
   Interactions/PressMoveReleaseAndPointSetting.xml
   Interactions/PressMoveReleaseWithCTRLInversion.xml
   Interactions/PressMoveReleaseWithCTRLInversionAllMouseMoves.xml
+  Interactions/RegionGrowingTool.xml
   Interactions/SegmentationConfig.xml
   Interactions/SegmentationInteraction.xml
   Interactions/SegmentationToolsConfig.xml

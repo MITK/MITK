@@ -20,10 +20,27 @@ found in the LICENSE file.
 #include <mitkImageMaskGenerator.h>
 #include <mitkMultiLabelMaskGenerator.h>
 #include <mitkIgnorePixelMaskGenerator.h>
+#include <mitkAndMaskGenerator.h>
 #include <mitkStatisticsToImageRelationRule.h>
 #include <mitkStatisticsToMaskRelationRule.h>
 #include <mitkImageStatisticsContainerManager.h>
 #include <mitkProperties.h>
+
+#include <itkMacro.h>
+
+#include <algorithm>
+
+namespace
+{
+  /** The error message is shown to users, e.g. as tooltip of the statistics table. The source
+  location that what() of itk::ExceptionObject, and thereby of mitk::Exception, puts in front of
+  the description is of no use to them and stays in the log. */
+  std::string GetUserMessage(const std::exception& e)
+  {
+    const auto* itkException = dynamic_cast<const itk::ExceptionObject*>(&e);
+    return nullptr != itkException ? itkException->GetDescription() : e.what();
+  }
+}
 
 QmitkImageStatisticsCalculationRunnable::QmitkImageStatisticsCalculationRunnable()
   : QmitkDataGenerationJobBase()
@@ -47,6 +64,20 @@ void QmitkImageStatisticsCalculationRunnable::Initialize(const mitk::Image* imag
     mitkThrow() << "Cannot initialize QmitkImageStatisticsCalculationRunnable. Mask data is not a supported type.";
   this->m_StatisticsImage = image;
   this->m_MaskData = mask;
+
+  const auto* planarFigure = dynamic_cast<const mitk::PlanarFigure*>(mask);
+  this->m_PlanarFigureMask = nullptr != planarFigure ? planarFigure->Clone().GetPointer() : nullptr;
+
+  this->m_InputTime = std::max(nullptr != image ? image->GetMTime() : 0, nullptr != mask ? mask->GetMTime() : 0);
+}
+
+bool QmitkImageStatisticsCalculationRunnable::HaveInputsChanged() const
+{
+  const auto isNewer = [this](const mitk::BaseData* data) {
+    return nullptr != data && data->GetMTime() > this->m_InputTime;
+  };
+
+  return isNewer(this->m_StatisticsImage) || isNewer(this->m_MaskData);
 }
 
 mitk::ImageStatisticsContainer* QmitkImageStatisticsCalculationRunnable::GetStatisticsData() const
@@ -108,51 +139,66 @@ bool QmitkImageStatisticsCalculationRunnable::RunComputation()
   // Bug 13416 : The ImageStatistics::SetImageMask() method can throw exceptions, i.e. when the dimensionality
   // of the masked and input image differ, we need to catch them and mark the calculation as failed
   // the same holds for the ::SetPlanarFigure()
+  mitk::MaskGenerator::Pointer roiMaskGenerator;
+
   try
   {
     auto multiLabelMask = dynamic_cast<const mitk::MultiLabelSegmentation*>(m_MaskData.GetPointer());
     auto binLabelMask = dynamic_cast<const mitk::Image*>(m_MaskData.GetPointer());
-    auto pfMask = dynamic_cast<const mitk::PlanarFigure*>(m_MaskData.GetPointer());
 
     if (nullptr != multiLabelMask)
     {
-      mitk::MultiLabelMaskGenerator::Pointer imgMask = mitk::MultiLabelMaskGenerator::New();
-      imgMask->SetMultiLabelSegmentation(multiLabelMask);
-      calculator->SetMask(imgMask.GetPointer());
+      auto multiLabelMaskGen = mitk::MultiLabelMaskGenerator::New();
+      multiLabelMaskGen->SetMultiLabelSegmentation(multiLabelMask);
+      roiMaskGenerator = multiLabelMaskGen;
     }
     else if (nullptr != binLabelMask)
     {
-      mitk::ImageMaskGenerator::Pointer imgMask = mitk::ImageMaskGenerator::New();
-      imgMask->SetInputImage(m_StatisticsImage);
-      imgMask->SetImageMask(binLabelMask);
-      calculator->SetMask(imgMask.GetPointer());
+      auto imgMaskGen = mitk::ImageMaskGenerator::New();
+      imgMaskGen->SetInputImage(m_StatisticsImage);
+      imgMaskGen->SetImageMask(binLabelMask);
+      roiMaskGenerator = imgMaskGen;
     }
-    else if (nullptr != pfMask)
+    else if (m_PlanarFigureMask.IsNotNull())
     {
-      mitk::PlanarFigureMaskGenerator::Pointer pfMaskGen = mitk::PlanarFigureMaskGenerator::New();
+      auto pfMaskGen = mitk::PlanarFigureMaskGenerator::New();
       pfMaskGen->SetInputImage(m_StatisticsImage);
-      pfMaskGen->SetPlanarFigure(pfMask->Clone());
-      calculator->SetMask(pfMaskGen.GetPointer());
+      pfMaskGen->SetPlanarFigure(m_PlanarFigureMask);
+      roiMaskGenerator = pfMaskGen;
     }
   }
   catch (const std::exception &e)
   {
     MITK_ERROR << "Error while configuring the statistics calculator: " << e.what();
-    m_LastErrorMessage = e.what();
+    m_LastErrorMessage = GetUserMessage(e);
     statisticCalculationSuccessful = false;
   }
 
+  mitk::MaskGenerator::Pointer maskGenerator = roiMaskGenerator;
+
   if (this->m_IgnoreZeros)
   {
-    mitk::IgnorePixelMaskGenerator::Pointer ignorePixelValueMaskGen = mitk::IgnorePixelMaskGenerator::New();
-    ignorePixelValueMaskGen->SetIgnoredPixelValue(0);
-    ignorePixelValueMaskGen->SetInputImage(m_StatisticsImage);
-    calculator->SetSecondaryMask(ignorePixelValueMaskGen.GetPointer());
+    auto ignoreZeroMaskGen = mitk::IgnorePixelMaskGenerator::New();
+    ignoreZeroMaskGen->SetIgnoredPixelValue(0);
+    ignoreZeroMaskGen->SetInputImage(m_StatisticsImage);
+
+    if (roiMaskGenerator.IsNotNull())
+    {
+      auto andMaskGen = mitk::AndMaskGenerator::New();
+      andMaskGen->SetPrimaryMaskGenerator(roiMaskGenerator);
+      andMaskGen->SetSecondaryMaskGenerator(ignoreZeroMaskGen);
+      andMaskGen->SetSecondaryLabelValue(1);
+      maskGenerator = andMaskGen;
+    }
+    else
+    {
+      // Without a region of interest the ignore mask is the mask itself, so the
+      // statistics are reported under its label value 1.
+      maskGenerator = ignoreZeroMaskGen;
+    }
   }
-  else
-  {
-    calculator->SetSecondaryMask(nullptr);
-  }
+
+  calculator->SetMask(maskGenerator);
 
   calculator->SetNBinsForHistogramStatistics(m_HistogramNBins);
 
@@ -162,8 +208,8 @@ bool QmitkImageStatisticsCalculationRunnable::RunComputation()
   }
   catch (const std::exception &e)
   {
-    m_LastErrorMessage = "Failure while calculating the statistics: " + std::string(e.what());
-    MITK_ERROR << m_LastErrorMessage;
+    MITK_ERROR << "Failure while calculating the statistics: " << e.what();
+    m_LastErrorMessage = "Failure while calculating the statistics: " + GetUserMessage(e);
     statisticCalculationSuccessful = false;
   }
 

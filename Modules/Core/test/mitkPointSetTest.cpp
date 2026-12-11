@@ -13,6 +13,7 @@ found in the LICENSE file.
 #include <mitkTestFixture.h>
 #include <mitkTestingMacros.h>
 
+#include <mitkException.h>
 #include <mitkInteractionConst.h>
 #include <mitkNumericTypes.h>
 #include <mitkPointOperation.h>
@@ -42,6 +43,7 @@ class mitkPointSetTestSuite : public mitk::TestFixture
   MITK_TEST(TestRemovePointInterface);
   MITK_TEST(TestMaxIdAccess);
   MITK_TEST(TestInsertPointAtEnd);
+  MITK_TEST(TestWriteToInvalidTimeStep_Throws);
 
   CPPUNIT_TEST_SUITE_END();
 
@@ -321,13 +323,13 @@ std::cout<<"[PASSED]"<<std::endl;
     // InsertPoint(id, point, spec, t) must expand the PointSet to cover time
     // step t, matching SetPoint and the other InsertPoint overloads.
     mitk::PointSet::Pointer ps = mitk::PointSet::New();
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("initial time step count", 1u, ps->GetPointSetSeriesSize());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("initial time step count", mitk::TimeStepType{1}, ps->GetPointSetSeriesSize());
 
     mitk::Point3D point;
     point.Fill(42);
     ps->InsertPoint(0, point, mitk::PTEDGE, 3);
 
-    CPPUNIT_ASSERT_EQUAL_MESSAGE("time steps expanded to t+1", 4u, ps->GetPointSetSeriesSize());
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("time steps expanded to t+1", mitk::TimeStepType{4}, ps->GetPointSetSeriesSize());
     CPPUNIT_ASSERT_EQUAL_MESSAGE("point exists at target time step", true, ps->IndexExists(0, 3));
     CPPUNIT_ASSERT_EQUAL_MESSAGE("point value round-trips", true, ps->GetPoint(0, 3) == point);
   }
@@ -491,6 +493,22 @@ std::cout<<"[PASSED]"<<std::endl;
 
     pointSet->InsertPoint(in4, 7);
     MITK_ASSERT_EQUAL(pointSet, refPs4, "Check point insertion for time step 7.");
+  }
+
+  void TestWriteToInvalidTimeStep_Throws()
+  {
+    mitk::Point3D point;
+    point.Fill(1);
+
+    CPPUNIT_ASSERT_THROW(pointSet->SetPoint(0, point, mitk::TIMESTEP_INVALID), mitk::InvalidTimeStepException);
+    CPPUNIT_ASSERT_THROW(pointSet->SetPoint(0, point, mitk::PTUNDEFINED, mitk::TIMESTEP_INVALID),
+                         mitk::InvalidTimeStepException);
+    CPPUNIT_ASSERT_THROW(pointSet->InsertPoint(point, mitk::TIMESTEP_INVALID), mitk::InvalidTimeStepException);
+    CPPUNIT_ASSERT_THROW(pointSet->InsertPoint(0, point, mitk::TIMESTEP_INVALID), mitk::InvalidTimeStepException);
+    CPPUNIT_ASSERT_THROW(pointSet->InsertPoint(0, point, mitk::PTUNDEFINED, mitk::TIMESTEP_INVALID),
+                         mitk::InvalidTimeStepException);
+    CPPUNIT_ASSERT_EQUAL_MESSAGE("Failed writes changed the number of time steps", mitk::TimeStepType{1},
+                                 pointSet->GetTimeSteps());
   }
 };
 

@@ -20,13 +20,22 @@ found in the LICENSE file.
 
 #include <QThreadPool>
 
-QmitkDataGeneratorBase::QmitkDataGeneratorBase(mitk::DataStorage::Pointer storage, QObject* parent) : QObject(parent)
+QmitkDataGeneratorBase::QmitkDataGeneratorBase(mitk::DataStorage::Pointer storage, QObject* parent)
+  : QmitkDataGeneratorBase(parent)
 {
   this->SetDataStorage(storage);
 }
 
 QmitkDataGeneratorBase::QmitkDataGeneratorBase(QObject* parent): QObject(parent)
-{}
+{
+  m_RecheckTimer.setSingleShot(true);
+  m_RecheckTimer.setInterval(250);
+  connect(&m_RecheckTimer, &QTimer::timeout, this, [this]() {
+    // Auto update may have been switched off while the timer was pending.
+    if (m_AutoUpdate)
+      this->EnsureRecheckingAndGeneration();
+  });
+}
 
 QmitkDataGeneratorBase::~QmitkDataGeneratorBase()
 {
@@ -36,6 +45,8 @@ QmitkDataGeneratorBase::~QmitkDataGeneratorBase()
     // remove "change node listener" from data storage
     dataStorage->ChangedNodeEvent.RemoveListener(
       mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeAddedOrModified));
+    dataStorage->RemoveNodeEvent.RemoveListener(
+      mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeRemoved));
   }
 }
 
@@ -66,6 +77,8 @@ void QmitkDataGeneratorBase::SetDataStorage(mitk::DataStorage* storage)
     // remove "change node listener" from old data storage
     oldStorage->ChangedNodeEvent.RemoveListener(
       mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeAddedOrModified));
+    oldStorage->RemoveNodeEvent.RemoveListener(
+      mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeRemoved));
   }
 
   m_Storage = storage;
@@ -77,6 +90,8 @@ void QmitkDataGeneratorBase::SetDataStorage(mitk::DataStorage* storage)
     // add change node listener for new data storage
     newStorage->ChangedNodeEvent.AddListener(
       mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeAddedOrModified));
+    newStorage->RemoveNodeEvent.AddListener(
+      mitk::MessageDelegate1<QmitkDataGeneratorBase, const mitk::DataNode*>(this, &QmitkDataGeneratorBase::NodeRemoved));
   }
 }
 
@@ -85,9 +100,25 @@ void QmitkDataGeneratorBase::SetAutoUpdate(bool autoUpdate)
   m_AutoUpdate = autoUpdate;
 }
 
-void QmitkDataGeneratorBase::OnJobError(QString error, const QmitkDataGenerationJobBase* failedJob) const
+void QmitkDataGeneratorBase::OnJobError(const QString& error, const QmitkDataGenerationJobBase* failedJob, mitk::DataNode* placeholderNode) const
 {
+  // A failed placeholder settles its pair, so the job is not restarted over and over.
+  // Its data keeps the modification time: if the inputs changed while the job ran, the
+  // placeholder has to stay outdated instead of passing off a stale failure as current.
+  auto* placeholder = placeholderNode->GetData();
+  placeholder->SetProperty(mitk::STATS_GENERATION_STATUS_PROPERTY_NAME.c_str(), mitk::StringProperty::New(mitk::STATS_GENERATION_STATUS_VALUE_FAILED));
+
+  // The passed error only wraps the message of the job into a generic introduction.
+  const auto reason = failedJob->GetLastErrorMessage();
+  placeholder->SetProperty(mitk::STATS_GENERATION_FAILURE_REASON_PROPERTY_NAME.c_str(),
+    mitk::StringProperty::New(reason.empty() ? error.toStdString() : reason));
+
+  // Only the node itself is observed by the data storage.
+  placeholderNode->Modified();
+
   emit JobError(error, failedJob);
+
+  this->EnsureRecheckingAndGeneration();
 }
 
 void QmitkDataGeneratorBase::OnFinalResultsAvailable(JobResultMapType results, const QmitkDataGenerationJobBase *job) const
@@ -96,7 +127,10 @@ void QmitkDataGeneratorBase::OnFinalResultsAvailable(JobResultMapType results, c
 
   for (const auto &pos : results)
   {
-    resultnodes->push_back(this->PrepareResultForStorage(pos.first, pos.second, job));
+    auto resultNode = this->PrepareResultForStorage(pos.first, pos.second, job);
+
+    if (resultNode.IsNotNull())
+      resultnodes->push_back(resultNode);
   }
 
   {
@@ -113,12 +147,17 @@ void QmitkDataGeneratorBase::OnFinalResultsAvailable(JobResultMapType results, c
     }
   }
 
-  emit NewDataAvailable(resultnodes.GetPointer());
-
-  if (!resultnodes->empty())
+  if (resultnodes->empty())
   {
-    this->EnsureRecheckingAndGeneration();
+    // Not every change of the inputs modifies a node (an undo restores voxels without), so the change that
+    // discarded the results may have started no recheck. Delayed as for node changes, so that the discards of an
+    // interactive edit still end in a single computation. Runs on the generator's thread, which owns the timer.
+    m_RecheckTimer.start();
+    return;
   }
+
+  emit NewDataAvailable(resultnodes.GetPointer());
+  this->EnsureRecheckingAndGeneration();
 }
 
 void QmitkDataGeneratorBase::NodeAddedOrModified(const mitk::DataNode* node)
@@ -127,9 +166,27 @@ void QmitkDataGeneratorBase::NodeAddedOrModified(const mitk::DataNode* node)
   {
     if (this->ChangedNodeIsRelevant(node))
     {
-      this->EnsureRecheckingAndGeneration();
+      // Each change restarts the delay. Changes may arrive from worker threads,
+      // and a timer can only be started from its own thread.
+      QMetaObject::invokeMethod(&m_RecheckTimer, [this]() { m_RecheckTimer.start(); });
     }
   }
+}
+
+void QmitkDataGeneratorBase::NodeRemoved(const mitk::DataNode* node)
+{
+  const mitk::BaseData::ConstPointer data = node->GetData();
+
+  if (data.IsNull())
+    return;
+
+  // Deferred, so that the storage is not modified from within its own remove event. The pointer
+  // keeps the data alive, whose identity selects the results to remove.
+  QMetaObject::invokeMethod(this, [this, data]() { this->RemoveResultsOfSource(data); }, Qt::QueuedConnection);
+}
+
+void QmitkDataGeneratorBase::RemoveResultsOfSource(const mitk::BaseData* /*source*/) const
+{
 }
 
 void QmitkDataGeneratorBase::EnsureRecheckingAndGeneration() const
@@ -234,35 +291,43 @@ bool QmitkDataGeneratorBase::DoGenerate() const
     {
       this->IndicateFutureResults(imageAndSeg.first.GetPointer(), imageAndSeg.second.GetPointer());
 
-      if (everythingValid)
-      {
-        m_WIP = true;
-        everythingValid = false;
-      }
-
       MITK_DEBUG << "No valid result available. Requesting next necessary job." << imageAndSeg.first->GetName();
       auto nextJob = this->GetNextMissingGenerationJob(imageAndSeg.first.GetPointer(), imageAndSeg.second.GetPointer());
 
-      //other jobs are pending, nothing has to be done
-      if (nextJob.first==nullptr && nextJob.second.IsNotNull())
+      // Without a placeholder the pair is settled, e.g. because its generation failed.
+      if (nextJob.second.IsNotNull())
       {
-        MITK_DEBUG << "Last generation job still running, pass on till job is finished...";
-      }
-      else if(nextJob.first != nullptr && nextJob.second.IsNotNull())
-      {
-        MITK_DEBUG << "Next generation job started...";
-        nextJob.first->setAutoDelete(true);
-        nextJob.second->GetData()->SetProperty(mitk::STATS_GENERATION_STATUS_PROPERTY_NAME.c_str(), mitk::StringProperty::New(mitk::STATS_GENERATION_STATUS_VALUE_WORK_IN_PROGRESS));
-        connect(nextJob.first, &QmitkDataGenerationJobBase::Error, this, &QmitkDataGeneratorBase::OnJobError, Qt::BlockingQueuedConnection);
-        connect(nextJob.first, &QmitkDataGenerationJobBase::ResultsAvailable, this, &QmitkDataGeneratorBase::OnFinalResultsAvailable, Qt::BlockingQueuedConnection);
-        emit DataGenerationStarted(imageAndSeg.first.GetPointer(), imageAndSeg.second.GetPointer(), nextJob.first);
-        threadPool->start(nextJob.first);
+        if (everythingValid)
+        {
+          m_WIP = true;
+          everythingValid = false;
+        }
+
+        //other jobs are pending, nothing has to be done
+        if (nextJob.first == nullptr)
+        {
+          MITK_DEBUG << "Last generation job still running, pass on till job is finished...";
+        }
+        else
+        {
+          MITK_DEBUG << "Next generation job started...";
+          nextJob.first->setAutoDelete(true);
+          nextJob.second->GetData()->SetProperty(mitk::STATS_GENERATION_STATUS_PROPERTY_NAME.c_str(), mitk::StringProperty::New(mitk::STATS_GENERATION_STATUS_VALUE_WORK_IN_PROGRESS));
+          connect(nextJob.first, &QmitkDataGenerationJobBase::Error, this,
+            [this, placeholderNode = nextJob.second](QString error, const QmitkDataGenerationJobBase* failedJob)
+            {
+              this->OnJobError(error, failedJob, placeholderNode);
+            }, Qt::BlockingQueuedConnection);
+          connect(nextJob.first, &QmitkDataGenerationJobBase::ResultsAvailable, this, &QmitkDataGeneratorBase::OnFinalResultsAvailable, Qt::BlockingQueuedConnection);
+          emit DataGenerationStarted(imageAndSeg.first.GetPointer(), imageAndSeg.second.GetPointer(), nextJob.first);
+          threadPool->start(nextJob.first);
+        }
+
+        continue;
       }
     }
-    else
-    {
-      this->RemoveObsoleteDataNodes(imageAndSeg.first.GetPointer(), imageAndSeg.second.GetPointer());
-    }
+
+    this->RemoveObsoleteDataNodes(imageAndSeg.first.GetPointer(), imageAndSeg.second.GetPointer());
   }
 
   if (everythingValid && m_WIP)

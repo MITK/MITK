@@ -6,7 +6,8 @@ set(_package_excludes
   ${_apple_package_excludes}
   OpenMP
   SYSTEM_Boost
-  Boost_LIBRARIES
+  Boost_HEADER_LIBRARIES
+  Boost_COMPILED_LIBRARIES
   SYSTEM_PYTHON
   SUPERBUILD
 )
@@ -26,3 +27,7 @@ set(MITK_BUILD_ALL_APPS ON CACHE BOOL "Build all MITK applications" FORCE)
 set(MITK_BUILD_ALL_PLUGINS ON CACHE BOOL "Build all MITK plugins" FORCE)
 set(MITK_BUILD_EXAMPLES ON CACHE BOOL "Build the MITK examples" FORCE)
 set(BLUEBERRY_BUILD_ALL_PLUGINS ON CACHE BOOL "Build all BlueBerry plugins" FORCE)
+
+if(NOT MITK_USE_SUPERBUILD)
+  set(MITK_GUI_TESTING ON CACHE BOOL "Build the GUI testing module" FORCE)
+endif()

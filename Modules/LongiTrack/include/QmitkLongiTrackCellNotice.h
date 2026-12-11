@@ -23,8 +23,8 @@ found in the LICENSE file.
 
 class QmitkRenderWindow;
 
-/** \brief What a display window shows instead of the focused lesion: a veil over the window, a notice in its top
- *  left corner, or both.
+/** \brief What a display window shows instead of the focused lesion, or why the window takes no prompts: a veil over
+ *  the window, a notice in its top left corner, or both.
  *
  * A child of the window's render window, so the cell's viewport furniture
  * stays above it. It lets every mouse event through to the render window
@@ -42,7 +42,7 @@ public:
   /** \param renderWindow The cell's render window; also the parent. */
   explicit QmitkLongiTrackCellNotice(QmitkRenderWindow* renderWindow);
 
-  /** \brief The notice's text and the swatch's colour; an empty text shows no notice. */
+  /** \brief The notice's text and the swatch's colour; an empty text shows no notice, an invalid colour no swatch. */
   void SetNotice(const QString& text, const QColor& color);
 
   void SetVeiled(bool veiled);
@@ -62,6 +62,9 @@ private:
 
   /** \brief The width the text of a line may take. */
   int TextWidth() const;
+
+  /** \brief Where the text of every line starts, from the box's padding: after the swatch, or at once without one. */
+  int TextIndent(const QFontMetrics& metrics) const;
 
   void UpdateGeometry();
 

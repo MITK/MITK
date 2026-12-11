@@ -48,9 +48,12 @@ class QmitkMxNMultiWidget;
  *
  * A window of either display that does not show the focused lesion at a
  * point of its own says why, see mitk::LongiTrack::GetCellNotice(). The
- * exploration display also veils the windows where the lesion has no state;
- * the tracking display never does, as the pair's work, such as prompting
- * new lesions, goes on in its windows.
+ * exploration display also veils the windows where the lesion has no state.
+ * The tracking display does not veil for the lesion, as the pair's work goes
+ * on in its windows. It veils only its follow-up column while Prompt mode is
+ * on: prompts go to the baseline, and the follow-up's crosshair window says
+ * where the lesions new there are prompted, instead of the focused lesion's
+ * notice.
  *
  * Beyond the case, it holds the current quality of backend calls: it starts
  * from the default quality of the preferences, every session it opens gets
@@ -232,12 +235,17 @@ private:
    */
   void OnNodeAdded(const mitk::DataNode* node);
 
-  /** \brief Puts the focused lesion's notices into the open displays, or clears them. Never throws: the case
-   *  changes while the focus still names a lesion that is gone. */
+  /** \brief Puts the focused lesion's notices into the open displays, or clears them, and while Prompt mode is on
+   *  veils the tracking display's follow-up column. Never throws: the case changes while the focus still names a
+   *  lesion that is gone. */
   void RefreshNotices();
 
   /** \brief The focused lesion's notice in the window of the timepoint. */
   QString GetNoticeText(const mitk::LongiTrack::CellNotice& notice, std::size_t timepoint) const;
+
+  /** \brief The notice in the follow-up's crosshair window while Prompt mode is on: where the lesions new on the
+   *  follow-up are prompted. */
+  QString GetPromptNoticeText() const;
 
   std::unique_ptr<mitk::LongiTrack::Session> m_Session;
   std::unique_ptr<mitk::LongiTrack::PointSetInteraction> m_PointSets;

@@ -70,6 +70,7 @@ class QmitkLongiTrackCellNoticesTestSuite : public mitk::TestFixture
   MITK_TEST(ANewLayoutGetsNewNotices);
   MITK_TEST(UnchangedNoticesChangeNothing);
   MITK_TEST(TheBoxFitsTheStyleSheetsFont);
+  MITK_TEST(ANoticeWithoutColourHasNoSwatch);
   CPPUNIT_TEST_SUITE_END();
 
   mitk::StandaloneDataStorage::Pointer m_Storage;
@@ -303,6 +304,24 @@ public:
       box.width() > notice->fontMetrics().horizontalAdvance(text));
     CPPUNIT_ASSERT_MESSAGE("the widget is " + std::to_string(notice->width()) + " px wide, its box " + std::to_string(box.width()) + " px",
       box == notice->geometry());
+  }
+
+  void ANoticeWithoutColourHasNoSwatch()
+  {
+    // Short enough that neither box reaches the window's width, where both would be clamped to it.
+    const QString text = "Prompts go to TP1";
+
+    m_Notices->SetNotices({ Notice(1, text) });
+    Pump();
+    const auto withSwatch = this->ShownNotice(WindowId(1))->GetNoticeRect();
+    CPPUNIT_ASSERT(withSwatch.width() < this->RenderWindow(WindowId(1))->width() / 2);
+
+    m_Notices->SetNotices({ { WindowId(1), text, QColor(), false } });
+    Pump();
+    const auto withoutSwatch = this->ShownNotice(WindowId(1))->GetNoticeRect();
+
+    CPPUNIT_ASSERT_MESSAGE("without colour " + std::to_string(withoutSwatch.width()) + " px wide, with colour " +
+      std::to_string(withSwatch.width()) + " px", withoutSwatch.width() < withSwatch.width());
   }
 };
 

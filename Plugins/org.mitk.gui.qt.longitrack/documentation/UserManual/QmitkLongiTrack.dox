@@ -189,7 +189,10 @@ pair is decided, or every mask is accepted. While the buttons are disabled,
 their tooltip says why.
 
 1. <b>Prompt.</b> Switch on <i>Prompt mode</i> and click each new lesion in
-   one of the baseline's 2D windows. Like a segmentation tool, the
+   one of the baseline's 2D windows. While the mode is on, the follow-up's
+   windows are veiled: a lesion that is new there is prompted in the next
+   pair, where that timepoint is the baseline (for the last timepoint, see
+   \ref org_mitk_views_longitrack_Limitations). Like a segmentation tool, the
    mode keeps clicks from moving the crosshair; scroll to search. To search
    on a larger window, maximize the baseline's primary window. Lesions
    confirmed on that timepoint in the previous pair are already there.

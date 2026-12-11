@@ -295,7 +295,7 @@ def write_dist_info(staging_dir, version, abi):
         f"Requires-Python: >={abi_major}.{abi_minor}",
         "Requires-Dist: numpy>=2.0",
         "Project-URL: Homepage, https://www.mitk.org",
-        "Project-URL: Documentation, https://mitk-python.readthedocs.io/en/2026.12/",
+        "Project-URL: Documentation, https://mitk-python.readthedocs.io/en/latest/",
         "Project-URL: Repository, https://github.com/MITK/MITK",
         "Description-Content-Type: text/markdown",
     ]

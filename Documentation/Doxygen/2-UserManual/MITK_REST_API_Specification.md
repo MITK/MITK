@@ -639,12 +639,12 @@ API information and capabilities.
   "data": {
     "name": "MITK Workbench REST API",
     "api_version": "v1",
-    "mitk_version": "2026.06.0",
+    "mitk_version": "2026.12.0",
     "capabilities": {
       "transfer_modes": ["direct", "file-reference"],
       "authentication": ["api-token"]
     },
-    "documentation_url": "https://docs.mitk.org/latest/MITKRESTAPISpec.html"
+    "documentation_url": "https://docs.mitk.org/2026.12/MITKRESTAPISpec.html"
   }
 }
 ```

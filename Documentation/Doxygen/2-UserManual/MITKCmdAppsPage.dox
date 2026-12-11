@@ -36,8 +36,8 @@ Use the launcher scripts. They set up the library search path and forward all
 arguments to the executable, so you can call them from any working directory:
 
 \code
-C:\Program Files\MITK 2026.06\apps\MitkFileConverter.bat -i image.dcm -o image.nrrd
-~/MITK-2026.06/apps/MitkFileConverter.sh -i image.dcm -o image.nrrd
+C:\Program Files\MITK 2026.12\apps\MitkFileConverter.bat -i image.dcm -o image.nrrd
+~/MITK-2026.12/apps/MitkFileConverter.sh -i image.dcm -o image.nrrd
 \endcode
 
 On macOS the executables are located inside the application bundle at

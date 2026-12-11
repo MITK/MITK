@@ -78,7 +78,7 @@ Running the example without any argument or with wrong ones:
 ... will emit the following help text:
 
 \verbatim
-Command Line Utility *To Upper Case* (v2026.06) in Category *MITK-Examples*
+Command Line Utility *To Upper Case* (v2026.12) in Category *MITK-Examples*
 An example command-line app that converts the contents of a text file to upper case.
 German Cancer Research Center (DKFZ)
 
